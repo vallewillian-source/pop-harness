@@ -62,6 +62,18 @@ change; it is always marked **Breaking** in the notes.
 - The Jev, with eight fast-decision gates (G1 to G8), measured against labelled sets, and G9 to start flows.
 - WhatsApp through EvolutionAPI as a native channel, and a channel contract for external processes
   (JSON-lines over stdio).
+- **WhatsApp channels created through the API now work end to end in `poph serve`, with no
+  `[[evolution.instances]]` declaration and no restart.** The effective instance name is the configured
+  `evolution_instance_name`, else the declared name, else `poph-<integration id without hyphens>` (legacy
+  `{}` rows pair under the derived name, with no migration). The webhook, media download, output loop and
+  flow effects resolve the channel from the database; its secret is derived from `POPH_CIPHER_KEY`
+  (HMAC-SHA256, never stored) and is re-registered at startup. The new optional
+  `[evolution].webhook_base_url` sets the callback address; without it, pairing works and the `qrcode`
+  and `state` responses carry `phone` (digits or `null`) and `inbound` (`ready`/`not_configured`).
+  Provisioned instances ignore groups (`groupsIgnore`) and get the six instance settings; the pairing
+  code path returns the code or `pairing_note: "unavailable"`; disconnect is idempotent and deleting
+  the integration logs out and deletes the instance. Still unproven with a real number: the QR scan and
+  real inbound/outbound payloads.
 - Flows written in Starlark, with immutable revisions, per-agent permission and one Case per conversation.
 - Optional Matrix module: one room per conversation, spaces per department, agent replies in Element and
   pausing the AI agent.

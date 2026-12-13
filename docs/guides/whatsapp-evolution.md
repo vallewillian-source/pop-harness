@@ -53,30 +53,76 @@ production instance is only confirmed with a real number.
 - Evolution address (`url_base`, `http://` on the local network or `https://`), instance name and the time limit per
   attempt (default 20 s).
 - Key: environment variable `EVOLUTION_API_KEY`. It does not go in the configuration file.
-- Webhook secret: required. It goes in the `X-Evolution-Webhook-Secret` header, which Evolution repeats on every
-  delivery.
+- Webhook callback base (`[evolution].webhook_base_url`, optional): the absolute `http://` or `https://` address
+  Evolution must call back, with a host and no query, fragment, user information or whitespace; a trailing path is
+  allowed. It is validated at startup and an invalid value refuses the configuration. The callback path is
+  `/webhook/evolution/{org}/{instance}`. Absent, pairing still works and the pairing and state responses carry
+  `inbound: "not_configured"` (see API reference); no webhook is registered.
+- Webhook secret: required on every delivery, in the `X-Evolution-Webhook-Secret` header, which Evolution repeats.
+  For a channel resolved from the database it is derived, never stored: HMAC-SHA256 keyed from `POPH_CIPHER_KEY`
+  under a dedicated label (`poph/evolution/webhook/v1`), over the org id and the integration id. A declared
+  instance keeps its own secret from `secret_env` instead. Rotating `POPH_CIPHER_KEY` changes the derived secret;
+  the startup re-registration (below) registers the new one with Evolution. Without the cipher key and without a
+  declared secret, receiving is off: the callback answers `401` and fails closed, before reading the body.
 - Optional counters: `ConfigEvolution::with_metrics` turns on `poph_calls_evolution_total` (one per HTTP request)
   and `poph_errors_evolution_total` (one per request that failed). Refusals made before anything leaves (file above
   the cap, configuration) do not count as calls.
 
 ## Provisioning through the API (G-13)
 
-A WhatsApp integration carries the Evolution instance name in its own configuration
-(`config_json.evolution_instance_name`, 1–120 characters after trimming). Creating a `whatsapp`
-integration with that field makes the server call `POST /instance/create` **before** the row is stored:
-an unreachable Evolution answers `503 evolution_unavailable`, a refusal answers `502 evolution_refused`
-and no integration is written. Creating again with the same name is idempotent — Evolution's
-"already in use" refusal is accepted.
+A WhatsApp integration may carry the Evolution instance name in its own configuration
+(`config_json.evolution_instance_name`). The **effective instance name** is resolved in this order:
+the configured `evolution_instance_name`, else the name declared for the integration in
+`[[evolution.instances]]`, else the derived name `poph-<integration id without hyphens>`. A legacy row
+stored with `{}` therefore pairs, receives and sends under its derived name, with no migration.
+A configured name must match `[A-Za-z0-9_-]{1,120}` after trimming (`422 invalid_instance_name`), be
+unique across all integrations, declared names included (`409 instance_name_taken`), and a name starting
+with `poph-` is reserved for the integration that owns that derived name
+(`422 instance_name_reserved`).
 
-The pairing (`qrcode`), state and disconnect routes resolve the instance from the integration
-configuration; `[[evolution.instances]]` remains only as the fallback for integrations created before
-this path, so no declaration is needed for the new one. `[evolution].url_base` and `EVOLUTION_API_KEY`
-are still required. Without them the integration is stored without provisioning and the WhatsApp routes
-answer `409 whatsapp_not_configured` until the environment exists.
+Creating a `whatsapp` integration with that field makes the server call `POST /instance/create` **before**
+the row is stored: an unreachable Evolution answers `503 evolution_unavailable`, a refusal answers
+`502 evolution_refused` and no integration is written. Creating again with the same name is idempotent —
+Evolution's "already in use" refusal, including the nested `response.message` envelope, is accepted.
+Without `[evolution].url_base` or `EVOLUTION_API_KEY` there is no Evolution runtime: the integration is
+stored without provisioning (a warning is logged) and the WhatsApp routes answer
+`409 whatsapp_not_configured` until the server runs with both. If a runtime exists but no client can be
+built for the instance, they answer `503 evolution_unavailable` instead.
 
-Receiving messages is the one path that still uses `[[evolution.instances]]`: the public webhook
-(`POST /webhook/evolution/{org_id}/{instance}`) reads the org, the integration and the webhook secret
-from the declaration. Provisioning does not create that declaration.
+Instances the Harness provisions are created with `groupsIgnore: true`, and pairing applies the six
+settings fields through `POST /settings/set/{instance}`: `rejectCall: false`, `groupsIgnore: true`,
+`alwaysOnline: false`, `readMessages: false`, `readStatus: false` and `syncFullHistory: false`. Groups
+are therefore ignored for those instances; the group handling below still applies to a pre-existing or
+declared instance that was not provisioned this way.
+
+**No declaration is needed.** A channel created through the API needs no `[[evolution.instances]]`
+declaration for pairing, receiving or sending: pairing, state and disconnect resolve the effective name
+from the integration, the webhook resolves the channel from the database, and the output loop and the
+flow effects resolve it the same way (WA-02, WA-05). A declaration, when present, acts as an override
+for the instance name, the secret and the client. Provisioning does not create a declaration.
+
+The administrative routes that create, pair, read state and disconnect are documented in the
+[API reference](../reference/api.md#whatsapp-of-the-integration-pairing-state-and-disconnection):
+creating the integration provisions the instance, and `POST …/whatsapp/qrcode`,
+`GET …/whatsapp/state` and `POST …/whatsapp/disconnect` pair, report and disconnect it.
+
+**Pairing code.** The `qrcode` route accepts an optional `{"number": "<digits>"}` body (10 to 15 digits,
+otherwise `422 invalid_number`). With a number, the route deletes and recreates the instance with that
+number and asks Evolution to connect with `?number=`, so Evolution can return the 8-character code in
+`pairing_code`. When a number was sent and Evolution returns no code, the response carries
+`pairing_note: "unavailable"` and the QR fields still apply. The Console keeps the pairing-code field:
+it shows the returned code with a copy button, and a refresh that returns no code clears it. The field
+was not hidden, because the API path now returns the code from Evolution's create and connect responses.
+
+**Webhook registration.** Every pairing (`qrcode` for a not-yet-connected device) registers the
+per-instance webhook — URL, secret header and the three events `MESSAGES_UPSERT`, `CONNECTION_UPDATE`
+and `QRCODE_UPDATED` — before asking for the QR. At startup, `reconcile_webhooks` re-registers every
+resolved channel, so a changed `webhook_base_url` or a rotated `POPH_CIPHER_KEY` is healed without
+re-pairing. A registration failure is never silent: at pairing time the route answers
+`502 webhook_registration_failed` (with `evolution_status` in `details` when Evolution gave one), and at
+startup it is logged as a warning with the registered, not-configured and failed counts. When registration
+is not configured (no `webhook_base_url`, no client or no secret), pairing continues and the response
+carries `inbound: "not_configured"` instead of `ready`.
 
 ## Limits
 
@@ -104,12 +150,16 @@ POST /webhook/evolution/{org_id}/{instance}
 Header: X-Evolution-Webhook-Secret: <instance secret>
 ```
 
-**Configuration.** Each instance links an org to a WhatsApp integration in Harness, in the configuration file (with no
-secret inside):
+**Configuration.** The webhook resolves the channel from the database by org and instance: an active
+`whatsapp` integration whose effective name (configured, declared or derived, above) matches the URL is
+found with no declaration at all, its secret derived from `POPH_CIPHER_KEY` and its media client built
+from `[evolution].url_base` and `EVOLUTION_API_KEY`. A declaration in the configuration file (with no
+secret inside) still works and overrides the instance name, secret and client for its integration:
 
 ```toml
 [evolution]
 url_base = "http://127.0.0.1:18081"
+webhook_base_url = "http://192.168.0.10:7480"   # address Evolution calls back; optional
 
 [[evolution.instances]]
 org_id = "<org id>"
@@ -118,9 +168,10 @@ integration_id = "<WhatsApp integration id>"
 secret_env = "POPH_EVO_SECRET_STORE"    # name of the variable that holds the secret
 ```
 
-The secret comes only from the environment (`POPH_EVO_SECRET_STORE=...`), read at startup. The Evolution key stays in
-`EVOLUTION_API_KEY`, used to download media. Without the secret variable, the instance answers 401 until it exists
-(the server warns in the log, with the variable's name and not its value).
+A declared secret comes only from the environment (`POPH_EVO_SECRET_STORE=...`), read at startup. Without
+that variable and without a cipher key to derive one, the instance answers 401 until a secret exists
+(the server warns in the log, with the variable's name and not its value). An archived integration does
+not resolve: its callbacks answer 404.
 
 **Responses.** Designed for Evolution, which resends 5xx and timeouts (up to 10 times in ~21 min) and does not resend
 4xx:
@@ -187,7 +238,6 @@ channel refuses the delivery before reading the body.
 
 **Limits of this stage.**
 
-- The conversation is **not answered** yet: the turn (model call and sending the reply) is HR-26c.
 - An archived integration's state is not checked in the state webhook; the rule "inactive agent stops answering" is
   left for the turn.
 - A message for an **inactive** integration is recorded normally (nothing the customer sent is lost); the turn decides
@@ -199,21 +249,27 @@ channel refuses the delivery before reading the body.
   content, same hash; it is reused on a later delivery).
 - PDF and Office through the webhook **were not tested end to end**: text reading uses the `poph-extractor` program,
   which must sit next to the executable. The image was tested.
-- Not tested with a real number: the real-conversation scenario depends on the WhatsApp test account. Covered by tests
-  with a fake Evolution and with the body formats captured from Evolution 2.3.7 in the isolated environment.
+- **Not proven with a real number.** The recorded message becomes a turn in `poph serve` (next section) and is
+  covered by tests with a fake Evolution and with the body formats captured from Evolution 2.3.7 in the isolated
+  environment. Still unproven: the real QR scan linking a phone, and any difference between real inbound and
+  outbound payloads and the captured formats. Nothing here claims either.
 
 ## Output: from the output queue to WhatsApp (HR-26c)
 
-The reply is written by the turn (which does not yet run in `poph serve`). It records the agent's message as `out` in
+The reply is written by the turn, which **does run in `poph serve`** (see "Turn on the server" below and
+[`turn.md`](../concepts/turn.md) §11). It records the agent's message as `out` in
 the conversation and enqueues a `text` item (or `file`, for a library file) in the output queue. The consumer lives in
-`crates/poph-server/src/whatsapp_output.rs`, runs as a 1 s loop inside `poph serve` (only when an Evolution instance is
-configured) and follows these rules:
+`crates/poph-server/src/whatsapp_output.rs`, runs as a 1 s loop inside `poph serve` (started when an Evolution
+runtime or a declared instance exists) and follows these rules:
 
-- **Only picks up what belongs to the configured WhatsApp.** An item whose conversation is from the console, another
-  channel, or an integration that is not in `[[evolution.instances]]` stays as it is. It is not marked as a failure.
-- **No Evolution key** (`EVOLUTION_API_KEY` missing from the environment), the item stays `pending` and does not use up
-  an attempt. The key is read at server startup: after setting the key, `poph serve` must be restarted for the items to
-  go out.
+- **Only picks up what belongs to a resolved WhatsApp channel.** Each item's integration is resolved from the
+  database through the same resolver as the webhook (WA-02, WA-05), so a channel created through the API at
+  runtime is delivered with no declaration and no restart; flow effects resolve the same way. An item whose
+  conversation is from the console, another channel, or an integration that does not resolve (missing or
+  archived) stays as it is. It is not marked as a failure.
+- **No Evolution client** (no runtime, because `EVOLUTION_API_KEY` is missing from the environment, or no client
+  built for the instance), the item stays `pending` and does not use up an attempt. The key is read at server
+  startup: after setting the key, `poph serve` must be restarted for the items to go out.
 - **Text over 4000 characters** goes out cut, ending in `…`, in a single message. It is not split (POP Atende rule,
   `WHATSAPP_TEXT_LIMIT = 4000`).
 - **File** goes out as media, with the content read from the library's blob. A file over 16 MB is refused **before** it
@@ -230,10 +286,12 @@ configured) and follows these rules:
 
 Limits of this delivery:
 
-- The ID of the message that Evolution returns when sending is not recorded. The channel trait returns only success or
-  error. So the conversation's `out` line does not get the external ID; it is recorded at the time of the turn, without
-  an external ID.
-- The consumer does not check whether the integration is archived in the database; only the server configuration.
+- The ID Evolution returns when sending **is recorded**: the consumer confirms the send with
+  `confirm_send_with_id`, which stores it in `outbox.external_message_id`, and logs `has_message_id` (true when an
+  ID came back). The conversation's `out` line still carries no external ID: it is recorded at turn time, before
+  the send. A send that returns no ID leaves the column null and is not an error.
+- An archived integration does not resolve, so its items stay pending; the consumer does not otherwise re-check
+  the integration status.
 - `poph chat` confirms only the items of console conversations (fixed in HR-26f). WhatsApp ones are left for the output
   loop.
 - The order between messages of the same conversation can flip when one of them is waiting for a new attempt.
@@ -261,12 +319,17 @@ the message is completed with no reply and nothing goes out on WhatsApp. Details
 
 ## What it does not do yet
 
-- **Test with a real number**: not done. The WhatsApp test account is still pending; acceptance uses a local fake server
-  and an isolated Evolution.
+- **Test with a real number**: not done. The real QR scan, a real inbound message and a real outbound delivery to
+  a phone are still unproven; acceptance so far uses a local fake server and an isolated Evolution. Real inbound
+  or outbound payload differences from the captured Evolution 2.3.7 formats are likewise unmeasured.
 - **Real number and real model**: both ends (input and output) were proven with a fake Evolution and a fake model. The
   proof with a real WhatsApp number is still pending.
-- **Create instance and pair through the Harness API**: the operations exist in the client, but there is no
-  administrative route that calls them.
+- **Create instance and pair through the Harness API**: done. Creating a `whatsapp` integration with
+  `evolution_instance_name` provisions the instance, and the `qrcode`, `state` and `disconnect` routes pair,
+  report and disconnect it (see "Provisioning through the API" above and the
+  [API reference](../reference/api.md#whatsapp-of-the-integration-pairing-state-and-disconnection)).
+  Disconnect is idempotent — an instance Evolution reports as missing or not connected still ends
+  `disconnected` — and deleting the integration logs the device out and deletes the instance.
 
 ## Field notes and dependency rationale
 
@@ -291,8 +354,9 @@ maintainer, not a silent change in the client.
   Evolution looks in its own database and answers "Message not found" for media it did not keep.
 - `webhook/set` is per instance, with `byEvents: false` and the events `MESSAGES_UPSERT`, `CONNECTION_UPDATE`
   and `QRCODE_UPDATED`. The global webhook stays off: the configuration is always per instance, never global.
-- The webhook secret travels in the `webhook/set` call itself (`headers`), which is what
-  `EvolutionClient::set_webhook` builds when the channel starts.
+- The webhook secret travels in the `webhook/set` call itself (`headers`). `EvolutionClient::set_webhook`
+  builds that call; the server invokes it through `register_webhook` when pairing starts and through
+  `reconcile_webhooks` at startup, never only "when the channel starts".
 
 **Dependencies and why:**
 

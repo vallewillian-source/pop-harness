@@ -67,6 +67,7 @@ Each error says where it came from (the file or the variable) and which key is i
 | `jev.retries` | `1` | 0 to 3, only on 429 or 5xx | PRD §8.5 |
 | `jev.gates.g1`, `g3` … `g9` | g3, g5, g8 and g9 `true`; the others `false` | turns each gate on; installation default: g3, g5 and g8 since 20/11/2026, g9 per the flows PRD §9. There is no G2; a stored `g2` key is ignored | PRD §10, `docs/concepts/jev.md`, flows PRD §9 |
 | `[evolution] url_base` | absent | section exists = WhatsApp integration configured | POP Atende |
+| `[evolution] webhook_base_url` | absent | optional; absolute `http://` or `https://` URL with a host, no whitespace, query, fragment or user information (a trailing path is allowed; a bad port is refused); absent = pairing works, responses carry `inbound: "not_configured"` and no webhook is registered. The callback path is `/webhook/evolution/{org}/{instance}` | WA-02 |
 | `[[plugins.integrations]] kind` / `program` | none | `kind` unique and non-empty; `program` is the plugin's local path | HR-44c |
 | `[[plugins.integrations]] arguments` | `[]` | process arguments; **never** a secret (it shows up in `ps`) | HR-44c |
 | `[matrix] enabled` | `false` | turns the Matrix module on; section absent or `false` = module off (none of it loads) | MX-07 |
