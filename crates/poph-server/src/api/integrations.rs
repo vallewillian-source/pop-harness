@@ -6,7 +6,7 @@ use crate::{
     auth::Identity,
     cipher::CipherKey,
     error::{ApiError, id_from_url as parse_path_id},
-    evolution::{WHATSAPP_INSTANCE_FIELD, WHATSAPP_INSTANCE_MAX},
+    evolution::{WHATSAPP_INSTANCE_FIELD, WHATSAPP_INSTANCE_MAX, effective_instance_name},
     manifests::{ManifestFailure, validate_object},
     state::ServerState,
 };
@@ -552,6 +552,61 @@ pub async fn delete(
 ) -> Result<Json<Value>, ApiError> {
     let (org, agent_id) = ids(&c.org_id, &c.agent_id, &ident)?;
     let id = parse_path_id::<IntegrationId>(&c.integration_id)?;
+    let integration = e.store.get_integration(org, agent_id, id)?;
+    let mut evolution_outcome: Option<&str> = None;
+    if whatsapp_kind(&integration.kind) {
+        let declared = e.evolution_channel_for_integration(org, id).cloned();
+        let instance = effective_instance_name(
+            &integration.configuration,
+            declared.as_ref().map(|channel| channel.instance.as_str()),
+            id,
+        );
+        let declared_shares = e
+            .evolution_channels
+            .iter()
+            .any(|channel| channel.instance == instance);
+        if declared_shares {
+            evolution_outcome = Some("skipped_declared");
+        } else {
+            let client = e
+                .whatsapp_resolver()
+                .by_integration(org, id)
+                .filter(|channel| channel.instance == instance)
+                .and_then(|channel| channel.client)
+                .filter(|client| client.instance() == instance)
+                .or_else(|| e.evolution_client(&instance));
+            match client {
+                None => evolution_outcome = Some("skipped_unconfigured"),
+                Some(client) => {
+                    let mut failed = false;
+                    if let Err(error) = client.disconnect().await
+                        && !error.instance_not_found()
+                        && !super::whatsapp::already_disconnected(&error)
+                    {
+                        tracing::warn!(
+                            target: "poph_server::integrations",
+                            instance = %instance,
+                            reason = %error,
+                            "could not disconnect the Evolution instance while deleting the integration"
+                        );
+                        failed = true;
+                    }
+                    if let Err(error) = client.delete().await
+                        && !error.instance_not_found()
+                    {
+                        tracing::warn!(
+                            target: "poph_server::integrations",
+                            instance = %instance,
+                            reason = %error,
+                            "could not delete the Evolution instance while deleting the integration"
+                        );
+                        failed = true;
+                    }
+                    evolution_outcome = Some(if failed { "failed" } else { "cleaned" });
+                }
+            }
+        }
+    }
     e.store.delete_integration(org, agent_id, id)?;
     super::audit::register(
         &e,
@@ -561,5 +616,9 @@ pub async fn delete(
         "integration",
         id.to_string(),
     )?;
-    Ok(Json(json!({"deleted":true})))
+    let mut response = json!({"deleted":true});
+    if let Some(outcome) = evolution_outcome {
+        response["details"] = json!({ "evolution": outcome });
+    }
+    Ok(Json(response))
 }

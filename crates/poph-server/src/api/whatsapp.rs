@@ -197,6 +197,85 @@ pub(crate) fn evolution_error(error: EvolutionError, operation: &str) -> ApiErro
     }
 }
 
+pub(crate) fn already_disconnected(error: &EvolutionError) -> bool {
+    if error.instance_not_found() {
+        return true;
+    }
+    if let EvolutionError::Response { message, .. } = error {
+        return message.to_ascii_lowercase().contains("is not connected");
+    }
+    false
+}
+
+fn invalid_number() -> ApiError {
+    ApiError::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_number",
+        "the number must have 10 to 15 digits only, with country code (`5511999998888`)",
+    )
+    .with_details(json!({ "field": "number" }))
+}
+
+fn text_value(value: Option<&Value>) -> Option<String> {
+    value
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
+fn created_pairing(body: &Value) -> (Option<String>, Option<String>, Option<String>, Option<u64>) {
+    let qrcode = body.get("qrcode");
+    let pairing_code = text_value(body.get("pairingCode"))
+        .or_else(|| text_value(qrcode.and_then(|value| value.get("pairingCode"))));
+    let qr_base64 = text_value(qrcode.and_then(|value| value.get("base64")))
+        .or_else(|| text_value(body.get("base64")));
+    let qr_text = text_value(qrcode.and_then(|value| value.get("code")))
+        .or_else(|| text_value(body.get("code")));
+    let counter = qrcode
+        .and_then(|value| value.get("count"))
+        .and_then(Value::as_u64)
+        .or_else(|| body.get("count").and_then(Value::as_u64));
+    (pairing_code, qr_base64, qr_text, counter)
+}
+
+async fn wait_instance_gone(client: &EvolutionClient) -> Result<(), ApiError> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        match client.list_instances().await {
+            Ok(body) => {
+                let present = body.as_array().is_some_and(|items| {
+                    items.iter().any(|item| {
+                        item.get("instance")
+                            .and_then(|instance| instance.get("instanceName"))
+                            .or_else(|| item.get("instanceName"))
+                            .and_then(Value::as_str)
+                            == Some(client.instance())
+                    })
+                });
+                if !present {
+                    return Ok(());
+                }
+            }
+            Err(error) if error.instance_not_found() => return Ok(()),
+            Err(error) => {
+                if std::time::Instant::now() >= deadline {
+                    return Err(evolution_error(error, "delete instance"));
+                }
+            }
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                "evolution_invalid_response",
+                "the Evolution instance is still present after the delete; try again",
+            )
+            .with_details(json!({ "operation": "delete instance" })));
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
 fn connection_state(raw: &str) -> &'static str {
     match raw {
         "open" => "connected",
@@ -224,11 +303,18 @@ pub async fn qrcode(
 ) -> Result<Json<Value>, ApiError> {
     let target = target(&e, &ident, &c)?;
     check_version(&target, &h)?;
-    let number = body
-        .ok()
-        .and_then(|Json(data)| data.number)
-        .map(|number| number.trim().to_owned())
-        .filter(|number| !number.is_empty());
+    let number = match body.ok().and_then(|Json(data)| data.number) {
+        None => None,
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if !(10..=15).contains(&trimmed.len())
+                || !trimmed.chars().all(|character| character.is_ascii_digit())
+            {
+                return Err(invalid_number());
+            }
+            Some(trimmed.to_owned())
+        }
+    };
 
     let resolver = e.whatsapp_resolver();
     let previous_state = target.integration.connection_state.clone();
@@ -247,11 +333,28 @@ pub async fn qrcode(
         })));
     }
 
-    match target.client.create_instance().await {
-        Ok(_) => {}
-        Err(error) if error.instance_already_exists() => {}
-        Err(error) => return Err(evolution_error(error, "create instance")),
-    }
+    let (created_code, created_base64, created_text, created_counter) =
+        if let Some(number) = number.as_deref() {
+            match target.client.delete().await {
+                Ok(_) => {}
+                Err(error) if error.instance_not_found() => {}
+                Err(error) => return Err(evolution_error(error, "delete instance")),
+            }
+            wait_instance_gone(&target.client).await?;
+            let created = target
+                .client
+                .create_instance_with_number(Some(number))
+                .await
+                .map_err(|error| evolution_error(error, "create instance"))?;
+            created_pairing(&created)
+        } else {
+            match target.client.create_instance().await {
+                Ok(_) => {}
+                Err(error) if error.instance_already_exists() => {}
+                Err(error) => return Err(evolution_error(error, "create instance")),
+            }
+            (None, None, None, None)
+        };
     if target.client.apply_instance_settings().await.is_err() {
         tokio::time::sleep(Duration::from_millis(500)).await;
         target
@@ -284,12 +387,23 @@ pub async fn qrcode(
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
     }
-    let Some(pairing) = pairing else {
-        return Err(ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            "evolution_without_qr",
-            "Evolution answered the pairing without a QR and without a code; ask again in a few seconds",
-        ));
+    let (qr_base64, qr_text, qr_counter, pairing_code) = match pairing {
+        Some(pairing) => (
+            pairing.qr_base64.or(created_base64),
+            pairing.qr_text.or(created_text),
+            pairing.counter.or(created_counter),
+            pairing.pairing_code.or(created_code),
+        ),
+        None if created_code.is_some() || created_base64.is_some() || created_text.is_some() => {
+            (created_base64, created_text, created_counter, created_code)
+        }
+        None => {
+            return Err(ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                "evolution_without_qr",
+                "Evolution answered the pairing without a QR and without a code; ask again in a few seconds",
+            ));
+        }
     };
 
     write_state(&e, &target, "awaiting_scan")?;
@@ -304,21 +418,25 @@ pub async fn qrcode(
         )?;
     }
     let phone = target.client.owner_phone().await;
-    Ok(Json(json!({
+    let mut response = json!({
         "integration_id": target.id(),
         "instance": target.instance,
         "state": "connecting",
         "connection_state": "awaiting_scan",
         "qrcode": {
-            "base64": pairing.qr_base64,
-            "code": pairing.qr_text,
-            "count": pairing.counter,
+            "base64": qr_base64,
+            "code": qr_text,
+            "count": qr_counter,
         },
         "expires_at": Value::Null,
-        "pairing_code": pairing.pairing_code,
+        "pairing_code": pairing_code,
         "phone": phone,
         "inbound": inbound,
-    })))
+    });
+    if number.is_some() && response["pairing_code"].is_null() {
+        response["pairing_note"] = json!("unavailable");
+    }
+    Ok(Json(response))
 }
 
 #[utoipa::path(operation_id = "whatsapp_state", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/state",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Connection state",body=Value)))]
@@ -368,24 +486,31 @@ pub async fn disconnect(
 ) -> Result<Json<Value>, ApiError> {
     let target = target(&e, &ident, &c)?;
     check_version(&target, &h)?;
-    target
-        .client
-        .disconnect()
-        .await
-        .map_err(|error| evolution_error(error, "disconnect"))?;
+    let mut already = false;
+    match target.client.disconnect().await {
+        Ok(_) => {}
+        Err(error) if already_disconnected(&error) => already = true,
+        Err(error) => return Err(evolution_error(error, "disconnect")),
+    }
     write_state(&e, &target, "disconnected")?;
-    super::audit::register(
-        &e,
-        &ident,
-        Some(target.org),
-        "whatsapp_disconnect",
-        "integration",
-        target.id().to_owned(),
-    )?;
-    Ok(Json(json!({
+    if !already {
+        super::audit::register(
+            &e,
+            &ident,
+            Some(target.org),
+            "whatsapp_disconnect",
+            "integration",
+            target.id().to_owned(),
+        )?;
+    }
+    let mut response = json!({
         "integration_id": target.id(),
         "instance": target.instance,
         "connection_state": "disconnected",
         "disconnected": true,
-    })))
+    });
+    if already {
+        response["already"] = json!("disconnected");
+    }
+    Ok(Json(response))
 }

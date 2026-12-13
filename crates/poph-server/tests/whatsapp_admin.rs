@@ -85,6 +85,14 @@ struct Instance {
     webhook_calls: Vec<(String, Value)>,
     sequence: Vec<String>,
     key: String,
+    deleted: usize,
+    delete_calls: Vec<String>,
+    pairing_code: Option<String>,
+    create_pairing_code: Option<String>,
+    fail_on_delete: bool,
+    fail_on_logout: Option<(u16, String)>,
+    fetch_still_present_polls: usize,
+    fetch_top_level_shape: bool,
 }
 
 impl Default for Instance {
@@ -107,6 +115,14 @@ impl Default for Instance {
             webhook_calls: Vec::new(),
             sequence: Vec::new(),
             key: EVO_KEY.to_owned(),
+            deleted: 0,
+            delete_calls: Vec::new(),
+            pairing_code: Some("ABCD-1234".to_owned()),
+            create_pairing_code: None,
+            fail_on_delete: false,
+            fail_on_logout: None,
+            fetch_still_present_polls: 0,
+            fetch_top_level_shape: false,
         }
     }
 }
@@ -146,6 +162,7 @@ async fn create(
         instance.created += 1;
         let name = body["instanceName"].as_str().unwrap_or("loja").to_owned();
         instance.sequence.push(format!("create:{name}"));
+        let has_number = body.get("number").is_some();
         instance.created_bodies.push(body);
         if instance.fail_on_create {
             return (
@@ -167,10 +184,16 @@ async fn create(
         }
         instance.exists = true;
         instance.instance_name = Some(name.clone());
-        (
-            StatusCode::CREATED,
-            Json(json!({"instance": {"instanceName": name, "status": "created"}})),
-        )
+        let mut response = json!({"instance": {"instanceName": name, "status": "created"}});
+        if has_number && let Some(create_code) = instance.create_pairing_code.clone() {
+            response["qrcode"] = json!({
+                "pairingCode": create_code,
+                "code": "2@codigo-do-qr",
+                "base64": "data:image/png;base64,QR-DE-TESTE",
+                "count": 1,
+            });
+        }
+        (StatusCode::CREATED, Json(response))
     })
 }
 
@@ -242,13 +265,30 @@ async fn fetch_instances(
         );
     }
     evo.with(|state| {
-        let Some(owner_jid) = state.owner_jid.clone().filter(|_| state.exists) else {
+        let present_name = if state.fetch_still_present_polls > 0 {
+            state.fetch_still_present_polls -= 1;
+            state.instance_name.clone()
+        } else if state.exists {
+            state.owner_jid.clone().map(|_| {
+                state
+                    .instance_name
+                    .clone()
+                    .unwrap_or_else(|| "loja".to_owned())
+            })
+        } else {
+            None
+        };
+        let Some(name) = present_name else {
             return (StatusCode::OK, Json(json!([])));
         };
-        let name = state
-            .instance_name
-            .clone()
-            .unwrap_or_else(|| "loja".to_owned());
+        if state.fetch_top_level_shape {
+            let owner_jid = state.owner_jid.clone().unwrap_or_default();
+            return (
+                StatusCode::OK,
+                Json(json!([{"instanceName": name, "ownerJid": owner_jid}])),
+            );
+        }
+        let owner_jid = state.owner_jid.clone().unwrap_or_default();
         (
             StatusCode::OK,
             Json(json!([{"instance": {"instanceName": name, "ownerJid": owner_jid}}])),
@@ -280,16 +320,16 @@ async fn conectar(
                 Json(json!({"message": "Instance does not exist"})),
             );
         }
-        (
-            StatusCode::OK,
-            Json(json!({
-                "instance": instance,
-                "base64": "data:image/png;base64,QR-DE-TESTE",
-                "code": "2@codigo-do-qr",
-                "count": 3,
-                "pairingCode": "ABCD-1234",
-            })),
-        )
+        let mut response = json!({
+            "instance": instance,
+            "base64": "data:image/png;base64,QR-DE-TESTE",
+            "code": "2@codigo-do-qr",
+            "count": 3,
+        });
+        if let Some(pairing_code) = &state.pairing_code {
+            response["pairingCode"] = json!(pairing_code);
+        }
+        (StatusCode::OK, Json(response))
     })
 }
 
@@ -327,7 +367,7 @@ async fn connection_state(
 
 async fn disconnect(
     State(evo): State<FakeEvolution>,
-    Path(_instance): Path<String>,
+    Path(instance): Path<String>,
     headers: HeaderMap,
 ) -> (StatusCode, Json<Value>) {
     if !authorized(&evo, &headers) {
@@ -338,9 +378,47 @@ async fn disconnect(
     }
     evo.with(|state| {
         state.deslogadas += 1;
+        state.sequence.push(format!("logout:{instance}"));
+        if let Some((status, message)) = &state.fail_on_logout {
+            let code = StatusCode::from_u16(*status).unwrap_or(StatusCode::BAD_REQUEST);
+            return (code, Json(json!({"message": message})));
+        }
         state.open_conversation = false;
-    });
-    (StatusCode::OK, Json(json!({"status": "SUCCESS"})))
+        (StatusCode::OK, Json(json!({"status": "SUCCESS"})))
+    })
+}
+
+async fn delete_instance(
+    State(evo): State<FakeEvolution>,
+    Path(instance): Path<String>,
+    headers: HeaderMap,
+) -> (StatusCode, Json<Value>) {
+    if !authorized(&evo, &headers) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"message": "Unauthorized"})),
+        );
+    }
+    evo.with(|state| {
+        state.deleted += 1;
+        state.delete_calls.push(instance.clone());
+        state.sequence.push(format!("delete:{instance}"));
+        if state.fail_on_delete {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"message": "delete refused"})),
+            );
+        }
+        if !state.exists {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({"message": "Instance does not exist"})),
+            );
+        }
+        state.exists = false;
+        state.open_conversation = false;
+        (StatusCode::OK, Json(json!({"status": "SUCCESS"})))
+    })
 }
 
 async fn bind_loopback() -> tokio::net::TcpListener {
@@ -360,6 +438,7 @@ async fn start_fake_evolution(key: &str) -> (String, FakeEvolution) {
             get(connection_state),
         )
         .route("/instance/logout/{instance}", delete(disconnect))
+        .route("/instance/delete/{instance}", delete(delete_instance))
         .route("/instance/fetchInstances", get(fetch_instances))
         .route("/settings/set/{instance}", post(settings))
         .route("/webhook/set/{instance}", post(webhook_set))
@@ -407,14 +486,23 @@ fn hash_argon2(value: &str) -> String {
 
 impl Scenario {
     async fn new(label: &str) -> Self {
-        Self::new_full(label, None, false).await
+        Self::new_full(label, None, false, true).await
     }
 
     async fn new_with_webhook(label: &str, webhook_base_url: &str) -> Self {
-        Self::new_full(label, Some(webhook_base_url), true).await
+        Self::new_full(label, Some(webhook_base_url), true, true).await
     }
 
-    async fn new_full(label: &str, webhook_base_url: Option<&str>, use_cipher: bool) -> Self {
+    async fn new_without_evolution(label: &str) -> Self {
+        Self::new_full(label, None, false, false).await
+    }
+
+    async fn new_full(
+        label: &str,
+        webhook_base_url: Option<&str>,
+        use_cipher: bool,
+        with_runtime: bool,
+    ) -> Self {
         let logs = captured_logs();
         let stamp = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
@@ -508,11 +596,15 @@ impl Scenario {
         let state = ServerState::new(Arc::clone(&store), config)
             .expect("server state")
             .with_encryption_key(use_cipher.then(|| cipher.clone()))
-            .with_evolution_channels(channels)
-            .with_evolution_runtime(
+            .with_evolution_channels(channels);
+        let state = if with_runtime {
+            state.with_evolution_runtime(
                 EvolutionRuntime::new(url_evo.clone(), Secret::new(evo_key.clone()))
                     .expect("ambiente da Evolution"),
-            );
+            )
+        } else {
+            state
+        };
 
         let listener = bind_loopback().await;
         let address = listener.local_addr().expect("local address");
@@ -572,6 +664,10 @@ impl Scenario {
             state.pairings = 0;
             state.states = 0;
             state.deslogadas = 0;
+            state.deleted = 0;
+            state.delete_calls.clear();
+            state.fetch_still_present_polls = 0;
+            state.fetch_top_level_shape = false;
         });
     }
 
@@ -1645,4 +1741,466 @@ async fn declared_instance_name_cannot_be_claimed_by_another_integration() {
         .await;
     assert_eq!(own.status, StatusCode::OK, "{}", own.raw);
     assert_eq!(own.body["configuration"]["evolution_instance_name"], "loja");
+}
+
+#[tokio::test]
+async fn pairing_with_number_recreates_and_returns_create_code() {
+    let c = Scenario::new("pairing-recreate").await;
+    let derived = c.derived_instance(c.loose_integration);
+    c.evo.with(|e| {
+        e.exists = true;
+        e.open_conversation = false;
+        e.instance_name = Some(derived.clone());
+        e.create_pairing_code = Some("WXYZ-9876".to_owned());
+        e.pairing_code = None;
+    });
+    let response = c
+        .ask(
+            Method::POST,
+            &c.route(c.loose_integration, "qrcode"),
+            TOKEN_GLOBAL,
+            Some(json!({"number": PHONE})),
+            Some(1),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["pairing_code"], "WXYZ-9876");
+    assert_eq!(response.body["pairing_note"], Value::Null);
+    assert_eq!(response.body["connection_state"], "awaiting_scan");
+    assert!(!response.raw.contains(PHONE), "the number may not come out");
+    assert_eq!(c.evo.read(|e| e.deleted), 1);
+    assert_eq!(
+        c.evo.read(|e| e.delete_calls.clone()),
+        vec![derived.clone()]
+    );
+    let sequence = c.evo.read(|e| e.sequence.clone());
+    let delete_at = sequence
+        .iter()
+        .position(|call| call == &format!("delete:{derived}"))
+        .unwrap_or_else(|| panic!("delete missing from {sequence:?}"));
+    let create_at = sequence
+        .iter()
+        .position(|call| call == &format!("create:{derived}"))
+        .unwrap_or_else(|| panic!("create missing from {sequence:?}"));
+    assert!(delete_at < create_at, "sequence: {sequence:?}");
+    let created = c.evo.read(|e| e.created_bodies.clone());
+    assert_eq!(created.len(), 1);
+    assert_eq!(created[0]["number"], PHONE);
+
+    let without_number = c
+        .ask(
+            Method::POST,
+            &c.route(c.loose_integration, "qrcode"),
+            TOKEN_GLOBAL,
+            None,
+            Some(1),
+        )
+        .await;
+    assert_eq!(
+        without_number.status,
+        StatusCode::OK,
+        "{}",
+        without_number.raw
+    );
+    assert_eq!(c.evo.read(|e| e.deleted), 1, "no number means no recreate");
+}
+
+#[tokio::test]
+async fn pairing_with_invalid_number_answers_422_without_recreating() {
+    let c = Scenario::new("pairing-invalid-number").await;
+    let derived = c.derived_instance(c.loose_integration);
+    c.evo.with(|e| {
+        e.exists = true;
+        e.open_conversation = false;
+        e.instance_name = Some(derived);
+    });
+    for number in [
+        "",
+        " ",
+        "1",
+        "123456789",
+        "1234567890123456",
+        "55abc1199998888",
+        "+5511999998888",
+    ] {
+        let response = c
+            .ask(
+                Method::POST,
+                &c.route(c.loose_integration, "qrcode"),
+                TOKEN_GLOBAL,
+                Some(json!({"number": number})),
+                Some(1),
+            )
+            .await;
+        assert_eq!(
+            response.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "number `{number}`: {}",
+            response.raw
+        );
+        assert_eq!(code(&response.body), "invalid_number");
+        assert_eq!(response.body["details"]["field"], "number");
+    }
+    assert_eq!(c.evo.read(|e| e.deleted), 0);
+    assert_eq!(c.evo.read(|e| e.created), 0);
+}
+
+#[tokio::test]
+async fn pairing_with_number_without_code_answers_200_with_note() {
+    let c = Scenario::new("pairing-no-code").await;
+    let derived = c.derived_instance(c.loose_integration);
+    c.evo.with(|e| {
+        e.exists = true;
+        e.open_conversation = false;
+        e.instance_name = Some(derived);
+        e.pairing_code = None;
+    });
+    let response = c
+        .ask(
+            Method::POST,
+            &c.route(c.loose_integration, "qrcode"),
+            TOKEN_GLOBAL,
+            Some(json!({"number": PHONE})),
+            Some(1),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["pairing_code"], Value::Null);
+    assert_eq!(response.body["pairing_note"], "unavailable");
+    assert_eq!(
+        response.body["qrcode"]["base64"],
+        "data:image/png;base64,QR-DE-TESTE"
+    );
+    assert_eq!(c.evo.read(|e| e.deleted), 1);
+    assert!(!response.raw.contains(PHONE), "the number may not come out");
+}
+
+#[tokio::test]
+async fn disconnect_is_idempotent_when_missing_or_not_connected() {
+    let c = Scenario::new("disconnect-idempotent").await;
+    let route = c.route(c.integration, "disconnect");
+    assert_eq!(c.audit_count("whatsapp_disconnect"), 0);
+
+    c.evo.with(|e| {
+        e.fail_on_logout = Some((404, "Instance does not exist".to_owned()));
+    });
+    let missing = c
+        .ask(Method::POST, &route, TOKEN_GLOBAL, None, Some(1))
+        .await;
+    assert_eq!(missing.status, StatusCode::OK, "{}", missing.raw);
+    assert_eq!(missing.body["disconnected"], true);
+    assert_eq!(missing.body["already"], "disconnected");
+    assert_eq!(c.stored_state(c.integration), "disconnected");
+    assert_eq!(c.audit_count("whatsapp_disconnect"), 0);
+
+    c.evo.with(|e| {
+        e.fail_on_logout = Some((400, "The \"loja\" instance is not connected".to_owned()));
+    });
+    let closed = c
+        .ask(Method::POST, &route, TOKEN_GLOBAL, None, Some(1))
+        .await;
+    assert_eq!(closed.status, StatusCode::OK, "{}", closed.raw);
+    assert_eq!(closed.body["disconnected"], true);
+    assert_eq!(closed.body["already"], "disconnected");
+    assert_eq!(c.audit_count("whatsapp_disconnect"), 0);
+
+    c.evo.with(|e| {
+        e.fail_on_logout = None;
+        e.exists = true;
+        e.open_conversation = true;
+    });
+    let connected = c
+        .ask(Method::POST, &route, TOKEN_GLOBAL, None, Some(1))
+        .await;
+    assert_eq!(connected.status, StatusCode::OK, "{}", connected.raw);
+    assert_eq!(connected.body["disconnected"], true);
+    assert!(connected.body.get("already").is_none(), "{}", connected.raw);
+    assert_eq!(c.audit_count("whatsapp_disconnect"), 1);
+    assert_eq!(c.evo.read(|e| e.deslogadas), 3);
+}
+
+#[tokio::test]
+async fn delete_integration_cleans_evolution_session() {
+    let c = Scenario::new("delete-cleanup").await;
+    let derived = c.derived_instance(c.loose_integration);
+    c.evo.with(|e| {
+        e.exists = true;
+        e.open_conversation = true;
+        e.instance_name = Some(derived.clone());
+    });
+    let response = c
+        .ask(
+            Method::DELETE,
+            &c.integration_route(c.loose_integration),
+            TOKEN_GLOBAL,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["deleted"], true);
+    assert_eq!(response.body["details"]["evolution"], "cleaned");
+    assert_eq!(
+        c.evo.read(|e| e.delete_calls.clone()),
+        vec![derived.clone()]
+    );
+    let sequence = c.evo.read(|e| e.sequence.clone());
+    let logout_at = sequence
+        .iter()
+        .position(|call| call == &format!("logout:{derived}"))
+        .unwrap_or_else(|| panic!("logout missing from {sequence:?}"));
+    let delete_at = sequence
+        .iter()
+        .position(|call| call == &format!("delete:{derived}"))
+        .unwrap_or_else(|| panic!("delete missing from {sequence:?}"));
+    assert!(logout_at < delete_at, "sequence: {sequence:?}");
+    assert!(
+        c.store
+            .get_integration(c.org, c.agent, c.loose_integration)
+            .is_err(),
+        "the row must be gone"
+    );
+
+    let deleted_before = c.evo.read(|e| e.deleted);
+    let logouts_before = c.evo.read(|e| e.deslogadas);
+    let declared = c
+        .ask(
+            Method::DELETE,
+            &c.integration_route(c.integration),
+            TOKEN_GLOBAL,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(declared.status, StatusCode::OK, "{}", declared.raw);
+    assert_eq!(declared.body["deleted"], true);
+    assert_eq!(declared.body["details"]["evolution"], "skipped_declared");
+    assert_eq!(c.evo.read(|e| e.deleted), deleted_before);
+    assert_eq!(c.evo.read(|e| e.deslogadas), logouts_before);
+    assert!(
+        c.store
+            .get_integration(c.org, c.agent, c.integration)
+            .is_err(),
+        "the declared row must be gone"
+    );
+    assert_eq!(c.audit_count("delete"), 2);
+}
+
+#[tokio::test]
+async fn delete_integration_evolution_failure_still_deletes_row() {
+    let c = Scenario::new("delete-cleanup-fails").await;
+    let derived = c.derived_instance(c.loose_integration);
+    c.evo.with(|e| {
+        e.exists = true;
+        e.open_conversation = true;
+        e.instance_name = Some(derived.clone());
+        e.fail_on_delete = true;
+    });
+    let response = c
+        .ask(
+            Method::DELETE,
+            &c.integration_route(c.loose_integration),
+            TOKEN_GLOBAL,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["deleted"], true);
+    assert_eq!(response.body["details"]["evolution"], "failed");
+    assert_eq!(c.evo.read(|e| e.delete_calls.clone()), vec![derived]);
+    assert!(
+        c.store
+            .get_integration(c.org, c.agent, c.loose_integration)
+            .is_err(),
+        "an Evolution failure must not keep the row alive"
+    );
+}
+
+#[tokio::test]
+async fn pairing_number_code_from_connect_response() {
+    let c = Scenario::new("pairing-connect-code").await;
+    let derived = c.derived_instance(c.loose_integration);
+    c.evo.with(|e| {
+        e.exists = true;
+        e.open_conversation = false;
+        e.instance_name = Some(derived);
+        e.pairing_code = Some("CNDC-4321".to_owned());
+    });
+    let response = c
+        .ask(
+            Method::POST,
+            &c.route(c.loose_integration, "qrcode"),
+            TOKEN_GLOBAL,
+            Some(json!({"number": PHONE})),
+            Some(1),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["pairing_code"], "CNDC-4321");
+    assert_eq!(response.body["pairing_note"], Value::Null);
+    assert_eq!(c.evo.read(|e| e.deleted), 1);
+    assert_eq!(c.evo.read(|e| e.pairings), 1);
+}
+
+#[tokio::test]
+async fn recreate_waits_for_top_level_fetch_shape_to_vanish() {
+    let c = Scenario::new("recreate-slow-vanish").await;
+    let derived = c.derived_instance(c.loose_integration);
+    c.evo.with(|e| {
+        e.exists = true;
+        e.open_conversation = false;
+        e.instance_name = Some(derived.clone());
+        e.fetch_top_level_shape = true;
+        e.fetch_still_present_polls = 2;
+    });
+    let response = c
+        .ask(
+            Method::POST,
+            &c.route(c.loose_integration, "qrcode"),
+            TOKEN_GLOBAL,
+            Some(json!({"number": PHONE})),
+            Some(1),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["pairing_code"], "ABCD-1234");
+    assert_eq!(c.evo.read(|e| e.deleted), 1);
+    assert_eq!(
+        c.evo.read(|e| e.fetch_still_present_polls),
+        0,
+        "the wait polls until the top-level instanceName vanishes"
+    );
+    let sequence = c.evo.read(|e| e.sequence.clone());
+    let delete_at = sequence
+        .iter()
+        .position(|call| call == &format!("delete:{derived}"))
+        .unwrap_or_else(|| panic!("delete missing from {sequence:?}"));
+    let create_at = sequence
+        .iter()
+        .position(|call| call == &format!("create:{derived}"))
+        .unwrap_or_else(|| panic!("create missing from {sequence:?}"));
+    assert!(delete_at < create_at, "sequence: {sequence:?}");
+}
+
+#[tokio::test]
+async fn disconnect_unrelated_error_keeps_error_mapping() {
+    let c = Scenario::new("disconnect-busy").await;
+    c.store
+        .set_integration_connection_state(c.org, c.integration, "connected")
+        .expect("sets the connected state");
+    c.evo.with(|e| {
+        e.fail_on_logout = Some((400, "instance is busy".to_owned()));
+    });
+    let response = c
+        .ask(
+            Method::POST,
+            &c.route(c.integration, "disconnect"),
+            TOKEN_GLOBAL,
+            None,
+            Some(1),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::BAD_GATEWAY, "{}", response.raw);
+    assert_eq!(code(&response.body), "evolution_refused");
+    assert_eq!(response.body["details"]["evolution_status"], 400);
+    assert!(
+        response.body["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("instance is busy")),
+        "{}",
+        response.raw
+    );
+    assert_eq!(c.stored_state(c.integration), "connected");
+    assert_eq!(c.audit_count("whatsapp_disconnect"), 0);
+    assert_eq!(c.evo.read(|e| e.deslogadas), 1);
+}
+
+#[tokio::test]
+async fn delete_integration_skips_cross_org_declared_name() {
+    let c = Scenario::new("delete-cross-org-declared").await;
+    let other_org = c
+        .store
+        .orgs()
+        .create(NewOrg {
+            name: "Other Store".to_owned(),
+            slug: "other-delete-store".to_owned(),
+            config_json: String::new(),
+        })
+        .expect("creates the other org")
+        .id;
+    let other_agent = c
+        .store
+        .agents()
+        .create(
+            other_org,
+            NewAgent {
+                name: "Attendant".to_owned(),
+                slug: "atendente-other".to_owned(),
+                ..Default::default()
+            },
+        )
+        .expect("creates the other agent")
+        .id;
+    let other_row = c
+        .store
+        .create_integration_with_config(
+            other_org,
+            other_agent,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({ "evolution_instance_name": "loja" }),
+            None,
+        )
+        .expect("creates the other integration");
+    let other_id: IntegrationId = other_row.id.parse().expect("integration id");
+    let token = c.new_token(other_org, "other org delete").await;
+    c.evo.with(|e| {
+        e.exists = true;
+        e.instance_name = Some("loja".to_owned());
+    });
+    let deleted_before = c.evo.read(|e| e.deleted);
+    let logouts_before = c.evo.read(|e| e.deslogadas);
+    let route = format!("/admin/v1/orgs/{other_org}/agents/{other_agent}/integrations/{other_id}");
+    let response = c.ask(Method::DELETE, &route, &token, None, None).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["deleted"], true);
+    assert_eq!(response.body["details"]["evolution"], "skipped_declared");
+    assert_eq!(c.evo.read(|e| e.deleted), deleted_before);
+    assert_eq!(c.evo.read(|e| e.deslogadas), logouts_before);
+    assert!(
+        c.store
+            .get_integration(other_org, other_agent, other_id)
+            .is_err(),
+        "the cross-org row must be gone without touching the declared instance"
+    );
+}
+
+#[tokio::test]
+async fn delete_integration_without_client_skips_unconfigured() {
+    let c = Scenario::new_without_evolution("delete-unconfigured").await;
+    let response = c
+        .ask(
+            Method::DELETE,
+            &c.integration_route(c.loose_integration),
+            TOKEN_GLOBAL,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["deleted"], true);
+    assert_eq!(
+        response.body["details"]["evolution"],
+        "skipped_unconfigured"
+    );
+    assert!(
+        c.store
+            .get_integration(c.org, c.agent, c.loose_integration)
+            .is_err(),
+        "the row must be gone"
+    );
+    assert_eq!(c.evo.read(|e| e.deleted), 0);
+    assert_eq!(c.evo.read(|e| e.deslogadas), 0);
+    assert_eq!(c.audit_count("delete"), 1);
 }
