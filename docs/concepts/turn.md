@@ -279,11 +279,15 @@ The server answers WhatsApp messages. The path is the same as `poph chat`, with 
 instead of the terminal:
 
 1. The Evolution webhook records the customer's message in the incoming queue (`inbox`) and in the conversation.
+   The channel is resolved from the database by org and effective instance name (configured, declared or the
+   derived `poph-<integration id without hyphens>`), with a declaration in `[[evolution.instances]]` as override;
+   an API-created channel needs no declaration to receive.
 2. The dispatch loop (`crates/poph-server/src/turn_input.rs`) reads the pending queue every
    `[turn] dispatch_interval_ms` (default 1000 ms; accepts 100 to 60000). It dispatches **only the input**: it
    sends nothing. The output is handled by the WhatsApp loop (`whatsapp_output.rs`).
 3. The conversation actor runs the turn. One turn at a time per conversation is guaranteed by the actor itself.
-4. The reply goes to the conversation as `out` and to the outgoing queue; the WhatsApp loop delivers it.
+4. The reply goes to the conversation as `out` and to the outgoing queue; the WhatsApp loop delivers it, resolving
+   the channel from the database the same way, including channels created through the API after startup.
 
 Turn assembly (engine, model, base, products, Jev, transfer) is the same in both commands:
 `crates/poph/src/assembly.rs`. `chat` keeps its own metrics, outside `/metrics`; `serve` publishes its metrics

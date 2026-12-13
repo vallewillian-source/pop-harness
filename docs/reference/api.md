@@ -210,8 +210,11 @@ Single format across the API (PRD §8.1):
 | `integration_not_whatsapp` | 409 | WhatsApp route on an integration of another `kind` |
 | `whatsapp_not_configured` | 409 | server without an Evolution runtime (`[evolution].url_base`/`EVOLUTION_API_KEY`): no client can be built for the instance (an integration without a configured or declared instance name still pairs under its derived name) |
 | `evolution_refused` | 502 | Evolution answered with an HTTP error (detail in `details.evolution_status`) |
-| `evolution_unavailable` | 503 | it was not possible to talk to Evolution (network, deadline) or `EVOLUTION_API_KEY` is missing |
+| `evolution_unavailable` | 503 | it was not possible to talk to Evolution (network, deadline), or a runtime exists but no client can be built for the instance (`EVOLUTION_API_KEY` missing is `409 whatsapp_not_configured`, above) |
 | `evolution_without_qr` | 502 | Evolution answered the pairing without a QR and without a pairing code |
+| `evolution_invalid_response` | 502 | the Evolution response is not usable for the operation |
+| `webhook_registration_failed` | 502 | the per-instance webhook could not be registered at pairing time (`details.operation`, plus `details.evolution_status` when Evolution gave one) |
+| `invalid_number` | 422 | the pairing `number` is not 10 to 15 digits only |
 | `evolution_failed` | 502 | another failure when talking to Evolution (unusable response, media, blob) |
 | `invalid_backup` | 400 | corrupted backup file, of another format or of an unknown version (detail in `details.version` when it is the version) |
 | `backup_incomplete` | 409 | org export with a library file without content on the disk (the export does not come out halfway) |
@@ -1230,13 +1233,36 @@ field provisions the instance in Evolution **through the API** (`POST /instance/
 record — if Evolution fails, the response is `502 evolution_refused`/`503 evolution_unavailable` and nothing is
 written, and creating again with the same name is idempotent (the "already in use" refusal is accepted). The
 address comes from `[evolution].url_base` and the key from `EVOLUTION_API_KEY` in the environment; without them
-the integration is written without provisioning and the three routes answer `409 whatsapp_not_configured` until
-they exist (no client can be built for the instance). The declarations in `[[evolution.instances]]` are no longer
-mandatory for this path: they stay as a fallback for old integrations and as the source of the org, the
-integration and the secret of the **incoming webhook**.
+there is no Evolution runtime, the integration is written without provisioning and the three routes answer
+`409 whatsapp_not_configured` until they exist. If a runtime exists but no client can be built for the instance,
+they answer `503 evolution_unavailable` instead. No `[[evolution.instances]]` declaration is needed for pairing,
+receiving or sending: the webhook, the output loop and the flow effects resolve the channel from the database
+by org and effective instance name, with the derived webhook secret from `POPH_CIPHER_KEY` (HMAC-SHA256 under
+the `poph/evolution/webhook/v1` label over org and integration, never stored). A declaration, when present,
+overrides the instance name, secret and client. Without the cipher key and without a declared secret, receiving
+is off and the callback answers `401` (fail closed).
 
-**Pairing body** (optional): `{"number": "5511999998888"}` — with a number, Evolution also returns the 8-character
-code. Response:
+Every pairing registers the per-instance webhook (URL, secret header, `MESSAGES_UPSERT`,
+`CONNECTION_UPDATE`, `QRCODE_UPDATED`) before asking for the QR, and startup re-registers every resolved
+channel (`reconcile_webhooks`), which also heals a rotated `POPH_CIPHER_KEY` or a changed
+`[evolution].webhook_base_url`. A registration failure at pairing time answers
+`502 webhook_registration_failed` (`details.operation: "webhook"`, plus `details.evolution_status` when
+Evolution gave one); when registration is not configured the pairing continues with
+`inbound: "not_configured"`. Pairing applies the six instance settings (`rejectCall`, `groupsIgnore`,
+`alwaysOnline`, `readMessages`, `readStatus`, `syncFullHistory`) and provisioned instances are created with
+`groupsIgnore: true`.
+
+**Errors shared by the three routes:** an integration that is not `whatsapp` →
+`409 integration_not_whatsapp`; Evolution unreachable → `503 evolution_unavailable`; Evolution refusal →
+`502 evolution_refused` (with `details.evolution_status`); unusable Evolution response →
+`502 evolution_invalid_response`; QR or code absent from Evolution's pairing answer →
+`502 evolution_without_qr`. Deleting a `whatsapp` integration logs the device out and deletes the instance.
+
+**Pairing body** (optional): `{"number": "5511999998888"}` — 10 to 15 digits only, otherwise
+`422 invalid_number` (`details.field: "number"`). With a number, the route deletes and recreates the instance
+with that number and asks Evolution to connect with `?number=`, so Evolution can return the 8-character code;
+when a number was sent and no code comes back, the response adds `"pairing_note": "unavailable"` and the QR
+fields still apply. Without a number, the pairing is by QR only. Response:
 
 ```json
 {
@@ -1258,9 +1284,16 @@ per-instance webhook is registered, `not_configured` when it is not (for example
 too long. With the device already connected (`state = open`), the route answers `qrcode: null` and does not ask for
 the pairing again.
 
-**State:** response `{integration_id, instance, state, connection_state}`, with `state` in the Evolution vocabulary
-(`open`, `connecting`, `close`) and `connection_state` in ours (`connected`, `awaiting_scan`, `disconnected`; a value
-outside that vocabulary becomes `unknown`).
+**State:** response `{integration_id, instance, state, connection_state, phone, inbound}`, with `state` in the
+Evolution vocabulary (`open`, `connecting`, `close`) and `connection_state` in ours (`connected`,
+`awaiting_scan`, `disconnected`; a value outside that vocabulary becomes `unknown`). A missing instance is not
+an error: the route writes `disconnected` and answers `state: "close"`. `phone` is the connected number in
+digits or `null`; `inbound` is `ready` or `not_configured` as above.
+
+**Disconnect** is idempotent: an instance Evolution reports as missing or "is not connected" still ends the
+call with `connection_state` written as `disconnected`. Response `{integration_id, instance,
+connection_state: "disconnected", disconnected: true}`, plus `"already": "disconnected"` when the device was
+already disconnected (no audit row is written in that case).
 
 **Concurrency:** `qrcode` and `disconnect` require `If-Match` (428 without it, 412 `version_conflict` with an old
 version), but they **do not raise the version**: `connection_state` is an execution state, not a configuration edit —
