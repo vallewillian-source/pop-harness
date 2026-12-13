@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useMemo, useState, type FormEvent } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { SofaButton, SofaCheckbox, SofaField, SofaInput } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
+import type { TranslationKey } from "../../i18n/catalog";
 import { resolveDefaultOrgPath, useSession } from "../../session/Session";
 import {
     AccountLayout,
@@ -24,6 +25,30 @@ import {
     type SignupField,
     type SignupValues,
 } from "./authForm";
+import {
+    SITE_PLANS_URL,
+    signupPlanFromSearch,
+    type BillingCycle,
+    type SitePlan,
+} from "./plans";
+
+const PLAN_NAME_KEYS: Record<SitePlan, TranslationKey> = {
+    inicial: "login.planEyebrow",
+    expansao: "login.planExpansaoEyebrow",
+    operacoes: "login.planOperacoesEyebrow",
+};
+
+const PLAN_PRICE_KEYS: Record<SitePlan, Record<BillingCycle, TranslationKey>> = {
+    inicial: { mensal: "login.planPrice", anual: "login.planPriceInicialAnnual" },
+    expansao: {
+        mensal: "login.planPriceExpansaoMonthly",
+        anual: "login.planPriceExpansaoAnnual",
+    },
+    operacoes: {
+        mensal: "login.planPriceOperacoesMonthly",
+        anual: "login.planPriceOperacoesAnnual",
+    },
+};
 
 const FIELD_IDS: Record<SignupField, string> = {
     orgName: "poph-signup-org",
@@ -47,6 +72,8 @@ export function AccountSignup() {
     const { translate } = useI18n();
     const { signUp } = useSession();
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
+    const selection = useMemo(() => signupPlanFromSearch(searchParams), [searchParams]);
     const [values, setValues] = useState<SignupValues>(EMPTY);
     const [fields, setFields] = useState<FieldErrors<SignupField>>({});
     const [banner, setBanner] = useState<string | null>(null);
@@ -88,6 +115,8 @@ export function AccountSignup() {
                 email: values.email.trim(),
                 password: values.password,
                 accept_terms: values.terms,
+                plan_key: selection.planKey,
+                billing_cycle: selection.billingCycle,
             });
             navigate(resolveDefaultOrgPath(session.orgs), { replace: true });
         } catch (error) {
@@ -114,9 +143,16 @@ export function AccountSignup() {
                 />
                 <div className="poph-auth__plan" role="note">
                     <div className="poph-auth__plan-text">
-                        <span className="poph-auth__plan-name">{translate("login.planEyebrow")}</span>
-                        <div className="poph-auth__plan-price">{translate("login.planPrice")}</div>
+                        <span className="poph-auth__plan-name">
+                            {translate(PLAN_NAME_KEYS[selection.plan])}
+                        </span>
+                        <div className="poph-auth__plan-price">
+                            {translate(PLAN_PRICE_KEYS[selection.plan][selection.cycle])}
+                        </div>
                     </div>
+                    <a className="poph-auth__plan-change" href={SITE_PLANS_URL}>
+                        {translate("login.changePlan")}
+                    </a>
                 </div>
                 <FormAlert message={banner} />
                 <form className="poph-auth__form" onSubmit={submit} noValidate>

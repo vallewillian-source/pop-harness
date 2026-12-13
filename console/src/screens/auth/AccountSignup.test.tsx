@@ -29,9 +29,9 @@ function PanelOrg() {
     return <p>organization panel {orgId}</p>;
 }
 
-function build() {
+function build(entry = "/signup") {
     return render(
-        <MemoryRouter initialEntries={["/signup"]}>
+        <MemoryRouter initialEntries={[entry]}>
             <ThemeProvider>
                 <SessionProvider>
                 <Routes>
@@ -71,6 +71,37 @@ afterEach(() => {
 });
 
 describe("AccountSignup", () => {
+    it("opens on the plan and cycle chosen on the site and sends both to pop-auth", async () => {
+        const server = new FakeServer()
+            .respond("POST", "/v1/auth/signup", { status: 201, body: humanAuth() })
+            .respond("GET", "/admin/v1/orgs", {
+                status: 200,
+                body: { items: ORGS, next_cursor: null },
+            })
+            .install();
+        build("/signup?plano=expansao&ciclo=anual");
+
+        expect(screen.getByText(translate("login.planExpansaoEyebrow"))).toBeInTheDocument();
+        expect(screen.getByText(translate("login.planPriceExpansaoAnnual"))).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: translate("login.changePlan") })).toHaveAttribute(
+            "href",
+            "https://popatende.com.br/#planos",
+        );
+
+        await fill();
+        await userEvent.click(submitButton());
+
+        expect(await screen.findByText("organization panel org_nova")).toBeInTheDocument();
+        const signup = server.callsFor("POST", "/v1/auth/signup")[0];
+        expect(signup?.body).toMatchObject({ plan_key: "growth", billing_cycle: "annual" });
+    });
+
+    it("falls back to the entry plan on unknown plan and cycle values", () => {
+        build("/signup?plano=enterprise&ciclo=semestral");
+        expect(screen.getByText(translate("login.planEyebrow"))).toBeInTheDocument();
+        expect(screen.getByText(translate("login.planPrice"))).toBeInTheDocument();
+    });
+
     it("creates the organization and the owner, then opens the Console already signed in", async () => {
         const server = new FakeServer()
             .respond("POST", "/v1/auth/signup", { status: 201, body: humanAuth() })
@@ -92,6 +123,8 @@ describe("AccountSignup", () => {
             email: "ana@example.com",
             password: "uma senha longa",
             accept_terms: true,
+            plan_key: "starter",
+            billing_cycle: "monthly",
         });
         expect(signup?.credentials).toBe("include");
         expect(Object.keys(signup?.body as object)).toEqual([
@@ -100,6 +133,8 @@ describe("AccountSignup", () => {
             "email",
             "password",
             "accept_terms",
+            "plan_key",
+            "billing_cycle",
         ]);
 
         const recorded = JSON.parse(window.sessionStorage.getItem("poph-console.sessao") ?? "{}");

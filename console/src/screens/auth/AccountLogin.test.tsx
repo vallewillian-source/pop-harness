@@ -34,9 +34,9 @@ function PanelOrg() {
     return <p>organization panel {orgId}</p>;
 }
 
-function build() {
+function build(entry = "/login") {
     return render(
-        <MemoryRouter initialEntries={["/login"]}>
+        <MemoryRouter initialEntries={[entry]}>
             <ThemeProvider>
                 <SessionProvider>
                 <Routes>
@@ -112,6 +112,15 @@ describe("AccountLogin", () => {
         expect(
             screen.getByRole("button", { name: translate("login.hidePassword") }),
         ).toBeInTheDocument();
+    });
+
+    it("carries the plan and cycle from the site into the sign-up link", () => {
+        build("/login?plano=operacoes&ciclo=anual");
+
+        expect(screen.getByRole("link", { name: translate("login.createAccount") })).toHaveAttribute(
+            "href",
+            "/signup?plano=operacoes&ciclo=anual",
+        );
     });
 
     it("links to sign-up and to password recovery", async () => {
