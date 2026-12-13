@@ -162,12 +162,16 @@ export type WhatsappQr = {
     connection_state: string;
     instance?: string;
     "expires_at"?: string | null;
+    phone?: string | null;
+    inbound?: "ready" | "not_configured" | string;
 };
 
 export type WhatsappState = {
     state: string;
     connection_state: string;
     instance?: string;
+    phone?: string | null;
+    inbound?: "ready" | "not_configured" | string;
 };
 
 export type WhatsappDisconnect = {
