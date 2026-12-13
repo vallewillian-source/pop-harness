@@ -544,7 +544,35 @@ impl Scenario {
             disable: Some(disable),
         };
         scenario.wait_for_start().await;
+        scenario.settle_startup(webhook_base_url.is_some()).await;
         scenario
+    }
+
+    async fn settle_startup(&self, expect_webhooks: bool) {
+        if expect_webhooks {
+            let expected_startup_webhooks = 2;
+            for _ in 0..500 {
+                if self.evo.read(|e| e.webhook_calls.len()) >= expected_startup_webhooks {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            assert!(
+                self.evo.read(|e| e.webhook_calls.len()) >= expected_startup_webhooks,
+                "startup webhook registration did not settle: {:?}",
+                self.evo.read(|e| e.webhook_calls.clone())
+            );
+        }
+        self.evo.with(|state| {
+            state.sequence.clear();
+            state.webhook_calls.clear();
+            state.settings_calls.clear();
+            state.created_bodies.clear();
+            state.created = 0;
+            state.pairings = 0;
+            state.states = 0;
+            state.deslogadas = 0;
+        });
     }
 
     async fn wait_for_start(&self) {
@@ -1161,6 +1189,7 @@ async fn qrcode_and_state_carry_phone_and_inbound() {
         e.open_conversation = false;
         e.instance_name = Some("loja".to_owned());
     });
+    let webhooks_before = ready.evo.read(|e| e.webhook_calls.len());
     let ready_state = ready
         .ask(
             Method::GET,
@@ -1173,8 +1202,9 @@ async fn qrcode_and_state_carry_phone_and_inbound() {
     assert_eq!(ready_state.status, StatusCode::OK, "{}", ready_state.raw);
     assert_eq!(ready_state.body["inbound"], "ready");
     assert_eq!(ready_state.body["phone"], OWNER_PHONE);
-    assert!(
-        ready.evo.read(|e| e.webhook_calls.is_empty()),
+    assert_eq!(
+        ready.evo.read(|e| e.webhook_calls.len()),
+        webhooks_before,
         "reading the state does not register the webhook: {:?}",
         ready.evo.read(|e| e.webhook_calls.clone())
     );
