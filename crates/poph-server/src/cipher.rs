@@ -1,13 +1,17 @@
 use std::collections::BTreeMap;
 
+use poph_types::{IntegrationId, OrgId, Secret};
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use ring::hkdf::{HKDF_SHA256, KeyType, Salt};
+use ring::hmac::{HMAC_SHA256, Key as HmacKey, sign as hmac_sign};
 use ring::rand::{SecureRandom, SystemRandom};
 
 pub const KEY_VAR: &str = "POPH_CIPHER_KEY";
 
 const SAL: &[u8] = b"poph/integracao/segredos/v1";
 const INFO: &[u8] = b"aes-256-gcm";
+const WEBHOOK_SAL: &[u8] = b"poph/evolution/webhook/v1";
+const WEBHOOK_INFO: &[u8] = b"hmac-sha256";
 const NONCE_LEN: usize = 12;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +47,7 @@ impl KeyType for TrintaEDois {
 #[derive(Clone)]
 pub struct CipherKey {
     key: LessSafeKey,
+    webhook_hmac_key: [u8; 32],
 }
 
 impl std::fmt::Debug for CipherKey {
@@ -66,9 +71,30 @@ impl CipherKey {
             .map_err(|_| CipherFailure::MissingKey)?;
         let without_key =
             UnboundKey::new(&AES_256_GCM, &bytes).map_err(|_| CipherFailure::MissingKey)?;
+        let webhook_salt = Salt::new(HKDF_SHA256, WEBHOOK_SAL);
+        let webhook_prk = webhook_salt.extract(value.as_bytes());
+        let webhook_okm = webhook_prk
+            .expand(&[WEBHOOK_INFO], TrintaEDois)
+            .map_err(|_| CipherFailure::MissingKey)?;
+        let mut webhook_hmac_key = [0u8; 32];
+        webhook_okm
+            .fill(&mut webhook_hmac_key)
+            .map_err(|_| CipherFailure::MissingKey)?;
         Ok(Self {
             key: LessSafeKey::new(without_key),
+            webhook_hmac_key,
         })
+    }
+
+    pub fn webhook_secret(&self, org: OrgId, integration: IntegrationId) -> Secret {
+        let message = format!("{}\0{}", org, integration);
+        let key = HmacKey::new(HMAC_SHA256, &self.webhook_hmac_key);
+        let signature = hmac_sign(&key, message.as_bytes());
+        let mut hex = String::with_capacity(64);
+        for byte in signature.as_ref() {
+            hex.push_str(&format!("{byte:02x}"));
+        }
+        Secret::new(hex)
     }
 
     pub fn from_environment() -> Option<Self> {
@@ -172,6 +198,40 @@ mod tests {
         ));
         let key = CipherKey::derive("chave").expect("chave");
         assert_eq!(key.decifrar(&[0u8; 3]), Err(CipherFailure::InvalidBlob));
+    }
+
+    #[test]
+    fn webhook_secret_is_deterministic_and_scoped() {
+        let key = CipherKey::derive("test-key-of-hr44c").expect("chave");
+        let org = OrgId::generate();
+        let integration = IntegrationId::generate();
+        let secret = key.webhook_secret(org, integration);
+        let value = secret.expose().clone();
+        assert_eq!(value.len(), 64);
+        assert!(
+            value
+                .chars()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+        );
+        assert_eq!(key.webhook_secret(org, integration).expose().clone(), value);
+        assert_ne!(
+            key.webhook_secret(OrgId::generate(), integration)
+                .expose()
+                .clone(),
+            value
+        );
+        assert_ne!(
+            key.webhook_secret(org, IntegrationId::generate())
+                .expose()
+                .clone(),
+            value
+        );
+        let other = CipherKey::derive("other-key").expect("chave");
+        assert_ne!(
+            other.webhook_secret(org, integration).expose().clone(),
+            value
+        );
+        assert!(!format!("{secret:?}").contains(&value));
     }
 
     #[test]

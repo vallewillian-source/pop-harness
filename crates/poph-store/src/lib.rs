@@ -408,4 +408,4 @@ fn prepare(
 }
 
 mod admin_integrations;
-pub use admin_integrations::{AdminIntegration, IntegrationChange};
+pub use admin_integrations::{AdminIntegration, IntegrationChange, WhatsAppIntegration};

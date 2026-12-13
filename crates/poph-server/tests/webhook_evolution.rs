@@ -9,10 +9,14 @@ use axum::Router;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::post;
-use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient};
+use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient, SECRET_HEADER};
 use poph_server::ServerState;
-use poph_server::evolution::{EvolutionChannel, channels_from_config};
-use poph_store::{NewAgent, NewOrg, Page, Store};
+use poph_server::cipher::CipherKey;
+use poph_server::evolution::{
+    EvolutionChannel, EvolutionRuntime, Registration, WhatsAppResolver, channels_from_config,
+    effective_instance_name, reconcile_webhooks, register_webhook,
+};
+use poph_store::{IntegrationChange, NewAgent, NewOrg, Page, Store};
 use poph_types::config::{EvolutionConfig, EvolutionInstanceConfig};
 use poph_types::{AgentId, HarnessConfig, IntegrationId, MessageId, OrgId, Secret};
 use reqwest::Client;
@@ -845,6 +849,7 @@ fn config_with_instances(instances: Vec<EvolutionInstanceConfig>) -> HarnessConf
     HarnessConfig {
         evolution: Some(EvolutionConfig {
             url_base: "http://127.0.0.1:18081".to_owned(),
+            webhook_base_url: None,
             instances,
         }),
         ..Default::default()
@@ -1318,4 +1323,868 @@ async fn org_without_module_keeps_discarding_from_me() {
         c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"),
         0
     );
+}
+
+const CIPHER_TEST_VALUE: &str = "wa02-test-cipher-key";
+
+type CapturedWebhookCalls = Arc<Mutex<Vec<(String, Option<String>, Value)>>>;
+
+#[derive(Clone)]
+struct FakeWebhookCapture {
+    calls: CapturedWebhookCalls,
+}
+
+async fn capture_set_webhook(
+    State(fake): State<FakeWebhookCapture>,
+    Path(instance): Path<String>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<Value>,
+) -> (StatusCode, Json<Value>) {
+    let secret = headers
+        .get(SECRET_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
+    fake.calls
+        .lock()
+        .unwrap()
+        .push((instance.clone(), secret, body));
+    if instance == "fail-instance" {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"message": "fake failure"})),
+        );
+    }
+    (StatusCode::OK, Json(json!({"ok": true})))
+}
+
+async fn start_fake_evolution_capturing() -> (String, CapturedWebhookCalls) {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let router = Router::new()
+        .route("/webhook/set/{instance}", post(capture_set_webhook))
+        .with_state(FakeWebhookCapture {
+            calls: Arc::clone(&calls),
+        });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("ephemeral port of the capturing fake Evolution");
+    let address = listener
+        .local_addr()
+        .expect("address of the capturing fake");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+    (format!("http://{address}"), calls)
+}
+
+struct DbScenario {
+    base: String,
+    client: Client,
+    folder: PathBuf,
+    store: Arc<Store>,
+    state: ServerState,
+    org: OrgId,
+    agent: AgentId,
+    integration: IntegrationId,
+    archived_integration: Option<IntegrationId>,
+    evolution_url: String,
+    cipher: CipherKey,
+    captured: CapturedWebhookCalls,
+    disable: Option<oneshot::Sender<()>>,
+}
+
+impl DbScenario {
+    async fn new(label: &str, webhook_base_url: Option<&str>) -> Self {
+        Self::new_inner(label, webhook_base_url, false, true).await
+    }
+
+    async fn new_without_cipher(label: &str, webhook_base_url: Option<&str>) -> Self {
+        Self::new_inner(label, webhook_base_url, false, false).await
+    }
+
+    async fn new_with_archived_declared(label: &str, webhook_base_url: Option<&str>) -> Self {
+        Self::new_inner(label, webhook_base_url, true, true).await
+    }
+
+    async fn new_inner(
+        label: &str,
+        webhook_base_url: Option<&str>,
+        archived_declared: bool,
+        use_cipher: bool,
+    ) -> Self {
+        captured_logs();
+        let stamp = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let folder = std::env::temp_dir().join(format!(
+            "poph-webhook-db-{label}-{}-{stamp}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(folder.join("dados")).expect("data folder");
+
+        let (evolution_url, captured) = start_fake_evolution_capturing().await;
+
+        let mut config = HarnessConfig::default();
+        config.data.directory = folder.join("dados");
+        config.server.port = 7480;
+        config.evolution = Some(EvolutionConfig {
+            url_base: evolution_url.clone(),
+            webhook_base_url: webhook_base_url.map(str::to_owned),
+            instances: Vec::new(),
+        });
+        config.validate().expect("valid configuration");
+
+        let store = Arc::new(Store::open(&config).expect("opens the database"));
+        let org = store
+            .orgs()
+            .create(NewOrg {
+                name: "Loja Banco".to_owned(),
+                slug: "loja-banco".to_owned(),
+                config_json: String::new(),
+            })
+            .expect("creates the org")
+            .id;
+        let agent = store
+            .agents()
+            .create(
+                org,
+                NewAgent {
+                    name: "Atendente Banco".to_owned(),
+                    slug: "atendente-banco".to_owned(),
+                    ..Default::default()
+                },
+            )
+            .expect("creates the agent")
+            .id;
+        let integration: IntegrationId = store
+            .create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned())
+            .expect("creates the integration")
+            .id
+            .parse()
+            .expect("integration id");
+
+        let archived_integration = if archived_declared {
+            Some(
+                store
+                    .create_integration(org, agent, "whatsapp".to_owned(), "archived".to_owned())
+                    .expect("creates the archived integration")
+                    .id
+                    .parse()
+                    .expect("archived integration id"),
+            )
+        } else {
+            None
+        };
+        let declared: Vec<EvolutionChannel> = archived_integration
+            .map(|archived| EvolutionChannel {
+                org,
+                instance: "archived-loja".to_owned(),
+                integration: archived,
+                secret: Some(Secret::new(WEBHOOK_SECRET.to_owned())),
+                client: None,
+                attachment_limit: ATTACHMENT_CAP,
+            })
+            .into_iter()
+            .collect();
+
+        let cipher = CipherKey::derive(CIPHER_TEST_VALUE).expect("cipher key");
+        let runtime =
+            EvolutionRuntime::new(evolution_url.clone(), Secret::new(EVOLUTION_KEY.to_owned()))
+                .expect("Evolution runtime");
+        let state = ServerState::new(Arc::clone(&store), config)
+            .expect("server state")
+            .with_encryption_key(use_cipher.then(|| cipher.clone()))
+            .with_evolution_runtime(runtime)
+            .with_evolution_channels(declared);
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
+        let (disable, signal) = oneshot::channel();
+        let serving_state = state.clone();
+        tokio::spawn(async move {
+            let _ = poph_server::serve_at(listener, serving_state, async {
+                let _ = signal.await;
+            })
+            .await;
+        });
+
+        let scenario = Self {
+            base: format!("http://{address}"),
+            client: Client::builder()
+                .timeout(Duration::from_secs(20))
+                .build()
+                .expect("HTTP client"),
+            folder,
+            store,
+            state,
+            org,
+            agent,
+            integration,
+            archived_integration,
+            evolution_url,
+            cipher,
+            captured,
+            disable: Some(disable),
+        };
+        scenario.wait_until_up().await;
+        scenario
+    }
+
+    async fn wait_until_up(&self) {
+        for _ in 0..500 {
+            if let Ok(r) = self
+                .client
+                .get(format!("{}/healthz", self.base))
+                .send()
+                .await
+                && r.status().is_success()
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("server did not start");
+    }
+
+    fn derived_instance(&self) -> String {
+        format!("poph-{}", self.integration.to_string().replace('-', ""))
+    }
+
+    fn derived_secret(&self) -> String {
+        self.cipher
+            .webhook_secret(self.org, self.integration)
+            .expose()
+            .clone()
+    }
+
+    async fn webhook(
+        &self,
+        instance: &str,
+        org: &str,
+        secret: Option<&str>,
+        body: Value,
+    ) -> Response {
+        let mut http_request = self
+            .client
+            .post(format!("{}/webhook/evolution/{org}/{instance}", self.base));
+        if let Some(secret) = secret {
+            http_request = http_request.header(SECRET_HEADER, secret);
+        }
+        let response = http_request
+            .json(&body)
+            .send()
+            .await
+            .expect("webhook response");
+        let status = response.status();
+        let raw = response.text().await.expect("response body");
+        let body = serde_json::from_str(&raw).unwrap_or(Value::Null);
+        Response { status, body, raw }
+    }
+
+    fn pending_count(&self) -> u64 {
+        self.store
+            .inbox()
+            .count_pending(self.org)
+            .expect("inbox count")
+    }
+}
+
+impl Drop for DbScenario {
+    fn drop(&mut self) {
+        if let Some(disable) = self.disable.take() {
+            let _ = disable.send(());
+        }
+        let _ = fs::remove_dir_all(&self.folder);
+    }
+}
+
+#[test]
+fn effective_instance_name_prefers_configuration_then_declared_then_derived() {
+    let integration = IntegrationId::generate();
+    let derived = format!("poph-{}", integration.to_string().replace('-', ""));
+    assert_eq!(
+        effective_instance_name(
+            &json!({"evolution_instance_name": " configured-name "}),
+            Some("declared-name"),
+            integration,
+        ),
+        "configured-name"
+    );
+    assert_eq!(
+        effective_instance_name(&json!({}), Some(" declared-name "), integration),
+        "declared-name"
+    );
+    assert_eq!(
+        effective_instance_name(
+            &json!({"evolution_instance_name": "  "}),
+            Some("declared-name"),
+            integration,
+        ),
+        "declared-name"
+    );
+    assert_eq!(
+        effective_instance_name(&json!({}), None, integration),
+        derived
+    );
+}
+
+#[test]
+fn webhook_base_url_validation_requires_absolute_http_url_with_host() {
+    let mut config = config_with_instances(Vec::new());
+    config
+        .evolution
+        .as_mut()
+        .expect("evolution config")
+        .webhook_base_url = Some("https://harness.example.test/".to_owned());
+    config.validate().expect("absolute https URL is valid");
+
+    for valid in [
+        "http://192.0.2.10:18493",
+        "https://harness.example.test/base/path/",
+        "http://harness.example.test:8080",
+    ] {
+        let mut config = config_with_instances(Vec::new());
+        config
+            .evolution
+            .as_mut()
+            .expect("evolution config")
+            .webhook_base_url = Some(valid.to_owned());
+        config.validate().expect("valid webhook base URL");
+    }
+
+    for invalid in [
+        "harness.example.test",
+        "http://",
+        "https://exa mple.test",
+        "ftp://harness.example.test",
+        "   ",
+        "http://host?x=1",
+        "http://host#f",
+        "http://user@host",
+        "http://host:banana",
+        "http://host:99999",
+        "http://host:",
+        "http://user:pass@host:8080/path",
+    ] {
+        let mut config = config_with_instances(Vec::new());
+        config
+            .evolution
+            .as_mut()
+            .expect("evolution config")
+            .webhook_base_url = Some(invalid.to_owned());
+        assert!(config.validate().is_err(), "`{invalid}` must be refused");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn database_integration_without_declaration_receives_signed_message() {
+    let c = DbScenario::new("receive", Some("http://harness.test")).await;
+    let instance = c.derived_instance();
+    let secret = c.derived_secret();
+    let response = c
+        .webhook(
+            &instance,
+            &c.org.to_string(),
+            Some(&secret),
+            text_event("MSG-DB-1", "Hi from the database channel"),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["situation"], "new");
+    assert!(
+        !response.raw.contains(&secret),
+        "the derived secret is not in the response"
+    );
+    assert_eq!(c.pending_count(), 1, "one inbox row for that channel");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn database_integration_rejects_other_org_secret_and_missing_header() {
+    let c = DbScenario::new("reject", Some("http://harness.test")).await;
+    let instance = c.derived_instance();
+    let other_org_secret = c
+        .cipher
+        .webhook_secret(OrgId::generate(), c.integration)
+        .expose()
+        .clone();
+    let wrong = c
+        .webhook(
+            &instance,
+            &c.org.to_string(),
+            Some(&other_org_secret),
+            text_event("MSG-DB-2", "oi"),
+        )
+        .await;
+    assert_eq!(wrong.status, StatusCode::UNAUTHORIZED, "{}", wrong.raw);
+
+    let missing = c
+        .webhook(
+            &instance,
+            &c.org.to_string(),
+            None,
+            text_event("MSG-DB-3", "oi"),
+        )
+        .await;
+    assert_eq!(missing.status, StatusCode::UNAUTHORIZED, "{}", missing.raw);
+    assert_eq!(c.pending_count(), 0, "nothing recorded");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn database_integration_state_events_update_connection_state() {
+    let c = DbScenario::new("state", Some("http://harness.test")).await;
+    let instance = c.derived_instance();
+    let secret = c.derived_secret();
+    let org = c.org.to_string();
+
+    let qr = json!({
+        "event": "qrcode.updated",
+        "instance": instance,
+        "data": {"qrcode": {"base64": "qr-code-value"}}
+    });
+    let response = c.webhook(&instance, &org, Some(&secret), qr).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["effect"], "state");
+    let after_qr = c
+        .store
+        .get_integration(c.org, c.agent, c.integration)
+        .expect("reads the integration");
+    assert_eq!(after_qr.connection_state, "awaiting_scan");
+
+    let open = c
+        .webhook(&instance, &org, Some(&secret), state_event("open"))
+        .await;
+    assert_eq!(open.status, StatusCode::OK, "{}", open.raw);
+    let after_open = c
+        .store
+        .get_integration(c.org, c.agent, c.integration)
+        .expect("reads the integration");
+    assert_eq!(after_open.connection_state, "connected");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn archived_and_unknown_database_instances_give_404() {
+    let c = DbScenario::new("archived", Some("http://harness.test")).await;
+    let archived: IntegrationId = c
+        .store
+        .create_integration(c.org, c.agent, "whatsapp".to_owned(), "archived".to_owned())
+        .expect("creates the archived integration")
+        .id
+        .parse()
+        .expect("archived integration id");
+    let archived_instance = format!("poph-{}", archived.to_string().replace('-', ""));
+    let archived_secret = c.cipher.webhook_secret(c.org, archived).expose().clone();
+    let response = c
+        .webhook(
+            &archived_instance,
+            &c.org.to_string(),
+            Some(&archived_secret),
+            text_event("MSG-DB-4", "oi"),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::NOT_FOUND, "{}", response.raw);
+
+    let unknown = c
+        .webhook(
+            "poph-does-not-exist",
+            &c.org.to_string(),
+            Some(&c.derived_secret()),
+            text_event("MSG-DB-5", "oi"),
+        )
+        .await;
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND, "{}", unknown.raw);
+    assert_eq!(c.pending_count(), 0, "nothing recorded");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn register_webhook_posts_callback_with_derived_secret_to_fake_evolution() {
+    let c = DbScenario::new("register", Some("http://harness.test")).await;
+    let resolver = c.state.whatsapp_resolver();
+    let channel = resolver
+        .by_integration(c.org, c.integration)
+        .expect("database channel resolves");
+    assert_eq!(channel.instance, c.derived_instance());
+    let result = register_webhook(&resolver, &channel).await;
+    assert!(matches!(result, Ok(Registration::Registered)));
+
+    let calls = c.captured.lock().unwrap();
+    assert_eq!(calls.len(), 1, "one set webhook call: {calls:?}");
+    let (instance, _http_secret_header, body) = &calls[0];
+    assert_eq!(instance, &c.derived_instance());
+    assert_eq!(
+        body["webhook"]["url"],
+        format!(
+            "http://harness.test/webhook/evolution/{}/{}",
+            c.org,
+            c.derived_instance()
+        )
+    );
+    assert_eq!(
+        body["webhook"]["headers"][SECRET_HEADER],
+        c.derived_secret()
+    );
+    let events: Vec<&str> = body["webhook"]["events"]
+        .as_array()
+        .expect("events array")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(
+        events,
+        vec!["MESSAGES_UPSERT", "CONNECTION_UPDATE", "QRCODE_UPDATED"]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn register_webhook_without_base_url_is_not_configured_and_does_not_call() {
+    let c = DbScenario::new("register-none", None).await;
+    let resolver = c.state.whatsapp_resolver();
+    let channel = resolver
+        .by_integration(c.org, c.integration)
+        .expect("database channel resolves");
+    let result = register_webhook(&resolver, &channel).await;
+    assert!(matches!(result, Ok(Registration::NotConfigured)));
+    assert!(
+        c.captured.lock().unwrap().is_empty(),
+        "the fake Evolution was not called"
+    );
+}
+
+fn failing_channel(c: &DbScenario) -> EvolutionChannel {
+    let client = EvolutionClient::new(
+        ConfigEvolution::new(
+            c.evolution_url.clone(),
+            "fail-instance",
+            Secret::new(EVOLUTION_KEY.to_owned()),
+        )
+        .expect("fake Evolution configuration"),
+    )
+    .expect("fake Evolution client");
+    EvolutionChannel {
+        org: c.org,
+        instance: "fail-instance".to_owned(),
+        integration: IntegrationId::generate(),
+        secret: Some(Secret::new(WEBHOOK_SECRET.to_owned())),
+        client: Some(client),
+        attachment_limit: ATTACHMENT_CAP,
+    }
+}
+
+fn manual_resolver(c: &DbScenario, declared: Vec<EvolutionChannel>) -> WhatsAppResolver {
+    let runtime = EvolutionRuntime::new(
+        c.evolution_url.clone(),
+        Secret::new(EVOLUTION_KEY.to_owned()),
+    )
+    .expect("Evolution runtime");
+    WhatsAppResolver::new(
+        Arc::clone(&c.store),
+        declared,
+        Some(Arc::new(runtime)),
+        Some(Arc::new(c.cipher.clone())),
+        Some("http://harness.test".to_owned()),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn malformed_legacy_row_does_not_disable_database_resolution() {
+    let c = DbScenario::new("legacy-row", Some("http://harness.test")).await;
+    rusqlite::Connection::open(c.store.harness_path())
+        .expect("opens the database to seed the legacy row")
+        .execute(
+            "INSERT INTO integrations (id, org_id, agent_id, kind, status, config_json, secrets_enc, created_at, updated_at) SELECT 'legacy-fake-id', org_id, agent_id, kind, status, config_json, NULL, created_at, updated_at FROM integrations WHERE id = ?1",
+            [c.integration.to_string()],
+        )
+        .expect("seeds the malformed legacy row");
+
+    let rows = c
+        .store
+        .list_whatsapp_integrations()
+        .expect("listing tolerates the malformed row");
+    assert_eq!(rows.len(), 1, "only the valid row is listed");
+    assert_eq!(rows[0].id, c.integration);
+
+    let instance = c.derived_instance();
+    let secret = c.derived_secret();
+    let response = c
+        .webhook(
+            &instance,
+            &c.org.to_string(),
+            Some(&secret),
+            text_event("MSG-DB-LEGACY-1", "Hi despite the legacy row"),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(c.pending_count(), 1, "the valid channel still receives");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn declared_channel_for_archived_integration_gives_404() {
+    let c =
+        DbScenario::new_with_archived_declared("archived-declared", Some("http://harness.test"))
+            .await;
+    assert!(c.archived_integration.is_some());
+    let org = c.org.to_string();
+    let message = c
+        .webhook(
+            "archived-loja",
+            &org,
+            Some(WEBHOOK_SECRET),
+            text_event("MSG-DB-ARCH-1", "oi"),
+        )
+        .await;
+    assert_eq!(message.status, StatusCode::NOT_FOUND, "{}", message.raw);
+    let wrong_secret = c
+        .webhook(
+            "archived-loja",
+            &org,
+            Some("wrong-secret"),
+            text_event("MSG-DB-ARCH-2", "oi"),
+        )
+        .await;
+    assert_eq!(
+        wrong_secret.status,
+        StatusCode::NOT_FOUND,
+        "an archived declared channel leaks no existence through 401: {}",
+        wrong_secret.raw
+    );
+    let state = c
+        .webhook(
+            "archived-loja",
+            &org,
+            Some(WEBHOOK_SECRET),
+            state_event("open"),
+        )
+        .await;
+    assert_eq!(state.status, StatusCode::NOT_FOUND, "{}", state.raw);
+    assert_eq!(c.pending_count(), 0, "nothing recorded");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn all_emits_one_channel_per_integration_when_names_conflict() {
+    let c = DbScenario::new("all-conflict", Some("http://harness.test")).await;
+    let current = c
+        .store
+        .get_integration(c.org, c.agent, c.integration)
+        .expect("reads the integration");
+    c.store
+        .update_integration(
+            c.org,
+            c.agent,
+            c.integration,
+            IntegrationChange {
+                version: current.version,
+                status: None,
+                state: None,
+                configuration: Some(&json!({"evolution_instance_name": "configured-a"})),
+                secrets: None,
+            },
+        )
+        .expect("sets the configured instance name");
+
+    let declared = EvolutionChannel {
+        org: c.org,
+        instance: "declared-b".to_owned(),
+        integration: c.integration,
+        secret: Some(Secret::new(WEBHOOK_SECRET.to_owned())),
+        client: None,
+        attachment_limit: ATTACHMENT_CAP,
+    };
+    let resolver = manual_resolver(&c, vec![declared]);
+    let channels = resolver.all();
+    let for_integration: Vec<&EvolutionChannel> = channels
+        .iter()
+        .filter(|channel| channel.org == c.org && channel.integration == c.integration)
+        .collect();
+    assert_eq!(
+        for_integration.len(),
+        1,
+        "one channel per integration: {channels:?}"
+    );
+    let by_integration = resolver
+        .by_integration(c.org, c.integration)
+        .expect("channel by integration");
+    assert_eq!(for_integration[0].instance, by_integration.instance);
+    assert_eq!(
+        channels.len(),
+        1,
+        "no second channel for the same integration"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn database_channel_without_cipher_key_fails_closed_with_401() {
+    let c = DbScenario::new_without_cipher("no-cipher", Some("http://harness.test")).await;
+    let instance = c.derived_instance();
+    let resolved = c
+        .state
+        .whatsapp_resolver()
+        .by_instance(&c.org.to_string(), &instance)
+        .expect("database channel resolves without a cipher key");
+    assert!(resolved.secret.is_none(), "no cipher key means no secret");
+
+    let secret = c.derived_secret();
+    let signed = c
+        .webhook(
+            &instance,
+            &c.org.to_string(),
+            Some(&secret),
+            text_event("MSG-DB-NOCIPHER-1", "oi"),
+        )
+        .await;
+    assert_eq!(signed.status, StatusCode::UNAUTHORIZED, "{}", signed.raw);
+    let missing = c
+        .webhook(
+            &instance,
+            &c.org.to_string(),
+            None,
+            text_event("MSG-DB-NOCIPHER-2", "oi"),
+        )
+        .await;
+    assert_eq!(missing.status, StatusCode::UNAUTHORIZED, "{}", missing.raw);
+    assert_eq!(c.pending_count(), 0, "nothing recorded");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn same_instance_name_resolves_per_org_and_other_org_path_gives_404() {
+    let c = DbScenario::new("cross-org", Some("http://harness.test")).await;
+    let current = c
+        .store
+        .get_integration(c.org, c.agent, c.integration)
+        .expect("reads the integration");
+    c.store
+        .update_integration(
+            c.org,
+            c.agent,
+            c.integration,
+            IntegrationChange {
+                version: current.version,
+                status: None,
+                state: None,
+                configuration: Some(&json!({"evolution_instance_name": "shared-instance"})),
+                secrets: None,
+            },
+        )
+        .expect("sets the shared instance name");
+
+    let org2 = c
+        .store
+        .orgs()
+        .create(NewOrg {
+            name: "Outra Loja".to_owned(),
+            slug: "outra-loja".to_owned(),
+            config_json: String::new(),
+        })
+        .expect("creates the second org")
+        .id;
+    let agent2 = c
+        .store
+        .agents()
+        .create(
+            org2,
+            NewAgent {
+                name: "Atendente Outra".to_owned(),
+                slug: "atendente-outra".to_owned(),
+                ..Default::default()
+            },
+        )
+        .expect("creates the second agent")
+        .id;
+    let integration2: IntegrationId = c
+        .store
+        .create_integration_with_config(
+            org2,
+            agent2,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({"evolution_instance_name": "shared-instance"}),
+            None,
+        )
+        .expect("creates the second integration")
+        .id
+        .parse()
+        .expect("second integration id");
+    let secret1 = c.derived_secret();
+    let secret2 = c.cipher.webhook_secret(org2, integration2).expose().clone();
+
+    let first = c
+        .webhook(
+            "shared-instance",
+            &c.org.to_string(),
+            Some(&secret1),
+            text_event("MSG-XO-1", "first org"),
+        )
+        .await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.raw);
+    let second = c
+        .webhook(
+            "shared-instance",
+            &org2.to_string(),
+            Some(&secret2),
+            text_event("MSG-XO-2", "second org"),
+        )
+        .await;
+    assert_eq!(second.status, StatusCode::OK, "{}", second.raw);
+    assert_eq!(c.pending_count(), 1, "one pending in the first org");
+    assert_eq!(
+        c.store
+            .inbox()
+            .count_pending(org2)
+            .expect("second org inbox"),
+        1,
+        "one pending in the second org"
+    );
+
+    let swapped = c
+        .webhook(
+            "shared-instance",
+            &c.org.to_string(),
+            Some(&secret2),
+            text_event("MSG-XO-3", "swapped secret"),
+        )
+        .await;
+    assert_eq!(swapped.status, StatusCode::UNAUTHORIZED, "{}", swapped.raw);
+
+    let derived2 = format!("poph-{}", integration2.to_string().replace('-', ""));
+    let other_org_path = c
+        .webhook(
+            &derived2,
+            &c.org.to_string(),
+            Some(&secret2),
+            text_event("MSG-XO-4", "wrong org path"),
+        )
+        .await;
+    assert_eq!(
+        other_org_path.status,
+        StatusCode::NOT_FOUND,
+        "{}",
+        other_org_path.raw
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reconcile_webhooks_counts_and_continues_after_a_failure() {
+    let c = DbScenario::new("reconcile", Some("http://harness.test")).await;
+    let resolver = manual_resolver(&c, vec![failing_channel(&c)]);
+    let summary = reconcile_webhooks(&resolver).await;
+    assert_eq!(summary.registered, 1, "the database channel registers");
+    assert_eq!(summary.failed, 1, "the failing channel is counted");
+    assert_eq!(summary.not_configured, 0);
+    let calls = c.captured.lock().unwrap();
+    assert!(
+        calls
+            .iter()
+            .any(|(instance, _, _)| instance == &c.derived_instance()),
+        "registration continued to the good channel after the failure: {calls:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn register_webhook_propagates_fake_500_as_error() {
+    let c = DbScenario::new("register-500", Some("http://harness.test")).await;
+    let bad = failing_channel(&c);
+    let resolver = manual_resolver(&c, Vec::new());
+    let result = register_webhook(&resolver, &bad).await;
+    assert!(result.is_err(), "a fake 500 is an error, not NotConfigured");
 }
