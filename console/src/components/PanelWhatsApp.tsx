@@ -34,6 +34,8 @@ export const INTERVAL_QUERY_MS = 4_000;
 
 export const MAXIMUM_QUERIES = 45;
 
+export const QR_REFRESH_MS = 20_000;
+
 function withoutDescribedBy(control: SofaFieldControlProps) {
     const { describedBy, ...rest } = control;
     return { ...rest, "aria-describedby": describedBy };
@@ -128,6 +130,8 @@ export function PanelWhatsApp({
                 state: response.state,
                 connection_state: response.connection_state,
                 instance: response.instance,
+                phone: response.phone,
+                inbound: response.inbound,
             });
             onUpdateIntegration({
                 ...integrationRef.current,
@@ -257,6 +261,51 @@ export function PanelWhatsApp({
 
     const base64 = qr?.qrcode?.base64 ?? null;
     const round = qr?.qrcode?.count ?? null;
+    const connectedPhone = qr?.phone || stateLive?.phone || "";
+    const inboundNow = qr?.inbound || stateLive?.inbound || null;
+
+    const copyPairingCode = () => {
+        if (!qr?.pairing_code) return;
+        try {
+            void navigator.clipboard?.writeText(qr.pairing_code).catch(() => undefined);
+        } catch {
+            return;
+        }
+    };
+
+    useEffect(() => {
+        if (!loopActive || !waitingRead || qr === null) return;
+        let live = true;
+        const interval = window.setInterval(() => {
+            const typed = number.trim();
+            const digits = NUMBER_WHATSAPP.test(typed) ? typed : undefined;
+            void generateWhatsappQr(org, agent, id, version, digits)
+                .then((response) => {
+                    if (!live) return;
+                    setQr(response);
+                    setStateLive({
+                        state: response.state,
+                        connection_state: response.connection_state,
+                        instance: response.instance,
+                        phone: response.phone,
+                        inbound: response.inbound,
+                    });
+                    onUpdateIntegration({
+                        ...integrationRef.current,
+                        connection_state: response.connection_state,
+                    });
+                    if (response.connection_state !== "awaiting_scan") {
+                        setLoopActive(false);
+                        setQr(null);
+                    }
+                })
+                .catch(() => undefined);
+        }, QR_REFRESH_MS);
+        return () => {
+            live = false;
+            window.clearInterval(interval);
+        };
+    }, [loopActive, waitingRead, qr !== null, org, agent, id, version, number, onUpdateIntegration]);
 
     return (
         <div className="poph-whatsapp">
@@ -276,7 +325,22 @@ export function PanelWhatsApp({
                         {t("integrations.whatsappInstanceLabel", { instance: qr.instance })}
                     </span>
                 )}
+                {connectedPhone !== "" && (
+                    <span className="poph-whatsapp__connected-phone">
+                        {t("whatsapp.connectedNumber")}: <strong>{connectedPhone}</strong>
+                    </span>
+                )}
             </div>
+
+            {inboundNow === "not_configured" && (
+                <SofaBanner tone="warn" title={t("whatsapp.inboundWarningTitle")}>
+                    {t("whatsapp.inboundWarningText")}
+                </SofaBanner>
+            )}
+
+            <p className="poph-whatsapp__groups-note poph-mono-muted" style={{ margin: 0 }}>
+                {t("whatsapp.groupsIgnoredNote")}
+            </p>
 
             <SofaField
                 label={t("integrations.whatsappPhoneLabel")}
@@ -377,7 +441,10 @@ export function PanelWhatsApp({
                         {qr?.pairing_code && (
                             <span>
                                 {t("integrations.whatsappPairingCode")}{" "}
-                                <code className="poph-mono-muted">{qr.pairing_code}</code>
+                                <code className="poph-mono-muted">{qr.pairing_code}</code>{" "}
+                                <SofaButton variant="subtle" size="sm" onClick={copyPairingCode}>
+                                    {t("whatsapp.pairingCopy")}
+                                </SofaButton>
                             </span>
                         )}
                         <span className="poph-mono-muted">

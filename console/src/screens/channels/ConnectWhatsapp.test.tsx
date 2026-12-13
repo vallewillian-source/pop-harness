@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { invalidateHomeData } from "../../components/shell/homeData";
 import { ConsoleModeProvider } from "../../components/shell/mode";
@@ -43,20 +43,24 @@ function integrationFixture(id: string, connectionState: string) {
     };
 }
 
-function stateBody(connectionState: string) {
+function stateBody(
+    connectionState: string,
+    extras: Record<string, unknown> = {},
+) {
     return {
         status: 200,
-        body: { state: "close", connection_state: connectionState },
+        body: { state: "close", connection_state: connectionState, ...extras },
     };
 }
 
-function qrBody(label: string) {
+function qrBody(label: string, extras: Record<string, unknown> = {}) {
     return {
         status: 200,
         body: {
             qrcode: { base64: label },
             state: "close",
             connection_state: "awaiting_scan",
+            ...extras,
         },
     };
 }
@@ -87,6 +91,14 @@ function serve({ integrations, onState, onQr }: ServeOptions) {
         .respond("GET", `/agents/${AGENT}/integrations?limit=`, {
             status: 200,
             body: { items: integrations, next_cursor: null },
+        })
+        .respond("POST", `/agents/${AGENT}/test-chat/conv_sim/messages`, {
+            status: 200,
+            stream: 'event: fim\ndata: {"text":"Simulation reply"}\n\n',
+        })
+        .respond("POST", `/agents/${AGENT}/test-chat`, {
+            status: 200,
+            body: { id: "conv_sim" },
         })
         .respond("GET", `/agents/${AGENT}/test-chat`, {
             status: 200,
@@ -119,11 +131,11 @@ function Where() {
     return <output data-testid="where">{`${location.pathname}${location.search}`}</output>;
 }
 
-function mount() {
+function mount(step = 2) {
     render(
         <MemoryRouter
             initialEntries={[
-                `/orgs/${ORG}/channels/whatsapp/connect?passo=2&agente=${AGENT}`,
+                `/orgs/${ORG}/channels/whatsapp/connect?passo=${step}&agente=${AGENT}`,
             ]}
         >
             <ConsoleModeProvider>
@@ -163,7 +175,7 @@ describe("ConnectWhatsapp QR lifecycle", () => {
         const image = await screen.findByRole("img", { name: "Scan the QR code with your phone" });
         expect(image.getAttribute("src")).toContain("qr-1");
         expect(screen.getByTestId("where").textContent).toContain("passo=2");
-        expect(screen.queryByText("Run a quick test before finishing")).toBeNull();
+        expect(screen.queryByText("Send a real test message")).toBeNull();
         expect(server.callsFor("GET", "/whatsapp/state").length).toBeGreaterThanOrEqual(1);
         expect(server.callsFor("GET", "/whatsapp/state")[0]?.url).toContain("int_stale");
         expect(server.callsFor("POST", "/whatsapp/qrcode").length).toBeGreaterThanOrEqual(1);
@@ -201,11 +213,9 @@ describe("ConnectWhatsapp QR lifecycle", () => {
         });
         mount();
 
-        const heading = await screen.findByText(
-            "Run a quick test before finishing",
-            {},
-            { timeout: 15_000 },
-        );
+        const heading = await screen.findByText("Send a real test message", {}, {
+            timeout: 15_000,
+        });
         expect(heading).toBeInTheDocument();
         expect(screen.getByTestId("where").textContent).toContain("passo=3");
     });
@@ -277,6 +287,118 @@ describe("ConnectWhatsapp QR lifecycle", () => {
             expect(
                 screen.getByRole("img", { name: "Scan the QR code with your phone" }),
             ).toBeInTheDocument();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+});
+
+describe("ConnectWhatsapp real test step (WA-07)", () => {
+    const PHONE = "5511999990000";
+
+    function reachStep3(inbound: string) {
+        serve({
+            integrations: [integrationFixture("int_real", "connected")],
+            onState: () => stateBody("connected", { phone: PHONE, inbound }),
+        });
+        mount();
+    }
+
+    it("leads with the real test to the API phone and labels the simulation", async () => {
+        reachStep3("ready");
+
+        await screen.findByText("Send a real test message");
+        await waitFor(() =>
+            expect(screen.getByText("Send a real test message")).toBeInTheDocument(),
+        );
+        expect(screen.getAllByText(new RegExp(PHONE)).length).toBeGreaterThan(0);
+        expect(
+            screen.getByText(
+                "Take another phone and send a message to the connected number 5511999990000. If the assistant replies, service is working.",
+            ),
+        ).toBeInTheDocument();
+        expect(screen.getByText("The assistant ignores group messages.")).toBeInTheDocument();
+        expect(
+            screen.getByText("Simulation — not sent to WhatsApp"),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole("button", { name: "Send simulation" }),
+        ).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Send test" })).toBeNull();
+        expect(
+            screen.queryByText("Message receiving is not set up"),
+        ).toBeNull();
+    });
+
+    it("warns only when inbound is not_configured", async () => {
+        reachStep3("not_configured");
+
+        await screen.findByText("Message receiving is not set up");
+        await waitFor(() =>
+            expect(screen.getByText("Message receiving is not set up")).toBeInTheDocument(),
+        );
+        expect(
+            screen.getByText(/webhook_base_url/),
+        ).toBeInTheDocument();
+        expect(screen.getByText("The assistant ignores group messages.")).toBeInTheDocument();
+    });
+
+    it("renders the simulation as a neutral transcript without WhatsApp bubbles", async () => {
+        reachStep3("ready");
+        await screen.findByText("Send a real test message");
+
+        const input = screen.getByPlaceholderText("Do you accept Acme Health?");
+        fireEvent.change(input, { target: { value: "Hello from simulation" } });
+        fireEvent.click(screen.getByRole("button", { name: "Send simulation" }));
+
+        expect(await screen.findByText(/Simulation reply/)).toBeInTheDocument();
+        expect(screen.getByText(/Hello from simulation/)).toBeInTheDocument();
+        const container = document.body;
+        expect(container.querySelector(".poph-ch-wiz__bubble")).toBeNull();
+        expect(container.querySelector(".poph-ch-wiz__transcript")).not.toBeNull();
+        expect(screen.queryByText("RECEIVED")).toBeNull();
+        expect(screen.queryByText("ANSWERED")).toBeNull();
+        expect(
+            screen.queryByText(/Message received and answered/),
+        ).toBeNull();
+    });
+
+    it("keeps the pairing code and refreshes it with the QR rotation using the same number", async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        try {
+            const server = serve({
+                integrations: [integrationFixture("int_pair", "disconnected")],
+                onState: () => stateBody("disconnected"),
+                onQr: (_call, count) =>
+                    qrBody(`qr-${count}`, {
+                        pairing_code: `CODE000${count}`,
+                    }),
+            });
+            mount();
+
+            await screen.findByRole("img", {
+                name: "Scan the QR code with your phone",
+            });
+            const pairingInput = screen.getByPlaceholderText("5511988887777");
+            fireEvent.change(pairingInput, { target: { value: PHONE } });
+            fireEvent.click(screen.getByRole("button", { name: "Generate code" }));
+
+            expect(await screen.findByText(/CODE0002/)).toBeInTheDocument();
+            expect(
+                screen.getByRole("button", { name: "Copy code" }),
+            ).toBeInTheDocument();
+            const qrCallsBefore = server.callsFor("POST", "/whatsapp/qrcode").length;
+
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(20_000);
+            });
+            await flushPromises();
+
+            const qrCalls = server.callsFor("POST", "/whatsapp/qrcode");
+            expect(qrCalls.length).toBeGreaterThan(qrCallsBefore);
+            const refreshCall = qrCalls[qrCalls.length - 1];
+            expect(refreshCall?.body).toEqual({ number: PHONE });
+            expect(screen.getByText(new RegExp(`CODE000${qrCalls.length}`))).toBeInTheDocument();
         } finally {
             vi.useRealTimers();
         }
