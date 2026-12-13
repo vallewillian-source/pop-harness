@@ -44,6 +44,7 @@ export const whatsapp: Record<keyof typeof ptBR_whatsapp, string> = {
     pairingPlaceholder: "5511988887777",
     pairingGenerate: "Generate code",
     pairingCode: "Code: {code}",
+    pairingCopy: "Copy code",
     pairingHint: "Type this code on the phone if you cannot use the camera.",
     qrInfo: "We update the status automatically while you scan the code.",
     chosenAssistant: "CHOSEN ASSISTANT",
@@ -56,6 +57,17 @@ export const whatsapp: Record<keyof typeof ptBR_whatsapp, string> = {
     testTitle: "Run a quick test before finishing",
     testDescription:
         "Send a message to {phone} from another phone or send a simulated test below.",
+    testRealTitle: "Send a real test message",
+    testRealText:
+        "Take another phone and send a message to the connected number {phone}. If the assistant replies, service is working.",
+    testSimulationTitle: "Simulation — not sent to WhatsApp",
+    testSimulationNote:
+        "Here you talk only to the assistant, inside the Console. Nothing you write here goes to WhatsApp.",
+    testSimulationSend: "Send simulation",
+    inboundWarningTitle: "Message receiving is not set up",
+    inboundWarningText:
+        "This server does not yet receive messages sent to the connected number, so they never reach the assistant. An administrator must set [evolution].webhook_base_url on the server and restart the service.",
+    groupsIgnoredNote: "The assistant ignores group messages.",
     testReceived: "Message received and answered · {seconds} s",
     testSecondsAgo: "{count} seconds ago",
     testInbound: "Customer {phone}: “{text}”",

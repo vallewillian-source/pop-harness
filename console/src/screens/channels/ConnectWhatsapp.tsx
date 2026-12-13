@@ -114,6 +114,10 @@ export function ConnectWhatsapp() {
     const [polling, setPolling] = useState(false);
     const [pollFailure, setPollFailure] = useState("");
     const [phone, setPhone] = useState("");
+    const [apiPhone, setApiPhone] = useState("");
+    const [inbound, setInbound] = useState<string | null>(null);
+    const livePhoneFor = useRef("");
+    const pairingNumberRef = useRef("");
     const [pairingCode, setPairingCode] = useState("");
     const [pairingBusy, setPairingBusy] = useState(false);
     const [replaceBusy, setReplaceBusy] = useState(false);
@@ -168,7 +172,7 @@ export function ConnectWhatsapp() {
     const existing = existingChannel?.integration ?? null;
 
     const connectedPhone = existingChannel?.phone ?? "";
-    const displayPhone = phone.trim() !== "" ? phone.trim() : connectedPhone;
+    const displayPhone = apiPhone.trim() !== "" ? apiPhone.trim() : connectedPhone;
 
     const goStep = useCallback(
         (next: 1 | 2 | 3) => {
@@ -197,6 +201,8 @@ export function ConnectWhatsapp() {
         readWhatsappState(orgId, agent.id, integrationId)
             .then((state) => {
                 if (!live) return;
+                if (state.phone) setApiPhone(state.phone);
+                if (state.inbound) setInbound(state.inbound);
                 setIntegration((current) =>
                     current !== null && current.id === integrationId
                         ? { ...current, connection_state: state.connection_state }
@@ -285,6 +291,8 @@ export function ConnectWhatsapp() {
                     number,
                 );
                 setQr(response);
+                if (response.phone) setApiPhone(response.phone);
+                if (response.inbound) setInbound(response.inbound);
                 setQrFailure(null);
                 setIntegration((current) =>
                     current !== null && current.id === currentIntegration.id
@@ -303,7 +311,11 @@ export function ConnectWhatsapp() {
                         waitingSinceRef.current = startedAt;
                         setWaitingSince(startedAt);
                     }
-                    if (response.pairing_code) setPairingCode(response.pairing_code);
+                    if (response.pairing_code) {
+                        setPairingCode(response.pairing_code);
+                    } else if (refresh) {
+                        setPairingCode("");
+                    }
                 }
             } catch (failure) {
                 if (!refresh) {
@@ -347,6 +359,8 @@ export function ConnectWhatsapp() {
                 .then((state) => {
                     if (!live) return;
                     consecutiveStateErrors.current = 0;
+                    if (state.phone) setApiPhone(state.phone);
+                    if (state.inbound) setInbound(state.inbound);
                     setIntegration((current) =>
                         current !== null && current.id === currentIntegration.id
                             ? { ...current, connection_state: state.connection_state }
@@ -385,10 +399,30 @@ export function ConnectWhatsapp() {
     useEffect(() => {
         if (!polling) return;
         const interval = window.setInterval(() => {
-            void generate(undefined, true);
+            void generate(pairingNumberRef.current || undefined, true);
         }, QR_ROTATE_MS);
         return () => window.clearInterval(interval);
     }, [polling, generate]);
+
+    useEffect(() => {
+        if (step !== 3 || agent === null || integration === null) return;
+        if (livePhoneFor.current === integration.id) return;
+        if (apiPhone !== "" && inbound !== null) return;
+        livePhoneFor.current = integration.id;
+        let live = true;
+        readWhatsappState(orgId, agent.id, integration.id)
+            .then((state) => {
+                if (!live) return;
+                if (state.phone) setApiPhone(state.phone);
+                if (state.inbound) setInbound(state.inbound);
+            })
+            .catch(() => {
+                livePhoneFor.current = "";
+            });
+        return () => {
+            live = false;
+        };
+    }, [step, agent, integration, orgId, apiPhone, inbound]);
 
     useEffect(() => {
         if (waitingSince === null) return;
@@ -437,6 +471,8 @@ export function ConnectWhatsapp() {
         try {
             const state = await readWhatsappState(orgId, agent.id, integration.id);
             consecutiveStateErrors.current = 0;
+            if (state.phone) setApiPhone(state.phone);
+            if (state.inbound) setInbound(state.inbound);
             setIntegration((current) =>
                 current !== null && current.id === integration.id
                     ? { ...current, connection_state: state.connection_state }
@@ -460,11 +496,22 @@ export function ConnectWhatsapp() {
 
     const requestPairing = async () => {
         if (phone.trim() === "") return;
+        const digits = phone.trim().replace(/\D/g, "");
+        pairingNumberRef.current = digits;
         setPairingBusy(true);
         try {
-            await generate(phone.trim().replace(/\D/g, ""));
+            await generate(digits);
         } finally {
             setPairingBusy(false);
+        }
+    };
+
+    const copyPairingCode = () => {
+        if (pairingCode === "") return;
+        try {
+            void navigator.clipboard?.writeText(pairingCode).catch(() => undefined);
+        } catch {
+            return;
         }
     };
 
@@ -632,6 +679,7 @@ export function ConnectWhatsapp() {
                             pairingBusy={pairingBusy}
                             onPhone={setPhone}
                             onPairing={() => void requestPairing()}
+                            onCopyPairing={copyPairingCode}
                             onGenerate={() => void generate()}
                             onRetry={() => void generate()}
                         />
@@ -641,6 +689,7 @@ export function ConnectWhatsapp() {
                         <TestStep
                             agent={agent}
                             phone={displayPhone}
+                            inbound={inbound}
                             draft={testDraft}
                             sending={sendingTest}
                             error={testError}
@@ -902,6 +951,7 @@ function DeviceStep({
     pairingBusy,
     onPhone,
     onPairing,
+    onCopyPairing,
     onGenerate,
     onRetry,
 }: {
@@ -921,6 +971,7 @@ function DeviceStep({
     pairingBusy: boolean;
     onPhone: (value: string) => void;
     onPairing: () => void;
+    onCopyPairing: () => void;
     onGenerate: () => void;
     onRetry: () => void;
 }) {
@@ -1059,9 +1110,18 @@ function DeviceStep({
                                 {t("whatsapp.pairingGenerate")}
                             </SofaButton>
                             {pairingCode !== "" && (
-                                <span className="poph-ch-wiz__pairing-code">
-                                    {t("whatsapp.pairingCode", { code: pairingCode })}
-                                </span>
+                                <>
+                                    <span className="poph-ch-wiz__pairing-code">
+                                        {t("whatsapp.pairingCode", { code: pairingCode })}
+                                    </span>
+                                    <SofaButton
+                                        variant="subtle"
+                                        size="sm"
+                                        onClick={onCopyPairing}
+                                    >
+                                        {t("whatsapp.pairingCopy")}
+                                    </SofaButton>
+                                </>
                             )}
                         </div>
                         <p className="poph-ch-wiz__pairing-hint">
@@ -1082,6 +1142,7 @@ function DeviceStep({
 function TestStep({
     agent,
     phone,
+    inbound,
     draft,
     sending,
     error,
@@ -1091,6 +1152,7 @@ function TestStep({
 }: {
     agent: Agent | null;
     phone: string;
+    inbound: string | null;
     draft: string;
     sending: boolean;
     error: string;
@@ -1099,82 +1161,86 @@ function TestStep({
     onSend: () => void;
 }) {
     const { translate: t } = useI18n();
+    const shownPhone = phone || t("whatsapp.noPhone");
     return (
         <SofaCard padding="lg" className="poph-ch-wiz__card">
             <SofaBanner
                 tone="success"
-                title={t("whatsapp.connectedTitle", { phone })}
+                title={t("whatsapp.connectedTitle", { phone: shownPhone })}
             >
                 {t("whatsapp.connectedText", { agent: agent?.name ?? "" })}
             </SofaBanner>
-            <h2 className="poph-ch-wiz__title">{t("whatsapp.testTitle")}</h2>
-            <p className="poph-ch-wiz__subtitle">
-                {t("whatsapp.testDescription", { phone })}
-            </p>
 
-            {error !== "" && (
-                <SofaBanner tone="danger" title={t("whatsapp.testErrorTitle")}>
-                    {error}
+            {inbound === "not_configured" && (
+                <SofaBanner tone="warn" title={t("whatsapp.inboundWarningTitle")}>
+                    {t("whatsapp.inboundWarningText")}
                 </SofaBanner>
             )}
 
-            {result === null ? (
-                <div className="poph-ch-wiz__testboard poph-ch-wiz__testboard--empty">
-                    <span>{t("whatsapp.testEmptyHint")}</span>
-                </div>
-            ) : (
-                <div className="poph-ch-wiz__testboard">
-                    <div className="poph-ch-wiz__test-status">
-                        <SofaStatusIndicator tone="success">
-                            {t("whatsapp.testReceived", { seconds: result.seconds })}
-                        </SofaStatusIndicator>
-                        <span className="poph-ch-wiz__test-when">
-                            {t("channels.lastActivityNow")}
-                        </span>
-                    </div>
-                    <div className="poph-ch-wiz__bubble poph-ch-wiz__bubble--in">
-                        <span>
-                            {t("whatsapp.testInbound", {
-                                phone: phone || t("whatsapp.noPhone"),
-                                text: result.inbound,
-                            })}
-                        </span>
-                        <SofaTag tier="default">{t("whatsapp.testTagReceived")}</SofaTag>
-                    </div>
-                    <div className="poph-ch-wiz__bubble poph-ch-wiz__bubble--out">
-                        <span>
-                            {t("whatsapp.testOutbound", {
-                                agent: agent?.name ?? "",
-                                text: result.outbound || "…",
-                            })}
-                        </span>
-                        <SofaTag tier="strong">{t("whatsapp.testTagAnswered")}</SofaTag>
-                    </div>
-                </div>
-            )}
-
-            <div className="poph-ch-wiz__send">
-                <SofaInput
-                    value={draft}
-                    placeholder={t("whatsapp.testPlaceholder")}
-                    aria-label={t("whatsapp.sendTest")}
-                    onChange={(event) => onDraft(event.target.value)}
-                    onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                            event.preventDefault();
-                            onSend();
-                        }
-                    }}
-                />
-                <SofaButton
-                    variant="secondary"
-                    icon={<IconSend size={14} />}
-                    loading={sending}
-                    onClick={onSend}
-                >
-                    {sending ? t("whatsapp.sending") : t("whatsapp.sendTest")}
-                </SofaButton>
+            <div className="poph-ch-wiz__real-test">
+                <h2 className="poph-ch-wiz__title">{t("whatsapp.testRealTitle")}</h2>
+                <p className="poph-ch-wiz__subtitle">
+                    {t("whatsapp.testRealText", { phone: shownPhone })}
+                </p>
+                <p className="poph-ch-wiz__real-phone">
+                    <span>{t("whatsapp.connectedNumber")}</span>
+                    <strong>{shownPhone}</strong>
+                </p>
+                <p className="poph-ch-wiz__groups-note">{t("whatsapp.groupsIgnoredNote")}</p>
             </div>
+
+            <details className="poph-ch-wiz__simulation">
+                <summary>{t("whatsapp.testSimulationTitle")}</summary>
+                <p className="poph-ch-wiz__simulation-note">
+                    {t("whatsapp.testSimulationNote")}
+                </p>
+
+                {error !== "" && (
+                    <SofaBanner tone="danger" title={t("whatsapp.testErrorTitle")}>
+                        {error}
+                    </SofaBanner>
+                )}
+
+                {result === null ? (
+                    <div className="poph-ch-wiz__testboard poph-ch-wiz__testboard--empty">
+                        <span>{t("whatsapp.testEmptyHint")}</span>
+                    </div>
+                ) : (
+                    <div className="poph-ch-wiz__transcript">
+                        <p className="poph-ch-wiz__transcript-row">
+                            <strong>{shownPhone}</strong>{" "}
+                            <span>“{result.inbound}”</span>
+                        </p>
+                        <p className="poph-ch-wiz__transcript-row">
+                            <strong>{agent?.name ?? ""}</strong>{" "}
+                            <span>“{result.outbound || "…"}”</span>
+                        </p>
+                    </div>
+                )}
+
+                <div className="poph-ch-wiz__send">
+                    <SofaInput
+                        value={draft}
+                        placeholder={t("whatsapp.testPlaceholder")}
+                        aria-label={t("whatsapp.testSimulationSend")}
+                        onChange={(event) => onDraft(event.target.value)}
+                        onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                                event.preventDefault();
+                                onSend();
+                            }
+                        }}
+                    />
+                    <SofaButton
+                        variant="secondary"
+                        icon={<IconSend size={14} />}
+                        loading={sending}
+                        onClick={onSend}
+                    >
+                        {sending ? t("whatsapp.sending") : t("whatsapp.testSimulationSend")}
+                    </SofaButton>
+                </div>
+            </details>
         </SofaCard>
     );
 }

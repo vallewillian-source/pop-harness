@@ -13,6 +13,19 @@
     gap: var(--pop-spacing-sm, 8px);
 }
 
+.poph-whatsapp__connected-phone {
+    color: var(--poph-text-primary, var(--pop-text-primary));
+    font-size: 13px;
+    font-weight: var(--poph-weight-semibold, 600);
+    line-height: 17px;
+    overflow-wrap: anywhere;
+}
+
+.poph-whatsapp__groups-note {
+    font-size: 12px;
+    line-height: 16px;
+}
+
 .poph-whatsapp__actions {
     display: flex;
     align-items: center;

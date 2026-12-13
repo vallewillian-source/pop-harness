@@ -42,6 +42,7 @@ export const whatsapp = {
     pairingPlaceholder: "5511988887777",
     pairingGenerate: "Gerar código",
     pairingCode: "Código: {code}",
+    pairingCopy: "Copiar código",
     pairingHint: "Digite este código no celular se não puder usar a câmera.",
     qrInfo: "Atualizamos o status automaticamente enquanto você lê o código.",
     chosenAssistant: "ASSISTENTE ESCOLHIDO",
@@ -54,6 +55,17 @@ export const whatsapp = {
     testTitle: "Faça um teste rápido antes de concluir",
     testDescription:
         "Envie uma mensagem para {phone} de outro celular ou envie um teste simulado abaixo.",
+    testRealTitle: "Envie um teste de verdade",
+    testRealText:
+        "Pegue outro celular e envie uma mensagem para o número conectado {phone}. Se o assistente responder, o atendimento está funcionando.",
+    testSimulationTitle: "Simulação — não é enviada ao WhatsApp",
+    testSimulationNote:
+        "Aqui você conversa só com o assistente, dentro do Console. Nada do que escrever aqui vai para o WhatsApp.",
+    testSimulationSend: "Enviar simulação",
+    inboundWarningTitle: "Recebimento de mensagens não configurado",
+    inboundWarningText:
+        "Este servidor ainda não recebe as mensagens enviadas para o número conectado, então elas não chegam ao assistente. Um administrador precisa configurar [evolution].webhook_base_url no servidor e reiniciar o serviço.",
+    groupsIgnoredNote: "O assistente ignora mensagens de grupos.",
     testReceived: "Mensagem recebida e respondida · {seconds} s",
     testSecondsAgo: "há {count} segundos",
     testInbound: "Cliente {phone}: “{text}”",
