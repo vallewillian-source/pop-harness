@@ -8,7 +8,7 @@ use axum::Json;
 use axum::Router;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::post;
+use axum::routing::{get, post};
 use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient, SECRET_HEADER};
 use poph_server::ServerState;
 use poph_server::cipher::CipherKey;
@@ -2194,4 +2194,71 @@ async fn register_webhook_propagates_fake_500_as_error() {
     let resolver = manual_resolver(&c, Vec::new());
     let result = register_webhook(&resolver, &bad).await;
     assert!(result.is_err(), "a fake 500 is an error, not NotConfigured");
+}
+
+/// Evolution answering only what the number mirror needs: the instance list
+/// with `ownerJid` and the connection state.
+async fn start_fake_evolution_with_owner(owner_jid: &'static str) -> String {
+    async fn instances(State(owner): State<&'static str>) -> Json<Value> {
+        Json(json!([{ "name": "poph-fake", "ownerJid": owner }]))
+    }
+    async fn connection_state(Path(instance): Path<String>) -> Json<Value> {
+        Json(json!({"instance": {"instanceName": instance, "state": "open"}}))
+    }
+    let router = Router::new()
+        .route("/instance/fetchInstances", get(instances))
+        .route(
+            "/instance/connectionState/{instance}",
+            get(connection_state),
+        )
+        .with_state(owner_jid);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("ephemeral port of the owner fake");
+    let address = listener.local_addr().expect("address of the owner fake");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+    format!("http://{address}")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn connected_number_is_mirrored_into_the_integration_without_bumping_version() {
+    let c = DbScenario::new("owner-phone", Some("http://harness.test")).await;
+    let before = c
+        .store
+        .get_integration(c.org, c.agent, c.integration)
+        .expect("reads the integration before the mirror");
+
+    let evolution_url = start_fake_evolution_with_owner("5521973900086@s.whatsapp.net").await;
+    let runtime = EvolutionRuntime::new(evolution_url, Secret::new(EVOLUTION_KEY.to_owned()))
+        .expect("Evolution runtime");
+    let resolver = WhatsAppResolver::new(
+        Arc::clone(&c.store),
+        Vec::new(),
+        Some(Arc::new(runtime)),
+        Some(Arc::new(c.cipher.clone())),
+        Some("http://harness.test".to_owned()),
+    );
+    let channel = resolver
+        .by_integration(c.org, c.integration)
+        .expect("the database channel");
+
+    assert!(
+        poph_server::evolution::sync_owner_phone(&resolver, &channel).await,
+        "the first mirror stores the number"
+    );
+    let after = c
+        .store
+        .get_integration(c.org, c.agent, c.integration)
+        .expect("reads the integration after the mirror");
+    assert_eq!(after.configuration["phone"], "5521973900086");
+    assert_eq!(
+        after.version, before.version,
+        "the mirror does not invalidate an edit the operator already has open"
+    );
+    assert!(
+        !poph_server::evolution::sync_owner_phone(&resolver, &channel).await,
+        "mirroring the same number again changes nothing"
+    );
 }

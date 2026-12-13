@@ -124,6 +124,13 @@ startup it is logged as a warning with the registered, not-configured and failed
 is not configured (no `webhook_base_url`, no client or no secret), pairing continues and the response
 carries `inbound: "not_configured"` instead of `ready`.
 
+**Connected number.** The number Evolution reports for the linked device (`ownerJid`) is mirrored into the
+integration configuration as `phone` (digits only) when the webhook reports `connected`, and at startup for
+an instance that is already open. `state` and `qrcode` keep answering `phone` live; the Console surfaces
+that read the stored configuration now show the number instead of "number not registered". The mirror does
+not bump the integration version, so an edit the operator already has open keeps its `If-Match`, and the
+number is never logged.
+
 ## Limits
 
 - **File** (send and download): 16 MB (`ATTACHMENT_CAP`), checked before uploading or decoding. Media refused on send does

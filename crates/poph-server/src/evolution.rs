@@ -316,8 +316,61 @@ pub async fn reconcile_webhooks(resolver: &WhatsAppResolver) -> ReconcileSummary
                 );
             }
         }
+        // An instance that is already connected before this process started
+        // never sends a `connection.update` again, so the number is mirrored
+        // here as well; otherwise the Console keeps answering "number not
+        // registered" until the operator reconnects.
+        if let Some(client) = channel.client.as_ref()
+            && let Ok(raw) = client.connection_state().await
+            && raw.trim() == "open"
+        {
+            sync_owner_phone(resolver, &channel).await;
+        }
     }
     summary
+}
+
+/// Mirrors the number Evolution reports for a connected instance into the
+/// integration row. The live state endpoint already answers it; the Console
+/// list reads `configuration.phone`, which stayed empty forever.
+///
+/// The number is never logged: it is the customer's contact data.
+pub async fn sync_owner_phone(resolver: &WhatsAppResolver, channel: &EvolutionChannel) -> bool {
+    let Some(client) = channel.client.as_ref() else {
+        return false;
+    };
+    let Some(phone) = client.owner_phone().await else {
+        return false;
+    };
+    let digits: String = phone.chars().filter(char::is_ascii_digit).collect();
+    if digits.is_empty() {
+        return false;
+    }
+    match resolver
+        .store
+        .set_integration_phone(channel.org, channel.integration, &digits)
+    {
+        Ok(true) => {
+            tracing::info!(
+                target: "poph_server::evolution",
+                org = %channel.org,
+                instance = %channel.instance,
+                "WhatsApp connected number stored in the integration"
+            );
+            true
+        }
+        Ok(false) => false,
+        Err(error) => {
+            tracing::warn!(
+                target: "poph_server::evolution",
+                org = %channel.org,
+                instance = %channel.instance,
+                reason = %error,
+                "could not store the WhatsApp connected number"
+            );
+            false
+        }
+    }
 }
 
 impl std::fmt::Debug for EvolutionChannel {
@@ -454,7 +507,13 @@ pub async fn receive(
     let decision = interpret(channel.integration, &value, &policy);
     match decision {
         Decision::Ignored(_) => Ok(Json(json!({"received": true, "effect": "none"}))),
-        Decision::State(event) => receive_state(&state, &channel, &event),
+        Decision::State(event) => {
+            let response = receive_state(&state, &channel, &event)?;
+            if state_label(&event) == Some("connected") {
+                sync_owner_phone(&state.whatsapp_resolver(), &channel).await;
+            }
+            Ok(response)
+        }
         Decision::Inbound(inbound) => receive_inbound(&state, &channel, inbound).await,
     }
 }

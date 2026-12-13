@@ -83,6 +83,15 @@ change; it is always marked **Breaking** in the notes.
 - Community files: licence, contributing guide, code of conduct, security policy, issue and pull request
   templates.
 
+### Fixed
+
+- **The Console no longer answers "number not registered" for a connected WhatsApp channel.** The number
+  Evolution reports for the linked device (`ownerJid`) is mirrored into the integration configuration as
+  `phone` (digits only) when the webhook reports `connected` and at startup for an instance that is
+  already open, so the surfaces that read `configuration.phone` show it. The mirror never bumps the
+  integration version, so an edit the operator already has open keeps its `If-Match`, and the number is
+  never logged.
+
 ### Documentation
 
 - `docs/` reorganized into sections with a cover page (`docs/README.md`).
