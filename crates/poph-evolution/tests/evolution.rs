@@ -969,3 +969,122 @@ fn attachment_source_accepts_only_a_relative_path() {
         Err(EvolutionError::BlobUnreadable { .. })
     ));
 }
+
+#[tokio::test]
+async fn nested_403_duplicate_instance_is_recognized() {
+    let (url, _) = server(vec![Script {
+        code: 403,
+        body: r#"{"status":403,"error":"Forbidden","response":{"message":["This name \"x\" is already in use."]}}"#.to_owned(),
+    }]);
+    let error = client(&url).create_instance().await.expect_err("403");
+    assert!(error.instance_already_exists(), "{error:?}");
+    assert!(!error.instance_not_found(), "{error:?}");
+}
+
+#[tokio::test]
+async fn nested_403_with_only_refused_is_not_a_duplicate_instance() {
+    let (url, _) = server(vec![Script {
+        code: 403,
+        body: r#"{"status":403,"error":"Forbidden","response":{"message":["refused"]}}"#.to_owned(),
+    }]);
+    let error = client(&url).create_instance().await.expect_err("403");
+    assert!(!error.instance_already_exists(), "{error:?}");
+}
+
+#[tokio::test]
+async fn nested_message_hides_key_and_identifiers() {
+    let (url, _) = server(vec![Script {
+        code: 403,
+        body: json!({
+            "status": 403,
+            "error": "Forbidden",
+            "response": {"message": [format!("refused for 5511999998888@s.whatsapp.net with {KEY}")]},
+        })
+        .to_string(),
+    }]);
+    let error = client(&url).create_instance().await.expect_err("403");
+    let text = format!("{error} {error:?}");
+    assert!(text.contains("[key hidden]"), "{text}");
+    assert!(text.contains("[identifier hidden]"), "{text}");
+    assert!(!text.contains(KEY), "{text}");
+    assert!(!text.contains("5511999998888"), "{text}");
+}
+
+#[tokio::test]
+async fn nested_404_missing_instance_is_recognized_only_on_404() {
+    let (url, _) = server(vec![Script {
+        code: 404,
+        body: r#"{"status":404,"error":"Not Found","response":{"message":["The \"x\" instance does not exist"]}}"#.to_owned(),
+    }]);
+    let error = client(&url).disconnect().await.expect_err("404");
+    assert!(error.instance_not_found(), "{error:?}");
+
+    let (url, _) = server(vec![Script {
+        code: 403,
+        body: r#"{"status":404,"error":"Not Found","response":{"message":["The \"x\" instance does not exist"]}}"#.to_owned(),
+    }]);
+    let error = client(&url).disconnect().await.expect_err("403");
+    assert!(!error.instance_not_found(), "{error:?}");
+}
+
+#[tokio::test]
+async fn create_instance_sends_groups_ignore_and_optional_number() {
+    let (url, received) = server(vec![ok(json!({})), ok(json!({}))]);
+    let client = client(&url);
+    client.create_instance().await.expect("create");
+    client
+        .create_instance_with_number(Some("5511 9999-0000"))
+        .await
+        .expect("create with number");
+    let requests = received.lock().unwrap();
+    assert_eq!(requests[0].body_json()["groupsIgnore"], json!(true));
+    assert!(requests[0].body_json().get("number").is_none());
+    assert_eq!(requests[1].body_json()["groupsIgnore"], json!(true));
+    assert_eq!(requests[1].body_json()["number"], json!("551199990000"));
+}
+
+#[tokio::test]
+async fn apply_instance_settings_posts_the_six_fields() {
+    let (url, received) = server(vec![ok(json!({}))]);
+    client(&url)
+        .apply_instance_settings()
+        .await
+        .expect("settings");
+    let requests = received.lock().unwrap();
+    assert_eq!(requests[0].path(), "/settings/set/pop-atende");
+    let body = requests[0].body_json();
+    assert_eq!(body["groupsIgnore"], json!(true));
+    for field in [
+        "rejectCall",
+        "alwaysOnline",
+        "readMessages",
+        "readStatus",
+        "syncFullHistory",
+    ] {
+        assert_eq!(body[field], json!(false), "{field}");
+    }
+}
+
+#[tokio::test]
+async fn owner_phone_reads_the_matching_instance_digits() {
+    let (url, _) = server(vec![
+        ok(json!([
+            {"instance": {"instanceName": "other", "ownerJid": "5511000000000@s.whatsapp.net"}},
+            {"instance": {"instanceName": "pop-atende", "ownerJid": "5511999998888@s.whatsapp.net"}},
+        ])),
+        ok(json!([
+            {"instance": {"instanceName": "pop-atende", "ownerJid": ""}},
+        ])),
+        ok(json!([
+            {"instance": {"instanceName": "other", "ownerJid": "5511000000000@s.whatsapp.net"}},
+        ])),
+        ok(json!([
+            {"instanceName": "pop-atende", "ownerJid": "5511777777777@s.whatsapp.net"},
+        ])),
+    ]);
+    let client = client(&url);
+    assert_eq!(client.owner_phone().await.as_deref(), Some("5511999998888"));
+    assert_eq!(client.owner_phone().await, None);
+    assert_eq!(client.owner_phone().await, None);
+    assert_eq!(client.owner_phone().await.as_deref(), Some("5511777777777"));
+}

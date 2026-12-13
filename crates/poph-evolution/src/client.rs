@@ -119,18 +119,59 @@ impl EvolutionClient {
     }
 
     pub async fn create_instance(&self) -> Result<Value, EvolutionError> {
+        self.create_instance_with_number(None).await
+    }
+
+    pub async fn create_instance_with_number(
+        &self,
+        number: Option<&str>,
+    ) -> Result<Value, EvolutionError> {
+        let mut body = json!({
+            "instanceName": self.0.config.instance,
+            "integration": "WHATSAPP-BAILEYS",
+            "qrcode": true,
+            "groupsIgnore": true,
+        });
+        let digits: String = number
+            .unwrap_or_default()
+            .chars()
+            .filter(char::is_ascii_digit)
+            .collect();
+        if !digits.is_empty() {
+            body["number"] = Value::String(digits);
+        }
         self.request(
             reqwest::Method::POST,
             "/instance/create",
-            Some(json!({
-                "instanceName": self.0.config.instance,
-                "integration": "WHATSAPP-BAILEYS",
-                "qrcode": true,
-            })),
+            Some(body),
             RetryPolicy::Never,
             DEFAULT_BODY_CAP,
         )
         .await
+    }
+
+    pub async fn apply_instance_settings(&self) -> Result<Value, EvolutionError> {
+        let path = format!("/settings/set/{}", self.0.config.instance);
+        self.request(
+            reqwest::Method::POST,
+            &path,
+            Some(json!({
+                "rejectCall": false,
+                "groupsIgnore": true,
+                "alwaysOnline": false,
+                "readMessages": false,
+                "readStatus": false,
+                "syncFullHistory": false,
+            })),
+            RetryPolicy::Allowed,
+            DEFAULT_BODY_CAP,
+        )
+        .await
+    }
+
+    pub async fn owner_phone(&self) -> Option<String> {
+        let body = self.list_instances().await.ok()?;
+        owner_phone_in(&body, &self.0.config.instance)
     }
 
     pub async fn connect(&self, number: Option<&str>) -> Result<Pairing, EvolutionError> {
@@ -552,7 +593,7 @@ impl EvolutionClient {
         if !status.is_success() {
             return Err(EvolutionError::Response {
                 status: status.as_u16(),
-                message: provider_message(&body, self.0.config.key.expose()),
+                message: provider_message(&body, status.as_u16(), self.0.config.key.expose()),
             });
         }
         if body.is_null() {
@@ -583,27 +624,108 @@ async fn read_body(
     Ok(Some(raw))
 }
 
-fn provider_message(body: &Value, key: &str) -> String {
-    let mut raw: Option<String> = None;
+fn message_field(value: &Value) -> Option<String> {
     for field in ["message", "error", "detail"] {
-        if let Some(value) = body.get(field) {
-            if let Some(text) = value.as_str()
+        if let Some(field_value) = value.get(field) {
+            if let Some(text) = field_value.as_str()
                 && !text.trim().is_empty()
             {
-                raw = Some(text.to_owned());
-                break;
+                return Some(text.to_owned());
             }
-            if let Some(list) = value.as_array() {
+            if let Some(list) = field_value.as_array() {
                 let joined: Vec<&str> = list.iter().filter_map(Value::as_str).collect();
                 if !joined.is_empty() {
-                    raw = Some(joined.join("; "));
-                    break;
+                    return Some(joined.join("; "));
                 }
             }
         }
     }
-    let Some(raw) = raw else {
-        return "no detail".to_owned();
+    None
+}
+
+fn status_phrase(status: u16) -> Option<&'static str> {
+    Some(match status {
+        400 => "bad request",
+        401 => "unauthorized",
+        403 => "forbidden",
+        404 => "not found",
+        405 => "method not allowed",
+        406 => "not acceptable",
+        408 => "request timeout",
+        409 => "conflict",
+        410 => "gone",
+        422 => "unprocessable entity",
+        429 => "too many requests",
+        500 => "internal server error",
+        501 => "not implemented",
+        502 => "bad gateway",
+        503 => "service unavailable",
+        504 => "gateway timeout",
+        507 => "insufficient storage",
+        _ => return None,
+    })
+}
+
+fn is_reason_phrase(text: &str, statuses: &[u16]) -> bool {
+    let lowered = text.trim().to_ascii_lowercase();
+    if statuses
+        .iter()
+        .filter_map(|status| status_phrase(*status))
+        .any(|phrase| phrase == lowered)
+    {
+        return true;
+    }
+    [
+        "bad request",
+        "unauthorized",
+        "forbidden",
+        "not found",
+        "method not allowed",
+        "not acceptable",
+        "request timeout",
+        "conflict",
+        "gone",
+        "unprocessable entity",
+        "unprocessable content",
+        "too many requests",
+        "internal server error",
+        "not implemented",
+        "bad gateway",
+        "service unavailable",
+        "gateway timeout",
+        "insufficient storage",
+    ]
+    .contains(&lowered.as_str())
+}
+
+fn provider_message(body: &Value, http_status: u16, key: &str) -> String {
+    let top = message_field(body);
+    let nested = body.get("response").and_then(message_field);
+    let mut statuses = vec![http_status];
+    if let Some(status) = body.get("status").and_then(Value::as_u64)
+        && let Ok(status) = u16::try_from(status)
+    {
+        statuses.push(status);
+    }
+    if let Some(status) = body
+        .get("response")
+        .and_then(|response| response.get("status"))
+        .and_then(Value::as_u64)
+        && let Ok(status) = u16::try_from(status)
+    {
+        statuses.push(status);
+    }
+    let raw = match (top, nested) {
+        (Some(top_text), Some(nested_text)) => {
+            if is_reason_phrase(&top_text, &statuses) {
+                nested_text
+            } else {
+                top_text
+            }
+        }
+        (Some(top_text), None) => top_text,
+        (None, Some(nested_text)) => nested_text,
+        (None, None) => return "no detail".to_owned(),
     };
     let clean = if key.is_empty() {
         raw
@@ -631,6 +753,50 @@ fn provider_message(body: &Value, key: &str) -> String {
             .collect::<String>()
             + "…"
     }
+}
+
+fn owner_phone_in(body: &Value, instance: &str) -> Option<String> {
+    let elements: Vec<&Value> = match body.as_array() {
+        Some(list) => list.iter().collect(),
+        None => vec![body],
+    };
+    let mut unnamed: Option<String> = None;
+    for element in elements {
+        let nested = element.get("instance");
+        let name = nested
+            .and_then(|value| value.get("instanceName"))
+            .or_else(|| element.get("instanceName"))
+            .and_then(Value::as_str);
+        let owner = nested
+            .and_then(|value| value.get("ownerJid"))
+            .or_else(|| element.get("ownerJid"));
+        let digits = owner.map(|value| {
+            value
+                .as_str()
+                .map(|text| {
+                    let local = text.split('@').next().unwrap_or_default();
+                    let local = local.split(':').next().unwrap_or_default();
+                    local
+                        .chars()
+                        .filter(char::is_ascii_digit)
+                        .collect::<String>()
+                })
+                .or_else(|| value.as_u64().map(|number| number.to_string()))
+                .unwrap_or_default()
+        });
+        match name {
+            Some(found) if found == instance => {
+                return digits.filter(|digits| !digits.is_empty());
+            }
+            Some(_) => continue,
+            None => {
+                if let Some(digits) = digits.filter(|digits| !digits.is_empty()) {
+                    unnamed = Some(digits);
+                }
+            }
+        }
+    }
+    unnamed
 }
 
 fn is_expired_attachment(status: u16, message: &str) -> bool {
