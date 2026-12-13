@@ -1801,6 +1801,13 @@ async fn archived_and_unknown_database_instances_give_404() {
 #[tokio::test(flavor = "multi_thread")]
 async fn register_webhook_posts_callback_with_derived_secret_to_fake_evolution() {
     let c = DbScenario::new("register", Some("http://harness.test")).await;
+    for _ in 0..200 {
+        if !c.captured.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    c.captured.lock().unwrap().clear();
     let resolver = c.state.whatsapp_resolver();
     let channel = resolver
         .by_integration(c.org, c.integration)

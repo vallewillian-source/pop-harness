@@ -70,6 +70,27 @@ where
     adapter_chat::recover(&state).map_err(std::io::Error::other)?;
     let output = whatsapp_output::start(&state);
     let effects = flow_effects::start(&state);
+    let resolver = state.whatsapp_resolver();
+    tokio::spawn(async move {
+        let summary = evolution::reconcile_webhooks(&resolver).await;
+        if summary.failed > 0 {
+            tracing::warn!(
+                target: "poph_server::evolution",
+                registered = summary.registered,
+                not_configured = summary.not_configured,
+                failed = summary.failed,
+                "webhook reconciliation finished with failures"
+            );
+        } else {
+            tracing::info!(
+                target: "poph_server::evolution",
+                registered = summary.registered,
+                not_configured = summary.not_configured,
+                failed = summary.failed,
+                "webhook reconciliation finished"
+            );
+        }
+    });
     let turn = turn_input::start(&state);
     let push = push_service::start(&state);
     let matrix = matrix_beginning::start(&mut state);
