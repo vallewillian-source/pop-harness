@@ -654,6 +654,8 @@ impl JevGates {
 #[serde(deny_unknown_fields)]
 pub struct EvolutionConfig {
     pub url_base: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub webhook_base_url: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instances: Vec<EvolutionInstanceConfig>,
 }
@@ -831,6 +833,9 @@ impl HarnessConfig {
         validate_plugins(&self.plugins)?;
         if let Some(evolution) = &self.evolution {
             validate_url("evolution.url_base", &evolution.url_base)?;
+            if let Some(webhook_base_url) = &evolution.webhook_base_url {
+                validate_webhook_base_url(webhook_base_url)?;
+            }
             validate_evolution_instances(&evolution.instances)?;
         }
         if let Some(matrix) = &self.matrix {
@@ -1577,6 +1582,36 @@ fn validate_http_effects(effects: &HttpEffectsConfig) -> DomainResult<()> {
                 ));
             }
         }
+    }
+    Ok(())
+}
+
+fn validate_webhook_base_url(value: &str) -> DomainResult<()> {
+    let field = "evolution.webhook_base_url";
+    let trimmed = value.trim();
+    if trimmed.is_empty()
+        || trimmed.chars().any(char::is_whitespace)
+        || !(trimmed.starts_with("http://") || trimmed.starts_with("https://"))
+    {
+        return Err(invalid(
+            field,
+            "the address must be an absolute http:// or https:// URL without whitespace",
+        ));
+    }
+    let rest = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .unwrap_or("");
+    let host = rest
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .trim_end_matches('/');
+    if host.is_empty() {
+        return Err(invalid(
+            field,
+            "the address must be an absolute http:// or https:// URL with a host",
+        ));
     }
     Ok(())
 }

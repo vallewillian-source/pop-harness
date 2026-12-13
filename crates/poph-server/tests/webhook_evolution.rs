@@ -9,9 +9,13 @@ use axum::Router;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::post;
-use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient};
+use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient, SECRET_HEADER};
 use poph_server::ServerState;
-use poph_server::evolution::{EvolutionChannel, channels_from_config};
+use poph_server::cipher::CipherKey;
+use poph_server::evolution::{
+    EvolutionChannel, EvolutionRuntime, Registration, channels_from_config,
+    effective_instance_name, register_webhook,
+};
 use poph_store::{NewAgent, NewOrg, Page, Store};
 use poph_types::config::{EvolutionConfig, EvolutionInstanceConfig};
 use poph_types::{AgentId, HarnessConfig, IntegrationId, MessageId, OrgId, Secret};
@@ -845,6 +849,7 @@ fn config_with_instances(instances: Vec<EvolutionInstanceConfig>) -> HarnessConf
     HarnessConfig {
         evolution: Some(EvolutionConfig {
             url_base: "http://127.0.0.1:18081".to_owned(),
+            webhook_base_url: None,
             instances,
         }),
         ..Default::default()
@@ -1317,5 +1322,455 @@ async fn org_without_module_keeps_discarding_from_me() {
     assert_eq!(
         c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"),
         0
+    );
+}
+
+const CIPHER_TEST_VALUE: &str = "wa02-test-cipher-key";
+
+type CapturedWebhookCalls = Arc<Mutex<Vec<(String, Option<String>, Value)>>>;
+
+#[derive(Clone)]
+struct FakeWebhookCapture {
+    calls: CapturedWebhookCalls,
+}
+
+async fn capture_set_webhook(
+    State(fake): State<FakeWebhookCapture>,
+    Path(instance): Path<String>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<Value>,
+) -> (StatusCode, Json<Value>) {
+    let secret = headers
+        .get(SECRET_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
+    fake.calls.lock().unwrap().push((instance, secret, body));
+    (StatusCode::OK, Json(json!({"ok": true})))
+}
+
+async fn start_fake_evolution_capturing() -> (String, CapturedWebhookCalls) {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let router = Router::new()
+        .route("/webhook/set/{instance}", post(capture_set_webhook))
+        .with_state(FakeWebhookCapture {
+            calls: Arc::clone(&calls),
+        });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("ephemeral port of the capturing fake Evolution");
+    let address = listener
+        .local_addr()
+        .expect("address of the capturing fake");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+    (format!("http://{address}"), calls)
+}
+
+struct DbScenario {
+    base: String,
+    client: Client,
+    folder: PathBuf,
+    store: Arc<Store>,
+    state: ServerState,
+    org: OrgId,
+    agent: AgentId,
+    integration: IntegrationId,
+    cipher: CipherKey,
+    captured: CapturedWebhookCalls,
+    disable: Option<oneshot::Sender<()>>,
+}
+
+impl DbScenario {
+    async fn new(label: &str, webhook_base_url: Option<&str>) -> Self {
+        captured_logs();
+        let stamp = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let folder = std::env::temp_dir().join(format!(
+            "poph-webhook-db-{label}-{}-{stamp}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(folder.join("dados")).expect("data folder");
+
+        let (evolution_url, captured) = start_fake_evolution_capturing().await;
+
+        let mut config = HarnessConfig::default();
+        config.data.directory = folder.join("dados");
+        config.server.port = 7480;
+        config.evolution = Some(EvolutionConfig {
+            url_base: evolution_url.clone(),
+            webhook_base_url: webhook_base_url.map(str::to_owned),
+            instances: Vec::new(),
+        });
+        config.validate().expect("valid configuration");
+
+        let store = Arc::new(Store::open(&config).expect("opens the database"));
+        let org = store
+            .orgs()
+            .create(NewOrg {
+                name: "Loja Banco".to_owned(),
+                slug: "loja-banco".to_owned(),
+                config_json: String::new(),
+            })
+            .expect("creates the org")
+            .id;
+        let agent = store
+            .agents()
+            .create(
+                org,
+                NewAgent {
+                    name: "Atendente Banco".to_owned(),
+                    slug: "atendente-banco".to_owned(),
+                    ..Default::default()
+                },
+            )
+            .expect("creates the agent")
+            .id;
+        let integration: IntegrationId = store
+            .create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned())
+            .expect("creates the integration")
+            .id
+            .parse()
+            .expect("integration id");
+
+        let cipher = CipherKey::derive(CIPHER_TEST_VALUE).expect("cipher key");
+        let runtime = EvolutionRuntime::new(evolution_url, Secret::new(EVOLUTION_KEY.to_owned()))
+            .expect("Evolution runtime");
+        let state = ServerState::new(Arc::clone(&store), config)
+            .expect("server state")
+            .with_encryption_key(Some(cipher.clone()))
+            .with_evolution_runtime(runtime);
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
+        let (disable, signal) = oneshot::channel();
+        let serving_state = state.clone();
+        tokio::spawn(async move {
+            let _ = poph_server::serve_at(listener, serving_state, async {
+                let _ = signal.await;
+            })
+            .await;
+        });
+
+        let scenario = Self {
+            base: format!("http://{address}"),
+            client: Client::builder()
+                .timeout(Duration::from_secs(20))
+                .build()
+                .expect("HTTP client"),
+            folder,
+            store,
+            state,
+            org,
+            agent,
+            integration,
+            cipher,
+            captured,
+            disable: Some(disable),
+        };
+        scenario.wait_until_up().await;
+        scenario
+    }
+
+    async fn wait_until_up(&self) {
+        for _ in 0..500 {
+            if let Ok(r) = self
+                .client
+                .get(format!("{}/healthz", self.base))
+                .send()
+                .await
+                && r.status().is_success()
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("server did not start");
+    }
+
+    fn derived_instance(&self) -> String {
+        format!("poph-{}", self.integration.to_string().replace('-', ""))
+    }
+
+    fn derived_secret(&self) -> String {
+        self.cipher
+            .webhook_secret(self.org, self.integration)
+            .expose()
+            .clone()
+    }
+
+    async fn webhook(
+        &self,
+        instance: &str,
+        org: &str,
+        secret: Option<&str>,
+        body: Value,
+    ) -> Response {
+        let mut http_request = self
+            .client
+            .post(format!("{}/webhook/evolution/{org}/{instance}", self.base));
+        if let Some(secret) = secret {
+            http_request = http_request.header(SECRET_HEADER, secret);
+        }
+        let response = http_request
+            .json(&body)
+            .send()
+            .await
+            .expect("webhook response");
+        let status = response.status();
+        let raw = response.text().await.expect("response body");
+        let body = serde_json::from_str(&raw).unwrap_or(Value::Null);
+        Response { status, body, raw }
+    }
+
+    fn pending_count(&self) -> u64 {
+        self.store
+            .inbox()
+            .count_pending(self.org)
+            .expect("inbox count")
+    }
+}
+
+impl Drop for DbScenario {
+    fn drop(&mut self) {
+        if let Some(disable) = self.disable.take() {
+            let _ = disable.send(());
+        }
+        let _ = fs::remove_dir_all(&self.folder);
+    }
+}
+
+#[test]
+fn effective_instance_name_prefers_configuration_then_declared_then_derived() {
+    let integration = IntegrationId::generate();
+    let derived = format!("poph-{}", integration.to_string().replace('-', ""));
+    assert_eq!(
+        effective_instance_name(
+            &json!({"evolution_instance_name": " configured-name "}),
+            Some("declared-name"),
+            integration,
+        ),
+        "configured-name"
+    );
+    assert_eq!(
+        effective_instance_name(&json!({}), Some(" declared-name "), integration),
+        "declared-name"
+    );
+    assert_eq!(
+        effective_instance_name(
+            &json!({"evolution_instance_name": "  "}),
+            Some("declared-name"),
+            integration,
+        ),
+        "declared-name"
+    );
+    assert_eq!(
+        effective_instance_name(&json!({}), None, integration),
+        derived
+    );
+}
+
+#[test]
+fn webhook_base_url_validation_requires_absolute_http_url_with_host() {
+    let mut config = config_with_instances(Vec::new());
+    config
+        .evolution
+        .as_mut()
+        .expect("evolution config")
+        .webhook_base_url = Some("https://harness.example.test/".to_owned());
+    config.validate().expect("absolute https URL is valid");
+
+    for invalid in [
+        "harness.example.test",
+        "http://",
+        "https://exa mple.test",
+        "ftp://harness.example.test",
+        "   ",
+    ] {
+        let mut config = config_with_instances(Vec::new());
+        config
+            .evolution
+            .as_mut()
+            .expect("evolution config")
+            .webhook_base_url = Some(invalid.to_owned());
+        assert!(config.validate().is_err(), "`{invalid}` must be refused");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn database_integration_without_declaration_receives_signed_message() {
+    let c = DbScenario::new("receive", Some("http://harness.test")).await;
+    let instance = c.derived_instance();
+    let secret = c.derived_secret();
+    let response = c
+        .webhook(
+            &instance,
+            &c.org.to_string(),
+            Some(&secret),
+            text_event("MSG-DB-1", "Hi from the database channel"),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["situation"], "new");
+    assert!(
+        !response.raw.contains(&secret),
+        "the derived secret is not in the response"
+    );
+    assert_eq!(c.pending_count(), 1, "one inbox row for that channel");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn database_integration_rejects_other_org_secret_and_missing_header() {
+    let c = DbScenario::new("reject", Some("http://harness.test")).await;
+    let instance = c.derived_instance();
+    let other_org_secret = c
+        .cipher
+        .webhook_secret(OrgId::generate(), c.integration)
+        .expose()
+        .clone();
+    let wrong = c
+        .webhook(
+            &instance,
+            &c.org.to_string(),
+            Some(&other_org_secret),
+            text_event("MSG-DB-2", "oi"),
+        )
+        .await;
+    assert_eq!(wrong.status, StatusCode::UNAUTHORIZED, "{}", wrong.raw);
+
+    let missing = c
+        .webhook(
+            &instance,
+            &c.org.to_string(),
+            None,
+            text_event("MSG-DB-3", "oi"),
+        )
+        .await;
+    assert_eq!(missing.status, StatusCode::UNAUTHORIZED, "{}", missing.raw);
+    assert_eq!(c.pending_count(), 0, "nothing recorded");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn database_integration_state_events_update_connection_state() {
+    let c = DbScenario::new("state", Some("http://harness.test")).await;
+    let instance = c.derived_instance();
+    let secret = c.derived_secret();
+    let org = c.org.to_string();
+
+    let qr = json!({
+        "event": "qrcode.updated",
+        "instance": instance,
+        "data": {"qrcode": {"base64": "qr-code-value"}}
+    });
+    let response = c.webhook(&instance, &org, Some(&secret), qr).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["effect"], "state");
+    let after_qr = c
+        .store
+        .get_integration(c.org, c.agent, c.integration)
+        .expect("reads the integration");
+    assert_eq!(after_qr.connection_state, "awaiting_scan");
+
+    let open = c
+        .webhook(&instance, &org, Some(&secret), state_event("open"))
+        .await;
+    assert_eq!(open.status, StatusCode::OK, "{}", open.raw);
+    let after_open = c
+        .store
+        .get_integration(c.org, c.agent, c.integration)
+        .expect("reads the integration");
+    assert_eq!(after_open.connection_state, "connected");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn archived_and_unknown_database_instances_give_404() {
+    let c = DbScenario::new("archived", Some("http://harness.test")).await;
+    let archived: IntegrationId = c
+        .store
+        .create_integration(c.org, c.agent, "whatsapp".to_owned(), "archived".to_owned())
+        .expect("creates the archived integration")
+        .id
+        .parse()
+        .expect("archived integration id");
+    let archived_instance = format!("poph-{}", archived.to_string().replace('-', ""));
+    let archived_secret = c.cipher.webhook_secret(c.org, archived).expose().clone();
+    let response = c
+        .webhook(
+            &archived_instance,
+            &c.org.to_string(),
+            Some(&archived_secret),
+            text_event("MSG-DB-4", "oi"),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::NOT_FOUND, "{}", response.raw);
+
+    let unknown = c
+        .webhook(
+            "poph-does-not-exist",
+            &c.org.to_string(),
+            Some(&c.derived_secret()),
+            text_event("MSG-DB-5", "oi"),
+        )
+        .await;
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND, "{}", unknown.raw);
+    assert_eq!(c.pending_count(), 0, "nothing recorded");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn register_webhook_posts_callback_with_derived_secret_to_fake_evolution() {
+    let c = DbScenario::new("register", Some("http://harness.test")).await;
+    let resolver = c.state.whatsapp_resolver();
+    let channel = resolver
+        .by_integration(c.org, c.integration)
+        .expect("database channel resolves");
+    assert_eq!(channel.instance, c.derived_instance());
+    let result = register_webhook(&resolver, &channel).await;
+    assert!(matches!(result, Ok(Registration::Registered)));
+
+    let calls = c.captured.lock().unwrap();
+    assert_eq!(calls.len(), 1, "one set webhook call: {calls:?}");
+    let (instance, _http_secret_header, body) = &calls[0];
+    assert_eq!(instance, &c.derived_instance());
+    assert_eq!(
+        body["webhook"]["url"],
+        format!(
+            "http://harness.test/webhook/evolution/{}/{}",
+            c.org,
+            c.derived_instance()
+        )
+    );
+    assert_eq!(
+        body["webhook"]["headers"][SECRET_HEADER],
+        c.derived_secret()
+    );
+    let events: Vec<&str> = body["webhook"]["events"]
+        .as_array()
+        .expect("events array")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(
+        events,
+        vec!["MESSAGES_UPSERT", "CONNECTION_UPDATE", "QRCODE_UPDATED"]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn register_webhook_without_base_url_is_not_configured_and_does_not_call() {
+    let c = DbScenario::new("register-none", None).await;
+    let resolver = c.state.whatsapp_resolver();
+    let channel = resolver
+        .by_integration(c.org, c.integration)
+        .expect("database channel resolves");
+    let result = register_webhook(&resolver, &channel).await;
+    assert!(matches!(result, Ok(Registration::NotConfigured)));
+    assert!(
+        c.captured.lock().unwrap().is_empty(),
+        "the fake Evolution was not called"
     );
 }

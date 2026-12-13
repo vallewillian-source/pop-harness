@@ -17,7 +17,7 @@ use tokio::sync::Semaphore;
 use crate::auth_external::{ExternalAuthConfig as ExternalVerifierConfig, ExternalJwtVerifier};
 use crate::cipher::CipherKey;
 use crate::cluster::LiveCluster;
-use crate::evolution::{EvolutionChannel, EvolutionRuntime};
+use crate::evolution::{EvolutionChannel, EvolutionRuntime, WhatsAppResolver};
 use crate::flow_metrics::FlowMetrics;
 use crate::http_effects::HttpEffectRegistry;
 use crate::manifests::ManifestCatalog;
@@ -459,6 +459,19 @@ impl ServerState {
         self.evolution_channels
             .iter()
             .find(|channel| channel.org == org && channel.instance == instance)
+    }
+
+    pub fn whatsapp_resolver(&self) -> WhatsAppResolver {
+        WhatsAppResolver::new(
+            Arc::clone(&self.store),
+            (*self.evolution_channels).clone(),
+            self.evolution_runtime.clone(),
+            self.encryption_key.clone(),
+            self.config
+                .evolution
+                .as_ref()
+                .and_then(|evolution| evolution.webhook_base_url.clone()),
+        )
     }
 
     pub fn evolution_channel_for_integration(

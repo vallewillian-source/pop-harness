@@ -321,6 +321,7 @@ impl Scenario {
         let (url_evo, evo) = start_fake_evolution().await;
         config.evolution = Some(EvolutionConfig {
             url_base: url_evo.clone(),
+            webhook_base_url: None,
             instances: vec![EvolutionInstanceConfig {
                 org_id: org.to_string(),
                 instance: "loja".to_owned(),

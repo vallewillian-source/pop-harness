@@ -45,6 +45,49 @@ impl std::fmt::Debug for AdminIntegration {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct WhatsAppIntegration {
+    pub org_id: OrgId,
+    pub id: IntegrationId,
+    pub agent_id: AgentId,
+    pub status: String,
+    pub config_json: Value,
+}
+
+fn whatsapp_row(r: &Row<'_>) -> rusqlite::Result<WhatsAppIntegration> {
+    let org_id: String = r.get(0)?;
+    let id: String = r.get(1)?;
+    let agent_id: String = r.get(2)?;
+    let status: String = r.get(3)?;
+    let configuration: String = r.get(4)?;
+    Ok(WhatsAppIntegration {
+        org_id: org_id.parse().map_err(|error: DomainError| {
+            rusqlite::Error::FromSqlConversionFailure(
+                0,
+                rusqlite::types::Type::Text,
+                Box::new(error),
+            )
+        })?,
+        id: id.parse().map_err(|error: DomainError| {
+            rusqlite::Error::FromSqlConversionFailure(
+                1,
+                rusqlite::types::Type::Text,
+                Box::new(error),
+            )
+        })?,
+        agent_id: agent_id.parse().map_err(|error: DomainError| {
+            rusqlite::Error::FromSqlConversionFailure(
+                2,
+                rusqlite::types::Type::Text,
+                Box::new(error),
+            )
+        })?,
+        status,
+        config_json: serde_json::from_str(&configuration)
+            .unwrap_or_else(|_| Value::Object(Default::default())),
+    })
+}
+
 fn row(r: &Row<'_>) -> rusqlite::Result<AdminIntegration> {
     let configuration: String = r.get(6)?;
     Ok(AdminIntegration {
@@ -175,6 +218,16 @@ impl Store {
 }
 
 impl Store {
+    pub fn list_whatsapp_integrations(&self) -> TransitionOutcome<Vec<WhatsAppIntegration>> {
+        self.read(|conn| {
+            let mut q = conn.prepare(
+                "SELECT org_id, id, agent_id, status, config_json FROM integrations WHERE kind = 'whatsapp' ORDER BY org_id, id",
+            )?;
+            let rows = q.query_map([], whatsapp_row)?;
+            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+        })
+    }
+
     pub fn channel_integration(
         &self,
         org: OrgId,

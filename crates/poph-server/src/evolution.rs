@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
@@ -10,11 +12,12 @@ use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient, Evolution
 use poph_files::{Content, FileConfig, FileError};
 use poph_store::{
     NewChannelAttachment, NewChannelInboxItem, NewDeviceMessage, Received, ReceivedFromDevice,
-    ReceivedWithMessage,
+    ReceivedWithMessage, Store, WhatsAppIntegration,
 };
 use poph_types::{HarnessConfig, InboundEvent, IntegrationId, OrgId, Secret, StateEvent};
 use serde_json::{Value, json};
 
+use crate::cipher::CipherKey;
 use crate::error::ApiError;
 use crate::state::ServerState;
 
@@ -64,6 +67,246 @@ pub fn whatsapp_instance_name(configuration: &Value) -> Option<&str> {
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|name| !name.is_empty())
+}
+
+pub fn effective_instance_name(
+    configuration: &Value,
+    declared: Option<&str>,
+    integration: IntegrationId,
+) -> String {
+    if let Some(name) = whatsapp_instance_name(configuration) {
+        return name.to_owned();
+    }
+    if let Some(name) = declared.map(str::trim).filter(|name| !name.is_empty()) {
+        return name.to_owned();
+    }
+    format!(
+        "poph-{}",
+        integration.to_string().replace('-', "").to_lowercase()
+    )
+}
+
+fn is_archived(status: &str) -> bool {
+    status.trim().eq_ignore_ascii_case("archived")
+}
+
+#[derive(Clone)]
+pub struct WhatsAppResolver {
+    store: Arc<Store>,
+    declared: Vec<EvolutionChannel>,
+    runtime: Option<Arc<EvolutionRuntime>>,
+    cipher_key: Option<Arc<CipherKey>>,
+    webhook_base_url: Option<String>,
+}
+
+impl WhatsAppResolver {
+    pub fn new(
+        store: Arc<Store>,
+        declared: Vec<EvolutionChannel>,
+        runtime: Option<Arc<EvolutionRuntime>>,
+        cipher_key: Option<Arc<CipherKey>>,
+        webhook_base_url: Option<String>,
+    ) -> Self {
+        let webhook_base_url = webhook_base_url
+            .map(|value| value.trim().trim_end_matches('/').to_owned())
+            .filter(|value| !value.is_empty());
+        Self {
+            store,
+            declared,
+            runtime,
+            cipher_key,
+            webhook_base_url,
+        }
+    }
+
+    pub fn webhook_base_url(&self) -> Option<&str> {
+        self.webhook_base_url.as_deref()
+    }
+
+    fn declared_for_integration(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+    ) -> Option<&EvolutionChannel> {
+        self.declared
+            .iter()
+            .find(|channel| channel.org == org && channel.integration == integration)
+    }
+
+    fn whatsapp_rows(&self) -> Vec<WhatsAppIntegration> {
+        match self.store.list_whatsapp_integrations() {
+            Ok(rows) => rows,
+            Err(error) => {
+                tracing::warn!(
+                    target: "poph_server::evolution",
+                    reason = %error,
+                    "could not list WhatsApp integrations from the database"
+                );
+                Vec::new()
+            }
+        }
+    }
+
+    fn build_channel(
+        &self,
+        row: &WhatsAppIntegration,
+        declared: Option<&EvolutionChannel>,
+    ) -> EvolutionChannel {
+        let instance = effective_instance_name(
+            &row.config_json,
+            declared.map(|channel| channel.instance.as_str()),
+            row.id,
+        );
+        let secret = declared
+            .and_then(|channel| channel.secret.clone())
+            .or_else(|| {
+                self.cipher_key
+                    .as_ref()
+                    .map(|key| key.webhook_secret(row.org_id, row.id))
+            });
+        let client = match declared {
+            Some(channel) if channel.instance == instance && channel.client.is_some() => {
+                channel.client.clone()
+            }
+            _ => self
+                .runtime
+                .as_ref()
+                .and_then(|runtime| runtime.client(&instance).ok()),
+        };
+        EvolutionChannel {
+            org: row.org_id,
+            instance,
+            integration: row.id,
+            secret,
+            client,
+            attachment_limit: ATTACHMENT_CAP,
+        }
+    }
+
+    pub fn by_instance(&self, org: &str, name: &str) -> Option<EvolutionChannel> {
+        let org_id: OrgId = org.parse().ok()?;
+        if let Some(channel) = self
+            .declared
+            .iter()
+            .find(|channel| channel.org == org_id && channel.instance == name)
+        {
+            return Some(channel.clone());
+        }
+        for row in self.whatsapp_rows() {
+            if row.org_id != org_id || is_archived(&row.status) {
+                continue;
+            }
+            let declared = self.declared_for_integration(row.org_id, row.id);
+            let effective = effective_instance_name(
+                &row.config_json,
+                declared.map(|channel| channel.instance.as_str()),
+                row.id,
+            );
+            if effective == name {
+                return Some(self.build_channel(&row, declared));
+            }
+        }
+        None
+    }
+
+    pub fn by_integration(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+    ) -> Option<EvolutionChannel> {
+        for row in self.whatsapp_rows() {
+            if row.org_id == org && row.id == integration {
+                if is_archived(&row.status) {
+                    return None;
+                }
+                let declared = self.declared_for_integration(org, integration);
+                return Some(self.build_channel(&row, declared));
+            }
+        }
+        self.declared_for_integration(org, integration).cloned()
+    }
+
+    pub fn all(&self) -> Vec<EvolutionChannel> {
+        let mut channels = self.declared.clone();
+        for row in self.whatsapp_rows() {
+            if is_archived(&row.status) {
+                continue;
+            }
+            let declared = self.declared_for_integration(row.org_id, row.id);
+            let effective = effective_instance_name(
+                &row.config_json,
+                declared.map(|channel| channel.instance.as_str()),
+                row.id,
+            );
+            if channels
+                .iter()
+                .any(|channel| channel.org == row.org_id && channel.instance == effective)
+            {
+                continue;
+            }
+            channels.push(self.build_channel(&row, declared));
+        }
+        channels
+    }
+}
+
+pub enum Registration {
+    Registered,
+    NotConfigured,
+}
+
+#[derive(Debug, Default)]
+pub struct ReconcileSummary {
+    pub registered: usize,
+    pub not_configured: usize,
+    pub failed: usize,
+}
+
+pub async fn register_webhook(
+    resolver: &WhatsAppResolver,
+    channel: &EvolutionChannel,
+) -> Result<Registration, EvolutionError> {
+    let (Some(client), Some(base), Some(secret)) = (
+        channel.client.as_ref(),
+        resolver.webhook_base_url(),
+        channel.secret.as_ref(),
+    ) else {
+        return Ok(Registration::NotConfigured);
+    };
+    let base = base.trim_end_matches('/');
+    let url = format!(
+        "{base}/webhook/evolution/{}/{}",
+        channel.org, channel.instance
+    );
+    client
+        .set_webhook(
+            &url,
+            &["MESSAGES_UPSERT", "CONNECTION_UPDATE", "QRCODE_UPDATED"],
+            &[(SECRET_HEADER.to_owned(), secret.expose().clone())],
+        )
+        .await?;
+    Ok(Registration::Registered)
+}
+
+pub async fn reconcile_webhooks(resolver: &WhatsAppResolver) -> ReconcileSummary {
+    let mut summary = ReconcileSummary::default();
+    for channel in resolver.all() {
+        match register_webhook(resolver, &channel).await {
+            Ok(Registration::Registered) => summary.registered += 1,
+            Ok(Registration::NotConfigured) => summary.not_configured += 1,
+            Err(error) => {
+                summary.failed += 1;
+                tracing::warn!(
+                    target: "poph_server::evolution",
+                    org = %channel.org,
+                    instance = %channel.instance,
+                    reason = %error,
+                    "webhook registration failed"
+                );
+            }
+        }
+    }
+    summary
 }
 
 impl std::fmt::Debug for EvolutionChannel {
@@ -161,8 +404,8 @@ pub async fn receive(
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let channel = state
-        .evolution_channel(&org_id, &instance)
-        .cloned()
+        .whatsapp_resolver()
+        .by_instance(&org_id, &instance)
         .ok_or_else(|| {
             ApiError::new(
                 StatusCode::NOT_FOUND,
