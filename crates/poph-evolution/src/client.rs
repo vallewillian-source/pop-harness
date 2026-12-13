@@ -766,6 +766,9 @@ fn owner_phone_in(body: &Value, instance: &str) -> Option<String> {
         let name = nested
             .and_then(|value| value.get("instanceName"))
             .or_else(|| element.get("instanceName"))
+            // Evolution 2.3.x answers the instance list with a top-level `name`;
+            // without it every element looked unnamed and the last one won.
+            .or_else(|| element.get("name"))
             .and_then(Value::as_str);
         let owner = nested
             .and_then(|value| value.get("ownerJid"))

@@ -7,6 +7,9 @@ use poph_types::{AgentId, DomainError, IntegrationId, OrgId};
 use rusqlite::{OptionalExtension, Row, params};
 use serde_json::Value;
 
+/// Configuration key the Console reads to show the connected number.
+pub const WHATSAPP_PHONE_FIELD: &str = "phone";
+
 #[derive(Debug, Default)]
 pub struct IntegrationChange<'a> {
     pub version: u64,
@@ -287,6 +290,65 @@ impl Store {
                     "UPDATE integrations SET connection_state = ?3, updated_at = ?4
                       WHERE org_id = ?1 AND id = ?2",
                     params![org_text, integration_text, state, now],
+                )
+                .map_err(StoreError::from)?;
+            Ok(changed > 0)
+        })
+    }
+
+    /// Mirrors the number Evolution reports for a connected instance into the
+    /// integration configuration, so the Console surfaces that read
+    /// `configuration.phone` stop answering "number not registered".
+    ///
+    /// The version is deliberately not bumped: this mirrors a read-only field in
+    /// the background, and bumping it would invalidate the `If-Match` of an
+    /// edit the operator already has open.
+    pub fn set_integration_phone(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+        phone: &str,
+    ) -> TransitionOutcome<bool> {
+        let phone = phone.trim();
+        if phone.is_empty() {
+            return Ok(false);
+        }
+        let now = self.now();
+        let org_text = org.to_string();
+        let integration_text = integration.to_string();
+        let phone = phone.to_owned();
+        self.write(move |conn| {
+            let current: Option<String> = conn
+                .query_row(
+                    "SELECT config_json FROM integrations WHERE org_id = ?1 AND id = ?2",
+                    params![org_text, integration_text],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(StoreError::from)?;
+            let Some(current) = current else {
+                return Ok(false);
+            };
+            let mut configuration: Value = serde_json::from_str(&current)
+                .unwrap_or_else(|_| Value::Object(Default::default()));
+            if !configuration.is_object() {
+                configuration = Value::Object(Default::default());
+            }
+            if configuration
+                .get(WHATSAPP_PHONE_FIELD)
+                .and_then(Value::as_str)
+                == Some(phone.as_str())
+            {
+                return Ok(false);
+            }
+            if let Some(object) = configuration.as_object_mut() {
+                object.insert(WHATSAPP_PHONE_FIELD.to_owned(), Value::String(phone));
+            }
+            let changed = conn
+                .execute(
+                    "UPDATE integrations SET config_json = ?3, updated_at = ?4
+                      WHERE org_id = ?1 AND id = ?2",
+                    params![org_text, integration_text, configuration.to_string(), now],
                 )
                 .map_err(StoreError::from)?;
             Ok(changed > 0)
