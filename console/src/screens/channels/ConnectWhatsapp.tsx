@@ -45,6 +45,10 @@ import type { Agent } from "../../api/agents";
 import "../../styles/channels.css";
 
 const STEP_QUERY = "passo";
+const STATE_POLL_MS = 4_000;
+const QR_ROTATE_MS = 20_000;
+const WAIT_LIMIT_MS = 180_000;
+const MAX_CONSECUTIVE_STATE_ERRORS = 3;
 
 function stepFrom(value: string | null): 1 | 2 | 3 {
     if (value === "2") return 2;
@@ -89,6 +93,19 @@ export function ConnectWhatsapp() {
     const [preparing, setPreparing] = useState(false);
     const preparingKey = useRef("");
     const qrStartedFor = useRef("");
+    const qrInFlight = useRef(false);
+    const stateInFlight = useRef(false);
+    const liveCheckedFor = useRef("");
+    const fromExistingFor = useRef("");
+    const consecutiveStateErrors = useRef(0);
+    const [liveChecking, setLiveChecking] = useState(false);
+    const [waitingSince, setWaitingSince] = useState<number | null>(null);
+    const waitingSinceRef = useRef<number | null>(null);
+    const expiredRef = useRef(false);
+    const agentRef = useRef<Agent | null>(null);
+    const integrationRef = useRef<Integration | null>(null);
+    const goStepRef = useRef<(next: 1 | 2 | 3) => void>(() => undefined);
+    const reloadHomeRef = useRef<() => void>(() => undefined);
 
     const [qr, setQr] = useState<WhatsappQr | null>(null);
     const [loadingQr, setLoadingQr] = useState(false);
@@ -138,16 +155,19 @@ export function ConnectWhatsapp() {
     }, [departments, selected]);
 
     const agent = selected;
-    const existing = useMemo(
-        () =>
-            channels.whatsappChannels.find(
-                (connection) => connection.agent.id === agentId,
-            )?.integration ?? null,
-        [channels.whatsappChannels, agentId],
-    );
+    const existingChannel = useMemo(() => {
+        const candidates = channels.whatsappChannels.filter(
+            (connection) => connection.agent.id === agentId,
+        );
+        if (candidates.length === 0) return null;
+        const connected = candidates.filter(
+            (connection) => connection.integration.connection_state === "connected",
+        );
+        return connected[connected.length - 1] ?? candidates[candidates.length - 1] ?? null;
+    }, [channels.whatsappChannels, agentId]);
+    const existing = existingChannel?.integration ?? null;
 
-    const connectedPhone =
-        channels.whatsappChannels.find((item) => item.agent.id === agentId)?.phone ?? "";
+    const connectedPhone = existingChannel?.phone ?? "";
     const displayPhone = phone.trim() !== "" ? phone.trim() : connectedPhone;
 
     const goStep = useCallback(
@@ -160,21 +180,56 @@ export function ConnectWhatsapp() {
         [agentId, params, setParams],
     );
 
+    agentRef.current = agent;
+    integrationRef.current = integration;
+    goStepRef.current = goStep;
+    reloadHomeRef.current = channels.home.reload;
+
     useEffect(() => {
-        if (
-            step === 2 &&
-            !replacing &&
-            integration !== null &&
-            integration.connection_state === "connected"
-        ) {
-            goStep(3);
-        }
-    }, [step, replacing, integration, goStep]);
+        if (step !== 2 || agent === null || integration === null) return;
+        const integrationId = integration.id;
+        if (fromExistingFor.current !== integrationId) return;
+        if (liveCheckedFor.current === integrationId) return;
+        liveCheckedFor.current = integrationId;
+        setLiveChecking(true);
+        stateInFlight.current = true;
+        let live = true;
+        readWhatsappState(orgId, agent.id, integrationId)
+            .then((state) => {
+                if (!live) return;
+                setIntegration((current) =>
+                    current !== null && current.id === integrationId
+                        ? { ...current, connection_state: state.connection_state }
+                        : current,
+                );
+                if (state.connection_state === "connected" && !replacing) {
+                    goStepRef.current(3);
+                }
+            })
+            .catch(() => {
+                if (!live) return;
+                setIntegration((current) =>
+                    current !== null && current.id === integrationId
+                        ? { ...current, connection_state: "disconnected" }
+                        : current,
+                );
+            })
+            .finally(() => {
+                stateInFlight.current = false;
+                if (live) setLiveChecking(false);
+            });
+        return () => {
+            live = false;
+        };
+    }, [step, agent, integration, orgId, replacing]);
 
     useEffect(() => {
         if ((step !== 2 && step !== 3) || agent === null) return;
         if (existing !== null) {
-            setIntegration(existing);
+            fromExistingFor.current = existing.id;
+            setIntegration((current) =>
+                current !== null && current.id === existing.id ? current : existing,
+            );
             return;
         }
         if (step !== 2) return;
@@ -198,103 +253,152 @@ export function ConnectWhatsapp() {
             .finally(() => setPreparing(false));
     }, [step, agent, existing, orgId, channels.home, t]);
 
+    const resetWaiting = useCallback(() => {
+        waitingSinceRef.current = null;
+        setWaitingSince(null);
+    }, []);
+
     const generate = useCallback(
-        async (number?: string) => {
-            if (integration === null || agent === null) return;
-            setLoadingQr(true);
-            setQrFailure(null);
-            setPollFailure("");
-            setExpired(false);
-            setPairingCode("");
+        async (number?: string, refresh = false) => {
+            if (qrInFlight.current) return;
+            const currentAgent = agentRef.current;
+            const currentIntegration = integrationRef.current;
+            if (currentAgent === null || currentIntegration === null) return;
+            const wasExpired = expiredRef.current;
+            qrInFlight.current = true;
+            if (!refresh) {
+                qrStartedFor.current = currentIntegration.id;
+                setLoadingQr(true);
+                setQrFailure(null);
+                setPollFailure("");
+                setExpired(false);
+                expiredRef.current = false;
+                consecutiveStateErrors.current = 0;
+                setPairingCode("");
+            }
             try {
                 const response = await generateWhatsappQr(
                     orgId,
-                    agent.id,
-                    integration.id,
-                    integration.version,
+                    currentAgent.id,
+                    currentIntegration.id,
+                    currentIntegration.version,
                     number,
                 );
                 setQr(response);
+                setQrFailure(null);
                 setIntegration((current) =>
-                    current === null
-                        ? current
-                        : { ...current, connection_state: response.connection_state },
+                    current !== null && current.id === currentIntegration.id
+                        ? { ...current, connection_state: response.connection_state }
+                        : current,
                 );
                 if (response.connection_state === "connected" || response.state === "open") {
                     setPolling(false);
-                    goStep(3);
+                    setPollFailure("");
+                    resetWaiting();
+                    goStepRef.current(3);
                 } else {
                     setPolling(true);
+                    if (waitingSinceRef.current === null || wasExpired) {
+                        const startedAt = Date.now();
+                        waitingSinceRef.current = startedAt;
+                        setWaitingSince(startedAt);
+                    }
                     if (response.pairing_code) setPairingCode(response.pairing_code);
                 }
             } catch (failure) {
-                setPolling(false);
-                setQrFailure(explainWhatsappFailure(failure));
+                if (!refresh) {
+                    setPolling(false);
+                    setQrFailure(explainWhatsappFailure(failure));
+                }
             } finally {
-                setLoadingQr(false);
+                qrInFlight.current = false;
+                if (!refresh) setLoadingQr(false);
             }
         },
-        [agent, goStep, integration, orgId],
+        [orgId, resetWaiting],
     );
 
     useEffect(() => {
         if (step !== 2 || integration === null) return;
         if (integration.connection_state === "connected") return;
+        if (liveChecking) return;
+        if (
+            fromExistingFor.current === integration.id &&
+            liveCheckedFor.current !== integration.id
+        ) {
+            return;
+        }
         if (qr !== null || loadingQr) return;
         if (qrStartedFor.current === integration.id) return;
         qrStartedFor.current = integration.id;
         void generate();
-    }, [step, integration, qr, loadingQr, generate]);
+    }, [step, integration, qr, loadingQr, liveChecking, generate]);
 
     useEffect(() => {
         if (!polling) return;
         let live = true;
-        let queries = 0;
         const interval = window.setInterval(() => {
-            queries += 1;
-            if (queries > 45) {
-                if (live) setPolling(false);
-                return;
-            }
-            if (agent === null || integration === null) return;
-            readWhatsappState(orgId, agent.id, integration.id)
+            if (stateInFlight.current) return;
+            const currentAgent = agentRef.current;
+            const currentIntegration = integrationRef.current;
+            if (currentAgent === null || currentIntegration === null) return;
+            stateInFlight.current = true;
+            readWhatsappState(orgId, currentAgent.id, currentIntegration.id)
                 .then((state) => {
                     if (!live) return;
+                    consecutiveStateErrors.current = 0;
                     setIntegration((current) =>
-                        current === null
-                            ? current
-                            : { ...current, connection_state: state.connection_state },
+                        current !== null && current.id === currentIntegration.id
+                            ? { ...current, connection_state: state.connection_state }
+                            : current,
                     );
                     if (state.connection_state === "connected") {
                         setPolling(false);
                         setQr(null);
+                        setPollFailure("");
+                        resetWaiting();
                         invalidateHomeData(orgId);
-                        channels.home.reload();
-                        goStep(3);
+                        reloadHomeRef.current();
+                        goStepRef.current(3);
                     }
                 })
                 .catch((failure: unknown) => {
                     if (!live) return;
-                    setPolling(false);
-                    setPollFailure(
-                        failureText(failure, t("whatsapp.connectErrorTitle")),
-                    );
+                    consecutiveStateErrors.current += 1;
+                    if (consecutiveStateErrors.current >= MAX_CONSECUTIVE_STATE_ERRORS) {
+                        setPolling(false);
+                        setPollFailure(
+                            failureText(failure, t("whatsapp.connectErrorTitle")),
+                        );
+                    }
+                })
+                .finally(() => {
+                    stateInFlight.current = false;
                 });
-        }, 4000);
+        }, STATE_POLL_MS);
         return () => {
             live = false;
             window.clearInterval(interval);
         };
-    }, [polling, agent, integration, orgId, channels.home, goStep, t]);
+    }, [polling, orgId, resetWaiting, t]);
 
     useEffect(() => {
-        if (!polling || qr === null) return;
+        if (!polling) return;
+        const interval = window.setInterval(() => {
+            void generate(undefined, true);
+        }, QR_ROTATE_MS);
+        return () => window.clearInterval(interval);
+    }, [polling, generate]);
+
+    useEffect(() => {
+        if (waitingSince === null) return;
         const timer = window.setTimeout(() => {
+            expiredRef.current = true;
             setExpired(true);
             setPolling(false);
-        }, 60_000);
+        }, WAIT_LIMIT_MS);
         return () => window.clearTimeout(timer);
-    }, [polling, qr]);
+    }, [waitingSince]);
 
     const disconnectAndGenerate = async () => {
         if (agent === null || integration === null || replaceBusy) return;
@@ -312,8 +416,10 @@ export function ConnectWhatsapp() {
                 connection_state: "disconnected",
             };
             setIntegration(next);
+            integrationRef.current = next;
             qrStartedFor.current = "";
             setQr(null);
+            resetWaiting();
             invalidateHomeData(orgId);
             channels.home.reload();
             await generate();
@@ -325,24 +431,30 @@ export function ConnectWhatsapp() {
     };
 
     const verify = async () => {
-        if (agent === null || integration === null) return;
+        if (agent === null || integration === null || stateInFlight.current) return;
         setPollFailure("");
+        stateInFlight.current = true;
         try {
             const state = await readWhatsappState(orgId, agent.id, integration.id);
+            consecutiveStateErrors.current = 0;
             setIntegration((current) =>
-                current === null
-                    ? current
-                    : { ...current, connection_state: state.connection_state },
+                current !== null && current.id === integration.id
+                    ? { ...current, connection_state: state.connection_state }
+                    : current,
             );
             if (state.connection_state === "connected") {
                 setPolling(false);
                 setQr(null);
+                resetWaiting();
                 goStep(3);
             } else {
                 setPollFailure(t("whatsapp.qrWaiting"));
             }
         } catch (failure) {
+            consecutiveStateErrors.current += 1;
             setPollFailure(failureText(failure, t("whatsapp.connectErrorTitle")));
+        } finally {
+            stateInFlight.current = false;
         }
     };
 
