@@ -135,6 +135,15 @@ fn whatsapp_configuration(configuration: Option<&Value>) -> Result<Value, ApiErr
     }
 }
 
+fn invalid_instance_name(reason: &str) -> ApiError {
+    ApiError::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_instance_name",
+        format!("the Evolution instance name is invalid: {reason}"),
+    )
+    .with_details(json!({ "field": WHATSAPP_INSTANCE_FIELD }))
+}
+
 fn whatsapp_instance(configuration: Option<&Value>) -> Result<Option<String>, ApiError> {
     let Some(value) = configuration else {
         return Ok(None);
@@ -143,19 +152,73 @@ fn whatsapp_instance(configuration: Option<&Value>) -> Result<Option<String>, Ap
         return Ok(None);
     };
     let Some(text) = raw.as_str() else {
-        return Err(ApiError::validation(
-            WHATSAPP_INSTANCE_FIELD,
-            "must be text",
-        ));
+        return Err(invalid_instance_name("must be text"));
     };
     let name = text.trim();
-    if name.is_empty() || name.chars().count() > WHATSAPP_INSTANCE_MAX {
-        return Err(ApiError::validation(
-            WHATSAPP_INSTANCE_FIELD,
-            "between 1 and 120 characters",
-        ));
+    let valid = !name.is_empty()
+        && name.chars().count() <= WHATSAPP_INSTANCE_MAX
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if !valid {
+        return Err(
+            invalid_instance_name("must have 1 to 120 letters, digits, `_` or `-`").with_details(
+                json!({
+                    "field": WHATSAPP_INSTANCE_FIELD,
+                    "instance_name": name,
+                }),
+            ),
+        );
     }
     Ok(Some(name.to_owned()))
+}
+
+fn derived_instance_name(integration: IntegrationId) -> String {
+    format!(
+        "poph-{}",
+        integration.to_string().replace('-', "").to_lowercase()
+    )
+}
+
+fn check_instance_name(
+    e: &ServerState,
+    name: &str,
+    owner: Option<IntegrationId>,
+) -> Result<(), ApiError> {
+    if name.starts_with("poph-") && owner.map(derived_instance_name).as_deref() != Some(name) {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "instance_name_reserved",
+            "instance names starting with `poph-` belong to the integration that owns the derived name",
+        )
+        .with_details(json!({
+            "field": WHATSAPP_INSTANCE_FIELD,
+            "instance_name": name,
+        })));
+    }
+    for row in e.store.list_whatsapp_integrations()? {
+        if Some(row.id) == owner {
+            continue;
+        }
+        let configured = row
+            .config_json
+            .get(WHATSAPP_INSTANCE_FIELD)
+            .and_then(Value::as_str)
+            .map(str::trim);
+        if configured == Some(name) {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "instance_name_taken",
+                "the Evolution instance name is already used by another integration",
+            )
+            .with_details(json!({
+                "field": WHATSAPP_INSTANCE_FIELD,
+                "instance_name": name,
+                "integration_id": row.id.to_string(),
+            })));
+        }
+    }
+    Ok(())
 }
 
 async fn provision_whatsapp(e: &ServerState, instance: &str) -> Result<(), ApiError> {
@@ -359,6 +422,7 @@ pub async fn create(
     if whatsapp_kind(&kind)
         && let Some(instance) = instance.as_deref()
     {
+        check_instance_name(&e, instance, None)?;
         provision_whatsapp(&e, instance).await?;
     }
     let v = e.store.create_integration_with_config(
@@ -397,9 +461,13 @@ pub async fn update(
     }
     let status = validate_status(d.status)?;
     let instance = whatsapp_instance(d.config_json.as_ref())?;
-    let prepared = if touches_configuration {
-        let current = e.store.get_integration(org, agent_id, id)?;
-        match kind_manifest(&e, &current.kind).await? {
+    let current = if touches_configuration {
+        Some(e.store.get_integration(org, agent_id, id)?)
+    } else {
+        None
+    };
+    let prepared = match current.as_ref() {
+        Some(current) => match kind_manifest(&e, &current.kind).await? {
             Some(manifest) => {
                 let secrets = match d.secrets.clone() {
                     None => None,
@@ -416,11 +484,16 @@ pub async fn update(
                 secrets: None,
             }),
             None => return Err(without_manifest()),
-        }
-    } else {
-        None
+        },
+        None => None,
     };
     if let Some(instance) = instance.as_deref() {
+        if current
+            .as_ref()
+            .is_some_and(|current| whatsapp_kind(&current.kind))
+        {
+            check_instance_name(&e, instance, Some(id))?;
+        }
         provision_whatsapp(&e, instance).await?;
     }
     let (configuration, secrets) = match prepared {

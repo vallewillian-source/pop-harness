@@ -1,9 +1,11 @@
+use std::time::Duration;
+
 use axum::{
     Json,
     extract::{Path, State, rejection::JsonRejection},
     http::{HeaderMap, StatusCode},
 };
-use poph_evolution::{EvolutionClient, EvolutionError};
+use poph_evolution::{ATTACHMENT_CAP, EvolutionClient, EvolutionError};
 use poph_store::AdminIntegration;
 use poph_types::{AgentId, IntegrationId, OrgId};
 use serde::Deserialize;
@@ -13,7 +15,9 @@ use super::if_match_version;
 use crate::{
     auth::Identity,
     error::{ApiError, id_from_url as parse_path_id},
-    evolution::whatsapp_instance_name,
+    evolution::{
+        EvolutionChannel, Registration, WhatsAppResolver, effective_instance_name, register_webhook,
+    },
     state::ServerState,
 };
 
@@ -40,6 +44,7 @@ struct Target {
     integration: AdminIntegration,
     instance: String,
     client: EvolutionClient,
+    channel: EvolutionChannel,
 }
 
 impl Target {
@@ -65,21 +70,27 @@ fn target(e: &ServerState, ident: &Identity, c: &PathParams) -> Result<Target, A
         )
         .with_details(json!({ "kind": integration.kind })));
     }
-    let channel = e.evolution_channel_for_integration(org, id);
-    let instance = whatsapp_instance_name(&integration.configuration)
-        .map(str::to_owned)
-        .or_else(|| channel.map(|channel| channel.instance.clone()))
-        .ok_or_else(|| {
-            ApiError::new(
-                StatusCode::CONFLICT,
-                "whatsapp_not_configured",
-                "this integration does not have the Evolution instance name: provide `evolution_instance_name` in the integration configuration (or declare it in `[evolution].instances` on the server)",
-            )
-            .with_details(json!({ "integration_id": id.to_string() }))
-        })?;
-    let client = channel
-        .filter(|channel| channel.instance == instance)
+    let declared = e.evolution_channel_for_integration(org, id).cloned();
+    let instance = effective_instance_name(
+        &integration.configuration,
+        declared.as_ref().map(|channel| channel.instance.as_str()),
+        id,
+    );
+    let resolved = e
+        .whatsapp_resolver()
+        .by_integration(org, id)
+        .filter(|channel| channel.instance == instance);
+    let client = resolved
+        .as_ref()
         .and_then(|channel| channel.client.clone())
+        .filter(|client| client.instance() == instance)
+        .or_else(|| {
+            declared
+                .as_ref()
+                .filter(|channel| channel.instance == instance)
+                .and_then(|channel| channel.client.clone())
+                .filter(|client| client.instance() == instance)
+        })
         .or_else(|| e.evolution_client(&instance));
     let Some(client) = client else {
         return Err(match e.evolution_runtime() {
@@ -96,13 +107,49 @@ fn target(e: &ServerState, ident: &Identity, c: &PathParams) -> Result<Target, A
             ),
         });
     };
+    let channel = resolved.unwrap_or_else(|| EvolutionChannel {
+        org,
+        instance: instance.clone(),
+        integration: id,
+        secret: declared.and_then(|channel| channel.secret.clone()),
+        client: Some(client.clone()),
+        attachment_limit: ATTACHMENT_CAP,
+    });
     Ok(Target {
         org,
         id,
         integration,
         instance,
         client,
+        channel,
     })
+}
+
+fn inbound_state(resolver: &WhatsAppResolver, channel: &EvolutionChannel) -> &'static str {
+    if resolver.webhook_base_url().is_some()
+        && channel.client.is_some()
+        && channel
+            .secret
+            .as_ref()
+            .is_some_and(|secret| !secret.expose().trim().is_empty())
+    {
+        "ready"
+    } else {
+        "not_configured"
+    }
+}
+
+fn webhook_error(error: EvolutionError) -> ApiError {
+    let mut details = json!({ "operation": "webhook" });
+    if let EvolutionError::Response { status, .. } = &error {
+        details["evolution_status"] = json!(status);
+    }
+    ApiError::new(
+        StatusCode::BAD_GATEWAY,
+        "webhook_registration_failed",
+        format!("could not register the WhatsApp webhook: {error}"),
+    )
+    .with_details(details)
 }
 
 fn check_version(target: &Target, h: &HeaderMap) -> Result<(), ApiError> {
@@ -134,7 +181,7 @@ pub(crate) fn evolution_error(error: EvolutionError, operation: &str) -> ApiErro
         EvolutionError::Response { status, message } => ApiError::new(
             StatusCode::BAD_GATEWAY,
             "evolution_refused",
-            format!("a Evolution recusou `{operation}`: {message}"),
+            format!("Evolution refused `{operation}`: {message}"),
         )
         .with_details(json!({ "evolution_status": status })),
         EvolutionError::InvalidResponse(reason) => ApiError::new(
@@ -183,8 +230,11 @@ pub async fn qrcode(
         .map(|number| number.trim().to_owned())
         .filter(|number| !number.is_empty());
 
+    let resolver = e.whatsapp_resolver();
+    let previous_state = target.integration.connection_state.clone();
     if optional_state(&target.client).await.as_deref() == Some("open") {
         write_state(&e, &target, "connected")?;
+        let phone = target.client.owner_phone().await;
         return Ok(Json(json!({
             "integration_id": target.id(),
             "instance": target.instance,
@@ -192,6 +242,8 @@ pub async fn qrcode(
             "connection_state": "connected",
             "qrcode": Value::Null,
             "pairing_code": Value::Null,
+            "phone": phone,
+            "inbound": inbound_state(&resolver, &target.channel),
         })));
     }
 
@@ -200,29 +252,58 @@ pub async fn qrcode(
         Err(error) if error.instance_already_exists() => {}
         Err(error) => return Err(evolution_error(error, "create instance")),
     }
-    let pairing = target
-        .client
-        .connect(number.as_deref())
-        .await
-        .map_err(|error| evolution_error(error, "parear"))?;
+    if let Err(error) = target.client.apply_instance_settings().await {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        target
+            .client
+            .apply_instance_settings()
+            .await
+            .map_err(|_| evolution_error(error, "instance settings"))?;
+    }
+    let inbound = match register_webhook(&resolver, &target.channel).await {
+        Ok(Registration::Registered) => "ready",
+        Ok(Registration::NotConfigured) => "not_configured",
+        Err(error) => return Err(webhook_error(error)),
+    };
 
-    if pairing.qr_base64.is_none() && pairing.qr_text.is_none() && pairing.pairing_code.is_none() {
+    let mut pairing = None;
+    for attempt in 0..3 {
+        let candidate = target
+            .client
+            .connect(number.as_deref())
+            .await
+            .map_err(|error| evolution_error(error, "pair"))?;
+        if candidate.qr_base64.is_some()
+            || candidate.qr_text.is_some()
+            || candidate.pairing_code.is_some()
+        {
+            pairing = Some(candidate);
+            break;
+        }
+        if attempt < 2 {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    }
+    let Some(pairing) = pairing else {
         return Err(ApiError::new(
             StatusCode::BAD_GATEWAY,
             "evolution_without_qr",
             "Evolution answered the pairing without a QR and without a code; ask again in a few seconds",
         ));
-    }
+    };
 
     write_state(&e, &target, "awaiting_scan")?;
-    super::audit::register(
-        &e,
-        &ident,
-        Some(target.org),
-        "whatsapp_qrcode",
-        "integration",
-        target.id().to_owned(),
-    )?;
+    if previous_state != "awaiting_scan" {
+        super::audit::register(
+            &e,
+            &ident,
+            Some(target.org),
+            "whatsapp_qrcode",
+            "integration",
+            target.id().to_owned(),
+        )?;
+    }
+    let phone = target.client.owner_phone().await;
     Ok(Json(json!({
         "integration_id": target.id(),
         "instance": target.instance,
@@ -235,6 +316,8 @@ pub async fn qrcode(
         },
         "expires_at": Value::Null,
         "pairing_code": pairing.pairing_code,
+        "phone": phone,
+        "inbound": inbound,
     })))
 }
 
@@ -245,20 +328,34 @@ pub async fn status(
     Path(c): Path<PathParams>,
 ) -> Result<Json<Value>, ApiError> {
     let target = target(&e, &ident, &c)?;
-    let raw = target
-        .client
-        .connection_state()
-        .await
-        .map_err(|error| evolution_error(error, "estado"))?
-        .trim()
-        .to_ascii_lowercase();
+    let resolver = e.whatsapp_resolver();
+    let inbound = inbound_state(&resolver, &target.channel);
+    let raw = match target.client.connection_state().await {
+        Ok(state) => state.trim().to_ascii_lowercase(),
+        Err(error) if error.instance_not_found() => {
+            write_state(&e, &target, "disconnected")?;
+            let phone = target.client.owner_phone().await;
+            return Ok(Json(json!({
+                "integration_id": target.id(),
+                "instance": target.instance,
+                "state": "close",
+                "connection_state": "disconnected",
+                "phone": phone,
+                "inbound": inbound,
+            })));
+        }
+        Err(error) => return Err(evolution_error(error, "state")),
+    };
     let normalized = connection_state(&raw);
     write_state(&e, &target, normalized)?;
+    let phone = target.client.owner_phone().await;
     Ok(Json(json!({
         "integration_id": target.id(),
         "instance": target.instance,
         "state": raw,
         "connection_state": normalized,
+        "phone": phone,
+        "inbound": inbound,
     })))
 }
 
