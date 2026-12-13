@@ -2,7 +2,7 @@
   "status": 409,
   "body": {
     "code": "whatsapp_not_configured",
-    "message": "this integration does not have the Evolution instance name: provide `evolution_instance_name` in the integration configuration (or declare it in `[evolution].instances` on the server)",
+    "message": "this server has no Evolution environment (`[evolution].url_base` and `EVOLUTION_API_KEY`): the instance cannot be provisioned or paired",
     "details": {
       "integration_id": "<uuid>"
     }

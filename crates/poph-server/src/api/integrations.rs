@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
 use super::{ListJson, PageQuery, if_match_version, next_cursor};
 use crate::{
@@ -180,6 +181,24 @@ fn derived_instance_name(integration: IntegrationId) -> String {
     )
 }
 
+fn instance_name_taken(name: &str, integration: IntegrationId) -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "instance_name_taken",
+        "the Evolution instance name is already used by another integration",
+    )
+    .with_details(json!({
+        "field": WHATSAPP_INSTANCE_FIELD,
+        "instance_name": name,
+        "integration_id": integration.to_string(),
+    }))
+}
+
+fn instance_name_lock() -> &'static tokio::sync::Mutex<()> {
+    static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
 fn check_instance_name(
     e: &ServerState,
     name: &str,
@@ -196,6 +215,11 @@ fn check_instance_name(
             "instance_name": name,
         })));
     }
+    for channel in e.evolution_channels.iter() {
+        if channel.instance == name && Some(channel.integration) != owner {
+            return Err(instance_name_taken(name, channel.integration));
+        }
+    }
     for row in e.store.list_whatsapp_integrations()? {
         if Some(row.id) == owner {
             continue;
@@ -206,16 +230,7 @@ fn check_instance_name(
             .and_then(Value::as_str)
             .map(str::trim);
         if configured == Some(name) {
-            return Err(ApiError::new(
-                StatusCode::CONFLICT,
-                "instance_name_taken",
-                "the Evolution instance name is already used by another integration",
-            )
-            .with_details(json!({
-                "field": WHATSAPP_INSTANCE_FIELD,
-                "instance_name": name,
-                "integration_id": row.id.to_string(),
-            })));
+            return Err(instance_name_taken(name, row.id));
         }
     }
     Ok(())
@@ -419,9 +434,11 @@ pub async fn create(
         None if send => return Err(without_manifest()),
         None => (empty_object(), None),
     };
+    let mut name_guard = None;
     if whatsapp_kind(&kind)
         && let Some(instance) = instance.as_deref()
     {
+        name_guard = Some(instance_name_lock().lock().await);
         check_instance_name(&e, instance, None)?;
         provision_whatsapp(&e, instance).await?;
     }
@@ -433,6 +450,7 @@ pub async fn create(
         configuration,
         secrets,
     )?;
+    drop(name_guard);
     super::audit::register(&e, &ident, Some(org), "create", "integration", v.id.clone())?;
     Ok((
         StatusCode::CREATED,
@@ -487,11 +505,13 @@ pub async fn update(
         },
         None => None,
     };
+    let mut name_guard = None;
     if let Some(instance) = instance.as_deref() {
         if current
             .as_ref()
             .is_some_and(|current| whatsapp_kind(&current.kind))
         {
+            name_guard = Some(instance_name_lock().lock().await);
             check_instance_name(&e, instance, Some(id))?;
         }
         provision_whatsapp(&e, instance).await?;
@@ -512,6 +532,7 @@ pub async fn update(
             secrets: secrets.as_ref().map(|blob| blob.as_deref()),
         },
     )?;
+    drop(name_guard);
     super::audit::register(
         &e,
         &ident,

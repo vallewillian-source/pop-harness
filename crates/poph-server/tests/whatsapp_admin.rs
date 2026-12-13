@@ -184,10 +184,17 @@ async fn settings(
         state.sequence.push(format!("settings:{instance}"));
         state.settings_calls.push((instance, body));
         if state.fail_on_settings {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({"message": "Settings refused"})),
-            );
+            return if state.settings_calls.len() <= 2 {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({"message": "settings first failure"})),
+                )
+            } else {
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    Json(json!({"message": "settings second failure"})),
+                )
+            };
         }
         (StatusCode::OK, Json(json!({"status": "SUCCESS"})))
     })
@@ -1032,6 +1039,19 @@ async fn instance_settings_failure_answers_502_without_audit() {
         .await;
     assert_eq!(response.status, StatusCode::BAD_GATEWAY, "{}", response.raw);
     assert_eq!(code(&response.body), "evolution_refused");
+    assert_eq!(response.body["details"]["evolution_status"], 503);
+    assert!(
+        response.body["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("settings second failure")),
+        "{}",
+        response.raw
+    );
+    assert_eq!(
+        c.evo.read(|e| e.settings_calls.len()),
+        4,
+        "two attempts, each retried once by the client"
+    );
     assert_eq!(c.audit_count("whatsapp_qrcode"), 0);
 }
 
@@ -1507,4 +1527,65 @@ async fn evolution_failure_does_not_store_a_half_written_integration() {
         .expect("org integrations")
         .len();
     assert_eq!(after, before, "no integration was written half done");
+}
+
+#[tokio::test]
+async fn declared_instance_name_cannot_be_claimed_by_another_integration() {
+    let c = Scenario::new("declared-name-claim").await;
+    let claimed = c
+        .ask(
+            Method::POST,
+            &c.integrations_route(),
+            TOKEN_GLOBAL,
+            Some(json!({
+                "kind": "whatsapp",
+                "config_json": { "evolution_instance_name": "loja" },
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(claimed.status, StatusCode::CONFLICT, "{}", claimed.raw);
+    assert_eq!(code(&claimed.body), "instance_name_taken");
+    assert_eq!(
+        claimed.body["details"]["integration_id"],
+        c.integration.to_string()
+    );
+    assert_eq!(
+        c.evo.read(|e| e.created),
+        0,
+        "a claimed name is never provisioned"
+    );
+
+    let loose_claim = c
+        .ask(
+            Method::PATCH,
+            &c.integration_route(c.loose_integration),
+            TOKEN_GLOBAL,
+            Some(json!({ "config_json": { "evolution_instance_name": "loja" } })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(
+        loose_claim.status,
+        StatusCode::CONFLICT,
+        "{}",
+        loose_claim.raw
+    );
+    assert_eq!(code(&loose_claim.body), "instance_name_taken");
+    assert_eq!(
+        loose_claim.body["details"]["integration_id"],
+        c.integration.to_string()
+    );
+
+    let own = c
+        .ask(
+            Method::PATCH,
+            &c.integration_route(c.integration),
+            TOKEN_GLOBAL,
+            Some(json!({ "config_json": { "evolution_instance_name": "loja" } })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(own.status, StatusCode::OK, "{}", own.raw);
+    assert_eq!(own.body["configuration"]["evolution_instance_name"], "loja");
 }

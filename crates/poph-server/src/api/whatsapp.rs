@@ -252,13 +252,13 @@ pub async fn qrcode(
         Err(error) if error.instance_already_exists() => {}
         Err(error) => return Err(evolution_error(error, "create instance")),
     }
-    if let Err(error) = target.client.apply_instance_settings().await {
+    if target.client.apply_instance_settings().await.is_err() {
         tokio::time::sleep(Duration::from_millis(500)).await;
         target
             .client
             .apply_instance_settings()
             .await
-            .map_err(|_| evolution_error(error, "instance settings"))?;
+            .map_err(|error| evolution_error(error, "instance settings"))?;
     }
     let inbound = match register_webhook(&resolver, &target.channel).await {
         Ok(Registration::Registered) => "ready",
