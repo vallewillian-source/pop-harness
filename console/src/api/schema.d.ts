@@ -3795,6 +3795,8 @@ export interface components {
             login_url: string;
             /** @description Absolute `http(s)` address of the logo, or empty for the built-in one. */
             logo_url: string;
+            /** @description Absolute `http(s)` address of the plans page linked from the signup screen, or empty when the deployment has none. */
+            plans_url: string;
             /** @description `[auth].pop_auth` of the server: the external identity offers the account screens. */
             pop_auth: boolean;
             /** @description `[ui].pop_flow`: the Console mounts the opt-in POP Flow extension. */

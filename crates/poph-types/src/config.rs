@@ -205,6 +205,7 @@ pub struct UiConfig {
     pub product_name: String,
     pub logo_url: String,
     pub login_url: String,
+    pub plans_url: String,
     pub return_param: String,
     pub token_param: String,
     pub help: UiHelpConfig,
@@ -221,6 +222,7 @@ impl Default for UiConfig {
             product_name: "POP Harness".to_owned(),
             logo_url: String::new(),
             login_url: String::new(),
+            plans_url: String::new(),
             return_param: "return_to".to_owned(),
             token_param: "token".to_owned(),
             help: UiHelpConfig::default(),
@@ -1331,6 +1333,7 @@ fn validate_ui(ui: &UiConfig) -> DomainResult<()> {
     }
     validate_optional_ui_url("ui.logo_url", &ui.logo_url)?;
     validate_optional_ui_url("ui.login_url", &ui.login_url)?;
+    validate_optional_ui_url("ui.plans_url", &ui.plans_url)?;
     validate_optional_ui_url("ui.help.url", &ui.help.url)?;
     if ui.help.text.chars().count() > 120 {
         return Err(invalid(

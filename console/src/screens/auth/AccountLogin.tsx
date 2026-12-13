@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { SofaButton, SofaField, SofaInput } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
 import { resolveDefaultOrgPath, useSession } from "../../session/Session";
@@ -19,6 +19,7 @@ import {
     type FieldErrors,
     type LoginField,
 } from "./authForm";
+import { signupPathFromSearch } from "./plans";
 
 const FIELD_IDS: Record<LoginField, string> = {
     email: "poph-auth-email",
@@ -30,6 +31,7 @@ export function AccountLogin() {
     const { translate } = useI18n();
     const { signInWithPassword, expired, clearExpiryNotice } = useSession();
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [totp, setTotp] = useState("");
@@ -164,7 +166,7 @@ export function AccountLogin() {
                 </form>
                 <p className="poph-auth__switch">
                     <span>{translate("login.noAccount")} </span>
-                    <Link className="poph-auth__switch-link" to="/signup">
+                    <Link className="poph-auth__switch-link" to={signupPathFromSearch(searchParams)}>
                         {translate("login.createAccount")}
                     </Link>
                 </p>

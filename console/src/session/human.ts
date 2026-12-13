@@ -130,6 +130,10 @@ export type SignupPayload = {
     email: string;
     password: string;
     accept_terms: boolean;
+    /** Identity-service plan key (starter/growth/operations) chosen on the site. */
+    plan_key?: string;
+    /** Identity-service billing cycle (monthly/annual) chosen on the site. */
+    billing_cycle?: string;
 };
 
 export async function signupWithPassword(payload: SignupPayload): Promise<HumanAuth> {

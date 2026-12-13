@@ -10,6 +10,7 @@ const FULL: UiConfig = {
     product_name: "Acme Ops",
     logo_url: "https://example.com/logo.svg",
     login_url: "https://example.com/login",
+    plans_url: "https://example.com/plans",
     return_param: "next",
     token_param: "access",
     help: { text: "Need help?", url: "https://example.com/help" },

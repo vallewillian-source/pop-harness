@@ -8,6 +8,7 @@ const CUSTOM: UiConfig = {
     product_name: "Acme Ops",
     logo_url: "",
     login_url: "",
+    plans_url: "",
     return_param: "",
     token_param: "",
     help: { text: "", url: "" },

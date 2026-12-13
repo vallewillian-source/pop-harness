@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useParams } from "react-router-dom";
 import { setLocale, translate } from "../../i18n";
 import { SessionProvider } from "../../session/Session";
+import { UiConfigProvider } from "../../ui/UiConfigProvider";
 import { ThemeProvider } from "../../ui/theme";
 import { FakeServer } from "../../testing/server";
 import { AccountSignup } from "./AccountSignup";
@@ -29,18 +30,32 @@ function PanelOrg() {
     return <p>organization panel {orgId}</p>;
 }
 
-function build() {
+function SignupRoutes() {
+    return (
+        <Routes>
+            <Route path="/signup" element={<AccountSignup />} />
+            <Route path="/login" element={<p>login screen</p>} />
+            <Route path="/orgs" element={<p>organization list</p>} />
+            <Route path="/orgs/:orgId" element={<PanelOrg />} />
+        </Routes>
+    );
+}
+
+function build(entry = "/signup", withUiConfig = false) {
     return render(
-        <MemoryRouter initialEntries={["/signup"]}>
+        <MemoryRouter initialEntries={[entry]}>
             <ThemeProvider>
-                <SessionProvider>
-                <Routes>
-                    <Route path="/signup" element={<AccountSignup />} />
-                    <Route path="/login" element={<p>login screen</p>} />
-                    <Route path="/orgs" element={<p>organization list</p>} />
-                    <Route path="/orgs/:orgId" element={<PanelOrg />} />
-                </Routes>
-            </SessionProvider>
+                {withUiConfig ? (
+                    <UiConfigProvider>
+                        <SessionProvider>
+                            <SignupRoutes />
+                        </SessionProvider>
+                    </UiConfigProvider>
+                ) : (
+                    <SessionProvider>
+                        <SignupRoutes />
+                    </SessionProvider>
+                )}
             </ThemeProvider>
         </MemoryRouter>,
     );
@@ -71,6 +86,40 @@ afterEach(() => {
 });
 
 describe("AccountSignup", () => {
+    it("opens on the plan and cycle chosen on the site and sends both to the identity service", async () => {
+        const server = new FakeServer()
+            .respond("GET", "/admin/v1/ui-config", {
+                status: 200,
+                body: { plans_url: "https://example.com/#planos" },
+            })
+            .respond("POST", "/v1/auth/signup", { status: 201, body: humanAuth() })
+            .respond("GET", "/admin/v1/orgs", {
+                status: 200,
+                body: { items: ORGS, next_cursor: null },
+            })
+            .install();
+        build("/signup?plano=expansao&ciclo=anual", true);
+
+        expect(screen.getByText(translate("login.planExpansaoEyebrow"))).toBeInTheDocument();
+        expect(screen.getByText(translate("login.planPriceExpansaoAnnual"))).toBeInTheDocument();
+        expect(
+            await screen.findByRole("link", { name: translate("login.changePlan") }),
+        ).toHaveAttribute("href", "https://example.com/#planos");
+
+        await fill();
+        await userEvent.click(submitButton());
+
+        expect(await screen.findByText("organization panel org_nova")).toBeInTheDocument();
+        const signup = server.callsFor("POST", "/v1/auth/signup")[0];
+        expect(signup?.body).toMatchObject({ plan_key: "growth", billing_cycle: "annual" });
+    });
+
+    it("falls back to the entry plan on unknown plan and cycle values", () => {
+        build("/signup?plano=enterprise&ciclo=semestral");
+        expect(screen.getByText(translate("login.planEyebrow"))).toBeInTheDocument();
+        expect(screen.getByText(translate("login.planPrice"))).toBeInTheDocument();
+    });
+
     it("creates the organization and the owner, then opens the Console already signed in", async () => {
         const server = new FakeServer()
             .respond("POST", "/v1/auth/signup", { status: 201, body: humanAuth() })
@@ -92,6 +141,8 @@ describe("AccountSignup", () => {
             email: "ana@example.com",
             password: "uma senha longa",
             accept_terms: true,
+            plan_key: "starter",
+            billing_cycle: "monthly",
         });
         expect(signup?.credentials).toBe("include");
         expect(Object.keys(signup?.body as object)).toEqual([
@@ -100,6 +151,8 @@ describe("AccountSignup", () => {
             "email",
             "password",
             "accept_terms",
+            "plan_key",
+            "billing_cycle",
         ]);
 
         const recorded = JSON.parse(window.sessionStorage.getItem("poph-console.sessao") ?? "{}");

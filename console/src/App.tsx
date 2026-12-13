@@ -33,6 +33,7 @@ import { AgentWizard } from "./screens/agents/AgentWizard";
 import { AccountLogin } from "./screens/auth/AccountLogin";
 import { AccountSignup } from "./screens/auth/AccountSignup";
 import { PasswordForgot, PasswordReset } from "./screens/auth/PasswordRecovery";
+import { signupPlanSearch } from "./screens/auth/plans";
 import { TokenLogin } from "./screens/auth/TokenLogin";
 import { loginMode, showsTokenScreen } from "./session/loginMode";
 import { TeamScreen } from "./screens/team/TeamScreen";
@@ -78,7 +79,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
 
     if (booting) return null;
     if (session === null) {
-        return redirect ? null : <Navigate to="/login" replace />;
+        return redirect ? null : <Navigate to={`/login${signupPlanSearch(search)}`} replace />;
     }
     return <>{children}</>;
 }
@@ -165,12 +166,13 @@ export function TokenSignIn() {
 
 function AccountOnly({ children }: { children: ReactNode }) {
     const { session } = useSession();
+    const { search } = useLocation();
     const screen = useAuthScreen();
     if (screen === "session" && session) {
         return <Navigate to={resolveDefaultOrgPath(session.orgs)} replace />;
     }
     if (screen === "loading") return null;
-    if (screen !== "account") return <Navigate to="/login" replace />;
+    if (screen !== "account") return <Navigate to={`/login${signupPlanSearch(search)}`} replace />;
     return <>{children}</>;
 }
 

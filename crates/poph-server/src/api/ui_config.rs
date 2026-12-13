@@ -17,6 +17,8 @@ pub struct UiConfigJson {
     pub logo_url: String,
     #[doc = " Absolute `http(s)` address of the external login, or empty for the built-in one."]
     pub login_url: String,
+    #[doc = " Absolute `http(s)` address of the plans page linked from the signup screen, or empty when the deployment has none."]
+    pub plans_url: String,
     #[doc = " Query parameter that carries the Console return address."]
     pub return_param: String,
     #[doc = " Query parameter that carries the token handed over by the external login."]
@@ -61,6 +63,7 @@ impl From<&UiConfig> for UiConfigJson {
             product_name: config.product_name.clone(),
             logo_url: config.logo_url.clone(),
             login_url: config.login_url.clone(),
+            plans_url: config.plans_url.clone(),
             return_param: config.return_param.clone(),
             token_param: config.token_param.clone(),
             help: UiHelpJson::from(&config.help),
@@ -145,6 +148,7 @@ mod tests {
                 "product_name": "POP Harness",
                 "logo_url": "",
                 "login_url": "",
+                "plans_url": "",
                 "return_param": "return_to",
                 "token_param": "token",
                 "help": { "text": "", "url": "" },
@@ -197,6 +201,7 @@ mod tests {
             product_name: "POP Atende".to_owned(),
             logo_url: "https://cdn.example.com/logo.svg".to_owned(),
             login_url: "https://auth.example.com/login".to_owned(),
+            plans_url: "https://example.com/plans".to_owned(),
             return_param: "return_to".to_owned(),
             token_param: "access_token".to_owned(),
             help: UiHelpConfig {
@@ -217,6 +222,7 @@ mod tests {
         assert_eq!(body.product_name, "POP Atende");
         assert_eq!(body.logo_url, "https://cdn.example.com/logo.svg");
         assert_eq!(body.login_url, "https://auth.example.com/login");
+        assert_eq!(body.plans_url, "https://example.com/plans");
         assert_eq!(body.return_param, "return_to");
         assert_eq!(body.token_param, "access_token");
         assert_eq!(body.help.text, "Talk to our support team");

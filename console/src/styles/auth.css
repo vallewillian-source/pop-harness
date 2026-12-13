@@ -521,6 +521,14 @@
     line-height: 19px;
 }
 
+.poph-auth__plan-change {
+    color: var(--pop-text-secondary);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    text-decoration: underline;
+}
+
 .poph-auth__group-title {
     margin-bottom: 8px;
     color: var(--pop-text-muted-card, var(--pop-text-muted));
