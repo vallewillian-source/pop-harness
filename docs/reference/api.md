@@ -208,7 +208,7 @@ Single format across the API (PRD §8.1):
 | `reauth_required` | 403 | tray approval with a destructive item and a missing or stale JWT `auth_time`; nothing executes |
 | `conflict` | 409 | repeated slug/name, org with agents without `?force=true`, category with products or linked agents without `?force=true`, product in cart items without `?force=true` |
 | `integration_not_whatsapp` | 409 | WhatsApp route on an integration of another `kind` |
-| `whatsapp_not_configured` | 409 | integration without `evolution_instance_name` in the configuration (and without a declaration in `[evolution].instances`), or server without `[evolution].url_base`/`EVOLUTION_API_KEY` |
+| `whatsapp_not_configured` | 409 | server without an Evolution runtime (`[evolution].url_base`/`EVOLUTION_API_KEY`): no client can be built for the instance (an integration without a configured or declared instance name still pairs under its derived name) |
 | `evolution_refused` | 502 | Evolution answered with an HTTP error (detail in `details.evolution_status`) |
 | `evolution_unavailable` | 503 | it was not possible to talk to Evolution (network, deadline) or `EVOLUTION_API_KEY` is missing |
 | `evolution_without_qr` | 502 | Evolution answered the pairing without a QR and without a pairing code |
@@ -1219,16 +1219,21 @@ Three admin routes for the integration of `kind = "whatsapp"`. They talk to the 
 | state | `GET …/whatsapp/state` | asks the live state and writes it in `connection_state` |
 | disconnect | `POST …/whatsapp/disconnect` | logs the device out and writes `connection_state = disconnected` |
 
-**Where the configuration lives.** The name of the instance comes from the integration itself, in
-`config_json.evolution_instance_name` (1–120 characters); creating the integration with this field provisions the
-instance in Evolution **through the API** (`POST /instance/create`) before writing the record — if Evolution fails,
-the response is `502 evolution_refused`/`503 evolution_unavailable` and nothing is written, and creating again with
-the same name is idempotent (the "already in use" refusal is accepted). The address comes from `[evolution].url_base`
-and the key from `EVOLUTION_API_KEY` in the environment; without them the integration is written without
-provisioning and the three routes answer `409 whatsapp_not_configured` until they exist. The declarations in
-`[[evolution.instances]]` are no longer mandatory for this path: they stay as a fallback for old integrations and as
-the source of the org, the integration and the secret of the **incoming webhook**. The route does not invent an
-instance name.
+**Where the configuration lives.** The effective name of the instance is resolved in this order:
+`config_json.evolution_instance_name` in the integration itself, else the name declared for the integration in
+`[[evolution.instances]]`, else a derived name `poph-<integration id without hyphens>` — an integration created
+without either (for example with `{}`) pairs and reports state under its derived name, with no migration. A
+configured name must match `[A-Za-z0-9_-]{1,120}` (`422 invalid_instance_name`), be unique across all
+integrations, declared names included (`409 instance_name_taken`), and names starting with `poph-` are reserved
+for the integration that owns the derived name (`422 instance_name_reserved`). Creating the integration with this
+field provisions the instance in Evolution **through the API** (`POST /instance/create`) before writing the
+record — if Evolution fails, the response is `502 evolution_refused`/`503 evolution_unavailable` and nothing is
+written, and creating again with the same name is idempotent (the "already in use" refusal is accepted). The
+address comes from `[evolution].url_base` and the key from `EVOLUTION_API_KEY` in the environment; without them
+the integration is written without provisioning and the three routes answer `409 whatsapp_not_configured` until
+they exist (no client can be built for the instance). The declarations in `[[evolution.instances]]` are no longer
+mandatory for this path: they stay as a fallback for old integrations and as the source of the org, the
+integration and the secret of the **incoming webhook**.
 
 **Pairing body** (optional): `{"number": "5511999998888"}` — with a number, Evolution also returns the 8-character
 code. Response:
@@ -1239,11 +1244,16 @@ code. Response:
   "state": "connecting", "connection_state": "awaiting_scan",
   "qrcode": { "base64": "data:image/png;base64,...", "code": "2@...", "count": 3 },
   "expires_at": null,
-  "pairing_code": null
+  "pairing_code": null,
+  "phone": null,
+  "inbound": "not_configured"
 }
 ```
 
-`expires_at` is **always `null`**: Evolution v2 does not report the validity of the QR — it rotates on its own every
+`phone` is the connected number in digits (`null` when unavailable) and `inbound` is `ready` when the
+per-instance webhook is registered, `not_configured` when it is not (for example without
+`[evolution].webhook_base_url`); the `state` route carries the same two fields. `expires_at` is **always
+`null`**: Evolution v2 does not report the validity of the QR — it rotates on its own every
 ~20 s and `count` is the only sign that it changed. Whoever draws the QR asks for another when the customer takes
 too long. With the device already connected (`state = open`), the route answers `qrcode: null` and does not ask for
 the pairing again.
