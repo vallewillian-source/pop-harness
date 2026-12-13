@@ -41,6 +41,7 @@ rusqlite.workspace = true
 tracing-subscriber = { version = "0.3", features = ["fmt"] }
 oas3 = "0.22"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
+socket2 = "0.6"
 
 [lints]
 workspace = true

@@ -84,6 +84,7 @@ struct Instance {
     settings_calls: Vec<(String, Value)>,
     webhook_calls: Vec<(String, Value)>,
     sequence: Vec<String>,
+    key: String,
 }
 
 impl Default for Instance {
@@ -105,6 +106,7 @@ impl Default for Instance {
             settings_calls: Vec::new(),
             webhook_calls: Vec::new(),
             sequence: Vec::new(),
+            key: EVO_KEY.to_owned(),
         }
     }
 }
@@ -119,10 +121,14 @@ impl FakeEvolution {
     fn read<T>(&self, f: impl FnOnce(&Instance) -> T) -> T {
         f(&self.0.lock().expect("fake Evolution state"))
     }
+    fn accepts(&self, headers: &HeaderMap) -> bool {
+        let presented = headers.get("apikey").and_then(|value| value.to_str().ok());
+        presented.is_some_and(|value| self.read(|state| state.key == value))
+    }
 }
 
-fn authorized(headers: &HeaderMap) -> bool {
-    headers.get("apikey").and_then(|value| value.to_str().ok()) == Some(EVO_KEY)
+fn authorized(evo: &FakeEvolution, headers: &HeaderMap) -> bool {
+    evo.accepts(headers)
 }
 
 async fn create(
@@ -130,7 +136,7 @@ async fn create(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> (StatusCode, Json<Value>) {
-    if !authorized(&headers) {
+    if !authorized(&evo, &headers) {
         return (
             StatusCode::UNAUTHORIZED,
             Json(json!({"message": "Unauthorized"})),
@@ -145,7 +151,7 @@ async fn create(
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(json!({
-                    "message": format!("apikey {EVO_KEY} refused for the number {PHONE}")
+                    "message": format!("apikey {} refused for the number {PHONE}", instance.key)
                 })),
             );
         }
@@ -174,7 +180,7 @@ async fn settings(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> (StatusCode, Json<Value>) {
-    if !authorized(&headers) {
+    if !authorized(&evo, &headers) {
         return (
             StatusCode::UNAUTHORIZED,
             Json(json!({"message": "Unauthorized"})),
@@ -206,7 +212,7 @@ async fn webhook_set(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> (StatusCode, Json<Value>) {
-    if !authorized(&headers) {
+    if !authorized(&evo, &headers) {
         return (
             StatusCode::UNAUTHORIZED,
             Json(json!({"message": "Unauthorized"})),
@@ -229,7 +235,7 @@ async fn fetch_instances(
     State(evo): State<FakeEvolution>,
     headers: HeaderMap,
 ) -> (StatusCode, Json<Value>) {
-    if !authorized(&headers) {
+    if !authorized(&evo, &headers) {
         return (
             StatusCode::UNAUTHORIZED,
             Json(json!({"message": "Unauthorized"})),
@@ -255,7 +261,7 @@ async fn conectar(
     Path(instance): Path<String>,
     headers: HeaderMap,
 ) -> (StatusCode, Json<Value>) {
-    if !authorized(&headers) {
+    if !authorized(&evo, &headers) {
         return (
             StatusCode::UNAUTHORIZED,
             Json(json!({"message": "Unauthorized"})),
@@ -292,7 +298,7 @@ async fn connection_state(
     Path(instance): Path<String>,
     headers: HeaderMap,
 ) -> (StatusCode, Json<Value>) {
-    if !authorized(&headers) {
+    if !authorized(&evo, &headers) {
         return (
             StatusCode::UNAUTHORIZED,
             Json(json!({"message": "Unauthorized"})),
@@ -324,7 +330,7 @@ async fn disconnect(
     Path(_instance): Path<String>,
     headers: HeaderMap,
 ) -> (StatusCode, Json<Value>) {
-    if !authorized(&headers) {
+    if !authorized(&evo, &headers) {
         return (
             StatusCode::UNAUTHORIZED,
             Json(json!({"message": "Unauthorized"})),
@@ -337,8 +343,28 @@ async fn disconnect(
     (StatusCode::OK, Json(json!({"status": "SUCCESS"})))
 }
 
-async fn start_fake_evolution() -> (String, FakeEvolution) {
+fn bind_loopback() -> tokio::net::TcpListener {
+    let socket = socket2::Socket::new(
+        socket2::Domain::IPV4,
+        socket2::Type::STREAM,
+        Some(socket2::Protocol::TCP),
+    )
+    .expect("ipv4 tcp socket");
+    socket.set_reuse_address(false).expect("no address reuse");
+    socket.set_nonblocking(true).expect("nonblocking socket");
+    socket
+        .bind(&socket2::SockAddr::from(std::net::SocketAddr::from((
+            std::net::Ipv4Addr::LOCALHOST,
+            0,
+        ))))
+        .expect("bind loopback");
+    socket.listen(1024).expect("listen loopback");
+    tokio::net::TcpListener::from_std(std::net::TcpListener::from(socket)).expect("tokio listener")
+}
+
+async fn start_fake_evolution(key: &str) -> (String, FakeEvolution) {
     let evo = FakeEvolution::default();
+    evo.with(|state| state.key = key.to_owned());
     let router = Router::new()
         .route("/instance/create", post(create))
         .route("/instance/connect/{instance}", get(conectar))
@@ -351,9 +377,7 @@ async fn start_fake_evolution() -> (String, FakeEvolution) {
         .route("/settings/set/{instance}", post(settings))
         .route("/webhook/set/{instance}", post(webhook_set))
         .with_state(evo.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("ephemeral port of the fake Evolution");
+    let listener = bind_loopback();
     let address = listener
         .local_addr()
         .expect("address of the fake Evolution");
@@ -374,6 +398,7 @@ struct Scenario {
     loose_integration: IntegrationId,
     sms_integration: IntegrationId,
     evo: FakeEvolution,
+    evo_key: String,
     logs: Arc<Mutex<Vec<u8>>>,
     cipher: CipherKey,
     disable: Option<oneshot::Sender<()>>,
@@ -465,7 +490,8 @@ impl Scenario {
             .parse()
             .expect("id of the sms integration");
 
-        let (url_evo, evo) = start_fake_evolution().await;
+        let evo_key = format!("{EVO_KEY}-{org}");
+        let (url_evo, evo) = start_fake_evolution(&evo_key).await;
         config.evolution = Some(EvolutionConfig {
             url_base: url_evo.clone(),
             webhook_base_url: webhook_base_url.map(str::to_owned),
@@ -480,12 +506,11 @@ impl Scenario {
             .validate()
             .expect("configuration with a valid Evolution");
 
-        let channels: Vec<EvolutionChannel> = channels_from_config(
-            &config,
-            Some(Secret::new(EVO_KEY.to_owned())),
-            &|variable| (variable == SECRET_VAR).then(|| WEBHOOK_SECRET.to_owned()),
-        )
-        .expect("channels of the configuration");
+        let channels: Vec<EvolutionChannel> =
+            channels_from_config(&config, Some(Secret::new(evo_key.clone())), &|variable| {
+                (variable == SECRET_VAR).then(|| WEBHOOK_SECRET.to_owned())
+            })
+            .expect("channels of the configuration");
         assert_eq!(
             channels.len(),
             1,
@@ -498,13 +523,11 @@ impl Scenario {
             .with_encryption_key(use_cipher.then(|| cipher.clone()))
             .with_evolution_channels(channels)
             .with_evolution_runtime(
-                EvolutionRuntime::new(url_evo.clone(), Secret::new(EVO_KEY.to_owned()))
+                EvolutionRuntime::new(url_evo.clone(), Secret::new(evo_key.clone()))
                     .expect("ambiente da Evolution"),
             );
 
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("ephemeral port");
+        let listener = bind_loopback();
         let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
@@ -528,6 +551,7 @@ impl Scenario {
             loose_integration,
             sms_integration,
             evo,
+            evo_key,
             logs,
             cipher,
             disable: Some(disable),
@@ -709,7 +733,10 @@ async fn pairing_returns_qr_and_stores_state() {
         Value::Null,
         "Evolution does not inform a QR deadline"
     );
-    assert!(!response.raw.contains(EVO_KEY), "the key may not come out");
+    assert!(
+        !response.raw.contains(c.evo_key.as_str()),
+        "the key may not come out"
+    );
     assert!(!response.raw.contains(PHONE), "the number may not come out");
 
     assert_eq!(c.stored_state(c.integration), "awaiting_scan");
@@ -926,9 +953,18 @@ async fn unnamed_integration_returns_qr_and_registers_webhook() {
             .position(|call| call == entry)
             .unwrap_or_else(|| panic!("{entry} missing from {sequence:?}"))
     };
-    assert!(position(&format!("create:{derived}")) < position(&format!("settings:{derived}")));
-    assert!(position(&format!("settings:{derived}")) < position(&format!("webhook:{derived}")));
-    assert!(position(&format!("webhook:{derived}")) < position(&format!("connect:{derived}")));
+    assert!(
+        position(&format!("create:{derived}")) < position(&format!("settings:{derived}")),
+        "sequence: {sequence:?}"
+    );
+    assert!(
+        position(&format!("settings:{derived}")) < position(&format!("webhook:{derived}")),
+        "sequence: {sequence:?}"
+    );
+    assert!(
+        position(&format!("webhook:{derived}")) < position(&format!("connect:{derived}")),
+        "sequence: {sequence:?}"
+    );
 
     let created = c.evo.read(|e| e.created_bodies.clone());
     assert_eq!(created.len(), 1);
@@ -1152,7 +1188,8 @@ async fn qrcode_and_state_carry_phone_and_inbound() {
     assert_eq!(ready_state.body["phone"], OWNER_PHONE);
     assert!(
         ready.evo.read(|e| e.webhook_calls.is_empty()),
-        "reading the state does not register the webhook"
+        "reading the state does not register the webhook: {:?}",
+        ready.evo.read(|e| e.webhook_calls.clone())
     );
 }
 
@@ -1389,7 +1426,7 @@ async fn secret_and_number_do_not_leak_in_response_or_log() {
     assert_eq!(response.status, StatusCode::BAD_GATEWAY, "{}", response.raw);
     assert_eq!(code(&response.body), "evolution_refused");
     assert!(
-        !response.raw.contains(EVO_KEY),
+        !response.raw.contains(c.evo_key.as_str()),
         "a chave vazou na resposta: {}",
         response.raw
     );
@@ -1399,7 +1436,10 @@ async fn secret_and_number_do_not_leak_in_response_or_log() {
         response.raw
     );
     let logs = String::from_utf8_lossy(&c.logs.lock().unwrap().clone()).into_owned();
-    assert!(!logs.contains(EVO_KEY), "a chave vazou no log do servidor");
+    assert!(
+        !logs.contains(c.evo_key.as_str()),
+        "a chave vazou no log do servidor"
+    );
     assert!(!logs.contains(PHONE), "the number leaked in the server log");
     assert_eq!(c.stored_state(c.integration), "disconnected");
 }
@@ -1517,7 +1557,7 @@ async fn evolution_failure_does_not_store_a_half_written_integration() {
     assert_eq!(response.status, StatusCode::BAD_GATEWAY, "{}", response.raw);
     assert_eq!(code(&response.body), "evolution_refused");
     assert!(
-        !response.raw.contains(EVO_KEY),
+        !response.raw.contains(c.evo_key.as_str()),
         "a chave vazou na resposta: {}",
         response.raw
     );
