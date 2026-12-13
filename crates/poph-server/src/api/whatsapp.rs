@@ -202,14 +202,7 @@ pub(crate) fn already_disconnected(error: &EvolutionError) -> bool {
         return true;
     }
     if let EvolutionError::Response { message, .. } = error {
-        let text = message.to_ascii_lowercase();
-        return text.contains("is not connected")
-            || text.contains("instance does not exist")
-            || (text.contains("already")
-                && (text.contains("close")
-                    || text.contains("closed")
-                    || text.contains("disconnect")
-                    || text.contains("not connected")));
+        return message.to_ascii_lowercase().contains("is not connected");
     }
     false
 }
@@ -218,7 +211,7 @@ fn invalid_number() -> ApiError {
     ApiError::new(
         StatusCode::UNPROCESSABLE_ENTITY,
         "invalid_number",
-        "the number must have digits only, with country code (`5511999998888`)",
+        "the number must have 10 to 15 digits only, with country code (`5511999998888`)",
     )
     .with_details(json!({ "field": "number" }))
 }
@@ -255,6 +248,7 @@ async fn wait_instance_gone(client: &EvolutionClient) -> Result<(), ApiError> {
                     items.iter().any(|item| {
                         item.get("instance")
                             .and_then(|instance| instance.get("instanceName"))
+                            .or_else(|| item.get("instanceName"))
                             .and_then(Value::as_str)
                             == Some(client.instance())
                     })
@@ -313,7 +307,9 @@ pub async fn qrcode(
         None => None,
         Some(raw) => {
             let trimmed = raw.trim();
-            if trimmed.is_empty() || !trimmed.chars().all(|character| character.is_ascii_digit()) {
+            if !(10..=15).contains(&trimmed.len())
+                || !trimmed.chars().all(|character| character.is_ascii_digit())
+            {
                 return Err(invalid_number());
             }
             Some(trimmed.to_owned())
