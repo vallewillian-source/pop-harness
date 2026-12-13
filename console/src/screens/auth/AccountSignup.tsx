@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { SofaButton, SofaCheckbox, SofaField, SofaInput } from "@sofacoding/sofa-ui";
+import { useUiConfig } from "../../ui/UiConfigProvider";
 import { useI18n } from "../../i18n";
 import type { TranslationKey } from "../../i18n/catalog";
 import { resolveDefaultOrgPath, useSession } from "../../session/Session";
@@ -26,7 +27,6 @@ import {
     type SignupValues,
 } from "./authForm";
 import {
-    SITE_PLANS_URL,
     signupPlanFromSearch,
     type BillingCycle,
     type SitePlan,
@@ -70,6 +70,7 @@ const EMPTY: SignupValues = {
 
 export function AccountSignup() {
     const { translate } = useI18n();
+    const uiConfig = useUiConfig();
     const { signUp } = useSession();
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
@@ -150,9 +151,11 @@ export function AccountSignup() {
                             {translate(PLAN_PRICE_KEYS[selection.plan][selection.cycle])}
                         </div>
                     </div>
-                    <a className="poph-auth__plan-change" href={SITE_PLANS_URL}>
-                        {translate("login.changePlan")}
-                    </a>
+                    {uiConfig.plans_url !== "" && (
+                        <a className="poph-auth__plan-change" href={uiConfig.plans_url}>
+                            {translate("login.changePlan")}
+                        </a>
+                    )}
                 </div>
                 <FormAlert message={banner} />
                 <form className="poph-auth__form" onSubmit={submit} noValidate>

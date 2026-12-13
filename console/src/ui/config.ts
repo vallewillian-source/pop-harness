@@ -16,6 +16,7 @@ export type UiConfig = {
     product_name: string;
     logo_url: string;
     login_url: string;
+    plans_url: string;
     return_param: string;
     token_param: string;
     help: UiHelpConfig;
@@ -34,6 +35,7 @@ export const DEFAULT_UI_CONFIG: UiConfig = {
     product_name: "POP Harness",
     logo_url: "",
     login_url: "",
+    plans_url: "",
     return_param: "return_to",
     token_param: "token",
     help: { text: "", url: "" },
@@ -113,6 +115,7 @@ export function parseUiConfig(value: unknown): UiConfig {
         product_name: readString(value["product_name"], DEFAULT_UI_CONFIG.product_name),
         logo_url: readString(value["logo_url"], DEFAULT_UI_CONFIG.logo_url),
         login_url: readString(value["login_url"], DEFAULT_UI_CONFIG.login_url),
+        plans_url: readString(value["plans_url"], DEFAULT_UI_CONFIG.plans_url),
         return_param: readString(value["return_param"], DEFAULT_UI_CONFIG.return_param),
         token_param: readString(value["token_param"], DEFAULT_UI_CONFIG.token_param),
         help: readHelp(value["help"]),

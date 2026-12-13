@@ -8,9 +8,9 @@ export type BillingCycle = "mensal" | "anual";
 export interface SignupPlanSelection {
     plan: SitePlan;
     cycle: BillingCycle;
-    /** Plan key accepted by pop-auth (matches the plan names in the Terms). */
+    /** Plan key accepted by the identity service. */
     planKey: string;
-    /** Billing cycle accepted by pop-auth. */
+    /** Billing cycle accepted by the identity service. */
     billingCycle: string;
 }
 
@@ -19,9 +19,6 @@ const PLAN_KEYS: Record<SitePlan, string> = {
     expansao: "growth",
     operacoes: "operations",
 };
-
-/** Where "change plan" sends the visitor back to on the marketing site. */
-export const SITE_PLANS_URL = "https://popatende.com.br/#planos";
 
 function paramsOf(search: string | URLSearchParams): URLSearchParams {
     return typeof search === "string" ? new URLSearchParams(search) : search;

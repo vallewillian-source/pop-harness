@@ -148,6 +148,7 @@ async fn route_answers_without_token_and_with_an_administrative_token() {
             "product_name": "POP Harness",
             "logo_url": "",
             "login_url": "",
+            "plans_url": "",
             "return_param": "return_to",
             "token_param": "token",
             "help": { "text": "", "url": "" },
@@ -180,6 +181,7 @@ async fn route_publishes_the_configured_values() {
             product_name: "Example Clinic".to_owned(),
             logo_url: "https://cdn.example.com/logo.svg".to_owned(),
             login_url: "https://auth.example.com/login".to_owned(),
+            plans_url: "https://example.com/plans".to_owned(),
             return_param: "return_to".to_owned(),
             token_param: "access_token".to_owned(),
             help: UiHelpConfig {
@@ -213,6 +215,7 @@ async fn route_publishes_the_configured_values() {
             "product_name": "Example Clinic",
             "logo_url": "https://cdn.example.com/logo.svg",
             "login_url": "https://auth.example.com/login",
+            "plans_url": "https://example.com/plans",
             "return_param": "return_to",
             "token_param": "access_token",
             "help": {
