@@ -2198,9 +2198,9 @@ async fn register_webhook_propagates_fake_500_as_error() {
 
 /// Evolution answering only what the number mirror needs: the instance list
 /// with `ownerJid` and the connection state.
-async fn start_fake_evolution_with_owner(owner_jid: &'static str) -> String {
-    async fn instances(State(owner): State<&'static str>) -> Json<Value> {
-        Json(json!([{ "name": "poph-fake", "ownerJid": owner }]))
+async fn start_fake_evolution_with_owner(instance: String, owner_jid: &'static str) -> String {
+    async fn instances(State((name, owner)): State<(String, &'static str)>) -> Json<Value> {
+        Json(json!([{ "name": name, "ownerJid": owner }]))
     }
     async fn connection_state(Path(instance): Path<String>) -> Json<Value> {
         Json(json!({"instance": {"instanceName": instance, "state": "open"}}))
@@ -2211,7 +2211,7 @@ async fn start_fake_evolution_with_owner(owner_jid: &'static str) -> String {
             "/instance/connectionState/{instance}",
             get(connection_state),
         )
-        .with_state(owner_jid);
+        .with_state((instance, owner_jid));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("ephemeral port of the owner fake");
@@ -2230,7 +2230,8 @@ async fn connected_number_is_mirrored_into_the_integration_without_bumping_versi
         .get_integration(c.org, c.agent, c.integration)
         .expect("reads the integration before the mirror");
 
-    let evolution_url = start_fake_evolution_with_owner("5521973900086@s.whatsapp.net").await;
+    let evolution_url =
+        start_fake_evolution_with_owner(c.derived_instance(), "5521973900086@s.whatsapp.net").await;
     let runtime = EvolutionRuntime::new(evolution_url, Secret::new(EVOLUTION_KEY.to_owned()))
         .expect("Evolution runtime");
     let resolver = WhatsAppResolver::new(

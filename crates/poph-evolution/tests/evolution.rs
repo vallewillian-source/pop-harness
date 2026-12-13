@@ -1088,3 +1088,17 @@ async fn owner_phone_reads_the_matching_instance_digits() {
     assert_eq!(client.owner_phone().await, None);
     assert_eq!(client.owner_phone().await.as_deref(), Some("5511777777777"));
 }
+
+#[tokio::test]
+async fn owner_phone_matches_the_top_level_name_evolution_237_answers() {
+    let (url, _) = server(vec![ok(json!([
+        {"name": "other", "ownerJid": "5511000000000@s.whatsapp.net"},
+        {"name": "pop-atende", "ownerJid": "5511999998888@s.whatsapp.net"},
+    ]))]);
+    let client = client(&url);
+    assert_eq!(
+        client.owner_phone().await.as_deref(),
+        Some("5511999998888"),
+        "the matching instance wins, not the last one of the list"
+    );
+}
