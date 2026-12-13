@@ -189,7 +189,7 @@ async fn wire_turn(
     let secrets = config::secrets(environment);
     let key_name = &configuration.llm.api_key_env;
     let Some(key) = config::llm_key(environment, key_name) else {
-        if !state.evolution_channels.is_empty() {
+        if !state.whatsapp_resolver().all().is_empty() {
             tracing::warn!(
                 target: "poph_server::turn",
                 %key_name,
@@ -211,7 +211,7 @@ async fn wire_turn(
         environment,
     )?;
 
-    for channel in state.evolution_channels.iter() {
+    for channel in state.whatsapp_resolver().all() {
         let agent = match store.channel_integration(channel.org, channel.integration) {
             Ok(Some(integration)) => integration.agent_id,
             Ok(None) => continue,

@@ -15,7 +15,7 @@ use poph_agent::Backoff;
 use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient};
 use poph_flows::ProducedEffect;
 use poph_flows::ir::Effect;
-use poph_server::evolution::EvolutionChannel;
+use poph_server::evolution::{EvolutionChannel, EvolutionRuntime, WhatsAppResolver};
 use poph_server::flow_effects::{
     FlowEffectOptions, FlowEffectReport, FlowEffects, RETRY_LIMIT_REASON, effect_of_transition,
 };
@@ -159,6 +159,7 @@ struct Scenario {
     flow: FlowId,
     revision: RevisionId,
     evo: FakeEvolution,
+    evo_url: String,
     channels: Vec<EvolutionChannel>,
     metrics: Arc<FlowMetrics>,
     blobs: PathBuf,
@@ -250,6 +251,7 @@ impl Scenario {
         let (flow, revision) = published_flow(&store, org);
 
         let (url, evo, evo_task) = start_fake_evolution(script).await;
+        let evo_url = url.clone();
         let customer = if mode == Instance::NoKey {
             None
         } else {
@@ -287,6 +289,7 @@ impl Scenario {
             flow,
             revision,
             evo,
+            evo_url,
             channels,
             metrics,
             blobs,
@@ -299,6 +302,33 @@ impl Scenario {
         FlowEffects::new(
             Arc::clone(&self.store),
             &self.channels,
+            self.blobs.clone(),
+            Some(Arc::clone(&self.metrics)),
+            FlowEffectOptions {
+                backoff: Backoff {
+                    base: Duration::from_millis(1),
+                    factor: 2,
+                    cap: Duration::from_millis(5),
+                },
+                missing_integration_delay: Duration::from_millis(10),
+                ..FlowEffectOptions::default()
+            },
+        )
+    }
+
+    fn resolver_effects(&self) -> FlowEffects {
+        let runtime = EvolutionRuntime::new(self.evo_url.clone(), Secret::new(KEY.to_owned()))
+            .expect("Evolution runtime");
+        let resolver = WhatsAppResolver::new(
+            Arc::clone(&self.store),
+            Vec::new(),
+            Some(Arc::new(runtime)),
+            None,
+            None,
+        );
+        FlowEffects::new(
+            Arc::clone(&self.store),
+            resolver,
             self.blobs.clone(),
             Some(Arc::clone(&self.metrics)),
             FlowEffectOptions {
@@ -1654,4 +1684,68 @@ async fn calendar_and_whatsapp_effects_share_one_cycle() {
             .all(|effect| effect.state == EffectState::Sent)
     );
     task.abort();
+}
+
+#[tokio::test]
+async fn notify_for_database_integration_created_after_effects_built_reaches_fake() {
+    let scenario = Scenario::fresh("db-notify", Instance::NoChannel, Vec::new()).await;
+    let effects = scenario.resolver_effects();
+
+    let integration: IntegrationId = scenario
+        .store
+        .create_integration(
+            scenario.org,
+            scenario.agent.id,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+        )
+        .expect("creates the WhatsApp integration after the effects were built")
+        .id
+        .parse()
+        .expect("integration id");
+    let case = scenario.other_case(Some(integration));
+
+    let opened = scenario.open_in_case(case, vec![notify("notice for the team")]);
+    let execution = opened.execution.id;
+
+    let report = effects.cycle_for_org(scenario.org).await.expect("cycle");
+    assert_eq!(report.sent, 1, "{report:?}");
+    let records = scenario.records();
+    assert_eq!(records.len(), 1, "one sending to the fake Evolution");
+    let effective = format!("poph-{}", integration.to_string().replace('-', ""));
+    assert_eq!(records[0].path, format!("instancia={effective}"));
+    assert_eq!(records[0].apikey.as_deref(), Some(KEY));
+    assert_eq!(records[0].body["number"], TEAM_PHONE);
+    assert_eq!(records[0].body["text"], "notice for the team");
+    assert_eq!(scenario.case_effects(execution)[0].state, EffectState::Sent);
+
+    let sales = department(&scenario, "Comercial");
+    let other = scenario.other_case(Some(integration));
+    scenario.open_in_case(other, vec![forward("Comercial")]);
+    let report = effects
+        .cycle_for_org(scenario.org)
+        .await
+        .expect("cycle for the forward effect");
+    assert_eq!(report.sent, 1, "{report:?}");
+    assert_eq!(
+        scenario.records().len(),
+        1,
+        "a forward does not send to WhatsApp"
+    );
+    let other_conversation = scenario
+        .store
+        .cases()
+        .get(scenario.org, other)
+        .expect("reads the second case")
+        .conversation_id
+        .expect("the second case has a conversation");
+    assert_eq!(
+        scenario
+            .store
+            .conversations()
+            .get(scenario.org, other_conversation)
+            .expect("reads the second conversation")
+            .target_department,
+        Some(sales)
+    );
 }

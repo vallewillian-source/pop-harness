@@ -5,15 +5,16 @@ use std::time::Duration;
 use poph_agent::Backoff;
 use poph_evolution::{AttachmentSource, DiskBlobs, WhatsAppEvolution};
 use poph_store::{FlowEffect, NewOutboxItem, Store, StoreError};
-use poph_types::{EventActor, IntegrationId, OrgId, RecordEventKind, TurnId};
+use poph_types::{EventActor, OrgId, RecordEventKind, TurnId};
 use serde_json::Value;
 
-use crate::evolution::EvolutionChannel;
+use crate::evolution::WhatsAppResolver;
 use crate::flow_metrics::FlowMetrics;
 use crate::http_effects::{
     CALENDAR_KIND, CalendarContext, HttpEffect, HttpEffectRegistry, calendar_body,
 };
 use crate::state::ServerState;
+use crate::whatsapp_output::ChannelSource;
 
 #[derive(Debug, Clone)]
 pub struct FlowEffectOptions {
@@ -45,15 +46,10 @@ pub struct FlowEffectReport {
     pub exhausted: u32,
 }
 
-struct NotificationChannel {
-    org: OrgId,
-    integration: IntegrationId,
-    channel: Option<Arc<WhatsAppEvolution>>,
-}
-
 pub struct FlowEffects {
     store: Arc<Store>,
-    channels: Vec<NotificationChannel>,
+    resolver: WhatsAppResolver,
+    attachment_source: Arc<dyn AttachmentSource>,
     metrics: Option<Arc<FlowMetrics>>,
     options: FlowEffectOptions,
     http_effects: Arc<HttpEffectRegistry>,
@@ -90,44 +86,36 @@ enum Delivery {
 impl FlowEffects {
     pub fn new(
         store: Arc<Store>,
-        channels: &[EvolutionChannel],
+        channels: impl ChannelSource,
         blob_folder: PathBuf,
         metrics: Option<Arc<FlowMetrics>>,
         options: FlowEffectOptions,
     ) -> Self {
+        let resolver = channels.into_resolver(&store);
         let attachment_source: Arc<dyn AttachmentSource> = Arc::new(DiskBlobs::new(blob_folder));
-        let channels = channels
-            .iter()
-            .map(|instance| NotificationChannel {
-                org: instance.org,
-                integration: instance.integration,
-                channel: instance.client.as_ref().map(|client| {
-                    Arc::new(WhatsAppEvolution::for_output(
-                        client.clone(),
-                        instance.integration,
-                        Arc::clone(&attachment_source),
-                    ))
-                }),
-            })
-            .collect();
         Self {
             store,
-            channels,
+            resolver,
+            attachment_source,
             metrics,
             options,
             http_effects: Arc::default(),
         }
     }
 
+    pub fn with_resolver(
+        store: Arc<Store>,
+        resolver: WhatsAppResolver,
+        blob_folder: PathBuf,
+        metrics: Option<Arc<FlowMetrics>>,
+        options: FlowEffectOptions,
+    ) -> Self {
+        Self::new(store, resolver, blob_folder, metrics, options)
+    }
+
     pub fn with_http_effects(mut self, registry: Arc<HttpEffectRegistry>) -> Self {
         self.http_effects = registry;
         self
-    }
-
-    fn channel_for(&self, org: OrgId, integration: IntegrationId) -> Option<&NotificationChannel> {
-        self.channels
-            .iter()
-            .find(|channel| channel.org == org && channel.integration == integration)
     }
 
     fn increment(&self, counter: &dyn Fn(&FlowMetrics) -> &poph_types::Counter) {
@@ -333,14 +321,19 @@ impl FlowEffects {
                         "the conversation has no WhatsApp integration (console or CLI)",
                     ));
                 };
-                let Some(channel) = self.channel_for(org, integration) else {
+                let Some(channel) = self.resolver.by_integration(org, integration) else {
                     return Ok(Plan::Wait(
                         "the conversation integration is not configured in this instance",
                     ));
                 };
-                let Some(channel) = channel.channel.as_ref().map(Arc::clone) else {
+                let Some(client) = channel.client.clone() else {
                     return Ok(Plan::Wait("the Evolution key is not in the environment"));
                 };
+                let channel = Arc::new(WhatsAppEvolution::for_output(
+                    client,
+                    integration,
+                    Arc::clone(&self.attachment_source),
+                ));
                 Ok(Plan::Deliver(Delivery::Whatsapp {
                     channel,
                     to,
@@ -588,7 +581,7 @@ pub fn start(state: &ServerState) -> Option<tokio::task::JoinHandle<()>> {
     let effects = Arc::new(
         FlowEffects::new(
             Arc::clone(&state.store),
-            &state.evolution_channels,
+            state.whatsapp_resolver(),
             state.config.blobs(),
             state.flow_metrics(),
             FlowEffectOptions::default(),

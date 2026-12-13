@@ -12,7 +12,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use poph_agent::Backoff;
 use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient};
-use poph_server::evolution::EvolutionChannel;
+use poph_server::evolution::{EvolutionChannel, EvolutionRuntime, WhatsAppResolver};
 use poph_server::whatsapp_output::{WhatsAppOutput, WhatsAppOutputOptions};
 use poph_store::{
     NewAgent, NewConversation, NewOrg, NewOutboxItem, OutboxItem, OutboxState, Store,
@@ -194,7 +194,7 @@ impl Scenario {
             .parse()
             .expect("integration id");
         let outside_config: IntegrationId = store
-            .create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned())
+            .create_integration(org, agent, "console".to_owned(), "active".to_owned())
             .expect("creates the integration outside the configuration")
             .id
             .parse()
@@ -855,4 +855,289 @@ async fn channel_without_id_in_response_sends_and_stays_without_id() {
             .expect("reads the external id"),
         None
     );
+}
+
+#[tokio::test]
+async fn channel_created_after_output_built_gets_pending_reply_sent() {
+    captured_logs();
+    let stamp = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let folder =
+        std::env::temp_dir().join(format!("poph-saida-wa-db-{}-{stamp}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(folder.join("dados")).expect("data folder");
+    let mut config = HarnessConfig::default();
+    config.data.directory = folder.join("dados");
+    config.validate().expect("valid configuration");
+    let blobs = config.blobs();
+    let store = Arc::new(Store::open(&config).expect("opens the database"));
+    let org = store
+        .orgs()
+        .create(NewOrg {
+            name: "Db Output Store".to_owned(),
+            slug: "loja-saida-db".to_owned(),
+            config_json: String::new(),
+        })
+        .expect("creates the org")
+        .id;
+    let agent = store
+        .agents()
+        .create(
+            org,
+            NewAgent {
+                name: "Db Output Attendant".to_owned(),
+                slug: "atendente-saida-db".to_owned(),
+                ..Default::default()
+            },
+        )
+        .expect("creates the agent")
+        .id;
+
+    let (url, evo, evo_task) = start_fake_evolution(vec![]).await;
+    let runtime =
+        EvolutionRuntime::new(url, Secret::new(KEY.to_owned())).expect("Evolution runtime");
+    let resolver = WhatsAppResolver::new(
+        Arc::clone(&store),
+        Vec::new(),
+        Some(Arc::new(runtime)),
+        None,
+        None,
+    );
+    let output = WhatsAppOutput::new(
+        Arc::clone(&store),
+        resolver,
+        blobs,
+        WhatsAppOutputOptions {
+            backoff: Backoff {
+                base: Duration::from_millis(1),
+                factor: 2,
+                cap: Duration::from_millis(5),
+            },
+            ..WhatsAppOutputOptions::default()
+        },
+    );
+
+    let integration: IntegrationId = store
+        .create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned())
+        .expect("creates the integration after the output was built")
+        .id
+        .parse()
+        .expect("integration id");
+    let wa_conversation = store
+        .conversations()
+        .create(
+            org,
+            NewConversation {
+                agent_id: agent,
+                integration_id: Some(integration),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some(PHONE.to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("creates the WhatsApp conversation")
+        .id;
+    let console_integration: IntegrationId = store
+        .create_integration(org, agent, "console".to_owned(), "active".to_owned())
+        .expect("creates the console integration")
+        .id
+        .parse()
+        .expect("integration id");
+    let console_conversation = store
+        .conversations()
+        .create(
+            org,
+            NewConversation {
+                agent_id: agent,
+                integration_id: Some(console_integration),
+                channel: "console".to_owned(),
+                external_peer: None,
+                target_department: None,
+            },
+        )
+        .expect("creates the console conversation")
+        .id;
+
+    let (_, sent_item) = store
+        .outbox()
+        .enqueue(
+            org,
+            NewOutboxItem {
+                conversation_id: wa_conversation,
+                turn_id: TurnId::generate(),
+                seq: 0,
+                kind: "text".to_owned(),
+                content_json: json!({ "text": "reply for the database channel" }).to_string(),
+            },
+        )
+        .expect("queues the reply");
+    let (_, console_item) = store
+        .outbox()
+        .enqueue(
+            org,
+            NewOutboxItem {
+                conversation_id: console_conversation,
+                turn_id: TurnId::generate(),
+                seq: 0,
+                kind: "text".to_owned(),
+                content_json: json!({ "text": "console reply" }).to_string(),
+            },
+        )
+        .expect("queues the console reply");
+
+    let report = output.cycle().await.expect("cycle");
+
+    assert_eq!(report.sent, 1, "{report:?}");
+    assert_eq!(report.deferred, 0, "{report:?}");
+    let records = evo.records.lock().unwrap().clone();
+    assert_eq!(records.len(), 1, "one request to the fake Evolution");
+    let effective = format!("poph-{}", integration.to_string().replace('-', ""));
+    assert_eq!(records[0].path, format!("instancia={effective}"));
+    assert_eq!(records[0].apikey.as_deref(), Some(KEY));
+    assert_eq!(records[0].body["text"], "reply for the database channel");
+    assert_eq!(
+        store
+            .outbox()
+            .get(org, sent_item.id)
+            .expect("reads item")
+            .state,
+        OutboxState::Sent
+    );
+    let untouched = store
+        .outbox()
+        .get(org, console_item.id)
+        .expect("reads console item");
+    assert_eq!(untouched.state, OutboxState::Pending);
+    assert_eq!(untouched.attempts, 0);
+
+    evo_task.abort();
+    let _ = fs::remove_dir_all(&folder);
+}
+
+#[tokio::test]
+async fn reconcile_webhooks_uses_resolver_base_url_and_reregisters_on_change() {
+    captured_logs();
+    let stamp = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let folder = std::env::temp_dir().join(format!(
+        "poph-saida-wa-reconcile-{}-{stamp}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(folder.join("dados")).expect("data folder");
+    let mut config = HarnessConfig::default();
+    config.data.directory = folder.join("dados");
+    config.validate().expect("valid configuration");
+    let store = Arc::new(Store::open(&config).expect("opens the database"));
+    let org = store
+        .orgs()
+        .create(NewOrg {
+            name: "Reconcile Store".to_owned(),
+            slug: "loja-reconcile".to_owned(),
+            config_json: String::new(),
+        })
+        .expect("creates the org")
+        .id;
+    let agent = store
+        .agents()
+        .create(
+            org,
+            NewAgent {
+                name: "Reconcile Attendant".to_owned(),
+                slug: "atendente-reconcile".to_owned(),
+                ..Default::default()
+            },
+        )
+        .expect("creates the agent")
+        .id;
+    let integration: IntegrationId = store
+        .create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned())
+        .expect("creates the integration")
+        .id
+        .parse()
+        .expect("integration id");
+    let effective = format!("poph-{}", integration.to_string().replace('-', ""));
+
+    #[derive(Clone)]
+    struct FakeWebhook {
+        calls: Arc<Mutex<Vec<(String, Value)>>>,
+    }
+    async fn capture_webhook(
+        State(fake): State<FakeWebhook>,
+        Path(instance): Path<String>,
+        Json(body): Json<Value>,
+    ) -> (StatusCode, Json<Value>) {
+        fake.calls.lock().unwrap().push((instance, body));
+        (StatusCode::OK, Json(json!({"ok": true})))
+    }
+    let calls: Arc<Mutex<Vec<(String, Value)>>> = Arc::new(Mutex::new(Vec::new()));
+    let router = Router::new()
+        .route("/webhook/set/{instance}", post(capture_webhook))
+        .with_state(FakeWebhook {
+            calls: Arc::clone(&calls),
+        });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("ephemeral port of the fake Evolution");
+    let address = listener.local_addr().expect("fake Evolution address");
+    let evo_task = tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+    let url = format!("http://{address}");
+
+    let cipher = poph_server::cipher::CipherKey::derive("wa05-reconcile-test").expect("cipher key");
+    let make_resolver = |base: &str| {
+        WhatsAppResolver::new(
+            Arc::clone(&store),
+            Vec::new(),
+            Some(Arc::new(
+                EvolutionRuntime::new(url.clone(), Secret::new(KEY.to_owned()))
+                    .expect("Evolution runtime"),
+            )),
+            Some(Arc::new(cipher.clone())),
+            Some(base.to_owned()),
+        )
+    };
+
+    let first =
+        poph_server::evolution::reconcile_webhooks(&make_resolver("https://harness.test")).await;
+    assert_eq!(first.registered, 1, "{first:?}");
+    assert_eq!(first.failed, 0, "{first:?}");
+    {
+        let captured = calls.lock().unwrap().clone();
+        assert_eq!(captured.len(), 1, "one webhook registration");
+        assert_eq!(captured[0].0, effective);
+        let webhook_url = captured[0].1["webhook"]["url"]
+            .as_str()
+            .expect("webhook url in the registration");
+        assert_eq!(
+            webhook_url,
+            format!("https://harness.test/webhook/evolution/{org}/{effective}")
+        );
+    }
+
+    let second =
+        poph_server::evolution::reconcile_webhooks(&make_resolver("https://new-address.test"))
+            .await;
+    assert_eq!(second.registered, 1, "{second:?}");
+    assert_eq!(second.failed, 0, "{second:?}");
+    {
+        let captured = calls.lock().unwrap().clone();
+        assert_eq!(captured.len(), 2, "the new base URL registered again");
+        assert_eq!(captured[1].0, effective);
+        let webhook_url = captured[1].1["webhook"]["url"]
+            .as_str()
+            .expect("webhook url in the registration");
+        assert_eq!(
+            webhook_url,
+            format!("https://new-address.test/webhook/evolution/{org}/{effective}")
+        );
+    }
+
+    evo_task.abort();
+    let _ = fs::remove_dir_all(&folder);
 }
