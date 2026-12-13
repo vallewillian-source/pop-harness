@@ -343,23 +343,10 @@ async fn disconnect(
     (StatusCode::OK, Json(json!({"status": "SUCCESS"})))
 }
 
-fn bind_loopback() -> tokio::net::TcpListener {
-    let socket = socket2::Socket::new(
-        socket2::Domain::IPV4,
-        socket2::Type::STREAM,
-        Some(socket2::Protocol::TCP),
-    )
-    .expect("ipv4 tcp socket");
-    socket.set_reuse_address(false).expect("no address reuse");
-    socket.set_nonblocking(true).expect("nonblocking socket");
-    socket
-        .bind(&socket2::SockAddr::from(std::net::SocketAddr::from((
-            std::net::Ipv4Addr::LOCALHOST,
-            0,
-        ))))
-        .expect("bind loopback");
-    socket.listen(1024).expect("listen loopback");
-    tokio::net::TcpListener::from_std(std::net::TcpListener::from(socket)).expect("tokio listener")
+async fn bind_loopback() -> tokio::net::TcpListener {
+    tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("ephemeral port")
 }
 
 async fn start_fake_evolution(key: &str) -> (String, FakeEvolution) {
@@ -377,7 +364,7 @@ async fn start_fake_evolution(key: &str) -> (String, FakeEvolution) {
         .route("/settings/set/{instance}", post(settings))
         .route("/webhook/set/{instance}", post(webhook_set))
         .with_state(evo.clone());
-    let listener = bind_loopback();
+    let listener = bind_loopback().await;
     let address = listener
         .local_addr()
         .expect("address of the fake Evolution");
@@ -527,7 +514,7 @@ impl Scenario {
                     .expect("ambiente da Evolution"),
             );
 
-        let listener = bind_loopback();
+        let listener = bind_loopback().await;
         let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
         tokio::spawn(async move {
