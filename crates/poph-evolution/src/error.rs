@@ -50,6 +50,24 @@ impl EvolutionError {
         }
     }
 
+    pub fn instance_not_found(&self) -> bool {
+        match self {
+            EvolutionError::Response { status, message } => {
+                let text = message.to_lowercase();
+                *status == 404
+                    && [
+                        "does not exist",
+                        "not found",
+                        "n\u{e3}o existe",
+                        "nao existe",
+                    ]
+                    .iter()
+                    .any(|hint| text.contains(hint))
+            }
+            _ => false,
+        }
+    }
+
     pub fn to_integration(&self, operation: &str) -> IntegrationError {
         match self {
             EvolutionError::Network(reason) => IntegrationError::Unavailable {

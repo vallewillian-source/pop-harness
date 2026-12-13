@@ -469,3 +469,71 @@ fn without_push_name_or_with_only_spaces_the_field_does_not_exist() {
     let only_spaces = message_with_name(json!("   "), false, "5511999999999@s.whatsapp.net");
     assert_eq!(push_name_of(only_spaces), None);
 }
+
+#[test]
+fn lid_with_remote_jid_alt_uses_the_alt_phone_as_peer() {
+    let mut data = envelope(json!({"conversation": "hi"}));
+    data["key"]["remoteJid"] = json!("123456789012345@lid");
+    data["key"]["remoteJidAlt"] = json!("5511999999999@s.whatsapp.net");
+    let body = body("messages.upsert", data);
+    let Decision::Inbound(inbound) = interpret(integration(), &body, &Policy::default()) else {
+        panic!("expected an inbound");
+    };
+    assert_eq!(inbound.event.peer, "5511999999999");
+    assert_eq!(
+        inbound.event.metadata["remote_jid"],
+        json!("123456789012345@lid")
+    );
+}
+
+#[test]
+fn lid_without_remote_jid_alt_keeps_the_full_lid_jid_as_peer() {
+    let mut data = envelope(json!({"conversation": "hi"}));
+    data["key"]["remoteJid"] = json!("123456789012345@lid");
+    let payload = body("messages.upsert", data.clone());
+    let Decision::Inbound(inbound) = interpret(integration(), &payload, &Policy::default()) else {
+        panic!("expected an inbound");
+    };
+    assert_eq!(inbound.event.peer, "123456789012345@lid");
+    assert!(inbound.event.peer.contains("@lid"));
+    assert!(
+        !inbound
+            .event
+            .peer
+            .chars()
+            .all(|character| character.is_ascii_digit())
+    );
+
+    let mut empty_alt = data;
+    empty_alt["key"]["remoteJidAlt"] = json!("");
+    let payload = body("messages.upsert", empty_alt);
+    let Decision::Inbound(inbound) = interpret(integration(), &payload, &Policy::default()) else {
+        panic!("expected an inbound");
+    };
+    assert_eq!(inbound.event.peer, "123456789012345@lid");
+}
+
+#[test]
+fn newsletter_and_status_broadcast_are_ignored() {
+    for jid in ["1234567890@newsletter", "status@broadcast"] {
+        let mut data = envelope(json!({"conversation": "hi"}));
+        data["key"]["remoteJid"] = json!(jid);
+        let body = body("messages.upsert", data);
+        assert!(
+            matches!(
+                interpret(integration(), &body, &Policy::default()),
+                Decision::Ignored(_)
+            ),
+            "{jid}"
+        );
+    }
+}
+
+#[test]
+fn refused_connection_state_is_disconnected() {
+    let refused = body("connection.update", json!({"state": "refused"}));
+    assert!(matches!(
+        interpret(integration(), &refused, &Policy::default()),
+        Decision::State(StateEvent::Disconnected { .. })
+    ));
+}

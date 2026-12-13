@@ -65,6 +65,8 @@ pub enum IgnoreReason {
     AttachmentNotSupported(String),
     MimeNotSupported(String),
     MissingTimestamp,
+    NewsletterSender,
+    StatusBroadcast,
 }
 
 pub fn check_secret(expected: &Secret, received: Option<&str>) -> Result<(), WebhookError> {
@@ -116,6 +118,12 @@ pub fn interpret(integration: IntegrationId, body: &Value, policy: &Policy) -> D
     let Some(jid) = text_in(&key, "remoteJid") else {
         return Decision::Ignored(IgnoreReason::MissingSender);
     };
+    if jid == "status@broadcast" {
+        return Decision::Ignored(IgnoreReason::StatusBroadcast);
+    }
+    if jid.ends_with("@newsletter") {
+        return Decision::Ignored(IgnoreReason::NewsletterSender);
+    }
     let from_me = key.get("fromMe").and_then(Value::as_bool).unwrap_or(false);
     if from_me && !policy.accept_from_me {
         return Decision::Ignored(IgnoreReason::FromMe);
@@ -126,7 +134,20 @@ pub fn interpret(integration: IntegrationId, body: &Value, policy: &Policy) -> D
 
     let content = unwrap_message(data.get("message").cloned().unwrap_or(Value::Null));
     let group = jid.ends_with("@g.us");
-    let peer = if group { jid.clone() } else { jid_number(&jid) };
+    let effective_jid = if jid.ends_with("@lid") {
+        text_in(&key, "remoteJidAlt").unwrap_or_else(|| jid.clone())
+    } else {
+        jid.clone()
+    };
+    let peer = if group {
+        jid.clone()
+    } else if jid.ends_with("@lid") && effective_jid != jid {
+        jid_number(&effective_jid)
+    } else if jid.ends_with("@lid") {
+        jid.clone()
+    } else {
+        jid_number(&jid)
+    };
     if peer.is_empty() {
         return Decision::Ignored(IgnoreReason::MissingSender);
     }
@@ -242,9 +263,11 @@ fn channel_state(body: &Value, event: &str) -> StateEvent {
         .to_ascii_lowercase();
     match situation.as_str() {
         "open" | "connected" | "conectado" => StateEvent::Connected { since: now_ms() },
-        "close" | "closed" | "disconnected" | "desconectado" => StateEvent::Disconnected {
-            reason: Some("Evolution reported the instance disconnected".to_owned()),
-        },
+        "close" | "closed" | "disconnected" | "desconectado" | "refused" => {
+            StateEvent::Disconnected {
+                reason: Some("Evolution reported the instance disconnected".to_owned()),
+            }
+        }
         other => StateEvent::Error {
             code: "connection_state".to_owned(),
             message: format!("connection state `{other}`"),
