@@ -712,7 +712,7 @@ Rules of `matrix_room_id`:
 - A conversation from another org remains `404`, and its name and room do not come out in any response.
 
 Reading: the list fetches the agent names and the rooms of the whole page in single queries, and not one per
-conversation. A page of 2 conversations and one of 30 spend the same number of database reads (measured: 5 in both
+conversation. A page of 2 conversations and one of 30 spend the same number of database reads (measured: 7 in both
 cases, in `crates/poph-server/tests/conversations_element.rs`). `limit` and `cursor` stay as before.
 
 ## Conversation listing: filters and order by activity
@@ -784,7 +784,12 @@ brings `message`, `outbox`, `conversation`, `transferred` and `repeated`.
 | POST | `…/conversations/{conversation_id}/takeover` | `open` → `transferred` with the actor as assignee; audit `takeover` |
 | POST | `…/conversations/{conversation_id}/handback` | `transferred` → `open`, assignee cleared; audit `handback` |
 | POST | `…/conversations/{conversation_id}/assign` | body `{actor_id}` or `{actor_id: null}`; manager assigns anyone, operator self-assigns in the department or releases their own conversation, viewer is `403`; audit `assign` |
-| POST | `…/conversations/{conversation_id}/read` | body `{last_read_message_id}` or empty; personal marker per actor; writes `read.updated` |
+| POST | `…/conversations/{conversation_id}/read` | body `{last_read_message_id}` or empty; personal marker per actor; empty body stores the newest message id, the marker only moves forward and `read.updated` is written only when it moves |
+
+Each item of `GET …/conversations` and `GET …/conversations/{conversation_id}` also carries `unread`
+(number of messages by other actors after the caller's marker) and `last_read_message_id` (the caller's marker or
+`null`); the fields are additive and do not change the OpenAPI schema. A legacy marker with a null id counts as
+read up to its `updated_at`.
 
 A closed conversation answers `409 conversation_closed` on the four routes. An operator that cannot see the
 conversation receives `404`. `GET /conversations` accepts `assignee` (actor id or `me`), `unassigned`, `department`,
@@ -892,8 +897,9 @@ participant:
 
 - `last_message` is `null` when the conversation has no message. `text` is the same normalized preview of the
   external list, at most 160 characters; `author_name` is the stored name of the message author.
-- `unread` counts the messages by other actors newer than the caller's read marker: a marker with a null message
-  id means everything read, and no marker means everything unread. `POST …/read` zeroes it.
+- `unread` counts the messages by other actors newer than the caller's read marker: a legacy marker with a null
+  message id counts as read up to its `updated_at`, and no marker means everything unread. `POST …/read` resolves
+  an empty body to the newest message id and zeroes it; the marker only moves forward.
 - `event_seq` is the org's greatest `org_events.seq`, read in the same snapshot as the list. The Console seeds
   the badge from `unread` and ignores replayed events with `seq <= event_seq` for unread, pending and refetch
   ([`console.md`](console.md)).

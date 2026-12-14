@@ -1,0 +1,238 @@
+.poph-emoji-modal.sofa-modal {
+    width: min(620px, calc(100vw - 40px));
+    height: min(660px, calc(100vh - 40px));
+    max-height: calc(100vh - 40px);
+}
+
+.poph-emoji-modal .sofa-modal__body {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    padding: 0 16px 12px;
+}
+
+.poph-emoji {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+}
+
+.poph-emoji__search {
+    flex: none;
+    height: 38px;
+    padding: 0 12px;
+    border: 1px solid var(--pop-line);
+    border-radius: var(--poph-radius-control, 8px);
+    background: var(--pop-surface);
+    color: var(--pop-text-primary);
+    font: inherit;
+    font-size: 13px;
+}
+
+.poph-emoji__search:focus-visible {
+    outline: 2px solid var(--poph-accent-ink, var(--pop-info-strong));
+    outline-offset: 1px;
+}
+
+.poph-emoji__categories {
+    display: flex;
+    flex: none;
+    gap: 4px;
+    max-width: 100%;
+    min-width: 0;
+    padding-bottom: 2px;
+    overflow-x: auto;
+}
+
+.poph-emoji__category {
+    flex: none;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: var(--poph-radius-chip, 999px);
+    background: transparent;
+    color: var(--pop-text-secondary);
+    font: inherit;
+    font-size: 11px;
+    line-height: 14px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.poph-emoji__category--active {
+    background: var(--pop-surface-panel-chip, var(--pop-surface-raised));
+    color: var(--pop-text-primary);
+    font-weight: var(--poph-weight-semibold, 600);
+}
+
+.poph-emoji__category:focus-visible,
+.poph-emoji__cell:focus-visible,
+.poph-emoji__tone:focus-visible,
+.poph-emoji__variant:focus-visible {
+    outline: 2px solid var(--poph-accent-ink, var(--pop-info-strong));
+    outline-offset: 1px;
+}
+
+.poph-emoji__grid {
+    display: grid;
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 3px;
+    align-content: start;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+}
+
+.poph-emoji__cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 40px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+    font-size: 23px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.poph-emoji__cell:hover {
+    background: var(--pop-surface-hover);
+}
+
+.poph-emoji__empty {
+    flex: 1 1 auto;
+    margin: 0;
+    padding: 24px 0;
+    color: var(--pop-text-muted);
+    font-size: 12.5px;
+    text-align: center;
+}
+
+.poph-emoji__variants {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+    padding: 6px 0;
+    overflow-x: auto;
+    border-top: 1px solid var(--pop-line);
+}
+
+.poph-emoji__variants-label {
+    flex: none;
+    color: var(--pop-text-muted);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.poph-emoji__variant {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+    font-size: 19px;
+    cursor: pointer;
+}
+
+.poph-emoji__variant:hover,
+.poph-emoji__tone:hover {
+    background: var(--pop-surface-hover);
+}
+
+.poph-emoji__tones {
+    display: flex;
+    flex: none;
+    gap: 4px;
+    padding-top: 8px;
+    border-top: 1px solid var(--pop-line);
+}
+
+.poph-emoji__tone {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.poph-emoji__tone--active {
+    border-color: var(--poph-accent-ink, var(--pop-info-strong));
+    background: var(--pop-surface-panel-chip, var(--pop-surface-raised));
+}
+
+@media (max-width: 768px) {
+    .poph-emoji-modal.sofa-modal {
+        position: fixed;
+        top: auto;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        width: 100%;
+        max-width: 100%;
+        height: min(86vh, 660px);
+        max-height: 86vh;
+        border-radius: 18px 18px 0 0;
+    }
+
+    .poph-emoji__cell {
+        height: 44px;
+        font-size: 25px;
+    }
+
+    .poph-emoji__search {
+        height: 44px;
+        font-size: 16px;
+    }
+
+    .poph-emoji__category {
+        min-height: 40px;
+    }
+
+    .poph-emoji__tone,
+    .poph-emoji__variant {
+        width: 44px;
+        height: 44px;
+    }
+
+    .poph-emoji__tones {
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+}
+
+@media (max-width: 360px) {
+    .poph-emoji__grid {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+
+    .poph-emoji__cell {
+        height: 42px;
+        font-size: 24px;
+    }
+}

@@ -772,15 +772,19 @@ fn unread_counts_in(
     let mut statement = conn.prepare(
         "SELECT message.conversation_id, COUNT(*)
            FROM messages message
+           LEFT JOIN conversation_reads marker
+             ON marker.conversation_id = message.conversation_id
+            AND marker.actor_id = ?3
           WHERE message.org_id = ?1
             AND message.conversation_id IN (SELECT value FROM json_each(?2))
             AND (message.author_id IS NULL OR message.author_id <> ?3)
-            AND message.id > COALESCE((
-                SELECT COALESCE(marker.last_read_message_id, '~')
-                  FROM conversation_reads marker
-                 WHERE marker.conversation_id = message.conversation_id
-                   AND marker.actor_id = ?3
-            ), '')
+            AND (
+                marker.conversation_id IS NULL
+                OR (marker.last_read_message_id IS NOT NULL
+                    AND message.id > marker.last_read_message_id)
+                OR (marker.last_read_message_id IS NULL
+                    AND message.created_at > marker.updated_at)
+            )
           GROUP BY message.conversation_id",
     )?;
     let rows = statement.query_map(params![org, list, actor], |row| {

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
     IconCheck,
@@ -107,6 +107,19 @@ export function InternalChat() {
     const { translate: t } = useI18n();
     const inbox = useInternalInbox();
     const conversation = inbox.selected;
+    const selectedId = inbox.selectedId;
+    const [openUnread, setOpenUnread] = useState<Record<string, number>>({});
+
+    useEffect(() => {
+        if (selectedId === null) return;
+        const count = inbox.unread[selectedId];
+        if (count === undefined) return;
+        setOpenUnread((previous) =>
+            previous[selectedId] === undefined
+                ? { ...previous, [selectedId]: count }
+                : previous,
+        );
+    }, [selectedId, inbox.unread]);
 
     if (conversation === null) {
         if (inbox.selectedId !== null && inbox.listLoading) {
@@ -153,7 +166,7 @@ export function InternalChat() {
         name: actorLabel(participant.actor_id, inbox.names),
         identity: "members" as const,
     }));
-    const unread = inbox.unread[conversation.id] ?? 0;
+    const unread = openUnread[conversation.id] ?? 0;
     const dividerId = dividerMessageId(inbox.messages, unread, inbox.selfId);
     const entries = entriesOf(inbox.messages, inbox.systemEvents[conversation.id] ?? []);
 
@@ -244,6 +257,7 @@ export function InternalChat() {
                 label={t("internal.composerLabel")}
                 placeholder={t("internal.composerPlaceholder", { name: title })}
                 hint={t("internal.composerHint")}
+                draftKey={`internal:${conversation.id}`}
                 onSend={inbox.send}
             />
 
@@ -290,15 +304,30 @@ function InternalTimeline({
     onRetry: () => void;
 }) {
     const { translate: t } = useI18n();
-    const tail = useRef<HTMLDivElement | null>(null);
+    const scroller = useRef<HTMLDivElement | null>(null);
+    const nearBottom = useRef(true);
+    const initialised = useRef(false);
+    const lastCount = useRef(0);
 
     useEffect(() => {
-        const element = tail.current;
+        const element = scroller.current;
         if (element === null) return;
-        const scroller = element.parentElement;
-        if (scroller === null) return;
-        scroller.scrollTop = scroller.scrollHeight;
-    }, [messages.length, systemEvents.length]);
+        if (!initialised.current) {
+            initialised.current = true;
+            if (dividerId !== undefined) {
+                const divider = element.querySelector(".poph-conv-divider");
+                divider?.scrollIntoView?.({ block: "center" });
+            } else {
+                element.scrollTop = element.scrollHeight;
+            }
+            lastCount.current = entries.length;
+            return;
+        }
+        if (entries.length > lastCount.current && nearBottom.current) {
+            element.scrollTop = element.scrollHeight;
+        }
+        lastCount.current = entries.length;
+    }, [messages.length, systemEvents.length, entries.length, dividerId]);
 
     if (loading && messages.length === 0) {
         return <ConversationSkeleton />;
@@ -321,7 +350,16 @@ function InternalTimeline({
     }
 
     return (
-        <div className="poph-conv-scroll">
+        <div
+            className="poph-conv-scroll"
+            ref={scroller}
+            onScroll={() => {
+                const element = scroller.current;
+                if (element === null) return;
+                nearBottom.current =
+                    element.scrollHeight - element.scrollTop - element.clientHeight < 120;
+            }}
+        >
             <ol className="poph-conv-timeline" aria-label={t("internal.composerLabel")}>
                 {entries.map((entry) => (
                     <FragmentEntry
@@ -333,7 +371,6 @@ function InternalTimeline({
                     />
                 ))}
             </ol>
-            <div ref={tail} />
         </div>
     );
 }

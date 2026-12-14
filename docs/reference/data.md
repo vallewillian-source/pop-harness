@@ -239,7 +239,7 @@ the webhook).
 |---|---|
 | `conversations.assignee_id`, `conversations.assigned_at` | the human owner of the conversation, or `NULL`; the assignment is scoped by org like the row itself |
 | `messages.author_id` | the `user:<sub>` of the human message; null for an agent or customer message |
-| `conversation_reads (conversation_id, actor_id, last_read_message_id, updated_at)` | one personal read marker per conversation and actor; primary key `(conversation_id, actor_id)`; the conversation foreign key cascades |
+| `conversation_reads (conversation_id, actor_id, last_read_message_id, updated_at)` | one personal read marker per conversation and actor; primary key `(conversation_id, actor_id)`; the conversation foreign key cascades; the marker moves only forward and a legacy null id is read up to `updated_at` |
 | `conversation_participants (conversation_id, actor_id, role, added_at)` | participants of an internal conversation; role `creator` or `member`; primary key `(conversation_id, actor_id)` |
 | `department_memberships (org_id, department_id, actor_id)` | which actors see which department; primary key `(org_id, department_id, actor_id)`; department foreign key cascades |
 | `org_events (seq, org_id, conversation_id, kind, payload, created_at)` | append-only organization feed; `seq` is `AUTOINCREMENT`, the conversation may be null and `ON DELETE SET NULL`, and `ix_org_events_org_seq` serves the cursor |
@@ -257,7 +257,9 @@ The human message is one write (`Messages::register_response_human_message`): th
 actor as assignee (an existing assignee is kept) and the `human_takeover` audit. The idempotency key is
 `(conversation_id, client_message_id)`; the transition rises the version once, and a repeated key with another
 content writes nothing. The read marker is an upsert by `(conversation_id, actor_id)`; the unread count is computed
-in the query, not stored.
+in the query, not stored. An empty read resolves to the newest message id of the conversation, the marker never
+moves backwards and `read.updated` is written only when it moves. A legacy row with a null id counts as read up to
+`updated_at`, so messages received after that time are unread again without a migration.
 
 An internal conversation is a row in `conversations` with `channel = 'internal'`, stored `closed`, with the reserved
 archived agent `slug = 'internal-chat'` as `agent_id` (the schema requires one). It has no integration, no Case and
@@ -1152,11 +1154,14 @@ conversation `closed` with the Case closed in the same transaction.
 - **One write, one event.** Every writer that changes a conversation publishes its `org_events` row inside the same
   transaction; a rollback removes the event with the change, so the feed never misses or duplicates a change.
   `seq` is the only cursor and never goes back.
-- **The read marker is personal and idempotent.** The pair (`conversation_id`, `actor_id`) has one row; storing the
-  same marker again only updates `updated_at`. The message named by `last_read_message_id` must belong to the
-  conversation and the org, otherwise nothing is written. An empty marker reads the whole conversation.
-- **Unread is computed, never stored.** The count is the messages with no `author_id` or another `author_id` whose
-  id is after the marker; ids are UUID v7, so the comparison follows time.
+- **The read marker is personal, monotonic and idempotent.** The pair (`conversation_id`, `actor_id`) has one row;
+  an unchanged or older marker writes nothing and publishes no event, and `updated_at` changes only when the marker
+  moves. The message named by `last_read_message_id` must belong to the conversation and the org, otherwise nothing
+  is written. An empty body resolves to the newest message id, or records a null marker with the current time when
+  the conversation has no message. A legacy marker with a null id counts as read up to its `updated_at`.
+- **Unread is computed, never stored.** The count is the messages with no `author_id` or another `author_id` after
+  the marker: by id for a message marker (UUID v7, chronological), or by `created_at` after `updated_at` for a
+  legacy null marker.
 - **The assignment is audited and published.** `assign_audited` refuses a closed conversation, writes
   `assignee_id`/`assigned_at`, rises the version, records the `assign` audit with the previous assignee and publishes
   both `conversation.updated` and `assignment.changed`.

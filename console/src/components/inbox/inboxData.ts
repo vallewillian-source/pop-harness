@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Department } from "../../api/structure";
 import { listStructure } from "../../api/structure";
 import {
@@ -256,6 +256,7 @@ export type UseInboxConversations = InboxListState & {
     loadingMore: boolean;
     error: unknown;
     reload: () => void;
+    refresh: () => void;
     loadMore: () => void;
 };
 
@@ -274,14 +275,19 @@ export function useInboxConversations(
     const [error, setError] = useState<unknown>(null);
     const [tick, setTick] = useState(0);
     const signature = JSON.stringify(query);
+    const requestSeq = useRef(0);
+    const signatureRef = useRef(signature);
+    signatureRef.current = signature;
 
     useEffect(() => {
         let active = true;
+        const seq = requestSeq.current + 1;
+        requestSeq.current = seq;
         setLoading(true);
         setError(null);
         listConversations(orgId, query)
             .then((page: InboxPage) => {
-                if (!active) return;
+                if (!active || requestSeq.current !== seq) return;
                 setState({
                     items: page.items,
                     counts: page.counts ?? null,
@@ -290,7 +296,7 @@ export function useInboxConversations(
                 setLoading(false);
             })
             .catch((failure: unknown) => {
-                if (!active) return;
+                if (!active || requestSeq.current !== seq) return;
                 setState({ items: [], counts: null, nextCursor: null });
                 setError(failure);
                 setLoading(false);
@@ -304,11 +310,31 @@ export function useInboxConversations(
         setTick((value) => value + 1);
     }, []);
 
+    const refresh = useCallback(() => {
+        const seq = requestSeq.current + 1;
+        requestSeq.current = seq;
+        const expected = signatureRef.current;
+        listConversations(orgId, query)
+            .then((page: InboxPage) => {
+                if (requestSeq.current !== seq) return;
+                if (signatureRef.current !== expected) return;
+                setState({
+                    items: page.items,
+                    counts: page.counts ?? null,
+                    nextCursor: page.next_cursor,
+                });
+                setError(null);
+            })
+            .catch(() => undefined);
+    }, [orgId, query]);
+
     const loadMore = useCallback(() => {
         if (state.nextCursor === null || loadingMore) return;
+        const seq = requestSeq.current;
         setLoadingMore(true);
         listConversations(orgId, { ...query, cursor: state.nextCursor })
             .then((page: InboxPage) => {
+                if (requestSeq.current !== seq) return;
                 setState((previous) => ({
                     items: [...previous.items, ...page.items],
                     counts: page.counts ?? previous.counts,
@@ -332,6 +358,7 @@ export function useInboxConversations(
         loadingMore,
         error,
         reload,
+        refresh,
         loadMore,
     };
 }

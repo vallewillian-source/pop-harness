@@ -11,6 +11,8 @@ import { mergeMessages, runningTurn } from "./conversationData";
 
 export const TURN_POLL_MS = 3000;
 
+export const MESSAGE_AUTO_LIMIT = 2000;
+
 export type ConversationDetailState = {
     conversation: InboxConversation | null;
     loading: boolean;
@@ -59,8 +61,10 @@ export type ConversationMessagesState = {
     nextCursor: string | null;
     loading: boolean;
     loadingMore: boolean;
+    loaded: boolean;
     error: unknown;
     reload: () => void;
+    refresh: () => void;
     loadMore: () => void;
     append: (message: ConversationMessage) => void;
 };
@@ -68,15 +72,23 @@ export type ConversationMessagesState = {
 export function useConversationMessages(
     orgId: string,
     conversationId: string,
-    refreshKey: number,
 ): ConversationMessagesState {
     const [messages, setMessages] = useState<ConversationMessage[]>([]);
     const [nextCursor, setNextCursor] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
     const [loadingMore, setLoadingMore] = useState(false);
+    const [loaded, setLoaded] = useState(false);
     const [error, setError] = useState<unknown>(null);
     const [tick, setTick] = useState(0);
     const scope = useRef("");
+    const messagesRef = useRef(messages);
+    messagesRef.current = messages;
+    const nextCursorRef = useRef(nextCursor);
+    nextCursorRef.current = nextCursor;
+    const loadingMoreRef = useRef(loadingMore);
+    loadingMoreRef.current = loadingMore;
+    const requestSeq = useRef(0);
+    const refreshSeq = useRef(0);
 
     useEffect(() => {
         let active = true;
@@ -86,39 +98,85 @@ export function useConversationMessages(
             scope.current = current;
             setMessages([]);
             setNextCursor(null);
+            setLoaded(false);
         }
-        setLoading(changed);
+        setLoading(true);
         setError(null);
-        loadMessages(orgId, conversationId)
-            .then((page) => {
-                if (!active) return;
-                setMessages((previous) => mergeMessages(previous, page.items));
-                setNextCursor(page.next_cursor);
+        const seq = requestSeq.current + 1;
+        requestSeq.current = seq;
+        void (async () => {
+            try {
+                let collected: ConversationMessage[] = [];
+                let cursor: string | null = null;
+                let page = await loadMessages(orgId, conversationId);
+                if (!active || requestSeq.current !== seq) return;
+                collected = mergeMessages(collected, page.items);
+                cursor = page.next_cursor;
+                while (cursor !== null && collected.length < MESSAGE_AUTO_LIMIT) {
+                    page = await loadMessages(orgId, conversationId, cursor);
+                    if (!active || requestSeq.current !== seq) return;
+                    collected = mergeMessages(collected, page.items);
+                    cursor = page.next_cursor;
+                }
+                setMessages(collected);
+                setNextCursor(cursor);
+                setLoaded(true);
                 setLoading(false);
-            })
-            .catch((failure: unknown) => {
-                if (!active) return;
+            } catch (failure: unknown) {
+                if (!active || requestSeq.current !== seq) return;
                 setError(failure);
+                setLoaded(false);
                 setLoading(false);
-            });
+            }
+        })();
         return () => {
             active = false;
         };
-    }, [orgId, conversationId, refreshKey, tick]);
+    }, [orgId, conversationId, tick]);
 
     const reload = useCallback(() => setTick((value) => value + 1), []);
-    const loadMore = useCallback(() => {
-        if (nextCursor === null || loadingMore) return;
-        setLoadingMore(true);
-        loadMessages(orgId, conversationId, nextCursor)
+
+    const refresh = useCallback(() => {
+        const current = messagesRef.current;
+        const after = current[current.length - 1]?.id ?? null;
+        if (after === null) {
+            setTick((value) => value + 1);
+            return;
+        }
+        const seq = refreshSeq.current + 1;
+        refreshSeq.current = seq;
+        const scopeKey = `${orgId}:${conversationId}`;
+        const request = requestSeq.current;
+        void loadMessages(orgId, conversationId, after)
             .then((page) => {
+                if (refreshSeq.current !== seq || requestSeq.current !== request) return;
+                if (scope.current !== scopeKey) return;
+                if (page.items.length === 0) return;
+                setMessages((previous) => mergeMessages(previous, page.items));
+            })
+            .catch(() => undefined);
+    }, [orgId, conversationId]);
+
+    const loadMore = useCallback(() => {
+        const cursor = nextCursorRef.current;
+        if (cursor === null || loadingMoreRef.current) return;
+        loadingMoreRef.current = true;
+        setLoadingMore(true);
+        const request = requestSeq.current;
+        loadMessages(orgId, conversationId, cursor)
+            .then((page) => {
+                if (requestSeq.current !== request) return;
                 setMessages((previous) => mergeMessages(previous, page.items));
                 setNextCursor(page.next_cursor);
                 setError(null);
             })
             .catch((failure: unknown) => setError(failure))
-            .finally(() => setLoadingMore(false));
-    }, [orgId, conversationId, nextCursor, loadingMore]);
+            .finally(() => {
+                loadingMoreRef.current = false;
+                setLoadingMore(false);
+            });
+    }, [orgId, conversationId]);
+
     const append = useCallback((message: ConversationMessage) => {
         setMessages((previous) => mergeMessages(previous, [message]));
     }, []);
@@ -128,8 +186,10 @@ export function useConversationMessages(
         nextCursor,
         loading,
         loadingMore,
+        loaded,
         error,
         reload,
+        refresh,
         loadMore,
         append,
     };

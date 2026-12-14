@@ -466,14 +466,11 @@ describe("Internal chat", () => {
         expect(sent[0]?.body).toEqual({ text: "On my way" });
     });
 
-    it("marks the conversation as read up to the last message", async () => {
-        const user = userEvent.setup();
+    it("marks the conversation as read up to the last message when the history loads", async () => {
         const fake = server();
         build("/orgs/org_1/inbox/internal/conv_d");
 
         await threadText("Yes, I can.");
-        await user.click(screen.getByRole("button", { name: "Mark as read" }));
-
         await waitFor(() => {
             expect(fake.callsFor("POST", "conv_d/read")).toHaveLength(1);
         });

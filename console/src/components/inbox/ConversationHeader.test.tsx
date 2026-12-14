@@ -1,0 +1,161 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import type { InboxConversation } from "../../api/inbox";
+import type { ConversationAbilities } from "./conversationData";
+import { ConversationControlStrip } from "./ConversationControlStrip";
+import { ConversationHeader } from "./ConversationHeader";
+
+const ABILITIES: ConversationAbilities = {
+    canReply: true,
+    canTakeover: true,
+    canHandback: true,
+    canAssignSelf: true,
+    canAssignOthers: true,
+    canClose: true,
+    canReopen: true,
+    canMarkRead: true,
+};
+
+function conversation(overrides: Partial<InboxConversation> = {}): InboxConversation {
+    return {
+        id: "conv_1",
+        org_id: "org_1",
+        agent_id: "agent_1",
+        channel: "whatsapp",
+        status: "open",
+        external_peer: "peer",
+        client_name: "Ana Paula",
+        agent_name: "Bia",
+        summary: null,
+        target_department_id: null,
+        assignee_id: null,
+        version: 1,
+        created_at: 1,
+        updated_at: 1,
+        last_message_at: 1,
+        ...overrides,
+    };
+}
+
+function renderHeader(owner: "ai" | "queue" | "human" | "closed", overrides: Partial<InboxConversation> = {}) {
+    return render(
+        <MemoryRouter>
+            <ConversationHeader
+                conversation={conversation({
+                    status: owner === "queue" ? "transferred" : owner === "closed" ? "closed" : "open",
+                    assignee_id: owner === "human" ? "actor_1" : null,
+                    ...overrides,
+                })}
+                channelLabel="WhatsApp"
+                departmentName="Reception"
+                owner={owner}
+                abilities={ABILITIES}
+                busy={false}
+                onHandback={vi.fn()}
+                onAssign={vi.fn()}
+                onClose={vi.fn()}
+                onMarkRead={vi.fn()}
+                onReopen={vi.fn()}
+            />
+        </MemoryRouter>,
+    );
+}
+
+function renderStrip(owner: "ai" | "queue" | "human" | "closed") {
+    return render(
+        <ConversationControlStrip
+            owner={owner}
+            agentName="Bia"
+            actorName="Marina"
+            departmentName="Reception"
+            abilities={ABILITIES}
+            busy={false}
+            onTakeover={vi.fn()}
+            onHandback={vi.fn()}
+        />,
+    );
+}
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+});
+
+describe("single takeover button", () => {
+    it("removes takeover from the header in AI and queue states", () => {
+        for (const owner of ["ai", "queue"] as const) {
+            const view = renderHeader(owner);
+            expect(
+                screen.queryByRole("button", { name: /Take over|Assume/ }),
+            ).toBeNull();
+            view.unmount();
+        }
+    });
+
+    it("keeps Reopen in the header when the conversation is closed", () => {
+        renderHeader("closed");
+        expect(screen.getByRole("button", { name: "Reopen" })).toBeInTheDocument();
+    });
+
+    it("offers takeover only in the strip in AI and queue states", () => {
+        for (const owner of ["ai", "queue"] as const) {
+            const view = render(
+                <MemoryRouter>
+                    <ConversationHeader
+                        conversation={conversation({
+                            status: owner === "queue" ? "transferred" : "open",
+                            assignee_id: null,
+                        })}
+                        channelLabel="WhatsApp"
+                        departmentName="Reception"
+                        owner={owner}
+                        abilities={ABILITIES}
+                        busy={false}
+                        onHandback={vi.fn()}
+                        onAssign={vi.fn()}
+                        onClose={vi.fn()}
+                        onMarkRead={vi.fn()}
+                        onReopen={vi.fn()}
+                    />
+                    <ConversationControlStrip
+                        owner={owner}
+                        agentName="Bia"
+                        actorName="Marina"
+                        departmentName="Reception"
+                        abilities={ABILITIES}
+                        busy={false}
+                        onTakeover={vi.fn()}
+                        onHandback={vi.fn()}
+                    />
+                </MemoryRouter>,
+            );
+            const takeover = screen.getAllByRole("button", { name: "Take over now" });
+            expect(takeover).toHaveLength(1);
+            expect(takeover[0]).toHaveClass("poph-conv-strip__cta");
+            expect(takeover[0]?.querySelector("svg")).toHaveAttribute("width", "12");
+            view.unmount();
+        }
+    });
+
+    it("renders handback in the strip in the human state", () => {
+        renderStrip("human");
+        expect(screen.getByRole("button", { name: "Hand back to AI" })).toHaveClass(
+            "poph-conv-strip__cta",
+        );
+    });
+
+    it("keeps the strip action rendered at narrow widths", () => {
+        vi.stubGlobal(
+            "matchMedia",
+            vi.fn((query: string) => ({
+                matches: query.includes("max-width: 768px"),
+                media: query,
+                addEventListener: vi.fn(),
+                removeEventListener: vi.fn(),
+            })),
+        );
+        renderStrip("ai");
+        const button = screen.getByRole("button", { name: "Take over now" });
+        expect(button).toBeInTheDocument();
+    });
+});

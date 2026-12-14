@@ -3,6 +3,7 @@ import { attachmentPath, type ConversationAttachment, type ConversationMessage }
 import { formatTime } from "../../i18n/format";
 import { useI18n } from "../../i18n";
 import { authorName, authorTagKey, messageSide, parseAttachments, type MessageSide } from "./conversationData";
+import { MessageText } from "./message/MessageText";
 
 const IDENTITY: Record<MessageSide, "clients" | "agents" | "members"> = {
     in: "clients",
@@ -122,6 +123,7 @@ export type ConversationMessageProps = {
     clientName: string;
     agentName: string;
     actorName: string;
+    channel?: string | null;
 };
 
 export function ConversationMessage({
@@ -131,6 +133,7 @@ export function ConversationMessage({
     clientName,
     agentName,
     actorName,
+    channel = null,
 }: ConversationMessageProps) {
     const side = messageSide(message);
     const fallback =
@@ -144,6 +147,7 @@ export function ConversationMessage({
     const name = authorName(message, fallback);
     const attachments = parseAttachments(message.attachments);
     const text = message.text?.trim() ?? "";
+    const dialect = channel === "whatsapp" && message.direction === "in" ? "whatsapp" : "markdown";
 
     return (
         <li
@@ -152,7 +156,11 @@ export function ConversationMessage({
         >
             <article className="poph-conv-msg__card">
                 <MessageHead side={side} name={name} at={message.created_at} />
-                {text !== "" && <p className="poph-conv-msg__text">{text}</p>}
+                {text !== "" && (
+                    <div className="poph-conv-msg__text">
+                        <MessageText text={text} dialect={dialect} />
+                    </div>
+                )}
                 <Attachments
                     attachments={attachments}
                     orgId={orgId}

@@ -188,7 +188,7 @@ describe("AppSidebarRail panel", () => {
         expect(inbox.querySelector(".poph-navrail__count--attention")).not.toBeNull();
     });
 
-    it("renders the department counters and hides the departments with nothing open", () => {
+    it("renders department rows without an open-count chip and hides departments with nothing open", () => {
         build(DEFAULT_UI_CONFIG, 0, () => undefined, [
             { id: "dep_reception", name: "Reception", open: 3 },
             { id: "dep_sales", name: "Sales", open: 0 },
@@ -196,9 +196,8 @@ describe("AppSidebarRail panel", () => {
 
         expect(screen.getByText("DEPARTMENTS")).toBeInTheDocument();
         const reception = screen.getByRole("link", { name: /^Reception/ });
-        expect(reception).toHaveTextContent("3");
-        expect(reception.querySelector(".poph-navrail__count")).not.toBeNull();
-        expect(reception.querySelector(".poph-navrail__count--attention")).toBeNull();
+        expect(reception.querySelector(".poph-navrail__count")).toBeNull();
+        expect(reception.querySelector(".poph-navrail__activity")).toBeNull();
         expect(screen.queryByRole("link", { name: /^Sales/ })).not.toBeInTheDocument();
     });
 
@@ -556,7 +555,7 @@ describe("AppSidebarRail panel", () => {
         expect(reception.querySelector(".poph-navrail__count--attention")).not.toBeNull();
     });
 
-    it("falls back to the unread chip and then to the open chip", () => {
+    it("falls back to the unread chip and then to the activity dot", () => {
         const unread = build(DEFAULT_UI_CONFIG, 0, () => undefined, [
             { id: "dep_reception", name: "Reception", open: 9, unread: 4 },
         ]);
@@ -566,10 +565,11 @@ describe("AppSidebarRail panel", () => {
         unread.unmount();
 
         build(DEFAULT_UI_CONFIG, 0, () => undefined, [
-            { id: "dep_reception", name: "Reception", open: 9, unread: 0 },
+            { id: "dep_reception", name: "Reception", open: 9, unread: 0, activity: true },
         ]);
         const open = screen.getByRole("link", { name: /^Reception/ });
-        expect(open).toHaveTextContent("9");
+        expect(open.querySelector(".poph-navrail__count")).toBeNull();
+        expect(open.querySelector(".poph-navrail__activity")).not.toBeNull();
     });
 
     it("shows the activity dot when there is no chip, and no row when there is nothing", () => {

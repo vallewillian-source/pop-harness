@@ -266,7 +266,10 @@ describe("Inbox mobile at 320", () => {
         expect(screen.getByRole("link", { name: /Back to conversations/ })).toBeInTheDocument();
         const header = document.querySelector(".poph-conv-head");
         if (!(header instanceof HTMLElement)) throw new Error("conversation header not rendered");
-        expect(within(header).getByRole("button", { name: "Take over" })).toBeInTheDocument();
+        expect(within(header).queryByRole("button", { name: "Take over" })).toBeNull();
+        const strip = document.querySelector(".poph-conv-strip");
+        if (!(strip instanceof HTMLElement)) throw new Error("conversation strip not rendered");
+        expect(within(strip).getByRole("button", { name: "Take over now" })).toBeInTheDocument();
 
         await user.click(within(header).getByRole("button", { name: "More actions" }));
         const menu = await screen.findByRole("menu", { name: "More actions" });

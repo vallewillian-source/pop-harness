@@ -172,13 +172,20 @@ export function mergeMessages(
 
 export function unreadDividerIndex(
     messages: ConversationMessage[],
+    marker: string | null,
     unread: number,
+    viewerId: string | null = null,
 ): number {
+    const foreign = (message: ConversationMessage) =>
+        viewerId === null || message.author_id !== viewerId;
+    if (marker !== null) {
+        return messages.findIndex((message) => message.id > marker && foreign(message));
+    }
     if (unread <= 0) return -1;
     let seen = 0;
     for (let index = messages.length - 1; index >= 0; index -= 1) {
         const message = messages[index];
-        if (message === undefined || message.direction !== "in") continue;
+        if (message === undefined || !foreign(message)) continue;
         seen += 1;
         if (seen >= unread) return index;
     }

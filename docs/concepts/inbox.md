@@ -185,15 +185,35 @@ the conversation is `open`; `handback` is what makes that happen.
 
 ## 5. Read markers and unread
 
-`POST …/conversations/{id}/read` takes `{last_read_message_id}` (an empty body marks the whole
-conversation). The marker is personal: the pair (`conversation_id`, `actor_id`) in
-`conversation_reads`, so one attendant does not change what another sees. The route is allowed for a
-viewer (personal marker) and does not write an audit row; it writes a `read.updated` event.
+`POST …/conversations/{id}/read` takes `{last_read_message_id}`; an empty body (or a null id) resolves
+to the newest message id of the conversation. The marker is personal: the pair (`conversation_id`,
+`actor_id`) in `conversation_reads`, so one attendant does not change what another sees. The marker
+only moves forward: a request naming a message older than the stored marker is a no-op, and a marker
+whose id is unchanged does not write `read.updated`. The route is allowed for a viewer (personal
+marker) and does not write an audit row. An empty conversation with no stored marker records a null
+marker with the current time.
 
 The server computes unread per actor: a message counts when it has no `author_id` or its `author_id`
-is not the actor, and its id is after the stored `last_read_message_id`. Ids are UUID v7, so the
-comparison is chronological. `GET /conversations?unread=true` filters by that count. The same route
-works for an internal conversation, with the same table and the same visibility check.
+is not the actor, and it comes after the marker. With a message id, the comparison is by id; ids are
+UUID v7, so it is chronological. A legacy marker with a null message id counts as read up to its
+`updated_at`, so messages received after that moment are unread again (no migration is needed). With
+no marker at all, every message by another actor is unread. `GET /conversations?unread=true` filters
+by that count. The same route works for an internal conversation, with the same table and the same
+visibility check.
+
+Each item of `GET /conversations` and `GET /conversations/{id}` carries `unread` (the number of
+messages by other actors after the caller's marker) and `last_read_message_id` (the caller's marker,
+or `null`). `counts.unread` in the list page counts conversations with at least one unread message, not
+messages. The Console opens a conversation on the first unread message captured from the marker, follows
+the history pages to the end (up to 2000 messages, then "load more"), and refreshes after the newest
+loaded id. It marks the conversation read up to the newest message shown once the history has loaded
+and the tab is visible, marks again when new messages arrive while it is open, and includes viewers;
+a conversation that failed to load or that the operator left is not marked. A failed `read` keeps the
+badge and retries on the next message, focus or visibility change, with at most three timed retries.
+The main menu "Conversas" badge shows the server conversation count; department chips show waiting,
+else unread, else the activity dot. Menu, department chips and list rows refresh on `message.created`,
+`read.updated` and `assignment.changed` without a loading skeleton, and a stale response never
+overwrites a newer one.
 
 ## 6. Attachments
 
@@ -257,8 +277,9 @@ shows the internal chat in the same Inbox area, with its own list and thread.
 Each item of `GET …/internal-conversations` carries the `last_message`
 (`{id, author_id, author_name, text, created_at}`, `null` when there is no message, `text` normalized to at
 most 160 characters), `unread` and `event_seq`, and each participant carries `display_name`. `unread` counts the
-messages by other actors newer than the actor's read marker — a marker with a null message id means all read, no
-marker means all unread — and `POST …/read` zeroes it. `event_seq` is the org's greatest `org_events.seq` read
+messages by other actors newer than the actor's read marker — a legacy marker with a null message id counts as
+read up to its `updated_at`, and no marker means all unread — and `POST …/read` zeroes it. The Console follows
+the same automatic read marking as the customer conversation. `event_seq` is the org's greatest `org_events.seq` read
 with the list: the Console seeds the badge from `unread` and ignores replayed events with `seq <= event_seq`, so
 the log that the feed replays does not inflate the counter. `GET …/members` answers
 `actors: [{actor_id, display_name}]` next to `actor_ids`, in the same order.

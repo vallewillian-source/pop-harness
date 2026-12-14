@@ -13,8 +13,12 @@ import { consumeOrgNotice, type OrgSwitchErrorKind } from "../../session/organiz
 import { ConsoleModeProvider } from "./mode";
 import { homeCounts, useHomeData } from "./homeData";
 import { AppSidebarRail } from "./AppSidebarRail";
-import { ORG_EVENT_ASSIGNMENT_CHANGED, ORG_EVENT_MESSAGE_CREATED } from "../../api/events";
-import { loadDepartmentCounts, type DepartmentCount } from "../../api/inbox";
+import { ORG_EVENT_ASSIGNMENT_CHANGED, ORG_EVENT_MESSAGE_CREATED, ORG_EVENT_READ_UPDATED } from "../../api/events";
+import {
+    loadDepartmentCounts,
+    loadUnreadConversationCount,
+    type DepartmentCount,
+} from "../../api/inbox";
 import {
     listMyDepartmentInvites,
     type DepartmentInvite,
@@ -108,7 +112,10 @@ function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
 function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     const { session } = useSession();
     const { data } = useHomeData(orgId);
-    const events = useOrgEvents(orgId, { actorId: session?.user?.id ?? null });
+    const events = useOrgEvents(orgId, {
+        actorId: session?.user?.id ?? null,
+        loadUnread: false,
+    });
     const [shortcuts, setShortcuts] = useState(false);
     const [navOpen, setNavOpen] = useState(false);
     const [assistantOpen, setAssistantOpen] = useState(false);
@@ -127,6 +134,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     const [departmentCounts, setDepartmentCounts] = useState<
         Record<string, DepartmentCount>
     >({});
+    const [unreadConversations, setUnreadConversations] = useState(0);
     const [invites, setInvites] = useState<DepartmentInvite[]>([]);
     const [activeInvite, setActiveInvite] = useState<DepartmentInvite | null>(null);
     const [creatingDepartment, setCreatingDepartment] = useState(false);
@@ -136,6 +144,8 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     } | null>(null);
     const previousPath = useRef<string | null>(null);
     const countsRequest = useRef(0);
+    const unreadRequest = useRef(0);
+    const processedEvent = useRef(0);
 
     const loadDepartments = useCallback(() => {
         listStructure("department", orgId)
@@ -166,6 +176,17 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
             .catch(() => undefined);
     }, [orgId]);
 
+    const refreshUnreadConversations = useCallback(() => {
+        const request = unreadRequest.current + 1;
+        unreadRequest.current = request;
+        loadUnreadConversationCount(orgId)
+            .then((count) => {
+                if (unreadRequest.current !== request) return;
+                setUnreadConversations(count);
+            })
+            .catch(() => undefined);
+    }, [orgId]);
+
     const refreshDepartments = useCallback(() => {
         loadDepartments();
         refreshDepartmentCounts();
@@ -175,9 +196,11 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     useEffect(() => {
         setDepartments([]);
         setDepartmentCounts({});
+        setUnreadConversations(0);
         setInvites([]);
         setActiveInvite(null);
         setCreatingDepartment(false);
+        processedEvent.current = 0;
     }, [orgId]);
 
     useEffect(() => {
@@ -217,7 +240,8 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
 
     useEffect(() => {
         refreshDepartmentCounts();
-    }, [refreshDepartmentCounts]);
+        refreshUnreadConversations();
+    }, [refreshDepartmentCounts, refreshUnreadConversations]);
 
     useEffect(() => {
         const previous = previousPath.current;
@@ -225,20 +249,28 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
         if (previous === null) return;
         if (onInboxRoute(pathname, orgId) && !onInboxRoute(previous, orgId)) {
             refreshDepartmentCounts();
+            refreshUnreadConversations();
         }
-    }, [pathname, orgId, refreshDepartmentCounts]);
+    }, [pathname, orgId, refreshDepartmentCounts, refreshUnreadConversations]);
 
-    const lastEvent = events.events[events.events.length - 1] ?? null;
-    const lastEventKind = lastEvent?.kind ?? null;
-
+    const eventsSnapshot = events.events;
     useEffect(() => {
-        if (
-            lastEventKind === ORG_EVENT_MESSAGE_CREATED ||
-            lastEventKind === ORG_EVENT_ASSIGNMENT_CHANGED
-        ) {
+        const fresh = eventsSnapshot.filter((event) => event.id > processedEvent.current);
+        if (fresh.length === 0) return;
+        processedEvent.current = fresh[fresh.length - 1]?.id ?? processedEvent.current;
+        const relevant = fresh.some(
+            (event) =>
+                event.kind === ORG_EVENT_MESSAGE_CREATED ||
+                event.kind === ORG_EVENT_READ_UPDATED ||
+                event.kind === ORG_EVENT_ASSIGNMENT_CHANGED,
+        );
+        if (!relevant) return;
+        const timer = globalThis.setTimeout(() => {
             refreshDepartmentCounts();
-        }
-    }, [events.lastEventId, lastEventKind, refreshDepartmentCounts]);
+            refreshUnreadConversations();
+        }, 200);
+        return () => globalThis.clearTimeout(timer);
+    }, [eventsSnapshot, refreshDepartmentCounts, refreshUnreadConversations]);
 
     const sidebarDepartments = useMemo<ShellNavDepartment[]>(() => {
         const names = new Map(
@@ -319,7 +351,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
                     <AppSidebarRail
                         orgId={orgId}
                         counts={counts}
-                        unreadCount={events.unreadTotal}
+                        unreadCount={unreadConversations}
                         departments={sidebarDepartments}
                         onOpenShortcuts={openShortcuts}
                         assistantOpen={assistantOpen}

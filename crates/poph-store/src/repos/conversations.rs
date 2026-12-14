@@ -6,9 +6,10 @@ use rusqlite::{OptionalExtension, Row, params};
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{
-    Conversation, ConversationAssignment, ConversationRead, ConversationStatus, DepartmentCount,
-    InboxCounts, NewConversation, OperationAgentCount, OperationAi, OperationChannel,
-    OperationChannels, OperationQueue, OperationSnapshot, OperationTeam, Page,
+    Conversation, ConversationAssignment, ConversationRead, ConversationReadState,
+    ConversationStatus, DepartmentCount, InboxCounts, NewConversation, OperationAgentCount,
+    OperationAi, OperationChannel, OperationChannels, OperationQueue, OperationSnapshot,
+    OperationTeam, Page,
 };
 use crate::repos::org_events::{
     EVENT_ASSIGNMENT_CHANGED, EVENT_CONVERSATION_UPDATED, EVENT_READ_UPDATED,
@@ -244,12 +245,24 @@ fn unread_expression(actor_position: usize, table: &str) -> String {
              WHERE m.org_id = {table}.org_id
                AND m.conversation_id = {table}.id
                AND (m.author_id IS NULL OR m.author_id <> ?{actor_position})
-               AND m.id > COALESCE((
-                   SELECT COALESCE(r.last_read_message_id, '~')
-                     FROM conversation_reads r
-                    WHERE r.conversation_id = {table}.id
-                      AND r.actor_id = ?{actor_position}
-               ), '')
+               AND (
+                   NOT EXISTS (
+                       SELECT 1 FROM conversation_reads r
+                        WHERE r.conversation_id = {table}.id
+                          AND r.actor_id = ?{actor_position}
+                   )
+                   OR EXISTS (
+                       SELECT 1 FROM conversation_reads r
+                        WHERE r.conversation_id = {table}.id
+                          AND r.actor_id = ?{actor_position}
+                          AND (
+                              (r.last_read_message_id IS NOT NULL
+                               AND m.id > r.last_read_message_id)
+                              OR (r.last_read_message_id IS NULL
+                                  AND m.created_at > r.updated_at)
+                          )
+                   )
+               )
          )"
     )
 }
@@ -657,6 +670,65 @@ impl Conversations<'_> {
         })
     }
 
+    pub fn read_states(
+        &self,
+        org: OrgId,
+        actor: String,
+        ids: &[ConversationId],
+    ) -> TransitionOutcome<HashMap<ConversationId, ConversationReadState>> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let text_org = org.to_string();
+        let list = serde_json::to_string(&ids.iter().map(ToString::to_string).collect::<Vec<_>>())
+            .map_err(|error| {
+                StoreError::Internal(format!("read state list does not serialize: {error}"))
+            })?;
+        self.0.read(move |conn| {
+            let mut states: HashMap<ConversationId, ConversationReadState> = HashMap::new();
+            let mut statement = conn.prepare(
+                "SELECT c.id, cr.last_read_message_id,
+                        (SELECT COUNT(*)
+                           FROM messages m
+                          WHERE m.org_id = c.org_id
+                            AND m.conversation_id = c.id
+                            AND (m.author_id IS NULL OR m.author_id <> ?2)
+                            AND (
+                                cr.conversation_id IS NULL
+                                OR (cr.last_read_message_id IS NOT NULL
+                                    AND m.id > cr.last_read_message_id)
+                                OR (cr.last_read_message_id IS NULL
+                                    AND m.created_at > cr.updated_at)
+                            )
+                        )
+                   FROM conversations c
+                   LEFT JOIN conversation_reads cr
+                     ON cr.conversation_id = c.id
+                    AND cr.actor_id = ?2
+                  WHERE c.org_id = ?1
+                    AND c.id IN (SELECT value FROM json_each(?3))",
+            )?;
+            let rows = statement.query_map(params![&text_org, &actor, &list], |row| {
+                Ok((
+                    column_id::<ConversationId>(row, 0)?,
+                    id_optional::<MessageId>(row, 1)?,
+                    row.get::<_, i64>(2)?,
+                ))
+            })?;
+            for row in rows {
+                let (id, marker, unread) = row?;
+                states.insert(
+                    id,
+                    ConversationReadState {
+                        unread: u64::try_from(unread.max(0)).unwrap_or(0),
+                        last_read_message_id: marker,
+                    },
+                );
+            }
+            Ok(states)
+        })
+    }
+
     pub fn mark_read(
         &self,
         org: OrgId,
@@ -666,58 +738,98 @@ impl Conversations<'_> {
     ) -> TransitionOutcome<ConversationRead> {
         let text_org = org.to_string();
         let text_id = id.to_string();
-        let text_message = last_read_message_id.map(|message| message.to_string());
+        let mut requested = last_read_message_id.map(|message| message.to_string());
         let now = self.0.now();
-        let read = ConversationRead {
-            conversation_id: id,
-            actor_id: actor.clone(),
-            last_read_message_id,
-            updated_at: now,
-        };
-        let for_write = read.clone();
+        let for_write = actor.clone();
         self.0.write(move |conn| {
             belongs(conn, "conversations", "conversation", &text_org, &text_id)?;
-            if let Some(message) = &text_message {
-                let stored: Option<i64> = conn
+            if requested.is_none() {
+                requested = conn
                     .query_row(
-                        "SELECT 1 FROM messages
-                          WHERE org_id = ?1 AND conversation_id = ?2 AND id = ?3",
-                        params![&text_org, &text_id, message],
+                        "SELECT id FROM messages
+                          WHERE org_id = ?1 AND conversation_id = ?2
+                          ORDER BY id DESC LIMIT 1",
+                        params![&text_org, &text_id],
                         |row| row.get(0),
                     )
                     .optional()
                     .map_err(StoreError::from)?;
-                if stored.is_none() {
-                    return super::require::<()>(None, "message", message);
-                }
             }
-            conn.execute(
-                "INSERT INTO conversation_reads
-                    (conversation_id, actor_id, last_read_message_id, updated_at)
-                 VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT (conversation_id, actor_id) DO UPDATE
-                    SET last_read_message_id = excluded.last_read_message_id,
-                        updated_at = excluded.updated_at",
-                params![&text_id, &for_write.actor_id, &text_message, now],
-            )
-            .map_err(StoreError::from)?;
-            let detail = serde_json::json!({
-                "conversation_id": &text_id,
-                "actor_id": &for_write.actor_id,
-                "last_read_message_id": &text_message,
+            let requested_created_at = match &requested {
+                Some(text) => {
+                    let found: Option<i64> = conn
+                        .query_row(
+                            "SELECT created_at FROM messages
+                              WHERE org_id = ?1 AND conversation_id = ?2 AND id = ?3",
+                            params![&text_org, &text_id, text],
+                            |row| row.get(0),
+                        )
+                        .optional()
+                        .map_err(StoreError::from)?;
+                    match found {
+                        Some(created_at) => Some(created_at),
+                        None => return super::require::<ConversationRead>(None, "message", text),
+                    }
+                }
+                None => None,
+            };
+            let existing: Option<(Option<String>, i64)> = conn
+                .query_row(
+                    "SELECT last_read_message_id, updated_at FROM conversation_reads
+                      WHERE conversation_id = ?1 AND actor_id = ?2",
+                    params![&text_id, &for_write],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()
+                .map_err(StoreError::from)?;
+            let mut stored_marker = existing.as_ref().and_then(|(marker, _)| marker.clone());
+            let mut stored_at = existing.as_ref().map(|(_, at)| *at).unwrap_or(now);
+            let moves = match &existing {
+                None => true,
+                Some((Some(current), _)) => requested
+                    .as_ref()
+                    .is_some_and(|next| next.as_str() > current.as_str()),
+                Some((None, updated_at)) => {
+                    requested_created_at.is_some_and(|created_at| created_at > *updated_at)
+                }
+            };
+            if moves {
+                stored_marker = requested.clone();
+                stored_at = now;
+                conn.execute(
+                    "INSERT INTO conversation_reads
+                        (conversation_id, actor_id, last_read_message_id, updated_at)
+                     VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT (conversation_id, actor_id) DO UPDATE
+                        SET last_read_message_id = excluded.last_read_message_id,
+                            updated_at = excluded.updated_at",
+                    params![&text_id, &for_write, &stored_marker, now],
+                )
+                .map_err(StoreError::from)?;
+                let detail = serde_json::json!({
+                    "conversation_id": &text_id,
+                    "actor_id": &for_write,
+                    "last_read_message_id": &stored_marker,
+                })
+                .to_string();
+                write_org_event(
+                    conn,
+                    &text_org,
+                    Some(&text_id),
+                    EVENT_READ_UPDATED,
+                    &detail,
+                    now,
+                )?;
+            }
+            Ok(ConversationRead {
+                conversation_id: id,
+                actor_id: for_write,
+                last_read_message_id: stored_marker
+                    .as_deref()
+                    .and_then(|text| text.parse::<MessageId>().ok()),
+                updated_at: stored_at,
             })
-            .to_string();
-            write_org_event(
-                conn,
-                &text_org,
-                Some(&text_id),
-                EVENT_READ_UPDATED,
-                &detail,
-                now,
-            )?;
-            Ok(())
-        })?;
-        Ok(read)
+        })
     }
 
     pub fn close_audited(

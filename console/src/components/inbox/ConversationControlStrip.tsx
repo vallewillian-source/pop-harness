@@ -1,4 +1,10 @@
-import { SofaAvatar, SofaButton, SofaStatusDot, type SofaStatusTone } from "@sofacoding/sofa-ui";
+import {
+    IconUser,
+    SofaAvatar,
+    SofaButton,
+    SofaStatusDot,
+    type SofaStatusTone,
+} from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
 import type { ConversationAbilities } from "./conversationData";
 
@@ -96,6 +102,7 @@ export function ConversationControlStrip({
                         className="poph-conv-strip__cta"
                         variant="primary"
                         size="sm"
+                        icon={<IconUser size={12} aria-hidden="true" />}
                         loading={busy}
                         onClick={onTakeover}
                     >
@@ -108,6 +115,7 @@ export function ConversationControlStrip({
                           className="poph-conv-strip__cta"
                           variant="primary"
                           size="sm"
+                          icon={<IconUser size={12} aria-hidden="true" />}
                           loading={busy}
                           onClick={onTakeover}
                       >

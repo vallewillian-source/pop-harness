@@ -1,14 +1,22 @@
-import { useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from "react";
 import {
-    IconClose,
-    IconSend,
-    SofaButton,
-    SofaIcon,
-    SofaIconButton,
-    SofaTextarea,
-} from "@sofacoding/sofa-ui";
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    type FormEvent,
+    type KeyboardEvent,
+} from "react";
+import { IconSend, SofaButton, SofaIcon, SofaIconButton } from "@sofacoding/sofa-ui";
 import { useAffordance } from "../../assistant";
 import { useI18n } from "../../i18n";
+import { EmojiPicker } from "../emoji/EmojiPicker";
+import { insertAtCursor, removeEmojiBackward } from "../emoji/insertAtCursor";
+import { useDraft } from "./useDrafts";
+
+const LIMIT_SEND_BYTES = 16 * 1024;
+const COUNTER_FROM = 3500;
+const WHATSAPP_CUT_CHARS = 4000;
+const MAX_VISIBLE_LINES = 8;
 
 function IconPaperclip({ size = 15 }: { size?: number }) {
     return (
@@ -18,7 +26,47 @@ function IconPaperclip({ size = 15 }: { size?: number }) {
     );
 }
 
-export const LIMIT_COMPOSER_FILE_BYTES = 16 * 1024 * 1024;
+function IconSmile({ size = 16 }: { size?: number }) {
+    return (
+        <SofaIcon size={size} aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" />
+            <path d="M9 9.5h.01M15 9.5h.01" />
+        </SofaIcon>
+    );
+}
+
+function afterPaint(callback: () => void) {
+    if (typeof globalThis.requestAnimationFrame === "function") {
+        globalThis.requestAnimationFrame(callback);
+    } else {
+        globalThis.setTimeout(callback, 0);
+    }
+}
+
+export function shouldSendOnEnter(input: {
+    key: string;
+    shiftKey: boolean;
+    composing: boolean;
+    touch: boolean;
+}): boolean {
+    return (
+        input.key === "Enter" && !input.shiftKey && !input.composing && !input.touch
+    );
+}
+
+export function messageByteLength(text: string): number {
+    return new TextEncoder().encode(text).length;
+}
+
+function usesTouchKeyboard(): boolean {
+    try {
+        const coarse = globalThis.matchMedia?.("(pointer: coarse)").matches === true;
+        return coarse || (globalThis.navigator?.maxTouchPoints ?? 0) > 0;
+    } catch {
+        return false;
+    }
+}
 
 export type ConversationComposerProps = {
     canReply: boolean;
@@ -32,6 +80,8 @@ export type ConversationComposerProps = {
     label?: string;
     placeholder?: string;
     hint?: string;
+    draftKey?: string;
+    channel?: string | null;
     onSend: (text: string) => Promise<boolean>;
 };
 
@@ -47,18 +97,42 @@ export function ConversationComposer({
     label,
     placeholder,
     hint,
+    draftKey,
+    channel = null,
     onSend,
 }: ConversationComposerProps) {
     const { translate: t } = useI18n();
-    const [draft, setDraft] = useState("");
-    const [files, setFiles] = useState<File[]>([]);
-    const [fileError, setFileError] = useState<string | null>(null);
-    const input = useRef<HTMLInputElement | null>(null);
+    const { draft, setDraft, clear } = useDraft(draftKey ?? null);
+    const [pickerOpen, setPickerOpen] = useState(false);
+    const field = useRef<HTMLTextAreaElement | null>(null);
+    const pendingCaret = useRef<number | null>(null);
     const composerLabel = label ?? t("conversation.composerLabel");
     const locked = !canReply || closed || sending;
     const text = draft.trim();
-    const blocked = files.length > 0;
-    const canSend = canReply && !closed && !sending && text !== "" && !blocked;
+    const characters = Array.from(draft).length;
+    const bytes = messageByteLength(draft);
+    const tooLong = bytes > LIMIT_SEND_BYTES;
+    const whatsappWarning =
+        channel === "whatsapp" && characters > WHATSAPP_CUT_CHARS && !tooLong;
+    const touch = useMemo(usesTouchKeyboard, []);
+    const canSend = canReply && !closed && !sending && text !== "" && !tooLong;
+
+    useEffect(() => {
+        if (pendingCaret.current !== null) {
+            const caret = pendingCaret.current;
+            pendingCaret.current = null;
+            const element = field.current;
+            element?.focus();
+            element?.setSelectionRange(caret, caret);
+        }
+        const element = field.current;
+        if (element === null) return;
+        const line = Number.parseFloat(globalThis.getComputedStyle(element).lineHeight) || 20;
+        element.style.height = "auto";
+        const full = element.scrollHeight || line;
+        element.style.height = `${Math.max(line, Math.min(full, line * MAX_VISIBLE_LINES))}px`;
+        element.style.overflowY = full > line * MAX_VISIBLE_LINES ? "auto" : "hidden";
+    }, [draft]);
 
     useAffordance({
         id: "inbox.composer",
@@ -73,8 +147,16 @@ export function ConversationComposer({
         id: "inbox.attach",
         kind: "button",
         label: t("conversation.attachFile"),
+        enabled: false,
+        visible: true,
+    });
+
+    useAffordance({
+        id: "inbox.emoji",
+        kind: "button",
+        label: t("conversation.emojiButton"),
         enabled: !locked,
-        onClick: () => input.current?.click(),
+        onClick: () => setPickerOpen(true),
     });
 
     useAffordance({
@@ -97,21 +179,14 @@ export function ConversationComposer({
                 ? t("conversation.composerAssumeHint")
                 : t("conversation.composerHumanHint", { name: actorName }));
 
-    const choose = (event: ChangeEvent<HTMLInputElement>) => {
-        const chosen = Array.from(event.target.files ?? []);
-        event.target.value = "";
-        const tooLarge = chosen.find((file) => file.size > LIMIT_COMPOSER_FILE_BYTES);
-        if (tooLarge !== undefined) {
-            setFileError(t("conversation.uploadFailed", { name: tooLarge.name }));
-        }
-        const accepted = chosen.filter((file) => file.size <= LIMIT_COMPOSER_FILE_BYTES);
-        if (accepted.length > 0) setFiles((previous) => [...previous, ...accepted]);
-    };
-
     const submit = async () => {
         if (!canSend) return;
         const sent = await onSend(text);
-        if (sent) setDraft("");
+        if (sent) {
+            clear();
+            field.current?.focus();
+            afterPaint(() => field.current?.focus());
+        }
     };
 
     const submitForm = (event: FormEvent<HTMLFormElement>) => {
@@ -119,10 +194,46 @@ export function ConversationComposer({
         void submit();
     };
 
+    const insertEmoji = (emoji: string) => {
+        const element = field.current;
+        const start = element?.selectionStart ?? draft.length;
+        const end = element?.selectionEnd ?? start;
+        const edit = insertAtCursor(draft, start, end, emoji);
+        pendingCaret.current = edit.caret;
+        setDraft(edit.value);
+    };
+
     const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-        if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+        if (event.key === "Backspace") {
+            const element = event.currentTarget;
+            if (element.selectionStart === element.selectionEnd) {
+                const edit = removeEmojiBackward(element.value, element.selectionStart);
+                if (edit !== null) {
+                    event.preventDefault();
+                    pendingCaret.current = edit.caret;
+                    setDraft(edit.value);
+                    return;
+                }
+            }
+        }
+        if (
+            shouldSendOnEnter({
+                key: event.key,
+                shiftKey: event.shiftKey,
+                composing:
+                    event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229,
+                touch,
+            })
+        ) {
             event.preventDefault();
             void submit();
+        }
+    };
+
+    const closePicker = (open: boolean) => {
+        setPickerOpen(open);
+        if (!open) {
+            afterPaint(() => field.current?.focus());
         }
     };
 
@@ -132,29 +243,6 @@ export function ConversationComposer({
             aria-label={composerLabel}
             onSubmit={submitForm}
         >
-            {files.length > 0 && (
-                <ul className="poph-conv-composer__queue">
-                    {files.map((file, index) => (
-                        <li className="poph-conv-composer__queued" key={`${file.name}-${index}`}>
-                            <span className="poph-conv-composer__queued-name">{file.name}</span>
-                            <button
-                                type="button"
-                                className="poph-conv-composer__queued-remove"
-                                aria-label={t("conversation.removeAttachment", { name: file.name })}
-                                disabled={sending}
-                                onClick={() =>
-                                    setFiles((previous) =>
-                                        previous.filter((_, position) => position !== index),
-                                    )
-                                }
-                            >
-                                <IconClose size={12} aria-hidden="true" />
-                            </button>
-                        </li>
-                    ))}
-                </ul>
-            )}
-
             {conflict && (
                 <div className="poph-conv-composer__conflict" role="alert">
                     <span className="poph-conv-composer__conflict-text">
@@ -169,29 +257,11 @@ export function ConversationComposer({
                 </div>
             )}
 
-            <div className="poph-conv-composer__row">
-                <input
-                    ref={input}
-                    className="poph-conv-composer__file"
-                    type="file"
-                    multiple
-                    aria-label={t("conversation.attachFile")}
-                    disabled={locked}
-                    onChange={choose}
-                />
-                <SofaIconButton
-                    size={36}
-                    className="poph-conv-composer__attach"
-                    label={t("conversation.attachFile")}
-                    disabled={locked}
-                    onClick={() => input.current?.click()}
-                >
-                    <IconPaperclip />
-                </SofaIconButton>
-                <SofaTextarea
+            <div className="poph-conv-composer__frame">
+                <textarea
+                    ref={field}
                     className="poph-conv-composer__field"
                     rows={1}
-                    resize="none"
                     value={draft}
                     disabled={locked}
                     aria-label={composerLabel}
@@ -204,29 +274,72 @@ export function ConversationComposer({
                     onChange={(event) => setDraft(event.target.value)}
                     onKeyDown={keyDown}
                 />
-                {!closed && (
-                    <SofaButton
-                        type="submit"
-                        variant="primary"
-                        size="md"
-                        icon={<IconSend size={14} aria-hidden="true" />}
-                        loading={sending}
-                        disabled={!canSend}
+                <div className="poph-conv-composer__actions">
+                    <span className="poph-conv-composer__attach-wrap">
+                        <SofaIconButton
+                            size={32}
+                            className="poph-conv-composer__attach"
+                            label={t("conversation.attachUnavailable")}
+                            title={t("conversation.attachUnavailable")}
+                            disabled
+                        >
+                            <IconPaperclip />
+                        </SofaIconButton>
+                        <span className="poph-conv-composer__attach-note" role="note">
+                            {t("conversation.attachUnavailable")}
+                        </span>
+                    </span>
+                    <SofaIconButton
+                        size={32}
+                        className="poph-conv-composer__emoji"
+                        label={t("conversation.emojiButton")}
+                        disabled={locked}
+                        onClick={() => setPickerOpen(true)}
                     >
-                        {aiActive ? t("conversation.sendAndTakeover") : t("conversation.send")}
-                    </SofaButton>
-                )}
+                        <IconSmile />
+                    </SofaIconButton>
+                    {!closed && (
+                        <SofaButton
+                            type="submit"
+                            variant="primary"
+                            size="md"
+                            className="poph-conv-composer__send"
+                            icon={<IconSend size={14} aria-hidden="true" />}
+                            loading={sending}
+                            disabled={!canSend}
+                            aria-label={
+                                aiActive
+                                    ? t("conversation.sendAndTakeover")
+                                    : t("conversation.send")
+                            }
+                        >
+                            <span className="poph-conv-composer__send-label">
+                                {aiActive ? t("conversation.sendAndTakeover") : t("conversation.send")}
+                            </span>
+                        </SofaButton>
+                    )}
+                </div>
             </div>
 
-            <p className="poph-conv-composer__hint">{resolvedHint}</p>
-            {blocked && (
+            <div className="poph-conv-composer__meta">
+                <p className="poph-conv-composer__hint">{resolvedHint}</p>
+                {characters >= COUNTER_FROM && (
+                    <span className="poph-conv-composer__counter" aria-live="polite">
+                        {t("conversation.composerCharacterCount", {
+                            count: characters,
+                            limit: LIMIT_SEND_BYTES,
+                        })}
+                    </span>
+                )}
+            </div>
+            {whatsappWarning && (
                 <p className="poph-conv-composer__notice" role="status">
-                    {t("conversation.attachmentPending")}
+                    {t("conversation.composerWhatsappWarning")}
                 </p>
             )}
-            {fileError !== null && (
+            {tooLong && (
                 <p className="poph-conv-composer__error" role="alert">
-                    {fileError}
+                    {t("conversation.composerTooLong")}
                 </p>
             )}
             {error !== null && (
@@ -234,6 +347,11 @@ export function ConversationComposer({
                     {error}
                 </p>
             )}
+            <EmojiPicker
+                open={pickerOpen}
+                onOpenChange={closePicker}
+                onSelect={insertEmoji}
+            />
         </form>
     );
 }

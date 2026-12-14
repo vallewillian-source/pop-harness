@@ -6,7 +6,6 @@ import {
     IconClose,
     IconMoreHorizontal,
     IconRefresh,
-    IconUser,
     IconUsers,
     SofaAvatar,
     SofaButton,
@@ -30,7 +29,6 @@ export type ConversationHeaderProps = {
     abilities: ConversationAbilities;
     busy: boolean;
     panelToggle?: ReactNode;
-    onTakeover: () => void;
     onHandback: () => void;
     onAssign: () => void;
     onClose: () => void;
@@ -63,7 +61,6 @@ export function ConversationHeader({
     abilities,
     busy,
     panelToggle,
-    onTakeover,
     onHandback,
     onAssign,
     onClose,
@@ -133,19 +130,6 @@ export function ConversationHeader({
         });
     }
 
-    const takeover =
-        !closed && (owner === "ai" || owner === "queue") && abilities.canTakeover ? (
-            <SofaButton
-                variant="primary"
-                size="sm"
-                icon={mobile ? undefined : <IconUser size={14} aria-hidden="true" />}
-                loading={busy}
-                onClick={onTakeover}
-            >
-                {mobile ? t("inbox.assume") : t("conversation.takeover")}
-            </SofaButton>
-        ) : null;
-
     const primary =
         closed && abilities.canReopen ? (
             <SofaButton
@@ -157,9 +141,7 @@ export function ConversationHeader({
             >
                 {t("conversation.reopen")}
             </SofaButton>
-        ) : (
-            takeover
-        );
+        ) : null;
 
     return (
         <header className="poph-conv-head">

@@ -77,9 +77,20 @@ function prepareSession() {
     );
 }
 
-function server(counts = { departments: [{ department_id: "dep_reception", open: 3, unread: 2 }] }) {
+function server(
+    counts = { departments: [{ department_id: "dep_reception", open: 3, unread: 2 }] },
+    unread = () => 0,
+) {
     return new FakeServer()
         .respond("GET", "/healthz", { status: 200, body: HEALTH })
+        .respond("GET", "/admin/v1/orgs/org_1/conversations?limit=1", () => ({
+            status: 200,
+            body: {
+                items: [],
+                next_cursor: null,
+                counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: unread() },
+            },
+        }))
         .respond("GET", "/admin/v1/orgs/org_1/agents", {
             status: 200,
             body: { items: [], next_cursor: null },
@@ -220,5 +231,64 @@ describe("console shell department counters", () => {
                 fake.callsFor("GET", "/conversations/department-counts"),
             ).toHaveLength(2),
         );
+    });
+});
+
+describe("console shell conversation menu badge", () => {
+    it("shows the server count of conversations with unread instead of the event replay total", async () => {
+        prepareSession();
+        orgEvents.current = { events: [], lastEventId: null, unreadTotal: 9 };
+        server(undefined, () => 4).install();
+
+        render(tree("/orgs/org_1/inbox"));
+
+        const link = await screen.findByRole("link", { name: /^Customer service/ });
+        await waitFor(() => expect(link).toHaveTextContent("4"));
+        expect(link).not.toHaveTextContent("9");
+    });
+
+    it("refreshes the menu badge and department chips after a read event", async () => {
+        prepareSession();
+        let unread = 0;
+        const fake = server(undefined, () => unread).install();
+        const view = render(tree("/orgs/org_1/inbox"));
+
+        await screen.findByRole("link", { name: /^Customer service/ });
+        await waitFor(() =>
+            expect(
+                fake.callsFor("GET", "/conversations?limit=1"),
+            ).toHaveLength(1),
+        );
+        await waitFor(() =>
+            expect(
+                fake.callsFor("GET", "/conversations/department-counts"),
+            ).toHaveLength(1),
+        );
+
+        unread = 2;
+        orgEvents.current = {
+            events: [
+                {
+                    id: 1,
+                    kind: "read.updated",
+                    conversationId: "conv_1",
+                    data: { actor_id: "user:actor_1" },
+                },
+            ],
+            lastEventId: 1,
+            unreadTotal: 0,
+        };
+        view.rerender(tree("/orgs/org_1/inbox"));
+
+        await waitFor(() =>
+            expect(fake.callsFor("GET", "/conversations?limit=1")).toHaveLength(2),
+        );
+        await waitFor(() =>
+            expect(
+                fake.callsFor("GET", "/conversations/department-counts"),
+            ).toHaveLength(2),
+        );
+        const link = screen.getByRole("link", { name: /^Customer service/ });
+        await waitFor(() => expect(link).toHaveTextContent("2"));
     });
 });

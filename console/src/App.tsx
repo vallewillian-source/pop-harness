@@ -58,6 +58,16 @@ import {
     useExtensions,
 } from "./extensions/registry";
 
+function KeyedConversationView() {
+    const { conversationId = "" } = useParams();
+    return <ConversationView key={conversationId} />;
+}
+
+function KeyedInternalChat() {
+    const { conversationId = "" } = useParams();
+    return <InternalChat key={conversationId} />;
+}
+
 function RememberLastOrg() {
     const { session } = useSession();
     const { pathname } = useLocation();
@@ -322,9 +332,9 @@ export function App() {
                     }
                 >
                     <Route index element={<InboxWorkspaceEmpty />} />
-                    <Route path=":conversationId" element={<ConversationView />} />
-                    <Route path="internal" element={<InternalChat />} />
-                    <Route path="internal/:conversationId" element={<InternalChat />} />
+                    <Route path=":conversationId" element={<KeyedConversationView />} />
+                    <Route path="internal" element={<KeyedInternalChat />} />
+                    <Route path="internal/:conversationId" element={<KeyedInternalChat />} />
                 </Route>
                 <Route path="/orgs/:orgId/channels" element={<ChannelsScreen />} />
                 <Route

@@ -5,6 +5,8 @@ import { useI18n } from "../../i18n";
 import { messageSide, unreadDividerIndex } from "./conversationData";
 import { ConversationMessage, StreamingMessage, SystemEvent } from "./ConversationMessage";
 
+const NEAR_BOTTOM_PX = 120;
+
 export type ConversationTimelineProps = {
     orgId: string;
     conversationId: string;
@@ -16,6 +18,9 @@ export type ConversationTimelineProps = {
     loadingMore: boolean;
     onLoadMore: () => void;
     unread: number;
+    unreadMarker: string | null;
+    viewerId: string | null;
+    channel: string | null;
     streaming: { agentName: string; tools: string[] } | null;
     names: { client: string; agent: string; actor: string };
 };
@@ -31,18 +36,46 @@ export function ConversationTimeline({
     loadingMore,
     onLoadMore,
     unread,
+    unreadMarker,
+    viewerId,
+    channel,
     streaming,
     names,
 }: ConversationTimelineProps) {
     const { translate: t } = useI18n();
-    const tail = useRef<HTMLDivElement | null>(null);
-    const divider = unreadDividerIndex(messages, unread);
+    const scroller = useRef<HTMLDivElement | null>(null);
+    const divider = useRef<HTMLLIElement | null>(null);
+    const nearBottom = useRef(true);
+    const initialised = useRef(false);
+    const lastCount = useRef(0);
+    const dividerIndex = unreadDividerIndex(messages, unreadMarker, unread, viewerId);
 
     useEffect(() => {
-        const element = tail.current;
+        initialised.current = false;
+        nearBottom.current = true;
+        lastCount.current = 0;
+        divider.current = null;
+    }, [conversationId]);
+
+    useEffect(() => {
+        const element = scroller.current;
         if (element === null) return;
-        element.scrollIntoView({ block: "end" });
-    }, [messages.length, streaming]);
+        if (!initialised.current) {
+            if (loading) return;
+            initialised.current = true;
+            if (dividerIndex >= 0 && divider.current !== null) {
+                divider.current.scrollIntoView?.({ block: "center" });
+            } else {
+                element.scrollTop = element.scrollHeight;
+            }
+            lastCount.current = messages.length;
+            return;
+        }
+        if (messages.length > lastCount.current && nearBottom.current) {
+            element.scrollTop = element.scrollHeight;
+        }
+        lastCount.current = messages.length;
+    }, [messages.length, loading, dividerIndex, streaming]);
 
     if (loading && messages.length === 0) {
         return (
@@ -75,15 +108,29 @@ export function ConversationTimeline({
     }
 
     return (
-        <div className="poph-conv-scroll">
+        <div
+            className="poph-conv-scroll"
+            ref={scroller}
+            onScroll={() => {
+                const element = scroller.current;
+                if (element === null) return;
+                nearBottom.current =
+                    element.scrollHeight - element.scrollTop - element.clientHeight <
+                    NEAR_BOTTOM_PX;
+            }}
+        >
             <ol
                 className="poph-conv-timeline"
                 aria-label={t("conversation.historyLabel")}
             >
                 {messages.map((message, index) => (
                     <Fragment key={message.id}>
-                        {index === divider && (
-                            <li className="poph-conv-divider" role="separator">
+                        {index === dividerIndex && (
+                            <li
+                                className="poph-conv-divider"
+                                role="separator"
+                                ref={index === dividerIndex ? divider : undefined}
+                            >
                                 {t("conversation.unreadDivider", { count: unread })}
                             </li>
                         )}
@@ -97,6 +144,7 @@ export function ConversationTimeline({
                                 clientName={names.client}
                                 agentName={names.agent}
                                 actorName={names.actor}
+                                channel={channel}
                             />
                         )}
                     </Fragment>
@@ -105,7 +153,6 @@ export function ConversationTimeline({
                     <StreamingMessage agentName={streaming.agentName} tools={streaming.tools} />
                 )}
             </ol>
-            <div ref={tail} />
             {hasMore && (
                 <div className="poph-conv-more">
                     <SofaButton

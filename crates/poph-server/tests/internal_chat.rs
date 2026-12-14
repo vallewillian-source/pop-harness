@@ -180,6 +180,19 @@ impl Scenario {
         conn.query_row(sql, [parameter], |row| row.get(0)).ok()
     }
 
+    fn set_null_marker(&self, conversation: &str, actor: &str, updated_at: i64) {
+        let conn = rusqlite::Connection::open(self.store.harness_path()).expect("opens the file");
+        conn.execute(
+            "INSERT INTO conversation_reads
+                (conversation_id, actor_id, last_read_message_id, updated_at)
+             VALUES (?1, ?2, NULL, ?3)
+             ON CONFLICT (conversation_id, actor_id) DO UPDATE
+                SET last_read_message_id = NULL, updated_at = excluded.updated_at",
+            rusqlite::params![conversation, actor, updated_at],
+        )
+        .expect("writes the legacy marker");
+    }
+
     fn audited(&self, org: OrgId, action: &str, entity_id: &str) -> bool {
         self.store
             .audit()
@@ -1564,7 +1577,7 @@ async fn list_unread_counts_other_actors_after_the_read_marker() {
     )
     .await;
     assert_eq!(whole.status, reqwest::StatusCode::OK, "{}", whole.text);
-    assert_eq!(whole.json["last_read_message_id"], Value::Null);
+    assert_eq!(whole.json["last_read_message_id"], third.json["id"]);
     let listed = request(&base, Method::GET, &conversations_path(org.id), &bob, None).await;
     assert_eq!(item_of(&listed.json, &conversation)["unread"], 0);
     assert_eq!(
@@ -1573,8 +1586,8 @@ async fn list_unread_counts_other_actors_after_the_read_marker() {
               WHERE conversation_id = ?1 AND actor_id = 'user:bob'",
             &conversation
         ),
-        None,
-        "a null marker means the whole conversation is read"
+        Some(third.json["id"].as_str().expect("third id").to_owned()),
+        "an empty body stores the newest message id"
     );
 
     let whole = request(
@@ -1586,7 +1599,7 @@ async fn list_unread_counts_other_actors_after_the_read_marker() {
     )
     .await;
     assert_eq!(whole.status, reqwest::StatusCode::OK, "{}", whole.text);
-    assert_eq!(whole.json["last_read_message_id"], Value::Null);
+    assert_eq!(whole.json["last_read_message_id"], third.json["id"]);
     let listed = request(
         &base,
         Method::GET,
@@ -1602,9 +1615,124 @@ async fn list_unread_counts_other_actors_after_the_read_marker() {
               WHERE conversation_id = ?1 AND actor_id = 'user:alice'",
             &conversation
         ),
-        None,
-        "a null marker means the whole conversation is read"
+        Some(third.json["id"].as_str().expect("third id").to_owned()),
+        "an empty body stores the newest message id"
     );
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn a_legacy_null_marker_counts_as_read_until_its_updated_at() {
+    let c = Scenario::new("legacy");
+    let org = c.org("a", TENANT_A);
+    let alice = c.signer.token("alice", TENANT_A, &["operator"]);
+    let bob = c.signer.token("bob", TENANT_A, &["operator"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let created = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"participant_ids": ["user:bob"]})),
+    )
+    .await;
+    let conversation = created.json["id"]
+        .as_str()
+        .expect("conversation id")
+        .to_owned();
+
+    let first = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "messages"),
+        &alice,
+        Some(json!({"text": "first"})),
+    )
+    .await;
+    assert_eq!(first.status, reqwest::StatusCode::CREATED, "{}", first.text);
+
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let second = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "messages"),
+        &bob,
+        Some(json!({"text": "second"})),
+    )
+    .await;
+    assert_eq!(
+        second.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        second.text
+    );
+
+    c.set_null_marker(
+        &conversation,
+        "user:alice",
+        second.json["created_at"].as_i64().expect("created at"),
+    );
+
+    let listed = request(
+        &base,
+        Method::GET,
+        &conversations_path(org.id),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(
+        item_of(&listed.json, &conversation)["unread"],
+        0,
+        "messages up to the marker time are read"
+    );
+
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let third = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "messages"),
+        &bob,
+        Some(json!({"text": "third"})),
+    )
+    .await;
+    assert_eq!(third.status, reqwest::StatusCode::CREATED, "{}", third.text);
+
+    let listed = request(
+        &base,
+        Method::GET,
+        &conversations_path(org.id),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(
+        item_of(&listed.json, &conversation)["unread"],
+        1,
+        "a message received after the legacy marker time is unread again"
+    );
+
+    let read = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "read"),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(read.status, reqwest::StatusCode::OK, "{}", read.text);
+    assert_eq!(read.json["last_read_message_id"], third.json["id"]);
+    let listed = request(
+        &base,
+        Method::GET,
+        &conversations_path(org.id),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(item_of(&listed.json, &conversation)["unread"], 0);
 
     let _ = disable.send(());
 }

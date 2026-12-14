@@ -12,6 +12,7 @@ import { useMatch, useNavigate, useParams } from "react-router-dom";
 import {
     ORG_EVENT_CONVERSATION_UPDATED,
     ORG_EVENT_MESSAGE_CREATED,
+    ORG_EVENT_READ_UPDATED,
     type OrgEvent,
 } from "../../api/events";
 import {
@@ -56,6 +57,7 @@ import {
     type InternalSystemEvent,
 } from "../internal/internalData";
 import type { NewInternalConversationInput } from "./InternalNewConversationModal";
+import { useInternalReadMarker } from "./useReadMarker";
 
 const MANAGER_ROLES = new Set(["manager", "admin", "owner"]);
 
@@ -175,6 +177,7 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
     const [messages, setMessages] = useState<InternalMessage[]>([]);
     const [messagesLoading, setMessagesLoading] = useState(false);
     const [messagesFailed, setMessagesFailed] = useState(false);
+    const [messagesLoaded, setMessagesLoaded] = useState(false);
     const [messagesToken, setMessagesToken] = useState(0);
     const [sending, setSending] = useState(false);
     const [sendError, setSendError] = useState<string | null>(null);
@@ -193,6 +196,31 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
     selectedIdRef.current = selectedId;
     const conversationsRef = useRef(conversations);
     conversationsRef.current = conversations;
+
+    const newestMessageId =
+        messages.length === 0 ? null : (messages[messages.length - 1]?.id ?? null);
+    useInternalReadMarker({
+        orgId,
+        conversationId: selectedId,
+        targetId: newestMessageId,
+        ready: messagesLoaded && !messagesLoading && !messagesFailed,
+        enabled: active && selectedId !== null && selected !== null,
+        onMarked: () => {
+            if (selectedId === null) return;
+            setUnread((previous) => {
+                if (previous[selectedId] === undefined) return previous;
+                const next = { ...previous };
+                delete next[selectedId];
+                return next;
+            });
+            setPending((previous) => {
+                if (previous[selectedId] === undefined) return previous;
+                const next = { ...previous };
+                delete next[selectedId];
+                return next;
+            });
+        },
+    });
 
     const baselineReadyRef = useRef(false);
     const baselineSeqRef = useRef(0);
@@ -330,6 +358,7 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
                 const page = await listInternalMessages(orgId, id);
                 if (selectedIdRef.current !== id) return;
                 setMessages(page.items);
+                setMessagesLoaded(true);
                 setMessageNames((previous) => namesFromMessages(previous, page.items));
                 const preview = previewFromMessages(page.items);
                 if (preview !== null) {
@@ -348,6 +377,7 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
                     setMessages([]);
                     setMessagesFailed(true);
                 }
+                setMessagesLoaded(false);
             } finally {
                 if (!silent && selectedIdRef.current === id) setMessagesLoading(false);
             }
@@ -360,11 +390,13 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
         if (selectedId === null) {
             setMessages([]);
             setMessagesFailed(false);
+            setMessagesLoaded(false);
             setMessagesLoading(false);
             setSendError(null);
             setReadError(null);
             return;
         }
+        setMessagesLoaded(false);
         setUnread((previous) => {
             if (previous[selectedId] === undefined) return previous;
             const next = { ...previous };
@@ -424,6 +456,26 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
                 void loadMessages(id, true);
             } else {
                 setPending((previous) => (previous[id] ? previous : { ...previous, [id]: true }));
+            }
+            scheduleListRefresh();
+            return;
+        }
+
+        if (event.kind === ORG_EVENT_READ_UPDATED) {
+            const reader = event.data["actor_id"];
+            if (selfId !== null && reader === selfId) {
+                setUnread((previous) => {
+                    if (previous[id] === undefined) return previous;
+                    const next = { ...previous };
+                    delete next[id];
+                    return next;
+                });
+                setPending((previous) => {
+                    if (previous[id] === undefined) return previous;
+                    const next = { ...previous };
+                    delete next[id];
+                    return next;
+                });
             }
             scheduleListRefresh();
             return;
