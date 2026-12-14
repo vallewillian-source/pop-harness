@@ -11,7 +11,10 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_server::ServerState;
-use poph_store::{Agent, Conversation, NewAgent, NewConversation, NewOrg, Org, Page, Store};
+use poph_store::{
+    Agent, Conversation, Direction, Message, NewAgent, NewConversation, NewMessage, NewOrg, Org,
+    Origin, Page, Role, Store,
+};
 use poph_types::HarnessConfig;
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
 use poph_types::{AgentId, OrgId};
@@ -210,6 +213,39 @@ impl Scenario {
         let conn = rusqlite::Connection::open(self.store.harness_path()).expect("opens the file");
         conn.query_row(sql, [parameter], |row| row.get(0))
             .expect("counts")
+    }
+
+    fn message(&self, org: &Org, conversation: &Conversation, text: &str) -> Message {
+        self.store
+            .messages()
+            .write(
+                org.id,
+                NewMessage {
+                    conversation_id: conversation.id,
+                    direction: Direction::Inbound,
+                    role: Role::User,
+                    origin: Origin::Agent,
+                    author_name: Some("Cliente".to_owned()),
+                    text: text.to_owned(),
+                    attachments_json: "[]".to_owned(),
+                    external_id: None,
+                    turn_id: None,
+                },
+            )
+            .expect("writes the message")
+    }
+
+    fn set_null_marker(&self, conversation: &Conversation, actor: &str, updated_at: i64) {
+        let conn = rusqlite::Connection::open(self.store.harness_path()).expect("opens the file");
+        conn.execute(
+            "INSERT INTO conversation_reads
+                (conversation_id, actor_id, last_read_message_id, updated_at)
+             VALUES (?1, ?2, NULL, ?3)
+             ON CONFLICT (conversation_id, actor_id) DO UPDATE
+                SET last_read_message_id = NULL, updated_at = excluded.updated_at",
+            rusqlite::params![conversation.id.to_string(), actor, updated_at],
+        )
+        .expect("writes the legacy marker");
     }
 
     fn text(&self, sql: &str, parameter: &str) -> Option<String> {
@@ -666,6 +702,247 @@ async fn viewer_marks_a_conversation_as_read_but_does_not_take_it_over() {
         "{}",
         message.text
     );
+
+    let _ = disable.send(());
+}
+
+fn inbox_path(org: OrgId) -> String {
+    format!("/admin/v1/orgs/{org}/conversations?sort=recent")
+}
+
+fn conversation_path(org: OrgId, conversation: impl std::fmt::Display) -> String {
+    format!("/admin/v1/orgs/{org}/conversations/{conversation}")
+}
+
+fn inbox_item<'a>(json: &'a Value, conversation: impl std::fmt::Display) -> &'a Value {
+    let id = conversation.to_string();
+    json["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .find(|item| item["id"].as_str() == Some(id.as_str()))
+        .expect("conversation in the list")
+}
+
+#[tokio::test]
+async fn read_marker_moves_forward_per_actor_and_emits_only_on_change() {
+    let c = Scenario::new("marker");
+    let org = c.org("a", TENANT_A);
+    let (ana, ana_actor) = c.token(org.id, "ana");
+    let (bruno, bruno_actor) = c.token(org.id, "bruno");
+    let agent = c.agent(&org, "bia");
+    let target = c.conversation(&org, agent.id, "5511");
+    let first = c.message(&org, &target, "first");
+    let second = c.message(&org, &target, "second");
+    let third = c.message(&org, &target, "third");
+    let (base, disable) = serve(c.state()).await;
+
+    let ana_list = request(&base, Method::GET, &inbox_path(org.id), &ana, None).await;
+    let item = inbox_item(&ana_list.json, target.id);
+    assert_eq!(item["unread"], 3);
+    assert_eq!(item["last_read_message_id"], Value::Null);
+    assert_eq!(ana_list.json["counts"]["unread"], 1);
+
+    let detail = request(
+        &base,
+        Method::GET,
+        &conversation_path(org.id, target.id),
+        &ana,
+        None,
+    )
+    .await;
+    assert_eq!(detail.json["unread"], 3);
+    assert_eq!(detail.json["last_read_message_id"], Value::Null);
+
+    let reads_sql =
+        "SELECT count(*) FROM org_events WHERE org_id = ?1 AND kind = 'read.updated'";
+    assert_eq!(c.count(reads_sql, &org.id.to_string()), 0);
+
+    let read = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, target.id, "read"),
+        &ana,
+        Some(json!({"last_read_message_id": first.id.to_string()})),
+    )
+    .await;
+    assert_eq!(read.status, reqwest::StatusCode::OK, "{}", read.text);
+    assert_eq!(read.json["last_read_message_id"], first.id.to_string());
+    assert_eq!(read.json["actor_id"], ana_actor);
+    assert_eq!(c.count(reads_sql, &org.id.to_string()), 1);
+
+    let repeated = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, target.id, "read"),
+        &ana,
+        Some(json!({"last_read_message_id": first.id.to_string()})),
+    )
+    .await;
+    assert_eq!(repeated.status, reqwest::StatusCode::OK, "{}", repeated.text);
+    assert_eq!(repeated.json["last_read_message_id"], first.id.to_string());
+    assert_eq!(
+        c.count(reads_sql, &org.id.to_string()),
+        1,
+        "an unchanged marker writes no event"
+    );
+
+    let read = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, target.id, "read"),
+        &ana,
+        Some(json!({"last_read_message_id": second.id.to_string()})),
+    )
+    .await;
+    assert_eq!(read.json["last_read_message_id"], second.id.to_string());
+    assert_eq!(c.count(reads_sql, &org.id.to_string()), 2);
+
+    let backwards = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, target.id, "read"),
+        &ana,
+        Some(json!({"last_read_message_id": first.id.to_string()})),
+    )
+    .await;
+    assert_eq!(
+        backwards.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        backwards.text
+    );
+    assert_eq!(
+        backwards.json["last_read_message_id"],
+        second.id.to_string(),
+        "the marker never moves backwards"
+    );
+    assert_eq!(
+        c.count(reads_sql, &org.id.to_string()),
+        2,
+        "a backwards request writes no event"
+    );
+
+    let ana_list = request(&base, Method::GET, &inbox_path(org.id), &ana, None).await;
+    assert_eq!(inbox_item(&ana_list.json, target.id)["unread"], 1);
+    assert_eq!(ana_list.json["counts"]["unread"], 1);
+
+    let bruno_list = request(&base, Method::GET, &inbox_path(org.id), &bruno, None).await;
+    let bruno_item = inbox_item(&bruno_list.json, target.id);
+    assert_eq!(bruno_item["unread"], 3, "the marker is per actor");
+    assert_eq!(bruno_item["last_read_message_id"], Value::Null);
+
+    let bruno_read = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, target.id, "read"),
+        &bruno,
+        None,
+    )
+    .await;
+    assert_eq!(
+        bruno_read.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        bruno_read.text
+    );
+    assert_eq!(bruno_read.json["last_read_message_id"], third.id.to_string());
+    assert_eq!(bruno_read.json["actor_id"], bruno_actor);
+
+    let ana_list = request(&base, Method::GET, &inbox_path(org.id), &ana, None).await;
+    assert_eq!(
+        inbox_item(&ana_list.json, target.id)["unread"],
+        1,
+        "another actor reading does not clear the caller's marker"
+    );
+    assert_eq!(
+        inbox_item(&ana_list.json, target.id)["last_read_message_id"],
+        second.id.to_string()
+    );
+
+    let ana_read = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, target.id, "read"),
+        &ana,
+        None,
+    )
+    .await;
+    assert_eq!(ana_read.json["last_read_message_id"], third.id.to_string());
+    let ana_list = request(&base, Method::GET, &inbox_path(org.id), &ana, None).await;
+    assert_eq!(inbox_item(&ana_list.json, target.id)["unread"], 0);
+    assert_eq!(ana_list.json["counts"]["unread"], 0);
+
+    let other = c.org("b", "tenant-b");
+    let other_agent = c.agent(&other, "caio");
+    let foreign = c.conversation(&other, other_agent.id, "5522");
+    let foreign_read = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, foreign.id, "read"),
+        &ana,
+        None,
+    )
+    .await;
+    assert_eq!(
+        foreign_read.status,
+        reqwest::StatusCode::NOT_FOUND,
+        "{}",
+        foreign_read.text
+    );
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn a_legacy_null_marker_counts_as_read_until_its_updated_at() {
+    let c = Scenario::new("legacy");
+    let org = c.org("a", TENANT_A);
+    let (ana, _) = c.token(org.id, "ana");
+    let agent = c.agent(&org, "bia");
+    let target = c.conversation(&org, agent.id, "5511");
+    c.message(&org, &target, "first");
+    let second = c.message(&org, &target, "second");
+    let (base, disable) = serve(c.state()).await;
+
+    let (legacy_token, legacy_actor) = c.token(org.id, "legacy");
+    c.set_null_marker(&target, &legacy_actor, second.created_at);
+
+    let list = request(&base, Method::GET, &inbox_path(org.id), &ana, None).await;
+    assert_eq!(
+        inbox_item(&list.json, target.id)["unread"],
+        2,
+        "a marker of another actor does not count"
+    );
+
+    let list = request(&base, Method::GET, &inbox_path(org.id), &legacy_token, None).await;
+    let item = inbox_item(&list.json, target.id);
+    assert_eq!(
+        item["unread"], 0,
+        "messages up to the marker time are read"
+    );
+    assert_eq!(item["last_read_message_id"], Value::Null);
+
+    let third = c.message(&org, &target, "third");
+    let list = request(&base, Method::GET, &inbox_path(org.id), &legacy_token, None).await;
+    assert_eq!(
+        inbox_item(&list.json, target.id)["unread"],
+        1,
+        "a message received after the legacy marker time is unread again"
+    );
+
+    let read = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, target.id, "read"),
+        &legacy_token,
+        None,
+    )
+    .await;
+    assert_eq!(read.status, reqwest::StatusCode::OK, "{}", read.text);
+    assert_eq!(read.json["last_read_message_id"], third.id.to_string());
+    let list = request(&base, Method::GET, &inbox_path(org.id), &legacy_token, None).await;
+    assert_eq!(inbox_item(&list.json, target.id)["unread"], 0);
 
     let _ = disable.send(());
 }

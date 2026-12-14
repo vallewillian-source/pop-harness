@@ -42,11 +42,13 @@ struct Complements {
     room: HashMap<ConversationId, String>,
     assignments: HashMap<ConversationId, ConversationAssignment>,
     last_messages: HashMap<ConversationId, ConversationLastMessage>,
+    reads: HashMap<ConversationId, poph_store::ConversationReadState>,
 }
 
 fn complements_of(
     e: &ServerState,
     org: OrgId,
+    actor: &str,
     conversations: &[poph_store::Conversation],
 ) -> Result<Complements, ApiError> {
     let mut agent_ids: Vec<AgentId> = conversations.iter().map(|c| c.agent_id).collect();
@@ -58,6 +60,10 @@ fn complements_of(
         .store
         .conversations()
         .assignments_and_last_messages(org, &ids)?;
+    let reads = e
+        .store
+        .conversations()
+        .read_states(org, actor.to_owned(), &ids)?;
     let room = if e.store.matrix().state(org)?.linked {
         e.store.matrix().rooms_ready(org, &ids)?
     } else {
@@ -68,6 +74,7 @@ fn complements_of(
         room,
         assignments,
         last_messages,
+        reads,
     })
 }
 
@@ -261,6 +268,7 @@ fn conversation_json(c: &poph_store::Conversation, complements: &Complements) ->
     let assignment = complements.assignments.get(&c.id);
     let assignee_id = assignment.and_then(|assignment| assignment.assignee_id.clone());
     let assigned_at = assignment.and_then(|assignment| assignment.assigned_at);
+    let read = complements.reads.get(&c.id).copied().unwrap_or_default();
     let last_message = complements
         .last_messages
         .get(&c.id)
@@ -271,6 +279,8 @@ fn conversation_json(c: &poph_store::Conversation, complements: &Complements) ->
       "summary":c.summary, "version":c.version, "created_at":c.created_at, "updated_at":c.updated_at,
       "last_message_at":c.last_message_at,
       "last_message": last_message,
+      "unread": read.unread,
+      "last_read_message_id": read.last_read_message_id.map(|id| id.to_string()),
       "client_name": c.customer_name.as_deref().filter(|name| !name.trim().is_empty()),
       "agent_name": complements.agents.get(&c.agent_id),
       "assignee_id": assignee_id,
@@ -647,7 +657,7 @@ pub async fn list(
             (conversations, counts, None)
         }
     };
-    let complements = complements_of(&e, org, &conversations)?;
+    let complements = complements_of(&e, org, &ident.actor_id(), &conversations)?;
     let items: Vec<_> = conversations
         .iter()
         .map(|c| conversation_json(c, &complements))
@@ -721,7 +731,7 @@ pub async fn show(
     let conversation = e.store.conversations().get(org, id)?;
     let visibility = visibility_of(&e, org, &ident)?;
     require_visible(&e, org, &visibility, &conversation)?;
-    let complements = complements_of(&e, org, std::slice::from_ref(&conversation))?;
+    let complements = complements_of(&e, org, &ident.actor_id(), std::slice::from_ref(&conversation))?;
     Ok(Json(conversation_json(&conversation, &complements)))
 }
 #[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages", tag="conversations", operation_id="conversations_messages_list", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query)), responses((status=200, description="Messages", body=ListJson<Value>)))]
@@ -816,7 +826,7 @@ pub async fn reopen(
         e.store
             .conversations()
             .reopen_audited(org, id, version, ident.actor_id())?;
-    let complements = complements_of(&e, org, std::slice::from_ref(&conversation))?;
+    let complements = complements_of(&e, org, &ident.actor_id(), std::slice::from_ref(&conversation))?;
     Ok(Json(conversation_json(&conversation, &complements)))
 }
 
@@ -835,7 +845,7 @@ pub async fn close(
         .store
         .conversations()
         .close_audited(org, id, version, ident.actor_id())?;
-    let complements = complements_of(&e, org, std::slice::from_ref(&conversation))?;
+    let complements = complements_of(&e, org, &ident.actor_id(), std::slice::from_ref(&conversation))?;
     Ok(Json(conversation_json(&conversation, &complements)))
 }
 
@@ -891,7 +901,7 @@ pub async fn transfer(
         Some(ident.actor_id()),
         detail,
     )?;
-    let complements = complements_of(&e, org, std::slice::from_ref(&conversation))?;
+    let complements = complements_of(&e, org, &ident.actor_id(), std::slice::from_ref(&conversation))?;
     Ok(Json(conversation_json(&conversation, &complements)))
 }
 
@@ -945,7 +955,7 @@ fn human_json(
         .store
         .conversations()
         .get(org, human.message.conversation_id)?;
-    let complements = complements_of(e, org, std::slice::from_ref(&conversation))?;
+    let complements = complements_of(e, org, &human.author_id, std::slice::from_ref(&conversation))?;
     let attachments = message_attachments(
         e,
         org,
@@ -1075,7 +1085,7 @@ pub async fn takeover(
         .store
         .conversations()
         .takeover_audited(org, id, ident.actor_id())?;
-    let complements = complements_of(&e, org, std::slice::from_ref(&conversation))?;
+    let complements = complements_of(&e, org, &ident.actor_id(), std::slice::from_ref(&conversation))?;
     Ok(Json(conversation_json(&conversation, &complements)))
 }
 
@@ -1095,7 +1105,7 @@ pub async fn handback(
         .store
         .conversations()
         .handback_audited(org, id, ident.actor_id())?;
-    let complements = complements_of(&e, org, std::slice::from_ref(&conversation))?;
+    let complements = complements_of(&e, org, &ident.actor_id(), std::slice::from_ref(&conversation))?;
     Ok(Json(conversation_json(&conversation, &complements)))
 }
 
@@ -1233,6 +1243,6 @@ pub async fn assign(
         e.store
             .conversations()
             .assign_audited(org, id, assignee, ident.actor_id())?;
-    let complements = complements_of(&e, org, std::slice::from_ref(&conversation))?;
+    let complements = complements_of(&e, org, &ident.actor_id(), std::slice::from_ref(&conversation))?;
     Ok(Json(conversation_json(&conversation, &complements)))
 }

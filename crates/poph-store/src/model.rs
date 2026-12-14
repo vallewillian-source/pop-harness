@@ -827,6 +827,12 @@ pub struct ConversationRead {
     pub updated_at: i64,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ConversationReadState {
+    pub unread: u64,
+    pub last_read_message_id: Option<MessageId>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OrgEvent {
     pub seq: u64,
