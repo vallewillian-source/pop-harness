@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use poph_core::llm::Tool;
 use poph_store::{Agent, ConversationStatus, Store, StoreError};
-use poph_types::{DepartmentId, DomainError};
+use poph_types::{DepartmentId, DomainError, PromptLocale};
 use serde_json::Value;
 
 use super::tools::{DefaultRegistry, InternalTool, ToolContext, ToolFuture};
@@ -12,11 +12,6 @@ use crate::locales::ToolsText;
 pub const NAME_TOOL: &str = "transferir";
 
 pub const MAX_REASON_CHARS: usize = 300;
-
-const DESCRIPTION: &str = "Hands the conversation to the human team and ends the agent's handling \
-    of it. Call it when the customer asks for a person, or when the case is outside what the \
-    agent may answer, including when a principle's fallback is transfer. Do not promise a \
-    transfer in text; call this tool instead.";
 
 pub fn register(registration: DefaultRegistry, store: Arc<Store>) -> DefaultRegistry {
     registration.with(Arc::new(TransferTool(store)) as Arc<dyn InternalTool>)
@@ -64,6 +59,21 @@ fn fill(template: &str, args: &[&str]) -> String {
     output
 }
 
+fn parameters_for(locale: PromptLocale) -> Value {
+    let text = ToolsText::of(locale);
+    serde_json::json!({
+        "type": "object",
+        "properties": {
+            "reason": {
+                "type": "string",
+                "description": text.transfer_parameter_reason
+            }
+        },
+        "required": [],
+        "additionalProperties": false
+    })
+}
+
 struct TransferTool(Arc<Store>);
 
 impl InternalTool for TransferTool {
@@ -72,21 +82,19 @@ impl InternalTool for TransferTool {
     }
 
     fn description(&self) -> &'static str {
-        DESCRIPTION
+        ToolsText::of(PromptLocale::En).transfer_description
     }
 
     fn parameters(&self) -> Value {
-        serde_json::json!({
-            "type": "object",
-            "properties": {
-                "reason": {
-                    "type": "string",
-                    "description": "Optional short reason for the handoff, in a few words."
-                }
-            },
-            "required": [],
-            "additionalProperties": false
-        })
+        parameters_for(PromptLocale::En)
+    }
+
+    fn definition(&self, locale: PromptLocale) -> Tool {
+        Tool {
+            name: NAME_TOOL.to_owned(),
+            description: ToolsText::of(locale).transfer_description.to_owned(),
+            parameters: parameters_for(locale),
+        }
     }
 
     fn run(&self, context: ToolContext, arguments: Value) -> ToolFuture {
@@ -96,43 +104,28 @@ impl InternalTool for TransferTool {
 }
 
 fn run_transfer(store: &Store, context: &ToolContext, arguments: &Value) -> Result<String, String> {
-    let reason = reason_of(arguments)?;
+    let text = ToolsText::of(context.locale);
+    let reason = reason_of(arguments, text)?;
     let agent = store
         .agents()
         .get(context.org, context.agent)
-        .map_err(|_| {
-            "could not read the agent configuration; the conversation was not transferred"
-                .to_owned()
-        })?;
+        .map_err(|_| text.transfer_agent_read_error.to_owned())?;
     if !agent.handoff_active {
-        return Err(
-            "human handoff is not enabled for this agent; do not promise a transfer".to_owned(),
-        );
+        return Err(text.transfer_disabled.to_owned());
     }
     let Some(destination) = destination_of(&agent) else {
-        return Err(
-            "no handoff destination is configured for this agent; do not promise a transfer"
-                .to_owned(),
-        );
+        return Err(text.transfer_no_destination.to_owned());
     };
     let conversation = store
         .conversations()
         .get(context.org, context.conversation)
-        .map_err(|_| "could not read the conversation; nothing was transferred".to_owned())?;
+        .map_err(|_| text.transfer_conversation_read_error.to_owned())?;
     match conversation.status {
         ConversationStatus::Closed => {
-            return Err(
-                "this conversation is closed; it cannot be transferred and nothing changed"
-                    .to_owned(),
-            );
+            return Err(text.transfer_closed.to_owned());
         }
         ConversationStatus::Transferred => {
-            return Ok(
-                "This conversation was already transferred; nothing changed. Confirm to the \
-                 customer that a person from the team continues the service. Do not promise a \
-                 time or deadline for the answer."
-                    .to_owned(),
-            );
+            return Ok(text.transfer_already.to_owned());
         }
         ConversationStatus::Open => {}
     }
@@ -149,30 +142,25 @@ fn run_transfer(store: &Store, context: &ToolContext, arguments: &Value) -> Resu
         Some("turn".to_owned()),
         detail,
     ) {
-        Ok(_) => Ok(
-            "Conversation transferred to the human team. Confirm to the customer, in your \
-             reply, that a person from the team continues the service. Do not promise a time \
-             or deadline for the answer."
-                .to_owned(),
-        ),
-        Err(StoreError::Domain(DomainError::ConversationClosed { .. })) => Err(
-            "this conversation is closed; it cannot be transferred and nothing changed".to_owned(),
-        ),
-        Err(_) => Err("could not transfer the conversation; nothing changed".to_owned()),
+        Ok(_) => Ok(text.transfer_done.to_owned()),
+        Err(StoreError::Domain(DomainError::ConversationClosed { .. })) => {
+            Err(text.transfer_closed.to_owned())
+        }
+        Err(_) => Err(text.transfer_failure.to_owned()),
     }
 }
 
-fn reason_of(arguments: &Value) -> Result<String, String> {
+fn reason_of(arguments: &Value, text: &ToolsText) -> Result<String, String> {
     let Some(value) = arguments.get("reason") else {
         return Ok(String::new());
     };
     if value.is_null() {
         return Ok(String::new());
     }
-    let Some(text) = value.as_str() else {
-        return Err("the `reason` argument must be a string".to_owned());
+    let Some(reason) = value.as_str() else {
+        return Err(text.transfer_reason_not_text.to_owned());
     };
-    Ok(text.chars().take(MAX_REASON_CHARS).collect())
+    Ok(reason.chars().take(MAX_REASON_CHARS).collect())
 }
 
 #[cfg(test)]
@@ -226,9 +214,41 @@ mod tests {
     fn offered_transferir() -> Vec<Tool> {
         vec![Tool {
             name: NAME_TOOL.to_owned(),
-            description: DESCRIPTION.to_owned(),
+            description: ToolsText::of(PromptLocale::En)
+                .transfer_description
+                .to_owned(),
             parameters: serde_json::json!({"type": "object"}),
         }]
+    }
+
+    #[test]
+    fn situations_suffix_follows_the_locale() {
+        let situations = "customer insists on a person; legal threat";
+        let english = fill(
+            ToolsText::of(PromptLocale::En).transfer_situations,
+            &[situations],
+        );
+        assert_eq!(
+            english,
+            " Transfer when any of these situations applies: customer insists on a person; legal threat."
+        );
+        for locale in [PromptLocale::PtBr, PromptLocale::Es] {
+            let text = ToolsText::of(locale);
+            let expected = fill(text.transfer_situations, &[situations]);
+            let mut agent = hot_agent();
+            agent.locale = locale;
+            agent.agent.jev_json =
+                serde_json::json!({"handoff_situations": ["customer insists on a person", "legal threat"]})
+                    .to_string();
+            let mut offered = offered_transferir();
+            amend_offered(&mut offered, &agent, "whatsapp");
+            assert!(
+                offered[0].description.ends_with(&expected),
+                "{locale:?}: {}",
+                offered[0].description
+            );
+            assert_ne!(expected, english, "the suffix follows the locale");
+        }
     }
 
     #[test]

@@ -419,7 +419,10 @@ async fn seed_org(s: &TestServer, slug: &str, marker: &'static str) -> Org {
     s.create(
         &format!("{root}/agents/{agent}/instructions"),
         &token,
-        json!({"structured": {"tools": TOOLS.iter().map(|display_name| json!({"name": display_name, "enabled": true})).collect::<Vec<_>>()}}),
+        json!({"structured": {
+            "tools": TOOLS.iter().map(|display_name| json!({"name": display_name, "enabled": true})).collect::<Vec<_>>(),
+            "tone": {"language": "en"}
+        }}),
         StatusCode::CREATED,
     )
     .await;

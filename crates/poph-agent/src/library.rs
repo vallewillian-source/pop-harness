@@ -59,6 +59,21 @@ pub fn attach_library(
         .push_str(&listing(&files, total, locale));
 }
 
+fn parameters_for(locale: PromptLocale) -> Value {
+    let text = ToolsText::of(locale);
+    json!({
+        "type": "object",
+        "properties": {
+            "id": {
+                "type": "string",
+                "description": text.send_file_parameter_id
+            }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+    })
+}
+
 fn listing(files: &[LibraryFile], total: u64, locale: PromptLocale) -> String {
     let text = ToolsText::of(locale);
     let mut output = String::from(text.library_listing_header);
@@ -108,25 +123,19 @@ impl InternalTool for SendFile {
     }
 
     fn description(&self) -> &'static str {
-        "Sends the customer a file from this agent library. Give only the file `id`, exactly as it \
-         appears in the list below. Use it when the customer asks for a document, a table, a folder \
-         or a photo that is in the list. You do not choose the path or the content: the file goes out \
-         as it is registered. After calling it, tell the customer that you are sending the file \
-         without repeating its content."
+        ToolsText::of(PromptLocale::En).send_file_description
     }
 
     fn parameters(&self) -> Value {
-        json!({
-            "type": "object",
-            "properties": {
-                "id": {
-                    "type": "string",
-                    "description": "File id, as it appears in the list of available files."
-                }
-            },
-            "required": ["id"],
-            "additionalProperties": false
-        })
+        parameters_for(PromptLocale::En)
+    }
+
+    fn definition(&self, locale: PromptLocale) -> Tool {
+        Tool {
+            name: NAME_TOOL.to_owned(),
+            description: ToolsText::of(locale).send_file_description.to_owned(),
+            parameters: parameters_for(locale),
+        }
     }
 
     fn run(&self, context: ToolContext, arguments: Value) -> ToolFuture {
@@ -136,12 +145,13 @@ impl InternalTool for SendFile {
 }
 
 fn run(store: &Store, context: &ToolContext, arguments: &Value) -> Result<String, String> {
-    refuse_fields(arguments)?;
-    let id = file_id(arguments)?;
+    let text = ToolsText::of(context.locale);
+    refuse_fields(arguments, text)?;
+    let id = file_id(arguments, text)?;
     let file = store
         .library()
         .get(context.org, context.agent, id)
-        .map_err(|error| text_error(&error))?;
+        .map_err(|error| text_error(&error, text))?;
 
     let seq = seq_file(id);
     let payload = json!({
@@ -153,18 +163,21 @@ fn run(store: &Store, context: &ToolContext, arguments: &Value) -> Result<String
         "sha256": file.sha256.clone(),
     })
     .to_string();
-    let enqueue = enqueue(store, context, seq, &payload, id).map_err(|error| text_error(&error))?;
+    let enqueue =
+        enqueue(store, context, seq, &payload, id).map_err(|error| text_error(&error, text))?;
     let situation = if enqueue {
-        "queued for sending"
+        text.file_queued
     } else {
-        "was already queued in this turn (nothing duplicated)"
+        text.file_already_queued
     };
-    Ok(format!(
-        "File {situation}: {} ({}, {}). It goes out to the customer in this conversation. In your \
-         reply, say that you are sending the file; do not repeat its content.",
-        clean(&file.name),
-        clean(&file.mime),
-        size_readable(file.size_bytes)
+    Ok(fill(
+        text.file_result,
+        &[
+            situation,
+            &clean(&file.name),
+            &clean(&file.mime),
+            &size_readable(file.size_bytes),
+        ],
     ))
 }
 
@@ -212,52 +225,41 @@ fn seq_file(id: FileId) -> u32 {
     SEQ_BASE.wrapping_add(hash % 1_000_000_000)
 }
 
-fn refuse_fields(arguments: &Value) -> Result<(), String> {
+fn refuse_fields(arguments: &Value, text: &ToolsText) -> Result<(), String> {
     let map = match arguments {
         Value::Null => return Ok(()),
         Value::Object(map) => map,
-        _ => return Err("error: the arguments must be an object".to_owned()),
+        _ => return Err(text.arguments_object.to_owned()),
     };
     for key in map.keys() {
         if key != "id" {
-            return Err(format!(
-                "error: the `{key}` argument does not exist in this tool. Send only the file `id`; \
-                 the path and the content are not chosen by you."
-            ));
+            return Err(fill(text.file_unknown_key, &[key]));
         }
     }
     Ok(())
 }
 
-fn file_id(arguments: &Value) -> Result<FileId, String> {
-    let text = arguments
+fn file_id(arguments: &Value, text: &ToolsText) -> Result<FileId, String> {
+    let value = arguments
         .get("id")
         .and_then(Value::as_str)
         .map(str::trim)
-        .filter(|text| !text.is_empty())
-        .ok_or_else(|| {
-            "error: the `id` argument is required (the file id in the list of available files)."
-                .to_owned()
-        })?;
-    text.parse::<FileId>().map_err(|_| {
-        "error: `id` is not a valid file id. Use the exact id from the list of available files."
-            .to_owned()
-    })
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| text.file_id_required.to_owned())?;
+    value
+        .parse::<FileId>()
+        .map_err(|_| text.file_id_invalid.to_owned())
 }
 
-fn text_error(error: &poph_store::StoreError) -> String {
+fn text_error(error: &poph_store::StoreError, text: &ToolsText) -> String {
     match error {
         poph_store::StoreError::Domain(poph_types::DomainError::NotFound { .. }) => {
-            "error: there is no file with that id in your library. Use an id from the list of \
-             available files; if the list is empty, tell the customer that there is no file to send."
-                .to_owned()
+            text.file_missing.to_owned()
         }
         poph_store::StoreError::Domain(poph_types::DomainError::Validation { field, reason }) => {
             format!("error: {field}: {reason}.")
         }
-        _ => "error: could not prepare the file sending right now. Try again in a moment or carry \
-              on with the conversation without it."
-            .to_owned(),
+        _ => text.file_prepare_failure.to_owned(),
     }
 }
 
@@ -291,18 +293,20 @@ mod tests {
 
     #[test]
     fn refusal_argument_alem_id() {
-        assert!(refuse_fields(&json!({"id": "x"})).is_ok());
-        let error = refuse_fields(&json!({"id": "x", "caminho": "/etc/passwd"})).unwrap_err();
+        let text = ToolsText::of(PromptLocale::En);
+        assert!(refuse_fields(&json!({"id": "x"}), text).is_ok());
+        let error = refuse_fields(&json!({"id": "x", "caminho": "/etc/passwd"}), text).unwrap_err();
         assert!(error.contains("does not exist in this tool"), "{error}");
     }
 
     #[test]
     fn id_required_v7() {
-        assert!(file_id(&json!({})).is_err());
-        assert!(file_id(&json!({"id": "   "})).is_err());
-        assert!(file_id(&json!({"id": "not a uuid"})).is_err());
+        let text = ToolsText::of(PromptLocale::En);
+        assert!(file_id(&json!({}), text).is_err());
+        assert!(file_id(&json!({"id": "   "}), text).is_err());
+        assert!(file_id(&json!({"id": "not a uuid"}), text).is_err());
         let id = FileId::generate();
-        assert_eq!(file_id(&json!({"id": id.to_string()})).unwrap(), id);
+        assert_eq!(file_id(&json!({"id": id.to_string()}), text).unwrap(), id);
     }
 
     #[test]

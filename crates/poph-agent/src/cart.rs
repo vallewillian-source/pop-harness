@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use poph_core::llm::Tool;
 use poph_store::{CartSummary, LIMIT_QUANTITY, Store, StoreError};
 use poph_types::{DomainError, ProductId, PromptLocale};
 use serde_json::{Value, json};
@@ -41,6 +42,41 @@ pub fn register(base: DefaultRegistry, store: Arc<Store>) -> DefaultRegistry {
         })
 }
 
+fn parameters_for(action: Action, locale: PromptLocale) -> Value {
+    match action {
+        Action::Add | Action::Remove => {
+            let text = ToolsText::of(locale);
+            let quantity = if action == Action::Add {
+                text.cart_parameter_quantity_add
+            } else {
+                text.cart_parameter_quantity_remove
+            };
+            json!({
+                "type": "object",
+                "properties": {
+                    "produto_id": {
+                        "type": "string",
+                        "description": text.cart_parameter_product_id
+                    },
+                    "quantidade": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": LIMIT_QUANTITY,
+                        "description": quantity
+                    }
+                },
+                "required": ["produto_id"],
+                "additionalProperties": false
+            })
+        }
+        Action::Summary | Action::Clean => json!({
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+        }),
+    }
+}
+
 impl InternalTool for ToolCart {
     fn name(&self) -> &'static str {
         match self.action {
@@ -52,66 +88,41 @@ impl InternalTool for ToolCart {
     }
 
     fn description(&self) -> &'static str {
+        let text = ToolsText::of(PromptLocale::En);
         match self.action {
-            Action::Add => {
-                "Adds a product to the quote cart of this conversation. Give the product id \
-                 (the one buscar_produto returned) and the quantity. The price and the total are \
-                 calculated by the system: never state a price."
-            }
-            Action::Remove => {
-                "Removes a product from the cart of this conversation. Without a quantity it removes \
-                 the whole line; with a quantity it removes only those units."
-            }
-            Action::Summary => {
-                "Shows the items in the cart of this conversation and the total calculated by the \
-                 system. Use it before presenting the full quote to the customer. Do not add values up \
-                 on your own."
-            }
-            Action::Clean => {
-                "Empties the cart of this conversation. Use it when the customer gives up on the quote \
-                 or wants to start over."
-            }
+            Action::Add => text.cart_add_description,
+            Action::Remove => text.cart_remove_description,
+            Action::Summary => text.cart_summary_description,
+            Action::Clean => text.cart_clear_description,
         }
     }
 
     fn parameters(&self) -> Value {
-        match self.action {
-            Action::Add | Action::Remove => {
-                let quantity = if self.action == Action::Add {
-                    "How many units (default 1)."
-                } else {
-                    "How many units to remove (optional; without it, removes the whole line)."
-                };
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "produto_id": {
-                            "type": "string",
-                            "description": "Product id, exactly as buscar_produto returned it."
-                        },
-                        "quantidade": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": LIMIT_QUANTITY,
-                            "description": quantity
-                        }
-                    },
-                    "required": ["produto_id"],
-                    "additionalProperties": false
-                })
-            }
-            Action::Summary | Action::Clean => json!({
-                "type": "object",
-                "properties": {},
-                "additionalProperties": false
-            }),
+        parameters_for(self.action, PromptLocale::En)
+    }
+
+    fn definition(&self, locale: PromptLocale) -> Tool {
+        let text = ToolsText::of(locale);
+        let description = match self.action {
+            Action::Add => text.cart_add_description,
+            Action::Remove => text.cart_remove_description,
+            Action::Summary => text.cart_summary_description,
+            Action::Clean => text.cart_clear_description,
+        };
+        Tool {
+            name: self.name().to_owned(),
+            description: description.to_owned(),
+            parameters: parameters_for(self.action, locale),
         }
     }
 
     fn run(&self, context: ToolContext, arguments: Value) -> ToolFuture {
         let store = Arc::clone(&self.store);
         let action = self.action;
-        Box::pin(async move { run_action(&store, action, &context, &arguments) })
+        let locale = context.locale;
+        Box::pin(
+            async move { run_action(&store, action, &context, &arguments, ToolsText::of(locale)) },
+        )
     }
 }
 
@@ -120,13 +131,14 @@ fn run_action(
     action: Action,
     context: &ToolContext,
     arguments: &Value,
+    text: &ToolsText,
 ) -> Result<String, String> {
     let carts = store.carts();
     match action {
         Action::Add => {
-            refuse_fields(arguments, &["produto_id", "quantidade"])?;
-            let product = product_id(arguments)?;
-            let quantity = quantity(arguments)?.unwrap_or(1);
+            refuse_fields(arguments, &["produto_id", "quantidade"], text)?;
+            let product = product_id(arguments, text)?;
+            let quantity = quantity(arguments, text)?.unwrap_or(1);
             let summary = carts
                 .add(
                     context.org,
@@ -135,62 +147,59 @@ fn run_action(
                     product,
                     quantity,
                 )
-                .map_err(text_error)?;
+                .map_err(|error| text_error(error, text))?;
             let cabeca = match line_product(&summary, product) {
-                Some(line) => format!(
-                    "Added to the cart: {}. There are now {} units of this product, at {} each.",
-                    clean(&line.name),
-                    line.quantity,
-                    format_brl(line.price_unit_cents)
+                Some(line) => fill(
+                    text.cart_added_named,
+                    &[
+                        &clean(&line.name),
+                        &line.quantity.to_string(),
+                        &format_brl(line.price_unit_cents),
+                    ],
                 ),
-                None => "Added to the cart.".to_owned(),
+                None => text.cart_added.to_owned(),
             };
-            Ok(format_summary(&cabeca, &summary, context.locale))
+            Ok(format_summary(&cabeca, &summary, text))
         }
         Action::Remove => {
-            refuse_fields(arguments, &["produto_id", "quantidade"])?;
-            let product = product_id(arguments)?;
-            let quantity = quantity(arguments)?;
+            refuse_fields(arguments, &["produto_id", "quantidade"], text)?;
+            let product = product_id(arguments, text)?;
+            let quantity = quantity(arguments, text)?;
             let summary = carts
                 .remove(context.org, context.conversation, product, quantity)
-                .map_err(text_error)?;
+                .map_err(|error| text_error(error, text))?;
             let cabeca = match line_product(&summary, product) {
-                Some(line) => format!(
-                    "Removed from the cart. There are now {} units of {}.",
-                    line.quantity,
-                    clean(&line.name)
+                Some(line) => fill(
+                    text.cart_removed_named,
+                    &[&line.quantity.to_string(), &clean(&line.name)],
                 ),
-                None => "Product removed from the cart entirely.".to_owned(),
+                None => text.cart_removed.to_owned(),
             };
-            Ok(format_summary(&cabeca, &summary, context.locale))
+            Ok(format_summary(&cabeca, &summary, text))
         }
         Action::Summary => {
-            refuse_fields(arguments, &[])?;
+            refuse_fields(arguments, &[], text)?;
             let summary = carts
                 .summary(context.org, context.conversation)
-                .map_err(text_error)?;
-            Ok(format_summary(
-                "Cart of this conversation.",
-                &summary,
-                context.locale,
-            ))
+                .map_err(|error| text_error(error, text))?;
+            Ok(format_summary(text.cart_summary_header, &summary, text))
         }
         Action::Clean => {
-            refuse_fields(arguments, &[])?;
+            refuse_fields(arguments, &[], text)?;
             let (saiu, summary) = carts
                 .clean(context.org, context.conversation)
-                .map_err(text_error)?;
-            let cabeca = format!("Cart emptied: {saiu} item(s) removed.");
-            Ok(format_summary(&cabeca, &summary, context.locale))
+                .map_err(|error| text_error(error, text))?;
+            let cabeca = fill(text.cart_cleaned, &[&saiu.to_string()]);
+            Ok(format_summary(&cabeca, &summary, text))
         }
     }
 }
 
-fn refuse_fields(arguments: &Value, accepted: &[&str]) -> Result<(), String> {
+fn refuse_fields(arguments: &Value, accepted: &[&str], text: &ToolsText) -> Result<(), String> {
     let map = match arguments {
         Value::Null => return Ok(()),
         Value::Object(map) => map,
-        _ => return Err("error: the arguments must be an object".to_owned()),
+        _ => return Err(text.arguments_object.to_owned()),
     };
     for key in map.keys() {
         if accepted.contains(&key.as_str()) {
@@ -198,35 +207,26 @@ fn refuse_fields(arguments: &Value, accepted: &[&str]) -> Result<(), String> {
         }
         let lowercase = key.to_lowercase();
         if WORDS_OF_PRICE.iter().any(|word| lowercase.contains(word)) {
-            return Err(format!(
-                "error: `{key}` is not accepted. The price and the total come from the catalog and \
-                 are calculated by the system; give only the product id and the quantity."
-            ));
+            return Err(fill(text.cart_price_refusal, &[key]));
         }
-        return Err(format!(
-            "error: the `{key}` argument does not exist in this tool."
-        ));
+        return Err(fill(text.cart_unknown_key, &[key]));
     }
     Ok(())
 }
 
-fn product_id(arguments: &Value) -> Result<ProductId, String> {
-    let text = arguments
+fn product_id(arguments: &Value, text: &ToolsText) -> Result<ProductId, String> {
+    let value = arguments
         .get("produto_id")
         .and_then(Value::as_str)
         .map(str::trim)
-        .filter(|text| !text.is_empty())
-        .ok_or_else(|| {
-            "error: the `produto_id` argument is required (the id that buscar_produto returned)."
-                .to_owned()
-        })?;
-    text.parse::<ProductId>().map_err(|_| {
-        "error: `produto_id` is not a valid product id. Use the exact id that buscar_produto returned."
-            .to_owned()
-    })
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| text.cart_product_required.to_owned())?;
+    value
+        .parse::<ProductId>()
+        .map_err(|_| text.cart_product_invalid.to_owned())
 }
 
-fn quantity(arguments: &Value) -> Result<Option<u32>, String> {
+fn quantity(arguments: &Value, text: &ToolsText) -> Result<Option<u32>, String> {
     let Some(value) = arguments.get("quantidade") else {
         return Ok(None);
     };
@@ -237,9 +237,7 @@ fn quantity(arguments: &Value) -> Result<Option<u32>, String> {
         .as_i64()
         .filter(|number| (1..=i64::from(LIMIT_QUANTITY)).contains(number))
         .map(|number| Some(number as u32))
-        .ok_or_else(|| {
-            format!("error: `quantidade` must be an integer from 1 to {LIMIT_QUANTITY}.")
-        })
+        .ok_or_else(|| text.cart_quantity_invalid.to_owned())
 }
 
 fn line_product(summary: &CartSummary, product: ProductId) -> Option<&poph_store::CartItem> {
@@ -249,30 +247,33 @@ fn line_product(summary: &CartSummary, product: ProductId) -> Option<&poph_store
         .find(|item| item.product == Some(product))
 }
 
-fn text_error(error: StoreError) -> String {
+fn text_error(error: StoreError, text: &ToolsText) -> String {
     match error {
         StoreError::Domain(DomainError::NotFound {
             entity: "product available for this agent",
             ..
-        }) => "error: this product is not available for this service (inactive or outside the \
-               agent categories). Check the id with buscar_produto."
-            .to_owned(),
+        }) => text.cart_unavailable_product.to_owned(),
         StoreError::Domain(DomainError::NotFound {
             entity: "cart item",
             ..
-        }) => "error: this product is not in the cart of this conversation.".to_owned(),
+        }) => text.cart_product_not_in_cart.to_owned(),
         StoreError::Domain(DomainError::NotFound { .. }) => {
-            "error: the conversation was not found for this cart.".to_owned()
+            text.cart_conversation_not_found.to_owned()
         }
         StoreError::Domain(DomainError::Validation { field, reason }) => {
+            if reason.starts_with("enter from 1 to ") {
+                return fill(text.cart_limit_add, &[field, &LIMIT_QUANTITY.to_string()]);
+            }
+            if reason.starts_with("the cart would exceed ") {
+                return fill(text.cart_limit_total, &[field, &LIMIT_QUANTITY.to_string()]);
+            }
             format!("error: {field}: {reason}.")
         }
-        _ => "error: could not update the cart right now. Try again in a moment.".to_owned(),
+        _ => text.cart_update_failure.to_owned(),
     }
 }
 
-fn format_summary(cabeca: &str, summary: &CartSummary, locale: PromptLocale) -> String {
-    let text = ToolsText::of(locale);
+fn format_summary(cabeca: &str, summary: &CartSummary, text: &ToolsText) -> String {
     if summary.items.is_empty() {
         return format!("{cabeca}\n{}", fill(text.cart_empty, &[&format_brl(0)]));
     }
@@ -349,25 +350,28 @@ mod tests {
 
     #[test]
     fn refusal_price_with_explanation() {
+        let text = ToolsText::of(PromptLocale::En);
         let error = refuse_fields(
             &json!({"produto_id": "x", "price_cents": 1}),
             &["produto_id"],
+            text,
         )
         .unwrap_err();
         assert!(error.contains("catalog"), "{error}");
-        let error = refuse_fields(&json!({"total": 9}), &[]).unwrap_err();
+        let error = refuse_fields(&json!({"total": 9}), &[], text).unwrap_err();
         assert!(error.contains("not accepted"), "{error}");
-        assert!(refuse_fields(&json!({"produto_id": "x"}), &["produto_id"]).is_ok());
+        assert!(refuse_fields(&json!({"produto_id": "x"}), &["produto_id"], text).is_ok());
     }
 
     #[test]
     fn quantity_accepts_so_integer_interval() {
-        assert_eq!(quantity(&json!({})).unwrap(), None);
-        assert_eq!(quantity(&json!({"quantidade": 3})).unwrap(), Some(3));
-        assert!(quantity(&json!({"quantidade": 0})).is_err());
-        assert!(quantity(&json!({"quantidade": 1000})).is_err());
-        assert!(quantity(&json!({"quantidade": 2.5})).is_err());
-        assert!(quantity(&json!({"quantidade": "2"})).is_err());
+        let text = ToolsText::of(PromptLocale::En);
+        assert_eq!(quantity(&json!({}), text).unwrap(), None);
+        assert_eq!(quantity(&json!({"quantidade": 3}), text).unwrap(), Some(3));
+        assert!(quantity(&json!({"quantidade": 0}), text).is_err());
+        assert!(quantity(&json!({"quantidade": 1000}), text).is_err());
+        assert!(quantity(&json!({"quantidade": 2.5}), text).is_err());
+        assert!(quantity(&json!({"quantidade": "2"}), text).is_err());
     }
 
     #[test]

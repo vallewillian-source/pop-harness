@@ -139,10 +139,11 @@ impl Scenario {
         } else {
             Vec::new()
         };
-        let structured = StructuredInstructions {
+        let mut structured = StructuredInstructions {
             tools,
             ..StructuredInstructions::default()
         };
+        structured.tone.language = "en".to_owned();
         store
             .instructions()
             .save(

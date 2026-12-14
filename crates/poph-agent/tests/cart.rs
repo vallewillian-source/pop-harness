@@ -61,7 +61,7 @@ impl Scenario {
             )
             .expect("cria o agente")
             .id;
-        let structured = StructuredInstructions {
+        let mut structured = StructuredInstructions {
             tools: tools
                 .iter()
                 .map(|name| ToolConfig {
@@ -72,6 +72,7 @@ impl Scenario {
                 .collect(),
             ..StructuredInstructions::default()
         };
+        structured.tone.language = "en".to_owned();
         store
             .instructions()
             .save(
