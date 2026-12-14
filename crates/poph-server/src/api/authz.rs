@@ -382,6 +382,24 @@ mod tests {
             AuthLevel::Write
         );
         assert_eq!(
+            required_level(
+                "PUT",
+                "/admin/v1/orgs/abc/conversations/c1/messages/m1/reaction"
+            ),
+            AuthLevel::Write
+        );
+        assert_eq!(
+            required_level(
+                "DELETE",
+                "/admin/v1/orgs/abc/conversations/c1/messages/m1/reaction"
+            ),
+            AuthLevel::Write
+        );
+        assert_eq!(
+            required_level("GET", "/admin/v1/orgs/abc/conversations/c1/reactions"),
+            AuthLevel::Read
+        );
+        assert_eq!(
             required_level("GET", "/admin/v1/orgs/abc/assistant/threads"),
             AuthLevel::Read
         );

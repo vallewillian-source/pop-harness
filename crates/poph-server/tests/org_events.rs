@@ -567,6 +567,173 @@ async fn feed_filters_events_by_the_visibility_of_the_actor() {
 }
 
 #[tokio::test]
+async fn reaction_events_follow_conversation_visibility() {
+    let c = Scenario::new("reactions");
+    let org = c.org("a", Some(TENANT_A));
+    let agent = c.agent(org, "bia");
+    let integration = c.integration(org, agent.id);
+    let first = c.department(org, "first");
+    let second = c.department(org, "second");
+    c.member(org, first, "user:ana");
+    c.member(org, second, "user:zoe");
+
+    let peer = "5511998887777";
+    let event = json!({
+        "integration": integration.to_string(),
+        "external_id": "MSG-SSE-1",
+        "peer": peer,
+        "sender": null,
+        "text": "hello",
+        "attachments": [],
+        "occurred_at": 1,
+        "metadata": {
+            "canal": "whatsapp",
+            "remote_jid": "5511998887777@s.whatsapp.net",
+            "from_me": false,
+            "grupo": false,
+            "instance": "loja",
+        }
+    });
+    let received = c
+        .store
+        .inbox()
+        .receive_from_channel(
+            org,
+            NewChannelInboxItem {
+                integration_id: integration,
+                agent_id: agent.id,
+                channel: "whatsapp".to_owned(),
+                external_id: "MSG-SSE-1".to_owned(),
+                peer: peer.to_owned(),
+                event_json: event.to_string(),
+                text: "hello".to_owned(),
+                attachments: Vec::new(),
+                customer_name: None,
+            },
+        )
+        .expect("seeds the inbound message");
+    let conversation = received.message.conversation_id;
+    let message = received.message.id;
+    c.store
+        .conversations()
+        .transfer(org, conversation, Some(first), None, "{}".to_owned())
+        .expect("moves the conversation to the first department");
+
+    let mut after = 0u64;
+    for stored in c
+        .store
+        .org_events()
+        .list_visible_since(org, None, Some(0), 200)
+        .expect("reads the stored events")
+    {
+        after = after.max(stored.seq);
+    }
+
+    let apply = |emoji: &str, ts: i64, envelope: &str| {
+        c.store
+            .reactions()
+            .apply(
+                org,
+                poph_store::NewReaction {
+                    integration_id: integration,
+                    chat_key: peer,
+                    chat_alias: None,
+                    target_external_id: "MSG-SSE-1",
+                    reactor_key: poph_store::REACTOR_KEY_ACCOUNT,
+                    reactor_kind: poph_store::ReactorKind::Account,
+                    reactor_alias: None,
+                    reactor_name: None,
+                    emoji,
+                    source_ts_ms: ts,
+                    source_ts_precision: poph_store::TimestampPrecision::Millisecond,
+                    source_event_id: envelope,
+                    operator_actor_id: None,
+                    operator_name: None,
+                    source: poph_store::ReactionSource::Webhook,
+                    requested_at_ms: None,
+                },
+            )
+            .expect("applies the reaction")
+    };
+
+    let (base, disable) = serve(c.state()).await;
+    let operator = c.external(TENANT_A, "ana", &["operator"]);
+    let foreign = c.external(TENANT_A, "zoe", &["operator"]);
+    let mut ana_feed = connect(&base, &operator, org, Some(after), None).await;
+    let mut zoe_feed = connect(&base, &foreign, org, Some(after), None).await;
+
+    let applied = apply("👍", 1_700_000_000_000, "env-sse-1");
+    assert!(applied.visible_changed);
+
+    let mut reaction_event = None;
+    for _ in 0..5 {
+        let item = ana_feed
+            .event_within(Duration::from_secs(5))
+            .await
+            .expect("the department operator receives the reaction event");
+        if item["kind"] == "message.reactions" {
+            reaction_event = Some(item);
+            break;
+        }
+    }
+    let reaction_event = reaction_event.expect("a message.reactions event for the operator");
+    assert_eq!(reaction_event["conversation_id"], conversation.to_string());
+    let payload = reaction_event["payload"]
+        .as_object()
+        .expect("the event payload");
+    let keys: Vec<&str> = payload.keys().map(String::as_str).collect();
+    assert_eq!(keys, vec!["conversation_id", "message_id", "revision"]);
+    assert_eq!(payload["message_id"], message.to_string());
+    assert_eq!(payload["revision"], 1);
+    let payload_text = serde_json::to_string(&payload).expect("serializes the payload");
+    assert!(
+        !payload_text.contains("👍"),
+        "no emoji in the payload: {payload_text}"
+    );
+    assert!(
+        !payload_text.contains(peer),
+        "no peer in the payload: {payload_text}"
+    );
+    assert!(
+        !payload_text.contains('@'),
+        "no address in the payload: {payload_text}"
+    );
+
+    assert!(
+        zoe_feed
+            .event_within(Duration::from_millis(1000))
+            .await
+            .is_none(),
+        "the foreign department operator receives no reaction event"
+    );
+
+    c.store
+        .conversations()
+        .takeover_audited(org, conversation, "user:zoe".to_owned())
+        .expect("assigns the conversation to the foreign operator");
+    let applied = apply("❤️", 1_700_000_001_000, "env-sse-2");
+    assert!(applied.visible_changed);
+
+    let mut assigned_event = None;
+    for _ in 0..6 {
+        let item = zoe_feed
+            .event_within(Duration::from_secs(5))
+            .await
+            .expect("the assignee receives the reaction events");
+        if item["kind"] == "message.reactions" && item["payload"]["revision"] == 2 {
+            assigned_event = Some(item);
+            break;
+        }
+    }
+    assert!(
+        assigned_event.is_some(),
+        "the assignee receives the revision 2 event"
+    );
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
 async fn every_inbox_writer_publishes_its_events() {
     let c = Scenario::new("writers");
     let org = c.org("a", None);

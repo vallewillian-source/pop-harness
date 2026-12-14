@@ -11,7 +11,7 @@ use poph_files::FileConfig;
 use poph_flows::{Compiled, Ir, Limits, LoadFailure, RevisionCache, RevisionKey, compile};
 use poph_store::Store;
 use poph_types::config::{AuthMode, ExternalAuthConfig};
-use poph_types::{BaseMetrics, ConversationId, HarnessConfig, OrgId, Registry, Secret};
+use poph_types::{BaseMetrics, ConversationId, HarnessConfig, MessageId, OrgId, Registry, Secret};
 use tokio::sync::Semaphore;
 
 use crate::auth_external::{ExternalAuthConfig as ExternalVerifierConfig, ExternalJwtVerifier};
@@ -21,6 +21,8 @@ use crate::evolution::{EvolutionChannel, EvolutionRuntime, WhatsAppResolver};
 use crate::flow_metrics::FlowMetrics;
 use crate::http_effects::HttpEffectRegistry;
 use crate::manifests::ManifestCatalog;
+
+type ReactionLocks = Mutex<HashMap<(OrgId, MessageId), Arc<tokio::sync::Mutex<()>>>>;
 
 #[derive(Debug, Clone)]
 pub struct GlobalToken {
@@ -90,6 +92,7 @@ pub struct ServerState {
     simulation_admission: Arc<Semaphore>,
     cluster: Arc<RwLock<LiveCluster>>,
     seen_nonces: Arc<Mutex<HashMap<String, Instant>>>,
+    reaction_locks: Arc<ReactionLocks>,
 }
 
 pub const RESERVATION_TTL: Duration = Duration::from_secs(30 * 60);
@@ -231,6 +234,7 @@ impl ServerState {
             media_signing_key,
             flow_metrics,
             simulation_admission: Arc::new(Semaphore::new(SIMULATION_CONCURRENCY)),
+            reaction_locks: Arc::new(Mutex::new(HashMap::new())),
         })
     }
 
@@ -258,6 +262,30 @@ impl ServerState {
             source,
             &Limits::from_config(&self.config.flows),
         )
+    }
+
+    pub fn reaction_lock(&self, org: OrgId, message: MessageId) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self
+            .reaction_locks
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        locks
+            .entry((org, message))
+            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+            .clone()
+    }
+
+    pub fn forget_reaction_lock(&self, org: OrgId, message: MessageId) {
+        let mut locks = self
+            .reaction_locks
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if locks
+            .get(&(org, message))
+            .is_some_and(|lock| Arc::strong_count(lock) == 1)
+        {
+            locks.remove(&(org, message));
+        }
     }
 
     pub fn register_nonce(&self, nonce: &str) -> bool {

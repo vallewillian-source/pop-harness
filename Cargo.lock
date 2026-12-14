@@ -2803,6 +2803,8 @@ dependencies = [
  "toml",
  "tracing",
  "tracing-subscriber",
+ "unicode-properties",
+ "unicode-segmentation",
  "utoipa",
  "uuid",
 ]

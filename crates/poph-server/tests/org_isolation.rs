@@ -891,6 +891,17 @@ fn cases() -> Vec<IsolationCase> {
             &format!("{CV}/assign"),
             Json(r#"{"actor_id":null}"#),
         ),
+        isolation_case(
+            "put",
+            &format!("{CV}/messages/{{message_id}}/reaction"),
+            Json(r#"{"emoji":"👍"}"#),
+        ),
+        isolation_case(
+            "delete",
+            &format!("{CV}/messages/{{message_id}}/reaction"),
+            Empty,
+        ),
+        isolation_case("get", &format!("{CV}/reactions"), Empty),
         isolation_case("get", "/admin/v1/orgs/{org_id}/members", Empty),
         isolation_case(
             "put",
@@ -1450,6 +1461,9 @@ fn expected_control(method: &str, model: &str) -> Option<u16> {
     }
     if model.ends_with("/conversations/{conversation_id}/attachments/{attachment_id}") {
         return Some(404);
+    }
+    if model.ends_with("/conversations/{conversation_id}/reactions") {
+        return Some(400);
     }
     Some(200)
 }

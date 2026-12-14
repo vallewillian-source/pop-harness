@@ -756,15 +756,36 @@ pub async fn messages(
     let messages = e.store.messages().list(org, id, p)?;
     let ids: Vec<MessageId> = messages.iter().map(|message| message.id).collect();
     let authors = e.store.messages().authors(org, id, &ids)?;
+    let reactions = e.store.reactions().reactions_for(org, id, &ids)?;
+    let caller_write = super::reactions::caller_can_write(&e, &ident);
     let media = e.media_signing_key.as_deref();
     let mut items = Vec::with_capacity(messages.len());
     for message in &messages {
         let attachments = message_attachments(&e, org, id, message, media)?;
-        items.push(message_json(
+        let mut value = message_json(
             message,
             authors.get(&message.id).and_then(|author| author.as_ref()),
             &attachments,
-        ));
+        );
+        match reactions.get(&message.id) {
+            Some(current) => {
+                value["reactions"] =
+                    serde_json::to_value(super::reactions::groups_json(&current.reactions))
+                        .unwrap_or(Value::Array(Vec::new()));
+                value["reactions_revision"] = json!(current.reactions_revision);
+                value["can_react"] = json!(super::reactions::can_react_for(
+                    current.can_react,
+                    &conversation,
+                    caller_write,
+                ));
+            }
+            None => {
+                value["reactions"] = json!([]);
+                value["reactions_revision"] = json!(0);
+                value["can_react"] = json!(false);
+            }
+        }
+        items.push(value);
     }
     let next_cursor = next_cursor(&items, p.limit, |v| {
         v["id"].as_str().unwrap_or_default().to_owned()
@@ -945,7 +966,7 @@ pub struct BodyConversationRead {
     last_read_message_id: Option<String>,
 }
 
-fn display_name(identity: &Identity) -> String {
+pub(crate) fn display_name(identity: &Identity) -> String {
     let raw = match identity {
         Identity::Token { label, .. } => label.as_str(),
         Identity::External { subject, .. } => subject.as_str(),
