@@ -18,9 +18,14 @@ export type RecordGuard = {
     save: () => Promise<boolean>;
 };
 
+type Pending =
+    | { kind: "navigate"; to: string }
+    | { kind: "action"; run: () => void | Promise<void> };
+
 type Context = {
     register: (registration: RecordGuard | null) => void;
     tryNavigate: (to: string) => boolean;
+    tryRun: (action: () => void | Promise<void>) => boolean;
 };
 
 const GuardContext = createContext<Context | null>(null);
@@ -59,14 +64,14 @@ export function GuardChangesProvider({ children }: { children: ReactNode }) {
     const { translate } = useI18n();
     const navigate = useNavigate();
     const registration = useRef<RecordGuard | null>(null);
-    const [destination, setTarget] = useState<string | null>(null);
+    const [pending, setPending] = useState<Pending | null>(null);
     const [saving, setSaving] = useState(false);
 
     const register = useCallback((fresh: RecordGuard | null) => {
         registration.current = fresh;
     }, []);
 
-    const dirty = destination === null ? (registration.current?.dirty ?? false) : true;
+    const dirty = pending === null ? (registration.current?.dirty ?? false) : true;
 
     useEffect(() => {
         const onExit = (event: BeforeUnloadEvent) => {
@@ -85,7 +90,7 @@ export function GuardChangesProvider({ children }: { children: ReactNode }) {
             if (!to) return;
             event.preventDefault();
             event.stopPropagation();
-            setTarget(to);
+            setPending({ kind: "navigate", to });
         };
         document.addEventListener("click", onClick, true);
         return () => document.removeEventListener("click", onClick, true);
@@ -94,7 +99,7 @@ export function GuardChangesProvider({ children }: { children: ReactNode }) {
     const tryNavigate = useCallback(
         (to: string) => {
             if (registration.current?.dirty) {
-                setTarget(to);
+                setPending({ kind: "navigate", to });
                 return false;
             }
             navigate(to);
@@ -103,21 +108,41 @@ export function GuardChangesProvider({ children }: { children: ReactNode }) {
         [navigate],
     );
 
-    const value = useMemo(() => ({ register, tryNavigate }), [register, tryNavigate]);
+    const tryRun = useCallback((action: () => void | Promise<void>) => {
+        if (registration.current?.dirty) {
+            setPending({ kind: "action", run: action });
+            return false;
+        }
+        void action();
+        return true;
+    }, []);
+
+    const value = useMemo(
+        () => ({ register, tryNavigate, tryRun }),
+        [register, tryNavigate, tryRun],
+    );
+
+    async function runPending(next: Pending) {
+        if (next.kind === "navigate") {
+            navigate(next.to);
+            return;
+        }
+        await next.run();
+    }
 
     async function saveExit() {
-        const target = destination;
-        if (!target || !registration.current) return;
+        const next = pending;
+        if (!next || !registration.current) return;
         setSaving(true);
         try {
             const canExit = await registration.current.save();
             if (!canExit) {
-                setTarget(null);
+                setPending(null);
                 return;
             }
             registration.current = null;
-            setTarget(null);
-            navigate(target);
+            setPending(null);
+            await runPending(next);
         } finally {
             setSaving(false);
         }
@@ -127,9 +152,9 @@ export function GuardChangesProvider({ children }: { children: ReactNode }) {
         <GuardContext.Provider value={value}>
             {children}
             <SofaModal
-                open={destination !== null}
+                open={pending !== null}
                 onOpenChange={(isOpen) => {
-                    if (!isOpen && !saving) setTarget(null);
+                    if (!isOpen && !saving) setPending(null);
                 }}
                 title={translate("shell.unsavedTitle")}
                 description={
@@ -142,17 +167,17 @@ export function GuardChangesProvider({ children }: { children: ReactNode }) {
                 id="poph-alteracoes-nao-salvas"
                 footer={
                     <>
-                        <SofaButton variant="secondary" disabled={saving} onClick={() => setTarget(null)}>
+                        <SofaButton variant="secondary" disabled={saving} onClick={() => setPending(null)}>
                             {translate("common.cancel")}
                         </SofaButton>
                         <SofaButton
                             variant="danger"
                             disabled={saving}
                             onClick={() => {
+                                const next = pending;
                                 registration.current = null;
-                                const target = destination;
-                                setTarget(null);
-                                if (target) navigate(target);
+                                setPending(null);
+                                if (next) void runPending(next);
                             }}
                         >
                             {translate("shell.unsavedDiscard")}

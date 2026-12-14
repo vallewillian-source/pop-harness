@@ -10,6 +10,10 @@
     display: none;
 }
 
+.poph-app__org-feedback {
+    margin: var(--poph-page-top, 24px) var(--poph-page-x, 24px) 0;
+}
+
 .poph-app__menu {
     display: inline-grid;
     flex: none;

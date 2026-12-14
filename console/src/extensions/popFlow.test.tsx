@@ -166,6 +166,7 @@ function renderRail(_server: FakeServer, config: UiConfig = CONFIG) {
                                     orgId={ORG}
                                     counts={{ agents: 0, knowledge: 0, channels: 0 }}
                                     onOpenShortcuts={() => undefined}
+                                    onOrgSwitchError={() => undefined}
                                 />
                             </PopFlowProvider>
                         </GuardChangesProvider>
@@ -276,6 +277,7 @@ function focusTree(
                                         orgId={ORG}
                                         counts={{ agents: 0, knowledge: 0, channels: 0 }}
                                         onOpenShortcuts={() => undefined}
+                                        onOrgSwitchError={() => undefined}
                                     />
                                     <LeaveRoute />
                                     <Routes>

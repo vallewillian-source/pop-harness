@@ -64,6 +64,11 @@
     outline-offset: -2px;
 }
 
+.poph-navrail__company:disabled {
+    cursor: default;
+    opacity: 0.6;
+}
+
 .poph-navrail__brand {
     display: block;
     position: absolute;
@@ -86,6 +91,24 @@
 .poph-navrail--collapsed .poph-navrail__brand {
     top: 14px;
     left: 20px;
+}
+
+.poph-navrail__brand--button {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-family: inherit;
+    cursor: pointer;
+}
+
+.poph-navrail__brand--button:focus-visible {
+    outline: 2px solid var(--poph-accent-ink);
+    outline-offset: 2px;
+}
+
+.poph-navrail__brand--button:disabled {
+    cursor: default;
+    opacity: 0.6;
 }
 
 .poph-navrail__company-text {

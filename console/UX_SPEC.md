@@ -113,7 +113,18 @@ The panel is 240 px expanded and 72 px collapsed. It starts expanded at 1441 px 
 above and collapsed at 1440 px and below, and the person's choice persists. The panel
 header carries the company (logo, organisation name and product name, plus the
 organisation switcher when the session can switch), the global search and the collapse
-control. `Ctrl K` focuses the search, typing filters and `Enter` opens the selected
+control. With an account session on more than one organisation, the company header
+opens a menu with every membership sorted by name; the active organisation carries a
+check icon and a "(current)" suffix in its name, choosing another one runs the
+unsaved-changes dialog first and then switches by full page reload, and the trigger
+is disabled while the switch is in flight. With exactly one membership the name is
+static, and in the collapsed panel the brand seal opens the same menu. Token and
+global sessions keep the organisation list with "All companies". A refused switch
+keeps the current organisation and shows an error banner at the top of the content,
+and a session that had to move to another organisation after sign-in shows a one-time
+notice banner. An account session opened on another organisation's address redirects
+to the active organisation home before any screen mounts; sessions that list several
+organisations are unaffected. `Ctrl K` focuses the search, typing filters and `Enter` opens the selected
 result. The navigation lists the role-gated screens with their counters, the optional
 external `[ui]` links after a divider and the assistant toggle. The anchored footer
 carries the instance status, the mode chip and the account card; the card opens the

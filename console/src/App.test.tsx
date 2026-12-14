@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
-import { App, LoginOrSignIn, SessionGate, TokenSignIn } from "./App";
+import { MemoryRouter, Outlet, Route, Routes, useParams } from "react-router-dom";
+import { ActiveOrganizationGate, App, LoginOrSignIn, SessionGate, TokenSignIn } from "./App";
 import { getToken, setToken } from "./api/client";
 import { translate } from "./i18n";
 import { SessionProvider } from "./session/Session";
@@ -842,5 +842,146 @@ describe("console extensions", () => {
             ),
         ).toBeInTheDocument();
         expect(await screen.findByText("Alice Admin")).toBeInTheDocument();
+    });
+});
+
+const TENANT_A = "tenant_a";
+const TENANT_B = "tenant_b";
+
+function gateJwt(tenantId: string): string {
+    const payload = window
+        .btoa(JSON.stringify({ org_id: tenantId, sub: "usr_1", sid: "ses_1" }))
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "");
+    return `eyJhbGciOiJFZERTQSIsImtpZCI6ImsxIn0.${payload}.c2ln`;
+}
+
+const GATE_TOKEN_A = gateJwt(TENANT_A);
+
+const GATE_HARNESS_A = {
+    id: "org_1",
+    name: "Alpha",
+    slug: "alpha",
+    status: "active",
+    version: 1,
+    created_at: 1700000000,
+    updated_at: 1700000000,
+    config: {},
+    external_tenant_id: TENANT_A,
+};
+
+const GATE_HARNESS_B = {
+    ...GATE_HARNESS_A,
+    id: "org_2",
+    name: "Beta",
+    slug: "beta",
+    external_tenant_id: TENANT_B,
+};
+
+function gateTenantAuth(token: string) {
+    return {
+        access_token: token,
+        token_type: "Bearer",
+        expires_in: 600,
+        user: {
+            id: "usr_1",
+            email: "ana@example.com",
+            display_name: "Ana",
+            organizations: [
+                { org_id: TENANT_A, name: "Alpha", roles: ["owner"] },
+                { org_id: TENANT_B, name: "Beta", roles: ["viewer"] },
+            ],
+        },
+    };
+}
+
+function prepareGateHuman(orgs: (typeof GATE_HARNESS_A)[]) {
+    window.sessionStorage.setItem(
+        "poph-console.sessao",
+        JSON.stringify({
+            scope: "org",
+            orgs,
+            kind: "human",
+            role: "owner",
+            level: "admin",
+            user: gateTenantAuth(GATE_TOKEN_A).user,
+        }),
+    );
+    window.sessionStorage.setItem("poph-console.activeTenant", TENANT_A);
+}
+
+function serveGate(orgs: (typeof GATE_HARNESS_A)[]) {
+    return new FakeServer()
+        .respond("GET", "/admin/v1/ui-config", { status: 200, body: DEFAULT_UI_CONFIG })
+        .respond("POST", "/v1/auth/refresh", {
+            status: 200,
+            body: gateTenantAuth(GATE_TOKEN_A),
+        })
+        .respond("GET", "/admin/v1/orgs", {
+            status: 200,
+            body: { items: orgs, next_cursor: null },
+        })
+        .install();
+}
+
+function HomeProbe() {
+    const { orgId = "" } = useParams();
+    return <p>{`home ${orgId}`}</p>;
+}
+
+function buildGate(path: string) {
+    return render(
+        <MemoryRouter initialEntries={[path]}>
+            <ThemeProvider>
+                <UiConfigProvider>
+                    <SessionProvider>
+                        <ActiveOrganizationGate>
+                            <p>screen content</p>
+                        </ActiveOrganizationGate>
+                        <Routes>
+                            <Route path="/orgs/:orgId/inicio" element={<HomeProbe />} />
+                        </Routes>
+                    </SessionProvider>
+                </UiConfigProvider>
+            </ThemeProvider>
+        </MemoryRouter>,
+    );
+}
+
+describe("active organization gate", () => {
+    it("redirects a stale organization address to the active home before rendering", async () => {
+        prepareGateHuman([GATE_HARNESS_A]);
+        serveGate([GATE_HARNESS_A]);
+        buildGate("/orgs/org_2/inicio");
+
+        expect(screen.queryByText("screen content")).toBeNull();
+
+        expect(await screen.findByText("home org_1")).toBeInTheDocument();
+        expect(screen.getByText("screen content")).toBeInTheDocument();
+    });
+
+    it("renders the screen on the active organization", async () => {
+        prepareGateHuman([GATE_HARNESS_A]);
+        serveGate([GATE_HARNESS_A]);
+        buildGate("/orgs/org_1/inicio");
+
+        expect(await screen.findByText("screen content")).toBeInTheDocument();
+    });
+
+    it("leaves token sessions on any organization address", async () => {
+        prepareTokenSession();
+        serve(DEFAULT_UI_CONFIG);
+        buildGate("/orgs/org_2/inicio");
+
+        expect(await screen.findByText("screen content")).toBeInTheDocument();
+    });
+
+    it("leaves platform identities that list several organizations unaffected", async () => {
+        prepareGateHuman([GATE_HARNESS_A, GATE_HARNESS_B]);
+        serveGate([GATE_HARNESS_A, GATE_HARNESS_B]);
+        buildGate("/orgs/org_2/inicio");
+
+        expect(await screen.findByText("screen content")).toBeInTheDocument();
     });
 });
