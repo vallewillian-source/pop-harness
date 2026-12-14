@@ -5,6 +5,34 @@ export const MESSAGE_PAGE_LIMIT = 200;
 
 export const TURN_PAGE_LIMIT = 5;
 
+export type ReactionActor = {
+    kind: string;
+    name?: string | null;
+    operator_actor_id?: string | null;
+    operator_name?: string | null;
+    participant_number?: number | null;
+};
+
+export type ReactionGroup = {
+    emoji: string;
+    count: number;
+    reactors: ReactionActor[];
+};
+
+export type MessageReactions = {
+    message_id: string;
+    reactions: ReactionGroup[];
+    reactions_revision: number;
+    can_react: boolean;
+};
+
+export type ReactionSendResult = {
+    message_id: string;
+    revision: number;
+    can_react: boolean;
+    reactions: ReactionGroup[];
+};
+
 export type ConversationAttachment = {
     id: string;
     name: string | null;
@@ -26,6 +54,9 @@ export type ConversationMessage = {
     attachments: unknown;
     turn_id: string | null;
     created_at: number;
+    reactions?: ReactionGroup[];
+    reactions_revision?: number;
+    can_react?: boolean;
 };
 
 export type MessagePage = {
@@ -184,6 +215,62 @@ export async function reopenConversation(
     return request<InboxConversation>(`${conversationPath(org, conversationId)}/reopen`, {
         method: "POST",
         headers: { "if-match": String(version) },
+    });
+}
+
+export const REACTIONS_BATCH_LIMIT = 100;
+
+export const REACTION_DEBOUNCE_MS = 50;
+
+export function reactionsPath(org: string, conversationId: string): string {
+    return `${conversationPath(org, conversationId)}/reactions`;
+}
+
+export function messageReactionPath(
+    org: string,
+    conversationId: string,
+    messageId: string,
+): string {
+    return `${messagesPath(org, conversationId)}/${encodeURIComponent(messageId)}/reaction`;
+}
+
+export async function loadMessageReactions(
+    org: string,
+    conversationId: string,
+    messageIds: string[],
+): Promise<MessageReactions[]> {
+    const collected: MessageReactions[] = [];
+    for (let start = 0; start < messageIds.length; start += REACTIONS_BATCH_LIMIT) {
+        const slice = messageIds.slice(start, start + REACTIONS_BATCH_LIMIT);
+        if (slice.length === 0) continue;
+        const parameters = new URLSearchParams({ message_ids: slice.join(",") });
+        const page = await request<{ items: MessageReactions[] }>(
+            `${reactionsPath(org, conversationId)}?${parameters.toString()}`,
+        );
+        collected.push(...page.items);
+    }
+    return collected;
+}
+
+export async function setMessageReaction(
+    org: string,
+    conversationId: string,
+    messageId: string,
+    emoji: string,
+): Promise<ReactionSendResult> {
+    return request<ReactionSendResult>(messageReactionPath(org, conversationId, messageId), {
+        method: "PUT",
+        body: JSON.stringify({ emoji }),
+    });
+}
+
+export async function removeMessageReaction(
+    org: string,
+    conversationId: string,
+    messageId: string,
+): Promise<ReactionSendResult> {
+    return request<ReactionSendResult>(messageReactionPath(org, conversationId, messageId), {
+        method: "DELETE",
     });
 }
 

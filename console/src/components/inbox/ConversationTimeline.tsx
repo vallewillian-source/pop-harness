@@ -3,7 +3,20 @@ import { SofaButton, SofaErrorState, SofaSkeleton } from "@sofacoding/sofa-ui";
 import type { ConversationMessage as Message } from "../../api/conversation";
 import { useI18n } from "../../i18n";
 import { messageSide, unreadDividerIndex } from "./conversationData";
-import { ConversationMessage, StreamingMessage, SystemEvent } from "./ConversationMessage";
+import {
+    ConversationMessage,
+    StreamingMessage,
+    SystemEvent,
+    type MessageReactionControls,
+} from "./ConversationMessage";
+import type { ReactionErrorState } from "./reactions/useReactions";
+
+export type TimelineReactionControls = {
+    onChoose: (messageId: string, emoji: string) => void;
+    onRetry: (messageId: string) => void;
+    errorFor: (messageId: string) => ReactionErrorState | null;
+    pendingFor: (messageId: string) => boolean;
+};
 
 const NEAR_BOTTOM_PX = 120;
 
@@ -23,6 +36,7 @@ export type ConversationTimelineProps = {
     channel: string | null;
     streaming: { agentName: string; tools: string[] } | null;
     names: { client: string; agent: string; actor: string };
+    reactions?: TimelineReactionControls;
 };
 
 export function ConversationTimeline({
@@ -41,6 +55,7 @@ export function ConversationTimeline({
     channel,
     streaming,
     names,
+    reactions,
 }: ConversationTimelineProps) {
     const { translate: t } = useI18n();
     const scroller = useRef<HTMLDivElement | null>(null);
@@ -145,6 +160,16 @@ export function ConversationTimeline({
                                 agentName={names.agent}
                                 actorName={names.actor}
                                 channel={channel}
+                                reactions={
+                                    reactions === undefined
+                                        ? undefined
+                                        : {
+                                              onChoose: reactions.onChoose,
+                                              onRetry: reactions.onRetry,
+                                              error: reactions.errorFor(message.id),
+                                              pending: reactions.pendingFor(message.id),
+                                          } satisfies MessageReactionControls
+                                }
                             />
                         )}
                     </Fragment>

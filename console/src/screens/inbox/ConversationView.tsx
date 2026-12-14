@@ -12,7 +12,7 @@ import {
     transferConversation,
     type ConversationAttachment,
 } from "../../api/conversation";
-import { ORG_EVENT_READ_UPDATED } from "../../api/events";
+import { ORG_EVENT_READ_UPDATED, parseReactionEvent } from "../../api/events";
 import {
     markConversationRead,
     type InboxConversation,
@@ -27,6 +27,7 @@ import { ConversationHeader } from "../../components/inbox/ConversationHeader";
 import { ConversationTimeline } from "../../components/inbox/ConversationTimeline";
 import { InboxRightPanel } from "../../components/inbox/InboxRightPanel";
 import { useReadMarker } from "../../components/inbox/useReadMarker";
+import { useReactions } from "../../components/inbox/reactions/useReactions";
 import {
     ConversationSkeleton,
     InboxDenied,
@@ -59,6 +60,7 @@ import {
 } from "./InboxWorkspace";
 import "../../styles/inbox.css";
 import "../../styles/inbox-conversation.css";
+import "../../styles/inbox-reactions.css";
 
 type Dialog = "assign" | "close" | "handback" | null;
 
@@ -79,6 +81,17 @@ export function ConversationView() {
 
     const messages = useConversationMessages(orgId, conversationId);
     const refresh = useCallback(() => messages.refresh(), [messages.refresh]);
+
+    const reactions = useReactions({
+        orgId,
+        conversationId,
+        messages: messages.messages,
+        ready: messages.loaded && !messages.loading && messages.error === null,
+        actorId,
+        actorName,
+        patchReactions: messages.patchReactions,
+        patchOwnReactions: messages.patchOwnReactions,
+    });
 
     const [openMarker, setOpenMarker] = useState<string | null>(null);
     const [openUnread, setOpenUnread] = useState(0);
@@ -166,6 +179,11 @@ export function ConversationView() {
         onEvent: (event) => {
             if (event.conversationId !== conversationId) return;
             if (event.kind === ORG_EVENT_READ_UPDATED) return;
+            const reactionRef = parseReactionEvent(event);
+            if (reactionRef !== null) {
+                reactions.noteEvent(reactionRef);
+                return;
+            }
             messages.refresh();
         },
     });
@@ -403,7 +421,17 @@ export function ConversationView() {
                         : null
                 }
                 names={{ client: clientName, agent: agentName, actor: actorName }}
+                reactions={{
+                    onChoose: reactions.choose,
+                    onRetry: reactions.retry,
+                    errorFor: (messageId) => reactions.errors[messageId] ?? null,
+                    pendingFor: (messageId) => reactions.pendingIds.has(messageId),
+                }}
             />
+
+            <p className="poph-visually-hidden" role="status" aria-live="polite">
+                {reactions.announcement}
+            </p>
 
             <ConversationComposer
                 canReply={abilities.canReply}

@@ -1,9 +1,34 @@
-import { SofaAvatar, SofaIcon } from "@sofacoding/sofa-ui";
+import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { SofaAvatar, SofaButton, SofaIcon } from "@sofacoding/sofa-ui";
 import { attachmentPath, type ConversationAttachment, type ConversationMessage } from "../../api/conversation";
 import { formatTime } from "../../i18n/format";
 import { useI18n } from "../../i18n";
-import { authorName, authorTagKey, messageSide, parseAttachments, type MessageSide } from "./conversationData";
+import { EmojiPicker } from "../emoji/EmojiPicker";
+import {
+    authorName,
+    authorTagKey,
+    messageReactions,
+    messageSide,
+    ownReaction,
+    parseAttachments,
+    type MessageSide,
+} from "./conversationData";
 import { MessageText } from "./message/MessageText";
+import { QuickReactions } from "./reactions/QuickReactions";
+import { ReactionPill } from "./reactions/ReactionPill";
+import { ReactionSheet } from "./reactions/ReactionSheet";
+import { ReactionTrigger } from "./reactions/ReactionTrigger";
+import type { ReactionErrorState } from "./reactions/useReactions";
+
+export const LONG_PRESS_MS = 450;
+const LONG_PRESS_MOVE_PX = 10;
+
+export type MessageReactionControls = {
+    onChoose: (messageId: string, emoji: string) => void;
+    onRetry: (messageId: string) => void;
+    error: ReactionErrorState | null;
+    pending: boolean;
+};
 
 const IDENTITY: Record<MessageSide, "clients" | "agents" | "members"> = {
     in: "clients",
@@ -124,6 +149,7 @@ export type ConversationMessageProps = {
     agentName: string;
     actorName: string;
     channel?: string | null;
+    reactions?: MessageReactionControls;
 };
 
 export function ConversationMessage({
@@ -134,7 +160,16 @@ export function ConversationMessage({
     agentName,
     actorName,
     channel = null,
+    reactions,
 }: ConversationMessageProps) {
+    const { translate: t } = useI18n();
+    const [layer, setLayer] = useState<"none" | "quick" | "picker">("none");
+    const [sheetOpen, setSheetOpen] = useState(false);
+    const triggerRef = useRef<HTMLButtonElement | null>(null);
+    const pillRef = useRef<HTMLButtonElement | null>(null);
+    const pressTimer = useRef<number | undefined>(undefined);
+    const pressStart = useRef<{ x: number; y: number } | null>(null);
+    const longPressed = useRef(false);
     const side = messageSide(message);
     const fallback =
         side === "in"
@@ -148,25 +183,160 @@ export function ConversationMessage({
     const attachments = parseAttachments(message.attachments);
     const text = message.text?.trim() ?? "";
     const dialect = channel === "whatsapp" && message.direction === "in" ? "whatsapp" : "markdown";
+    const groups = messageReactions(message);
+    const own = ownReaction(groups);
+    const canReact = (message.can_react ?? false) && reactions !== undefined;
+
+    const clearPress = () => {
+        if (pressTimer.current !== undefined) globalThis.clearTimeout(pressTimer.current);
+        pressTimer.current = undefined;
+        pressStart.current = null;
+    };
+
+    const openQuick = () => {
+        if (!canReact) return;
+        longPressed.current = true;
+        try {
+            globalThis.navigator?.vibrate?.(10);
+        } catch {
+            longPressed.current = true;
+        }
+        setSheetOpen(false);
+        setLayer("quick");
+    };
+
+    const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
+        longPressed.current = false;
+        if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
+        if (!canReact) return;
+        pressStart.current = { x: event.clientX, y: event.clientY };
+        clearPress();
+        pressStart.current = { x: event.clientX, y: event.clientY };
+        pressTimer.current = globalThis.setTimeout(openQuick, LONG_PRESS_MS);
+    };
+
+    const onPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
+        const start = pressStart.current;
+        if (start === null) return;
+        const moved = Math.hypot(event.clientX - start.x, event.clientY - start.y);
+        if (moved > LONG_PRESS_MOVE_PX) clearPress();
+    };
+
+    const closeLayer = (focusTarget: "trigger" | "pill") => {
+        setLayer("none");
+        setSheetOpen(false);
+        const restore = focusTarget === "pill" ? pillRef.current : triggerRef.current;
+        globalThis.setTimeout(() => restore?.focus(), 0);
+    };
+
+    const choose = (emoji: string) => {
+        reactions?.onChoose(message.id, emoji);
+        setLayer("none");
+        globalThis.setTimeout(() => triggerRef.current?.focus(), 0);
+    };
 
     return (
         <li
             className={`poph-conv-msg poph-conv-msg--${side}`}
             data-message-id={message.id}
         >
-            <article className="poph-conv-msg__card">
-                <MessageHead side={side} name={name} at={message.created_at} />
-                {text !== "" && (
-                    <div className="poph-conv-msg__text">
-                        <MessageText text={text} dialect={dialect} />
-                    </div>
+            <div className="poph-conv-msg__main">
+                <div className="poph-conv-msg__row">
+                    <article
+                        className="poph-conv-msg__card"
+                        aria-busy={reactions?.pending || undefined}
+                        onPointerDown={onPointerDown}
+                        onPointerMove={onPointerMove}
+                        onPointerUp={clearPress}
+                        onPointerCancel={clearPress}
+                        onContextMenu={(event) => {
+                            if (longPressed.current) event.preventDefault();
+                        }}
+                    >
+                        <MessageHead side={side} name={name} at={message.created_at} />
+                        {text !== "" && (
+                            <div className="poph-conv-msg__text">
+                                <MessageText text={text} dialect={dialect} />
+                            </div>
+                        )}
+                        <Attachments
+                            attachments={attachments}
+                            orgId={orgId}
+                            conversationId={conversationId}
+                        />
+                    </article>
+                    {reactions !== undefined && (
+                        <ReactionTrigger
+                            ref={triggerRef}
+                            authorName={name === "" ? "—" : name}
+                            canReact={canReact}
+                            hasOwnReaction={own !== null}
+                            expanded={layer !== "none"}
+                            onClick={() => {
+                                setSheetOpen(false);
+                                setLayer((current) => (current === "none" ? "quick" : "none"));
+                            }}
+                        />
+                    )}
+                </div>
+                {layer === "quick" && canReact && (
+                    <QuickReactions
+                        currentEmoji={own}
+                        onChoose={choose}
+                        onMore={() => setLayer("picker")}
+                        onClose={() => closeLayer("trigger")}
+                    />
                 )}
-                <Attachments
-                    attachments={attachments}
-                    orgId={orgId}
-                    conversationId={conversationId}
-                />
-            </article>
+                {groups.length > 0 && (
+                    <ReactionPill
+                        ref={pillRef}
+                        groups={groups}
+                        busy={reactions?.pending ?? false}
+                        onOpen={() => {
+                            setLayer("none");
+                            setSheetOpen(true);
+                        }}
+                    />
+                )}
+                {reactions?.error !== null && reactions?.error !== undefined && (
+                    <p className="poph-reaction-error" role="alert">
+                        <span>
+                            {t("conversation.reactions.errorTitle")}.{" "}
+                            {t(reactions.error.key)} {t("conversation.reactions.rollbackBody")}
+                        </span>
+                        <SofaButton
+                            variant="subtle"
+                            size="sm"
+                            onClick={() => reactions.onRetry(message.id)}
+                        >
+                            {t("conversation.reactions.retry")}
+                        </SofaButton>
+                    </p>
+                )}
+            </div>
+            {reactions !== undefined && side !== "system" && (
+                <>
+                    <EmojiPicker
+                        open={layer === "picker"}
+                        onOpenChange={(open) => {
+                            if (!open) closeLayer("trigger");
+                        }}
+                        onSelect={choose}
+                        selected={own ?? undefined}
+                    />
+                    <ReactionSheet
+                        open={sheetOpen}
+                        groups={groups}
+                        canReact={canReact}
+                        onOpenChange={(open) => {
+                            if (!open) closeLayer("pill");
+                        }}
+                        onRemoveOwn={() => {
+                            if (own !== null) reactions.onChoose(message.id, own);
+                        }}
+                    />
+                </>
+            )}
         </li>
     );
 }

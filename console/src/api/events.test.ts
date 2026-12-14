@@ -3,9 +3,11 @@ import { ApiError, setToken } from "./client";
 import {
     BASE_RETRY_MS,
     MAX_RETRY_MS,
+    ORG_EVENT_MESSAGE_REACTIONS,
     backoffDelay,
     eventsPath,
     parseOrgEventFrame,
+    parseReactionEvent,
     readOrgEvents,
     streamOrgEvents,
     type OrgEvent,
@@ -125,6 +127,49 @@ describe("parseOrgEventFrame", () => {
         expect(event?.conversationId).toBe("conv_envelope");
         expect(event?.data["conversation_id"]).toBe("conv_envelope");
         expect(event?.data["channel"]).toBe("internal");
+    });
+});
+
+describe("message.reactions events", () => {
+    const frame = [
+        "id: 11",
+        "event: message.reactions",
+        'data: {"seq":11,"conversation_id":"conv_1","kind":"message.reactions","payload":{"conversation_id":"conv_1","message_id":"msg_1","revision":4},"created_at":1760000000000}',
+    ].join("\n");
+
+    it("carries only the conversation, message and revision ids", () => {
+        const event = parseOrgEventFrame(frame);
+        expect(event?.kind).toBe(ORG_EVENT_MESSAGE_REACTIONS);
+        expect(parseReactionEvent(event!)).toEqual({
+            conversationId: "conv_1",
+            messageId: "msg_1",
+            revision: 4,
+        });
+    });
+
+    it("refuses other kinds and malformed references", () => {
+        const base: OrgEvent = {
+            id: 1,
+            kind: ORG_EVENT_MESSAGE_REACTIONS,
+            conversationId: "conv_1",
+            data: { conversation_id: "conv_1", message_id: "msg_1", revision: 1 },
+        };
+        expect(parseReactionEvent({ ...base, kind: "message.created" })).toBeNull();
+        expect(
+            parseReactionEvent({ ...base, data: { conversation_id: "conv_1", revision: 1 } }),
+        ).toBeNull();
+        expect(
+            parseReactionEvent({
+                ...base,
+                data: { conversation_id: "conv_1", message_id: "msg_1", revision: "1" },
+            }),
+        ).toBeNull();
+        expect(
+            parseReactionEvent({
+                ...base,
+                conversationId: "conv_other",
+            }),
+        ).toBeNull();
     });
 });
 
