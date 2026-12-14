@@ -62,7 +62,7 @@ pub fn sweep(
         report.folders_checked += 1;
         let referenced: HashSet<String> = store
             .avatars()
-            .referenced_hashes(org_id)
+            .referenced_hashes_after_sweep(org_id)
             .map_err(|error| RetentionError::Database(error.to_string()))?
             .into_iter()
             .collect();

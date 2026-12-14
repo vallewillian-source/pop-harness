@@ -25,6 +25,8 @@ pub const AVATAR_FAILURE_BACKOFF_MS: [i64; 4] = [
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 const HARD_MAX_AGE_MS: i64 = 20 * DAY_MS;
+const AVATAR_VANISHED_INTEGRATION: &str = "NOT EXISTS (SELECT 1 FROM integrations i WHERE i.id = contact_avatars.integration_id AND i.org_id = contact_avatars.org_id)";
+const AVATAR_WITHOUT_CONVERSATION: &str = "(kind = 'contact' AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.org_id = contact_avatars.org_id AND c.integration_id = contact_avatars.integration_id AND c.channel = 'whatsapp' AND c.external_peer = contact_avatars.identity_key)) OR (kind = 'account' AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.org_id = contact_avatars.org_id AND c.integration_id = contact_avatars.integration_id AND c.channel = 'whatsapp'))";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AvatarKind {
@@ -829,12 +831,25 @@ impl Avatars<'_> {
 
     pub fn referenced_hashes(&self, org: OrgId) -> TransitionOutcome<Vec<String>> {
         let text_org = org.to_string();
+        self.0
+            .read(move |conn| Ok(referenced_hashes_in(conn, &text_org)?.into_iter().collect()))
+    }
+
+    pub fn referenced_hashes_after_sweep(&self, org: OrgId) -> TransitionOutcome<Vec<String>> {
+        let now = self.0.now();
+        let cutoff = now.saturating_sub(AVATAR_SWEEP_EXPIRED_MS);
+        let text_org = org.to_string();
         self.0.read(move |conn| {
-            let mut statement = conn.prepare(
+            let mut statement = conn.prepare(&format!(
                 "SELECT DISTINCT sha256 FROM contact_avatars
-                  WHERE org_id = ?1 AND sha256 IS NOT NULL ORDER BY sha256",
-            )?;
-            let rows = statement.query_map(params![text_org], |row| row.get::<_, String>(0))?;
+                  WHERE org_id = ?1 AND sha256 IS NOT NULL
+                    AND NOT ({AVATAR_VANISHED_INTEGRATION})
+                    AND NOT ({AVATAR_WITHOUT_CONVERSATION})
+                    AND NOT (valid_until IS NOT NULL AND valid_until <= ?2)
+                  ORDER BY sha256"
+            ))?;
+            let rows =
+                statement.query_map(params![text_org, cutoff], |row| row.get::<_, String>(0))?;
             let mut hashes = Vec::new();
             for row in rows {
                 hashes.push(row?);
@@ -875,6 +890,7 @@ impl Avatars<'_> {
         let limits = *limits;
         self.0.write(move |conn| {
             let mut report = AvatarEviction::default();
+            let mut candidates = Vec::new();
             loop {
                 let over: Option<(String, i64, i64)> = conn
                     .query_row(
@@ -937,7 +953,7 @@ impl Avatars<'_> {
                 }
                 report.entries += removed as u64;
                 if let (Some(sha256), Ok(org_id)) = (sha256, org.parse::<OrgId>()) {
-                    report.hashes.push(AvatarStoredHash { org_id, sha256 });
+                    candidates.push(AvatarStoredHash { org_id, sha256 });
                 }
             }
             loop {
@@ -988,8 +1004,31 @@ impl Avatars<'_> {
                 }
                 report.entries += removed as u64;
                 if let (Some(sha256), Ok(org_id)) = (sha256, org.parse::<OrgId>()) {
-                    report.hashes.push(AvatarStoredHash { org_id, sha256 });
+                    candidates.push(AvatarStoredHash { org_id, sha256 });
                 }
+            }
+            let mut remaining: BTreeMap<OrgId, BTreeSet<String>> = BTreeMap::new();
+            for candidate in candidates {
+                if let std::collections::btree_map::Entry::Vacant(entry) =
+                    remaining.entry(candidate.org_id)
+                {
+                    let hashes = referenced_hashes_in(conn, &candidate.org_id.to_string())?;
+                    entry.insert(hashes);
+                }
+                if remaining
+                    .get(&candidate.org_id)
+                    .is_some_and(|hashes| hashes.contains(&candidate.sha256))
+                {
+                    continue;
+                }
+                if report
+                    .hashes
+                    .iter()
+                    .any(|item| item.org_id == candidate.org_id && item.sha256 == candidate.sha256)
+                {
+                    continue;
+                }
+                report.hashes.push(candidate);
             }
             Ok(report)
         })
@@ -1018,6 +1057,19 @@ impl Avatars<'_> {
             }
         })
     }
+}
+
+fn referenced_hashes_in(conn: &Connection, org: &str) -> TransitionOutcome<BTreeSet<String>> {
+    let mut statement = conn.prepare(
+        "SELECT DISTINCT sha256 FROM contact_avatars
+          WHERE org_id = ?1 AND sha256 IS NOT NULL",
+    )?;
+    let rows = statement.query_map(params![org], |row| row.get::<_, String>(0))?;
+    let mut hashes = BTreeSet::new();
+    for row in rows {
+        hashes.insert(row?);
+    }
+    Ok(hashes)
 }
 
 fn purge_matching(
@@ -1217,30 +1269,13 @@ fn publish_avatar_event(
 fn sweep_in(conn: &Connection, expired_cutoff: i64) -> TransitionOutcome<AvatarSweepCounts> {
     let vanished_integrations = conn
         .execute(
-            "DELETE FROM contact_avatars
-              WHERE NOT EXISTS (
-                    SELECT 1 FROM integrations i
-                     WHERE i.id = contact_avatars.integration_id
-                       AND i.org_id = contact_avatars.org_id)",
+            &format!("DELETE FROM contact_avatars WHERE {AVATAR_VANISHED_INTEGRATION}"),
             [],
         )
         .map_err(StoreError::from)? as u64;
     let without_conversation = conn
         .execute(
-            "DELETE FROM contact_avatars
-              WHERE (kind = 'contact'
-                     AND NOT EXISTS (
-                         SELECT 1 FROM conversations c
-                          WHERE c.org_id = contact_avatars.org_id
-                            AND c.integration_id = contact_avatars.integration_id
-                            AND c.channel = 'whatsapp'
-                            AND c.external_peer = contact_avatars.identity_key))
-                 OR (kind = 'account'
-                     AND NOT EXISTS (
-                         SELECT 1 FROM conversations c
-                          WHERE c.org_id = contact_avatars.org_id
-                            AND c.integration_id = contact_avatars.integration_id
-                            AND c.channel = 'whatsapp'))",
+            &format!("DELETE FROM contact_avatars WHERE {AVATAR_WITHOUT_CONVERSATION}"),
             [],
         )
         .map_err(StoreError::from)? as u64;

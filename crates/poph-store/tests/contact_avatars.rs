@@ -12,8 +12,8 @@ use poph_retention::avatars::sweep;
 use poph_store::migrations::HARNESS_MIGRATIONS;
 use poph_store::{
     AVATAR_FAILURE_BACKOFF_MS, AVATAR_LEASE_MS, AvatarAges, AvatarChange, AvatarImage, AvatarKey,
-    AvatarLimits, AvatarSource, Conversation, EVENT_CONVERSATION_AVATAR, IntegrationChange,
-    NewAgent, NewConversation, NewOrg, OrgEvent, Store, file_version,
+    AvatarLimits, AvatarSource, AvatarStoredHash, Conversation, EVENT_CONVERSATION_AVATAR,
+    IntegrationChange, NewAgent, NewConversation, NewOrg, OrgEvent, Store, file_version,
 };
 use poph_types::{AgentId, ConversationId, IntegrationId, OrgId};
 use rusqlite::{Connection, params};
@@ -1552,9 +1552,10 @@ fn sweep_removes_old_orphan_files_but_never_referenced_or_recent_files() {
     set_mtime(&stored_noconv.path, T0 - 2 * HOUR);
     let preview = sweep(store, &scenario.avatars, true).expect("sweep preview");
     assert_eq!(preview.entries.without_conversation, 1);
-    assert_eq!(preview.orphan_files, 1);
+    assert_eq!(preview.orphan_files, 2);
     assert_eq!(preview.deleted_files, 0);
     assert!(stored_orphan.path.exists());
+    assert!(stored_noconv.path.exists());
     let report = sweep(store, &scenario.avatars, false).expect("sweep");
     assert_eq!(report.entries.without_conversation, 1);
     assert_eq!(report.orphan_files, 2);
@@ -1756,4 +1757,178 @@ fn quota_total_bytes_evicts_least_recent_globally() {
             bytes: 200,
         }
     );
+}
+
+#[test]
+fn quota_eviction_keeps_shared_hash_referenced_by_surviving_row() {
+    let scenario = Scenario::new("quota-shared", T0);
+    let store = scenario.store();
+    let fixture = prepare(store, "quota-shared", PHONE);
+    let first_peer = "5511000000041";
+    let second_peer = "5511000000042";
+    let first_conversation = conversation(store, &fixture, first_peer);
+    let second_conversation = conversation(store, &fixture, second_peer);
+    let bytes = b"shared-avatar-bytes";
+    let sha = sha256_hex(bytes);
+    let stored = avatar::write(&scenario.avatars, fixture.org, bytes).expect("writes");
+    let image = AvatarImage {
+        sha256: &sha,
+        mime: "image/jpeg",
+        size_bytes: bytes.len() as u64,
+        width: 64,
+        height: 64,
+        source: AvatarSource::Stored,
+    };
+    store
+        .avatars()
+        .record_ready(
+            fixture.org,
+            &AvatarKey::contact(fixture.integration, first_peer),
+            &image,
+            AvatarAges::default(),
+            T0,
+        )
+        .expect("first");
+    store
+        .avatars()
+        .record_ready(
+            fixture.org,
+            &AvatarKey::contact(fixture.integration, second_peer),
+            &image,
+            AvatarAges::default(),
+            T0 + MINUTE,
+        )
+        .expect("second");
+    let evicted = store
+        .avatars()
+        .enforce_quota(&AvatarLimits {
+            per_org_entries: 1,
+            per_org_bytes: u64::MAX,
+            total_bytes: u64::MAX,
+        })
+        .expect("quota");
+    assert_eq!(evicted.entries, 1);
+    assert!(evicted.hashes.is_empty());
+    assert_eq!(
+        store
+            .avatars()
+            .referenced_hashes(fixture.org)
+            .expect("hashes"),
+        vec![sha.clone()]
+    );
+    assert!(stored.path.exists());
+    let surviving = store
+        .avatars()
+        .versions_for(fixture.org, std::slice::from_ref(&second_conversation))
+        .expect("versions");
+    assert_eq!(
+        surviving
+            .get(&second_conversation.id)
+            .and_then(|entry| entry.contact.as_deref()),
+        Some(version_of(&sha).as_str())
+    );
+    assert!(
+        store
+            .avatars()
+            .versions_for(fixture.org, std::slice::from_ref(&first_conversation))
+            .expect("versions")
+            .is_empty()
+    );
+    let last = store
+        .avatars()
+        .enforce_quota(&AvatarLimits {
+            per_org_entries: 1,
+            per_org_bytes: u64::MAX,
+            total_bytes: 0,
+        })
+        .expect("quota");
+    assert_eq!(last.entries, 1);
+    assert_eq!(
+        last.hashes,
+        vec![AvatarStoredHash {
+            org_id: fixture.org,
+            sha256: sha.clone(),
+        }]
+    );
+    for item in &last.hashes {
+        let removed =
+            avatar::remove(&scenario.avatars, item.org_id, &item.sha256).expect("removes");
+        assert!(removed);
+    }
+    assert!(!stored.path.exists());
+    assert!(
+        store
+            .avatars()
+            .referenced_hashes(fixture.org)
+            .expect("hashes")
+            .is_empty()
+    );
+}
+
+#[test]
+fn quota_eviction_of_two_shared_hash_rows_reports_hash_once() {
+    let scenario = Scenario::new("quota-shared-both", T0);
+    let store = scenario.store();
+    let fixture = prepare(store, "quota-shared-both", PHONE);
+    let first_peer = "5511000000051";
+    let second_peer = "5511000000052";
+    let _ = conversation(store, &fixture, first_peer);
+    let _ = conversation(store, &fixture, second_peer);
+    let bytes = b"shared-both-avatar-bytes";
+    let sha = sha256_hex(bytes);
+    let stored = avatar::write(&scenario.avatars, fixture.org, bytes).expect("writes");
+    let image = AvatarImage {
+        sha256: &sha,
+        mime: "image/jpeg",
+        size_bytes: bytes.len() as u64,
+        width: 64,
+        height: 64,
+        source: AvatarSource::Stored,
+    };
+    store
+        .avatars()
+        .record_ready(
+            fixture.org,
+            &AvatarKey::contact(fixture.integration, first_peer),
+            &image,
+            AvatarAges::default(),
+            T0,
+        )
+        .expect("first");
+    store
+        .avatars()
+        .record_ready(
+            fixture.org,
+            &AvatarKey::contact(fixture.integration, second_peer),
+            &image,
+            AvatarAges::default(),
+            T0 + MINUTE,
+        )
+        .expect("second");
+    let evicted = store
+        .avatars()
+        .enforce_quota(&AvatarLimits {
+            per_org_entries: 0,
+            per_org_bytes: u64::MAX,
+            total_bytes: u64::MAX,
+        })
+        .expect("quota");
+    assert_eq!(evicted.entries, 2);
+    assert_eq!(
+        evicted.hashes,
+        vec![AvatarStoredHash {
+            org_id: fixture.org,
+            sha256: sha.clone(),
+        }]
+    );
+    assert!(
+        store
+            .avatars()
+            .referenced_hashes(fixture.org)
+            .expect("hashes")
+            .is_empty()
+    );
+    assert!(stored.path.exists());
+    assert!(avatar::remove(&scenario.avatars, fixture.org, &sha).expect("removes"));
+    assert!(!stored.path.exists());
 }
