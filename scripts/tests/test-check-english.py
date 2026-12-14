@@ -95,6 +95,28 @@ def test_exclusions(root):
     check("a binary suffix is out of scope", result.returncode == 0, result.stdout)
 
 
+def test_locale_catalogues(root):
+    print("locale catalogues")
+    write(root, "crates/poph-agent/src/locales/tools.rs", RUST_STRING)
+    result = run(root, ["--strict", "crates/poph-agent/src/locales/tools.rs"])
+    check("Portuguese in a prompt locale catalogue is out of scope", result.returncode == 0, result.stdout)
+    write(root, "crates/poph-flows/tests/fixtures/locales/flow.txt", PORTUGUESE_SAMPLE + "\n")
+    result = run(root, ["--strict", "crates/poph-flows/tests/fixtures/locales/flow.txt"])
+    check("Portuguese in a prompt locale fixture is out of scope", result.returncode == 0, result.stdout)
+    write(root, "console/src/i18n/prompt/pt-BR.ts", 'export const label = "' + PORTUGUESE_SAMPLE + '";\n')
+    result = run(root, ["--strict", "console/src/i18n/prompt/pt-BR.ts"])
+    check("Portuguese in the Console prompt catalogue is out of scope", result.returncode == 0, result.stdout)
+    write(root, "crates/poph-agent/src/other.rs", RUST_STRING)
+    result = run(root, ["--strict", "crates/poph-agent/src/other.rs"])
+    check("Portuguese outside the locale paths still fails", result.returncode == 1, result.stdout)
+    write(root, "crates/poph-agent/src/locales2/tools.rs", RUST_STRING)
+    result = run(root, ["--strict", "crates/poph-agent/src/locales2/tools.rs"])
+    check("a path that only looks like a locale catalogue still fails", result.returncode == 1, result.stdout)
+    write(root, "crates/poph-agent/tests/fixtures/other.txt", PORTUGUESE_SAMPLE + "\n")
+    result = run(root, ["--strict", "crates/poph-agent/tests/fixtures/other.txt"])
+    check("Portuguese in a non-locale fixture still fails", result.returncode == 1, result.stdout)
+
+
 def test_baseline(root):
     print("baseline")
     write(root, "note.md", PORTUGUESE_SAMPLE + "\n")
@@ -163,6 +185,7 @@ def main():
             ("prose", test_prose),
             ("code", test_code),
             ("exclusions", test_exclusions),
+            ("locale catalogues", test_locale_catalogues),
             ("baseline", test_baseline),
             ("json", test_json),
             ("usage", test_usage),

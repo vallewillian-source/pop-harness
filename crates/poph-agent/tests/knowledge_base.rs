@@ -11,7 +11,9 @@ use poph_store::{
     KnowledgeGroupChange, KnowledgeItemChange, NewAgent, NewKnowledgeGroup, NewKnowledgeItem,
     NewOrg, Status, Store,
 };
-use poph_types::{AgentId, ConversationId, KnowledgeGroupId, KnowledgeItemId, OrgId, TurnId};
+use poph_types::{
+    AgentId, ConversationId, KnowledgeGroupId, KnowledgeItemId, OrgId, PromptLocale, TurnId,
+};
 
 struct Scenario {
     folder: PathBuf,
@@ -202,12 +204,12 @@ async fn query_base_respects_list_enabled_returns_source() {
     let registration = QueryKnowledge::registration(Arc::clone(&config), lookup);
     assert_eq!(registration.names(), vec![NAME_TOOL.to_owned()]);
 
-    let disabled = offered(&registration, &[]);
+    let disabled = offered(&registration, &[], PromptLocale::En);
     assert!(
         disabled.is_empty(),
         "without the enabling, it is not offered"
     );
-    let enabled = offered(&registration, &[NAME_TOOL.to_owned()]);
+    let enabled = offered(&registration, &[NAME_TOOL.to_owned()], PromptLocale::En);
     assert_eq!(enabled.len(), 1);
 
     let tool = registration.tool(NAME_TOOL).expect("existe");
@@ -216,6 +218,7 @@ async fn query_base_respects_list_enabled_returns_source() {
         conversation: ConversationId::generate(),
         agent: scenario.agent,
         turn: TurnId::generate(),
+        locale: PromptLocale::En,
         usage: UseTools::new(),
     };
     let response = tool

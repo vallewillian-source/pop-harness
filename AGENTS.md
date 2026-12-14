@@ -11,7 +11,9 @@ documentation, the product text the binary prints (error messages, log text, the
 data) and every published name (tables, columns, indexes, triggers, routes, `operationId`s, JSON fields,
 `poph.toml` keys, CLI commands and flags, environment variables, metric names, plugin protocol terms and the
 words of the flow language). The only Portuguese allowed is the Console translation catalogue,
-`console/src/i18n/pt-BR/`, plus the data sets that are not product text and are listed in
+`console/src/i18n/pt-BR/`, the model-facing prompt locale catalogues under `crates/*/src/locales/`,
+their fixtures under `crates/*/tests/fixtures/locales/` and `console/src/i18n/prompt/` (Portuguese and
+Spanish product text for the assistant model lives only in those paths), plus the data sets that are not product text and are listed in
 `scripts/check-english.py` as `EXCEPTION_PATHS` or `EXCLUDED_PREFIXES`: the rename dictionaries and the
 gate tooling that reads them, the external Jev wire fixture, the Element UI automation selectors, the
 frozen embedding fixture and the raw model output recorded as benchmark data under `bench/runs/gate/`.
@@ -25,7 +27,7 @@ migrated. Both are rebuilt against the current names. The release note is in [`C
 and [`docs/reference/glossary.md`](docs/reference/glossary.md) defines the domain terms in English.
 
 Two gates enforce the policy and track the remaining work. `bash scripts/check-english.sh` fails on Portuguese
-outside `console/src/i18n/pt-BR/`. `bash scripts/check-names.sh` fails on a Portuguese identifier: the words of
+outside the paths named above. `bash scripts/check-names.sh` fails on a Portuguese identifier: the words of
 `scripts/glossary-map.txt`, with their inflections, are refused outside `scripts/allow-names.txt`, the closed
 list of exceptions (words spelled the same in both languages, product names and the published examples), and
 outside `scripts/pending-names.txt`, the files still to be renamed, one line per file with its module and the

@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use poph_core::llm::Tool;
-use poph_types::{AgentId, ConversationId, OrgId, ProductId, TurnId};
+use poph_types::{AgentId, ConversationId, OrgId, ProductId, PromptLocale, TurnId};
 use serde::Serialize;
 
 pub type ToolFuture = Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'static>>;
@@ -16,6 +16,7 @@ pub struct ToolContext {
     pub conversation: ConversationId,
     pub agent: AgentId,
     pub turn: TurnId,
+    pub locale: PromptLocale,
     pub usage: Arc<UseTools>,
 }
 
@@ -220,6 +221,13 @@ pub trait InternalTool: Send + Sync {
     fn name(&self) -> &'static str;
     fn description(&self) -> &'static str;
     fn parameters(&self) -> serde_json::Value;
+    fn definition(&self, _locale: PromptLocale) -> Tool {
+        Tool {
+            name: self.name().to_owned(),
+            description: self.description().to_owned(),
+            parameters: self.parameters(),
+        }
+    }
     fn run(&self, context: ToolContext, arguments: serde_json::Value) -> ToolFuture;
 }
 
@@ -268,15 +276,15 @@ impl ToolRegistry for DefaultRegistry {
     }
 }
 
-pub fn offered(registration: &dyn ToolRegistry, enabled: &[String]) -> Vec<Tool> {
+pub fn offered(
+    registration: &dyn ToolRegistry,
+    enabled: &[String],
+    locale: PromptLocale,
+) -> Vec<Tool> {
     enabled
         .iter()
         .filter_map(|name| registration.tool(name))
-        .map(|tool| Tool {
-            name: tool.name().to_owned(),
-            description: tool.description().to_owned(),
-            parameters: tool.parameters(),
-        })
+        .map(|tool| tool.definition(locale))
         .collect()
 }
 
@@ -325,7 +333,7 @@ mod tests {
 
     #[test]
     fn without_record_not_oferece_nothing_same_enabled() {
-        let list = offered(&NoTools, &["consultar_base".to_owned()]);
+        let list = offered(&NoTools, &["consultar_base".to_owned()], PromptLocale::En);
         assert!(list.is_empty());
     }
 
@@ -339,6 +347,7 @@ mod tests {
                 "buscar_produto".to_owned(),
                 "transferir".to_owned(),
             ],
+            PromptLocale::En,
         );
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].name, "consultar_base");

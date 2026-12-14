@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use moka::sync::Cache;
 use poph_store::{Agent, Instructions, Store};
-use poph_types::{AgentId, OrgId, StructuredInstructions};
+use poph_types::{AgentId, OrgId, PromptLocale, StructuredInstructions};
 
 use crate::error::{AgentError, TransitionOutcome};
 use crate::metrics::MetricsMemory;
@@ -36,6 +36,7 @@ pub struct HotAgent {
     pub instructions: Option<Instructions>,
     pub structured: Option<StructuredInstructions>,
     pub markdown: String,
+    pub locale: PromptLocale,
     pub tools: Vec<String>,
     pub top_k: u32,
     pub cutoff: f64,
@@ -181,6 +182,10 @@ fn build(agent: Agent, instructions: Option<Instructions>) -> HotAgent {
         .as_ref()
         .map(|instructions| instructions.markdown.clone())
         .unwrap_or_default();
+    let locale = instructions
+        .as_ref()
+        .map(|instructions| PromptLocale::resolve_structured_json(&instructions.structured_json))
+        .unwrap_or_default();
     let top_k = agent.rag_top_k;
     let cutoff = agent.rag_cutoff;
     let version_instructions = instructions
@@ -199,6 +204,7 @@ fn build(agent: Agent, instructions: Option<Instructions>) -> HotAgent {
         instructions,
         structured,
         markdown,
+        locale,
         tools,
         top_k,
         cutoff,

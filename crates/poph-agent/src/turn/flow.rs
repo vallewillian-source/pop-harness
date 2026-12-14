@@ -4,7 +4,7 @@ use poph_flows::Limits;
 use poph_flows::cache::{RevisionCache, RevisionKey};
 use poph_flows::engine::{self, Context as ContextEngine, State as StateEngine};
 use poph_flows::ir::Ir;
-use poph_flows::prompt::render_block;
+use poph_flows::prompt::render_block_with_locale;
 use poph_flows::rules::{Data, RuleEvaluator, RuleLimits};
 use poph_jev::{G9_NONE, IdGate, JevFlow, JevResult};
 use poph_store::{
@@ -12,11 +12,12 @@ use poph_store::{
     TransitionEffect,
 };
 use poph_types::{
-    ActionActor, AgentId, ConversationId, DomainError, EventActor, FlowsConfig, OrgId,
+    ActionActor, AgentId, ConversationId, DomainError, EventActor, FlowsConfig, OrgId, PromptLocale,
 };
 use serde_json::{Value, json};
 
 use crate::flows_transition::{effect_of_transition, state_for_database};
+use crate::locales::ContextText;
 
 pub const NAME_TOOL_START: &str = "fluxo_iniciar";
 
@@ -280,6 +281,7 @@ pub(crate) fn block_of_execution(
     store: &Store,
     org: OrgId,
     execution: &Execution,
+    locale: PromptLocale,
 ) -> Option<(String, Arc<Ir>)> {
     let revision = match store.revisions().get_by_id(org, execution.revision_id) {
         Ok(revision) => revision,
@@ -297,7 +299,7 @@ pub(crate) fn block_of_execution(
     };
     let ir = load_ir(adjustments, &flow, &revision)?;
     let state = state_of_execution(&ir, execution, Vec::new())?;
-    Some((render_block(&ir, &state), ir))
+    Some((render_block_with_locale(&ir, &state, locale), ir))
 }
 
 pub(crate) struct LoadOfAction {
@@ -493,39 +495,49 @@ pub(crate) fn start(
     }
 }
 
-pub(crate) fn block_catalog(flows: &[JevFlow], tool: bool) -> Option<String> {
+pub(crate) fn block_catalog(flows: &[JevFlow], tool: bool, locale: PromptLocale) -> Option<String> {
     if flows.is_empty() {
         return None;
     }
+    let text = ContextText::of(locale);
     let mut block = String::with_capacity(120 + flows.len() * 200);
     block.push_str(ABRE_FLOWS);
     block.push('\n');
     if tool {
-        block.push_str(&format!(
-            "Service flows released to you. If the customer message asks for one of them, \
-             call {NAME_TOOL_START} with the flow id (a single one) and only then answer.\n"
-        ));
+        block.push_str(&fill(text.flows_tool_intro, &[NAME_TOOL_START]));
     } else {
-        block.push_str(
-            "Service flows available to this company (information; the system is the one that \
-             starts a flow):\n",
-        );
+        block.push_str(text.flows_info_intro);
     }
     for flow in flows {
         let when = flow.when.trim();
         if when.is_empty() {
-            block.push_str(&format!("- {}: {}\n", flow.id, flow.name));
+            block.push_str(&fill(text.flow_line, &[&flow.id, &flow.name]));
         } else {
-            block.push_str(&format!(
-                "- {}: {} — when: {}\n",
-                flow.id,
-                flow.name,
-                a_line(when)
+            block.push_str(&fill(
+                text.flow_line_when,
+                &[&flow.id, &flow.name, &a_line(when)],
             ));
         }
     }
     block.push_str(CLOSES_FLOWS);
     Some(block)
+}
+
+fn fill(template: &str, args: &[&str]) -> String {
+    let mut output = String::with_capacity(template.len() + 32);
+    let mut rest = template;
+    for arg in args {
+        match rest.split_once("{}") {
+            Some((head, tail)) => {
+                output.push_str(head);
+                output.push_str(arg);
+                rest = tail;
+            }
+            None => break,
+        }
+    }
+    output.push_str(rest);
+    output
 }
 
 fn a_line(text: &str) -> String {
@@ -564,6 +576,7 @@ fn record_started(execution: &Execution, ir: &Ir) -> Value {
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn decide(
     adjustments: &AdjustmentsFlow,
     store: &Store,
@@ -572,12 +585,13 @@ pub(crate) fn decide(
     jev: Option<&JevResult>,
     g9_linked: bool,
     tool_of_beginning: bool,
+    locale: PromptLocale,
 ) -> FlowOutcome {
     let Some(preparation) = preparation else {
         return FlowOutcome::without_flow();
     };
     if let Some(active) = preparation.active.as_ref() {
-        return match block_of_execution(adjustments, store, org, active) {
+        return match block_of_execution(adjustments, store, org, active, locale) {
             Some((block, ir)) => FlowOutcome {
                 text: Some(block),
                 outcome_record: Some(json!({
@@ -621,7 +635,7 @@ pub(crate) fn decide(
             None,
         ) {
             Ok(Beginning::Open { execution, effects }) => {
-                let block = block_of_execution(adjustments, store, org, &execution);
+                let block = block_of_execution(adjustments, store, org, &execution, locale);
                 match block {
                     Some((text, ir)) => FlowOutcome {
                         text: Some(apply_note_of_effect(text, effects)),
@@ -648,7 +662,7 @@ pub(crate) fn decide(
                 );
                 match store.executions().active_of_case(org, preparation.case.id) {
                     Ok(Some(active)) => {
-                        let block = block_of_execution(adjustments, store, org, &active);
+                        let block = block_of_execution(adjustments, store, org, &active, locale);
                         FlowOutcome {
                             text: block.map(|(text, _)| text),
                             outcome_record: Some(json!({
@@ -680,7 +694,7 @@ pub(crate) fn decide(
                     "G9 chose a flow that the validation refused; the catalog goes to the prompt"
                 );
                 FlowOutcome {
-                    text: block_catalog(&preparation.released, tool_of_beginning),
+                    text: block_catalog(&preparation.released, tool_of_beginning, locale),
                     outcome_record: Some(json!({
                         "result": "not_started",
                         "flow": slug,
@@ -693,7 +707,7 @@ pub(crate) fn decide(
             Err(error) => {
                 tracing::warn!(error = %error, flow = slug, "error starting the flow chosen by G9");
                 FlowOutcome {
-                    text: block_catalog(&preparation.released, tool_of_beginning),
+                    text: block_catalog(&preparation.released, tool_of_beginning, locale),
                     outcome_record: Some(json!({
                         "result": "failed",
                         "flow": slug,
@@ -716,13 +730,13 @@ pub(crate) fn decide(
             ..FlowOutcome::default()
         },
         NoStartReason::Failed => FlowOutcome {
-            text: block_catalog(&preparation.released, tool_of_beginning),
+            text: block_catalog(&preparation.released, tool_of_beginning, locale),
             outcome_record: Some(outcome_record("fallback")),
             ..FlowOutcome::default()
         }
         .reservation(),
         NoStartReason::NotAsked => FlowOutcome {
-            text: block_catalog(&preparation.released, tool_of_beginning),
+            text: block_catalog(&preparation.released, tool_of_beginning, locale),
             outcome_record: Some(outcome_record("reservation")),
             ..FlowOutcome::default()
         }

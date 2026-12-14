@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use super::tools::{DefaultRegistry, InternalTool, ToolContext, ToolFuture};
 use crate::config_hot::HotAgent;
+use crate::locales::ToolsText;
 
 pub const NAME_TOOL: &str = "transferir";
 
@@ -39,12 +40,28 @@ pub(super) fn amend_offered(offered: &mut Vec<Tool>, hot_agent: &HotAgent, chann
     if situations.is_empty() {
         return;
     }
+    let template = ToolsText::of(hot_agent.locale).transfer_situations;
     for tool in offered.iter_mut().filter(|tool| tool.name == NAME_TOOL) {
-        tool.description.push_str(&format!(
-            " Transfer when any of these situations applies: {}.",
-            situations.join("; ")
-        ));
+        tool.description
+            .push_str(&fill(template, &[&situations.join("; ")]));
     }
+}
+
+fn fill(template: &str, args: &[&str]) -> String {
+    let mut output = String::with_capacity(template.len() + 32);
+    let mut rest = template;
+    for arg in args {
+        match rest.split_once("{}") {
+            Some((head, tail)) => {
+                output.push_str(head);
+                output.push_str(arg);
+                rest = tail;
+            }
+            None => break,
+        }
+    }
+    output.push_str(rest);
+    output
 }
 
 struct TransferTool(Arc<Store>);
@@ -162,7 +179,7 @@ fn reason_of(arguments: &Value) -> Result<String, String> {
 mod tests {
     use super::*;
     use poph_store::Status;
-    use poph_types::{AgentId, OrgId};
+    use poph_types::{AgentId, OrgId, PromptLocale};
 
     fn hot_agent() -> HotAgent {
         HotAgent {
@@ -197,6 +214,7 @@ mod tests {
             instructions: None,
             structured: None,
             markdown: String::new(),
+            locale: PromptLocale::En,
             tools: vec![NAME_TOOL.to_owned()],
             top_k: 0,
             cutoff: 0.0,

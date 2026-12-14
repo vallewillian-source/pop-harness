@@ -125,6 +125,7 @@ impl TurnEngine {
             catalog_of_products: hot.tool_enabled("buscar_produto"),
             product_chosen: None,
             flows: None,
+            locale: hot.locale,
         }
         .build();
         let turns = tool_history::conversation_turns(&self.store, org, id);

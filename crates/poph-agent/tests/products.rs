@@ -10,7 +10,7 @@ use poph_rag::{Embedder, FakeEmbedder, Index, IndexConfig};
 use poph_store::{
     NewAgent, NewCategory, NewOrg, NewProduct, Product, ProductChange, Status, Store,
 };
-use poph_types::{AgentId, ConversationId, OrgId, ProductCategoryId, TurnId};
+use poph_types::{AgentId, ConversationId, OrgId, ProductCategoryId, PromptLocale, TurnId};
 
 struct Scenario {
     folder: PathBuf,
@@ -159,6 +159,7 @@ fn context(scenario: &Scenario, usage: Arc<UseTools>) -> ToolContext {
         conversation: ConversationId::generate(),
         agent: scenario.agent,
         turn: TurnId::generate(),
+        locale: PromptLocale::En,
         usage,
     }
 }
@@ -186,10 +187,10 @@ async fn tool_respects_d04_returns_price_record() {
     assert_eq!(registration.names(), vec![NAME_TOOL.to_owned()]);
 
     assert!(
-        offered(&registration, &[]).is_empty(),
+        offered(&registration, &[], PromptLocale::En).is_empty(),
         "D-04: without the enabling, the tool is not offered"
     );
-    let enabled = offered(&registration, &[NAME_TOOL.to_owned()]);
+    let enabled = offered(&registration, &[NAME_TOOL.to_owned()], PromptLocale::En);
     assert_eq!(enabled.len(), 1);
     assert_eq!(enabled[0].name, NAME_TOOL);
 
