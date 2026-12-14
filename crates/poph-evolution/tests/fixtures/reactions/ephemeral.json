@@ -1,0 +1,30 @@
+{
+  "id": "MSG-OTHER-0301",
+  "key": {
+    "id": "MSG-REACTION-EPHEMERAL",
+    "fromMe": true,
+    "remoteJid": "5511000000000@s.whatsapp.net"
+  },
+  "pushName": "Test",
+  "messageType": "reactionMessage",
+  "message": {
+    "ephemeralMessage": {
+      "message": {
+        "reactionMessage": {
+          "key": {
+            "id": "MSG-TARGET-0300",
+            "fromMe": true,
+            "remoteJid": "5511000000000@s.whatsapp.net"
+          },
+          "text": "👍",
+          "senderTimestampMs": 1797226656000
+        }
+      }
+    }
+  },
+  "messageTimestamp": 1797226656,
+  "instanceId": "00000000-0000-0000-0000-000000000000",
+  "source": "web",
+  "contextInfo": null,
+  "MessageUpdate": []
+}

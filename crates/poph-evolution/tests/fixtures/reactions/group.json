@@ -1,0 +1,29 @@
+{
+  "id": "MSG-OTHER-0101",
+  "key": {
+    "id": "MSG-REACTION-GROUP",
+    "fromMe": false,
+    "remoteJid": "120363000000000000@g.us",
+    "participant": "5511000000001@s.whatsapp.net",
+    "participantAlt": "100000000000001@lid"
+  },
+  "pushName": "Participant One",
+  "messageType": "reactionMessage",
+  "message": {
+    "reactionMessage": {
+      "key": {
+        "id": "MSG-TARGET-0100",
+        "fromMe": false,
+        "remoteJid": "120363000000000000@g.us",
+        "participant": "5511000000002@s.whatsapp.net"
+      },
+      "text": "👍",
+      "senderTimestampMs": 1797226650000
+    }
+  },
+  "messageTimestamp": 1797226650,
+  "instanceId": "00000000-0000-0000-0000-000000000000",
+  "source": "web",
+  "contextInfo": null,
+  "MessageUpdate": []
+}

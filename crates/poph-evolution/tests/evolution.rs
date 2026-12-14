@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use poph_evolution::{
     ATTACHMENT_CAP, AttachmentSource, ChannelConfig, ConfigEvolution, DiskBlobs, EvolutionClient,
-    EvolutionError, WhatsAppEvolution, check_secret, interpret,
+    EvolutionError, ReactionKey, WhatsAppEvolution, check_secret, interpret,
 };
 use poph_types::{
     EventSink, Integration, IntegrationError, IntegrationEvent, IntegrationId, IntegrationState,
@@ -1100,5 +1100,116 @@ async fn owner_phone_matches_the_top_level_name_evolution_237_answers() {
         client.owner_phone().await.as_deref(),
         Some("5511999998888"),
         "the matching instance wins, not the last one of the list"
+    );
+}
+
+fn reaction_fixture(name: &str) -> Value {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/reactions")
+        .join(name);
+    serde_json::from_str(&std::fs::read_to_string(path).expect("reaction fixture"))
+        .expect("reaction fixture is JSON")
+}
+
+#[tokio::test]
+async fn reaction_send_and_lookup_follow_the_measured_contract() {
+    let own = "5511000000000@s.whatsapp.net";
+    let sent = json!({
+        "key": {"id": "MSG-REACTION-ADD", "remoteJid": own, "fromMe": true},
+        "pushName": "Test",
+        "status": "PENDING",
+        "message": {
+            "reactionMessage": {
+                "key": {"id": "MSG-TARGET-0001", "remoteJid": own, "fromMe": true},
+                "text": "👍",
+                "senderTimestampMs": 1_797_226_636_157u64
+            }
+        },
+        "messageType": "reactionMessage",
+        "messageTimestamp": 1_797_226_636u64,
+        "instanceId": "00000000-0000-0000-0000-000000000000",
+        "source": "web"
+    });
+    let page = json!({"messages": reaction_fixture("find_page.json")});
+    let (url, received) = server(vec![ok(sent.clone()), ok(sent.clone()), ok(sent), ok(page)]);
+    let client = client(&url);
+    let key = ReactionKey {
+        id: "MSG-TARGET-0001".to_owned(),
+        remote_jid: own.to_owned(),
+        from_me: true,
+    };
+
+    let add = client
+        .send_reaction(&key, None, "👍")
+        .await
+        .expect("reaction add");
+    assert_eq!(add.envelope_id.as_deref(), Some("MSG-REACTION-ADD"));
+    assert_eq!(add.timestamp_seconds, Some(1_797_226_636));
+
+    client
+        .send_reaction(&key, None, "")
+        .await
+        .expect("reaction removal");
+    client
+        .send_reaction(&key, Some("5511000000001@s.whatsapp.net"), "❤️")
+        .await
+        .expect("group reaction");
+
+    let since = 1_797_226_000_000i64;
+    let until = 1_797_227_000_000i64;
+    let page = client
+        .find_reactions("5511000000000", since, until, 1)
+        .await
+        .expect("reaction lookup");
+    assert_eq!(page.raw["messages"]["total"], json!(3));
+    assert_eq!(page.records.len(), 3);
+    assert_eq!(page.records[0].envelope_id, "MSG-REACTION-REMOVE");
+    assert_eq!(page.records[0].emoji, "");
+    assert_eq!(page.records[1].envelope_id, "MSG-REACTION-ADD");
+    assert_eq!(page.records[1].emoji, "👍");
+    assert_eq!(page.records[1].ts_ms, 1_797_226_636_157);
+    assert_eq!(page.records[2].envelope_id, "MSG-REACTION-CHANGE");
+    assert_eq!(page.records[2].emoji, "❤️");
+    assert_eq!(page.records[0].target_id, "MSG-TARGET-0001");
+    assert_eq!(page.records[0].chat, "5511000000000");
+
+    let requests = received.lock().unwrap();
+    assert_eq!(requests.len(), 4);
+    assert_eq!(requests[0].method(), "POST");
+    assert_eq!(requests[0].path(), "/message/sendReaction/pop-atende");
+    assert_eq!(
+        requests[0].body_json(),
+        json!({
+            "key": {
+                "id": "MSG-TARGET-0001",
+                "remoteJid": own,
+                "fromMe": true
+            },
+            "reaction": "👍"
+        })
+    );
+    assert_eq!(requests[1].body_json()["reaction"], json!(""));
+    assert!(requests[1].body_json()["key"].get("participant").is_none());
+    assert_eq!(requests[2].body_json()["reaction"], json!("❤️"));
+    assert_eq!(
+        requests[2].body_json()["key"]["participant"],
+        json!("5511000000001@s.whatsapp.net")
+    );
+    assert_eq!(requests[3].method(), "POST");
+    assert_eq!(requests[3].path(), "/chat/findMessages/pop-atende");
+    assert_eq!(
+        requests[3].body_json(),
+        json!({
+            "where": {
+                "messageType": "reactionMessage",
+                "key": {
+                    "remoteJid": "5511000000000",
+                    "remoteJidAlt": "5511000000000"
+                },
+                "messageTimestamp": {"gte": since, "lte": until}
+            },
+            "page": 1,
+            "offset": 50
+        })
     );
 }

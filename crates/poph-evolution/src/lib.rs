@@ -6,12 +6,13 @@ pub mod webhook;
 
 pub use client::{
     ATTACHMENT_CAP, ConfigEvolution, DEFAULT_BODY_CAP, DownloadedAttachment, EvolutionClient,
-    Pairing,
+    Pairing, REACTION_PAGE_SIZE, ReactionKey, ReactionPage, ReactionSent,
 };
 pub use error::EvolutionError;
 pub use integration::{AttachmentSource, ChannelConfig, DiskBlobs, WhatsAppEvolution};
 pub use text::{TEXT_LIMIT, to_whatsapp, truncate};
 pub use webhook::{
-    AttachmentToDownload, Decision, IgnoreReason, Policy, ReceivedEntry, SECRET_HEADER,
-    WebhookError, check_secret, embedded_attachment, interpret,
+    AttachmentToDownload, Decision, IgnoreReason, Policy, ReactionEvent, ReactionRecord,
+    ReactorKind, ReceivedEntry, SECRET_HEADER, TimestampPrecision, WebhookError, check_secret,
+    embedded_attachment, interpret, reaction_record,
 };
