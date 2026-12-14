@@ -3,6 +3,7 @@ use std::process::ExitCode;
 
 use clap::{Args, Subcommand};
 use poph_agent::compose_secure_instructions;
+use poph_agent::composer::effective_instructions_text;
 use poph_store::{Agent, AgentChange, Instructions, NewAgent, Page, Status, Store};
 use poph_types::{
     AgentId, DepartmentId, HarnessConfig, OrgId, ProductCategoryId, StructuredInstructions,
@@ -485,10 +486,11 @@ fn show(store: &Store, org: OrgId, args: AgentReference) -> ExitCode {
                 "\ninstructions (version {}, derived from JSON: {})",
                 instructions.version, instructions.derived_from_json
             );
-            if instructions.markdown.is_empty() {
+            let markdown = effective_instructions_text(&instructions);
+            if markdown.is_empty() {
                 println!("(empty composed text)");
             } else {
-                println!("\n{}", instructions.markdown);
+                println!("\n{markdown}");
             }
         }
         None => println!("\nno instructions written (use `poph instructions create`)."),
@@ -702,7 +704,10 @@ fn show_instructions(store: &Store, org: OrgId, args: AgentReference) -> ExitCod
                     "\nstructured:\n{}",
                     format_structured_json(&instructions.structured_json)
                 );
-                println!("\nmarkdown:\n{}", instructions.markdown);
+                println!(
+                    "\nmarkdown:\n{}",
+                    effective_instructions_text(&instructions)
+                );
             }
             ExitCode::SUCCESS
         }
@@ -984,7 +989,7 @@ fn instructions_json(instructions: &Instructions) -> Value {
         "org_id": instructions.org_id.to_string(),
         "structured": serde_json::from_str::<Value>(&instructions.structured_json)
             .unwrap_or_else(|_| json!(instructions.structured_json)),
-        "markdown": instructions.markdown,
+        "markdown": effective_instructions_text(instructions),
         "derived_from_json": instructions.derived_from_json,
         "version": instructions.version,
         "created_at": instructions.created_at,

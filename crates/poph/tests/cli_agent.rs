@@ -202,7 +202,7 @@ fn cli_creates_agent_with_instructions_and_lists_showing_the_composed_text() {
         markdown, expected,
         "a CLI precisa gravar o texto do compositor"
     );
-    assert!(markdown.contains("# Bia, attendant at Smile Alive Clinic"));
+    assert!(markdown.contains("# Bia, attendant na empresa Smile Alive Clinic"));
     assert!(markdown.contains("- `consultar_base` — clinic questions"));
     assert!(
         !markdown.contains("buscar_produto"),
@@ -561,4 +561,86 @@ fn product_category_link_stays_scoped_by_org() {
     ]);
     assert_eq!(crossed.status.code(), Some(1));
     assert!(text(&crossed.stderr).contains("not found"));
+}
+
+#[test]
+fn agent_show_recomposes_a_stale_derived_row_without_rewriting_it() {
+    let scenario = Scenario::new("locale-show");
+    let org_slug = scenario.slug.clone();
+    let created = scenario.poph(&[
+        "--org",
+        &org_slug,
+        "agent",
+        "create",
+        "--name",
+        "Bia Locale",
+    ]);
+    assert!(created.status.success(), "{}", text(&created.stderr));
+
+    let mut english =
+        StructuredInstructions::from_tolerant_json(INSTRUCTIONS).expect("instructions JSON");
+    english.tone.language = "en".to_owned();
+    let stale = compose_secure_instructions(&english);
+    let expected = compose_secure_instructions(
+        &StructuredInstructions::from_tolerant_json(INSTRUCTIONS).expect("instructions JSON"),
+    );
+
+    let (org_id, agent_id) = {
+        let store = Store::open_at(
+            &scenario.data_dir().join("harness.db"),
+            &scenario.data_dir().join("rag.db"),
+        )
+        .expect("opens the database");
+        let org = store.orgs().by_slug(&org_slug).expect("org exists");
+        let agent = store
+            .agents()
+            .by_slug(org.id, "bia-locale")
+            .expect("agent exists");
+        store
+            .instructions()
+            .save(org.id, agent.id, 0, INSTRUCTIONS, &stale, true)
+            .expect("stale row saved");
+        (org.id, agent.id)
+    };
+
+    let shown = scenario.poph(&["--org", &org_slug, "agent", "show", "bia-locale", "--json"]);
+    assert!(shown.status.success(), "{}", text(&shown.stderr));
+    let json: Value = serde_json::from_slice(&shown.stdout).expect("show JSON");
+    assert_eq!(json["agent"]["instructions"]["markdown"], expected);
+    assert_ne!(json["agent"]["instructions"]["markdown"], stale);
+
+    let plain = scenario.poph(&["--org", &org_slug, "agent", "show", "bia-locale"]);
+    assert!(plain.status.success(), "{}", text(&plain.stderr));
+    assert!(text(&plain.stdout).contains(&expected));
+
+    let instructions_shown = scenario.poph(&[
+        "--org",
+        &org_slug,
+        "instructions",
+        "show",
+        "bia-locale",
+        "--json",
+    ]);
+    assert!(
+        instructions_shown.status.success(),
+        "{}",
+        text(&instructions_shown.stderr)
+    );
+    let json: Value =
+        serde_json::from_slice(&instructions_shown.stdout).expect("instructions show JSON");
+    assert_eq!(json["instructions"]["markdown"], expected);
+
+    let store = Store::open_at(
+        &scenario.data_dir().join("harness.db"),
+        &scenario.data_dir().join("rag.db"),
+    )
+    .expect("opens the database");
+    let after = store
+        .instructions()
+        .get(org_id, agent_id)
+        .expect("row still exists");
+    assert_eq!(after.markdown, stale);
+    assert_eq!(after.structured_json, INSTRUCTIONS);
+    assert_eq!(after.version, 1);
+    assert!(after.derived_from_json);
 }

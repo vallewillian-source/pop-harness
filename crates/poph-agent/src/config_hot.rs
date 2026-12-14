@@ -6,6 +6,7 @@ use moka::sync::Cache;
 use poph_store::{Agent, Instructions, Store};
 use poph_types::{AgentId, OrgId, PromptLocale, StructuredInstructions};
 
+use crate::composer::effective_instructions_text;
 use crate::error::{AgentError, TransitionOutcome};
 use crate::metrics::MetricsMemory;
 
@@ -180,7 +181,7 @@ fn build(agent: Agent, instructions: Option<Instructions>) -> HotAgent {
         .unwrap_or_default();
     let markdown = instructions
         .as_ref()
-        .map(|instructions| instructions.markdown.clone())
+        .map(effective_instructions_text)
         .unwrap_or_default();
     let locale = instructions
         .as_ref()
