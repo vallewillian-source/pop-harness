@@ -349,7 +349,7 @@ export function EmojiPicker({ open, onOpenChange, onSelect }: EmojiPickerProps) 
                             }
                             onClick={() => setTone(index)}
                         >
-                            {index === 0 ? "✋" : ["🏻", "🏼", "🏽", "🏾", "🏿"][index - 1]}
+                            {["✋", "✋🏻", "✋🏼", "✋🏽", "✋🏾", "✋🏿"][index]}
                         </button>
                     ))}
                 </div>
