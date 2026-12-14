@@ -26,6 +26,54 @@ pub struct Policy {
     pub accept_from_me: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReactorKind {
+    Account,
+    Contact,
+    Participant,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimestampPrecision {
+    Milliseconds,
+    Seconds,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReactionEvent {
+    pub integration: IntegrationId,
+    pub envelope_id: String,
+    pub target_id: String,
+    pub target_from_me: bool,
+    pub emoji: String,
+    pub reactor_kind: ReactorKind,
+    pub reactor_phone: Option<String>,
+    pub reactor_lid: Option<String>,
+    pub chat: String,
+    pub chat_alias: Option<String>,
+    pub participant: Option<String>,
+    pub push_name: Option<String>,
+    pub ts_ms: i64,
+    pub precision: TimestampPrecision,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReactionRecord {
+    pub envelope_id: String,
+    pub target_id: String,
+    pub target_from_me: bool,
+    pub emoji: String,
+    pub reactor_kind: ReactorKind,
+    pub reactor_phone: Option<String>,
+    pub reactor_lid: Option<String>,
+    pub chat: String,
+    pub chat_alias: Option<String>,
+    pub participant: Option<String>,
+    pub push_name: Option<String>,
+    pub ts_ms: i64,
+    pub precision: TimestampPrecision,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct AttachmentToDownload {
     pub name: String,
@@ -51,6 +99,7 @@ impl ReceivedEntry {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Decision {
     Inbound(ReceivedEntry),
+    Reaction(ReactionEvent),
     State(StateEvent),
     Ignored(IgnoreReason),
 }
@@ -67,6 +116,8 @@ pub enum IgnoreReason {
     MissingTimestamp,
     NewsletterSender,
     StatusBroadcast,
+    MalformedReaction,
+    ChatMismatch,
 }
 
 pub fn check_secret(expected: &Secret, received: Option<&str>) -> Result<(), WebhookError> {
@@ -124,6 +175,15 @@ pub fn interpret(integration: IntegrationId, body: &Value, policy: &Policy) -> D
     if jid.ends_with("@newsletter") {
         return Decision::Ignored(IgnoreReason::NewsletterSender);
     }
+
+    let content = unwrap_message(data.get("message").cloned().unwrap_or(Value::Null));
+    if let Some(reaction) = content.get("reactionMessage") {
+        return match reaction_details(&data, &key, reaction) {
+            Ok(details) => Decision::Reaction(details.into_event(integration)),
+            Err(reason) => Decision::Ignored(reason),
+        };
+    }
+
     let from_me = key.get("fromMe").and_then(Value::as_bool).unwrap_or(false);
     if from_me && !policy.accept_from_me {
         return Decision::Ignored(IgnoreReason::FromMe);
@@ -132,25 +192,9 @@ pub fn interpret(integration: IntegrationId, body: &Value, policy: &Policy) -> D
         return Decision::Ignored(IgnoreReason::MissingTimestamp);
     };
 
-    let content = unwrap_message(data.get("message").cloned().unwrap_or(Value::Null));
-    let group = jid.ends_with("@g.us");
-    let effective_jid = if jid.ends_with("@lid") {
-        text_in(&key, "remoteJidAlt").unwrap_or_else(|| jid.clone())
-    } else {
-        jid.clone()
-    };
-    let peer = if group {
-        jid.clone()
-    } else if jid.ends_with("@lid") && effective_jid != jid {
-        jid_number(&effective_jid)
-    } else if jid.ends_with("@lid") {
-        jid.clone()
-    } else {
-        jid_number(&jid)
-    };
-    if peer.is_empty() {
+    let Some((peer, _, group)) = chat_peer(&key) else {
         return Decision::Ignored(IgnoreReason::MissingSender);
-    }
+    };
     let sender = if group {
         text_in(&key, "participant")
     } else {
@@ -227,6 +271,280 @@ pub fn interpret(integration: IntegrationId, body: &Value, policy: &Policy) -> D
     };
 
     Decision::Inbound(ReceivedEntry { event, attachments })
+}
+
+pub fn reaction_record(record: &Value) -> Option<ReactionRecord> {
+    let key = record.get("key")?;
+    let content = unwrap_message(record.get("message").cloned().unwrap_or(Value::Null));
+    let reaction = content.get("reactionMessage")?;
+    reaction_details(record, key, reaction)
+        .ok()
+        .map(ReactionDetails::into_record)
+}
+
+struct ReactionDetails {
+    envelope_id: String,
+    target_id: String,
+    target_from_me: bool,
+    emoji: String,
+    reactor_kind: ReactorKind,
+    reactor_phone: Option<String>,
+    reactor_lid: Option<String>,
+    chat: String,
+    chat_alias: Option<String>,
+    participant: Option<String>,
+    push_name: Option<String>,
+    ts_ms: i64,
+    precision: TimestampPrecision,
+}
+
+impl ReactionDetails {
+    fn into_event(self, integration: IntegrationId) -> ReactionEvent {
+        ReactionEvent {
+            integration,
+            envelope_id: self.envelope_id,
+            target_id: self.target_id,
+            target_from_me: self.target_from_me,
+            emoji: self.emoji,
+            reactor_kind: self.reactor_kind,
+            reactor_phone: self.reactor_phone,
+            reactor_lid: self.reactor_lid,
+            chat: self.chat,
+            chat_alias: self.chat_alias,
+            participant: self.participant,
+            push_name: self.push_name,
+            ts_ms: self.ts_ms,
+            precision: self.precision,
+        }
+    }
+
+    fn into_record(self) -> ReactionRecord {
+        ReactionRecord {
+            envelope_id: self.envelope_id,
+            target_id: self.target_id,
+            target_from_me: self.target_from_me,
+            emoji: self.emoji,
+            reactor_kind: self.reactor_kind,
+            reactor_phone: self.reactor_phone,
+            reactor_lid: self.reactor_lid,
+            chat: self.chat,
+            chat_alias: self.chat_alias,
+            participant: self.participant,
+            push_name: self.push_name,
+            ts_ms: self.ts_ms,
+            precision: self.precision,
+        }
+    }
+}
+
+fn reaction_details(
+    data: &Value,
+    envelope_key: &Value,
+    reaction: &Value,
+) -> Result<ReactionDetails, IgnoreReason> {
+    if !reaction.is_object() {
+        return Err(IgnoreReason::MalformedReaction);
+    }
+    let target_key = reaction
+        .get("key")
+        .filter(|key| key.is_object())
+        .ok_or(IgnoreReason::MalformedReaction)?;
+    let target_id = text_in(target_key, "id").ok_or(IgnoreReason::MalformedReaction)?;
+    let target_jid = text_in(target_key, "remoteJid").ok_or(IgnoreReason::MalformedReaction)?;
+    if target_jid == "status@broadcast" {
+        return Err(IgnoreReason::StatusBroadcast);
+    }
+    if target_jid.ends_with("@newsletter") {
+        return Err(IgnoreReason::NewsletterSender);
+    }
+    if !same_chat(envelope_key, target_key) {
+        return Err(IgnoreReason::ChatMismatch);
+    }
+    let envelope_id = text_in(envelope_key, "id").ok_or(IgnoreReason::MissingId)?;
+    let (chat, chat_alias, group) = chat_peer(envelope_key).ok_or(IgnoreReason::MissingSender)?;
+    let from_me = envelope_key
+        .get("fromMe")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let target_from_me = target_key
+        .get("fromMe")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let participant = if group {
+        text_in(envelope_key, "participant")
+    } else {
+        None
+    };
+    let participant_alt = if group {
+        text_in(envelope_key, "participantAlt")
+    } else {
+        None
+    };
+    let reactor_kind = if from_me {
+        ReactorKind::Account
+    } else if group {
+        ReactorKind::Participant
+    } else {
+        ReactorKind::Contact
+    };
+    let (reactor_phone, reactor_lid) = match reactor_kind {
+        ReactorKind::Account => {
+            if group {
+                jid_forms(participant.as_deref(), participant_alt.as_deref())
+            } else {
+                (None, None)
+            }
+        }
+        ReactorKind::Contact => jid_forms(
+            text_in(envelope_key, "remoteJid").as_deref(),
+            text_in(envelope_key, "remoteJidAlt").as_deref(),
+        ),
+        ReactorKind::Participant => {
+            if participant.is_none() {
+                return Err(IgnoreReason::MissingSender);
+            }
+            jid_forms(participant.as_deref(), participant_alt.as_deref())
+        }
+    };
+    let emoji = match reaction.get("text") {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(text)) => text.clone(),
+        Some(_) => return Err(IgnoreReason::MalformedReaction),
+    };
+    let (ts_ms, precision) = match reaction.get("senderTimestampMs") {
+        Some(value) if !value.is_null() => timestamp_precision(value).unwrap_or((
+            timestamp_ms(data).ok_or(IgnoreReason::MissingTimestamp)?,
+            TimestampPrecision::Seconds,
+        )),
+        _ => (
+            timestamp_ms(data).ok_or(IgnoreReason::MissingTimestamp)?,
+            TimestampPrecision::Seconds,
+        ),
+    };
+    let push_name = text_in(data, "pushName").map(|name| name.trim().to_owned());
+    Ok(ReactionDetails {
+        envelope_id,
+        target_id,
+        target_from_me,
+        emoji,
+        reactor_kind,
+        reactor_phone,
+        reactor_lid,
+        chat,
+        chat_alias,
+        participant,
+        push_name,
+        ts_ms,
+        precision,
+    })
+}
+
+fn chat_peer(key: &Value) -> Option<(String, Option<String>, bool)> {
+    let jid = text_in(key, "remoteJid")?;
+    let alt = text_in(key, "remoteJidAlt");
+    let group = jid.ends_with("@g.us");
+    let effective_jid = if jid.ends_with("@lid") {
+        alt.clone().unwrap_or_else(|| jid.clone())
+    } else {
+        jid.clone()
+    };
+    let peer = if group {
+        jid.clone()
+    } else if jid.ends_with("@lid") && effective_jid != jid {
+        jid_number(&effective_jid)
+    } else if jid.ends_with("@lid") {
+        jid.clone()
+    } else {
+        jid_number(&jid)
+    };
+    if peer.is_empty() {
+        return None;
+    }
+    let alias = [Some(jid.as_str()), alt.as_deref()]
+        .into_iter()
+        .flatten()
+        .find(|candidate| candidate.ends_with("@lid"))
+        .map(str::to_owned);
+    Some((peer, alias, group))
+}
+
+fn same_chat(envelope: &Value, target: &Value) -> bool {
+    let envelope_jid = text_in(envelope, "remoteJid");
+    let target_jid = text_in(target, "remoteJid");
+    if envelope_jid.is_none() || target_jid.is_none() {
+        return false;
+    }
+    let envelope_forms = [envelope_jid, text_in(envelope, "remoteJidAlt")];
+    let target_forms = [target_jid, text_in(target, "remoteJidAlt")];
+    envelope_forms.iter().flatten().any(|left| {
+        target_forms
+            .iter()
+            .flatten()
+            .any(|right| normalized_jid(left) == normalized_jid(right))
+    })
+}
+
+fn normalized_jid(jid: &str) -> String {
+    let (local, domain) = jid.split_once('@').unwrap_or((jid, ""));
+    let local = local.split(':').next().unwrap_or_default();
+    if domain.is_empty() {
+        local.to_owned()
+    } else {
+        format!("{local}@{domain}")
+    }
+}
+
+fn jid_forms(primary: Option<&str>, alt: Option<&str>) -> (Option<String>, Option<String>) {
+    let mut phone = None;
+    let mut lid = None;
+    for jid in primary.into_iter().chain(alt) {
+        let jid = jid.trim();
+        if jid.is_empty() {
+            continue;
+        }
+        if jid.ends_with("@lid") {
+            lid.get_or_insert_with(|| jid.to_owned());
+        } else if !jid.ends_with("@g.us")
+            && !jid.ends_with("@newsletter")
+            && jid != "status@broadcast"
+        {
+            let digits = jid_number(jid);
+            if !digits.is_empty() {
+                phone.get_or_insert(digits);
+            }
+        }
+    }
+    (phone, lid)
+}
+
+fn timestamp_precision(value: &Value) -> Option<(i64, TimestampPrecision)> {
+    let raw = long_value(value).or_else(|| {
+        let low = value.get("low").and_then(long_value)?;
+        let high = value.get("high").and_then(long_value)?;
+        let combined = ((high as u64 & 0xFFFF_FFFF) << 32) | (low as u64 & 0xFFFF_FFFF);
+        i64::try_from(combined).ok()
+    })?;
+    if raw <= 0 {
+        return None;
+    }
+    if raw.unsigned_abs() > 10_000_000_000 {
+        Some((raw, TimestampPrecision::Milliseconds))
+    } else {
+        raw.checked_mul(1000)
+            .map(|milliseconds| (milliseconds, TimestampPrecision::Seconds))
+    }
+}
+
+fn long_value(value: &Value) -> Option<i64> {
+    if let Some(number) = value.as_i64() {
+        return Some(number);
+    }
+    if let Some(number) = value.as_u64() {
+        return i64::try_from(number).ok();
+    }
+    value
+        .as_str()
+        .and_then(|text| text.trim().parse::<i64>().ok())
 }
 
 pub fn embedded_attachment(name: &str, mime: &str, bytes: &[u8]) -> InboundAttachment {

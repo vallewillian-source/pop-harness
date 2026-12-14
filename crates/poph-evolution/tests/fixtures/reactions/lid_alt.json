@@ -1,0 +1,28 @@
+{
+  "id": "MSG-OTHER-0203",
+  "key": {
+    "id": "MSG-REACTION-LID-ALT",
+    "fromMe": false,
+    "remoteJid": "100000000000001@lid",
+    "remoteJidAlt": "5511000000000@s.whatsapp.net"
+  },
+  "pushName": "Alt Contact",
+  "messageType": "reactionMessage",
+  "message": {
+    "reactionMessage": {
+      "key": {
+        "id": "MSG-TARGET-0202",
+        "fromMe": false,
+        "remoteJid": "5511000000000@s.whatsapp.net",
+        "remoteJidAlt": "100000000000001@lid"
+      },
+      "text": "❤️",
+      "senderTimestampMs": 1797226654000
+    }
+  },
+  "messageTimestamp": 1797226654,
+  "instanceId": "00000000-0000-0000-0000-000000000000",
+  "source": "web",
+  "contextInfo": null,
+  "MessageUpdate": []
+}

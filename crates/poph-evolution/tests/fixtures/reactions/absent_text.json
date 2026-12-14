@@ -1,0 +1,25 @@
+{
+  "id": "MSG-OTHER-0001",
+  "key": {
+    "id": "MSG-REACTION-ABSENT",
+    "fromMe": true,
+    "remoteJid": "5511000000000@s.whatsapp.net"
+  },
+  "pushName": "Test",
+  "messageType": "reactionMessage",
+  "message": {
+    "reactionMessage": {
+      "key": {
+        "id": "MSG-TARGET-0001",
+        "fromMe": true,
+        "remoteJid": "5511000000000@s.whatsapp.net"
+      },
+      "senderTimestampMs": 1797226647789
+    }
+  },
+  "messageTimestamp": 1797226647,
+  "instanceId": "00000000-0000-0000-0000-000000000000",
+  "source": "web",
+  "contextInfo": null,
+  "MessageUpdate": []
+}

@@ -515,6 +515,7 @@ pub async fn receive(
             Ok(response)
         }
         Decision::Inbound(inbound) => receive_inbound(&state, &channel, inbound).await,
+        Decision::Reaction(_) => Ok(Json(json!({"received": true, "effect": "reaction"}))),
     }
 }
 

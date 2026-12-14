@@ -8,8 +8,13 @@ use serde_json::{Value, json};
 
 use crate::error::EvolutionError;
 use crate::text::{TEXT_LIMIT, to_whatsapp};
+use crate::webhook::ReactionRecord;
 
 const RETRY_DELAY: Duration = Duration::from_millis(500);
+
+const REACTION_TIMEOUT: Duration = Duration::from_secs(10);
+
+pub const REACTION_PAGE_SIZE: u32 = 50;
 
 pub const ATTACHMENT_CAP: u64 = 16 * 1024 * 1024;
 
@@ -93,6 +98,25 @@ pub struct DownloadedAttachment {
     pub bytes: Vec<u8>,
     pub mime: String,
     pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReactionKey {
+    pub id: String,
+    pub remote_jid: String,
+    pub from_me: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReactionSent {
+    pub envelope_id: Option<String>,
+    pub timestamp_seconds: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReactionPage {
+    pub raw: Value,
+    pub records: Vec<ReactionRecord>,
 }
 
 struct Inner {
@@ -325,6 +349,115 @@ impl EvolutionClient {
             )
             .await?;
         Ok(sent_message_id(&response))
+    }
+
+    pub async fn send_reaction(
+        &self,
+        key: &ReactionKey,
+        participant: Option<&str>,
+        emoji: &str,
+    ) -> Result<ReactionSent, EvolutionError> {
+        let id = key.id.trim();
+        let remote_jid = key.remote_jid.trim();
+        if id.is_empty() {
+            return Err(EvolutionError::InvalidConfiguration(
+                "reaction without the target message id".to_owned(),
+            ));
+        }
+        if remote_jid.is_empty() {
+            return Err(EvolutionError::InvalidConfiguration(
+                "reaction without the target chat".to_owned(),
+            ));
+        }
+        let mut target = json!({
+            "id": id,
+            "remoteJid": remote_jid,
+            "fromMe": key.from_me,
+        });
+        if let Some(participant) = participant.map(str::trim).filter(|value| !value.is_empty()) {
+            target["participant"] = Value::String(participant.to_owned());
+        }
+        let path = format!("/message/sendReaction/{}", self.0.config.instance);
+        let response = tokio::time::timeout(
+            REACTION_TIMEOUT,
+            self.request(
+                reqwest::Method::POST,
+                &path,
+                Some(json!({"key": target, "reaction": emoji})),
+                RetryPolicy::Never,
+                DEFAULT_BODY_CAP,
+            ),
+        )
+        .await
+        .map_err(|_| EvolutionError::Network("the reaction send timed out".to_owned()))??;
+        let envelope_id = response
+            .get("key")
+            .and_then(|key| key.get("id"))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .filter(|value| !value.trim().is_empty());
+        Ok(ReactionSent {
+            envelope_id,
+            timestamp_seconds: integer_value(response.get("messageTimestamp")),
+        })
+    }
+
+    pub async fn find_reactions(
+        &self,
+        chat_jid: &str,
+        since: i64,
+        until: i64,
+        page: u32,
+    ) -> Result<ReactionPage, EvolutionError> {
+        let chat_jid = chat_jid.trim();
+        if chat_jid.is_empty() {
+            return Err(EvolutionError::InvalidConfiguration(
+                "reaction lookup without a chat".to_owned(),
+            ));
+        }
+        if since <= 0 || until < since {
+            return Err(EvolutionError::InvalidConfiguration(
+                "reaction lookup without a valid millisecond window".to_owned(),
+            ));
+        }
+        if page == 0 {
+            return Err(EvolutionError::InvalidConfiguration(
+                "reaction lookup page starts at 1".to_owned(),
+            ));
+        }
+        let path = format!("/chat/findMessages/{}", self.0.config.instance);
+        let raw = self
+            .request(
+                reqwest::Method::POST,
+                &path,
+                Some(json!({
+                    "where": {
+                        "messageType": "reactionMessage",
+                        "key": {
+                            "remoteJid": chat_jid,
+                            "remoteJidAlt": chat_jid,
+                        },
+                        "messageTimestamp": {"gte": since, "lte": until},
+                    },
+                    "page": page,
+                    "offset": REACTION_PAGE_SIZE,
+                })),
+                RetryPolicy::Never,
+                DEFAULT_BODY_CAP,
+            )
+            .await?;
+        let records = raw
+            .get("messages")
+            .and_then(|messages| messages.get("records"))
+            .and_then(Value::as_array)
+            .map(|records| {
+                records
+                    .iter()
+                    .filter_map(crate::webhook::reaction_record)
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(ReactionPage { raw, records })
     }
 
     pub async fn send_attachment(
@@ -864,6 +997,15 @@ fn sent_message_id(body: &Value) -> Option<String> {
     .filter_map(Value::as_str)
     .map(str::to_owned)
     .find(|value| !value.trim().is_empty())
+}
+
+fn integer_value(value: Option<&Value>) -> Option<i64> {
+    let value = value?;
+    value.as_i64().or_else(|| {
+        value
+            .as_str()
+            .and_then(|text| text.trim().parse::<i64>().ok())
+    })
 }
 
 fn truncate_caption(caption: &str) -> String {

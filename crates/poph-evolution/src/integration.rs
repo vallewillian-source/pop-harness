@@ -175,6 +175,7 @@ impl WhatsAppEvolution {
                 let mut guard = self.state.lock().expect("channel state");
                 *guard = IntegrationState::Ready;
             }
+            Decision::Reaction(_) => {}
             Decision::Ignored(_) => {}
         }
         Ok(decision)
@@ -228,6 +229,7 @@ impl WhatsAppEvolution {
                 let event: InboundEvent = inbound.with_attachments(attachments);
                 receiver.receive(poph_types::IntegrationEvent::Inbound(event))
             }
+            Decision::Reaction(_) => {}
             Decision::Ignored(reason) => tracing::debug!(
                 target: "poph_evolution",
                 reason = ?reason,
