@@ -85,6 +85,10 @@ impl Scenario {
             ],
             extra_instructions: "Internal operations notes: never promise above your authority."
                 .to_owned(),
+            tone: poph_types::Tone {
+                language: "en".to_owned(),
+                ..poph_types::Tone::default()
+            },
             ..StructuredInstructions::default()
         };
         store
