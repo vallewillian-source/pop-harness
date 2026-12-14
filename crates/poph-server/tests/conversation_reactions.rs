@@ -757,6 +757,100 @@ async fn put_sets_changes_and_removes_the_account_reaction() {
 }
 
 #[tokio::test]
+async fn noop_on_a_closed_conversation_returns_the_unchanged_state() {
+    let c = Scenario::new("closed-noop").await;
+    let (conversation, message) = c.seed_inbound(c.integration, PEER, "WA-MSG-CLOSED-NOOP");
+    let other = c
+        .seed_inbound(c.integration, PEER, "WA-MSG-CLOSED-NOOP-2")
+        .1;
+    let token = c.org_token(c.org, "op-one");
+    let (base, disable) = serve(c.state()).await;
+    let path = reaction_path(c.org, conversation, message);
+
+    let set = call(
+        &base,
+        "PUT",
+        &path,
+        Some(&token),
+        Some(json!({ "emoji": "👍" })),
+    )
+    .await;
+    assert_eq!(set.status, StatusCode::OK, "{}", set.text);
+    assert_eq!(set.json["revision"], 1);
+
+    c.store
+        .conversations()
+        .close_by_agent(c.org, conversation, c.agent, "done".to_owned())
+        .expect("closes the conversation");
+
+    let again = call(
+        &base,
+        "PUT",
+        &path,
+        Some(&token),
+        Some(json!({ "emoji": "👍" })),
+    )
+    .await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.text);
+    assert_eq!(
+        again.json["revision"], 1,
+        "the same value keeps the revision"
+    );
+    assert_eq!(
+        again.json["can_react"], false,
+        "a closed conversation cannot be reacted to"
+    );
+    assert_eq!(
+        account_group(&again.json).expect("the kept reaction")["emoji"],
+        "👍"
+    );
+    assert_eq!(
+        c.fake.call_count(),
+        1,
+        "the no-op never reaches the channel"
+    );
+
+    let changed = call(
+        &base,
+        "PUT",
+        &path,
+        Some(&token),
+        Some(json!({ "emoji": "❤️" })),
+    )
+    .await;
+    assert_eq!(changed.status, StatusCode::CONFLICT, "{}", changed.text);
+    assert_eq!(changed.json["code"], "conversation_closed");
+
+    let removed = call(&base, "DELETE", &path, Some(&token), None).await;
+    assert_eq!(removed.status, StatusCode::CONFLICT, "{}", removed.text);
+    assert_eq!(removed.json["code"], "conversation_closed");
+
+    let nothing_to_remove = call(
+        &base,
+        "DELETE",
+        &reaction_path(c.org, conversation, other),
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(
+        nothing_to_remove.status,
+        StatusCode::OK,
+        "{}",
+        nothing_to_remove.text
+    );
+    assert_eq!(nothing_to_remove.json["revision"], 0);
+    assert_eq!(nothing_to_remove.json["reactions"], json!([]));
+    assert_eq!(
+        c.fake.call_count(),
+        1,
+        "refusals and no-ops never reach the channel"
+    );
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
 async fn setting_the_current_value_again_is_a_noop() {
     let c = Scenario::new("noop").await;
     let (conversation, message) = c.seed_inbound(c.integration, PEER, "WA-MSG-NOOP");
@@ -977,6 +1071,63 @@ async fn closed_unavailable_disconnected_and_missing_targets_are_refused() {
     );
     assert_eq!(disconnected.json["code"], "channel_disconnected");
 
+    c.store
+        .reactions()
+        .apply(
+            c.org,
+            poph_store::NewReaction {
+                integration_id: c.unconnected,
+                chat_key: "5511666600000",
+                chat_alias: None,
+                target_external_id: "WA-MSG-UNCONNECTED",
+                reactor_key: poph_store::REACTOR_KEY_ACCOUNT,
+                reactor_kind: poph_store::ReactorKind::Account,
+                reactor_alias: None,
+                reactor_name: None,
+                emoji: "👍",
+                source_ts_ms: 1_700_000_000_000,
+                source_ts_precision: poph_store::TimestampPrecision::Millisecond,
+                source_event_id: "env-delete-disconnected",
+                operator_actor_id: None,
+                operator_name: None,
+                source: poph_store::ReactionSource::Webhook,
+                requested_at_ms: None,
+            },
+        )
+        .expect("seeds the current account reaction");
+    let disconnected_delete = call(
+        &base,
+        "DELETE",
+        &reaction_path(c.org, unconnected_conv, unconnected_msg),
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(
+        disconnected_delete.status,
+        StatusCode::CONFLICT,
+        "{}",
+        disconnected_delete.text
+    );
+    assert_eq!(disconnected_delete.json["code"], "channel_disconnected");
+    let conn = rusqlite::Connection::open(c.store.harness_path()).expect("opens the database");
+    let dirty: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM message_reaction_dirty_chats
+              WHERE org_id = ?1 AND integration_id = ?2 AND chat_key = ?3",
+            rusqlite::params![
+                c.org.to_string(),
+                c.unconnected.to_string(),
+                "5511666600000",
+            ],
+            |row| row.get(0),
+        )
+        .expect("counts the dirty chats");
+    assert_eq!(
+        dirty, 0,
+        "a disconnected channel is refused before any send"
+    );
+
     let wrong_conversation = call(
         &base,
         "PUT",
@@ -1122,6 +1273,21 @@ async fn levels_wrong_org_and_unauthenticated_are_refused() {
         .expect("the seeded message");
     assert_eq!(item["can_react"], false, "a read-level caller cannot react");
 
+    let viewer_batch = call(
+        &base,
+        "GET",
+        &batch_path(c.org, conversation, &format!("message_ids={message}")),
+        Some(&viewer),
+        None,
+    )
+    .await;
+    assert_eq!(viewer_batch.status, StatusCode::OK, "{}", viewer_batch.text);
+    assert_eq!(
+        viewer_batch.json["items"][0]["can_react"], false,
+        "the batch read masks can_react for a read-level caller"
+    );
+    assert_eq!(viewer_batch.json["items"][0]["reactions"], json!([]));
+
     let ana = c.external(TENANT_A, "ana", &["operator"]);
     let by_operator = call(
         &base,
@@ -1185,6 +1351,85 @@ async fn device_and_outbound_messages_send_the_stored_key() {
     assert_eq!(calls[1]["key"]["id"], "WA-MSG-OUTBOUND");
     assert_eq!(calls[1]["key"]["remoteJid"], "5511444400000@s.whatsapp.net");
     assert_eq!(calls[1]["key"]["fromMe"], true);
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn client_abort_during_the_send_keeps_the_dirty_mark_and_the_retry_converges() {
+    let c = Scenario::new("abort").await;
+    let (conversation, message) = c.seed_inbound(c.integration, PEER, "WA-MSG-ABORT");
+    let token = c.org_token(c.org, "op-one");
+    let (base, disable) = serve(c.state()).await;
+    let path = reaction_path(c.org, conversation, message);
+
+    c.fake.set_mode(MODE_SLOW);
+    let aborted = {
+        let base = base.clone();
+        let path = path.clone();
+        let token = token.clone();
+        tokio::spawn(async move {
+            call(
+                &base,
+                "PUT",
+                &path,
+                Some(&token),
+                Some(json!({ "emoji": "👍" })),
+            )
+            .await
+        })
+    };
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while c.fake.call_count() == 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the call reaches the channel"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    aborted.abort();
+    let _ = aborted.await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    assert_eq!(
+        c.dirty_chats(PEER),
+        1,
+        "the mark written before the call survives the cancelled future"
+    );
+    let stored = c
+        .store
+        .reactions()
+        .reactions_for(c.org, conversation, &[message])
+        .expect("reads the stored reactions")
+        .remove(&message)
+        .expect("a view for the message");
+    assert_eq!(
+        stored.reactions_revision, 0,
+        "nothing is persisted by the aborted call"
+    );
+    assert!(stored.reactions.is_empty());
+
+    c.fake.set_mode(MODE_SUCCESS);
+    let retried = call(
+        &base,
+        "PUT",
+        &path,
+        Some(&token),
+        Some(json!({ "emoji": "👍" })),
+    )
+    .await;
+    assert_eq!(retried.status, StatusCode::OK, "{}", retried.text);
+    assert_eq!(retried.json["revision"], 1);
+    assert_eq!(
+        c.dirty_chats(PEER),
+        0,
+        "the confirmed retry clears the mark"
+    );
+    assert_eq!(
+        c.fake.call_count(),
+        2,
+        "the aborted attempt and the retry both called"
+    );
 
     let _ = disable.send(());
 }

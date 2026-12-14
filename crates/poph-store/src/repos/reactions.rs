@@ -439,6 +439,30 @@ impl Reactions<'_> {
         })
     }
 
+    pub fn is_dirty(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+        chat_key: &str,
+    ) -> TransitionOutcome<bool> {
+        let text_org = org.to_string();
+        let text_integration = integration.to_string();
+        let chat_key = chat_key.trim().to_owned();
+        self.0.read(move |conn| {
+            let found: Option<i64> = conn
+                .query_row(
+                    "SELECT 1 FROM message_reaction_dirty_chats
+                      WHERE org_id = ?1 AND integration_id = ?2 AND chat_key = ?3
+                      LIMIT 1",
+                    params![text_org, text_integration, chat_key],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(StoreError::from)?;
+            Ok(found.is_some())
+        })
+    }
+
     pub fn purge(&self, org: OrgId) -> TransitionOutcome<ReactionPurge> {
         let now = self.0.now();
         let text_org = org.to_string();

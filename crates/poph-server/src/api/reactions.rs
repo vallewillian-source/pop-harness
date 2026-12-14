@@ -44,7 +44,7 @@ pub struct ReactionPath {
 #[derive(Debug, Default, Deserialize, ToSchema)]
 #[schema(as = ReactionBody)]
 pub struct BodyReaction {
-    #[schema(min_length = 1, max_length = 64)]
+    #[schema(min_length = 1)]
     emoji: String,
 }
 
@@ -164,6 +164,12 @@ fn invalid_emoji() -> ApiError {
     )
 }
 
+const KEYCAP: char = '\u{20e3}';
+
+fn is_regional_indicator(character: char) -> bool {
+    ('\u{1f1e6}'..='\u{1f1ff}').contains(&character)
+}
+
 fn is_emoji_cluster(cluster: &str) -> bool {
     let chars: Vec<char> = cluster.chars().collect();
     let Some(first) = chars.first().copied() else {
@@ -173,10 +179,20 @@ fn is_emoji_cluster(cluster: &str) -> bool {
         || first == VARIATION_SELECTOR_16
         || first == ZERO_WIDTH_JOINER
         || ('\u{e0020}'..='\u{e007f}').contains(&first)
+        || chars.last().copied() == Some(ZERO_WIDTH_JOINER)
     {
         return false;
     }
-    if chars.len() == 1 && matches!(first, '0'..='9' | '#' | '*') {
+    let regional_indicators = chars.iter().filter(|c| is_regional_indicator(**c)).count();
+    if regional_indicators > 0
+        && !(chars.len() == 2 && chars.iter().all(|c| is_regional_indicator(*c)))
+    {
+        return false;
+    }
+    if matches!(first, '0'..='9' | '#' | '*') {
+        return chars.len() == 3 && chars[1] == VARIATION_SELECTOR_16 && chars[2] == KEYCAP;
+    }
+    if chars.len() == 1 && matches!(first, '\u{00a9}' | '\u{00ae}' | '\u{2122}') {
         return false;
     }
     if !chars.iter().any(|character| character.is_emoji_char()) {
@@ -272,21 +288,6 @@ async fn send_change(
 ) -> Result<Json<ReactionSendJson>, ApiError> {
     let message = parse_path_id::<MessageId>(message_raw)?;
     state.store.messages().get(org, conversation.id, message)?;
-    if conversation.status == ConversationStatus::Closed {
-        return Err(conflict(
-            "conversation_closed",
-            format!(
-                "conversation `{}` is closed: it does not take a reaction",
-                conversation.id
-            ),
-        ));
-    }
-    if conversation.channel != "whatsapp" {
-        return Err(conflict(
-            "reaction_unavailable",
-            "this conversation has no WhatsApp channel for reactions",
-        ));
-    }
     let lock = state.reaction_lock(org, message);
     let guard = lock.lock().await;
     let result = send_change_locked(state, identity, org, conversation, message, desired).await;
@@ -303,16 +304,6 @@ async fn send_change_locked(
     message: MessageId,
     desired: Option<String>,
 ) -> Result<Json<ReactionSendJson>, ApiError> {
-    let Some(target) = state
-        .store
-        .reactions()
-        .target_for(org, conversation.id, message)?
-    else {
-        return Err(conflict(
-            "reaction_unavailable",
-            "this message has no channel identification for a reaction",
-        ));
-    };
     let caller_write = caller_can_write(state, identity);
     let current = current_reactions(state, org, conversation.id, message)?;
     let unchanged = match (&desired, account_emoji(&current)) {
@@ -324,6 +315,31 @@ async fn send_change_locked(
         let can_react = can_react_for(current.can_react, conversation, caller_write);
         return Ok(Json(send_json(message, &current, can_react)));
     }
+    if conversation.status == ConversationStatus::Closed {
+        return Err(conflict(
+            "conversation_closed",
+            format!(
+                "conversation `{}` is closed: it does not take a reaction",
+                conversation.id
+            ),
+        ));
+    }
+    if conversation.channel != "whatsapp" {
+        return Err(conflict(
+            "reaction_unavailable",
+            "this conversation has no WhatsApp channel for reactions",
+        ));
+    }
+    let Some(target) = state
+        .store
+        .reactions()
+        .target_for(org, conversation.id, message)?
+    else {
+        return Err(conflict(
+            "reaction_unavailable",
+            "this message has no channel identification for a reaction",
+        ));
+    };
     let channel = state
         .whatsapp_resolver()
         .by_integration(org, target.integration_id);
@@ -340,6 +356,15 @@ async fn send_change_locked(
             "the WhatsApp channel is not connected",
         ));
     };
+    let was_dirty =
+        state
+            .store
+            .reactions()
+            .is_dirty(org, target.integration_id, &target.chat_key)?;
+    state
+        .store
+        .reactions()
+        .mark_dirty(org, target.integration_id, &target.chat_key)?;
     let requested_at = state.store.now();
     let key = ReactionKey {
         id: target.external_id.clone(),
@@ -358,6 +383,20 @@ async fn send_change_locked(
                 reason = "channel_send_failed",
                 "reaction send refused by the channel"
             );
+            if !was_dirty
+                && let Err(dirty_error) = state.store.reactions().clear_dirty(
+                    org,
+                    target.integration_id,
+                    &target.chat_key,
+                )
+            {
+                tracing::warn!(
+                    org = %org,
+                    message_id = %message,
+                    error = %dirty_error,
+                    "could not clear the reaction reconciliation mark"
+                );
+            }
             Err(ApiError::new(
                 StatusCode::BAD_GATEWAY,
                 "channel_send_failed",
@@ -381,19 +420,6 @@ async fn send_change_locked(
                 reason = reason,
                 "reaction send outcome unknown"
             );
-            if let Err(dirty_error) =
-                state
-                    .store
-                    .reactions()
-                    .mark_dirty(org, target.integration_id, &target.chat_key)
-            {
-                tracing::warn!(
-                    org = %org,
-                    message_id = %message,
-                    error = %dirty_error,
-                    "could not mark the chat for reaction reconciliation"
-                );
-            }
             Err(ApiError::new(
                 StatusCode::GATEWAY_TIMEOUT,
                 "channel_outcome_unknown",
@@ -589,8 +615,21 @@ mod tests {
 
     #[test]
     fn accepts_one_emoji_grapheme() {
-        for emoji in ["👍", "❤️", "❤", "👍🏽", "👨‍👩‍👧‍👦", "🇧🇷", "1️⃣", "#️⃣", "🏳️‍🌈", "☀️"]
-        {
+        for emoji in [
+            "👍",
+            "❤️",
+            "❤",
+            "👍🏽",
+            "👨‍👩‍👧‍👦",
+            "🇧🇷",
+            "1️⃣",
+            "#️⃣",
+            "🏳️‍🌈",
+            "☀️",
+            "©️",
+            "®️",
+            "™️",
+        ] {
             assert_eq!(
                 validate_emoji(emoji).expect("one emoji grapheme"),
                 emoji,
@@ -604,8 +643,29 @@ mod tests {
         let long_family = "👨‍👩‍👧‍👦".repeat(6);
         assert!(long_family.len() > LIMIT_EMOJI_BYTES);
         for emoji in [
-            "", " ", "a", "ab", "hello", ":smile:", "👍👍", "👍a", "a👍", "#", "1", "*", "🏽", "é",
+            "",
+            " ",
+            "a",
+            "ab",
+            "hello",
+            ":smile:",
+            "👍👍",
+            "👍a",
+            "a👍",
+            "#",
+            "1",
+            "*",
+            "🏽",
+            "é",
             "e\u{301}",
+            "©",
+            "®",
+            "™",
+            "\u{1f1e7}",
+            "👍\u{200d}",
+            "1\u{20e3}",
+            "1\u{fe0f}",
+            "#\u{fe0f}",
         ] {
             let error = validate_emoji(emoji).expect_err("not one emoji grapheme");
             assert_eq!(error.status(), StatusCode::BAD_REQUEST, "{emoji:?}");

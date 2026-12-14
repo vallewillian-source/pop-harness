@@ -3055,3 +3055,43 @@ fn target_for_returns_the_first_ref_on_every_path_and_none_without_one() {
         "a ref of another conversation never matches"
     );
 }
+
+#[test]
+fn is_dirty_tracks_marks_and_clears_per_chat() {
+    let scenario = Scenario::new("dirty", 171_000);
+    let store = scenario.store();
+    let ready = prepare(store, "dirty", PHONE);
+    conversation(store, &ready, PEER);
+    assert!(
+        !store
+            .reactions()
+            .is_dirty(ready.org, ready.integration, PEER)
+            .expect("reads the mark")
+    );
+    store
+        .reactions()
+        .mark_dirty(ready.org, ready.integration, PEER)
+        .expect("marks the chat");
+    assert!(
+        store
+            .reactions()
+            .is_dirty(ready.org, ready.integration, PEER)
+            .expect("reads the mark")
+    );
+    assert!(
+        !store
+            .reactions()
+            .is_dirty(ready.org, ready.integration, "5511999999999")
+            .expect("reads another chat")
+    );
+    store
+        .reactions()
+        .clear_dirty(ready.org, ready.integration, PEER)
+        .expect("clears the mark");
+    assert!(
+        !store
+            .reactions()
+            .is_dirty(ready.org, ready.integration, PEER)
+            .expect("reads the cleared mark")
+    );
+}
