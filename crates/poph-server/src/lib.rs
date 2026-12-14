@@ -23,6 +23,7 @@ pub mod matrix_mirror;
 pub mod matrix_response;
 pub mod matrix_state;
 pub mod push_service;
+pub mod reaction_sync;
 mod site_chat;
 pub mod state;
 pub mod turn_input;
@@ -93,6 +94,7 @@ where
     });
     let turn = turn_input::start(&state);
     let push = push_service::start(&state);
+    let reaction = reaction_sync::start(&state);
     let matrix = matrix_beginning::start(&mut state);
     let result = axum::serve(listener, router(state))
         .with_graceful_shutdown(desligamento)
@@ -111,6 +113,9 @@ where
     }
     if let Some(push) = push {
         push.abort();
+    }
+    if let Some(reaction) = reaction {
+        reaction.abort();
     }
     result
 }
