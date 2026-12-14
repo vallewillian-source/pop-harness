@@ -14,7 +14,6 @@ import {
 } from "../../api/conversation";
 import { ORG_EVENT_READ_UPDATED } from "../../api/events";
 import {
-    loadUnreadCounts,
     markConversationRead,
     type InboxConversation,
 } from "../../api/inbox";
@@ -27,6 +26,7 @@ import { ConversationControlStrip } from "../../components/inbox/ConversationCon
 import { ConversationHeader } from "../../components/inbox/ConversationHeader";
 import { ConversationTimeline } from "../../components/inbox/ConversationTimeline";
 import { InboxRightPanel } from "../../components/inbox/InboxRightPanel";
+import { useReadMarker } from "../../components/inbox/useReadMarker";
 import {
     ConversationSkeleton,
     InboxDenied,
@@ -77,11 +77,12 @@ export function ConversationView() {
     const conversation = detail.conversation;
     const departments = useInboxDepartments(orgId);
 
-    const [refreshKey, setRefreshKey] = useState(0);
-    const refresh = useCallback(() => setRefreshKey((value) => value + 1), []);
-    const messages = useConversationMessages(orgId, conversationId, refreshKey);
+    const messages = useConversationMessages(orgId, conversationId);
+    const refresh = useCallback(() => messages.refresh(), [messages.refresh]);
 
-    const [unreadAtOpen, setUnreadAtOpen] = useState(0);
+    const [openMarker, setOpenMarker] = useState<string | null>(null);
+    const [openUnread, setOpenUnread] = useState(0);
+    const openCaptured = useRef<string | null>(null);
     const [dialog, setDialog] = useState<Dialog>(null);
     const [busy, setBusy] = useState<string | null>(null);
     const [actionError, setActionError] = useState<string | null>(null);
@@ -89,7 +90,6 @@ export function ConversationView() {
     const [sendError, setSendError] = useState<string | null>(null);
     const [lastOutboxState, setLastOutboxState] = useState<string | null>(null);
     const [sendConflict, setSendConflict] = useState(false);
-    const markedRead = useRef<string | null>(null);
     const pendingClientId = useRef<{ id: string; text: string } | null>(null);
 
     const attachments = useMemo<ConversationAttachment[]>(() => {
@@ -133,26 +133,32 @@ export function ConversationView() {
 
     useEffect(() => {
         if (conversation === null) return;
-        if (markedRead.current === conversation.id) return;
-        markedRead.current = conversation.id;
-        let active = true;
-        void (async () => {
-            try {
-                const counts = await loadUnreadCounts(orgId);
-                if (active) setUnreadAtOpen(counts[conversation.id] ?? 0);
-            } catch {
-                if (active) setUnreadAtOpen(0);
+        if (openCaptured.current === conversation.id) return;
+        openCaptured.current = conversation.id;
+        setOpenMarker(conversation.last_read_message_id ?? null);
+        setOpenUnread(Math.max(0, conversation.unread ?? 0));
+    }, [conversation]);
+
+    const newestMessageId =
+        messages.messages.length === 0
+            ? null
+            : (messages.messages[messages.messages.length - 1]?.id ?? null);
+    useReadMarker({
+        orgId,
+        conversationId,
+        targetId: newestMessageId,
+        ready: messages.loaded && !messages.loading && messages.error === null,
+        enabled: conversation !== null,
+        onMarked: () => {
+            if (conversation !== null && newestMessageId !== null) {
+                detail.apply({
+                    ...conversation,
+                    unread: 0,
+                    last_read_message_id: newestMessageId,
+                });
             }
-            try {
-                await markConversationRead(orgId, conversation.id, null);
-            } catch {
-                return;
-            }
-        })();
-        return () => {
-            active = false;
-        };
-    }, [orgId, conversation]);
+        },
+    });
 
     const feed = useOrgEvents(orgId, {
         actorId: actorId,
@@ -160,7 +166,7 @@ export function ConversationView() {
         onEvent: (event) => {
             if (event.conversationId !== conversationId) return;
             if (event.kind === ORG_EVENT_READ_UPDATED) return;
-            refresh();
+            messages.refresh();
         },
     });
 
@@ -171,24 +177,27 @@ export function ConversationView() {
         }
         if (wasStreaming.current) {
             wasStreaming.current = false;
-            refresh();
+            messages.refresh();
         }
-    }, [streamingActive, refresh]);
+    }, [streamingActive, messages.refresh]);
 
     const markRead = useCallback(async () => {
         if (conversation === null) return;
         setBusy("read");
         setActionError(null);
         try {
-            const last = messages.messages[messages.messages.length - 1];
-            await markConversationRead(orgId, conversation.id, last?.id ?? null);
-            setUnreadAtOpen(0);
+            await markConversationRead(orgId, conversation.id, newestMessageId);
+            detail.apply({
+                ...conversation,
+                unread: 0,
+                last_read_message_id: newestMessageId,
+            });
         } catch {
             setActionError(t("conversation.actionFailed"));
         } finally {
             setBusy(null);
         }
-    }, [conversation, messages.messages, orgId, t]);
+    }, [conversation, detail, newestMessageId, orgId, t]);
 
     const runAction = useCallback(
         async (
@@ -333,13 +342,6 @@ export function ConversationView() {
                     busy === "assign"
                 }
                 panelToggle={<InboxPanelToggle className="poph-conv-head__panel" />}
-                onTakeover={() =>
-                    void runAction(
-                        "takeover",
-                        () => takeoverConversation(orgId, conversationId),
-                        false,
-                    )
-                }
                 onHandback={() => setDialog("handback")}
                 onAssign={() => setDialog("assign")}
                 onClose={() => setDialog("close")}
@@ -387,7 +389,10 @@ export function ConversationView() {
                 hasMore={messages.nextCursor !== null}
                 loadingMore={messages.loadingMore}
                 onLoadMore={messages.loadMore}
-                unread={unreadAtOpen}
+                unread={openUnread}
+                unreadMarker={openMarker}
+                viewerId={actorId}
+                channel={conversation.channel}
                 streaming={
                     streamingActive
                         ? {
@@ -410,6 +415,8 @@ export function ConversationView() {
                 conflict={sendConflict}
                 onReload={reloadAfterConflict}
                 onSend={send}
+                draftKey={conversationId}
+                channel={conversation.channel}
             />
 
             <SofaConfirmDialog

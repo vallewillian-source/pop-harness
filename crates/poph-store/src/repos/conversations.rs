@@ -797,8 +797,9 @@ impl Conversations<'_> {
                 Some((Some(current), _)) => requested
                     .as_ref()
                     .is_some_and(|next| next.as_str() > current.as_str()),
-                Some((None, updated_at)) => requested_created_at
-                    .is_some_and(|created_at| created_at > *updated_at),
+                Some((None, updated_at)) => {
+                    requested_created_at.is_some_and(|created_at| created_at > *updated_at)
+                }
             };
             if moves {
                 stored_marker = requested.clone();

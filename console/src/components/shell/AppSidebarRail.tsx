@@ -202,7 +202,7 @@ function RailItem({
     const signals = item.departmentSignals;
     const invite = item.inviteId;
     const count = department
-        ? (signals?.open ?? 0)
+        ? Math.max(signals?.waiting ?? 0, signals?.unread ?? 0)
         : item.counter === undefined
           ? 0
           : item.counter === "inbox"
@@ -247,12 +247,6 @@ function RailItem({
             aside = (
                 <SofaCountChip className="poph-navrail__count">
                     {signals.unread}
-                </SofaCountChip>
-            );
-        } else if (signals !== undefined && signals.open > 0) {
-            aside = (
-                <SofaCountChip className="poph-navrail__count">
-                    {signals.open}
                 </SofaCountChip>
             );
         } else if (signals?.activity === true) {

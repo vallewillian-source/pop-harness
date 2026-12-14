@@ -49,6 +49,7 @@ export type InboxConversation = {
     last_message_at: number | null;
     last_message?: InboxLastMessage | null;
     unread?: number;
+    last_read_message_id?: string | null;
 };
 
 export type InboxQuery = {
@@ -154,4 +155,9 @@ export function unreadCounts(page: InboxPage): Record<string, number> {
 export async function loadUnreadCounts(org: string): Promise<Record<string, number>> {
     const page = await listConversations(org, { unread: true, limit: LIMIT_UNREAD });
     return unreadCounts(page);
+}
+
+export async function loadUnreadConversationCount(org: string): Promise<number> {
+    const page = await listConversations(org, { limit: 1 });
+    return page.counts?.unread ?? 0;
 }

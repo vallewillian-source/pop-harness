@@ -731,7 +731,12 @@ pub async fn show(
     let conversation = e.store.conversations().get(org, id)?;
     let visibility = visibility_of(&e, org, &ident)?;
     require_visible(&e, org, &visibility, &conversation)?;
-    let complements = complements_of(&e, org, &ident.actor_id(), std::slice::from_ref(&conversation))?;
+    let complements = complements_of(
+        &e,
+        org,
+        &ident.actor_id(),
+        std::slice::from_ref(&conversation),
+    )?;
     Ok(Json(conversation_json(&conversation, &complements)))
 }
 #[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages", tag="conversations", operation_id="conversations_messages_list", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query)), responses((status=200, description="Messages", body=ListJson<Value>)))]
@@ -826,7 +831,12 @@ pub async fn reopen(
         e.store
             .conversations()
             .reopen_audited(org, id, version, ident.actor_id())?;
-    let complements = complements_of(&e, org, &ident.actor_id(), std::slice::from_ref(&conversation))?;
+    let complements = complements_of(
+        &e,
+        org,
+        &ident.actor_id(),
+        std::slice::from_ref(&conversation),
+    )?;
     Ok(Json(conversation_json(&conversation, &complements)))
 }
 
@@ -845,7 +855,12 @@ pub async fn close(
         .store
         .conversations()
         .close_audited(org, id, version, ident.actor_id())?;
-    let complements = complements_of(&e, org, &ident.actor_id(), std::slice::from_ref(&conversation))?;
+    let complements = complements_of(
+        &e,
+        org,
+        &ident.actor_id(),
+        std::slice::from_ref(&conversation),
+    )?;
     Ok(Json(conversation_json(&conversation, &complements)))
 }
 
@@ -901,7 +916,12 @@ pub async fn transfer(
         Some(ident.actor_id()),
         detail,
     )?;
-    let complements = complements_of(&e, org, &ident.actor_id(), std::slice::from_ref(&conversation))?;
+    let complements = complements_of(
+        &e,
+        org,
+        &ident.actor_id(),
+        std::slice::from_ref(&conversation),
+    )?;
     Ok(Json(conversation_json(&conversation, &complements)))
 }
 
@@ -955,7 +975,12 @@ fn human_json(
         .store
         .conversations()
         .get(org, human.message.conversation_id)?;
-    let complements = complements_of(e, org, &human.author_id, std::slice::from_ref(&conversation))?;
+    let complements = complements_of(
+        e,
+        org,
+        &human.author_id,
+        std::slice::from_ref(&conversation),
+    )?;
     let attachments = message_attachments(
         e,
         org,
@@ -1085,7 +1110,12 @@ pub async fn takeover(
         .store
         .conversations()
         .takeover_audited(org, id, ident.actor_id())?;
-    let complements = complements_of(&e, org, &ident.actor_id(), std::slice::from_ref(&conversation))?;
+    let complements = complements_of(
+        &e,
+        org,
+        &ident.actor_id(),
+        std::slice::from_ref(&conversation),
+    )?;
     Ok(Json(conversation_json(&conversation, &complements)))
 }
 
@@ -1105,7 +1135,12 @@ pub async fn handback(
         .store
         .conversations()
         .handback_audited(org, id, ident.actor_id())?;
-    let complements = complements_of(&e, org, &ident.actor_id(), std::slice::from_ref(&conversation))?;
+    let complements = complements_of(
+        &e,
+        org,
+        &ident.actor_id(),
+        std::slice::from_ref(&conversation),
+    )?;
     Ok(Json(conversation_json(&conversation, &complements)))
 }
 
@@ -1243,6 +1278,11 @@ pub async fn assign(
         e.store
             .conversations()
             .assign_audited(org, id, assignee, ident.actor_id())?;
-    let complements = complements_of(&e, org, &ident.actor_id(), std::slice::from_ref(&conversation))?;
+    let complements = complements_of(
+        &e,
+        org,
+        &ident.actor_id(),
+        std::slice::from_ref(&conversation),
+    )?;
     Ok(Json(conversation_json(&conversation, &complements)))
 }

@@ -66,6 +66,8 @@ function conversation(overrides: Record<string, unknown> = {}) {
         created_at: 1_700_000_000_000,
         updated_at: 1_700_000_300_000,
         last_message_at: 1_700_000_300_000,
+        unread: 0,
+        last_read_message_id: null,
         ...overrides,
     };
 }
@@ -276,18 +278,23 @@ describe("conversation view", () => {
         expect(screen.getByText("Marina Souza")).toBeInTheDocument();
     });
 
-    it("zeroes the unread counter when the conversation opens", async () => {
-        const server = install({ unread: 1 });
+    it("marks the conversation read up to the newest shown message when history loads", async () => {
+        const server = install({
+            unread: 1,
+            conversation: conversation({ unread: 1, last_read_message_id: null }),
+        });
         build();
 
         await screen.findByText("New messages · 1");
         await waitFor(() => {
-            expect(server.callsFor("GET", "/conversations?limit=200&unread=true")).toHaveLength(1);
             expect(server.callsFor("POST", `/conversations/${CONVERSATION}/read`)).toHaveLength(1);
         });
         expect(
             server.callsFor("POST", `/conversations/${CONVERSATION}/read`)[0]?.body,
-        ).toEqual({ last_read_message_id: null });
+        ).toEqual({ last_read_message_id: "msg_3" });
+        expect(
+            server.callsFor("GET", "/conversations?limit=200&unread=true"),
+        ).toHaveLength(0);
     });
 
     it("sends a message with a client message id and shows the reply", async () => {
@@ -343,7 +350,7 @@ describe("conversation view", () => {
         const server = install({ conversation: conversation({ status: "open", assignee_id: null }) });
         build();
 
-        await user.click(await screen.findByRole("button", { name: "Take over conversation" }));
+        await user.click(await screen.findByRole("button", { name: "Take over now" }));
         await waitFor(() => {
             expect(server.callsFor("POST", `/conversations/${CONVERSATION}/takeover`)).toHaveLength(1);
         });

@@ -2,6 +2,7 @@ import {
     useCallback,
     useEffect,
     useMemo,
+    useRef,
     useState,
     type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
@@ -14,7 +15,12 @@ import {
 import { ApiError } from "../../api/client";
 import { takeoverConversation } from "../../api/conversation";
 import { useAffordance } from "../../assistant";
-import type { OrgEvent } from "../../api/events";
+import {
+    ORG_EVENT_ASSIGNMENT_CHANGED,
+    ORG_EVENT_MESSAGE_CREATED,
+    ORG_EVENT_READ_UPDATED,
+    type OrgEvent,
+} from "../../api/events";
 import { useOrgEvents } from "../../hooks/useOrgEvents";
 import { useI18n } from "../../i18n";
 import { useSession } from "../../session/Session";
@@ -112,6 +118,22 @@ function ExternalInboxList() {
         actorId: session?.user?.id ?? null,
         loadUnread: false,
     });
+    const processedEvent = useRef(0);
+    const refreshList = list.refresh;
+    useEffect(() => {
+        const fresh = feed.events.filter((event) => event.id > processedEvent.current);
+        if (fresh.length === 0) return;
+        processedEvent.current = fresh[fresh.length - 1]?.id ?? processedEvent.current;
+        const relevant = fresh.some(
+            (event) =>
+                event.kind === ORG_EVENT_MESSAGE_CREATED ||
+                event.kind === ORG_EVENT_READ_UPDATED ||
+                event.kind === ORG_EVENT_ASSIGNMENT_CHANGED,
+        );
+        if (!relevant) return;
+        const timer = globalThis.setTimeout(() => refreshList(), 200);
+        return () => globalThis.clearTimeout(timer);
+    }, [feed.events, refreshList]);
 
     const actorId = session?.user?.id ?? null;
     const actorName = session?.user?.display_name ?? "";

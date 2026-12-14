@@ -160,10 +160,12 @@ describe("timeline", () => {
             message({ id: "3" }),
             message({ id: "4" }),
         ];
-        expect(unreadDividerIndex(messages, 2)).toBe(2);
-        expect(unreadDividerIndex(messages, 1)).toBe(3);
-        expect(unreadDividerIndex(messages, 0)).toBe(-1);
-        expect(unreadDividerIndex(messages, 9)).toBe(-1);
+        expect(unreadDividerIndex(messages, null, 2)).toBe(2);
+        expect(unreadDividerIndex(messages, null, 1)).toBe(3);
+        expect(unreadDividerIndex(messages, null, 0)).toBe(-1);
+        expect(unreadDividerIndex(messages, null, 9)).toBe(-1);
+        expect(unreadDividerIndex(messages, "2", 0)).toBe(2);
+        expect(unreadDividerIndex(messages, "3", 0)).toBe(3);
     });
 });
 

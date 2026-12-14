@@ -22,6 +22,8 @@
           "origin": "agent",
           "author_name": "Ana"
         },
+        "unread": 2,
+        "last_read_message_id": null,
         "client_name": null,
         "agent_name": "Ana",
         "assignee_id": null,
@@ -48,6 +50,8 @@
           "origin": "client",
           "author_name": null
         },
+        "unread": 1,
+        "last_read_message_id": null,
         "client_name": null,
         "agent_name": "Ana",
         "assignee_id": null,
