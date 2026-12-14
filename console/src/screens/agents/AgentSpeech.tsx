@@ -40,9 +40,6 @@ export function AgentSpeech() {
     const guard = useGuardChanges();
     const { advanced, setMode: setConsoleMode } = useConsoleMode();
 
-    // Free text is an advanced tool: outside Advanced mode only the guided
-    // editor exists. The chosen mode is kept, so turning Advanced back on
-    // returns to it (with any free-text draft) untouched.
     const [chosenMode, setMode] = useState<SpeechMode>(() => initialMode(instructions));
     const mode: SpeechMode = advanced ? chosenMode : "guided";
     const [saved, setSaved] = useState<Structured>(() =>
@@ -557,6 +554,7 @@ export function AgentSpeech() {
                         : undefined
                 }
                 className="poph-sp__save"
+                compactClean
             />
 
             <SofaConfirmDialog

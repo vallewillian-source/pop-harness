@@ -8,6 +8,7 @@ export type AgentSaveBarProps = {
     onDiscard: () => void;
     className?: string;
     savedText?: string;
+    compactClean?: boolean;
 };
 
 export function AgentSaveBar({
@@ -17,10 +18,18 @@ export function AgentSaveBar({
     onDiscard,
     className,
     savedText,
+    compactClean = false,
 }: AgentSaveBarProps) {
     const { translate } = useI18n();
+    const barClassName = [
+        "poph-ag-save",
+        compactClean && !dirty ? "poph-ag-save--quiet" : null,
+        className,
+    ]
+        .filter(Boolean)
+        .join(" ");
     return (
-        <div className={className === undefined ? "poph-ag-save" : `poph-ag-save ${className}`}>
+        <div className={barClassName}>
             <span className="poph-ag-save__state">
                 <span
                     className={

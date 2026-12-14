@@ -273,7 +273,7 @@ export function GuidedInstructions({
                     <h2 className="poph-sp__card-title">{translate("agentSpeech.rulesTitle")}</h2>
                     <button
                         type="button"
-                        className="poph-sp__link"
+                        className="poph-sp__link poph-sp__add-rule"
                         disabled={disabled}
                         onClick={() =>
                             onChange({
@@ -292,96 +292,117 @@ export function GuidedInstructions({
                     <p className="poph-sp__empty">{translate("agentSpeech.rulesEmpty")}</p>
                 )}
                 {value.principles.length > 0 && (
-                    <div className="poph-sp__rules">
-                        {value.principles.map((principle, index) => (
-                            <div className="poph-sp__rule" key={`rule-${index}`}>
-                                <SofaField
-                                    label={translate("agentSpeech.ruleLabel", { number: index + 1 })}
-                                    error={
-                                        principle.rule.trim() === ""
-                                            ? translate("instructions.validationPrinciplesRequired")
-                                            : undefined
-                                    }
-                                    htmlFor={`poph-sp-rule-${index}`}
-                                >
-                                    {({ id, describedBy, invalid, required }) => (
-                                        <SofaInput
-                                            id={id}
-                                            aria-describedby={describedBy}
-                                            invalid={invalid}
-                                            required={required}
-                                            autoComplete="off"
-                                            disabled={disabled}
-                                            value={principle.rule}
-                                            onChange={(event) => {
-                                                const principles: Principle[] =
-                                                    value.principles.map((item, itemIndex) =>
-                                                        itemIndex === index
-                                                            ? { ...item, rule: event.target.value }
-                                                            : item,
-                                                    );
-                                                onChange({ ...value, principles });
-                                            }}
-                                        />
-                                    )}
-                                </SofaField>
-                                <SofaField
-                                    label={translate("agentSpeech.fallbackLabel")}
-                                    htmlFor={`poph-sp-fallback-${index}`}
-                                >
-                                    {({ id, describedBy, invalid, required }) => (
-                                        <SofaSelect
-                                            id={id}
-                                            aria-describedby={describedBy}
-                                            invalid={invalid}
-                                            required={required}
-                                            disabled={disabled}
-                                            value={principle.fallback_action}
-                                            onChange={(event) => {
-                                                const principles: Principle[] =
-                                                    value.principles.map((item, itemIndex) =>
-                                                        itemIndex === index
-                                                            ? {
-                                                                  ...item,
-                                                                  fallback_action: event.target.value,
-                                                              }
-                                                            : item,
-                                                    );
-                                                onChange({ ...value, principles });
-                                            }}
-                                        >
-                                            <option value="say_dont_know">
-                                                {translate("instructions.fallbackSayDontKnow")}
-                                            </option>
-                                            <option value="transfer">
-                                                {translate("instructions.fallbackTransfer")}
-                                            </option>
-                                            <option value="escalate">
-                                                {translate("instructions.fallbackEscalate")}
-                                            </option>
-                                        </SofaSelect>
-                                    )}
-                                </SofaField>
-                                <SofaIconButton
-                                    label={translate("agentSpeech.removeRule", {
-                                        number: index + 1,
-                                    })}
-                                    size={28}
-                                    disabled={disabled}
-                                    className="poph-sp__rule-remove"
-                                    onClick={() =>
-                                        onChange({
-                                            ...value,
-                                            principles: value.principles.filter(
-                                                (_item, itemIndex) => itemIndex !== index,
-                                            ),
-                                        })
-                                    }
-                                >
-                                    <IconClose size={14} aria-hidden="true" />
-                                </SofaIconButton>
-                            </div>
-                        ))}
+                    <div className="poph-sp__rules-wrap">
+                        <div className="poph-sp__rules-head" aria-hidden="true">
+                            <span />
+                            <span>{translate("agentSpeech.ruleColumn")}</span>
+                            <span>{translate("agentSpeech.fallbackLabel")}</span>
+                            <span />
+                        </div>
+                        <div className="poph-sp__rules">
+                            {value.principles.map((principle, index) => (
+                                <div className="poph-sp__rule" key={`rule-${index}`}>
+                                    <span className="poph-sp__rule-index" aria-hidden="true">
+                                        {String(index + 1).padStart(2, "0")}
+                                    </span>
+                                    <SofaField
+                                        className="poph-sp__rule-field poph-sp__rule-field--rule"
+                                        label={translate("agentSpeech.ruleLabel", {
+                                            number: index + 1,
+                                        })}
+                                        error={
+                                            principle.rule.trim() === ""
+                                                ? translate(
+                                                      "instructions.validationPrinciplesRequired",
+                                                  )
+                                                : undefined
+                                        }
+                                        htmlFor={`poph-sp-rule-${index}`}
+                                    >
+                                        {({ id, describedBy, invalid, required }) => (
+                                            <SofaInput
+                                                id={id}
+                                                aria-describedby={describedBy}
+                                                invalid={invalid}
+                                                required={required}
+                                                autoComplete="off"
+                                                disabled={disabled}
+                                                value={principle.rule}
+                                                onChange={(event) => {
+                                                    const principles: Principle[] =
+                                                        value.principles.map((item, itemIndex) =>
+                                                            itemIndex === index
+                                                                ? {
+                                                                      ...item,
+                                                                      rule: event.target.value,
+                                                                  }
+                                                                : item,
+                                                        );
+                                                    onChange({ ...value, principles });
+                                                }}
+                                            />
+                                        )}
+                                    </SofaField>
+                                    <SofaField
+                                        className="poph-sp__rule-field poph-sp__rule-field--fallback"
+                                        label={translate("agentSpeech.fallbackLabel")}
+                                        htmlFor={`poph-sp-fallback-${index}`}
+                                    >
+                                        {({ id, describedBy, invalid, required }) => (
+                                            <SofaSelect
+                                                id={id}
+                                                aria-describedby={describedBy}
+                                                invalid={invalid}
+                                                required={required}
+                                                disabled={disabled}
+                                                value={principle.fallback_action}
+                                                onChange={(event) => {
+                                                    const principles: Principle[] =
+                                                        value.principles.map((item, itemIndex) =>
+                                                            itemIndex === index
+                                                                ? {
+                                                                      ...item,
+                                                                      fallback_action:
+                                                                          event.target.value,
+                                                                  }
+                                                                : item,
+                                                        );
+                                                    onChange({ ...value, principles });
+                                                }}
+                                            >
+                                                <option value="say_dont_know">
+                                                    {translate("instructions.fallbackSayDontKnow")}
+                                                </option>
+                                                <option value="transfer">
+                                                    {translate("instructions.fallbackTransfer")}
+                                                </option>
+                                                <option value="escalate">
+                                                    {translate("instructions.fallbackEscalate")}
+                                                </option>
+                                            </SofaSelect>
+                                        )}
+                                    </SofaField>
+                                    <SofaIconButton
+                                        label={translate("agentSpeech.removeRule", {
+                                            number: index + 1,
+                                        })}
+                                        size={28}
+                                        disabled={disabled}
+                                        className="poph-sp__rule-remove"
+                                        onClick={() =>
+                                            onChange({
+                                                ...value,
+                                                principles: value.principles.filter(
+                                                    (_item, itemIndex) => itemIndex !== index,
+                                                ),
+                                            })
+                                        }
+                                    >
+                                        <IconClose size={14} aria-hidden="true" />
+                                    </SofaIconButton>
+                                </div>
+                            ))}
+                        </div>
                     </div>
                 )}
                 {errors.principles !== undefined && (
