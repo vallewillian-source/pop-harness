@@ -53,6 +53,28 @@ change; it is always marked **Breaking** in the notes.
 
 ### Added
 
+- **Prompt language for the assistant model: Brazilian Portuguese (`pt-BR`), English (`en`) and
+  Spanish (`es`).** The agent locale is resolved from the explicit `tone.language` key of the
+  structured instructions: `pt` and its variants, `portuguese` and `brazilian portuguese` resolve to
+  `pt-BR`; `en`, `english` and `es`/`spanish` and their variants resolve to English and Spanish; an
+  empty value, `auto` or `automatic` uses English with an instruction to reply in the customer's
+  language; any other value falls back to English and keeps the written value; a missing key,
+  unparsable JSON, `{}` or no instructions uses English and keeps the stored text unchanged. A new
+  structured save serializes the default `pt-BR`. The effective instructions text and every
+  system-generated prompt surface are composed on read — no migration, schema change or API shape
+  change — so a stale stored row reads in the agent's current language without being rewritten, and
+  saving a new language invalidates the live hot cache for the next turn without a restart. The
+  locale covers the composed instructions, the `<turn_context>` and volatile blocks, knowledge and
+  product blocks, flow catalogue and step block, engine tool definitions, results and errors, G6 and
+  guard corrections, default replies, the summary request and the site chat path. Published
+  identifiers are preserved: the prompt delimiters, tool names, parameter and schema keys, enums,
+  the `error:` prefix and the machine codes recorded in `turns.tools_json`. Authored text, Jev judge
+  prompts and options, logs, audit records, API errors and the Console copilot are out of scope; the
+  narrow language-policy exception for the locale catalogues and their fixtures is stated in
+  [`AGENTS.md`](AGENTS.md#language-policy). Proof:
+  `crates/poph-agent/tests/prompt_locale_turn.rs`, with the documentation in
+  [`docs/concepts/agents-and-instructions.md`](docs/concepts/agents-and-instructions.md#8-prompt-language)
+  and [`docs/concepts/turn.md`](docs/concepts/turn.md#16-prompt-language-in-the-turn).
 - The Console side panel switches organisation for account sessions: with more than one membership the
   company header (expanded) and the brand seal (collapsed) open a sorted menu with the current organisation
   marked, the unsaved-changes dialog runs before the switch, the trigger is disabled while switching,

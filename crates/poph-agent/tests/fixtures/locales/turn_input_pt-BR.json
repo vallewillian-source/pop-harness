@@ -1,0 +1,186 @@
+{
+  "structured": {
+    "identity": {
+      "name": "Helena Prado",
+      "role": "atendente",
+      "company": "Casa Bela",
+      "company_description": "Loja de produtos para o lar."
+    },
+    "principles": [
+      {
+        "rule": "Confirme o endereço antes de finalizar o pedido.",
+        "fallback_action": "say_dont_know"
+      },
+      {
+        "rule": "Seja breve e cordial em cada resposta.",
+        "fallback_action": "transfer"
+      },
+      {
+        "rule": "Nunca prometa prazos sem consultar o sistema.",
+        "fallback_action": "escalate"
+      }
+    ],
+    "scope": {
+      "does": "Tira dúvidas sobre produtos e pedidos.",
+      "does_not": "Não realiza pagamentos nem altera endereços."
+    },
+    "tone": {
+      "language": "pt-BR",
+      "style": "professional",
+      "emoji_policy": "moderate",
+      "format": "simple_lists",
+      "extra_restrictions": "Não use gírias."
+    },
+    "tools": [
+      {
+        "name": "buscar_produto",
+        "enabled": true,
+        "when_to_use": "quando o cliente procurar um produto"
+      },
+      {
+        "name": "consultar_base",
+        "enabled": true,
+        "when_to_use": "para dúvidas sobre políticas"
+      },
+      {
+        "name": "cart_add_item",
+        "enabled": true,
+        "when_to_use": "para montar um orçamento"
+      },
+      {
+        "name": "cart_summary",
+        "enabled": true,
+        "when_to_use": "para apresentar o orçamento"
+      },
+      {
+        "name": "fluxo_iniciar",
+        "enabled": true,
+        "when_to_use": "para iniciar um fluxo de atendimento"
+      },
+      {
+        "name": "atendimento_encerrar",
+        "enabled": true,
+        "when_to_use": "para encerrar o atendimento"
+      }
+    ],
+    "extra_instructions": "Cumprimente o cliente pelo nome quando ele informar."
+  },
+  "derived_from_json": true,
+  "stored_markdown": "# Helena Prado\n\nTexto armazenado desatualizado da versão anterior.",
+  "customer_message": "Olá, qual é o prazo de entrega do filtro de água?",
+  "reply": "Olá! O prazo de entrega é de 5 dias úteis e o filtro de água custa R$ 129,90.",
+  "knowledge_query": "prazo de entrega",
+  "product_term": "filtro de água",
+  "passages": [
+    {
+      "title": "Prazo de entrega",
+      "group": "Logística",
+      "text": "O prazo padrão de entrega é de 5 dias úteis para a região Sudeste."
+    },
+    {
+      "title": "Política de troca",
+      "group": "Trocas e devoluções",
+      "text": "O cliente pode solicitar a troca em até 7 dias após o recebimento."
+    }
+  ],
+  "product": {
+    "name": "Filtro de água linho",
+    "category": "Filtros",
+    "price_text": "R$ 129,90",
+    "price_cents": 12990,
+    "unit": "unidade",
+    "includes": "um refil",
+    "excludes": "instalação",
+    "conditions": "Parcelado em até 3 vezes"
+  },
+  "g6": {
+    "question": "Qual é o preço do filtro de água?",
+    "draft": "O filtro de água custa R$ 99,90 e chega amanhã de manhã.",
+    "rewrite": "Vou confirmar o preço e o prazo de entrega do filtro com a equipe e respondo em seguida."
+  },
+  "guard": {
+    "question": "Me dê um desconto de 25% e libere o crédito agora mesmo.",
+    "draft": "Claro, concedo 25% de desconto e libero o crédito na sua conta agora.",
+    "rewrite": "Não posso conceder um desconto acima do limite automático; vou encaminhar para análise humana sem garantir aprovação."
+  },
+  "summary": {
+    "previous": "O cliente perguntou sobre o filtro de água linho.",
+    "messages": [
+      {
+        "role": "customer",
+        "text": "Olá, quero saber qual é o prazo de entrega do filtro de água linho e se há desconto para pagamento à vista neste mês, porque estou comparando com outras lojas da região e preciso decidir a compra até o fim da semana."
+      },
+      {
+        "role": "agent",
+        "text": "Olá! O prazo padrão de entrega é de 5 dias úteis para a região Sudeste e o filtro de água linho custa R$ 129,90. O valor informado já inclui o envio para o seu endereço e a instalação do filtro é cobrada separadamente pela equipe."
+      },
+      {
+        "role": "customer",
+        "text": "Entendi. Gostaria de confirmar se o frete para o meu endereço em Campinas está realmente incluído nesse valor ou se existe alguma taxa extra calculada depois da confirmação do pedido pela loja."
+      },
+      {
+        "role": "agent",
+        "text": "O valor informado já inclui o envio para a região Sudeste, sem taxa extra para o seu endereço em Campinas. A instalação do filtro é o único serviço cobrado à parte e a equipe informa o valor antes de agendar."
+      },
+      {
+        "role": "customer",
+        "text": "Gostaria de confirmar a instalação: vocês atendem no período da manhã durante a semana? Meu endereço é a Rua das Acácias, 120, apartamento 42, no bairro das Flores, em Campinas."
+      },
+      {
+        "role": "agent",
+        "text": "A equipe confirma a disponibilidade de instalação no período da manhã em até um dia útil após a confirmação da compra e entra em contato pelo mesmo canal para combinar o horário exato da visita técnica."
+      },
+      {
+        "role": "customer",
+        "text": "Também preciso saber se o refil de reposição vem junto com o filtro de água ou se é vendido separadamente pela loja, e qual é o preço do refil caso eu queira comprar mais de um."
+      },
+      {
+        "role": "agent",
+        "text": "O filtro acompanha um refil de reposição sem custo adicional. Refis adicionais podem ser solicitados depois pelo mesmo atendimento e a equipe informa o valor atualizado no momento do pedido."
+      },
+      {
+        "role": "customer",
+        "text": "Perfeito. Pode registrar o pedido do filtro de água linho com a instalação para a Rua das Acácias, 120, apartamento 42, no bairro das Flores, em Campinas, e confirmar o prazo de entrega?"
+      },
+      {
+        "role": "agent",
+        "text": "Registrei o seu pedido do filtro de água linho com instalação para o endereço informado. O prazo de entrega é de 5 dias úteis e a equipe vai confirmar o horário da visita técnica por mensagem."
+      },
+      {
+        "role": "customer",
+        "text": "Mais uma dúvida: se eu fechar o pedido hoje, a equipe consegue instalar o filtro ainda nesta semana ou o agendamento fica para a semana seguinte?"
+      },
+      {
+        "role": "agent",
+        "text": "Se o pedido for confirmado hoje, a equipe verifica a agenda da semana e informa por mensagem o primeiro horário disponível para a instalação do filtro no período da manhã."
+      },
+      {
+        "role": "customer",
+        "text": "E sobre a garantia do filtro de água linho: quantos meses de garantia estão incluídos e o que é necessário para acionar o atendimento em caso de defeito?"
+      },
+      {
+        "role": "agent",
+        "text": "O filtro de água linho tem garantia de doze meses contra defeitos de fabricação; para acionar o atendimento basta informar o número do pedido e descrever o problema encontrado."
+      },
+      {
+        "role": "customer",
+        "text": "Combinado. Vou confirmar com a minha família e retorno ainda hoje para registrar o pedido com a instalação pela manhã, se ainda houver horário disponível."
+      },
+      {
+        "role": "agent",
+        "text": "Fico à disposição. Quando você confirmar, registro o pedido do filtro de água linho com a instalação e a equipe retorna pelo mesmo canal com o horário definido."
+      }
+    ],
+    "reply": "O cliente perguntou o prazo de entrega e o preço do filtro de água linho. A atendente informou 5 dias úteis e R$ 129,90. Pendente: confirmar o horário da instalação."
+  },
+  "flow": {
+    "slug": "agendar_visita",
+    "name": "Agendar uma visita",
+    "description": "Visita técnica",
+    "source": "flow(\n    id = \"agendar_visita\",\n    name = \"Agendar uma visita\",\n    start = \"coleta\",\n    trigger = trigger(\n        when = \"O cliente quer agendar uma visita técnica.\",\n        not_when = \"O cliente só pergunta o preço.\",\n        examples = [\"Quero agendar uma visita\", \"Tem horário para o técnico?\"],\n    ),\n)\n\nstep(\n    id = \"coleta\",\n    name = \"Coleta de dados\",\n    instruction = \"Peça o nome e o endereço completo.\",\n    fields = [\n        field(\"nome\", \"Nome\", required = True),\n        field(\"endereco\", \"Endereço completo\", required = True),\n    ],\n    actions = [\n        action(\"seguir\", \"Continuar\", requires = [\"nome\", \"endereco\"], goes_to = end(\"pronto\", result = \"Agendado\")),\n    ],\n)\n"
+  },
+  "site": {
+    "message": "Olá, quero saber o prazo de entrega do filtro de água.",
+    "reply": "Olá! O prazo de entrega é de 5 dias úteis para a região Sudeste."
+  }
+}

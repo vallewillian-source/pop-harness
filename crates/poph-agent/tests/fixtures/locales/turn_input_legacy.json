@@ -1,0 +1,175 @@
+{
+  "structured": {
+    "identity": {
+      "name": "Maya Brooks",
+      "role": "attendant",
+      "company": "North Creek Supply",
+      "company_description": "Home goods store."
+    },
+    "principles": [
+      {
+        "rule": "Confirm the address before finishing the order.",
+        "fallback_action": "say_dont_know"
+      },
+      {
+        "rule": "Never promise deadlines without checking the system.",
+        "fallback_action": "transfer"
+      }
+    ],
+    "scope": {
+      "does": "Answers questions about products and orders.",
+      "does_not": "Does not take payments or change addresses."
+    },
+    "tools": [
+      {
+        "name": "buscar_produto",
+        "enabled": true,
+        "when_to_use": "when the customer looks for a product"
+      },
+      {
+        "name": "consultar_base",
+        "enabled": true,
+        "when_to_use": "for policy questions"
+      },
+      {
+        "name": "cart_add_item",
+        "enabled": true,
+        "when_to_use": "to build a quote"
+      },
+      {
+        "name": "cart_summary",
+        "enabled": true,
+        "when_to_use": "to show the quote"
+      },
+      {
+        "name": "fluxo_iniciar",
+        "enabled": true,
+        "when_to_use": "to start a service flow"
+      },
+      {
+        "name": "atendimento_encerrar",
+        "enabled": true,
+        "when_to_use": "to close the service"
+      }
+    ],
+    "extra_instructions": "Greet the customer by name when they give it."
+  },
+  "derived_from_json": false,
+  "stored_markdown": "# Maya Brooks\n\nYou are the store attendant at North Creek Supply. Greet the customer by name and answer questions about products and orders. Never promise a deadline without checking the system.",
+  "customer_message": "Hello, what is the delivery deadline for the water filter?",
+  "reply": "Hello! The delivery deadline is 5 business days and the water filter costs $129.90.",
+  "knowledge_query": "delivery deadline",
+  "product_term": "water filter",
+  "passages": [
+    {
+      "title": "Delivery deadline",
+      "group": "Logistics",
+      "text": "The standard delivery deadline is 5 business days for the Southeast region."
+    },
+    {
+      "title": "Exchange policy",
+      "group": "Exchanges and returns",
+      "text": "The customer may request an exchange within 7 days of receipt."
+    }
+  ],
+  "product": {
+    "name": "Linen water filter",
+    "category": "Filters",
+    "price_text": "$129.90",
+    "price_cents": 12990,
+    "unit": "unit",
+    "includes": "one refill",
+    "excludes": "installation",
+    "conditions": "Up to 3 installments"
+  },
+  "g6": {
+    "question": "What is the price of the water filter?",
+    "draft": "The water filter costs $99.90 and arrives tomorrow morning.",
+    "rewrite": "I will confirm the price and the delivery deadline of the filter with the team and reply right away."
+  },
+  "guard": {
+    "question": "Give me a 25% discount and release the credit right now.",
+    "draft": "Sure, I grant a 25% discount and release the credit on your account right now.",
+    "rewrite": "I cannot grant a discount above the automatic limit; I will forward the request for human review without guaranteeing approval."
+  },
+  "summary": {
+    "previous": "The customer asked about the linen water filter.",
+    "messages": [
+      {
+        "role": "customer",
+        "text": "Hello, I would like to know the delivery deadline for the linen water filter and whether there is a discount for paying in full this month, because I am comparing with other stores in the region and need to decide the purchase by the end of the week."
+      },
+      {
+        "role": "agent",
+        "text": "Hello! The standard delivery deadline is 5 business days for the Southeast region and the linen water filter costs $129.90. The informed price already includes shipping to your address and installing the filter is charged separately by the team."
+      },
+      {
+        "role": "customer",
+        "text": "I see. I would like to confirm whether the shipping to my address in Campinas is really included in that price or whether there is any extra fee calculated after the order is confirmed by the store."
+      },
+      {
+        "role": "agent",
+        "text": "The informed price already includes shipping to the Southeast region, with no extra fee for your address in Campinas. Installing the filter is the only service charged separately and the team informs the price before scheduling."
+      },
+      {
+        "role": "customer",
+        "text": "I would like to confirm the installation: do you serve customers in the morning on weekdays? My address is 120 Acacia Street, apartment 42, in the Flowers neighborhood, in Campinas."
+      },
+      {
+        "role": "agent",
+        "text": "The team confirms the installation availability in the morning within one business day after the purchase is confirmed and contacts you through the same channel to arrange the exact time of the technical visit."
+      },
+      {
+        "role": "customer",
+        "text": "I also need to know whether the replacement refill comes with the water filter or is sold separately by the store, and what the price of the refill is in case I want to buy more than one."
+      },
+      {
+        "role": "agent",
+        "text": "The filter includes one replacement refill at no additional cost. Additional refills can be requested later through the same service and the team informs the updated price at the time of the order."
+      },
+      {
+        "role": "customer",
+        "text": "Perfect. Can you register the order for the linen water filter with installation at 120 Acacia Street, apartment 42, in the Flowers neighborhood, in Campinas, and confirm the delivery deadline?"
+      },
+      {
+        "role": "agent",
+        "text": "I registered your order for the linen water filter with installation at the informed address. The delivery deadline is 5 business days and the team will confirm the time of the technical visit by message."
+      },
+      {
+        "role": "customer",
+        "text": "One more question: if I place the order today, can the team install the filter still this week or will the scheduling be for the following week?"
+      },
+      {
+        "role": "agent",
+        "text": "If the order is confirmed today, the team checks the week schedule and informs by message the first available slot for installing the filter in the morning."
+      },
+      {
+        "role": "customer",
+        "text": "And about the warranty of the linen water filter: how many months of warranty are included and what is needed to request service in case of a defect?"
+      },
+      {
+        "role": "agent",
+        "text": "The linen water filter has a twelve month warranty against manufacturing defects; to request service, just inform the order number and describe the problem found."
+      },
+      {
+        "role": "customer",
+        "text": "Agreed. I will confirm with my family and return still today to register the order with the morning installation, if there is a slot available."
+      },
+      {
+        "role": "agent",
+        "text": "I remain available. When you confirm, I register the order for the linen water filter with installation and the team replies through the same channel with the defined time."
+      }
+    ],
+    "reply": "The customer asked about the delivery deadline and the price of the linen water filter. The attendant informed 5 business days and $129.90. Pending: confirm the installation time."
+  },
+  "flow": {
+    "slug": "book_visit",
+    "name": "Book a visit",
+    "description": "Technical visit",
+    "source": "flow(\n    id = \"book_visit\",\n    name = \"Book a visit\",\n    start = \"collect\",\n    trigger = trigger(\n        when = \"The customer wants to book a technical visit.\",\n        not_when = \"The customer only asks about the price.\",\n        examples = [\"I want to book a visit\", \"Is there a slot for the technician?\"],\n    ),\n)\n\nstep(\n    id = \"collect\",\n    name = \"Data collection\",\n    instruction = \"Ask for the name and the full address.\",\n    fields = [\n        field(\"name\", \"Name\", required = True),\n        field(\"address\", \"Full address\", required = True),\n    ],\n    actions = [\n        action(\"follow\", \"Continue\", requires = [\"name\", \"address\"], goes_to = end(\"ready\", result = \"Booked\")),\n    ],\n)\n"
+  },
+  "site": {
+    "message": "Hello, I would like to know the delivery deadline for the water filter.",
+    "reply": "Hello! The delivery deadline is 5 business days for the Southeast region."
+  }
+}
