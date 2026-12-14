@@ -243,6 +243,7 @@ Each frame carries the monotonic `seq` in `id:` and the kind in `event:`; the da
 | `conversation.updated` (internal chat) | a participant is added or leaves | `conversation_id`, `channel`, `participants`, `actor_id` (a removal adds `removed_id`) |
 | `assignment.changed` | takeover, handback or assign | the same payload as the assignment's `conversation.updated` |
 | `read.updated` | a read marker is stored | `conversation_id`, `actor_id`, `last_read_message_id` |
+| `message.reactions` | the visible reaction aggregate or `can_react` of a message changed | `conversation_id`, `message_id`, `revision` (ids only, §11) |
 
 `after` (query) and `Last-Event-ID` (header) are cursors; the stream resumes after the greater of the
 two. The server polls the log every 200 ms and sends a keep-alive comment every 15 seconds. The feed
@@ -318,3 +319,42 @@ for the new assignee.
   starts, the WhatsApp webhook still stores and answers messages, and no Application Service route is
   mounted; the Console navigation has no Matrix item, and the Inbox does not read the module. With
   `[matrix]` enabled the mirror keeps working as in [`matrix.md`](matrix.md), in parallel with the Inbox.
+
+## 11. Message reactions
+
+A WhatsApp reaction is shown as a pill under its message: up to three emojis with their counts and the total.
+Opening the pill shows who reacted: the contact by its WhatsApp name, each group participant by name (or
+"Participant N"), and the account's own reaction as "You" or "You (by <operator>)" for a reaction sent from
+the Console. One reaction per person: choosing another emoji replaces, choosing the current one removes, and
+several people add up under the same message.
+
+- **Who may react.** Any actor who may write and can see the conversation, on an open WhatsApp conversation
+  whose message has a WhatsApp identification. A viewer sees the reactions and their authors but the trigger
+  is disabled and the send routes answer `403`; a closed conversation, a non-WhatsApp channel or a message
+  without identification answers `409`. Visibility is the one of §2 for reads and for the event alike: an
+  operator outside the conversation's department who is not its assignee receives `404` and no event.
+- **How it arrives.** The webhook route applies the reaction and writes one `message.reactions` event with
+  ids only (§7); the Console fetches the aggregate by revision (50 ms debounce, batched) and patches the pill
+  in place, without refetching the message page, moving the list or reloading. A dropped delivery is recovered
+  by the per-chat reconciliation of [`whatsapp-evolution.md`](../guides/whatsapp-evolution.md#incoming-messages-webhook-hr-26b).
+  The field, route and error contract is in [`api.md`](../reference/api.md#message-reactions).
+- **What it never does.** A reaction creates no message, conversation, inbox item or turn, and it changes no
+  unread counter, no `last_message_at` and no list order, in either direction. The account's send is inline
+  through Evolution (persisted only on confirmation, with optimistic rollback in the browser), so a reaction
+  is never queued behind a turn.
+- **Interaction.** Hover or focus shows the trigger beside the bubble; on touch, a 450 ms long press opens
+  the same quick bar (six frequent emojis plus the full picker with search). One send per message is in
+  flight; fast switching coalesces to the latest choice. The full keyboard path (trigger, arrows, Enter or
+  Space, Esc, focus return) and both themes use the same components.
+
+**Isolated proof.** `python3 scripts/reactions-sim.py --binary <poph> --out <dir>` is the single entrypoint:
+it starts a temporary Harness with fresh data and throwaway secrets (preferred ports 18795–18797, next free
+when busy), a fake Evolution and a counting fake LLM, seeds two organizations with fictitious contacts and
+group participants through the real API and webhook route, drives the real Console in Chrome through
+`console/scripts/reactions-proof.mjs` (contact, account-from-phone, group A/B/C, two operators, read-level
+viewer, add/change/remove, rapid switching, duplicate/reversed/early deliveries, a dropped delivery recovered
+by reconciliation, a Harness restart, foreign department and second organization, keyboard, touch long press
+and both themes), then stops everything and writes `<dir>/report.json` with every scenario, the 30 latency
+samples and the LLM request count. It exits 0 only when every scenario passes; screenshots in
+`<dir>/screenshots/` are labeled SIMULATED. The fake Evolution and LLM are test doubles inside the script;
+no real data, number or the 18491 stack is touched.

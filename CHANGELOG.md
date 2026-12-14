@@ -53,6 +53,17 @@ change; it is always marked **Breaking** in the notes.
 
 ### Added
 
+- **WhatsApp message reactions.** Reactions arrive through the Evolution webhook (account, contact and group
+  participants, add/change/remove with duplicate, reorder and early-arrival convergence), are stored per chat
+  with tombstones and a revision per message, and are recovered by per-chat `findMessages` reconciliation.
+  Operators add, change and remove the account's reaction from the Console (`PUT`/`DELETE …/messages/{id}/reaction`,
+  inline through Evolution, persisted only on confirmation); reads carry `reactions`, `reactions_revision` and
+  `can_react` on the message list and a batch route, and the ids-only `message.reactions` event patches the pill
+  in the open Console without reload, turn, unread or list-order effects. Migration `0037_message_reactions` is
+  additive. The isolated multi-user proof is one command:
+  `python3 scripts/reactions-sim.py --binary <poph> --out <dir>` (fake Evolution and LLM, fictitious seeding,
+  browser scenarios, latency samples and `report.json`); see
+  [`docs/concepts/inbox.md`](docs/concepts/inbox.md#11-message-reactions).
 - **Prompt language for the assistant model: Brazilian Portuguese (`pt-BR`), English (`en`) and
   Spanish (`es`).** The agent locale is resolved from the explicit `tone.language` key of the
   structured instructions: `pt` and its variants, `portuguese` and `brazilian portuguese` resolve to

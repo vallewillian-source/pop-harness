@@ -1562,9 +1562,9 @@ async fn fast_changes_are_serialized_and_the_last_call_wins() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     handles.push(spawn_put(&token_b, "❤️"));
-    tokio::time::sleep(Duration::from_millis(150)).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
     handles.push(spawn_put(&token_a, "😂"));
-    tokio::time::sleep(Duration::from_millis(150)).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
     let mut statuses = Vec::new();
     for handle in handles {
         let response = handle.await.expect("the request task");

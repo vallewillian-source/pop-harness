@@ -799,6 +799,44 @@ conversation receives `404`. `GET /conversations` accepts `assignee` (actor id o
 `channel`, `unread`, `queue` (`transferred`, unassigned, with a department) and `q` (client name, phone or summary),
 besides the filters of RP-02.
 
+### Message reactions
+
+WhatsApp reactions ride on the message reads and events of this section. Each item of
+`GET …/conversations/{conversation_id}/messages` also carries three fields:
+
+```json
+{"reactions":[{"emoji":"👍","count":2,"reactors":[{"kind":"account","name":null,"participant_number":null,"operator_actor_id":"user:…","operator_name":"Operator One"},{"kind":"contact","name":"Carol Contact","participant_number":null,"operator_actor_id":null,"operator_name":null}]}],"reactions_revision":3,"can_react":true}
+```
+
+| Field | What it is |
+|---|---|
+| `reactions` | one group per emoji: `count` is the number of reactors, and each reactor carries `kind` (`account`, `contact` or `participant`), the display `name` (contact push name or participant name, `null` for the account), `participant_number` for a participant without a name, and `operator_actor_id`/`operator_name` for an account reaction made in the Console. No phone number or JID is exposed. |
+| `reactions_revision` | monotonic per message; it changes only when the visible aggregate changes. |
+| `can_react` | true when the message has a WhatsApp identification, the caller may write, the conversation is not closed and its channel is `whatsapp`; a read-level caller always reads `false`. |
+
+| Method | Route | What it does |
+| --- | --- | --- |
+| PUT | `…/conversations/{conversation_id}/messages/{message_id}/reaction` | body `{"emoji":"…"}`; sets the account reaction through Evolution and persists only on confirmation; setting the current emoji again is a no-op |
+| DELETE | `…/conversations/{conversation_id}/messages/{message_id}/reaction` | removes the account reaction through Evolution |
+| GET | `…/conversations/{conversation_id}/reactions?message_ids=<id>,<id>` | the same three fields per requested message, at most 100 ids, only ids of this conversation |
+
+PUT and DELETE answer `200` with `{message_id, revision, can_react, reactions}`. The emoji is exactly one
+grapheme cluster of at most 64 bytes. Errors: `400 invalid_emoji`, `403` for a read-level caller, `404` when the
+conversation or message is not visible, `409` with `conversation_closed`, `reaction_unavailable` or
+`channel_disconnected`, `502 channel_send_failed` when Evolution refuses, and `504 channel_outcome_unknown` when
+the send result is not known (the chat is marked for reconciliation). Nothing is persisted on a failed send.
+
+The batch read and the message list share the visibility of the conversation: an operator outside the
+department who is not the assignee receives `404` for both. The `message.reactions` event carries only
+`{conversation_id, message_id, revision}`, always with a non-null conversation, and is written only when the
+visible aggregate or `can_react` changes; it contains no emoji, name or JID, and the feed filter of §2 of
+[`inbox.md`](../concepts/inbox.md) decides who receives it. A reaction never changes `last_message_at`, the
+unread counters or the list order, and never creates a turn. Ingress, ordering and reconciliation are in
+[`whatsapp-evolution.md`](../guides/whatsapp-evolution.md#incoming-messages-webhook-hr-26b).
+
+Tests: `crates/poph-server/tests/conversation_reactions.rs`, `crates/poph-server/tests/webhook_reactions.rs` and
+`crates/poph-server/tests/org_events.rs`.
+
 ### Operation now
 
 `GET /admin/v1/orgs/{org_id}/operation` is the snapshot of the Home block that shows the operation now. It is
@@ -856,7 +894,7 @@ no signing key in the server is `404`.
 
 `GET …/events` is a `text/event-stream` over `org_events`. The `id:` is the monotonic `seq`; `after` (query) and
 `Last-Event-ID` (header) are cursors, and the stream resumes after the greater of the two. The kinds are
-`message.created`, `conversation.updated`, `assignment.changed` and `read.updated`; the data is
+`message.created`, `conversation.updated`, `assignment.changed`, `read.updated` and `message.reactions`; the data is
 `{seq, org_id, conversation_id, kind, payload, created_at}`. The feed applies the visibility of the actor, sends a
 keep-alive every 15 seconds and answers `422` for an invalid cursor. An open stream also ends when the external
 actor that opened it was offboarded: every poll tick reads that actor's cutoff once, and when the token's `iat` is
