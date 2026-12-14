@@ -10,12 +10,12 @@
 
 use std::collections::HashMap;
 
-use poph_types::{AgentId, ConversationId, DomainError, MessageId, OrgId};
+use poph_types::{AgentId, AttachmentId, ConversationId, DomainError, MessageId, OrgId};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
-use crate::model::Page;
+use crate::model::{AttachmentRecord, NewAttachmentFile, Page};
 use crate::repos::agents::SLUG_RESERVED_AGENT;
 use crate::repos::column_id;
 use crate::repos::org_events::{
@@ -103,6 +103,7 @@ pub struct InternalMessage {
     pub author_name: Option<String>,
     pub text: String,
     pub created_at: i64,
+    pub attachments: Vec<AttachmentRecord>,
 }
 
 #[derive(Debug, Clone)]
@@ -313,6 +314,16 @@ impl InternalChat<'_> {
             for row in rows {
                 messages.push(row?);
             }
+            let ids: Vec<String> = messages
+                .iter()
+                .map(|message| message.id.to_string())
+                .collect();
+            let mut attachments = attachments_for_messages_in(conn, &text_org, &ids)?;
+            for message in &mut messages {
+                if let Some(found) = attachments.remove(&message.id.to_string()) {
+                    message.attachments = found;
+                }
+            }
             Ok(messages)
         })
     }
@@ -389,6 +400,7 @@ impl InternalChat<'_> {
             author_name: Some(name.clone()),
             text: text.clone(),
             created_at: now,
+            attachments: Vec::new(),
         };
         self.0.write(move |conn| {
             let participants = membership(conn, &text_org, &text_id, &author)?;
@@ -405,6 +417,118 @@ impl InternalChat<'_> {
                     now,
                     &name,
                     &author
+                ],
+            )
+            .map_err(StoreError::from)?;
+            conn.execute(
+                "UPDATE conversations
+                    SET last_message_at = ?3, updated_at = ?3
+                  WHERE org_id = ?1 AND id = ?2",
+                params![&text_org, &text_id, now],
+            )
+            .map_err(StoreError::from)?;
+            let detail = serde_json::json!({
+                "conversation_id": &text_id,
+                "channel": CHANNEL_INTERNAL,
+                "message_id": &text_message,
+                "author_id": &author,
+                "author_name": &name,
+                "participants": &participants,
+            })
+            .to_string();
+            write_org_event(
+                conn,
+                &text_org,
+                Some(&text_id),
+                EVENT_MESSAGE_CREATED,
+                &detail,
+                now,
+            )?;
+            Ok(())
+        })?;
+        Ok(stored)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn post_file(
+        &self,
+        org: OrgId,
+        id: ConversationId,
+        actor: &str,
+        author_name: &str,
+        caption: &str,
+        file: NewAttachmentFile<'_>,
+        stored_at: Option<i64>,
+    ) -> TransitionOutcome<InternalMessage> {
+        let text = caption.trim().to_owned();
+        let message_id = MessageId::generate();
+        let attachment_id = AttachmentId::generate();
+        let now = self.0.now();
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        let text_message = message_id.to_string();
+        let author = actor.to_owned();
+        let name = author_name.to_owned();
+        let attachment = AttachmentRecord {
+            id: attachment_id,
+            message_id,
+            name: file.name.to_owned(),
+            mime: file.mime.to_owned(),
+            size_bytes: file.size_bytes,
+            sha256: file.sha256.to_owned(),
+            blob_path: file.blob_path.to_owned(),
+            extraction_status: file.extraction_status.to_owned(),
+            extracted_text: file.extracted_text.map(str::to_owned),
+            stored_at,
+        };
+        let attachments_json = serde_json::json!([attachment_id.to_string()]).to_string();
+        let stored = InternalMessage {
+            id: message_id,
+            org_id: org,
+            conversation_id: id,
+            author_id: Some(author.clone()),
+            author_name: Some(name.clone()),
+            text: text.clone(),
+            created_at: now,
+            attachments: vec![attachment.clone()],
+        };
+        self.0.write(move |conn| {
+            let participants = membership(conn, &text_org, &text_id, &author)?;
+            conn.execute(
+                "INSERT INTO messages
+                    (id, org_id, conversation_id, direction, role, text, attachments_json,
+                     external_id, turn_id, created_at, origin, author_name, author_id)
+                 VALUES (?1, ?2, ?3, 'out', 'system', ?4, ?5, NULL, NULL, ?6, 'human', ?7, ?8)",
+                params![
+                    &text_message,
+                    &text_org,
+                    &text_id,
+                    &text,
+                    &attachments_json,
+                    now,
+                    &name,
+                    &author
+                ],
+            )
+            .map_err(StoreError::from)?;
+            conn.execute(
+                "INSERT INTO attachments
+                    (id, org_id, message_id, name, mime, size_bytes, sha256, blob_path,
+                     extracted_text, extraction_status, created_at, stored_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                params![
+                    attachment.id.to_string(),
+                    &text_org,
+                    &text_message,
+                    &attachment.name,
+                    &attachment.mime,
+                    attachment.size_bytes as i64,
+                    &attachment.sha256,
+                    &attachment.blob_path,
+                    attachment.extracted_text.as_deref(),
+                    &attachment.extraction_status,
+                    now,
+                    attachment.stored_at
                 ],
             )
             .map_err(StoreError::from)?;
@@ -724,7 +848,18 @@ fn last_messages_in(
     })?;
     let mut statement = conn.prepare(
         "SELECT message.conversation_id, message.id, message.author_id, message.author_name,
-                message.text, message.created_at
+                CASE
+                    WHEN TRIM(message.text) <> '' THEN message.text
+                    ELSE COALESCE(
+                        (SELECT attachment.name
+                           FROM attachments attachment
+                          WHERE attachment.org_id = message.org_id
+                            AND attachment.message_id = message.id
+                          ORDER BY attachment.created_at, attachment.id
+                          LIMIT 1),
+                        message.text)
+                END,
+                message.created_at
            FROM messages message
            JOIN (
                 SELECT conversation_id, MAX(id) AS newest
@@ -862,5 +997,50 @@ fn row_message(row: &Row<'_>) -> rusqlite::Result<InternalMessage> {
         author_name: row.get(4)?,
         text: row.get(5)?,
         created_at: row.get(6)?,
+        attachments: Vec::new(),
     })
+}
+
+fn attachments_for_messages_in(
+    conn: &Connection,
+    org: &str,
+    message_ids: &[String],
+) -> TransitionOutcome<HashMap<String, Vec<AttachmentRecord>>> {
+    if message_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let list = serde_json::to_string(message_ids).map_err(|error| {
+        StoreError::Internal(format!("message list does not serialize: {error}"))
+    })?;
+    let mut statement = conn.prepare(
+        "SELECT id, message_id, name, mime, size_bytes, sha256, blob_path,
+                extraction_status, extracted_text, stored_at
+           FROM attachments
+          WHERE org_id = ?1
+            AND message_id IN (SELECT value FROM json_each(?2))
+          ORDER BY created_at, id",
+    )?;
+    let rows = statement.query_map(params![org, list], |row| {
+        Ok((
+            row.get::<_, String>(1)?,
+            AttachmentRecord {
+                id: column_id(row, 0)?,
+                message_id: column_id(row, 1)?,
+                name: row.get(2)?,
+                mime: row.get(3)?,
+                size_bytes: row.get::<_, i64>(4)?.max(0) as u64,
+                sha256: row.get(5)?,
+                blob_path: row.get(6)?,
+                extraction_status: row.get(7)?,
+                extracted_text: row.get(8)?,
+                stored_at: row.get(9)?,
+            },
+        ))
+    })?;
+    let mut grouped: HashMap<String, Vec<AttachmentRecord>> = HashMap::new();
+    for row in rows {
+        let (message_id, attachment) = row?;
+        grouped.entry(message_id).or_default().push(attachment);
+    }
+    Ok(grouped)
 }

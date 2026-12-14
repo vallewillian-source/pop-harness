@@ -20,7 +20,7 @@ use poph_types::{AgentId, ConversationId, IntegrationId, MessageId, OrgId, TurnI
 mod seed;
 
 const MIGRATION: &str = "0037_message_reactions";
-const TARGET_VERSION: u32 = 38;
+const TARGET_VERSION: u32 = 39;
 const PEER: &str = "5511000000000";
 const OTHER_PEER: &str = "5511999990000";
 const PHONE: &str = "5511000000000";

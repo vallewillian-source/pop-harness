@@ -836,6 +836,7 @@ async fn download_attachments(
             blob_path,
             extracted_text,
             extraction_status,
+            stored_at: None,
         });
     }
     Ok(attachments)

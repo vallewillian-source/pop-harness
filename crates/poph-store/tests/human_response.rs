@@ -561,6 +561,7 @@ fn response_with_file_writes_message_attachment_queue_passage_and_audit() {
     assert_eq!(attachments[0].size_bytes, 1_024);
     assert_eq!(attachments[0].blob_path, "org/sha");
     assert_eq!(attachments[0].extraction_status, "skipped");
+    assert_eq!(attachments[0].stored_at, None);
     assert_eq!(
         recording.message.attachments_json,
         serde_json::json!([attachments[0].id.to_string()]).to_string()

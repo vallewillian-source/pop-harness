@@ -6,8 +6,8 @@ use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{
     AttachmentRecord, ConversationLastMessage, ConversationStatus, Direction, HumanMessage,
     HumanMessageOutcome, HumanRecording, HumanResponse, HumanResponseWithFile, Message,
-    NewChannelAttachment, NewHumanMessage, NewHumanResponse, NewMessage, NewOutboxItem, Origin,
-    OutboxItem, Page, Role,
+    NewChannelAttachment, NewHumanFile, NewHumanMessage, NewHumanResponse, NewMessage,
+    NewOutboxItem, Origin, OutboxItem, Page, Role,
 };
 use crate::repos::boxes::{COLUMNS_OUTPUT, new_output_item, output_row};
 use crate::repos::org_events::{
@@ -47,6 +47,7 @@ struct HumanWriteRequest<'a> {
     attachments_json: String,
     attachment: Option<(AttachmentId, NewChannelAttachment)>,
     repeat: bool,
+    repeat_file_sha256: Option<String>,
 }
 
 impl Messages<'_> {
@@ -196,8 +197,8 @@ impl Messages<'_> {
                 conn.execute(
                     "INSERT INTO attachments
                         (id, org_id, message_id, name, mime, size_bytes, sha256, blob_path,
-                         extracted_text, extraction_status, created_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                         extracted_text, extraction_status, created_at, stored_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                     params![
                         &attachment_id,
                         &text_org,
@@ -209,7 +210,8 @@ impl Messages<'_> {
                         &attachment.blob_path,
                         &attachment.extracted_text,
                         attachment.extraction_status,
-                        now
+                        now,
+                        attachment.stored_at
                     ],
                 )
                 .map_err(StoreError::from)?;
@@ -410,6 +412,7 @@ impl Messages<'_> {
                 attachments_json: "[]".to_owned(),
                 attachment: None,
                 repeat: false,
+                repeat_file_sha256: None,
             },
         )?;
         Ok(match outcome {
@@ -449,6 +452,7 @@ impl Messages<'_> {
             blob_path: file.blob_path.to_owned(),
             extracted_text: None,
             extraction_status: file.extraction_status,
+            stored_at: None,
         };
         let outcome = self.write_response_human(
             org,
@@ -466,6 +470,7 @@ impl Messages<'_> {
                 attachments_json,
                 attachment: Some((attachment_id, attachment)),
                 repeat: false,
+                repeat_file_sha256: None,
             },
         )?;
         Ok(match outcome {
@@ -475,6 +480,69 @@ impl Messages<'_> {
             }
             HumanWrite::ConversationClosed => HumanResponse::ConversationClosed,
             HumanWrite::ConversationMissing => HumanResponse::ConversationMissing,
+        })
+    }
+
+    pub fn record_human_file(
+        &self,
+        org: OrgId,
+        conversation: ConversationId,
+        fresh: NewHumanFile<'_>,
+    ) -> TransitionOutcome<HumanMessageOutcome> {
+        let file = fresh.file;
+        let attachment_id = AttachmentId::generate();
+        let payload = serde_json::json!({
+            "blob_ref": file.blob_path,
+            "file_id": attachment_id.to_string(),
+            "name": file.name,
+            "mime": file.mime,
+            "size_bytes": file.size_bytes,
+            "sha256": file.sha256,
+            "caption": fresh.caption,
+        })
+        .to_string();
+        let attachments_json = serde_json::json!([attachment_id.to_string()]).to_string();
+        let attachment = NewChannelAttachment {
+            name: file.name.to_owned(),
+            mime: file.mime.to_owned(),
+            size_bytes: file.size_bytes,
+            sha256: file.sha256.to_owned(),
+            blob_path: file.blob_path.to_owned(),
+            extracted_text: file.extracted_text.map(str::to_owned),
+            extraction_status: file.extraction_status,
+            stored_at: fresh.stored_at,
+        };
+        let outcome = self.write_response_human(
+            org,
+            conversation,
+            HumanWriteRequest {
+                fresh: EventHuman {
+                    event_id: fresh.client_message_id,
+                    text_raw: fresh.caption,
+                    audit_actor: fresh.author_id,
+                    author_id: Some(fresh.author_id),
+                    author_name: fresh.author_name,
+                },
+                output_kind: "file",
+                content_json: payload,
+                attachments_json,
+                attachment: Some((attachment_id, attachment)),
+                repeat: true,
+                repeat_file_sha256: Some(file.sha256.to_owned()),
+            },
+        )?;
+        Ok(match outcome {
+            HumanWrite::Stored(recording) => HumanMessageOutcome::Stored(Box::new(human_message(
+                recording,
+                fresh.author_id.to_owned(),
+            ))),
+            HumanWrite::Repeated(recording, author_id) => {
+                HumanMessageOutcome::Repeated(Box::new(human_message(recording, author_id)))
+            }
+            HumanWrite::Conflict => HumanMessageOutcome::Conflict,
+            HumanWrite::ConversationClosed => HumanMessageOutcome::ConversationClosed,
+            HumanWrite::ConversationMissing => HumanMessageOutcome::ConversationMissing,
+            HumanWrite::Duplicate => HumanMessageOutcome::Conflict,
         })
     }
 
@@ -509,6 +577,7 @@ impl Messages<'_> {
                 attachments_json,
                 attachment: None,
                 repeat: true,
+                repeat_file_sha256: None,
             },
         )?;
         Ok(match outcome {
@@ -539,6 +608,7 @@ impl Messages<'_> {
             attachments_json,
             attachment,
             repeat,
+            repeat_file_sha256,
         } = request;
         let now = self.0.now();
         let text_org = org.to_string();
@@ -579,7 +649,23 @@ impl Messages<'_> {
                 if !repeat {
                     return Ok(HumanWrite::Duplicate);
                 }
-                if existing.text != raw || existing.attachments_json != attachments_json {
+                let same_content = match repeat_file_sha256.as_deref() {
+                    Some(expected_sha256) => {
+                        let stored_sha256: Option<String> = conn
+                            .query_row(
+                                "SELECT sha256 FROM attachments
+                                  WHERE org_id = ?1 AND message_id = ?2
+                                  ORDER BY created_at, id LIMIT 1",
+                                params![&text_org, existing.id.to_string()],
+                                |row| row.get(0),
+                            )
+                            .optional()
+                            .map_err(StoreError::from)?;
+                        existing.text == raw && stored_sha256.as_deref() == Some(expected_sha256)
+                    }
+                    None => existing.text == raw && existing.attachments_json == attachments_json,
+                };
+                if !same_content {
                     return Ok(HumanWrite::Conflict);
                 }
                 let stored_author: Option<String> = conn
@@ -652,8 +738,8 @@ impl Messages<'_> {
                 conn.execute(
                     "INSERT INTO attachments
                         (id, org_id, message_id, name, mime, size_bytes, sha256, blob_path,
-                         extracted_text, extraction_status, created_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                         extracted_text, extraction_status, created_at, stored_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                     params![
                         attachment_id.to_string(),
                         &text_org,
@@ -665,7 +751,8 @@ impl Messages<'_> {
                         &attachment.blob_path,
                         attachment.extracted_text.as_deref(),
                         attachment.extraction_status,
-                        now
+                        now,
+                        attachment.stored_at
                     ],
                 )
                 .map_err(StoreError::from)?;
@@ -901,7 +988,7 @@ impl Messages<'_> {
         self.0.read(move |conn| {
             conn.query_row(
                 "SELECT a.id, a.message_id, a.name, a.mime, a.size_bytes, a.sha256, a.blob_path,
-                        a.extraction_status, a.extracted_text
+                        a.extraction_status, a.extracted_text, a.stored_at
                    FROM attachments a
                    JOIN messages m ON m.id = a.message_id
                   WHERE a.org_id = ?1 AND m.org_id = ?1
@@ -1035,9 +1122,76 @@ impl Messages<'_> {
             Ok(messages)
         })
     }
+
+    pub fn mark_attachment_stored(
+        &self,
+        org: OrgId,
+        id: AttachmentId,
+        at: i64,
+    ) -> TransitionOutcome<()> {
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        self.0.write(move |conn| {
+            conn.execute(
+                "UPDATE attachments SET stored_at = ?3 WHERE org_id = ?1 AND id = ?2",
+                params![&text_org, &text_id, at],
+            )
+            .map_err(StoreError::from)?;
+            Ok(())
+        })
+    }
+
+    pub fn pending_attachment_uploads(
+        &self,
+        limit: u32,
+    ) -> TransitionOutcome<Vec<PendingAttachmentUpload>> {
+        let limit = i64::from(limit.min(1000));
+        self.0.read(move |conn| {
+            let mut statement = conn.prepare(
+                "SELECT org_id, id, sha256, mime, blob_path
+                   FROM attachments
+                  WHERE stored_at IS NULL
+                  ORDER BY created_at, id
+                  LIMIT ?1",
+            )?;
+            let rows = statement.query_map(params![limit], |row| {
+                Ok((
+                    column_id(row, 0)?,
+                    column_id(row, 1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                ))
+            })?;
+            let mut pending = Vec::new();
+            for row in rows {
+                pending.push(row?);
+            }
+            Ok(pending)
+        })
+    }
+
+    pub fn attachment_hashes(
+        &self,
+        org: OrgId,
+    ) -> TransitionOutcome<std::collections::HashSet<String>> {
+        let text_org = org.to_string();
+        self.0.read(move |conn| {
+            let mut statement =
+                conn.prepare("SELECT DISTINCT sha256 FROM attachments WHERE org_id = ?1")?;
+            let rows = statement.query_map(params![text_org], |row| row.get::<_, String>(0))?;
+            let mut hashes = std::collections::HashSet::new();
+            for row in rows {
+                hashes.insert(row?);
+            }
+            Ok(hashes)
+        })
+    }
 }
 
 pub const LIMIT_SINCE: u32 = 1000;
+
+pub type PendingAttachmentUpload = (OrgId, AttachmentId, String, String, String);
 
 fn human_message(recording: HumanRecording, author_id: String) -> HumanMessage {
     HumanMessage {
@@ -1216,6 +1370,7 @@ fn attachment_row(row: &Row<'_>) -> rusqlite::Result<AttachmentRecord> {
         blob_path: row.get(6)?,
         extraction_status: row.get(7)?,
         extracted_text: row.get(8)?,
+        stored_at: row.get(9)?,
     })
 }
 

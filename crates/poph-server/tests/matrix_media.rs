@@ -62,6 +62,7 @@ impl Scenario {
             blob_path: format!("{org}/{}", recorded.sha256),
             extracted_text: None,
             extraction_status: "skipped",
+            stored_at: None,
         }
     }
 }

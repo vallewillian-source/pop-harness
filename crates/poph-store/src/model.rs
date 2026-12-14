@@ -771,6 +771,27 @@ pub struct HumanResponseWithFile<'a> {
     pub file: ResponseFile<'a>,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct NewAttachmentFile<'a> {
+    pub name: &'a str,
+    pub mime: &'a str,
+    pub size_bytes: u64,
+    pub sha256: &'a str,
+    pub blob_path: &'a str,
+    pub extracted_text: Option<&'a str>,
+    pub extraction_status: &'static str,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct NewHumanFile<'a> {
+    pub client_message_id: &'a str,
+    pub author_id: &'a str,
+    pub author_name: &'a str,
+    pub caption: &'a str,
+    pub file: NewAttachmentFile<'a>,
+    pub stored_at: Option<i64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HumanRecording {
     pub message: Message,
@@ -1468,6 +1489,7 @@ pub struct NewChannelAttachment {
     pub blob_path: String,
     pub extracted_text: Option<String>,
     pub extraction_status: &'static str,
+    pub stored_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1512,6 +1534,7 @@ pub struct AttachmentRecord {
     pub blob_path: String,
     pub extraction_status: String,
     pub extracted_text: Option<String>,
+    pub stored_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

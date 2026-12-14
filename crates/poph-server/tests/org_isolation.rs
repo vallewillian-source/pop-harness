@@ -553,6 +553,7 @@ async fn seed_org(s: &TestServer, slug: &str, marker: &'static str) -> Org {
                 blob_path: format!("{id}/{}", poph_files::blob::sha256_hex(png())),
                 extracted_text: None,
                 extraction_status: "skipped",
+                stored_at: None,
             }],
         )
         .expect("message with attachment");
