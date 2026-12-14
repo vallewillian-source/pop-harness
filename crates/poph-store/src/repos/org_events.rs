@@ -15,6 +15,7 @@ pub const EVENT_MESSAGE_CREATED: &str = "message.created";
 pub const EVENT_CONVERSATION_UPDATED: &str = "conversation.updated";
 pub const EVENT_ASSIGNMENT_CHANGED: &str = "assignment.changed";
 pub const EVENT_READ_UPDATED: &str = "read.updated";
+pub const EVENT_MESSAGE_REACTIONS: &str = "message.reactions";
 
 pub const LIMIT_EVENTS: usize = 1000;
 

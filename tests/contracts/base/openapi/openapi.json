@@ -4555,6 +4555,10 @@
             "description": "Absolute `http(s)` address of the logo, or empty for the built-in one.",
             "type": "string"
           },
+          "plans_url": {
+            "description": "Absolute `http(s)` address of the plans page linked from the signup screen, or empty when the deployment has none.",
+            "type": "string"
+          },
           "pop_auth": {
             "description": "`[auth].pop_auth` of the server: the external identity offers the account screens.",
             "type": "boolean"
@@ -4590,6 +4594,7 @@
           "product_name",
           "logo_url",
           "login_url",
+          "plans_url",
           "return_param",
           "token_param",
           "help",

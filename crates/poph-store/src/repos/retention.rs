@@ -16,6 +16,9 @@ pub struct ScanRetention {
     pub inbox: u64,
     pub outbox: u64,
     pub conversations: u64,
+    pub reaction_events: u64,
+    pub reaction_pending: u64,
+    pub reaction_dirty_chats: u64,
     pub conversation_ids: Vec<String>,
     pub hashes_referenciados: Vec<String>,
 }
@@ -30,9 +33,10 @@ impl Retention<'_> {
         simulate: bool,
     ) -> TransitionOutcome<ScanRetention> {
         let text = org.to_string();
+        let now = self.0.now();
         self.0.write(move |conn| {
             conn.execute_batch(&format!("SAVEPOINT {SAVEPOINT}"))?;
-            let result = scan_in_transaction(conn, &text, cutoff_ms);
+            let result = scan_in_transaction(conn, &text, cutoff_ms, now);
             let closing = if result.is_ok() && !simulate {
                 format!("RELEASE {SAVEPOINT}")
             } else {
@@ -48,6 +52,7 @@ fn scan_in_transaction(
     conn: &Connection,
     org: &str,
     cutoff: i64,
+    now: i64,
 ) -> TransitionOutcome<ScanRetention> {
     let mut scan = ScanRetention::default();
     let mut conversations: BTreeSet<String> = BTreeSet::new();
@@ -86,6 +91,34 @@ fn scan_in_transaction(
         params![org, cutoff],
     )? as u64;
 
+    let held = conn.execute(
+        "DELETE FROM message_reaction_events
+          WHERE org_id = ?1
+            AND EXISTS (SELECT 1 FROM message_reaction_pending p
+                         WHERE p.org_id = ?1
+                           AND p.integration_id = message_reaction_events.integration_id
+                           AND p.chat_key = message_reaction_events.chat_key
+                           AND p.target_external_id = message_reaction_events.target_external_id
+                           AND p.source_event_id = message_reaction_events.source_event_id
+                           AND p.reactor_key = message_reaction_events.reactor_key
+                           AND p.expires_at <= ?2)",
+        params![org, now],
+    )? as u64;
+
+    scan.reaction_pending = conn.execute(
+        "DELETE FROM message_reaction_pending WHERE org_id = ?1 AND expires_at <= ?2",
+        params![org, now],
+    )? as u64;
+
+    scan.reaction_events = held
+        + conn.execute(
+            "DELETE FROM message_reaction_events WHERE org_id = ?1 AND created_at < ?2",
+            params![
+                org,
+                now - crate::repos::reactions::REACTION_LEDGER_RETENTION_MS
+            ],
+        )? as u64;
+
     scan.turns = conn.execute(
         "DELETE FROM turns
           WHERE org_id = ?1
@@ -120,6 +153,16 @@ fn scan_in_transaction(
               WHERE org_id = ?1 AND created_at < ?2 AND {EMPTY}"
         ),
         params![org, cutoff],
+    )? as u64;
+
+    scan.reaction_dirty_chats = conn.execute(
+        "DELETE FROM message_reaction_dirty_chats
+          WHERE org_id = ?1
+            AND NOT EXISTS (SELECT 1 FROM conversations c
+                             WHERE c.org_id = message_reaction_dirty_chats.org_id
+                               AND c.integration_id = message_reaction_dirty_chats.integration_id
+                               AND c.external_peer = message_reaction_dirty_chats.chat_key)",
+        params![org],
     )? as u64;
 
     {

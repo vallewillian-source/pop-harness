@@ -34,6 +34,7 @@ mod org_events;
 mod orgs;
 mod products;
 mod push;
+mod reactions;
 mod retention;
 mod revisions;
 mod site_chat;
@@ -87,12 +88,17 @@ pub use matrix_asset::{
 pub use messages::{LIMIT_SINCE, MessageSince, Messages};
 pub use org_events::{
     EVENT_ASSIGNMENT_CHANGED, EVENT_CONVERSATION_UPDATED, EVENT_MESSAGE_CREATED,
-    EVENT_READ_UPDATED, LIMIT_EVENTS, OrgEvents,
+    EVENT_MESSAGE_REACTIONS, EVENT_READ_UPDATED, LIMIT_EVENTS, OrgEvents,
 };
 pub use orgs::Orgs;
 pub use products::{ProductReferences, Products};
 pub use push::{
     LIMIT_PUSH_EVENTS, NewPushSubscription, PushSubscription, PushSubscriptions, PushTarget,
+};
+pub use reactions::{
+    LIMIT_RECONCILIATION_CHATS, REACTION_LEDGER_RETENTION_MS, REACTION_PENDING_TTL_MS,
+    REACTION_PERIODIC_WINDOW_MS, REACTION_STARTUP_WINDOW_MS, REACTOR_KEY_ACCOUNT,
+    REACTOR_KEY_CONTACT, Reactions,
 };
 pub use retention::{Retention, ScanRetention};
 pub use revisions::{ACTION_PUBLISH, ACTORS_OF_AUDIT, LIMIT_REVISIONS, Revisions};
