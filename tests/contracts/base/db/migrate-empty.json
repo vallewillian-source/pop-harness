@@ -144,11 +144,15 @@
       {
         "nome": "0037_message_reactions",
         "versao": 37
+      },
+      {
+        "nome": "0038_contact_avatars",
+        "versao": 38
       }
     ],
     "banco": "harness.db",
     "caminho": "data/harness.db",
-    "version_after": 37,
+    "version_after": 38,
     "version_before": 0
   },
   "ja_estava_em_dia": false,

@@ -1,3 +1,4 @@
+pub mod avatar;
 pub mod blob;
 pub mod config;
 pub mod envelope;

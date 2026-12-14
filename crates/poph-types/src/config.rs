@@ -43,6 +43,163 @@ pub struct HarnessConfig {
     pub http_tools: HttpToolsConfig,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub http_effects: HttpEffectsConfig,
+    #[serde(default)]
+    pub avatars: AvatarsConfig,
+}
+
+pub const AVATAR_MAX_AGE_DAYS_CAP: u32 = 20;
+pub const AVATAR_ABSENT_DAYS_CAP: u32 = 20;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AvatarsConfig {
+    pub enabled: bool,
+    pub max_age_days: u32,
+    pub refresh_after_days: u32,
+    pub absent_days: u32,
+    pub max_bytes: u64,
+    pub download_hosts: Vec<String>,
+    pub require_https: bool,
+    pub per_org_entries: u64,
+    pub per_org_bytes: u64,
+    pub total_bytes: u64,
+    pub concurrency: u32,
+    pub per_integration_per_minute: u32,
+    pub per_integration_per_day: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+struct AvatarsConfigRaw {
+    enabled: bool,
+    max_age_days: u32,
+    refresh_after_days: u32,
+    absent_days: u32,
+    max_bytes: u64,
+    download_hosts: Vec<String>,
+    require_https: bool,
+    per_org_entries: u64,
+    per_org_bytes: u64,
+    total_bytes: u64,
+    concurrency: u32,
+    per_integration_per_minute: u32,
+    per_integration_per_day: u32,
+}
+
+impl Default for AvatarsConfigRaw {
+    fn default() -> Self {
+        let config = AvatarsConfig::default();
+        Self {
+            enabled: config.enabled,
+            max_age_days: config.max_age_days,
+            refresh_after_days: config.refresh_after_days,
+            absent_days: config.absent_days,
+            max_bytes: config.max_bytes,
+            download_hosts: config.download_hosts,
+            require_https: config.require_https,
+            per_org_entries: config.per_org_entries,
+            per_org_bytes: config.per_org_bytes,
+            total_bytes: config.total_bytes,
+            concurrency: config.concurrency,
+            per_integration_per_minute: config.per_integration_per_minute,
+            per_integration_per_day: config.per_integration_per_day,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for AvatarsConfig {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = AvatarsConfigRaw::deserialize(deserializer)?;
+        Ok(Self {
+            enabled: raw.enabled,
+            max_age_days: raw.max_age_days.clamp(1, AVATAR_MAX_AGE_DAYS_CAP),
+            refresh_after_days: raw.refresh_after_days.min(
+                raw.max_age_days
+                    .clamp(1, AVATAR_MAX_AGE_DAYS_CAP)
+                    .saturating_sub(1),
+            ),
+            absent_days: raw.absent_days.min(AVATAR_ABSENT_DAYS_CAP),
+            max_bytes: raw.max_bytes,
+            download_hosts: raw.download_hosts,
+            require_https: raw.require_https,
+            per_org_entries: raw.per_org_entries,
+            per_org_bytes: raw.per_org_bytes,
+            total_bytes: raw.total_bytes,
+            concurrency: raw.concurrency,
+            per_integration_per_minute: raw.per_integration_per_minute,
+            per_integration_per_day: raw.per_integration_per_day,
+        })
+    }
+}
+
+impl Default for AvatarsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_age_days: AVATAR_MAX_AGE_DAYS_CAP,
+            refresh_after_days: 14,
+            absent_days: 3,
+            max_bytes: 262_144,
+            download_hosts: vec!["pps.whatsapp.net".to_owned()],
+            require_https: true,
+            per_org_entries: 5_000,
+            per_org_bytes: 256 * 1024 * 1024,
+            total_bytes: 1024 * 1024 * 1024,
+            concurrency: 2,
+            per_integration_per_minute: 20,
+            per_integration_per_day: 500,
+        }
+    }
+}
+
+impl AvatarsConfig {
+    pub fn clamped(&self) -> Self {
+        let max_age_days = self.max_age_days.clamp(1, AVATAR_MAX_AGE_DAYS_CAP);
+        Self {
+            enabled: self.enabled,
+            max_age_days,
+            refresh_after_days: self.refresh_after_days.min(max_age_days - 1),
+            absent_days: self.absent_days.min(AVATAR_ABSENT_DAYS_CAP),
+            max_bytes: self.max_bytes,
+            download_hosts: self.download_hosts.clone(),
+            require_https: self.require_https,
+            per_org_entries: self.per_org_entries,
+            per_org_bytes: self.per_org_bytes,
+            total_bytes: self.total_bytes,
+            concurrency: self.concurrency,
+            per_integration_per_minute: self.per_integration_per_minute,
+            per_integration_per_day: self.per_integration_per_day,
+        }
+    }
+
+    pub fn effective_max_age_days(&self) -> u32 {
+        self.max_age_days.clamp(1, AVATAR_MAX_AGE_DAYS_CAP)
+    }
+
+    pub fn effective_refresh_after_days(&self) -> u32 {
+        self.refresh_after_days
+            .min(self.effective_max_age_days() - 1)
+    }
+
+    pub fn effective_absent_days(&self) -> u32 {
+        self.absent_days.min(AVATAR_ABSENT_DAYS_CAP)
+    }
+
+    pub fn startup_warnings(&self) -> Vec<String> {
+        let mut warnings = Vec::new();
+        if !self.require_https {
+            warnings.push(
+                "avatars.require_https is false: avatar downloads may use plain HTTP".to_owned(),
+            );
+        }
+        warnings
+    }
+
+    pub fn validate(&self) -> DomainResult<()> {
+        validate_avatars(self)
+    }
 }
 
 pub type HttpToolsConfig = BTreeMap<OrgId, BTreeMap<String, HttpToolConfig>>;
@@ -386,6 +543,8 @@ pub struct DataConfig {
     pub blobs: Option<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub models: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avatars: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -722,6 +881,7 @@ impl Default for DataConfig {
             rag_db: None,
             blobs: None,
             models: None,
+            avatars: None,
         }
     }
 }
@@ -844,6 +1004,7 @@ impl HarnessConfig {
             matrix.validate()?;
         }
         validate_flows(&self.flows)?;
+        validate_avatars(&self.avatars)?;
         Ok(())
     }
 
@@ -938,6 +1099,10 @@ impl HarnessConfig {
     pub fn models(&self) -> PathBuf {
         path_or_default(&self.data.models, &self.data.directory, "models")
     }
+
+    pub fn avatars_folder(&self) -> PathBuf {
+        path_or_default(&self.data.avatars, &self.data.directory, "avatars")
+    }
 }
 
 fn path_or_default(given: &Option<PathBuf>, directory: &Path, default_value: &str) -> PathBuf {
@@ -999,6 +1164,7 @@ fn validate_data(data: &DataConfig) -> DomainResult<()> {
         ("data.rag_db", &data.rag_db),
         ("data.blobs", &data.blobs),
         ("data.models", &data.models),
+        ("data.avatars", &data.avatars),
     ] {
         if path.as_ref().is_some_and(|c| c.as_os_str().is_empty()) {
             return Err(invalid(field, "empty path"));
@@ -1709,6 +1875,67 @@ fn validate_matrix(matrix: &MatrixConfig) -> DomainResult<()> {
         ));
     }
     Ok(())
+}
+
+fn validate_avatars(avatars: &AvatarsConfig) -> DomainResult<()> {
+    if avatars.max_bytes == 0 {
+        return Err(invalid("avatars.max_bytes", "inform a positive value"));
+    }
+    if avatars.per_org_entries == 0 {
+        return Err(invalid(
+            "avatars.per_org_entries",
+            "inform a positive value",
+        ));
+    }
+    if avatars.per_org_bytes == 0 {
+        return Err(invalid("avatars.per_org_bytes", "inform a positive value"));
+    }
+    if avatars.total_bytes == 0 {
+        return Err(invalid("avatars.total_bytes", "inform a positive value"));
+    }
+    if avatars.concurrency == 0 {
+        return Err(invalid("avatars.concurrency", "inform a positive value"));
+    }
+    if avatars.per_integration_per_minute == 0 {
+        return Err(invalid(
+            "avatars.per_integration_per_minute",
+            "inform a positive value",
+        ));
+    }
+    if avatars.per_integration_per_day == 0 {
+        return Err(invalid(
+            "avatars.per_integration_per_day",
+            "inform a positive value",
+        ));
+    }
+    if avatars.download_hosts.is_empty() {
+        return Err(invalid(
+            "avatars.download_hosts",
+            "inform at least one host",
+        ));
+    }
+    for host in &avatars.download_hosts {
+        if !valid_avatar_host(host) {
+            return Err(invalid(
+                "avatars.download_hosts",
+                format!(
+                    "invalid host `{host}`: use a lowercase host name without scheme, port or path"
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn valid_avatar_host(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= 253
+        && !host.starts_with('.')
+        && !host.ends_with('.')
+        && host.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'.' || byte == b'-'
+        })
+        && !host.contains("..")
 }
 
 fn validate_flows(flows: &FlowsConfig) -> DomainResult<()> {
@@ -3450,5 +3677,163 @@ mod flows_tests {
         let disabled: HarnessConfig =
             serde_json::from_str(r#"{"jev": {"gates": {"g9": false}}}"#).expect("reads");
         assert!(!disabled.jev.gates.g9);
+    }
+
+    #[test]
+    fn avatars_defaults_and_folder_are_stable() {
+        let config = HarnessConfig::default();
+        assert_eq!(config.validate(), Ok(()));
+        assert!(config.avatars.enabled);
+        assert_eq!(config.avatars.max_age_days, 20);
+        assert_eq!(config.avatars.refresh_after_days, 14);
+        assert_eq!(config.avatars.absent_days, 3);
+        assert_eq!(config.avatars.max_bytes, 262_144);
+        assert_eq!(config.avatars.download_hosts, vec!["pps.whatsapp.net"]);
+        assert!(config.avatars.require_https);
+        assert_eq!(config.avatars.per_org_entries, 5_000);
+        assert_eq!(config.avatars.per_org_bytes, 256 * 1024 * 1024);
+        assert_eq!(config.avatars.total_bytes, 1024 * 1024 * 1024);
+        assert_eq!(config.avatars.concurrency, 2);
+        assert_eq!(config.avatars.per_integration_per_minute, 20);
+        assert_eq!(config.avatars.per_integration_per_day, 500);
+        assert_eq!(config.avatars_folder(), PathBuf::from("data/avatars"));
+        let mut custom = config;
+        custom.data.avatars = Some(PathBuf::from("/tmp/avatars"));
+        assert_eq!(custom.avatars_folder(), PathBuf::from("/tmp/avatars"));
+        assert_eq!(custom.validate(), Ok(()));
+    }
+
+    #[test]
+    fn avatars_days_are_clamped() {
+        let loaded: HarnessConfig = serde_json::from_str(
+            r#"{"avatars": {"max_age_days": 50, "refresh_after_days": 99, "absent_days": 99}}"#,
+        )
+        .expect("reads");
+        assert_eq!(loaded.avatars.max_age_days, 20);
+        assert_eq!(loaded.avatars.refresh_after_days, 19);
+        assert_eq!(loaded.avatars.absent_days, 20);
+        assert_eq!(loaded.validate(), Ok(()));
+        let low: HarnessConfig = serde_json::from_str(
+            r#"{"avatars": {"max_age_days": 0, "refresh_after_days": 14, "absent_days": 0}}"#,
+        )
+        .expect("reads");
+        assert_eq!(low.avatars.max_age_days, 1);
+        assert_eq!(low.avatars.refresh_after_days, 0);
+        assert_eq!(low.avatars.absent_days, 0);
+        assert_eq!(low.validate(), Ok(()));
+        let mixed: HarnessConfig =
+            serde_json::from_str(r#"{"avatars": {"max_age_days": 10, "refresh_after_days": 14}}"#)
+                .expect("reads");
+        assert_eq!(mixed.avatars.max_age_days, 10);
+        assert_eq!(mixed.avatars.refresh_after_days, 9);
+        let mut programmatic = AvatarsConfig {
+            max_age_days: 80,
+            refresh_after_days: 70,
+            absent_days: 40,
+            ..AvatarsConfig::default()
+        };
+        assert_eq!(programmatic.effective_max_age_days(), 20);
+        assert_eq!(programmatic.effective_refresh_after_days(), 19);
+        assert_eq!(programmatic.effective_absent_days(), 20);
+        assert_eq!(programmatic.clamped().max_age_days, 20);
+        assert_eq!(programmatic.clamped().refresh_after_days, 19);
+        assert_eq!(programmatic.clamped().absent_days, 20);
+        programmatic.max_age_days = 1;
+        assert_eq!(programmatic.clamped().refresh_after_days, 0);
+    }
+
+    #[test]
+    fn avatars_https_warning_is_emitted_when_disabled() {
+        let config = AvatarsConfig::default();
+        assert!(config.startup_warnings().is_empty());
+        let insecure = AvatarsConfig {
+            require_https: false,
+            ..AvatarsConfig::default()
+        };
+        let warnings = insecure.startup_warnings();
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("require_https"));
+        assert_eq!(insecure.validate(), Ok(()));
+    }
+
+    #[test]
+    fn avatars_validation_rejects_bad_hosts_and_zero_limits() {
+        let cases = [
+            (
+                AvatarsConfig {
+                    download_hosts: Vec::new(),
+                    ..AvatarsConfig::default()
+                },
+                "avatars.download_hosts",
+            ),
+            (
+                AvatarsConfig {
+                    download_hosts: vec!["https://pps.whatsapp.net".to_owned()],
+                    ..AvatarsConfig::default()
+                },
+                "avatars.download_hosts",
+            ),
+            (
+                AvatarsConfig {
+                    max_bytes: 0,
+                    ..AvatarsConfig::default()
+                },
+                "avatars.max_bytes",
+            ),
+            (
+                AvatarsConfig {
+                    concurrency: 0,
+                    ..AvatarsConfig::default()
+                },
+                "avatars.concurrency",
+            ),
+            (
+                AvatarsConfig {
+                    per_org_entries: 0,
+                    ..AvatarsConfig::default()
+                },
+                "avatars.per_org_entries",
+            ),
+            (
+                AvatarsConfig {
+                    per_org_bytes: 0,
+                    ..AvatarsConfig::default()
+                },
+                "avatars.per_org_bytes",
+            ),
+            (
+                AvatarsConfig {
+                    total_bytes: 0,
+                    ..AvatarsConfig::default()
+                },
+                "avatars.total_bytes",
+            ),
+            (
+                AvatarsConfig {
+                    per_integration_per_minute: 0,
+                    ..AvatarsConfig::default()
+                },
+                "avatars.per_integration_per_minute",
+            ),
+            (
+                AvatarsConfig {
+                    per_integration_per_day: 0,
+                    ..AvatarsConfig::default()
+                },
+                "avatars.per_integration_per_day",
+            ),
+        ];
+        for (avatars, expected) in cases {
+            match avatars.validate() {
+                Err(DomainError::Validation { field, .. }) => assert_eq!(field, expected),
+                other => panic!("expected validation error for {expected}, got {other:?}"),
+            }
+        }
+        let local = AvatarsConfig {
+            download_hosts: vec!["127.0.0.1".to_owned()],
+            require_https: false,
+            ..AvatarsConfig::default()
+        };
+        assert_eq!(local.validate(), Ok(()));
     }
 }

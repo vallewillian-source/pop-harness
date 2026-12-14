@@ -377,6 +377,10 @@ impl Store {
     pub fn reactions(&self) -> Reactions<'_> {
         Reactions(self)
     }
+
+    pub fn avatars(&self) -> Avatars<'_> {
+        Avatars(self)
+    }
 }
 
 impl std::fmt::Debug for Store {

@@ -20,6 +20,7 @@ use poph_types::{AgentId, ConversationId, IntegrationId, MessageId, OrgId, TurnI
 mod seed;
 
 const MIGRATION: &str = "0037_message_reactions";
+const TARGET_VERSION: u32 = 38;
 const PEER: &str = "5511000000000";
 const OTHER_PEER: &str = "5511999990000";
 const PHONE: &str = "5511000000000";
@@ -407,9 +408,12 @@ fn migration_backfill_and_fresh_schema_converge() {
     assert_eq!(baseline.conversation, target.id);
     assert_eq!(
         file_version(&scenario.harness()).expect("version"),
-        Some(37)
+        Some(TARGET_VERSION)
     );
-    assert_eq!(HARNESS_MIGRATIONS.last().expect("last").version, 37);
+    assert_eq!(
+        HARNESS_MIGRATIONS.last().expect("last").version,
+        TARGET_VERSION
+    );
     assert_eq!(
         HARNESS_MIGRATIONS
             .iter()
@@ -434,7 +438,7 @@ fn migration_backfill_and_fresh_schema_converge() {
     .expect("migrates the old database");
     assert_eq!(
         file_version(&old.join("harness.db")).expect("version"),
-        Some(37)
+        Some(TARGET_VERSION)
     );
     assert_eq!(schema(&old_conn), fresh_schema);
     assert_eq!(

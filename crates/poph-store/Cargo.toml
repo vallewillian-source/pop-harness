@@ -17,5 +17,9 @@ uuid.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 
+[dev-dependencies]
+poph-files = { path = "../poph-files" }
+poph-retention = { path = "../poph-retention" }
+
 [lints]
 workspace = true

@@ -80,3 +80,18 @@ allowed_tools = []
 
 [adapter_chat]
 max_text_bytes = 16384
+
+[avatars]
+enabled = true
+max_age_days = 20
+refresh_after_days = 14
+absent_days = 3
+max_bytes = 262144
+download_hosts = ["pps.whatsapp.net"]
+require_https = true
+per_org_entries = 5000
+per_org_bytes = 268435456
+total_bytes = 1073741824
+concurrency = 2
+per_integration_per_minute = 20
+per_integration_per_day = 500
