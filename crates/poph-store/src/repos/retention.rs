@@ -18,6 +18,7 @@ pub struct ScanRetention {
     pub conversations: u64,
     pub reaction_events: u64,
     pub reaction_pending: u64,
+    pub reaction_dirty_chats: u64,
     pub conversation_ids: Vec<String>,
     pub hashes_referenciados: Vec<String>,
 }
@@ -137,6 +138,16 @@ fn scan_in_transaction(
               WHERE org_id = ?1 AND created_at < ?2 AND {EMPTY}"
         ),
         params![org, cutoff],
+    )? as u64;
+
+    scan.reaction_dirty_chats = conn.execute(
+        "DELETE FROM message_reaction_dirty_chats
+          WHERE org_id = ?1
+            AND NOT EXISTS (SELECT 1 FROM conversations c
+                             WHERE c.org_id = message_reaction_dirty_chats.org_id
+                               AND c.integration_id = message_reaction_dirty_chats.integration_id
+                               AND c.external_peer = message_reaction_dirty_chats.chat_key)",
+        params![org],
     )? as u64;
 
     {

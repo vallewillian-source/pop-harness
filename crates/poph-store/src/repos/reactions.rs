@@ -30,6 +30,7 @@ pub struct Reactions<'a>(pub(crate) &'a Store);
 struct OwnedReaction {
     integration_id: IntegrationId,
     chat_key: String,
+    chat_alias: Option<String>,
     target_external_id: String,
     reactor_key: String,
     reactor_kind: ReactorKind,
@@ -61,6 +62,7 @@ struct ReactionRow {
 struct PendingRow {
     row: ReactionRow,
     expires_at: i64,
+    chat_alias: Option<String>,
 }
 
 pub(crate) struct ChatInfo {
@@ -128,6 +130,7 @@ impl OwnedReaction {
         Ok(Self {
             integration_id: fresh.integration_id,
             chat_key: chat_key.to_owned(),
+            chat_alias: non_empty(fresh.chat_alias),
             target_external_id: target.to_owned(),
             reactor_key: reactor.to_owned(),
             reactor_kind: fresh.reactor_kind,
@@ -324,6 +327,22 @@ impl Reactions<'_> {
             }));
         }
         self.0.write(move |conn| {
+            let known: Option<i64> = conn
+                .query_row(
+                    "SELECT 1 FROM conversations
+                      WHERE org_id = ?1 AND integration_id = ?2 AND external_peer = ?3
+                      LIMIT 1",
+                    params![&text_org, &text_integration, &chat_key],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(StoreError::from)?;
+            if known.is_none() {
+                return Err(StoreError::Domain(DomainError::Validation {
+                    field: "chat_key",
+                    reason: "there is no conversation for this chat".to_owned(),
+                }));
+            }
             conn.execute(
                 "INSERT INTO message_reaction_dirty_chats
                     (org_id, integration_id, chat_key, marked_at)
@@ -427,36 +446,6 @@ fn apply_in(
     reaction: &OwnedReaction,
     now: i64,
 ) -> TransitionOutcome<ReactionApply> {
-    conn.execute(
-        "INSERT OR IGNORE INTO message_reaction_events
-            (org_id, integration_id, chat_key, source_event_id, reactor_key,
-             target_external_id, emoji, source_ts_ms, ts_precision, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-        params![
-            org,
-            reaction.integration_id.to_string(),
-            reaction.chat_key,
-            reaction.source_event_id,
-            reaction.reactor_key,
-            reaction.target_external_id,
-            reaction.emoji,
-            reaction.source_ts_ms,
-            reaction.source_ts_precision.as_text(),
-            now
-        ],
-    )?;
-    if conn.changes() == 0 {
-        return Ok(applied(
-            ReactionApplyOutcome::Duplicate,
-            None,
-            None,
-            None,
-            false,
-        ));
-    }
-
-    purge_expired_pending_for(conn, org, reaction, now)?;
-
     let known = conn
         .query_row(
             "SELECT message_id, conversation_id FROM message_channel_refs
@@ -475,6 +464,16 @@ fn apply_in(
     let Some((message_id, conversation_id)) = known else {
         if reaction.source == ReactionSource::Webhook && chat_has_conversation(conn, org, reaction)?
         {
+            if !record_ledger(conn, org, reaction, now)? {
+                return Ok(applied(
+                    ReactionApplyOutcome::Duplicate,
+                    None,
+                    None,
+                    None,
+                    false,
+                ));
+            }
+            purge_expired_pending_for(conn, org, reaction, now)?;
             return if store_pending(conn, org, reaction, now)? {
                 Ok(applied(
                     ReactionApplyOutcome::Pending,
@@ -501,6 +500,18 @@ fn apply_in(
             false,
         ));
     };
+
+    if !record_ledger(conn, org, reaction, now)? {
+        return Ok(applied(
+            ReactionApplyOutcome::Duplicate,
+            None,
+            None,
+            None,
+            false,
+        ));
+    }
+    persist_ref_alias(conn, org, reaction)?;
+    purge_expired_pending_for(conn, org, reaction, now)?;
 
     conn.execute(
         "DELETE FROM message_reaction_pending
@@ -554,6 +565,68 @@ fn apply_in(
         revision,
         visible_changed,
     ))
+}
+
+fn record_ledger(
+    conn: &Connection,
+    org: &str,
+    reaction: &OwnedReaction,
+    now: i64,
+) -> TransitionOutcome<bool> {
+    conn.execute(
+        "INSERT OR IGNORE INTO message_reaction_events
+            (org_id, integration_id, chat_key, source_event_id, reactor_key,
+             target_external_id, emoji, source_ts_ms, ts_precision, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            org,
+            reaction.integration_id.to_string(),
+            reaction.chat_key,
+            reaction.source_event_id,
+            reaction.reactor_key,
+            reaction.target_external_id,
+            reaction.emoji,
+            reaction.source_ts_ms,
+            reaction.source_ts_precision.as_text(),
+            now
+        ],
+    )?;
+    Ok(conn.changes() > 0)
+}
+
+fn update_ref_alias(
+    conn: &Connection,
+    org: &str,
+    integration_id: &str,
+    chat_key: &str,
+    external_id: &str,
+    alias: &str,
+) -> TransitionOutcome<()> {
+    conn.execute(
+        "UPDATE message_channel_refs SET chat_alias = COALESCE(chat_alias, ?5)
+          WHERE org_id = ?1 AND integration_id = ?2 AND chat_key = ?3 AND external_id = ?4",
+        params![org, integration_id, chat_key, external_id, alias],
+    )
+    .map(|_| ())
+    .map_err(StoreError::from)
+}
+
+fn persist_ref_alias(
+    conn: &Connection,
+    org: &str,
+    reaction: &OwnedReaction,
+) -> TransitionOutcome<()> {
+    let Some(alias) = reaction.chat_alias.as_deref() else {
+        return Ok(());
+    };
+    update_ref_alias(
+        conn,
+        org,
+        &reaction.integration_id.to_string(),
+        &reaction.chat_key,
+        &reaction.target_external_id,
+        alias,
+    )
 }
 
 fn applied(
@@ -628,12 +701,13 @@ fn store_pending(
     }
     conn.execute(
         "INSERT INTO message_reaction_pending
-            (org_id, integration_id, chat_key, target_external_id, reactor_key, reactor_kind,
-             reactor_alias, reactor_name, emoji, source_ts_ms, ts_precision, source_event_id,
-             operator_actor_id, operator_name, created_at, expires_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+            (org_id, integration_id, chat_key, chat_alias, target_external_id, reactor_key,
+             reactor_kind, reactor_alias, reactor_name, emoji, source_ts_ms, ts_precision,
+             source_event_id, operator_actor_id, operator_name, created_at, expires_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
          ON CONFLICT (org_id, integration_id, chat_key, target_external_id, reactor_key)
          DO UPDATE SET
+             chat_alias = COALESCE(excluded.chat_alias, message_reaction_pending.chat_alias),
              reactor_kind = excluded.reactor_kind,
              reactor_alias = excluded.reactor_alias,
              reactor_name = excluded.reactor_name,
@@ -649,6 +723,7 @@ fn store_pending(
             org,
             reaction.integration_id.to_string(),
             reaction.chat_key,
+            reaction.chat_alias,
             reaction.target_external_id,
             reaction.reactor_key,
             reaction.reactor_kind.as_text(),
@@ -1040,6 +1115,7 @@ fn reconciliation_chats_in(
                                     WHERE p.org_id = c.org_id
                                       AND p.integration_id = c.integration_id
                                       AND p.chat_key = c.external_peer
+                                      AND p.created_at >= ?3
                                       AND p.expires_at > ?4)
                         OR EXISTS (SELECT 1 FROM message_reaction_dirty_chats d
                                     WHERE d.org_id = c.org_id
@@ -1114,6 +1190,16 @@ pub(crate) fn write_channel_ref(
         ],
     )?;
     if inserted == 0 {
+        if let Some(alias) = fresh.chat_alias {
+            update_ref_alias(
+                conn,
+                fresh.org,
+                fresh.integration_id,
+                chat_key,
+                external_id,
+                alias,
+            )?;
+        }
         return Ok(None);
     }
     drain_pending(
@@ -1137,7 +1223,8 @@ fn drain_pending(
 ) -> TransitionOutcome<Option<u64>> {
     let mut statement = conn.prepare(
         "SELECT reactor_key, reactor_kind, reactor_alias, reactor_name, emoji, source_ts_ms,
-                ts_precision, source_event_id, operator_actor_id, operator_name, expires_at
+                ts_precision, source_event_id, operator_actor_id, operator_name, expires_at,
+                chat_alias
            FROM message_reaction_pending
           WHERE org_id = ?1 AND integration_id = ?2 AND chat_key = ?3
             AND target_external_id = ?4
@@ -1180,6 +1267,7 @@ fn drain_pending(
                     operator_name: row.get(9)?,
                 },
                 expires_at: row.get(10)?,
+                chat_alias: row.get(11)?,
             })
         },
     )?;
@@ -1200,6 +1288,19 @@ fn drain_pending(
         .collect();
     if live.is_empty() {
         return Ok(None);
+    }
+    if let Some(alias) = live
+        .iter()
+        .find_map(|pending| pending.chat_alias.as_deref())
+    {
+        update_ref_alias(
+            conn,
+            target.org,
+            target.integration_id,
+            target.chat_key,
+            target.target_external_id,
+            alias,
+        )?;
     }
     let integration: IntegrationId =
         target

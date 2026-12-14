@@ -210,6 +210,7 @@ struct React {
     reactor: String,
     kind: ReactorKind,
     name: Option<String>,
+    alias: Option<String>,
     emoji: String,
     ts: i64,
     precision: TimestampPrecision,
@@ -238,6 +239,7 @@ impl React {
             reactor: reactor.to_owned(),
             kind,
             name: None,
+            alias: None,
             emoji: emoji.to_owned(),
             ts,
             precision: TimestampPrecision::Millisecond,
@@ -250,6 +252,11 @@ impl React {
 
     fn name(mut self, name: &str) -> Self {
         self.name = Some(name.to_owned());
+        self
+    }
+
+    fn alias(mut self, alias: &str) -> Self {
+        self.alias = Some(alias.to_owned());
         self
     }
 
@@ -285,7 +292,7 @@ impl React {
                 NewReaction {
                     integration_id: self.integration,
                     chat_key: &self.chat,
-                    chat_alias: None,
+                    chat_alias: self.alias.as_deref(),
                     target_external_id: &self.target,
                     reactor_key: &self.reactor,
                     reactor_kind: self.kind,
@@ -493,6 +500,25 @@ fn migration_backfill_and_fresh_schema_converge() {
         ),
         0
     );
+    assert_eq!(
+        scalar(
+            &old_conn,
+            "SELECT from_me FROM message_channel_refs WHERE external_id = 'MSG-FROM-ME'",
+            []
+        ),
+        1,
+        "an inbound message accepted from the account keeps from_me = 1"
+    );
+    let unsent_id = "0192f4b0-0000-7000-8000-0000000000f4".to_owned();
+    assert_eq!(
+        scalar(
+            &old_conn,
+            "SELECT count(*) FROM outbox WHERE id = ?1 AND message_id = 'm-unsent'",
+            [unsent_id.clone()]
+        ),
+        1,
+        "the migration links an unambiguous unsent outbox row to its message"
+    );
     let messages = {
         let mut statement = old_conn
             .prepare("SELECT external_id FROM message_channel_refs ORDER BY external_id")
@@ -503,7 +529,33 @@ fn migration_backfill_and_fresh_schema_converge() {
             .collect::<rusqlite::Result<Vec<_>>>()
             .expect("reads")
     };
-    assert_eq!(messages, vec!["MSG-DEV", "MSG-HUM", "MSG-IN", "MSG-OUT"]);
+    assert_eq!(
+        messages,
+        vec!["MSG-DEV", "MSG-FROM-ME", "MSG-HUM", "MSG-IN", "MSG-OUT"]
+    );
+    drop(old_conn);
+
+    let store = Store::open_at(&old.join("harness.db"), &old.join("rag.db"))
+        .expect("opens the migrated database");
+    let org_id: OrgId = "0192f4b0-0000-7000-8000-0000000000aa"
+        .parse()
+        .expect("org id");
+    let outbox_id: poph_types::OutboxId = unsent_id.parse().expect("outbox id");
+    store
+        .outbox()
+        .confirm_send_with_id(org_id, outbox_id, Some("MSG-UNSENT"))
+        .expect("confirms the row that predates the migration");
+    let conn = connection(&store);
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_channel_refs
+              WHERE external_id = 'MSG-UNSENT' AND message_id = 'm-unsent'",
+            []
+        ),
+        1,
+        "the late confirmation records the WhatsApp id of the pre-upgrade row"
+    );
 }
 
 fn schema(conn: &rusqlite::Connection) -> Vec<String> {
@@ -598,6 +650,7 @@ fn old_database(label: &str, now: i64) -> PathBuf {
     let turn_in = "0192f4b0-0000-7000-8000-0000000000e1";
     let turn_ambiguous = "0192f4b0-0000-7000-8000-0000000000e2";
     let turn_human = "0192f4b0-0000-7000-8000-0000000000e3";
+    let turn_unsent = "0192f4b0-0000-7000-8000-0000000000e4";
     let rows = [
         ("m-in", "in", "agent", Some("MSG-IN"), None, 100),
         ("m-client-in", "in", "human", Some("client-in"), None, 105),
@@ -620,6 +673,8 @@ fn old_database(label: &str, now: i64) -> PathBuf {
             140,
         ),
         ("m-site", "in", "agent", Some("SITE-1"), None, 150),
+        ("m-from-me", "in", "agent", Some("MSG-FROM-ME"), None, 155),
+        ("m-unsent", "out", "agent", None, Some(turn_unsent), 160),
     ];
     for (id, direction, origin, external, turn, created) in rows {
         let conversation_id = if id == "m-site" { other } else { chat };
@@ -641,19 +696,58 @@ fn old_database(label: &str, now: i64) -> PathBuf {
         )
         .expect("message");
     }
+    let payload = serde_json::json!({
+        "conversation": chat,
+        "message": "m-from-me",
+        "channel": {
+            "integration": whatsapp,
+            "external_id": "MSG-FROM-ME",
+            "peer": "5511000000000",
+            "sender": null,
+            "text": "x",
+            "attachments": [],
+            "occurred_at": 1,
+            "metadata": {
+                "canal": "whatsapp",
+                "remote_jid": "5511000000000@s.whatsapp.net",
+                "from_me": true,
+                "grupo": false,
+                "instance": "old",
+            },
+        },
+    })
+    .to_string();
+    conn.execute(
+        "INSERT INTO inbox
+            (id, org_id, integration_id, external_message_id, payload_json, received_at,
+             processed_at, attempts, last_error)
+         VALUES ('i-from-me', ?1, ?2, 'MSG-FROM-ME', ?3, 1, 1, 1, NULL)",
+        rusqlite::params![org, whatsapp, payload],
+    )
+    .expect("inbox");
     for (turn, seq, external) in [
-        (turn_in, 0, "MSG-OUT"),
-        (turn_ambiguous, 0, "MSG-A"),
-        (turn_ambiguous, 1, "MSG-B"),
-        (turn_human, 0, "MSG-HUM"),
+        (turn_in, 0, Some("MSG-OUT")),
+        (turn_ambiguous, 0, Some("MSG-A")),
+        (turn_ambiguous, 1, Some("MSG-B")),
+        (turn_human, 0, Some("MSG-HUM")),
+        (turn_unsent, 0, None),
     ] {
-        let id = format!("{turn}-{seq}");
+        let id = if turn == turn_unsent {
+            "0192f4b0-0000-7000-8000-0000000000f4".to_owned()
+        } else {
+            format!("{turn}-{seq}")
+        };
+        let state = if external.is_some() {
+            "sent"
+        } else {
+            "pending"
+        };
         conn.execute(
             "INSERT INTO outbox
                 (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
                  attempts, created_at, external_message_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, 'text', '{}', 'sent', 1, 1, ?6)",
-            rusqlite::params![id, org, chat, turn, seq, external],
+             VALUES (?1, ?2, ?3, ?4, ?5, 'text', '{}', ?6, 1, 1, ?7)",
+            rusqlite::params![id, org, chat, turn, seq, state, external],
         )
         .expect("outbox");
     }
@@ -1371,25 +1465,39 @@ fn unknown_targets_are_dropped_outside_a_known_chat_or_by_reconciliation() {
         ReactionApplyOutcome::Dropped
     );
     let conn = connection(store);
+    for table in [
+        "message_channel_refs",
+        "message_reactions",
+        "message_reaction_events",
+        "message_reaction_pending",
+        "message_reaction_dirty_chats",
+    ] {
+        assert_eq!(
+            scalar(&conn, &format!("SELECT count(*) FROM {table}"), []),
+            0,
+            "a dropped delivery left a row in {table}"
+        );
+    }
+    drop(conn);
+
+    conversation(store, &ready, PEER);
+    let retried = outside.apply(store, ready.org);
+    assert_eq!(
+        retried.outcome,
+        ReactionApplyOutcome::Pending,
+        "a dropped delivery is not sticky and can be held once the chat exists"
+    );
+    let conn = connection(store);
     assert_eq!(
         scalar(
             &conn,
             "SELECT count(*) FROM message_reaction_pending WHERE target_external_id = 'MSG-UNKNOWN'",
             []
         ),
-        0
-    );
-    assert_eq!(
-        scalar(
-            &conn,
-            "SELECT count(*) FROM message_reactions WHERE target_external_id = 'MSG-UNKNOWN'",
-            []
-        ),
-        0
+        1
     );
     drop(conn);
 
-    conversation(store, &ready, PEER);
     let reconciliation = React::new(
         &ready,
         PEER,
@@ -1406,6 +1514,17 @@ fn unknown_targets_are_dropped_outside_a_known_chat_or_by_reconciliation() {
         ReactionApplyOutcome::Dropped
     );
     let conn = connection(store);
+    for table in ["message_reactions", "message_reaction_events"] {
+        assert_eq!(
+            scalar(
+                &conn,
+                &format!("SELECT count(*) FROM {table} WHERE target_external_id = 'MSG-RECON'"),
+                []
+            ),
+            0,
+            "reconciliation stored a row for an unknown target in {table}"
+        );
+    }
     assert_eq!(
         scalar(
             &conn,
@@ -1414,14 +1533,91 @@ fn unknown_targets_are_dropped_outside_a_known_chat_or_by_reconciliation() {
         ),
         0
     );
+}
+
+#[test]
+fn chat_alias_is_persisted_on_refs_and_pending_and_used_by_the_chat_lookup() {
+    let scenario = Scenario::new("alias", 85_000);
+    let store = scenario.store();
+    let ready = prepare(store, "alias", PHONE);
+    let target = device(store, &ready, PEER, "MSG-ALIAS");
+    let alias = "100000000000001@lid";
+    let reaction = React::new(
+        &ready,
+        PEER,
+        "MSG-ALIAS",
+        "account",
+        ReactorKind::Account,
+        "👍",
+        1_000,
+        "EV-ALIAS",
+    )
+    .alias(alias);
     assert_eq!(
-        scalar(
-            &conn,
-            "SELECT count(*) FROM message_reactions WHERE target_external_id = 'MSG-RECON'",
-            []
-        ),
-        0
+        reaction.apply(store, ready.org).outcome,
+        ReactionApplyOutcome::Applied
     );
+    let conn = connection(store);
+    let stored: Option<String> = conn
+        .query_row(
+            "SELECT chat_alias FROM message_channel_refs WHERE external_id = 'MSG-ALIAS'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("the ref");
+    assert_eq!(stored.as_deref(), Some(alias));
+    drop(conn);
+
+    let chats = store
+        .reactions()
+        .reconciliation_chats(ready.org, ready.integration, ReactionChatScope::Periodic)
+        .expect("selects the chats");
+    let chat = chats
+        .iter()
+        .find(|chat| chat.conversation_id == target.conversation)
+        .expect("the chat is selected");
+    assert_eq!(chat.chat_alias.as_deref(), Some(alias));
+
+    let pending = React::new(
+        &ready,
+        PEER,
+        "MSG-ALIAS-LATE",
+        "contact",
+        ReactorKind::Contact,
+        "❤️",
+        1_000,
+        "EV-ALIAS-LATE",
+    )
+    .alias(alias);
+    assert_eq!(
+        pending.apply(store, ready.org).outcome,
+        ReactionApplyOutcome::Pending
+    );
+    let conn = connection(store);
+    let stored: Option<String> = conn
+        .query_row(
+            "SELECT chat_alias FROM message_reaction_pending
+              WHERE target_external_id = 'MSG-ALIAS-LATE'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("the pending row");
+    assert_eq!(stored.as_deref(), Some(alias));
+    drop(conn);
+
+    let late = device(store, &ready, PEER, "MSG-ALIAS-LATE");
+    let reactions = view(store, ready.org, late.conversation, late.message.id);
+    assert_eq!(group(&reactions, "❤️").map(|group| group.0), Some(1));
+    let conn = connection(store);
+    let stored: Option<String> = conn
+        .query_row(
+            "SELECT chat_alias FROM message_channel_refs
+              WHERE external_id = 'MSG-ALIAS-LATE'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("the late ref");
+    assert_eq!(stored.as_deref(), Some(alias));
 }
 
 #[test]
@@ -1453,8 +1649,10 @@ fn cascade_and_retention_remove_refs_and_reactions_and_purge_the_ledger() {
         "EV-PENDING-RETENTION",
     );
     early.apply(store, ready.org);
-    let nobody = prepare(store, "retention-other", PHONE);
-    let _ = conversation(store, &nobody, OTHER_PEER);
+    store
+        .reactions()
+        .mark_dirty(ready.org, ready.integration, PEER)
+        .expect("marks the chat dirty");
     let conn = connection(store);
     assert_eq!(
         scalar(
@@ -1476,6 +1674,7 @@ fn cascade_and_retention_remove_refs_and_reactions_and_purge_the_ledger() {
     assert_eq!(scan.conversations, 1);
     assert_eq!(scan.reaction_events, 2);
     assert_eq!(scan.reaction_pending, 1);
+    assert_eq!(scan.reaction_dirty_chats, 1);
     let conn = connection(store);
     assert_eq!(
         scalar(
@@ -1524,6 +1723,15 @@ fn cascade_and_retention_remove_refs_and_reactions_and_purge_the_ledger() {
             [ready.org.to_string()]
         ),
         0
+    );
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_reaction_dirty_chats WHERE org_id = ?1",
+            [ready.org.to_string()]
+        ),
+        0,
+        "retention purges dirty marks whose conversation is gone"
     );
 }
 
@@ -1659,6 +1867,70 @@ fn reaction_events_carry_three_fields_and_only_fire_on_visible_change() {
     assert!(!applied.visible_changed);
     assert_eq!(reaction_events(store, ready.org).len(), 1);
     assert_eq!(view(store, ready.org, chat, message).reactions_revision, 1);
+
+    let removed = React::new(
+        &ready,
+        PEER,
+        "MSG-EVENTS",
+        "account",
+        ReactorKind::Account,
+        "",
+        2_000,
+        "EV-REMOVE",
+    );
+    let applied = removed.apply(store, ready.org);
+    assert!(applied.visible_changed, "a removal is a visible change");
+    assert_eq!(applied.revision, Some(2));
+    let events = reaction_events(store, ready.org);
+    assert_eq!(events.len(), 2);
+    let payload: serde_json::Value = serde_json::from_str(&events[1].payload).expect("json");
+    assert_eq!(
+        payload
+            .as_object()
+            .expect("object")
+            .keys()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>(),
+        ["conversation_id", "message_id", "revision"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<std::collections::BTreeSet<_>>()
+    );
+    assert_eq!(payload["revision"], 2);
+    assert_eq!(view(store, ready.org, chat, message).reactions_revision, 2);
+
+    let removed_again = React::new(
+        &ready,
+        PEER,
+        "MSG-EVENTS",
+        "account",
+        ReactorKind::Account,
+        "",
+        3_000,
+        "EV-REMOVE-2",
+    );
+    let applied = removed_again.apply(store, ready.org);
+    assert!(
+        !applied.visible_changed,
+        "a tombstone over a tombstone is invisible"
+    );
+    assert_eq!(reaction_events(store, ready.org).len(), 2);
+    assert_eq!(view(store, ready.org, chat, message).reactions_revision, 2);
+
+    let old_add = React::new(
+        &ready,
+        PEER,
+        "MSG-EVENTS",
+        "account",
+        ReactorKind::Account,
+        "👍",
+        2_500,
+        "EV-OLD-ADD",
+    );
+    let applied = old_add.apply(store, ready.org);
+    assert_eq!(applied.outcome, ReactionApplyOutcome::Ignored);
+    assert_eq!(reaction_events(store, ready.org).len(), 2);
+    assert_eq!(view(store, ready.org, chat, message).reactions_revision, 2);
 }
 
 #[test]
@@ -1789,6 +2061,35 @@ fn refs_are_recorded_on_every_path_that_knows_a_whatsapp_id() {
     assert_eq!(remote.as_deref(), Some("100000000000001@lid"));
     drop(conn);
     assert_eq!(lid.message.external_id.as_deref(), Some("MSG-LID"));
+
+    store
+        .inbox()
+        .receive_from_channel(
+            ready.org,
+            NewChannelInboxItem {
+                integration_id: ready.integration,
+                agent_id: ready.agent,
+                channel: "cli".to_owned(),
+                external_id: "MSG-SITE".to_owned(),
+                peer: "site-peer".to_owned(),
+                event_json: "{}".to_owned(),
+                text: "hello".to_owned(),
+                attachments: Vec::new(),
+                customer_name: None,
+            },
+        )
+        .expect("records the non-WhatsApp message");
+    let conn = connection(store);
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_channel_refs WHERE external_id = 'MSG-SITE'",
+            []
+        ),
+        0,
+        "a non-WhatsApp receive writes no channel reference"
+    );
+    drop(conn);
 
     let device_target = device(store, &ready, PEER, "MSG-DEVICE-REF");
     let conn = connection(store);
@@ -2054,6 +2355,91 @@ fn reconciliation_selects_recent_and_dirty_chats_only() {
             .any(|chat| chat.conversation_id == recent.conversation)
     );
     assert!(startup.len() <= 200);
+
+    let error = store
+        .reactions()
+        .mark_dirty(ready.org, ready.integration, "5511555550000")
+        .expect_err("a chat without a conversation is not marked");
+    assert!(error.to_string().contains("no conversation"), "{error}");
+
+    let pending_chat = conversation(store, &ready, "5511777770000");
+    {
+        let conn = connection(store);
+        conn.execute(
+            "UPDATE conversations SET last_message_at = 1, updated_at = 1 WHERE id = ?1",
+            [pending_chat.id.to_string()],
+        )
+        .expect("ages the pending conversation");
+    }
+    React::new(
+        &ready,
+        "5511777770000",
+        "MSG-PENDING-WINDOW",
+        "account",
+        ReactorKind::Account,
+        "👍",
+        1_000,
+        "EV-PENDING-WINDOW",
+    )
+    .apply(store, ready.org);
+    let chats = store
+        .reactions()
+        .reconciliation_chats(ready.org, ready.integration, ReactionChatScope::Periodic)
+        .expect("selects chats");
+    assert!(
+        chats
+            .iter()
+            .any(|chat| chat.conversation_id == pending_chat.id),
+        "a fresh pending arrival selects its chat"
+    );
+    scenario.set_now(now + 31 * 60 * 1000);
+    let chats = store
+        .reactions()
+        .reconciliation_chats(ready.org, ready.integration, ReactionChatScope::Periodic)
+        .expect("selects chats");
+    assert!(
+        !chats
+            .iter()
+            .any(|chat| chat.conversation_id == pending_chat.id),
+        "a pending arrival older than the 30 minute window no longer selects its chat"
+    );
+}
+
+#[test]
+fn reconciliation_caps_the_selection_at_two_hundred_chats() {
+    let scenario = Scenario::new("reconciliation-cap", 1_000_000_000_000);
+    let store = scenario.store();
+    let ready = prepare(store, "reconciliation-cap", PHONE);
+    let now = store.now();
+    let conn = connection(store);
+    for index in 0..205 {
+        conn.execute(
+            "INSERT INTO conversations
+                (id, org_id, agent_id, integration_id, channel, external_peer, status,
+                 created_at, updated_at, last_message_at)
+             VALUES (?1, ?2, ?3, ?4, 'whatsapp', ?5, 'open', ?6, ?6, ?6)",
+            rusqlite::params![
+                uuid::Uuid::now_v7().to_string(),
+                ready.org.to_string(),
+                ready.agent.to_string(),
+                ready.integration.to_string(),
+                format!("5511999{:07}", index),
+                now
+            ],
+        )
+        .expect("conversation");
+    }
+    drop(conn);
+    let startup = store
+        .reactions()
+        .reconciliation_chats(ready.org, ready.integration, ReactionChatScope::Startup)
+        .expect("selects startup chats");
+    assert_eq!(startup.len(), 200);
+    let periodic = store
+        .reactions()
+        .reconciliation_chats(ready.org, ready.integration, ReactionChatScope::Periodic)
+        .expect("selects periodic chats");
+    assert_eq!(periodic.len(), 200);
 }
 
 #[test]

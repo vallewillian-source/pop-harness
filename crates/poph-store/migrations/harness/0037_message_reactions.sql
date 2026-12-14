@@ -67,6 +67,7 @@ CREATE TABLE message_reaction_pending (
     org_id             TEXT    NOT NULL REFERENCES orgs (id) ON DELETE CASCADE,
     integration_id     TEXT    NOT NULL,
     chat_key           TEXT    NOT NULL,
+    chat_alias         TEXT,
     target_external_id TEXT    NOT NULL,
     reactor_key        TEXT    NOT NULL,
     reactor_kind       TEXT    NOT NULL CHECK (reactor_kind IN ('account', 'contact', 'participant')),
@@ -109,7 +110,23 @@ SELECT m.org_id,
        m.conversation_id,
        m.id,
        NULL,
-       CASE WHEN m.origin = 'device' THEN 1 ELSE 0 END,
+       CASE
+           WHEN m.origin = 'device' THEN 1
+           WHEN m.direction = 'in' THEN COALESCE((
+               SELECT CASE
+                          WHEN json_valid(i.payload_json)
+                               AND json_type(i.payload_json,
+                                             '$.channel.metadata.from_me') IN ('true', 'false')
+                          THEN json_extract(i.payload_json, '$.channel.metadata.from_me')
+                          ELSE 0
+                      END
+                 FROM inbox i
+                WHERE i.org_id = m.org_id
+                  AND i.integration_id = c.integration_id
+                  AND i.external_message_id = m.external_id
+                LIMIT 1), 0)
+           ELSE 0
+       END,
        NULL,
        0,
        m.created_at
@@ -156,3 +173,23 @@ SELECT m.org_id,
    AND (SELECT count(*) FROM messages m2
          WHERE m2.org_id = m.org_id AND m2.turn_id = m.turn_id) = 1
  ORDER BY m.created_at, m.id;
+
+UPDATE outbox
+   SET message_id = (
+       SELECT m.id
+         FROM messages m
+        WHERE m.org_id = outbox.org_id
+          AND m.turn_id = outbox.turn_id
+          AND m.conversation_id = outbox.conversation_id
+          AND m.direction = 'out'
+          AND m.origin IN ('agent', 'human'))
+ WHERE message_id IS NULL
+   AND turn_id IS NOT NULL
+   AND (SELECT count(*)
+          FROM messages m2
+         WHERE m2.org_id = outbox.org_id
+           AND m2.turn_id = outbox.turn_id) = 1
+   AND (SELECT count(*)
+          FROM outbox o2
+         WHERE o2.org_id = outbox.org_id
+           AND o2.turn_id = outbox.turn_id) = 1;

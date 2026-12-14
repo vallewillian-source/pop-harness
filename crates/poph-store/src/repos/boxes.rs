@@ -528,7 +528,7 @@ impl Outbox<'_> {
             };
             let stored = conn
                 .query_row(
-                    "SELECT message_id, conversation_id, seq FROM outbox
+                    "SELECT message_id, conversation_id, seq, turn_id FROM outbox
                       WHERE org_id = ?1 AND id = ?2",
                     params![&text_org, &text_id],
                     |row| {
@@ -536,14 +536,31 @@ impl Outbox<'_> {
                             row.get::<_, Option<String>>(0)?,
                             row.get::<_, String>(1)?,
                             row.get::<_, i64>(2)?,
+                            row.get::<_, String>(3)?,
                         ))
                     },
                 )
                 .optional()
                 .map_err(StoreError::from)?;
-            let Some((Some(message), conversation, seq)) = stored else {
+            let Some((stored_message, conversation, seq, turn)) = stored else {
                 return Ok(());
             };
+            let needs_link = stored_message.is_none();
+            let message = match stored_message {
+                Some(message) => Some(message),
+                None => message_of_turn(conn, &text_org, &conversation, &turn)?,
+            };
+            let Some(message) = message else {
+                return Ok(());
+            };
+            if needs_link {
+                conn.execute(
+                    "UPDATE outbox SET message_id = ?3
+                      WHERE org_id = ?1 AND id = ?2 AND message_id IS NULL",
+                    params![&text_org, &text_id, &message],
+                )
+                .map_err(StoreError::from)?;
+            }
             let Some(chat) = conversation_chat(conn, &text_org, &conversation)? else {
                 return Ok(());
             };
@@ -1144,6 +1161,27 @@ impl Inbox<'_> {
             })
         })
     }
+}
+
+fn message_of_turn(
+    conn: &rusqlite::Connection,
+    org: &str,
+    conversation: &str,
+    turn: &str,
+) -> TransitionOutcome<Option<String>> {
+    let mut statement = conn.prepare(
+        "SELECT id FROM messages
+          WHERE org_id = ?1 AND conversation_id = ?2 AND turn_id = ?3
+            AND direction = 'out' AND origin IN ('agent', 'human')",
+    )?;
+    let rows = statement.query_map(params![org, conversation, turn], |row| {
+        row.get::<_, String>(0)
+    })?;
+    let mut found = Vec::new();
+    for row in rows {
+        found.push(row?);
+    }
+    Ok((found.len() == 1).then(|| found.remove(0)))
 }
 
 fn conversation_from_contact(
