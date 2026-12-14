@@ -712,7 +712,7 @@ Rules of `matrix_room_id`:
 - A conversation from another org remains `404`, and its name and room do not come out in any response.
 
 Reading: the list fetches the agent names and the rooms of the whole page in single queries, and not one per
-conversation. A page of 2 conversations and one of 30 spend the same number of database reads (measured: 5 in both
+conversation. A page of 2 conversations and one of 30 spend the same number of database reads (measured: 7 in both
 cases, in `crates/poph-server/tests/conversations_element.rs`). `limit` and `cursor` stay as before.
 
 ## Conversation listing: filters and order by activity

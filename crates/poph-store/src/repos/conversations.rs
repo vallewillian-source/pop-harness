@@ -685,53 +685,45 @@ impl Conversations<'_> {
                 StoreError::Internal(format!("read state list does not serialize: {error}"))
             })?;
         self.0.read(move |conn| {
-            let mut states: HashMap<ConversationId, ConversationReadState> = ids
-                .iter()
-                .map(|id| (*id, ConversationReadState::default()))
-                .collect();
-            let mut markers = conn.prepare(
-                "SELECT conversation_id, last_read_message_id FROM conversation_reads
-                  WHERE actor_id = ?1
-                    AND conversation_id IN (SELECT value FROM json_each(?2))",
+            let mut states: HashMap<ConversationId, ConversationReadState> = HashMap::new();
+            let mut statement = conn.prepare(
+                "SELECT c.id, cr.last_read_message_id,
+                        (SELECT COUNT(*)
+                           FROM messages m
+                          WHERE m.org_id = c.org_id
+                            AND m.conversation_id = c.id
+                            AND (m.author_id IS NULL OR m.author_id <> ?2)
+                            AND (
+                                cr.conversation_id IS NULL
+                                OR (cr.last_read_message_id IS NOT NULL
+                                    AND m.id > cr.last_read_message_id)
+                                OR (cr.last_read_message_id IS NULL
+                                    AND m.created_at > cr.updated_at)
+                            )
+                        )
+                   FROM conversations c
+                   LEFT JOIN conversation_reads cr
+                     ON cr.conversation_id = c.id
+                    AND cr.actor_id = ?2
+                  WHERE c.org_id = ?1
+                    AND c.id IN (SELECT value FROM json_each(?3))",
             )?;
-            let rows = markers.query_map(params![&actor, &list], |row| {
+            let rows = statement.query_map(params![&text_org, &actor, &list], |row| {
                 Ok((
                     column_id::<ConversationId>(row, 0)?,
                     id_optional::<MessageId>(row, 1)?,
+                    row.get::<_, i64>(2)?,
                 ))
             })?;
             for row in rows {
-                let (id, marker) = row?;
-                if let Some(state) = states.get_mut(&id) {
-                    state.last_read_message_id = marker;
-                }
-            }
-            let mut counts = conn.prepare(
-                "SELECT m.conversation_id, COUNT(*)
-                   FROM messages m
-                   LEFT JOIN conversation_reads r
-                     ON r.conversation_id = m.conversation_id
-                    AND r.actor_id = ?2
-                  WHERE m.org_id = ?1
-                    AND m.conversation_id IN (SELECT value FROM json_each(?3))
-                    AND (m.author_id IS NULL OR m.author_id <> ?2)
-                    AND (
-                        r.conversation_id IS NULL
-                        OR (r.last_read_message_id IS NOT NULL
-                            AND m.id > r.last_read_message_id)
-                        OR (r.last_read_message_id IS NULL
-                            AND m.created_at > r.updated_at)
-                    )
-                  GROUP BY m.conversation_id",
-            )?;
-            let rows = counts.query_map(params![&text_org, &actor, &list], |row| {
-                Ok((column_id::<ConversationId>(row, 0)?, row.get::<_, i64>(1)?))
-            })?;
-            for row in rows {
-                let (id, unread) = row?;
-                if let Some(state) = states.get_mut(&id) {
-                    state.unread = u64::try_from(unread.max(0)).unwrap_or(0);
-                }
+                let (id, marker, unread) = row?;
+                states.insert(
+                    id,
+                    ConversationReadState {
+                        unread: u64::try_from(unread.max(0)).unwrap_or(0),
+                        last_read_message_id: marker,
+                    },
+                );
             }
             Ok(states)
         })
