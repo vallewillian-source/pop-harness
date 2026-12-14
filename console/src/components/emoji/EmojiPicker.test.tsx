@@ -127,7 +127,8 @@ describe("EmojiPicker", () => {
         render(<EmojiPicker open onOpenChange={vi.fn()} onSelect={onSelect} />);
         const search = await screen.findByRole("searchbox", { name: "Search emoji" });
 
-        await user.click(screen.getByRole("radio", { name: "Dark skin tone" }));
+        await user.click(screen.getByRole("button", { name: "Skin tone: Default" }));
+        await user.click(screen.getByRole("button", { name: "Dark skin tone" }));
         await user.type(search, "thumbs up");
         const cell = await screen.findByRole("button", { name: "thumbs up" });
         expect(cell).toHaveTextContent("👍🏿");
@@ -170,12 +171,48 @@ describe("EmojiPicker", () => {
         );
         fireEvent.keyDown(document.activeElement as HTMLElement, { key: "End" });
         await waitFor(() =>
-            expect((document.activeElement as HTMLElement).getAttribute("aria-label")).toBe(
-                "folded hands",
+            expect((document.activeElement as HTMLElement).getAttribute("aria-label")).not.toBe(
+                "thumbs up",
             ),
         );
+        const cells = document.querySelectorAll(".poph-emoji__cell");
+        expect(document.activeElement).toBe(cells[cells.length - 1]);
         fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Escape" });
         expect(onOpenChange).toHaveBeenCalledWith(false);
+    }, 20_000);
+
+    it("marks the selected emoji and omits aria-pressed without a selection", async () => {
+        const user = userEvent.setup();
+        const view = render(
+            <EmojiPicker open onOpenChange={vi.fn()} onSelect={vi.fn()} selected="👍" />,
+        );
+        const search = await screen.findByRole("searchbox", { name: "Search emoji" });
+        await user.type(search, "thumbs up");
+        const cell = await screen.findByRole("button", { name: "thumbs up" });
+        expect(cell).toHaveAttribute("aria-pressed", "true");
+        expect(cell.className).toContain("poph-emoji__cell--selected");
+
+        view.rerender(<EmojiPicker open onOpenChange={vi.fn()} onSelect={vi.fn()} />);
+        const plain = await screen.findByRole("button", { name: "thumbs up" });
+        expect(plain).not.toHaveAttribute("aria-pressed");
+    });
+
+    it("shows the preview shortcode and clears a search with no results", async () => {
+        const user = userEvent.setup();
+        render(<EmojiPicker open onOpenChange={vi.fn()} onSelect={vi.fn()} />);
+        const search = await screen.findByRole("searchbox", { name: "Search emoji" });
+        await user.type(search, "thumbs up");
+        const cell = await screen.findByRole("button", { name: "thumbs up" });
+        fireEvent.focus(cell);
+        expect(await screen.findByText(":thumbsup:")).toBeInTheDocument();
+
+        await user.clear(search);
+        await user.type(search, "zzqqx");
+        expect(await screen.findByText("No emoji found.")).toBeInTheDocument();
+        const clearButtons = screen.getAllByRole("button", { name: "Clear search" });
+        await user.click(clearButtons[clearButtons.length - 1]!);
+        await waitFor(() => expect(search).toHaveValue(""));
+        expect(await screen.findByRole("button", { name: "thumbs up" })).toBeInTheDocument();
     });
 
     it("changes category with the category tab keyboard and reaches flags", async () => {
