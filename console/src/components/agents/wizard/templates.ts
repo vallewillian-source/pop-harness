@@ -1,4 +1,5 @@
 import type { TranslationKey } from "../../../i18n/catalog";
+import { promptTextOf } from "../../../i18n/prompt";
 import type { TemplateId, WizardTone } from "./wizardTypes";
 
 export type TemplateSpec = {
@@ -6,8 +7,6 @@ export type TemplateSpec = {
     nameKey: TranslationKey;
     hintKey: TranslationKey;
     tone: WizardTone | null;
-    doesKey: TranslationKey | null;
-    doesNotKey: TranslationKey | null;
 };
 
 export const TEMPLATES: readonly TemplateSpec[] = [
@@ -16,34 +15,35 @@ export const TEMPLATES: readonly TemplateSpec[] = [
         nameKey: "agentWizard.tplClinic",
         hintKey: "agentWizard.tplClinicHint",
         tone: "warm",
-        doesKey: "agentWizard.tplClinicDoes",
-        doesNotKey: "agentWizard.tplClinicDoesNot",
     },
     {
         id: "store",
         nameKey: "agentWizard.tplStore",
         hintKey: "agentWizard.tplStoreHint",
         tone: "professional",
-        doesKey: "agentWizard.tplStoreDoes",
-        doesNotKey: "agentWizard.tplStoreDoesNot",
     },
     {
         id: "services",
         nameKey: "agentWizard.tplServices",
         hintKey: "agentWizard.tplServicesHint",
         tone: "direct",
-        doesKey: "agentWizard.tplServicesDoes",
-        doesNotKey: "agentWizard.tplServicesDoesNot",
     },
     {
         id: "blank",
         nameKey: "agentWizard.tplBlank",
         hintKey: "agentWizard.tplBlankHint",
         tone: null,
-        doesKey: null,
-        doesNotKey: null,
     },
 ];
+
+export function templateAuthoredText(
+    id: TemplateId,
+    language: string,
+): { does: string; doesNot: string } {
+    if (id === "blank") return { does: "", doesNot: "" };
+    const text = promptTextOf(language).templates[id];
+    return { does: text.does, doesNot: text.doesNot };
+}
 
 export const TONES: readonly { id: WizardTone; labelKey: TranslationKey }[] = [
     { id: "warm", labelKey: "agentWizard.toneWarm" },

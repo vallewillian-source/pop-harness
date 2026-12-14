@@ -3,6 +3,9 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { FakeServer } from "../../testing/server";
+import { forceLocale } from "../../i18n";
+import { flatCatalogs } from "../../i18n/catalog";
+import { promptTextOf } from "../../i18n/prompt";
 import { AgentWizard } from "./AgentWizard";
 
 const ORG = "org_1";
@@ -151,6 +154,13 @@ function build(path = `/orgs/${ORG}/agents/new`) {
     );
 }
 
+async function goToSpeech(user: ReturnType<typeof userEvent.setup>) {
+    await user.type(await screen.findByLabelText(/Assistant name/), "Bia Atendente");
+    await screen.findByRole("option", { name: "Front desk" });
+    await user.selectOptions(screen.getByLabelText(/Default department/), "dep_1");
+    await user.click(screen.getByRole("button", { name: /Next: How it speaks/ }));
+}
+
 async function goToReview(user: ReturnType<typeof userEvent.setup>, selectGroup = false) {
     await user.type(await screen.findByLabelText(/Assistant name/), "Bia Atendente");
     await screen.findByRole("option", { name: "Front desk" });
@@ -208,7 +218,119 @@ describe("AgentWizard", () => {
 
         expect(screen.getByRole("radio", { name: "Welcoming" })).toBeChecked();
         expect(screen.getByLabelText("What it does")).toHaveValue(
-            "Answers questions about specialties, private prices and insurance plans, and helps book appointments.",
+            promptTextOf("pt-BR").templates.clinic.does,
+        );
+        expect(screen.getByLabelText(/Reply language/)).toHaveValue("pt-BR");
+    });
+
+    it("gives the Portuguese template in the English UI for a pt-BR reply", async () => {
+        server();
+        const user = userEvent.setup();
+        build();
+
+        await goToSpeech(user);
+        await user.click(screen.getByRole("button", { name: /Clinic/ }));
+
+        expect(screen.getByLabelText("What it does")).toHaveValue(
+            promptTextOf("pt-BR").templates.clinic.does,
+        );
+        expect(screen.getByLabelText("What it does not do")).toHaveValue(
+            promptTextOf("pt-BR").templates.clinic.doesNot,
+        );
+        expect(screen.getByLabelText(/Reply language/)).toHaveValue("pt-BR");
+    });
+
+    it("gives the English template in the Portuguese UI for an en reply", async () => {
+        forceLocale("pt-BR");
+        server();
+        const user = userEvent.setup();
+        build();
+        const pt = flatCatalogs["pt-BR"];
+
+        await user.type(
+            await screen.findByLabelText(new RegExp(pt["agentWizard.nameLabel"])),
+            "Bia Atendente",
+        );
+        await screen.findByRole("option", { name: "Front desk" });
+        await user.selectOptions(
+            screen.getByLabelText(new RegExp(pt["agentWizard.departmentLabel"])),
+            "dep_1",
+        );
+        const nextPrefix = pt["agentWizard.next"].split("{")[0] ?? "";
+        const nextButton = screen
+            .getAllByRole("button")
+            .find((button) => (button.textContent ?? "").startsWith(nextPrefix));
+        expect(nextButton).toBeDefined();
+        await user.click(nextButton as HTMLElement);
+
+        const language = await screen.findByLabelText(
+            new RegExp(pt["agentWizard.languageLabel"]),
+        );
+        await user.selectOptions(language, "en");
+        await user.click(
+            screen.getByRole("button", { name: new RegExp(pt["agentWizard.tplClinic"]) }),
+        );
+
+        expect(screen.getByLabelText(new RegExp(pt["agentWizard.doesLabel"]))).toHaveValue(
+            promptTextOf("en").templates.clinic.does,
+        );
+        expect(screen.getByLabelText(new RegExp(pt["agentWizard.doesNotLabel"]))).toHaveValue(
+            promptTextOf("en").templates.clinic.doesNot,
+        );
+        expect(language).toHaveValue("en");
+    });
+
+    it("keeps the chosen language when a template is applied", async () => {
+        server();
+        const user = userEvent.setup();
+        build();
+
+        await goToSpeech(user);
+        const language = screen.getByLabelText(/Reply language/);
+        await user.selectOptions(language, "en");
+        await user.click(screen.getByRole("button", { name: /Store/ }));
+
+        expect(language).toHaveValue("en");
+        expect(screen.getByLabelText("What it does")).toHaveValue(
+            promptTextOf("en").templates.store.does,
+        );
+        expect(screen.getByLabelText("What it does not do")).toHaveValue(
+            promptTextOf("en").templates.store.doesNot,
+        );
+    });
+
+    it("swaps untouched template text when the language changes", async () => {
+        server();
+        const user = userEvent.setup();
+        build();
+
+        await goToSpeech(user);
+        await user.click(screen.getByRole("button", { name: /Clinic/ }));
+        await user.selectOptions(screen.getByLabelText(/Reply language/), "en");
+
+        expect(screen.getByLabelText("What it does")).toHaveValue(
+            promptTextOf("en").templates.clinic.does,
+        );
+        expect(screen.getByLabelText("What it does not do")).toHaveValue(
+            promptTextOf("en").templates.clinic.doesNot,
+        );
+    });
+
+    it("keeps edited text when the language changes", async () => {
+        server();
+        const user = userEvent.setup();
+        build();
+
+        await goToSpeech(user);
+        await user.click(screen.getByRole("button", { name: /Clinic/ }));
+        const does = screen.getByLabelText("What it does");
+        await user.clear(does);
+        await user.type(does, "Edited text.");
+        await user.selectOptions(screen.getByLabelText(/Reply language/), "en");
+
+        expect(screen.getByLabelText("What it does")).toHaveValue("Edited text.");
+        expect(screen.getByLabelText("What it does not do")).toHaveValue(
+            promptTextOf("en").templates.clinic.doesNot,
         );
     });
 
