@@ -140,11 +140,15 @@
       {
         "nome": "0036_pop_flow_run_index",
         "versao": 36
+      },
+      {
+        "nome": "0037_message_reactions",
+        "versao": 37
       }
     ],
     "banco": "harness.db",
     "caminho": "data/harness.db",
-    "version_after": 36,
+    "version_after": 37,
     "version_before": 0
   },
   "ja_estava_em_dia": false,

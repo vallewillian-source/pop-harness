@@ -373,6 +373,10 @@ impl Store {
     pub fn library(&self) -> Library<'_> {
         Library(self)
     }
+
+    pub fn reactions(&self) -> Reactions<'_> {
+        Reactions(self)
+    }
 }
 
 impl std::fmt::Debug for Store {

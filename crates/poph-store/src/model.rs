@@ -1515,3 +1515,165 @@ pub struct ChannelIntegration {
     pub kind: String,
     pub status: String,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReactorKind {
+    Account,
+    Contact,
+    Participant,
+}
+
+impl ReactorKind {
+    pub fn as_text(self) -> &'static str {
+        match self {
+            ReactorKind::Account => "account",
+            ReactorKind::Contact => "contact",
+            ReactorKind::Participant => "participant",
+        }
+    }
+
+    pub fn from_text(value: &str) -> TransitionOutcome<Self> {
+        match value {
+            "account" => Ok(ReactorKind::Account),
+            "contact" => Ok(ReactorKind::Contact),
+            "participant" => Ok(ReactorKind::Participant),
+            other => Err(StoreError::Internal(format!(
+                "unknown reactor kind in the database: `{other}`"
+            ))),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimestampPrecision {
+    Second,
+    Millisecond,
+}
+
+impl TimestampPrecision {
+    pub fn as_text(self) -> &'static str {
+        match self {
+            TimestampPrecision::Second => "s",
+            TimestampPrecision::Millisecond => "ms",
+        }
+    }
+
+    pub fn from_text(value: &str) -> TransitionOutcome<Self> {
+        match value {
+            "s" => Ok(TimestampPrecision::Second),
+            "ms" => Ok(TimestampPrecision::Millisecond),
+            other => Err(StoreError::Internal(format!(
+                "unknown timestamp precision in the database: `{other}`"
+            ))),
+        }
+    }
+
+    pub(crate) fn rank(self) -> u8 {
+        match self {
+            TimestampPrecision::Second => 0,
+            TimestampPrecision::Millisecond => 1,
+        }
+    }
+
+    pub(crate) fn normalise(self, timestamp_ms: i64) -> i64 {
+        match self {
+            TimestampPrecision::Second => timestamp_ms.div_euclid(1000) * 1000,
+            TimestampPrecision::Millisecond => timestamp_ms,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReactionSource {
+    Webhook,
+    Console,
+    Reconciliation,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewReaction<'a> {
+    pub integration_id: poph_types::IntegrationId,
+    pub chat_key: &'a str,
+    pub chat_alias: Option<&'a str>,
+    pub target_external_id: &'a str,
+    pub reactor_key: &'a str,
+    pub reactor_kind: ReactorKind,
+    pub reactor_alias: Option<&'a str>,
+    pub reactor_name: Option<&'a str>,
+    pub emoji: &'a str,
+    pub source_ts_ms: i64,
+    pub source_ts_precision: TimestampPrecision,
+    pub source_event_id: &'a str,
+    pub operator_actor_id: Option<&'a str>,
+    pub operator_name: Option<&'a str>,
+    pub source: ReactionSource,
+    pub requested_at_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReactionApplyOutcome {
+    Applied,
+    Pending,
+    Duplicate,
+    Ignored,
+    Dropped,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReactionApply {
+    pub outcome: ReactionApplyOutcome,
+    pub message_id: Option<poph_types::MessageId>,
+    pub conversation_id: Option<poph_types::ConversationId>,
+    pub revision: Option<u64>,
+    pub visible_changed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReactionActor {
+    pub kind: ReactorKind,
+    pub name: Option<String>,
+    pub participant_number: Option<u32>,
+    pub operator_actor_id: Option<String>,
+    pub operator_name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReactionGroup {
+    pub emoji: String,
+    pub count: u64,
+    pub reactors: Vec<ReactionActor>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MessageReactions {
+    pub reactions: Vec<ReactionGroup>,
+    pub reactions_revision: u64,
+    pub can_react: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReactionChat {
+    pub conversation_id: poph_types::ConversationId,
+    pub chat_key: String,
+    pub chat_alias: Option<String>,
+    pub remote_jid: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReactionChatScope {
+    Startup,
+    Periodic,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ReactionPurge {
+    pub events: u64,
+    pub pending: u64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ReactionCleanup {
+    pub events: u64,
+    pub pending: u64,
+    pub reactions: u64,
+}

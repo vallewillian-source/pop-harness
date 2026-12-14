@@ -12,6 +12,9 @@ use crate::repos::column_id;
 use crate::repos::conversations::write_name_client;
 use crate::repos::messages::Messages;
 use crate::repos::org_events::{MessageEvent, publish_conversation, publish_message};
+use crate::repos::reactions::{
+    NewChannelRef, channel_event_meta, conversation_chat, latest_chat_jid, write_channel_ref,
+};
 use poph_types::MessageId;
 
 const COLUMNS_ENTRY: &str = "id, org_id, integration_id, external_message_id, payload_json,
@@ -393,8 +396,8 @@ impl Outbox<'_> {
                 .execute(
                     "INSERT OR IGNORE INTO outbox
                         (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
-                         attempts, last_error, created_at, sent_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', 0, NULL, ?8, NULL)",
+                         attempts, last_error, created_at, sent_at, message_id)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', 0, NULL, ?8, NULL, NULL)",
                     params![
                         id.to_string(),
                         &text_org,
@@ -517,10 +520,53 @@ impl Outbox<'_> {
                     SET state = 'sent', sent_at = ?3, last_error = NULL,
                         external_message_id = COALESCE(?4, external_message_id)
                   WHERE org_id = ?1 AND id = ?2",
-                params![text_org, text_id, now, external_id],
+                params![&text_org, &text_id, now, external_id.as_deref()],
             )
-            .map(|_| ())
-            .map_err(StoreError::from)
+            .map_err(StoreError::from)?;
+            let Some(external_id) = external_id else {
+                return Ok(());
+            };
+            let stored = conn
+                .query_row(
+                    "SELECT message_id, conversation_id, seq FROM outbox
+                      WHERE org_id = ?1 AND id = ?2",
+                    params![&text_org, &text_id],
+                    |row| {
+                        Ok((
+                            row.get::<_, Option<String>>(0)?,
+                            row.get::<_, String>(1)?,
+                            row.get::<_, i64>(2)?,
+                        ))
+                    },
+                )
+                .optional()
+                .map_err(StoreError::from)?;
+            let Some((Some(message), conversation, seq)) = stored else {
+                return Ok(());
+            };
+            let Some(chat) = conversation_chat(conn, &text_org, &conversation)? else {
+                return Ok(());
+            };
+            let (alias, remote) =
+                latest_chat_jid(conn, &text_org, &chat.integration_id, &chat.chat_key)?;
+            write_channel_ref(
+                conn,
+                NewChannelRef {
+                    org: &text_org,
+                    integration_id: &chat.integration_id,
+                    chat_key: &chat.chat_key,
+                    chat_alias: alias.as_deref(),
+                    external_id: &external_id,
+                    conversation_id: &conversation,
+                    message_id: &message,
+                    remote_jid: remote.as_deref(),
+                    from_me: true,
+                    participant: None,
+                    part_seq: u32::try_from(seq.max(0)).unwrap_or(0),
+                    now,
+                },
+            )?;
+            Ok(())
         })
     }
 
@@ -860,6 +906,26 @@ impl Inbox<'_> {
                 params![&message_id, attachments_json],
             )
             .map_err(StoreError::from)?;
+            if channel == "whatsapp" {
+                let meta = channel_event_meta(&channel, &event_json);
+                write_channel_ref(
+                    conn,
+                    NewChannelRef {
+                        org: &text_org,
+                        integration_id: &text_integration,
+                        chat_key: &peer,
+                        chat_alias: meta.chat_alias.as_deref(),
+                        external_id: &external_id,
+                        conversation_id: &conversation_id,
+                        message_id: &message_id,
+                        remote_jid: meta.remote_jid.as_deref(),
+                        from_me: meta.from_me,
+                        participant: meta.participant.as_deref(),
+                        part_seq: 0,
+                        now,
+                    },
+                )?;
+            }
             conn.execute(
                 "UPDATE conversations SET last_message_at = ?2, updated_at = ?2 WHERE id = ?1",
                 params![&conversation_id, now],
@@ -986,6 +1052,26 @@ impl Inbox<'_> {
                 ],
             )
             .map_err(StoreError::from)?;
+
+            if channel == "whatsapp" {
+                write_channel_ref(
+                    conn,
+                    NewChannelRef {
+                        org: &text_org,
+                        integration_id: &text_integration,
+                        chat_key: &peer,
+                        chat_alias: None,
+                        external_id: &external_id,
+                        conversation_id: &conversation,
+                        message_id: &message_id,
+                        remote_jid: None,
+                        from_me: true,
+                        participant: None,
+                        part_seq: 0,
+                        now,
+                    },
+                )?;
+            }
 
             let just_transferred = conn
                 .execute(

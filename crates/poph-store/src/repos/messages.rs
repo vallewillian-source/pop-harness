@@ -13,6 +13,9 @@ use crate::repos::boxes::{COLUMNS_OUTPUT, new_output_item, output_row};
 use crate::repos::org_events::{
     EVENT_CONVERSATION_UPDATED, EVENT_MESSAGE_CREATED, write as write_org_event,
 };
+use crate::repos::reactions::{
+    NewChannelRef, conversation_chat, latest_chat_jid, write_channel_ref,
+};
 use crate::repos::{column_id, id_optional};
 
 const COLUMNS: &str = "id, org_id, conversation_id, direction, role, text, attachments_json,
@@ -310,8 +313,8 @@ impl Messages<'_> {
                 .execute(
                     "INSERT OR IGNORE INTO outbox
                         (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
-                         attempts, last_error, created_at, sent_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', 0, NULL, ?8, NULL)",
+                         attempts, last_error, created_at, sent_at, message_id)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', 0, NULL, ?8, NULL, ?9)",
                     params![
                         output_id.to_string(),
                         &text_org,
@@ -320,7 +323,8 @@ impl Messages<'_> {
                         i64::from(seq),
                         &kind,
                         &content_json,
-                        now
+                        now,
+                        id.to_string()
                     ],
                 )
                 .map_err(StoreError::from)?;
@@ -352,6 +356,16 @@ impl Messages<'_> {
                     now,
                 )
             };
+
+            if inseriu == 1 {
+                conn.execute(
+                    "UPDATE outbox SET message_id = ?3
+                      WHERE org_id = ?1 AND turn_id = ?2 AND message_id IS NULL",
+                    params![&text_org, &text_turn, id.to_string()],
+                )
+                .map_err(StoreError::from)?;
+                attach_turn_refs(conn, &text_org, &text_turn, &conversation, &id.to_string(), now)?;
+            }
 
             Ok((
                 Message {
@@ -667,8 +681,8 @@ impl Messages<'_> {
             conn.execute(
                 "INSERT INTO outbox
                     (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
-                     attempts, last_error, created_at, sent_at)
-                 VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, 'pending', 0, NULL, ?7, NULL)",
+                     attempts, last_error, created_at, sent_at, message_id)
+                 VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, 'pending', 0, NULL, ?7, NULL, ?8)",
                 params![
                     output_id.to_string(),
                     &text_org,
@@ -676,7 +690,8 @@ impl Messages<'_> {
                     turn.to_string(),
                     &output_kind,
                     &content_json,
-                    now
+                    now,
+                    id.to_string()
                 ],
             )
             .map_err(StoreError::from)?;
@@ -1202,4 +1217,50 @@ fn attachment_row(row: &Row<'_>) -> rusqlite::Result<AttachmentRecord> {
         extraction_status: row.get(7)?,
         extracted_text: row.get(8)?,
     })
+}
+
+fn attach_turn_refs(
+    conn: &rusqlite::Connection,
+    org: &str,
+    turn: &str,
+    conversation: &str,
+    message: &str,
+    now: i64,
+) -> TransitionOutcome<()> {
+    let Some(chat) = conversation_chat(conn, org, conversation)? else {
+        return Ok(());
+    };
+    let rows = {
+        let mut statement = conn.prepare(
+            "SELECT seq, external_message_id FROM outbox
+              WHERE org_id = ?1 AND turn_id = ?2
+                AND external_message_id IS NOT NULL AND external_message_id <> ''
+              ORDER BY seq",
+        )?;
+        let rows = statement.query_map(params![org, turn], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    let (alias, remote) = latest_chat_jid(conn, org, &chat.integration_id, &chat.chat_key)?;
+    for (seq, external_id) in rows {
+        write_channel_ref(
+            conn,
+            NewChannelRef {
+                org,
+                integration_id: &chat.integration_id,
+                chat_key: &chat.chat_key,
+                chat_alias: alias.as_deref(),
+                external_id: &external_id,
+                conversation_id: conversation,
+                message_id: message,
+                remote_jid: remote.as_deref(),
+                from_me: true,
+                participant: None,
+                part_seq: u32::try_from(seq.max(0)).unwrap_or(0),
+                now,
+            },
+        )?;
+    }
+    Ok(())
 }

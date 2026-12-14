@@ -16,6 +16,8 @@ pub struct ScanRetention {
     pub inbox: u64,
     pub outbox: u64,
     pub conversations: u64,
+    pub reaction_events: u64,
+    pub reaction_pending: u64,
     pub conversation_ids: Vec<String>,
     pub hashes_referenciados: Vec<String>,
 }
@@ -30,9 +32,10 @@ impl Retention<'_> {
         simulate: bool,
     ) -> TransitionOutcome<ScanRetention> {
         let text = org.to_string();
+        let now = self.0.now();
         self.0.write(move |conn| {
             conn.execute_batch(&format!("SAVEPOINT {SAVEPOINT}"))?;
-            let result = scan_in_transaction(conn, &text, cutoff_ms);
+            let result = scan_in_transaction(conn, &text, cutoff_ms, now);
             let closing = if result.is_ok() && !simulate {
                 format!("RELEASE {SAVEPOINT}")
             } else {
@@ -48,6 +51,7 @@ fn scan_in_transaction(
     conn: &Connection,
     org: &str,
     cutoff: i64,
+    now: i64,
 ) -> TransitionOutcome<ScanRetention> {
     let mut scan = ScanRetention::default();
     let mut conversations: BTreeSet<String> = BTreeSet::new();
@@ -84,6 +88,19 @@ fn scan_in_transaction(
         "DELETE FROM inbox
           WHERE org_id = ?1 AND processed_at IS NOT NULL AND processed_at < ?2",
         params![org, cutoff],
+    )? as u64;
+
+    scan.reaction_events = conn.execute(
+        "DELETE FROM message_reaction_events WHERE org_id = ?1 AND created_at < ?2",
+        params![
+            org,
+            now - crate::repos::reactions::REACTION_LEDGER_RETENTION_MS
+        ],
+    )? as u64;
+
+    scan.reaction_pending = conn.execute(
+        "DELETE FROM message_reaction_pending WHERE org_id = ?1 AND expires_at <= ?2",
+        params![org, now],
     )? as u64;
 
     scan.turns = conn.execute(

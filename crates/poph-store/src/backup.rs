@@ -106,6 +106,41 @@ const CONVERSATION_TABLES: &[Table] = &[
         key: &["id"],
     },
     Table {
+        name: "message_channel_refs",
+        key: &["integration_id", "chat_key", "external_id"],
+    },
+    Table {
+        name: "message_reactions",
+        key: &[
+            "integration_id",
+            "chat_key",
+            "target_external_id",
+            "reactor_key",
+        ],
+    },
+    Table {
+        name: "message_reaction_events",
+        key: &[
+            "integration_id",
+            "chat_key",
+            "source_event_id",
+            "reactor_key",
+        ],
+    },
+    Table {
+        name: "message_reaction_pending",
+        key: &[
+            "integration_id",
+            "chat_key",
+            "target_external_id",
+            "reactor_key",
+        ],
+    },
+    Table {
+        name: "message_reaction_dirty_chats",
+        key: &["integration_id", "chat_key"],
+    },
+    Table {
         name: "carts",
         key: &["id"],
     },

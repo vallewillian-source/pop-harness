@@ -4,6 +4,7 @@
     "product_name": "POP Harness",
     "logo_url": "",
     "login_url": "",
+    "plans_url": "",
     "return_param": "return_to",
     "token_param": "token",
     "help": {
