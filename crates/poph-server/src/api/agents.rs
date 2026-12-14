@@ -137,7 +137,7 @@ pub async fn show(
     );
     value["instructions"] = match e.store.instructions().get(org, id) {
         Ok(i) => {
-            json!({"agent_id":i.agent_id.to_string(),"org_id":i.org_id.to_string(),"structured":serde_json::from_str::<Value>(&i.structured_json).unwrap_or(json!(i.structured_json)),"markdown":i.markdown,"derived_from_json":i.derived_from_json,"version":i.version,"created_at":i.created_at,"updated_at":i.updated_at})
+            json!({"agent_id":i.agent_id.to_string(),"org_id":i.org_id.to_string(),"structured":serde_json::from_str::<Value>(&i.structured_json).unwrap_or(json!(i.structured_json)),"markdown":poph_agent::composer::effective_instructions_text(&i),"derived_from_json":i.derived_from_json,"version":i.version,"created_at":i.created_at,"updated_at":i.updated_at})
         }
         Err(poph_store::StoreError::Domain(poph_types::DomainError::NotFound { .. })) => {
             Value::Null

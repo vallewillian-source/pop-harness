@@ -35,7 +35,7 @@ fn ids(c: PathParams, ident: &Identity) -> Result<(OrgId, AgentId), ApiError> {
 fn instructions_json(i: &Instructions) -> Value {
     json!({"agent_id":i.agent_id.to_string(),"org_id":i.org_id.to_string(),
         "structured":serde_json::from_str::<Value>(&i.structured_json).unwrap_or(json!(i.structured_json)),
-        "markdown":i.markdown,"derived_from_json":i.derived_from_json,"version":i.version,
+        "markdown":poph_agent::composer::effective_instructions_text(i),"derived_from_json":i.derived_from_json,"version":i.version,
         "created_at":i.created_at,"updated_at":i.updated_at})
 }
 fn existing(e: &ServerState, org: OrgId, id: AgentId) -> Result<Option<Instructions>, ApiError> {
