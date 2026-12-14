@@ -31,6 +31,8 @@ toml.workspace = true
 futures = "0.3"
 tokio = { version = "1.54", features = ["rt-multi-thread", "net", "macros", "signal", "time", "sync"] }
 tracing.workspace = true
+unicode-properties = "0.1"
+unicode-segmentation = "1.13"
 utoipa = { version = "6", features = ["macros", "axum_extras"] }
 uuid.workspace = true
 

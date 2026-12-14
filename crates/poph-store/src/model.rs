@@ -1658,6 +1658,17 @@ pub struct MessageReactions {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReactionTarget {
+    pub integration_id: IntegrationId,
+    pub chat_key: String,
+    pub chat_alias: Option<String>,
+    pub external_id: String,
+    pub remote_jid: Option<String>,
+    pub from_me: bool,
+    pub participant: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReactionChat {
     pub conversation_id: poph_types::ConversationId,
     pub chat_key: String,

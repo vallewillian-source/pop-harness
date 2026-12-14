@@ -38,6 +38,7 @@ mod orgs;
 mod pagination;
 mod products;
 mod push;
+mod reactions;
 mod site_chat;
 mod sla_analytics;
 pub mod test_chat;
@@ -330,6 +331,14 @@ pub fn router(state: ServerState) -> Router {
             get(conversations::messages).post(conversations::post_message),
         )
         .route(
+            "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages/{message_id}/reaction",
+            axum::routing::put(reactions::set_reaction).delete(reactions::clear_reaction),
+        )
+        .route(
+            "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/reactions",
+            get(reactions::batch),
+        )
+        .route(
             "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/turns",
             get(conversations::turns),
         )
@@ -570,6 +579,9 @@ pub fn document() -> utoipa::openapi::OpenApi {
         conversations::show,
         conversations::messages,
         conversations::post_message,
+        reactions::set_reaction,
+        reactions::clear_reaction,
+        reactions::batch,
         conversations::takeover,
         conversations::handback,
         conversations::read,

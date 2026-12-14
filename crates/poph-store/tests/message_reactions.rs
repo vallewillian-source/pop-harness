@@ -2864,3 +2864,234 @@ fn cleanup_simulated_removes_only_the_prefixed_envelope_rows() {
     let reactions = view(store, ready.org, target.conversation, target.message.id);
     assert_eq!(group(&reactions, "😂").map(|group| group.0), Some(1));
 }
+
+#[test]
+fn target_for_returns_the_first_ref_on_every_path_and_none_without_one() {
+    let scenario = Scenario::new("target", 171_000);
+    let store = scenario.store();
+    let ready = prepare(store, "target", PHONE);
+    let inbound = channel(
+        store,
+        &ready,
+        PEER,
+        "MSG-TARGET-INBOUND",
+        PEER_JID,
+        false,
+        Some("5511999990001@s.whatsapp.net"),
+    );
+    let target = store
+        .reactions()
+        .target_for(
+            ready.org,
+            inbound.message.conversation_id,
+            inbound.message.id,
+        )
+        .expect("reads the inbound target")
+        .expect("the inbound message has a target");
+    assert_eq!(target.integration_id, ready.integration);
+    assert_eq!(target.chat_key, PEER);
+    assert_eq!(target.external_id, "MSG-TARGET-INBOUND");
+    assert_eq!(target.remote_jid.as_deref(), Some(PEER_JID));
+    assert!(!target.from_me);
+    assert_eq!(
+        target.participant.as_deref(),
+        Some("5511999990001@s.whatsapp.net")
+    );
+
+    let device_target = device(store, &ready, PEER, "MSG-TARGET-DEVICE");
+    let target = store
+        .reactions()
+        .target_for(
+            ready.org,
+            device_target.conversation,
+            device_target.message.id,
+        )
+        .expect("reads the device target")
+        .expect("the device message has a target");
+    assert_eq!(target.external_id, "MSG-TARGET-DEVICE");
+    assert!(target.from_me);
+
+    let chat = conversation(store, &ready, "5511888880000");
+    let turn = TurnId::generate();
+    let (reply, reply_item) = store
+        .messages()
+        .write_with_output(
+            ready.org,
+            NewMessage {
+                conversation_id: chat.id,
+                direction: poph_store::Direction::Outbound,
+                role: poph_store::Role::Assistant,
+                text: "reply".to_owned(),
+                attachments_json: "[]".to_owned(),
+                external_id: None,
+                turn_id: Some(turn),
+                origin: Origin::Agent,
+                author_name: None,
+            },
+            NewOutboxItem {
+                conversation_id: chat.id,
+                turn_id: turn,
+                seq: 0,
+                kind: "text".to_owned(),
+                content_json: "{\"text\":\"reply\"}".to_owned(),
+            },
+        )
+        .expect("writes the reply");
+    assert_eq!(
+        store
+            .reactions()
+            .target_for(ready.org, chat.id, reply.id)
+            .expect("reads the pending target"),
+        None,
+        "an unconfirmed outbound message has no target yet"
+    );
+    store
+        .outbox()
+        .confirm_send_with_id(ready.org, reply_item.id, Some("MSG-TARGET-REPLY"))
+        .expect("confirms the reply");
+    let target = store
+        .reactions()
+        .target_for(ready.org, chat.id, reply.id)
+        .expect("reads the outbound target")
+        .expect("the confirmed reply has a target");
+    assert_eq!(target.external_id, "MSG-TARGET-REPLY");
+    assert_eq!(target.chat_key, "5511888880000");
+    assert!(target.from_me);
+
+    let human = store
+        .messages()
+        .register_response_human_message(
+            ready.org,
+            chat.id,
+            NewHumanMessage {
+                client_message_id: "client-target",
+                raw_text: "hello",
+                sent_text: "hello",
+                author_id: "operator-1",
+                author_name: "Ana",
+                attachment_ids: &[],
+            },
+        )
+        .expect("records the human message");
+    let poph_store::HumanMessageOutcome::Stored(human) = human else {
+        panic!("the human message was not stored");
+    };
+    assert_eq!(
+        store
+            .reactions()
+            .target_for(ready.org, chat.id, human.message.id)
+            .expect("reads the human target before confirmation"),
+        None,
+        "the client message id is never a WhatsApp id"
+    );
+    store
+        .outbox()
+        .confirm_send_with_id(ready.org, human.outbox.id, Some("MSG-TARGET-HUMAN"))
+        .expect("confirms the human message");
+    let target = store
+        .reactions()
+        .target_for(ready.org, chat.id, human.message.id)
+        .expect("reads the human target")
+        .expect("the confirmed human message has a target");
+    assert_eq!(target.external_id, "MSG-TARGET-HUMAN");
+    assert!(target.from_me);
+
+    let conn = connection(store);
+    conn.execute(
+        "INSERT INTO message_channel_refs
+            (org_id, integration_id, chat_key, chat_alias, external_id, conversation_id,
+             message_id, remote_jid, from_me, participant, part_seq, created_at)
+         VALUES (?1, ?2, ?3, NULL, 'MSG-TARGET-SECOND', ?4, ?5, NULL, 1, NULL, 1, 1)",
+        rusqlite::params![
+            ready.org.to_string(),
+            ready.integration.to_string(),
+            "5511888880000",
+            chat.id.to_string(),
+            reply.id.to_string(),
+        ],
+    )
+    .expect("adds a second ref with an earlier created_at");
+    drop(conn);
+    let target = store
+        .reactions()
+        .target_for(ready.org, chat.id, reply.id)
+        .expect("reads the first of several refs")
+        .expect("the reply keeps a target");
+    assert_eq!(
+        target.external_id, "MSG-TARGET-REPLY",
+        "part_seq order wins over created_at"
+    );
+
+    let plain = store
+        .messages()
+        .write(
+            ready.org,
+            NewMessage {
+                conversation_id: chat.id,
+                direction: poph_store::Direction::Inbound,
+                role: poph_store::Role::User,
+                text: "plain".to_owned(),
+                attachments_json: "[]".to_owned(),
+                external_id: None,
+                turn_id: None,
+                origin: Origin::Agent,
+                author_name: None,
+            },
+        )
+        .expect("writes a message without a channel id");
+    assert_eq!(
+        store
+            .reactions()
+            .target_for(ready.org, chat.id, plain.id)
+            .expect("reads the missing target"),
+        None
+    );
+    assert_eq!(
+        store
+            .reactions()
+            .target_for(ready.org, inbound.message.conversation_id, reply.id)
+            .expect("reads a target in another conversation"),
+        None,
+        "a ref of another conversation never matches"
+    );
+}
+
+#[test]
+fn is_dirty_tracks_marks_and_clears_per_chat() {
+    let scenario = Scenario::new("dirty", 171_000);
+    let store = scenario.store();
+    let ready = prepare(store, "dirty", PHONE);
+    conversation(store, &ready, PEER);
+    assert!(
+        !store
+            .reactions()
+            .is_dirty(ready.org, ready.integration, PEER)
+            .expect("reads the mark")
+    );
+    store
+        .reactions()
+        .mark_dirty(ready.org, ready.integration, PEER)
+        .expect("marks the chat");
+    assert!(
+        store
+            .reactions()
+            .is_dirty(ready.org, ready.integration, PEER)
+            .expect("reads the mark")
+    );
+    assert!(
+        !store
+            .reactions()
+            .is_dirty(ready.org, ready.integration, "5511999999999")
+            .expect("reads another chat")
+    );
+    store
+        .reactions()
+        .clear_dirty(ready.org, ready.integration, PEER)
+        .expect("clears the mark");
+    assert!(
+        !store
+            .reactions()
+            .is_dirty(ready.org, ready.integration, PEER)
+            .expect("reads the cleared mark")
+    );
+}

@@ -14,7 +14,10 @@
         "text": "Hello",
         "attachments": [],
         "turn_id": "<uuid>",
-        "created_at": 1700000000000
+        "created_at": 1700000000000,
+        "reactions": [],
+        "reactions_revision": 0,
+        "can_react": false
       },
       {
         "id": "<uuid>",
@@ -28,7 +31,10 @@
         "text": "Hello, how can I help?",
         "attachments": [],
         "turn_id": "<uuid>",
-        "created_at": 1700000000000
+        "created_at": 1700000000000,
+        "reactions": [],
+        "reactions_revision": 0,
+        "can_react": false
       }
     ],
     "next_cursor": null

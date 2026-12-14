@@ -8,7 +8,7 @@ use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{
     MessageReactions, NewReaction, ReactionActor, ReactionApply, ReactionApplyOutcome,
     ReactionChat, ReactionChatScope, ReactionCleanup, ReactionGroup, ReactionPurge, ReactionSource,
-    ReactorKind, TimestampPrecision,
+    ReactionTarget, ReactorKind, TimestampPrecision,
 };
 use crate::repos::org_events::{EVENT_MESSAGE_REACTIONS, write as write_org_event};
 
@@ -296,6 +296,69 @@ impl Reactions<'_> {
             .read(move |conn| reactions_for_in(conn, &text_org, &text_conversation, &values))
     }
 
+    pub fn target_for(
+        &self,
+        org: OrgId,
+        conversation: ConversationId,
+        message: MessageId,
+    ) -> TransitionOutcome<Option<ReactionTarget>> {
+        let text_org = org.to_string();
+        let text_conversation = conversation.to_string();
+        let text_message = message.to_string();
+        self.0.read(move |conn| {
+            let found = conn
+                .query_row(
+                    "SELECT integration_id, chat_key, chat_alias, external_id, remote_jid,
+                            from_me, participant
+                       FROM message_channel_refs
+                      WHERE org_id = ?1 AND conversation_id = ?2 AND message_id = ?3
+                      ORDER BY part_seq ASC, created_at ASC, external_id ASC
+                      LIMIT 1",
+                    params![text_org, text_conversation, text_message],
+                    |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, String>(1)?,
+                            row.get::<_, Option<String>>(2)?,
+                            row.get::<_, String>(3)?,
+                            row.get::<_, Option<String>>(4)?,
+                            row.get::<_, i64>(5)?,
+                            row.get::<_, Option<String>>(6)?,
+                        ))
+                    },
+                )
+                .optional()
+                .map_err(StoreError::from)?;
+            let Some((
+                integration,
+                chat_key,
+                chat_alias,
+                external_id,
+                remote_jid,
+                from_me,
+                participant,
+            )) = found
+            else {
+                return Ok(None);
+            };
+            let integration_id: IntegrationId =
+                integration.parse().map_err(|error: DomainError| {
+                    StoreError::Internal(format!(
+                        "invalid integration id in the database: {error:?}"
+                    ))
+                })?;
+            Ok(Some(ReactionTarget {
+                integration_id,
+                chat_key,
+                chat_alias,
+                external_id,
+                remote_jid,
+                from_me: from_me != 0,
+                participant,
+            }))
+        })
+    }
+
     pub fn reconciliation_chats(
         &self,
         org: OrgId,
@@ -373,6 +436,30 @@ impl Reactions<'_> {
             )
             .map(|_| ())
             .map_err(StoreError::from)
+        })
+    }
+
+    pub fn is_dirty(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+        chat_key: &str,
+    ) -> TransitionOutcome<bool> {
+        let text_org = org.to_string();
+        let text_integration = integration.to_string();
+        let chat_key = chat_key.trim().to_owned();
+        self.0.read(move |conn| {
+            let found: Option<i64> = conn
+                .query_row(
+                    "SELECT 1 FROM message_reaction_dirty_chats
+                      WHERE org_id = ?1 AND integration_id = ?2 AND chat_key = ?3
+                      LIMIT 1",
+                    params![text_org, text_integration, chat_key],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(StoreError::from)?;
+            Ok(found.is_some())
         })
     }
 

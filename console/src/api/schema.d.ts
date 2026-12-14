@@ -1078,6 +1078,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages/{message_id}/reaction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["conversations_message_reaction_put"];
+        post?: never;
+        delete: operations["conversations_message_reaction_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/reactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["conversations_reactions_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/read": {
         parameters: {
             query?: never;
@@ -3452,6 +3484,13 @@ export interface components {
             idempotency_key: string;
             text: string;
         };
+        MessageReactionsJson: {
+            can_react: boolean;
+            message_id: string;
+            reactions: components["schemas"]["ReactionGroupJson"][];
+            /** Format: int64 */
+            reactions_revision: number;
+        };
         /** @description Metrics summary (JSON form; `/metrics` returns Prometheus text). */
         MetricsJson: {
             /**
@@ -3626,6 +3665,33 @@ export interface components {
         PublicationData: {
             /** @description Text to publish instead of the stored draft. */
             source?: string | null;
+        };
+        ReactionActorJson: {
+            kind: string;
+            name?: string | null;
+            operator_actor_id?: string | null;
+            operator_name?: string | null;
+            /** Format: int32 */
+            participant_number?: number | null;
+        };
+        ReactionBody: {
+            emoji: string;
+        };
+        ReactionGroupJson: {
+            /** Format: int64 */
+            count: number;
+            emoji: string;
+            reactors: components["schemas"]["ReactionActorJson"][];
+        };
+        ReactionSendJson: {
+            can_react: boolean;
+            message_id: string;
+            reactions: components["schemas"]["ReactionGroupJson"][];
+            /** Format: int64 */
+            revision: number;
+        };
+        ReactionsBatchJson: {
+            items: components["schemas"]["MessageReactionsJson"][];
         };
         /** @description Body with a script: `validate` and `format`. */
         ScriptData: {
@@ -7476,6 +7542,200 @@ export interface operations {
             };
             /** @description Conversation closed (`conversation_closed`) or repeated key with another content (`idempotency_conflict`) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    conversations_message_reaction_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                conversation_id: string;
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReactionBody"];
+            };
+        };
+        responses: {
+            /** @description Reaction set by the account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReactionSendJson"];
+                };
+            };
+            /** @description Invalid emoji */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Read level or identity outside the org */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation or message not visible */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Closed conversation, unavailable reaction or disconnected channel */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Channel refused the reaction */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Reaction outcome unknown */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    conversations_message_reaction_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                conversation_id: string;
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reaction removed by the account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReactionSendJson"];
+                };
+            };
+            /** @description Read level or identity outside the org */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation or message not visible */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Closed conversation, unavailable reaction or disconnected channel */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Channel refused the reaction */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Reaction outcome unknown */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    conversations_reactions_list: {
+        parameters: {
+            query: {
+                message_ids: string;
+            };
+            header?: never;
+            path: {
+                org_id: string;
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reactions of the requested messages of this conversation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReactionsBatchJson"];
+                };
+            };
+            /** @description Invalid or too many message ids */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not visible */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

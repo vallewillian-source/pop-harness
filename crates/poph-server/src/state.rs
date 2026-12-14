@@ -11,7 +11,7 @@ use poph_files::FileConfig;
 use poph_flows::{Compiled, Ir, Limits, LoadFailure, RevisionCache, RevisionKey, compile};
 use poph_store::Store;
 use poph_types::config::{AuthMode, ExternalAuthConfig};
-use poph_types::{BaseMetrics, ConversationId, HarnessConfig, OrgId, Registry, Secret};
+use poph_types::{BaseMetrics, ConversationId, HarnessConfig, MessageId, OrgId, Registry, Secret};
 use tokio::sync::Semaphore;
 
 use crate::auth_external::{ExternalAuthConfig as ExternalVerifierConfig, ExternalJwtVerifier};
@@ -21,6 +21,8 @@ use crate::evolution::{EvolutionChannel, EvolutionRuntime, WhatsAppResolver};
 use crate::flow_metrics::FlowMetrics;
 use crate::http_effects::HttpEffectRegistry;
 use crate::manifests::ManifestCatalog;
+
+type ReactionLocks = Mutex<HashMap<(OrgId, MessageId), std::sync::Weak<tokio::sync::Mutex<()>>>>;
 
 #[derive(Debug, Clone)]
 pub struct GlobalToken {
@@ -90,6 +92,7 @@ pub struct ServerState {
     simulation_admission: Arc<Semaphore>,
     cluster: Arc<RwLock<LiveCluster>>,
     seen_nonces: Arc<Mutex<HashMap<String, Instant>>>,
+    reaction_locks: Arc<ReactionLocks>,
 }
 
 pub const RESERVATION_TTL: Duration = Duration::from_secs(30 * 60);
@@ -231,6 +234,7 @@ impl ServerState {
             media_signing_key,
             flow_metrics,
             simulation_admission: Arc::new(Semaphore::new(SIMULATION_CONCURRENCY)),
+            reaction_locks: Arc::new(Mutex::new(HashMap::new())),
         })
     }
 
@@ -258,6 +262,33 @@ impl ServerState {
             source,
             &Limits::from_config(&self.config.flows),
         )
+    }
+
+    pub fn reaction_lock(&self, org: OrgId, message: MessageId) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self
+            .reaction_locks
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        locks.retain(|_, held| held.upgrade().is_some());
+        if let Some(held) = locks.get(&(org, message)).and_then(|held| held.upgrade()) {
+            return held;
+        }
+        let lock = Arc::new(tokio::sync::Mutex::new(()));
+        locks.insert((org, message), Arc::downgrade(&lock));
+        lock
+    }
+
+    pub fn forget_reaction_lock(&self, org: OrgId, message: MessageId) {
+        let mut locks = self
+            .reaction_locks
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if locks
+            .get(&(org, message))
+            .is_some_and(|held| held.upgrade().is_none())
+        {
+            locks.remove(&(org, message));
+        }
     }
 
     pub fn register_nonce(&self, nonce: &str) -> bool {
@@ -517,5 +548,41 @@ mod tests {
         let settings = AuthSettings::from_config(&config);
         assert!(!settings.accepts_tokens());
         assert!(settings.accepts_external());
+    }
+
+    #[test]
+    fn reaction_lock_entries_do_not_linger_after_the_holder_drops() {
+        let dir = std::env::temp_dir().join(format!(
+            "poph-state-lock-test-{}-{}",
+            std::process::id(),
+            MessageId::generate()
+        ));
+        std::fs::create_dir_all(dir.join("data")).expect("data folder");
+        let mut config = HarnessConfig::default();
+        config.data.directory = dir.join("data");
+        config.validate().expect("valid configuration");
+        let store = Arc::new(poph_store::Store::open(&config).expect("opens the database"));
+        let state = ServerState::new(store, config).expect("server state");
+        let org = OrgId::generate();
+        let message = MessageId::generate();
+        let other = MessageId::generate();
+        let lock = state.reaction_lock(org, message);
+        assert!(
+            state
+                .reaction_locks
+                .lock()
+                .unwrap()
+                .contains_key(&(org, message))
+        );
+        drop(lock);
+        let _held = state.reaction_lock(org, other);
+        let locks = state.reaction_locks.lock().unwrap();
+        assert!(
+            !locks.contains_key(&(org, message)),
+            "the dead entry is purged on the next acquire"
+        );
+        assert!(locks.contains_key(&(org, other)));
+        drop(locks);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
