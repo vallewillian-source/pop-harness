@@ -159,6 +159,7 @@ impl Scenario {
                 blob_path: format!("orgs/{}/{}", self.org, "sha-de-teste"),
                 extracted_text: attachment.text_extracted,
                 extraction_status: status_extraction,
+                stored_at: None,
             });
         }
         self.store

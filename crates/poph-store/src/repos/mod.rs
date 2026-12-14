@@ -93,7 +93,7 @@ pub use matrix::{
 pub use matrix_asset::{
     CategoryAsset, LIMIT_ERROR_ASSET, LIMIT_PENDING, MatrixAsset, NewAsset, RoomAsset,
 };
-pub use messages::{LIMIT_SINCE, MessageSince, Messages};
+pub use messages::{LIMIT_SINCE, MessageSince, Messages, PendingAttachmentUpload};
 pub use org_events::{
     EVENT_ASSIGNMENT_CHANGED, EVENT_CONVERSATION_AVATAR, EVENT_CONVERSATION_UPDATED,
     EVENT_MESSAGE_CREATED, EVENT_MESSAGE_REACTIONS, EVENT_READ_UPDATED, LIMIT_EVENTS, OrgEvents,

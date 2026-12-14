@@ -251,6 +251,7 @@ impl Scenario {
                     blob_path: format!("{org}/{sha256}"),
                     extracted_text: None,
                     extraction_status: "skipped",
+                    stored_at: None,
                 }],
             )
             .expect("message with attachment");

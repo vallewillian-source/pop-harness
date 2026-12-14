@@ -293,11 +293,11 @@ fn migration_registers_table_columns_indexes_and_upgrades() {
             .iter()
             .any(|name| name == "ix_contact_avatars_valid_until")
     );
-    assert_eq!(
-        HARNESS_MIGRATIONS.last().expect("last").name,
-        "0038_contact_avatars"
-    );
-    assert_eq!(HARNESS_MIGRATIONS.last().expect("last").version, 38);
+    let migration = HARNESS_MIGRATIONS
+        .iter()
+        .find(|migration| migration.name == "0038_contact_avatars")
+        .expect("the avatar migration is registered");
+    assert_eq!(migration.version, 38);
     assert_eq!(
         file_version(store.harness_path()).expect("version"),
         Some(poph_store::harness_target_version())

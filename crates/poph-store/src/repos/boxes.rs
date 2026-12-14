@@ -896,8 +896,8 @@ impl Inbox<'_> {
                 conn.execute(
                     "INSERT INTO attachments
                         (id, org_id, message_id, name, mime, size_bytes, sha256, blob_path,
-                         extracted_text, extraction_status, created_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                         extracted_text, extraction_status, created_at, stored_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                     params![
                         &attachment_id,
                         &text_org,
@@ -909,7 +909,8 @@ impl Inbox<'_> {
                         &attachment.blob_path,
                         &attachment.extracted_text,
                         attachment.extraction_status,
-                        now
+                        now,
+                        attachment.stored_at
                     ],
                 )
                 .map_err(StoreError::from)?;
@@ -1312,7 +1313,7 @@ impl Messages<'_> {
         self.0.read(move |conn| {
             let mut statement = conn.prepare(
                 "SELECT id, message_id, name, mime, size_bytes, sha256, blob_path,
-                        extraction_status, extracted_text
+                        extraction_status, extracted_text, stored_at
                    FROM attachments
                   WHERE org_id = ?1 AND message_id = ?2
                   ORDER BY created_at, id",
@@ -1328,6 +1329,7 @@ impl Messages<'_> {
                     blob_path: row.get(6)?,
                     extraction_status: row.get(7)?,
                     extracted_text: row.get(8)?,
+                    stored_at: row.get(9)?,
                 })
             })?;
             let mut attachments = Vec::new();

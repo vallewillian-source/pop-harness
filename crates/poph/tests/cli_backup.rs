@@ -318,6 +318,7 @@ fn seed_origin(scenario: &Scenario) {
                 blob_path: format!("{org}/{}", attachment.sha256),
                 extracted_text: None,
                 extraction_status: "skipped",
+                stored_at: None,
             }],
         )
         .expect("writes the message with an attachment");
