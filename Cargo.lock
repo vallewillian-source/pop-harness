@@ -1780,6 +1780,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "imagesize"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09e54e57b4c48b40f7aec75635392b12b3421fa26fe8b4332e63138ed278459c"
+
+[[package]]
 name = "indenter"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2643,6 +2649,8 @@ name = "poph-evolution"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "imagesize",
+ "infer",
  "poph-types",
  "regex",
  "reqwest 0.13.5",

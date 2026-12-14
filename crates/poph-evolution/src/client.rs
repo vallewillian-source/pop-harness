@@ -14,6 +14,8 @@ const RETRY_DELAY: Duration = Duration::from_millis(500);
 
 const REACTION_TIMEOUT: Duration = Duration::from_secs(10);
 
+const PICTURE_TIMEOUT: Duration = Duration::from_secs(8);
+
 pub const REACTION_PAGE_SIZE: u32 = 50;
 
 pub const ATTACHMENT_CAP: u64 = 16 * 1024 * 1024;
@@ -460,6 +462,52 @@ impl EvolutionClient {
         Ok(ReactionPage { raw, records })
     }
 
+    pub async fn find_contact_picture(&self, jid: &str) -> Result<Option<String>, EvolutionError> {
+        if !valid_jid(jid) {
+            return Err(EvolutionError::InvalidConfiguration(
+                "picture lookup without a valid JID".to_owned(),
+            ));
+        }
+        let path = format!("/chat/findContacts/{}", self.0.config.instance);
+        let response = tokio::time::timeout(
+            PICTURE_TIMEOUT,
+            self.request(
+                reqwest::Method::POST,
+                &path,
+                Some(json!({"where": {"remoteJid": jid}})),
+                RetryPolicy::Never,
+                DEFAULT_BODY_CAP,
+            ),
+        )
+        .await
+        .map_err(|_| EvolutionError::Network("the picture lookup timed out".to_owned()))?
+        .map_err(picture_failure)?;
+        Ok(contact_picture_url(&response, jid))
+    }
+
+    pub async fn profile_picture_url(&self, jid: &str) -> Result<Option<String>, EvolutionError> {
+        if !valid_jid(jid) {
+            return Err(EvolutionError::InvalidConfiguration(
+                "picture lookup without a valid JID".to_owned(),
+            ));
+        }
+        let path = format!("/chat/fetchProfilePictureUrl/{}", self.0.config.instance);
+        let response = tokio::time::timeout(
+            PICTURE_TIMEOUT,
+            self.request(
+                reqwest::Method::POST,
+                &path,
+                Some(json!({"number": jid})),
+                RetryPolicy::Never,
+                DEFAULT_BODY_CAP,
+            ),
+        )
+        .await
+        .map_err(|_| EvolutionError::Network("the picture lookup timed out".to_owned()))?
+        .map_err(picture_failure)?;
+        Ok(profile_picture_url_in(&response))
+    }
+
     pub async fn send_attachment(
         &self,
         number: &str,
@@ -885,6 +933,70 @@ fn provider_message(body: &Value, http_status: u16, key: &str) -> String {
             .take(PROVIDER_MESSAGE_SIZE - 1)
             .collect::<String>()
             + "…"
+    }
+}
+
+fn valid_jid(jid: &str) -> bool {
+    if jid.is_empty() || jid.len() > 128 || jid.trim() != jid {
+        return false;
+    }
+    let Some((local, server)) = jid.split_once('@') else {
+        return false;
+    };
+    let server_allowed = matches!(
+        server,
+        "s.whatsapp.net" | "lid" | "g.us" | "broadcast" | "newsletter" | "c.us"
+    );
+    if !server_allowed || local.is_empty() || server.contains('@') {
+        return false;
+    }
+    let local_valid = local
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b':'));
+    local_valid && local.bytes().any(|byte| byte.is_ascii_digit())
+}
+
+fn contact_picture_url(body: &Value, jid: &str) -> Option<String> {
+    let rows = match body.as_array() {
+        Some(rows) => rows.as_slice(),
+        None => body
+            .get("records")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]),
+    };
+    rows.iter()
+        .find(|row| row.get("remoteJid").and_then(Value::as_str) == Some(jid))
+        .and_then(|row| row.get("profilePicUrl"))
+        .and_then(Value::as_str)
+        .filter(|url| !url.trim().is_empty())
+        .map(str::to_owned)
+}
+
+fn profile_picture_url_in(body: &Value) -> Option<String> {
+    body.get("profilePictureUrl")
+        .and_then(Value::as_str)
+        .filter(|url| !url.trim().is_empty())
+        .map(str::to_owned)
+}
+
+fn picture_failure(error: EvolutionError) -> EvolutionError {
+    match error {
+        EvolutionError::Response { status, .. } => EvolutionError::Response {
+            status,
+            message: "picture lookup failed".to_owned(),
+        },
+        EvolutionError::Network(reason) if reason.contains("timed out") => {
+            EvolutionError::Network(reason)
+        }
+        EvolutionError::Network(_) => EvolutionError::Network("network failure".to_owned()),
+        EvolutionError::InvalidResponse(_) => {
+            EvolutionError::InvalidResponse("unexpected picture response".to_owned())
+        }
+        EvolutionError::InvalidConfiguration(_) => {
+            EvolutionError::InvalidConfiguration("invalid picture lookup request".to_owned())
+        }
+        other => other,
     }
 }
 
