@@ -3733,6 +3733,18 @@ async fn org_isolation_covers_all_published_operations() {
         ),
         (
             "get",
+            "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/reactions",
+        ),
+        (
+            "put",
+            "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages/{message_id}/reaction",
+        ),
+        (
+            "delete",
+            "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages/{message_id}/reaction",
+        ),
+        (
+            "get",
             "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/turns",
         ),
         ("get", "/admin/v1/orgs/{org_id}/internal-conversations"),
@@ -3990,6 +4002,7 @@ async fn org_isolation_covers_all_published_operations() {
             "category_id",
             "department_id",
             "conversation_id",
+            "message_id",
             "attachment_id",
             "product_id",
             "token_id",
