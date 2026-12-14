@@ -39,6 +39,16 @@ export const navigation: Record<keyof typeof ptBR_navigation, string> = {
     expandPanel: "Expand panel",
     organizationSwitcher: "Switch company: {name}",
     organizationMenu: "Companies",
+    organizationCurrent: "current",
+    orgSwitchInProgress: "An organization switch is already in progress.",
+    orgSwitchNotMember: "You are not a member of that organization.",
+    orgSwitchNotMapped: "That organization is not available in this Console yet.",
+    orgSwitchFailed: "Could not switch organization. Try again.",
+    orgNoticeAccessEnded:
+        "Your access to the previous organization ended. You are now in {name}.",
+    orgNoticeSwitchFailed:
+        "This tab could not stay on its organization. You are now in {name}.",
+    orgFeedbackClose: "Close",
     panelSearchPlaceholder: "Quick search",
     collapseMenu: "Collapse sidebar",
     expandMenu: "Expand sidebar",

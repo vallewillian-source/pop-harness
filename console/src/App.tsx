@@ -16,7 +16,13 @@ import { ChannelsScreen } from "./screens/channels/ChannelsScreen";
 import { ConnectWhatsapp } from "./screens/channels/ConnectWhatsapp";
 import { ElementMatrix } from "./screens/channels/ElementMatrix";
 import { Help } from "./screens/Help";
-import { resolveDefaultOrgPath, useSession, writeLastOrgId } from "./session/Session";
+import {
+    resolveDefaultOrgPath,
+    useSession,
+    writeLastOrgId,
+    type Session,
+} from "./session/Session";
+import type { Membership } from "./session/organization";
 import { externalLoginAddress } from "./session/externalLogin";
 import { useUiConfig, useUiConfigReady } from "./ui/UiConfigProvider";
 import { useDocumentTitle } from "./ui/documentTitle";
@@ -84,14 +90,53 @@ export function SessionGate({ children }: { children: ReactNode }) {
     return <>{children}</>;
 }
 
+function activeOrganizationId(
+    session: Session | null,
+    memberships: readonly Membership[],
+): string | null {
+    if (session === null || session.kind !== "human" || session.scope === "global") {
+        return null;
+    }
+    const current = memberships.find((item) => item.current);
+    if (current !== undefined) {
+        const org = session.orgs.find(
+            (item) =>
+                item.id === current.tenantId ||
+                item.external_tenant_id === current.tenantId,
+        );
+        if (org !== undefined) return org.id;
+    }
+    return session.orgs.length === 1 ? (session.orgs[0]?.id ?? null) : null;
+}
+
+export function ActiveOrganizationGate({ children }: { children: ReactNode }) {
+    const { session, booting, memberships } = useSession();
+    const { pathname } = useLocation();
+    if (booting) return null;
+    const parts = pathname.split("/").filter(Boolean);
+    const urlOrgId = parts[0] === "orgs" ? (parts[1] ?? null) : null;
+    const activeId = activeOrganizationId(session, memberships);
+    if (urlOrgId !== null && activeId !== null && urlOrgId !== activeId) {
+        return (
+            <Navigate
+                to={`/orgs/${encodeURIComponent(activeId)}/inicio`}
+                replace
+            />
+        );
+    }
+    return <>{children}</>;
+}
+
 function Protegido() {
     return (
         <SessionGate>
             <GuardChangesProvider>
                 <RememberLastOrg />
-                <Shell>
-                    <Outlet />
-                </Shell>
+                <ActiveOrganizationGate>
+                    <Shell>
+                        <Outlet />
+                    </Shell>
+                </ActiveOrganizationGate>
             </GuardChangesProvider>
         </SessionGate>
     );

@@ -53,6 +53,11 @@ change; it is always marked **Breaking** in the notes.
 
 ### Added
 
+- The Console side panel switches organisation for account sessions: with more than one membership the
+  company header (expanded) and the brand seal (collapsed) open a sorted menu with the current organisation
+  marked, the unsaved-changes dialog runs before the switch, the trigger is disabled while switching,
+  failures keep the current organisation with a banner message, and stale organisation addresses redirect
+  to the active home. Token sessions are unchanged.
 - Per-organization HTTP tools declared in the server configuration and enabled in structured agent instructions.
   Site conversations retain the existing tool allowlist.
 

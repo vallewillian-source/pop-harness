@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
-import { IconBuilding, SofaModal, SofaStatusIndicator } from "@sofacoding/sofa-ui";
+import {
+    IconBuilding,
+    SofaBanner,
+    SofaModal,
+    SofaStatusIndicator,
+} from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
+import type { TranslationKey } from "../../i18n/catalog";
 import { useSession } from "../../session/Session";
+import { consumeOrgNotice, type OrgSwitchErrorKind } from "../../session/organization";
 import { ConsoleModeProvider } from "./mode";
 import { homeCounts, useHomeData } from "./homeData";
 import { AppSidebarRail } from "./AppSidebarRail";
@@ -40,6 +47,13 @@ function inboxPath(orgId: string): string {
 function onInboxRoute(pathname: string, orgId: string): boolean {
     const target = inboxPath(orgId);
     return pathname === target || pathname.startsWith(`${target}/`);
+}
+
+function switchErrorKey(kind: OrgSwitchErrorKind): TranslationKey {
+    if (kind === "already-switching") return "navigation.orgSwitchInProgress";
+    if (kind === "not-a-member") return "navigation.orgSwitchNotMember";
+    if (kind === "org-not-mapped") return "navigation.orgSwitchNotMapped";
+    return "navigation.orgSwitchFailed";
 }
 
 function shortcutsHandler(open: () => void): () => void {
@@ -116,6 +130,10 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     const [invites, setInvites] = useState<DepartmentInvite[]>([]);
     const [activeInvite, setActiveInvite] = useState<DepartmentInvite | null>(null);
     const [creatingDepartment, setCreatingDepartment] = useState(false);
+    const [orgFeedback, setOrgFeedback] = useState<{
+        tone: "warn" | "danger";
+        message: string;
+    } | null>(null);
     const previousPath = useRef<string | null>(null);
     const countsRequest = useRef(0);
 
@@ -161,6 +179,33 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
         setActiveInvite(null);
         setCreatingDepartment(false);
     }, [orgId]);
+
+    useEffect(() => {
+        setOrgFeedback(null);
+    }, [orgId]);
+
+    useEffect(() => {
+        const reason = consumeOrgNotice();
+        if (reason === null) return;
+        const noticeOrgName =
+            session?.orgs.find((item) => item.id === orgId)?.name ?? "";
+        setOrgFeedback({
+            tone: "warn",
+            message: translate(
+                reason === "access-ended"
+                    ? "navigation.orgNoticeAccessEnded"
+                    : "navigation.orgNoticeSwitchFailed",
+                { name: noticeOrgName },
+            ),
+        });
+    }, []);
+
+    const handleOrgSwitchError = useCallback(
+        (kind: OrgSwitchErrorKind) => {
+            setOrgFeedback({ tone: "danger", message: translate(switchErrorKey(kind)) });
+        },
+        [translate],
+    );
 
     useEffect(() => {
         loadDepartments();
@@ -292,6 +337,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
                                 variant="panel"
                             />
                         }
+                        onOrgSwitchError={handleOrgSwitchError}
                     />
                     {navOpen && (
                         <button
@@ -303,6 +349,16 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
                     )}
                     <main className="poph-app__main">
                         <div className="poph-app__content">
+                            {orgFeedback !== null && (
+                                <SofaBanner
+                                    className="poph-app__org-feedback"
+                                    tone={orgFeedback.tone}
+                                    dismissLabel={translate("navigation.orgFeedbackClose")}
+                                    onDismiss={() => setOrgFeedback(null)}
+                                >
+                                    {orgFeedback.message}
+                                </SofaBanner>
+                            )}
                             {children}
                         </div>
                     </main>

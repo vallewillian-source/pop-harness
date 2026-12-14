@@ -1,8 +1,10 @@
+import { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { GuardChangesProvider } from "../GuardChanges";
+import { GuardChangesProvider, useGuardChanges } from "../GuardChanges";
+import { OrgSwitchError } from "../../session/organization";
 import { ThemeProvider } from "../../ui/theme";
 import { ConsoleModeProvider } from "./mode";
 import { translate } from "../../i18n";
@@ -20,6 +22,8 @@ type TestSession = {
     user: { display_name: string } | null;
 };
 
+type TestMembership = { tenantId: string; name: string; current: boolean };
+
 const state = vi.hoisted(() => ({
     session: {
         scope: "org",
@@ -29,6 +33,12 @@ const state = vi.hoisted(() => ({
         user: { display_name: "Marina Souza" },
     } as TestSession,
     canAdmin: false,
+    memberships: [
+        { tenantId: "org_1", name: "Clinica Aurora", current: true },
+    ] as TestMembership[],
+    switching: false,
+    switchOrganization: async (): Promise<void> => undefined,
+    onOrgSwitchError: (_kind: string): void => undefined,
 }));
 
 vi.mock("../../session/Session", () => ({
@@ -36,6 +46,9 @@ vi.mock("../../session/Session", () => ({
         session: state.session,
         canAdmin: state.canAdmin,
         signOut: () => undefined,
+        memberships: state.memberships,
+        switching: state.switching,
+        switchOrganization: state.switchOrganization,
     }),
 }));
 
@@ -99,6 +112,7 @@ function build(
                                 onToggleAssistant={onToggleAssistant}
                                 onOpenInvite={onOpenInvite}
                                 onCreateDepartment={onCreateDepartment}
+                                onOrgSwitchError={state.onOrgSwitchError}
                             />
                         </UiConfigProvider>
                     </GuardChangesProvider>
@@ -130,6 +144,10 @@ beforeEach(() => {
         user: { display_name: "Marina Souza" },
     };
     state.canAdmin = false;
+    state.memberships = [{ tenantId: "org_1", name: "Clinica Aurora", current: true }];
+    state.switching = false;
+    state.switchOrganization = vi.fn(async () => undefined);
+    state.onOrgSwitchError = vi.fn();
 });
 
 afterEach(() => {
@@ -298,6 +316,10 @@ describe("AppSidebarRail panel", () => {
                 { id: "org_2", name: "Clinica Norte" },
             ],
         };
+        state.memberships = [
+            { tenantId: "org_1", name: "Clinica Aurora", current: true },
+            { tenantId: "org_2", name: "Clinica Norte", current: false },
+        ];
         build();
 
         const trigger = screen.getByRole("button", {
@@ -320,6 +342,10 @@ describe("AppSidebarRail panel", () => {
                 { id: "org_2", name: "Clinica Norte" },
             ],
         };
+        state.memberships = [
+            { tenantId: "org_1", name: "Clinica Aurora", current: true },
+            { tenantId: "org_2", name: "Clinica Norte", current: false },
+        ];
         build();
         expect(document.querySelector(".poph-navrail__updown")).not.toBeNull();
     });
@@ -332,6 +358,10 @@ describe("AppSidebarRail panel", () => {
                 { id: "org_2", name: "Clinica Norte" },
             ],
         };
+        state.memberships = [
+            { tenantId: "org_1", name: "Clinica Aurora", current: true },
+            { tenantId: "org_2", name: "Clinica Norte", current: false },
+        ];
         build();
 
         const paths = (selector: string) =>
@@ -781,5 +811,257 @@ describe("AppSidebarRail panel", () => {
         expect(viewAll).toHaveClass("poph-navrail__viewall");
         expect(viewAll.querySelector(".poph-navrail__viewall-text")).toBeNull();
         expect(viewAll.querySelector("svg")).not.toBeNull();
+    });
+});
+
+function twoMemberships() {
+    state.session = { ...state.session, orgs: [{ id: "org_1", name: "Alpha" }] };
+    state.memberships = [
+        { tenantId: "tenant_b", name: "Beta", current: false },
+        { tenantId: "tenant_a", name: "Alpha", current: true },
+    ];
+}
+
+function DirtyProbe({ save }: { save: () => Promise<boolean> }) {
+    const guard = useGuardChanges();
+    const [dirty, setDirty] = useState(false);
+    useEffect(() => {
+        guard.register(dirty ? { dirty: true, save } : null);
+    }, [dirty, guard, save]);
+    return (
+        <button type="button" onClick={() => setDirty(true)}>
+            make dirty
+        </button>
+    );
+}
+
+function buildWithDirty(save: () => Promise<boolean>) {
+    vi.stubGlobal(
+        "fetch",
+        vi.fn(
+            async () =>
+                new Response(JSON.stringify(DEFAULT_UI_CONFIG), {
+                    status: 200,
+                    headers: { "Content-Type": "application/json" },
+                }),
+        ),
+    );
+    return render(
+        <MemoryRouter initialEntries={["/orgs/org_1/inicio"]}>
+            <ThemeProvider>
+                <ConsoleModeProvider>
+                    <GuardChangesProvider>
+                        <UiConfigProvider initialConfig={DEFAULT_UI_CONFIG}>
+                            <AppSidebarRail
+                                orgId="org_1"
+                                counts={COUNTS}
+                                onOpenShortcuts={() => undefined}
+                                onOrgSwitchError={state.onOrgSwitchError}
+                            />
+                            <DirtyProbe save={save} />
+                        </UiConfigProvider>
+                    </GuardChangesProvider>
+                </ConsoleModeProvider>
+            </ThemeProvider>
+        </MemoryRouter>,
+    );
+}
+
+function beforeUnloadPrevented(): boolean {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+}
+
+describe("organization selector for account sessions", () => {
+    it("shows a single membership as a static name without a menu", () => {
+        build();
+
+        expect(
+            screen.queryByRole("button", { name: "Switch company: Clinica Aurora" }),
+        ).toBeNull();
+        expect(screen.getByText("Clinica Aurora")).toBeInTheDocument();
+        expect(document.querySelector(".poph-navrail__updown")).toBeNull();
+    });
+
+    it("sorts the menu by name and marks the current membership", async () => {
+        twoMemberships();
+        build();
+        const user = userEvent.setup();
+
+        await user.click(
+            screen.getByRole("button", { name: "Switch company: Alpha" }),
+        );
+
+        const items = screen.getAllByRole("menuitem");
+        expect(items.map((item) => item.textContent)).toEqual([
+            "Alpha (current)",
+            "Beta",
+        ]);
+        const current = screen.getByRole("menuitem", { name: "Alpha (current)" });
+        expect(current).toBeDisabled();
+        expect(current.querySelector("svg")).not.toBeNull();
+        expect(screen.getByRole("menuitem", { name: "Beta" })).toBeEnabled();
+    });
+
+    it("switches to the chosen membership when nothing is dirty", async () => {
+        twoMemberships();
+        build();
+        const user = userEvent.setup();
+
+        await user.click(
+            screen.getByRole("button", { name: "Switch company: Alpha" }),
+        );
+        await user.click(screen.getByRole("menuitem", { name: "Beta" }));
+
+        expect(state.switchOrganization).toHaveBeenCalledTimes(1);
+        expect(state.switchOrganization).toHaveBeenCalledWith("tenant_b");
+        expect(state.onOrgSwitchError).not.toHaveBeenCalled();
+    });
+
+    it("selects an organization from the keyboard and closes with Escape", async () => {
+        twoMemberships();
+        build();
+        const user = userEvent.setup();
+        const trigger = screen.getByRole("button", { name: "Switch company: Alpha" });
+
+        trigger.focus();
+        await user.keyboard("{Enter}");
+        expect(
+            await screen.findByRole("menuitem", { name: "Beta" }),
+        ).toBeInTheDocument();
+
+        await user.keyboard("{ArrowDown}");
+        await user.keyboard("{Enter}");
+
+        await waitFor(() =>
+            expect(state.switchOrganization).toHaveBeenCalledWith("tenant_b"),
+        );
+    });
+
+    it("closes the menu with Escape and returns focus to the trigger", async () => {
+        twoMemberships();
+        build();
+        const user = userEvent.setup();
+        const trigger = screen.getByRole("button", { name: "Switch company: Alpha" });
+
+        trigger.focus();
+        await user.keyboard("{Enter}");
+        expect(
+            await screen.findByRole("menuitem", { name: "Beta" }),
+        ).toBeInTheDocument();
+
+        await user.keyboard("{Escape}");
+
+        await waitFor(() =>
+            expect(screen.queryByRole("menuitem", { name: "Beta" })).toBeNull(),
+        );
+        expect(trigger).toHaveFocus();
+        expect(state.switchOrganization).not.toHaveBeenCalled();
+    });
+
+    it("keeps the current organization when the dirty dialog is cancelled", async () => {
+        twoMemberships();
+        buildWithDirty(async () => true);
+        const user = userEvent.setup();
+
+        await user.click(screen.getByRole("button", { name: "make dirty" }));
+        await user.click(
+            screen.getByRole("button", { name: "Switch company: Alpha" }),
+        );
+        await user.click(screen.getByRole("menuitem", { name: "Beta" }));
+
+        expect(screen.getByText(translate("shell.unsavedTitle"))).toBeInTheDocument();
+        expect(state.switchOrganization).not.toHaveBeenCalled();
+
+        await user.click(
+            screen.getByRole("button", { name: translate("common.cancel") }),
+        );
+
+        expect(state.switchOrganization).not.toHaveBeenCalled();
+        expect(screen.queryByText(translate("shell.unsavedTitle"))).toBeNull();
+        expect(beforeUnloadPrevented()).toBe(true);
+    });
+
+    it("switches after discard and no longer prompts on beforeunload", async () => {
+        twoMemberships();
+        buildWithDirty(async () => true);
+        const user = userEvent.setup();
+
+        await user.click(screen.getByRole("button", { name: "make dirty" }));
+        await user.click(
+            screen.getByRole("button", { name: "Switch company: Alpha" }),
+        );
+        await user.click(screen.getByRole("menuitem", { name: "Beta" }));
+        await user.click(
+            screen.getByRole("button", { name: translate("shell.unsavedDiscard") }),
+        );
+
+        await waitFor(() =>
+            expect(state.switchOrganization).toHaveBeenCalledWith("tenant_b"),
+        );
+        expect(beforeUnloadPrevented()).toBe(false);
+    });
+
+    it("disables the trigger while a switch is in flight", () => {
+        twoMemberships();
+        state.switching = true;
+        build();
+
+        expect(
+            screen.getByRole("button", { name: "Switch company: Alpha" }),
+        ).toBeDisabled();
+    });
+
+    it("reports a refused switch and allows a retry from the current organization", async () => {
+        twoMemberships();
+        state.switchOrganization = vi.fn(async () => {
+            throw new OrgSwitchError("not-a-member");
+        });
+        build();
+        const user = userEvent.setup();
+        const trigger = screen.getByRole("button", { name: "Switch company: Alpha" });
+
+        await user.click(trigger);
+        await user.click(screen.getByRole("menuitem", { name: "Beta" }));
+
+        await waitFor(() =>
+            expect(state.onOrgSwitchError).toHaveBeenCalledWith("not-a-member"),
+        );
+        expect(trigger).toBeEnabled();
+        expect(
+            screen.getByRole("button", { name: "Switch company: Alpha" }),
+        ).toBeInTheDocument();
+
+        await user.click(trigger);
+        await user.click(screen.getByRole("menuitem", { name: "Beta" }));
+
+        await waitFor(() =>
+            expect(state.switchOrganization).toHaveBeenCalledTimes(2),
+        );
+    });
+
+    it("opens the same menu from the brand seal in the collapsed panel", async () => {
+        twoMemberships();
+        window.localStorage.setItem("poph-console.rail", "collapsed");
+        build();
+        const user = userEvent.setup();
+
+        await user.click(
+            screen.getByRole("button", { name: "Switch company: Alpha" }),
+        );
+
+        expect(screen.getByRole("menuitem", { name: "Alpha (current)" })).toBeInTheDocument();
+        expect(screen.getByRole("menuitem", { name: "Beta" })).toBeInTheDocument();
+    });
+
+    it("keeps the collapsed seal static with a single membership", () => {
+        window.localStorage.setItem("poph-console.rail", "collapsed");
+        build();
+
+        expect(
+            screen.queryByRole("button", { name: "Switch company: Clinica Aurora" }),
+        ).toBeNull();
+        expect(document.querySelector(".poph-navrail__brand-image")).not.toBeNull();
     });
 });

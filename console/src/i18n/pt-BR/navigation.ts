@@ -37,6 +37,17 @@ export const navigation = {
     expandPanel: "Expandir painel",
     organizationSwitcher: "Trocar empresa: {name}",
     organizationMenu: "Empresas",
+    organizationCurrent: "atual",
+    orgSwitchInProgress: "Uma troca de organização já está em andamento.",
+    orgSwitchNotMember: "Você não é membro dessa organização.",
+    orgSwitchNotMapped:
+        "Essa organização ainda não está disponível neste Console.",
+    orgSwitchFailed: "Não foi possível trocar de organização. Tente de novo.",
+    orgNoticeAccessEnded:
+        "Seu acesso à organização anterior terminou. Você está agora em {name}.",
+    orgNoticeSwitchFailed:
+        "Não foi possível manter esta aba na sua organização. Você está agora em {name}.",
+    orgFeedbackClose: "Fechar",
     panelSearchPlaceholder: "Busca rápida",
     collapseMenu: "Recolher menu lateral",
     expandMenu: "Expandir menu lateral",

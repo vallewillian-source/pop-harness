@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
+import { translate } from "../../i18n";
 import { SessionProvider } from "../../session/Session";
 import { GuardChangesProvider } from "../GuardChanges";
 import { ThemeProvider } from "../../ui/theme";
@@ -100,9 +102,105 @@ beforeEach(() => {
 
 afterEach(() => {
     window.sessionStorage.removeItem(KEY_SESSION);
+    window.sessionStorage.removeItem("poph-console.activeTenant");
+    window.sessionStorage.removeItem("poph-console.orgNotice");
     window.localStorage.removeItem("poph-console.rail");
     vi.unstubAllGlobals();
 });
+
+const TENANT_A = "tenant_a";
+const TENANT_B = "tenant_b";
+
+function jwt(tenantId: string): string {
+    const payload = window
+        .btoa(JSON.stringify({ org_id: tenantId, sub: "usr_1", sid: "ses_1" }))
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "");
+    return `eyJhbGciOiJFZERTQSIsImtpZCI6ImsxIn0.${payload}.c2ln`;
+}
+
+const TOKEN_A = jwt(TENANT_A);
+
+const HARNESS_A = {
+    id: "org_1",
+    name: "Alpha",
+    slug: "alpha",
+    status: "active",
+    version: 1,
+    created_at: 1700000000,
+    updated_at: 1700000000,
+    config: {},
+    external_tenant_id: TENANT_A,
+};
+
+function tenantAuth(token: string) {
+    return {
+        access_token: token,
+        token_type: "Bearer",
+        expires_in: 600,
+        user: {
+            id: "usr_1",
+            email: "ana@example.com",
+            display_name: "Ana",
+            organizations: [
+                { org_id: TENANT_A, name: "Alpha", roles: ["owner"] },
+                { org_id: TENANT_B, name: "Beta", roles: ["viewer"] },
+            ],
+        },
+    };
+}
+
+function prepareHumanSession() {
+    window.sessionStorage.setItem(
+        KEY_SESSION,
+        JSON.stringify({
+            scope: "org",
+            orgs: [HARNESS_A],
+            kind: "human",
+            role: "owner",
+            level: "admin",
+            user: tenantAuth(TOKEN_A).user,
+        }),
+    );
+    window.sessionStorage.setItem("poph-console.activeTenant", TENANT_A);
+}
+
+function serverHumanRefused() {
+    return new FakeServer()
+        .respond("POST", "/v1/auth/refresh", { status: 200, body: tenantAuth(TOKEN_A) })
+        .respond("POST", "/v1/auth/switch-org", {
+            status: 403,
+            body: { code: "forbidden", message: "not a member" },
+        })
+        .respond("GET", "/admin/v1/orgs", {
+            status: 200,
+            body: { items: [HARNESS_A], next_cursor: null },
+        })
+        .respond("GET", "/healthz", { status: 200, body: HEALTH })
+        .respond("GET", "/admin/v1/orgs/org_1/agents", {
+            status: 200,
+            body: { items: [], next_cursor: null },
+        })
+        .respond("GET", "/admin/v1/orgs/org_1/departments", {
+            status: 200,
+            body: { items: [], next_cursor: null },
+        })
+        .respond("GET", "/admin/v1/orgs/org_1/conversations/department-counts", {
+            status: 200,
+            body: { departments: [] },
+        })
+        .respond("GET", "/admin/v1/orgs/org_1", { status: 200, body: HARNESS_A })
+        .respond("GET", "/admin/v1/orgs/org_1/knowledge", {
+            status: 200,
+            body: { items: [], next_cursor: null },
+        })
+        .respond("GET", "/admin/v1/orgs/org_1/products", {
+            status: 200,
+            body: { items: [], next_cursor: null },
+        })
+        .install();
+}
 
 describe("console shell footer", () => {
     it.each(["/orgs/org_1", "/orgs/org_1/inicio", "/orgs/org_1/channels"])(
@@ -117,4 +215,50 @@ describe("console shell footer", () => {
             expect(screen.queryByText(/Demo environment/)).toBeNull();
         },
     );
+});
+
+describe("organization feedback banner", () => {
+    it("shows the access-ended notice once and dismisses it", async () => {
+        const user = userEvent.setup();
+        prepareSession();
+        server();
+        window.sessionStorage.setItem("poph-console.orgNotice", "access-ended");
+        render(tree("/orgs/org_1/inicio"));
+
+        const message = translate("navigation.orgNoticeAccessEnded", {
+            name: "Old Shop",
+        });
+        expect(await screen.findByText(message)).toBeInTheDocument();
+        expect(screen.getByRole("alert")).toHaveTextContent(message);
+        expect(window.sessionStorage.getItem("poph-console.orgNotice")).toBeNull();
+
+        await user.click(
+            screen.getByRole("button", { name: translate("navigation.orgFeedbackClose") }),
+        );
+        expect(screen.queryByText(message)).toBeNull();
+    });
+
+    it("shows the refused switch message and keeps the current organization", async () => {
+        const user = userEvent.setup();
+        prepareHumanSession();
+        serverHumanRefused();
+        render(tree("/orgs/org_1/inicio"));
+
+        const trigger = await screen.findByRole("button", {
+            name: "Switch company: Alpha",
+        });
+        await user.click(trigger);
+        await user.click(await screen.findByRole("menuitem", { name: "Beta" }));
+
+        expect(
+            await screen.findByText(translate("navigation.orgSwitchNotMember")),
+        ).toBeInTheDocument();
+        expect(screen.getByRole("alert")).toHaveTextContent(
+            translate("navigation.orgSwitchNotMember"),
+        );
+        expect(screen.getByText("Screen content")).toBeInTheDocument();
+        expect(
+            screen.getByRole("button", { name: "Switch company: Alpha" }),
+        ).toBeInTheDocument();
+    });
 });

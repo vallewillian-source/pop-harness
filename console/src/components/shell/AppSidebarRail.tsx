@@ -11,6 +11,7 @@ import {
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
     IconBuilding,
+    IconCheck,
     IconPlus,
     IconSearch,
     SofaCountChip,
@@ -24,6 +25,8 @@ import {
 import { useI18n } from "../../i18n";
 import type { TranslationKey } from "../../i18n/catalog";
 import { useSession } from "../../session/Session";
+import { OrgSwitchError, type OrgSwitchErrorKind } from "../../session/organization";
+import { useGuardChanges } from "../GuardChanges";
 import { useUiConfig } from "../../ui/UiConfigProvider";
 import { usePopFlow } from "../../extensions/popFlow";
 import { useFocusModeOptional } from "./focusMode";
@@ -397,6 +400,7 @@ export type AppSidebarRailProps = {
     onOpenInvite?: (inviteId: string) => void;
     onCreateDepartment?: () => void;
     search?: ReactNode;
+    onOrgSwitchError: (kind: OrgSwitchErrorKind) => void;
 };
 
 export function AppSidebarRail({
@@ -410,10 +414,20 @@ export function AppSidebarRail({
     onOpenInvite,
     onCreateDepartment,
     search,
+    onOrgSwitchError,
 }: AppSidebarRailProps) {
     const { translate } = useI18n();
     const { advanced } = useConsoleMode();
-    const { session, canAdmin } = useSession();
+    const {
+        session,
+        canAdmin,
+        memberships: sessionMemberships,
+        switching: sessionSwitching,
+        switchOrganization,
+    } = useSession();
+    const memberships = sessionMemberships ?? [];
+    const switching = sessionSwitching ?? false;
+    const guard = useGuardChanges();
     const { pathname, search: locationSearch } = useLocation();
     const navigate = useNavigate();
     const ui = useUiConfig();
@@ -451,6 +465,32 @@ export function AppSidebarRail({
     const org = session?.orgs.find((item) => item.id === orgId);
     const orgName = org?.name ?? "";
     const canSwitchOrg = (session?.orgs.length ?? 0) > 1 || session?.scope === "global";
+    const sortedMemberships = [...memberships].sort((left, right) =>
+        left.name.localeCompare(right.name),
+    );
+    const currentMembership = sortedMemberships.find((item) => item.current);
+    const humanSelector = session?.kind === "human" && sortedMemberships.length > 0;
+    const displayOrgName = humanSelector
+        ? (currentMembership?.name ?? sortedMemberships[0]?.name ?? orgName)
+        : orgName;
+    const humanMenu = humanSelector && sortedMemberships.length > 1;
+
+    async function activateOrganization(tenantId: string) {
+        try {
+            await switchOrganization(tenantId);
+        } catch (error) {
+            onOrgSwitchError(
+                error instanceof OrgSwitchError ? error.kind : "switch-failed",
+            );
+        }
+    }
+
+    function requestOrganizationSwitch(tenantId: string) {
+        if (switching) return;
+        const membership = sortedMemberships.find((item) => item.tenantId === tenantId);
+        if (membership === undefined || membership.current) return;
+        guard.tryRun(() => activateOrganization(tenantId));
+    }
 
     useEffect(() => {
         if (!focusSearch || collapsed) return;
@@ -493,6 +533,20 @@ export function AppSidebarRail({
         setFocusSearch(true);
     }
 
+    const humanOrgItems = sortedMemberships.map((membership) => ({
+        id: membership.tenantId,
+        label: membership.current
+            ? `${membership.name} (${translate("navigation.organizationCurrent")})`
+            : membership.name,
+        icon: membership.current ? (
+            <IconCheck size={14} aria-hidden="true" />
+        ) : (
+            <IconBuilding size={14} />
+        ),
+        disabled: membership.current,
+        onSelect: () => requestOrganizationSwitch(membership.tenantId),
+    }));
+
     const orgItems = (session?.orgs ?? []).map((entry) => ({
         id: entry.id,
         label: entry.name,
@@ -509,14 +563,16 @@ export function AppSidebarRail({
         });
     }
 
+    const showUpdown = humanMenu || (!humanSelector && orgItems.length > 1);
+
     const identity = (
         <>
             <BrandSeal />
             <span className="poph-navrail__company-text">
-                <span className="poph-navrail__company-name">{orgName}</span>
+                <span className="poph-navrail__company-name">{displayOrgName}</span>
                 <span className="poph-navrail__company-product">{ui.product_name}</span>
             </span>
-            {orgItems.length > 1 && (
+            {showUpdown && (
                 <span className="poph-navrail__updown" aria-hidden="true">
                     <IconChevronsUpDown size={14} />
                 </span>
@@ -526,7 +582,31 @@ export function AppSidebarRail({
 
     const head = collapsed ? (
         <div className="poph-navrail__head">
-            <BrandSeal />
+            {humanMenu ? (
+                <SofaMenu
+                    label={translate("navigation.organizationMenu")}
+                    align="start"
+                    items={humanOrgItems}
+                    trigger={
+                        <button
+                            type="button"
+                            className="poph-navrail__brand poph-navrail__brand--button"
+                            aria-label={translate("navigation.organizationSwitcher", {
+                                name: displayOrgName,
+                            })}
+                            disabled={switching}
+                        >
+                            <img
+                                className="poph-navrail__brand-image"
+                                src={DEFAULT_BRAND}
+                                alt=""
+                            />
+                        </button>
+                    }
+                />
+            ) : (
+                <BrandSeal />
+            )}
             <button
                 type="button"
                 className="poph-navrail__expand"
@@ -550,10 +630,34 @@ export function AppSidebarRail({
         </div>
     ) : (
         <div className="poph-navrail__head">
-            {canSwitchOrg && orgItems.length > 0 ? (
+            {humanMenu ? (
                 <SofaMenu
                     label={translate("navigation.organizationMenu")}
                     align="start"
+                    className="poph-navrail__org-menu"
+                    items={humanOrgItems}
+                    trigger={
+                        <button
+                            type="button"
+                            className="poph-navrail__company"
+                            aria-label={translate("navigation.organizationSwitcher", {
+                                name: displayOrgName,
+                            })}
+                            disabled={switching}
+                        >
+                            {identity}
+                        </button>
+                    }
+                />
+            ) : humanSelector ? (
+                <div className="poph-navrail__company poph-navrail__company--static">
+                    {identity}
+                </div>
+            ) : canSwitchOrg && orgItems.length > 0 ? (
+                <SofaMenu
+                    label={translate("navigation.organizationMenu")}
+                    align="start"
+                    className="poph-navrail__org-menu"
                     items={orgItems}
                     trigger={
                         <button
@@ -622,7 +726,7 @@ export function AppSidebarRail({
                     <div className="poph-navrail__foot-divider" aria-hidden="true" />
                     <SidebarAccount
                         orgId={orgId}
-                        orgName={orgName}
+                        orgName={displayOrgName}
                         onOpenShortcuts={onOpenShortcuts}
                         collapsed={collapsed}
                     />
