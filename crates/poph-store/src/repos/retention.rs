@@ -91,18 +91,33 @@ fn scan_in_transaction(
         params![org, cutoff],
     )? as u64;
 
-    scan.reaction_events = conn.execute(
-        "DELETE FROM message_reaction_events WHERE org_id = ?1 AND created_at < ?2",
-        params![
-            org,
-            now - crate::repos::reactions::REACTION_LEDGER_RETENTION_MS
-        ],
+    let held = conn.execute(
+        "DELETE FROM message_reaction_events
+          WHERE org_id = ?1
+            AND EXISTS (SELECT 1 FROM message_reaction_pending p
+                         WHERE p.org_id = ?1
+                           AND p.integration_id = message_reaction_events.integration_id
+                           AND p.chat_key = message_reaction_events.chat_key
+                           AND p.target_external_id = message_reaction_events.target_external_id
+                           AND p.source_event_id = message_reaction_events.source_event_id
+                           AND p.reactor_key = message_reaction_events.reactor_key
+                           AND p.expires_at <= ?2)",
+        params![org, now],
     )? as u64;
 
     scan.reaction_pending = conn.execute(
         "DELETE FROM message_reaction_pending WHERE org_id = ?1 AND expires_at <= ?2",
         params![org, now],
     )? as u64;
+
+    scan.reaction_events = held
+        + conn.execute(
+            "DELETE FROM message_reaction_events WHERE org_id = ?1 AND created_at < ?2",
+            params![
+                org,
+                now - crate::repos::reactions::REACTION_LEDGER_RETENTION_MS
+            ],
+        )? as u64;
 
     scan.turns = conn.execute(
         "DELETE FROM turns

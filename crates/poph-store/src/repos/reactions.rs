@@ -380,17 +380,34 @@ impl Reactions<'_> {
         let now = self.0.now();
         let text_org = org.to_string();
         self.0.write(move |conn| {
-            let events = conn.execute(
+            let held = conn.execute(
+                "DELETE FROM message_reaction_events
+                  WHERE org_id = ?1
+                    AND EXISTS (SELECT 1 FROM message_reaction_pending p
+                                 WHERE p.org_id = ?1
+                                   AND p.integration_id = message_reaction_events.integration_id
+                                   AND p.chat_key = message_reaction_events.chat_key
+                                   AND p.target_external_id =
+                                       message_reaction_events.target_external_id
+                                   AND p.source_event_id = message_reaction_events.source_event_id
+                                   AND p.reactor_key = message_reaction_events.reactor_key
+                                   AND p.expires_at <= ?2)",
+                params![&text_org, now],
+            )? as u64;
+            let aged = conn.execute(
                 "DELETE FROM message_reaction_events
                   WHERE org_id = ?1 AND created_at < ?2",
-                params![text_org, now - REACTION_LEDGER_RETENTION_MS],
+                params![&text_org, now - REACTION_LEDGER_RETENTION_MS],
             )? as u64;
             let pending = conn.execute(
                 "DELETE FROM message_reaction_pending
                   WHERE org_id = ?1 AND expires_at <= ?2",
-                params![text_org, now],
+                params![&text_org, now],
             )? as u64;
-            Ok(ReactionPurge { events, pending })
+            Ok(ReactionPurge {
+                events: held + aged,
+                pending,
+            })
         })
     }
 
@@ -464,33 +481,12 @@ fn apply_in(
     let Some((message_id, conversation_id)) = known else {
         if reaction.source == ReactionSource::Webhook && chat_has_conversation(conn, org, reaction)?
         {
-            if !record_ledger(conn, org, reaction, now)? {
-                return Ok(applied(
-                    ReactionApplyOutcome::Duplicate,
-                    None,
-                    None,
-                    None,
-                    false,
-                ));
-            }
-            purge_expired_pending_for(conn, org, reaction, now)?;
-            return if store_pending(conn, org, reaction, now)? {
-                Ok(applied(
-                    ReactionApplyOutcome::Pending,
-                    None,
-                    None,
-                    None,
-                    false,
-                ))
-            } else {
-                Ok(applied(
-                    ReactionApplyOutcome::Ignored,
-                    None,
-                    None,
-                    None,
-                    false,
-                ))
+            let situation = match hold_pending(conn, org, reaction, now)? {
+                PendingHold::Held => ReactionApplyOutcome::Pending,
+                PendingHold::Superseded => ReactionApplyOutcome::Ignored,
+                PendingHold::Duplicate => ReactionApplyOutcome::Duplicate,
             };
+            return Ok(applied(situation, None, None, None, false));
         }
         return Ok(applied(
             ReactionApplyOutcome::Dropped,
@@ -663,12 +659,73 @@ fn chat_has_conversation(
     Ok(found.is_some())
 }
 
-fn store_pending(
+enum PendingHold {
+    Held,
+    Superseded,
+    Duplicate,
+}
+
+fn ledger_row_exists(
+    conn: &Connection,
+    org: &str,
+    reaction: &OwnedReaction,
+) -> TransitionOutcome<bool> {
+    let found: Option<i64> = conn
+        .query_row(
+            "SELECT 1 FROM message_reaction_events
+              WHERE org_id = ?1 AND integration_id = ?2 AND chat_key = ?3
+                AND source_event_id = ?4 AND reactor_key = ?5
+              LIMIT 1",
+            params![
+                org,
+                reaction.integration_id.to_string(),
+                reaction.chat_key,
+                reaction.source_event_id,
+                reaction.reactor_key
+            ],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    Ok(found.is_some())
+}
+
+fn delete_pending_ledger(
+    conn: &Connection,
+    org: &str,
+    reaction: &OwnedReaction,
+    previous_event: &str,
+) -> TransitionOutcome<()> {
+    if previous_event == reaction.source_event_id {
+        return Ok(());
+    }
+    conn.execute(
+        "DELETE FROM message_reaction_events
+          WHERE org_id = ?1 AND integration_id = ?2 AND chat_key = ?3
+            AND source_event_id = ?4 AND reactor_key = ?5 AND target_external_id = ?6",
+        params![
+            org,
+            reaction.integration_id.to_string(),
+            reaction.chat_key,
+            previous_event,
+            reaction.reactor_key,
+            reaction.target_external_id
+        ],
+    )
+    .map(|_| ())
+    .map_err(StoreError::from)
+}
+
+fn hold_pending(
     conn: &Connection,
     org: &str,
     reaction: &OwnedReaction,
     now: i64,
-) -> TransitionOutcome<bool> {
+) -> TransitionOutcome<PendingHold> {
+    purge_expired_pending_for(conn, org, reaction, now)?;
+    if ledger_row_exists(conn, org, reaction)? {
+        return Ok(PendingHold::Duplicate);
+    }
     let existing = conn
         .query_row(
             "SELECT source_ts_ms, ts_precision, source_event_id
@@ -692,12 +749,25 @@ fn store_pending(
         )
         .optional()
         .map_err(StoreError::from)?;
-    if let Some((timestamp, precision, event)) = existing {
+    let previous_event = if let Some((timestamp, precision, event)) = existing {
         let precision = TimestampPrecision::from_text(&precision)?;
-        let existing_order = (precision.normalise(timestamp), precision.rank(), event);
+        let existing_order = (
+            precision.normalise(timestamp),
+            precision.rank(),
+            event.clone(),
+        );
         if order_of(&reaction.row()) <= existing_order {
-            return Ok(false);
+            return Ok(PendingHold::Superseded);
         }
+        Some(event)
+    } else {
+        None
+    };
+    if !record_ledger(conn, org, reaction, now)? {
+        return Ok(PendingHold::Duplicate);
+    }
+    if let Some(previous_event) = previous_event.as_deref() {
+        delete_pending_ledger(conn, org, reaction, previous_event)?;
     }
     conn.execute(
         "INSERT INTO message_reaction_pending
@@ -740,7 +810,7 @@ fn store_pending(
         ],
     )
     .map_err(StoreError::from)?;
-    Ok(true)
+    Ok(PendingHold::Held)
 }
 
 fn purge_expired_pending_for(
@@ -749,6 +819,24 @@ fn purge_expired_pending_for(
     reaction: &OwnedReaction,
     now: i64,
 ) -> TransitionOutcome<()> {
+    conn.execute(
+        "DELETE FROM message_reaction_events
+          WHERE org_id = ?1 AND integration_id = ?2 AND chat_key = ?3
+            AND reactor_key = ?5
+            AND EXISTS (SELECT 1 FROM message_reaction_pending p
+                         WHERE p.org_id = ?1 AND p.integration_id = ?2 AND p.chat_key = ?3
+                           AND p.target_external_id = ?4 AND p.reactor_key = ?5
+                           AND p.source_event_id = message_reaction_events.source_event_id
+                           AND p.expires_at <= ?6)",
+        params![
+            org,
+            reaction.integration_id.to_string(),
+            reaction.chat_key,
+            reaction.target_external_id,
+            reaction.reactor_key,
+            now
+        ],
+    )?;
     conn.execute(
         "DELETE FROM message_reaction_pending
           WHERE org_id = ?1 AND integration_id = ?2 AND chat_key = ?3
@@ -1272,6 +1360,23 @@ fn drain_pending(
         },
     )?;
     let pending = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    conn.execute(
+        "DELETE FROM message_reaction_events
+          WHERE org_id = ?1 AND integration_id = ?2 AND chat_key = ?3
+            AND EXISTS (SELECT 1 FROM message_reaction_pending p
+                         WHERE p.org_id = ?1 AND p.integration_id = ?2 AND p.chat_key = ?3
+                           AND p.target_external_id = ?4
+                           AND p.source_event_id = message_reaction_events.source_event_id
+                           AND p.reactor_key = message_reaction_events.reactor_key
+                           AND p.expires_at <= ?5)",
+        params![
+            target.org,
+            target.integration_id,
+            target.chat_key,
+            target.target_external_id,
+            now
+        ],
+    )?;
     conn.execute(
         "DELETE FROM message_reaction_pending
           WHERE org_id = ?1 AND integration_id = ?2 AND chat_key = ?3 AND target_external_id = ?4",

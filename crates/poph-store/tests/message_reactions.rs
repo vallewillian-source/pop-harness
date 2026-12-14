@@ -10,8 +10,9 @@ use poph_store::migrations::{HARNESS_MIGRATIONS, migrate};
 use poph_store::{
     Conversation, IntegrationChange, MessageReactions, NewAgent, NewChannelInboxItem,
     NewConversation, NewDeviceMessage, NewHumanMessage, NewMessage, NewOrg, NewOutboxItem,
-    NewReaction, Origin, ReactionApply, ReactionApplyOutcome, ReactionChatScope, ReactionSource,
-    ReactorKind, ReceivedFromDevice, Store, TimestampPrecision, file_version,
+    NewReaction, Origin, REACTION_PENDING_TTL_MS, ReactionApply, ReactionApplyOutcome,
+    ReactionChatScope, ReactionSource, ReactorKind, ReceivedFromDevice, Store, TimestampPrecision,
+    file_version,
 };
 use poph_types::{AgentId, ConversationId, IntegrationId, MessageId, OrgId, TurnId};
 
@@ -1390,6 +1391,15 @@ fn early_arrival_applies_within_the_hour_and_is_dropped_after_it() {
         ),
         1
     );
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_reaction_events WHERE source_event_id = 'EV-EARLY'",
+            []
+        ),
+        1,
+        "an attached hold becomes an applied reaction and keeps its ledger row"
+    );
     drop(conn);
     assert_eq!(reaction_events(store, ready.org).len(), 1);
 
@@ -1439,9 +1449,250 @@ fn early_arrival_applies_within_the_hour_and_is_dropped_after_it() {
         ),
         0
     );
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_reaction_events WHERE source_event_id = 'EV-EXPIRED'",
+            []
+        ),
+        0,
+        "an expired hold leaves no ledger row behind"
+    );
     drop(conn);
     let purged = store.reactions().purge(ready.org).expect("purges");
     assert_eq!(purged.pending, 0);
+}
+
+#[test]
+fn pending_hold_ledger_expires_with_the_hold() {
+    let start = 170_000;
+    let scenario = Scenario::new("hold-ledger", start);
+    let store = scenario.store();
+    let ready = prepare(store, "hold-ledger", PHONE);
+    let known = device(store, &ready, PEER, "MSG-KNOWN");
+    React::new(
+        &ready,
+        PEER,
+        "MSG-KNOWN",
+        "account",
+        ReactorKind::Account,
+        "👍",
+        1_000,
+        "EV-KNOWN",
+    )
+    .apply(store, ready.org);
+    let held = React::new(
+        &ready,
+        PEER,
+        "MSG-HOLD",
+        "contact",
+        ReactorKind::Contact,
+        "❤️",
+        1_000,
+        "EV-HOLD-1",
+    );
+    assert_eq!(
+        held.apply(store, ready.org).outcome,
+        ReactionApplyOutcome::Pending
+    );
+    let conn = connection(store);
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_reaction_pending
+              WHERE target_external_id = 'MSG-HOLD' AND source_event_id = 'EV-HOLD-1'",
+            []
+        ),
+        1
+    );
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_reaction_events WHERE source_event_id = 'EV-HOLD-1'",
+            []
+        ),
+        1
+    );
+    drop(conn);
+
+    let old = React::new(
+        &ready,
+        PEER,
+        "MSG-HOLD",
+        "contact",
+        ReactorKind::Contact,
+        "😂",
+        500,
+        "EV-HOLD-0",
+    );
+    assert_eq!(
+        old.apply(store, ready.org).outcome,
+        ReactionApplyOutcome::Ignored
+    );
+    let conn = connection(store);
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_reaction_events WHERE source_event_id = 'EV-HOLD-0'",
+            []
+        ),
+        0,
+        "a superseded hold writes no ledger row"
+    );
+    drop(conn);
+
+    let newer = React::new(
+        &ready,
+        PEER,
+        "MSG-HOLD",
+        "contact",
+        ReactorKind::Contact,
+        "❤️",
+        2_000,
+        "EV-HOLD-2",
+    );
+    assert_eq!(
+        newer.apply(store, ready.org).outcome,
+        ReactionApplyOutcome::Pending
+    );
+    let conn = connection(store);
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_reaction_pending
+              WHERE target_external_id = 'MSG-HOLD' AND source_event_id = 'EV-HOLD-2'",
+            []
+        ),
+        1
+    );
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_reaction_events WHERE source_event_id = 'EV-HOLD-1'",
+            []
+        ),
+        0,
+        "a replaced hold removes the previous hold's ledger row"
+    );
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_reaction_events WHERE source_event_id = 'EV-HOLD-2'",
+            []
+        ),
+        1
+    );
+    drop(conn);
+
+    assert_eq!(
+        newer.apply(store, ready.org).outcome,
+        ReactionApplyOutcome::Duplicate
+    );
+
+    scenario.set_now(start + REACTION_PENDING_TTL_MS + 1);
+    let renewal = React::new(
+        &ready,
+        PEER,
+        "MSG-HOLD",
+        "contact",
+        ReactorKind::Contact,
+        "😮",
+        3_000,
+        "EV-HOLD-3",
+    );
+    assert_eq!(
+        renewal.apply(store, ready.org).outcome,
+        ReactionApplyOutcome::Pending
+    );
+    let conn = connection(store);
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_reaction_pending
+              WHERE target_external_id = 'MSG-HOLD' AND source_event_id = 'EV-HOLD-2'",
+            []
+        ),
+        0
+    );
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_reaction_events WHERE source_event_id = 'EV-HOLD-2'",
+            []
+        ),
+        0,
+        "the expired hold's ledger row is purged with the hold"
+    );
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_reaction_events WHERE source_event_id = 'EV-HOLD-3'",
+            []
+        ),
+        1
+    );
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_reaction_events WHERE source_event_id = 'EV-KNOWN'",
+            []
+        ),
+        1
+    );
+    drop(conn);
+
+    scenario.set_now(start + 2 * REACTION_PENDING_TTL_MS + 2);
+    let purged = store
+        .reactions()
+        .purge(ready.org)
+        .expect("purges the expiry");
+    assert!(purged.pending >= 1);
+    let conn = connection(store);
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_reaction_pending WHERE target_external_id = 'MSG-HOLD'",
+            []
+        ),
+        0
+    );
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_reaction_events WHERE source_event_id = 'EV-HOLD-3'",
+            []
+        ),
+        0,
+        "the hold and its ledger row expire together"
+    );
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_reaction_events WHERE source_event_id = 'EV-KNOWN'",
+            []
+        ),
+        1,
+        "the applied reaction's ledger row keeps its 30 day retention"
+    );
+    drop(conn);
+    let reactions = view(store, ready.org, known.conversation, known.message.id);
+    assert_eq!(group(&reactions, "👍").map(|group| group.0), Some(1));
+
+    scenario.set_now(start + 31 * 24 * 60 * 60 * 1000);
+    store
+        .reactions()
+        .purge(ready.org)
+        .expect("purges the aged ledger");
+    let conn = connection(store);
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_reaction_events WHERE source_event_id = 'EV-KNOWN'",
+            []
+        ),
+        0,
+        "the applied ledger still ages out at 30 days"
+    );
 }
 
 #[test]
