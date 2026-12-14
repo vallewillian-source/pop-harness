@@ -1,6 +1,7 @@
 mod actor_profile;
 mod agent;
 mod assembly;
+mod avatars;
 mod backup;
 mod case;
 mod category;
@@ -157,6 +158,11 @@ enum Command {
     Retention(retention::RetentionAction),
     #[command(
         subcommand,
+        about = "WhatsApp contact avatars: `purge` removes cached entries and files (dry run by default)"
+    )]
+    Avatars(avatars::AvatarsAction),
+    #[command(
+        subcommand,
         about = "Exports a whole org to a single file and rebuilds it from that file (HR-53)"
     )]
     Backup(backup::BackupAction),
@@ -239,6 +245,9 @@ fn main() -> ExitCode {
         Command::Case(action) => case::run(cli.config, &environment, cli.org.as_deref(), action),
         Command::Retention(action) => {
             retention::run(cli.config, &environment, cli.org.as_deref(), action)
+        }
+        Command::Avatars(action) => {
+            avatars::run(cli.config, &environment, cli.org.as_deref(), action)
         }
         Command::Backup(action) => backup::run(cli.config, &environment, cli.offline, action),
         Command::Cluster(action) => cluster::run(cli.config, &environment, action),

@@ -192,6 +192,11 @@ pub const HARNESS_MIGRATIONS: &[Migration] = &[
         name: "0037_message_reactions",
         sql: include_str!("../migrations/harness/0037_message_reactions.sql"),
     },
+    Migration {
+        version: 38,
+        name: "0038_contact_avatars",
+        sql: include_str!("../migrations/harness/0038_contact_avatars.sql"),
+    },
 ];
 
 pub const RAG_MIGRATIONS: &[Migration] = &[];

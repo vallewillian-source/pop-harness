@@ -206,6 +206,183 @@ pub struct BaseMetrics {
     pub tokens_total: Counter,
     pub harness_db_bytes: Gauge,
     pub rag_db_bytes: Gauge,
+    pub avatars: AvatarMetrics,
+    pub evolution_operations: EvolutionOperationMetrics,
+}
+
+#[derive(Debug, Clone)]
+pub struct AvatarMetrics {
+    pub refresh_ready: Counter,
+    pub refresh_same: Counter,
+    pub refresh_absent: Counter,
+    pub refresh_failed: Counter,
+    pub refresh_skipped: Counter,
+    pub cdn_downloads: Counter,
+    pub route_200: Counter,
+    pub route_304: Counter,
+    pub route_404: Counter,
+    pub route_other: Counter,
+    pub queue_drops: Counter,
+    pub evictions: Counter,
+    pub stored_bytes: Gauge,
+}
+
+#[derive(Debug, Clone)]
+pub struct EvolutionOperationMetrics {
+    pub create_instance: Counter,
+    pub create_instance_with_number: Counter,
+    pub apply_instance_settings: Counter,
+    pub owner_phone: Counter,
+    pub connect: Counter,
+    pub connection_state: Counter,
+    pub list_instances: Counter,
+    pub disconnect: Counter,
+    pub delete_instance: Counter,
+    pub set_webhook: Counter,
+    pub send_text: Counter,
+    pub send_reaction: Counter,
+    pub find_reactions: Counter,
+    pub send_attachment: Counter,
+    pub send_presence: Counter,
+    pub download_attachment: Counter,
+    pub find_contact_picture: Counter,
+    pub profile_picture_url: Counter,
+}
+
+impl AvatarMetrics {
+    pub fn register(registration: &Registry) -> DomainResult<Self> {
+        Ok(Self {
+            refresh_ready: registration.counter(
+                "poph_avatars_refresh_ready_total",
+                "Avatar refreshes that stored a ready image.",
+            )?,
+            refresh_same: registration.counter(
+                "poph_avatars_refresh_same_total",
+                "Avatar refreshes that downloaded the same bytes already stored.",
+            )?,
+            refresh_absent: registration.counter(
+                "poph_avatars_refresh_absent_total",
+                "Avatar refreshes that found no picture.",
+            )?,
+            refresh_failed: registration.counter(
+                "poph_avatars_refresh_failed_total",
+                "Avatar refreshes that failed.",
+            )?,
+            refresh_skipped: registration.counter(
+                "poph_avatars_refresh_skipped_total",
+                "Avatar refresh requests skipped without an external call.",
+            )?,
+            cdn_downloads: registration.counter(
+                "poph_avatars_cdn_downloads_total",
+                "Avatar image downloads from the CDN.",
+            )?,
+            route_200: registration.counter(
+                "poph_avatars_route_200_total",
+                "Avatar route responses with status 200.",
+            )?,
+            route_304: registration.counter(
+                "poph_avatars_route_304_total",
+                "Avatar route responses with status 304.",
+            )?,
+            route_404: registration.counter(
+                "poph_avatars_route_404_total",
+                "Avatar route responses with status 404.",
+            )?,
+            route_other: registration.counter(
+                "poph_avatars_route_other_total",
+                "Avatar route responses with any other status.",
+            )?,
+            queue_drops: registration.counter(
+                "poph_avatars_queue_drops_total",
+                "Avatar refresh requests dropped by the queue.",
+            )?,
+            evictions: registration.counter(
+                "poph_avatars_evictions_total",
+                "Stored avatar entries evicted by quota.",
+            )?,
+            stored_bytes: registration
+                .gauge("poph_avatars_stored_bytes", "Stored avatar bytes.")?,
+        })
+    }
+}
+
+impl EvolutionOperationMetrics {
+    pub fn register(registration: &Registry) -> DomainResult<Self> {
+        Ok(Self {
+            create_instance: registration.counter(
+                "poph_calls_evolution_create_instance_total",
+                "Evolution calls for create_instance.",
+            )?,
+            create_instance_with_number: registration.counter(
+                "poph_calls_evolution_create_instance_with_number_total",
+                "Evolution calls for create_instance_with_number.",
+            )?,
+            apply_instance_settings: registration.counter(
+                "poph_calls_evolution_apply_instance_settings_total",
+                "Evolution calls for apply_instance_settings.",
+            )?,
+            owner_phone: registration.counter(
+                "poph_calls_evolution_owner_phone_total",
+                "Evolution calls for owner_phone.",
+            )?,
+            connect: registration.counter(
+                "poph_calls_evolution_connect_total",
+                "Evolution calls for connect.",
+            )?,
+            connection_state: registration.counter(
+                "poph_calls_evolution_connection_state_total",
+                "Evolution calls for connection_state.",
+            )?,
+            list_instances: registration.counter(
+                "poph_calls_evolution_list_instances_total",
+                "Evolution calls for list_instances.",
+            )?,
+            disconnect: registration.counter(
+                "poph_calls_evolution_disconnect_total",
+                "Evolution calls for disconnect.",
+            )?,
+            delete_instance: registration.counter(
+                "poph_calls_evolution_delete_instance_total",
+                "Evolution calls for delete.",
+            )?,
+            set_webhook: registration.counter(
+                "poph_calls_evolution_set_webhook_total",
+                "Evolution calls for set_webhook.",
+            )?,
+            send_text: registration.counter(
+                "poph_calls_evolution_send_text_total",
+                "Evolution calls for send_text.",
+            )?,
+            send_reaction: registration.counter(
+                "poph_calls_evolution_send_reaction_total",
+                "Evolution calls for send_reaction.",
+            )?,
+            find_reactions: registration.counter(
+                "poph_calls_evolution_find_reactions_total",
+                "Evolution calls for find_reactions.",
+            )?,
+            send_attachment: registration.counter(
+                "poph_calls_evolution_send_attachment_total",
+                "Evolution calls for send_attachment.",
+            )?,
+            send_presence: registration.counter(
+                "poph_calls_evolution_send_presence_total",
+                "Evolution calls for send_presence.",
+            )?,
+            download_attachment: registration.counter(
+                "poph_calls_evolution_download_attachment_total",
+                "Evolution calls for download_attachment.",
+            )?,
+            find_contact_picture: registration.counter(
+                "poph_calls_evolution_find_contact_picture_total",
+                "Evolution calls for findContacts.",
+            )?,
+            profile_picture_url: registration.counter(
+                "poph_calls_evolution_profile_picture_url_total",
+                "Evolution calls for fetchProfilePictureUrl.",
+            )?,
+        })
+    }
 }
 
 impl BaseMetrics {
@@ -248,6 +425,8 @@ impl BaseMetrics {
             harness_db_bytes: registration
                 .gauge("poph_harness_db_bytes", "Size of harness.db, in bytes.")?,
             rag_db_bytes: registration.gauge("poph_rag_db_bytes", "Size of rag.db, in bytes.")?,
+            avatars: AvatarMetrics::register(registration)?,
+            evolution_operations: EvolutionOperationMetrics::register(registration)?,
         })
     }
 }

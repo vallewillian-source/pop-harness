@@ -22,6 +22,7 @@ Commands:
   flow           Org flows: validate, publish, list, show, diff, format and release to agents
   case           Org cases (one conversation per case): list and show, with the flow executions
   retention      History retention: deletes what expired (`run`) and shows the configuration (`show`)
+  avatars        WhatsApp contact avatars: `purge` removes cached entries and files (dry run by default)
   backup         Exports a whole org to a single file and rebuilds it from that file (HR-53)
   cluster        Routing between instances: shows and checks `cluster.toml` (HR-50a)
   matrix         Matrix module: Application Service registration (`registration`) and, per org (`--offline --org`), `state`, `enable`, `disable` and `space`

@@ -11,6 +11,7 @@ mod adapter_chat;
 mod agents;
 mod analytics;
 mod assistant;
+mod avatars;
 mod boxes;
 mod cart;
 mod cases;
@@ -54,6 +55,13 @@ pub use adapter_chat::{
 pub use agents::{Agents, SLUG_RESERVED_AGENT, agents_by_provider_at};
 pub use analytics::{Analytics, NodeCount, OperationalSummary};
 pub use assistant::Assistant;
+pub use avatars::{
+    AVATAR_CLOCK_SKEW_MS, AVATAR_EVENT_LIMIT, AVATAR_EVENT_WINDOW_MS, AVATAR_FAILURE_BACKOFF_MS,
+    AVATAR_LEASE_MS, AVATAR_ORPHAN_GRACE_MS, AVATAR_SWEEP_EXPIRED_MS, AvatarAges, AvatarChange,
+    AvatarDeletion, AvatarEviction, AvatarFailure, AvatarImage, AvatarKey, AvatarKind,
+    AvatarLimits, AvatarSource, AvatarStoredHash, AvatarSweepCounts, AvatarUsage, AvatarVersions,
+    Avatars,
+};
 pub use boxes::{Inbox, Outbox};
 pub use cart::{CartItem, CartSummary, Carts, LIMIT_QUANTITY};
 pub use cases::{Cases, REASON_ABANDONMENT_SERVICE};
@@ -87,8 +95,8 @@ pub use matrix_asset::{
 };
 pub use messages::{LIMIT_SINCE, MessageSince, Messages};
 pub use org_events::{
-    EVENT_ASSIGNMENT_CHANGED, EVENT_CONVERSATION_UPDATED, EVENT_MESSAGE_CREATED,
-    EVENT_MESSAGE_REACTIONS, EVENT_READ_UPDATED, LIMIT_EVENTS, OrgEvents,
+    EVENT_ASSIGNMENT_CHANGED, EVENT_CONVERSATION_AVATAR, EVENT_CONVERSATION_UPDATED,
+    EVENT_MESSAGE_CREATED, EVENT_MESSAGE_REACTIONS, EVENT_READ_UPDATED, LIMIT_EVENTS, OrgEvents,
 };
 pub use orgs::Orgs;
 pub use products::{ProductReferences, Products};

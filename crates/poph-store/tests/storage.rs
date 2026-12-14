@@ -148,6 +148,7 @@ fn migration_creates_prd_schema_and_is_idempotent() {
         "message_reaction_events",
         "message_reaction_pending",
         "message_reaction_dirty_chats",
+        "contact_avatars",
         "matrix_orgs",
         "matrix_rooms",
         "matrix_spaces",

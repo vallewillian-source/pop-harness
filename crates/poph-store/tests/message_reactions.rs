@@ -407,9 +407,12 @@ fn migration_backfill_and_fresh_schema_converge() {
     assert_eq!(baseline.conversation, target.id);
     assert_eq!(
         file_version(&scenario.harness()).expect("version"),
-        Some(37)
+        Some(poph_store::harness_target_version())
     );
-    assert_eq!(HARNESS_MIGRATIONS.last().expect("last").version, 37);
+    assert_eq!(
+        HARNESS_MIGRATIONS.last().expect("last").version,
+        poph_store::harness_target_version()
+    );
     assert_eq!(
         HARNESS_MIGRATIONS
             .iter()
@@ -434,7 +437,7 @@ fn migration_backfill_and_fresh_schema_converge() {
     .expect("migrates the old database");
     assert_eq!(
         file_version(&old.join("harness.db")).expect("version"),
-        Some(37)
+        Some(poph_store::harness_target_version())
     );
     assert_eq!(schema(&old_conn), fresh_schema);
     assert_eq!(

@@ -10,10 +10,10 @@ pub mod secret;
 pub mod unsupported_content;
 
 pub use config::{
-    ACCEPTED_LLM_PROVIDERS, ClusterConfig, ClusterInstance, DataConfig, EvolutionConfig,
-    FlowsConfig, Format, HandoffConfig, HarnessConfig, JevConfig, JevGates, LimitsConfig,
-    LlmConfig, LogConfig, MatrixConfig, ProviderConfig, RetentionConfig, ServerConfig,
-    llm_provider_accepted,
+    ACCEPTED_LLM_PROVIDERS, AVATAR_ABSENT_DAYS_CAP, AVATAR_MAX_AGE_DAYS_CAP, AvatarsConfig,
+    ClusterConfig, ClusterInstance, DataConfig, EvolutionConfig, FlowsConfig, Format,
+    HandoffConfig, HarnessConfig, JevConfig, JevGates, LimitsConfig, LlmConfig, LogConfig,
+    MatrixConfig, ProviderConfig, RetentionConfig, ServerConfig, llm_provider_accepted,
 };
 pub use error::{DomainError, DomainResult};
 pub use flows::{
@@ -32,7 +32,9 @@ pub use integration::{
     PROTOCOL_VERSION, PluginMessage, PluginsConfig, Presence, SendFile, SendText, SetPresence,
     StateEvent,
 };
-pub use metrics::{BaseMetrics, Counter, Gauge, Histogram, Registry};
+pub use metrics::{
+    AvatarMetrics, BaseMetrics, Counter, EvolutionOperationMetrics, Gauge, Histogram, Registry,
+};
 pub use prompt_locale::PromptLocale;
 pub use secret::{Secret, Sensitive};
 pub use unsupported_content::UnsupportedContent;
