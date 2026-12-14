@@ -19,7 +19,8 @@ use poph_store::{
     LibraryFile, NewAgent, NewConversation, NewLibraryFile, NewOrg, OutboxItem, Store,
 };
 use poph_types::{
-    AgentId, ConversationId, FileId, OrgId, StructuredInstructions, ToolConfig, TurnId,
+    AgentId, ConversationId, FileId, OrgId, PromptLocale, StructuredInstructions, ToolConfig,
+    TurnId,
 };
 use serde_json::{Value, json};
 
@@ -154,6 +155,7 @@ impl Scenario {
             conversation: self.conversation,
             agent: self.agent,
             turn,
+            locale: PromptLocale::En,
             usage: UseTools::new(),
         }
     }
@@ -475,7 +477,13 @@ fn attach_library_offers_the_tool_only_with_files() {
         description: "send a file".to_owned(),
         parameters: json!({}),
     }];
-    library::attach_library(&mut offered, &scenario.store, scenario.org, scenario.agent);
+    library::attach_library(
+        &mut offered,
+        &scenario.store,
+        scenario.org,
+        scenario.agent,
+        PromptLocale::En,
+    );
     assert_eq!(offered.len(), 1, "same agent with files keeps the tool");
     assert!(
         offered[0].description.contains("service catalog"),
@@ -495,7 +503,13 @@ fn attach_library_offers_the_tool_only_with_files() {
         description: "send a file".to_owned(),
         parameters: json!({}),
     }];
-    library::attach_library(&mut offered, &scenario.store, scenario.org, scenario.agent);
+    library::attach_library(
+        &mut offered,
+        &scenario.store,
+        scenario.org,
+        scenario.agent,
+        PromptLocale::En,
+    );
     assert!(
         offered.is_empty(),
         "an empty library removes the tool from the offered list"

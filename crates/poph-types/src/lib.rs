@@ -5,6 +5,7 @@ pub mod ids;
 pub mod instructions;
 pub mod integration;
 pub mod metrics;
+pub mod prompt_locale;
 pub mod secret;
 pub mod unsupported_content;
 
@@ -32,5 +33,6 @@ pub use integration::{
     StateEvent,
 };
 pub use metrics::{BaseMetrics, Counter, Gauge, Histogram, Registry};
+pub use prompt_locale::PromptLocale;
 pub use secret::{Secret, Sensitive};
 pub use unsupported_content::UnsupportedContent;

@@ -4,11 +4,12 @@ use std::sync::Arc;
 
 use poph_rag::{Index, IndexReport, SearchConfig};
 use poph_store::Store;
-use poph_types::{AgentId, KnowledgeGroupId, KnowledgeItemId, OrgId};
+use poph_types::{AgentId, KnowledgeGroupId, KnowledgeItemId, OrgId, PromptLocale};
 use serde::Serialize;
 
 use crate::config_hot::ConfigHot;
 use crate::error::{AgentError, TransitionOutcome};
+use crate::locales::ToolsText;
 use crate::turn::{DefaultRegistry, InternalTool, ToolContext, ToolFuture};
 
 pub const NAME_TOOL: &str = "consultar_base";
@@ -260,14 +261,14 @@ impl InternalTool for QueryKnowledge {
                 .search(context.org, context.agent, query, parameters)
                 .await
                 .map_err(|error| format!("error: the search failed: {error}"))?;
-            Ok(format_passages(&passages))
+            Ok(format_passages(&passages, context.locale))
         })
     }
 }
 
-pub fn format_passages(passages: &[RecoveredPassage]) -> String {
+pub fn format_passages(passages: &[RecoveredPassage], locale: PromptLocale) -> String {
     if passages.is_empty() {
-        return "No relevant passage found in the knowledge base.".to_owned();
+        return ToolsText::of(locale).knowledge_empty.to_owned();
     }
-    crate::turn::block_base(passages)
+    crate::turn::block_base_with_locale(passages, locale)
 }

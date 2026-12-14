@@ -12,7 +12,8 @@ use poph_agent::turn::{
 use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, LlmProvider, Script, ToolCall};
 use poph_store::{NewAgent, NewCategory, NewConversation, NewOrg, NewProduct, Page, Store};
 use poph_types::{
-    AgentId, ConversationId, OrgId, ProductId, StructuredInstructions, ToolConfig, TurnId,
+    AgentId, ConversationId, OrgId, ProductId, PromptLocale, StructuredInstructions, ToolConfig,
+    TurnId,
 };
 use serde_json::{Value, json};
 
@@ -175,6 +176,7 @@ impl Scenario {
             conversation,
             agent: self.agent,
             turn: TurnId::generate(),
+            locale: PromptLocale::En,
             usage: UseTools::new(),
         }
     }

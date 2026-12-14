@@ -37,7 +37,8 @@ use poph_store::{
     Store, TurnFinalization, TurnState,
 };
 use poph_types::{
-    AgentId, ConversationId, DomainError, JevGates, LlmConfig, MessageId, OrgId, TurnId,
+    AgentId, ConversationId, DomainError, JevGates, LlmConfig, MessageId, OrgId, PromptLocale,
+    TurnId,
 };
 use serde_json::json;
 
@@ -68,7 +69,7 @@ pub use flow_tools::{
 pub use http_tools::HttpToolRegistry;
 use http_tools::{HttpToolCalls, HttpToolContext};
 pub use prompt::{
-    CLOSE_BASE, CLOSE_CONTEXT, NOTICE_BASE, OPEN_BASE, OPEN_CONTEXT, Prompt, block_base,
+    CLOSE_BASE, CLOSE_CONTEXT, OPEN_BASE, OPEN_CONTEXT, Prompt, block_base, block_base_with_locale,
     block_volatile, block_volatile_with_base, data_utc,
 };
 pub use site_chat::{SiteRun, SiteTurnError};
@@ -1280,6 +1281,7 @@ impl TurnEngine {
                 g9_enabled,
                 self.tools.tool(flow::NAME_TOOL_START).is_some()
                     && hot_agent.tool_enabled(flow::NAME_TOOL_START),
+                hot_agent.locale,
             ),
             None => Default::default(),
         };
@@ -1306,6 +1308,7 @@ impl TurnEngine {
             catalog_of_products: !g3_nothing && hot_agent.tool_enabled(crate::products::NAME_TOOL),
             product_chosen: g5_product.as_ref(),
             flows: turn_flow.text.as_deref(),
+            locale: hot_agent.locale,
         }
         .build();
         let messages = Prompt::new(hot_agent.markdown.clone())
@@ -1534,7 +1537,7 @@ impl TurnEngine {
         });
 
         self.summarizer
-            .schedule(org, conversation_id, model.clone());
+            .schedule(org, conversation_id, model.clone(), hot_agent.locale);
 
         Ok(TurnSummary {
             turn: turn.id,
@@ -1575,7 +1578,7 @@ impl TurnEngine {
     ) -> Result<(ModelReply, Vec<Message>), LlmError> {
         let max_rounds = hot_agent.agent.max_tool_rounds.max(1);
         let max_per_message = hot_agent.agent.max_tools_per_message.max(1);
-        let mut offered = tools::offered(self.tools.as_ref(), &hot_agent.tools);
+        let mut offered = tools::offered(self.tools.as_ref(), &hot_agent.tools, hot_agent.locale);
         offered.extend(hot_agent.tools.iter().filter_map(|name| {
             self.http_tools
                 .tool(target.org, name)
@@ -1644,7 +1647,13 @@ impl TurnEngine {
         }
         prepared.retain_flow_tools(&mut offered);
         transfer::amend_offered(&mut offered, hot_agent, channel);
-        crate::library::attach_library(&mut offered, &self.store, target.org, hot_agent.agent.id);
+        crate::library::attach_library(
+            &mut offered,
+            &self.store,
+            target.org,
+            hot_agent.agent.id,
+            hot_agent.locale,
+        );
         tools::offered_for_channel(&mut offered, channel);
         if !terminal_done.is_empty() {
             offered.retain(|tool| !terminal_done.contains_key(&tool.name));
@@ -1849,7 +1858,7 @@ impl TurnEngine {
                     match http_calls.execute(tool, http_context, call).await {
                         Ok(text) => ToolOutcome::Executed(text),
                         Err(error) => ToolOutcome::rejected(
-                            tool_error_reason(&error),
+                            tool_error_reason(&error, hot_agent.locale),
                             format!("error: {error}"),
                         ),
                     }
@@ -2858,13 +2867,15 @@ impl TurnEngine {
             conversation: target.conversation,
             agent: hot_agent.agent.id,
             turn: target.turn,
+            locale: hot_agent.locale,
             usage: Arc::clone(usage),
         };
         match tool.run(context, call.arguments.clone()).await {
             Ok(text) => ToolOutcome::Executed(text),
-            Err(error) => {
-                ToolOutcome::rejected(tool_error_reason(&error), format!("error: {error}"))
-            }
+            Err(error) => ToolOutcome::rejected(
+                tool_error_reason(&error, hot_agent.locale),
+                format!("error: {error}"),
+            ),
         }
     }
 
@@ -3903,9 +3914,8 @@ impl ToolOutcome {
     }
 }
 
-fn tool_error_reason(error: &str) -> &'static str {
-    let normalized_error = error.to_lowercase();
-    if normalized_error.contains("argument") || normalized_error.contains("is not a valid") {
+pub(crate) fn tool_error_reason(error: &str, locale: PromptLocale) -> &'static str {
+    if crate::locales::ToolsText::of(locale).is_argument_error(error) {
         REASON_ARGUMENT_INVALID
     } else {
         REASON_ERROR_OF_EXECUTION

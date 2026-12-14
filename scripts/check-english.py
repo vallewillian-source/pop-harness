@@ -3,9 +3,11 @@
 
 Scope is what the repository publishes: the file list comes from `git ls-files --cached --others
 --exclude-standard`, so a file hidden by `.git/info/exclude` on one machine cannot make the gate
-differ from the one a clean clone sees. The Console catalogue `console/src/i18n/pt-BR/` is the one
-place where Portuguese is the product, and it is out of scope. Binaries, media, build output and
-the local data directory are out as well.
+differ from the one a clean clone sees. The Console catalogue `console/src/i18n/pt-BR/` is out of
+scope, and so are the model-facing prompt locale catalogues under `crates/*/src/locales/`, their
+fixtures under `crates/*/tests/fixtures/locales/` and `console/src/i18n/prompt/`: Portuguese and
+Spanish product text for the assistant model lives only in those paths. Binaries, media, build
+output and the local data directory are out as well.
 
 Detection has three signals:
 
@@ -488,8 +490,27 @@ def collect(root, entries, visible):
     return found
 
 
+def is_locale_catalogue(relative):
+    if relative.startswith("console/src/i18n/prompt/"):
+        return True
+    parts = Path(relative).parts
+    if len(parts) >= 4 and parts[0] == "crates" and parts[2] == "src" and parts[3] == "locales":
+        return True
+    if (
+        len(parts) >= 5
+        and parts[0] == "crates"
+        and parts[2] == "tests"
+        and parts[3] == "fixtures"
+        and parts[4] == "locales"
+    ):
+        return True
+    return False
+
+
 def included(relative, visible, skipped):
     if relative in skipped:
+        return False
+    if is_locale_catalogue(relative):
         return False
     if any(relative.startswith(prefix) for prefix in EXCLUDED_PREFIXES):
         return False

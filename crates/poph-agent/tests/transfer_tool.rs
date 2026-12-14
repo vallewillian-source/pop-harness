@@ -14,7 +14,8 @@ use poph_store::{
     NewDepartment, NewMessage, NewOrg, Page, Store,
 };
 use poph_types::{
-    AgentId, ConversationId, DepartmentId, OrgId, StructuredInstructions, ToolConfig, TurnId,
+    AgentId, ConversationId, DepartmentId, OrgId, PromptLocale, StructuredInstructions, ToolConfig,
+    TurnId,
 };
 
 #[derive(Default)]
@@ -275,6 +276,7 @@ impl Scenario {
             conversation: self.conversation,
             agent: self.agent,
             turn: TurnId::generate(),
+            locale: PromptLocale::En,
             usage: UseTools::new(),
         };
         tool.run(context, arguments).await

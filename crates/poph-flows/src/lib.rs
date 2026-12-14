@@ -9,6 +9,7 @@ pub mod engine;
 pub mod formatter;
 pub mod ir;
 pub mod language;
+pub mod locales;
 pub mod prompt;
 pub mod rules;
 pub mod simulation;
@@ -30,7 +31,7 @@ pub use engine::{
 };
 pub use formatter::{FormatFailure, WIDTH, format, format_with, print};
 pub use ir::Ir;
-pub use prompt::{BLOCK_CAP, render_block, stage_block};
+pub use prompt::{BLOCK_CAP, render_block, render_block_with_locale, stage_block};
 pub use rules::{Data, RuleError, RuleEvaluator, RuleLimits, evaluate, snapshot_from_json};
 pub use simulation::{
     CandidateAction, EffectIntent, MAX_DATA_BYTES, MAX_OUTPUT_BYTES, MAX_SIMULATION_NODES,
