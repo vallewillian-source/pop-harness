@@ -506,6 +506,7 @@ Columns:
 | Conversations | GET | `/admin/v1/orgs/{org_id}/operation` | exception: the CLI has no conversation command | n/a | n/a | yes |
 | Conversations | GET | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}` | exception: the CLI has no conversation command | n/a | n/a | yes |
 | Conversations | GET | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages` | exception: the CLI has no conversation command | n/a | n/a | yes |
+| Conversations | GET | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/reactions` | exception: the CLI has no conversation command | n/a | n/a | yes |
 | Conversations | POST | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/reopen` | exception: the CLI has no conversation command | yes | yes | yes |
 | Conversations | POST | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/close` | exception: the CLI has no conversation command | yes | yes | yes |
 | Conversations | POST | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/transfer` | exception: the CLI has no conversation command | n/a | yes | yes |
@@ -582,6 +583,8 @@ Columns:
 | Adapter conversations | GET | `/admin/v1/orgs/{org_id}/agents/{agent_id}/adapter-conversations/{id}/events` | exception: no CLI equivalent | n/a | n/a | yes |
 | Conversations | GET | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/attachments/{attachment_id}` | exception: the CLI has no conversation command | n/a | n/a | yes |
 | Conversations | POST | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages` | exception: the CLI has no conversation command | n/a | yes | yes |
+| Conversations | PUT | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages/{message_id}/reaction` | exception: the CLI has no conversation command | n/a | n/a | yes |
+| Conversations | DELETE | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages/{message_id}/reaction` | exception: the CLI has no conversation command | n/a | n/a | yes |
 | Conversations | POST | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/takeover` | exception: the CLI has no conversation command | n/a | yes | yes |
 | Conversations | POST | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/handback` | exception: the CLI has no conversation command | n/a | yes | yes |
 | Conversations | POST | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/read` | exception: the CLI has no conversation command | n/a | n/a | yes |
