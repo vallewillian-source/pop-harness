@@ -16,6 +16,8 @@ that POP Atende uses (`core/integrations/evolution_api.py`, `core/integrations/e
 | Set webhook | `POST /webhook/set/{instance}` | yes, once (idempotent configuration) |
 | Send text | `POST /message/sendText/{instance}` | **no** |
 | Send file | `POST /message/sendMedia/{instance}` | **no** |
+| Send reaction | `POST /message/sendReaction/{instance}` | **no** |
+| List reactions | `POST /chat/findMessages/{instance}` | **no** |
 | "Typing" | `POST /chat/sendPresence/{instance}` | no |
 | Download received media | `POST /chat/getBase64FromMediaMessage/{instance}` | **no** |
 
@@ -228,7 +230,22 @@ group and the turn knows the person.
 owner, not the customer's — the message still enters when the caller accepts `fromMe`, only the name is dropped). An
 empty or whitespace-only `pushName` also leaves the field out, instead of recording an empty string.
 
-**No recognized content.** A vote on a poll, an album, a reaction or a type of message newer than this code is not a
+**Reactions.** A `reactionMessage` inside `messages.upsert` is decided before the `fromMe` gate above, so the
+account's own reaction arrives with or without the Matrix module. The parser reads the target key, the emoji
+(empty or absent `text` removes), the reactor (account when the envelope is `fromMe`, the contact in a one-to-one
+chat, or the group participant matched on the phone or LID form) and `senderTimestampMs` as a number, string or
+`{low, high}` object. One reaction per person per message: a newer emoji replaces, an empty one removes, and
+many people add up. The webhook applies it in one transaction, answers `200` with effect `reaction`, and never
+creates a message, a conversation, an inbox item or a turn; a reaction for a message that has not arrived yet is
+kept only when its chat already has a conversation, and attaches when the message is recorded. Duplicates,
+reordered and replayed deliveries converge to the same state. Sending goes through `sendReaction` with no retry
+and a 10-second limit; the state is persisted only after Evolution confirms it. Reconciliation (`findMessages`
+with `messageType=reactionMessage`, both `remoteJid` and `remoteJidAlt`) runs on start, on reconnect and every
+60 seconds, only for chats the integration already has a conversation for, and only applies records whose target
+is known. The Console contract is in [`inbox.md`](../concepts/inbox.md) §11 and
+[`api.md`](../reference/api.md#message-reactions).
+
+**No recognized content.** A vote on a poll, an album or a type of message newer than this code is not a
 customer message with content: the webhook answers 200 with no effect and the delivery is not broken by it.
 
 **Conversation.** A message goes to the open or transferred conversation of the same contact, in that integration. If
