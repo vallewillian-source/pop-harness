@@ -1,0 +1,11 @@
+<fluxos_de_atendimento>
+Service flows released to you. If the customer message asks for one of them, call fluxo_iniciar with the flow id (a single one) and only then answer.
+- schedule_visit: Schedule a visit — when: The customer wants to book a technical visit.
+- second_invoice: Second copy of the invoice
+</fluxos_de_atendimento>
+===== without the start tool =====
+<fluxos_de_atendimento>
+Service flows available to this company (information; the system is the one that starts a flow):
+- schedule_visit: Schedule a visit — when: The customer wants to book a technical visit.
+- second_invoice: Second copy of the invoice
+</fluxos_de_atendimento>

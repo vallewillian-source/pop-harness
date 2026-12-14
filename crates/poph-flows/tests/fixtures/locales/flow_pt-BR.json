@@ -1,0 +1,139 @@
+{
+  "schema_version": 1,
+  "flow": {
+    "id": "agendar_visita",
+    "name": "Agendar uma visita",
+    "description": "Agenda uma visita técnica no endereço do cliente."
+  },
+  "trigger": {
+    "when": "O cliente quer marcar, remarcar ou cancelar uma visita técnica.",
+    "not_when": "O cliente só quer saber o preço ou o prazo, sem pedir uma visita.",
+    "examples": [
+      "Queria marcar uma visita",
+      "pode vir aqui amanhã?"
+    ]
+  },
+  "start": "collect",
+  "steps": [
+    {
+      "id": "collect",
+      "name": "Coletar os dados",
+      "instruction": "Peça o endereço e o período preferido. Uma pergunta por vez.",
+      "action_actors": [
+        "agent"
+      ],
+      "fields": [
+        {
+          "id": "address",
+          "label": "Endereço completo",
+          "kind": "text",
+          "required": true,
+          "options": [],
+          "help": null
+        },
+        {
+          "id": "period",
+          "label": "Período",
+          "kind": "option",
+          "required": true,
+          "options": [
+            "manhã",
+            "tarde"
+          ],
+          "help": null
+        }
+      ],
+      "actions": [
+        {
+          "id": "confirm",
+          "label": "Dados completos",
+          "requires": [
+            "address",
+            "period"
+          ],
+          "actor": null,
+          "goes_to": {
+            "kind": "step",
+            "id": "confirmation"
+          },
+          "effects": []
+        },
+        {
+          "id": "withdraw",
+          "label": "Cliente desistiu",
+          "requires": [],
+          "actor": null,
+          "goes_to": {
+            "kind": "end",
+            "id": "withdrawal",
+            "result": "Cliente desistiu",
+            "ends_service": false
+          },
+          "effects": []
+        }
+      ],
+      "on_enter": []
+    },
+    {
+      "id": "confirmation",
+      "name": "Confirmar a visita",
+      "instruction": "Repita o endereço e o período combinados e peça a confirmação do cliente.",
+      "action_actors": [
+        "agent"
+      ],
+      "fields": [],
+      "actions": [
+        {
+          "id": "ok",
+          "label": "Visita combinada",
+          "requires": [],
+          "actor": null,
+          "goes_to": {
+            "kind": "end",
+            "id": "completed",
+            "result": "Visita agendada",
+            "ends_service": false
+          },
+          "effects": []
+        }
+      ],
+      "on_enter": []
+    }
+  ],
+  "decisions": [
+    {
+      "id": "decidir",
+      "condition": {
+        "kind": "empty",
+        "field": "collect.address"
+      },
+      "then": {
+        "kind": "step",
+        "id": "confirmation"
+      },
+      "otherwise": {
+        "kind": "step",
+        "id": "confirmation"
+      }
+    }
+  ],
+  "ends": [
+    {
+      "id": "withdrawal",
+      "result": "Cliente desistiu",
+      "ends_service": false
+    },
+    {
+      "id": "completed",
+      "result": "Visita agendada",
+      "ends_service": false
+    }
+  ],
+  "defs": [],
+  "state": {
+    "collect": {
+      "address": "Rua das Flores, 10",
+      "period": "manhã"
+    }
+  }
+}

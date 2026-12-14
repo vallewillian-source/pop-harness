@@ -1,0 +1,208 @@
+{
+  "now_ms": 1795130160000,
+  "channel": "whatsapp",
+  "status": "open",
+  "conversation": "3f0a7e9c-1111-4c2d-8a55-000000000001",
+  "summary": "The customer asked for the delivery deadline of order 4833; the team promised an answer by Friday.",
+  "passages": [
+    {
+      "title": "Delivery deadline",
+      "group": "Logistics",
+      "text": "The standard delivery deadline is 5 business days for the Southeast region."
+    },
+    {
+      "title": "Exchange policy",
+      "group": "Exchanges and returns",
+      "text": "The customer may request an exchange within 7 days of receipt."
+    }
+  ],
+  "catalogue": {
+    "flows": [
+      {
+        "id": "schedule_visit",
+        "name": "Schedule a visit",
+        "when": "The customer wants to book a technical visit."
+      },
+      {
+        "id": "second_invoice",
+        "name": "Second copy of the invoice",
+        "when": ""
+      }
+    ]
+  },
+  "product": {
+    "id": "0192f0a0-0000-7000-8000-000000000001",
+    "name": "Linen water filter",
+    "category": "Filters",
+    "price_text": "$129.90",
+    "price_cents": 12990,
+    "unit": "unit",
+    "includes": "one refill",
+    "excludes": "installation",
+    "conditions": "Up to 3 installments"
+  },
+  "summary_reply": "Customer asked about the delivery deadline of order 4833; the team promised an answer by Friday. Pending: confirm the dispatch date.",
+  "previous_summary": "Customer opened the conversation asking about order 4833.",
+  "summary_messages": [
+    {
+      "role": "customer",
+      "text": "Hello, what is the delivery deadline for order 4833?"
+    },
+    {
+      "role": "agent",
+      "text": "Hello! I am checking the deadline and will confirm shortly."
+    },
+    {
+      "role": "customer",
+      "text": "Thank you, I am waiting."
+    },
+    {
+      "role": "customer",
+      "text": "I am still waiting for an answer about order 4833."
+    },
+    {
+      "role": "agent",
+      "text": "I have recorded your order and am checking with the team."
+    },
+    {
+      "role": "customer",
+      "text": "What is the estimated delivery date?"
+    },
+    {
+      "role": "agent",
+      "text": "The estimate is 5 business days for your region."
+    },
+    {
+      "role": "customer",
+      "text": "Can you confirm the delivery address?"
+    },
+    {
+      "role": "agent",
+      "text": "The registered address is 10 Flowers Street."
+    },
+    {
+      "role": "customer",
+      "text": "I am still waiting for an answer about order 4833."
+    },
+    {
+      "role": "agent",
+      "text": "I have recorded your order and am checking with the team."
+    },
+    {
+      "role": "customer",
+      "text": "What is the estimated delivery date?"
+    },
+    {
+      "role": "agent",
+      "text": "The estimate is 5 business days for your region."
+    },
+    {
+      "role": "customer",
+      "text": "Can you confirm the delivery address?"
+    },
+    {
+      "role": "agent",
+      "text": "The registered address is 10 Flowers Street."
+    },
+    {
+      "role": "customer",
+      "text": "I am still waiting for an answer about order 4833."
+    },
+    {
+      "role": "agent",
+      "text": "I have recorded your order and am checking with the team."
+    },
+    {
+      "role": "customer",
+      "text": "What is the estimated delivery date?"
+    },
+    {
+      "role": "agent",
+      "text": "The estimate is 5 business days for your region."
+    },
+    {
+      "role": "customer",
+      "text": "Can you confirm the delivery address?"
+    },
+    {
+      "role": "agent",
+      "text": "The registered address is 10 Flowers Street."
+    },
+    {
+      "role": "customer",
+      "text": "I am still waiting for an answer about order 4833."
+    },
+    {
+      "role": "agent",
+      "text": "I have recorded your order and am checking with the team."
+    },
+    {
+      "role": "customer",
+      "text": "What is the estimated delivery date?"
+    },
+    {
+      "role": "agent",
+      "text": "The estimate is 5 business days for your region."
+    },
+    {
+      "role": "customer",
+      "text": "Can you confirm the delivery address?"
+    },
+    {
+      "role": "agent",
+      "text": "The registered address is 10 Flowers Street."
+    },
+    {
+      "role": "customer",
+      "text": "I am still waiting for an answer about order 4833."
+    },
+    {
+      "role": "agent",
+      "text": "I have recorded your order and am checking with the team."
+    },
+    {
+      "role": "customer",
+      "text": "What is the estimated delivery date?"
+    },
+    {
+      "role": "agent",
+      "text": "The estimate is 5 business days for your region."
+    },
+    {
+      "role": "customer",
+      "text": "Can you confirm the delivery address?"
+    },
+    {
+      "role": "agent",
+      "text": "The registered address is 10 Flowers Street."
+    },
+    {
+      "role": "customer",
+      "text": "I am still waiting for an answer about order 4833."
+    },
+    {
+      "role": "agent",
+      "text": "I have recorded your order and am checking with the team."
+    },
+    {
+      "role": "customer",
+      "text": "What is the estimated delivery date?"
+    },
+    {
+      "role": "agent",
+      "text": "The estimate is 5 business days for your region."
+    },
+    {
+      "role": "customer",
+      "text": "Can you confirm the delivery address?"
+    },
+    {
+      "role": "agent",
+      "text": "The registered address is 10 Flowers Street."
+    },
+    {
+      "role": "customer",
+      "text": "I am still waiting for an answer about order 4833."
+    }
+  ]
+}

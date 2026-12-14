@@ -1,0 +1,7 @@
+<turn_context>
+hora: 2026-11-19 23:16 UTC
+canal: whatsapp
+conversa: 3f0a7e9c-1111-4c2d-8a55-000000000001
+atendimento: open
+preço: só informe um valor que tenha vindo da ferramenta buscar_produto neste turno; se ela não retornou o produto, diga que vai confirmar com a equipe e não estime um valor.
+</turn_context>

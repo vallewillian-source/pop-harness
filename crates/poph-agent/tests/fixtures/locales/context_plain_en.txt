@@ -1,0 +1,7 @@
+<turn_context>
+time: 2026-11-19 23:16 UTC
+channel: whatsapp
+conversation: 3f0a7e9c-1111-4c2d-8a55-000000000001
+service: open
+price: only state a value that came from the buscar_produto tool in this turn; if it did not return the product, say you will confirm with the team and do not estimate a value.
+</turn_context>

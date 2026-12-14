@@ -1,0 +1,11 @@
+<fluxos_de_atendimento>
+Flujos de atención liberados para ti. Si el mensaje del cliente pide uno de ellos, llama a fluxo_iniciar con el id del flujo (uno solo) y solo entonces responde.
+- agendar_visita: Agendar una visita — cuando: El cliente quiere agendar una visita técnica.
+- segunda_via: Segunda copia de la factura
+</fluxos_de_atendimento>
+===== without the start tool =====
+<fluxos_de_atendimento>
+Flujos de atención disponibles para esta empresa (información; el sistema es quien inicia un flujo):
+- agendar_visita: Agendar una visita — cuando: El cliente quiere agendar una visita técnica.
+- segunda_via: Segunda copia de la factura
+</fluxos_de_atendimento>

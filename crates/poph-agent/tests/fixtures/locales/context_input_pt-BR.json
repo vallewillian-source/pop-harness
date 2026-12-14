@@ -1,0 +1,208 @@
+{
+  "now_ms": 1795130160000,
+  "channel": "whatsapp",
+  "status": "open",
+  "conversation": "3f0a7e9c-1111-4c2d-8a55-000000000001",
+  "summary": "O cliente perguntou o prazo de entrega do pedido 4833; a equipe prometeu responder até sexta-feira.",
+  "passages": [
+    {
+      "title": "Prazo de entrega",
+      "group": "Logística",
+      "text": "O prazo padrão de entrega é de 5 dias úteis para a região Sudeste."
+    },
+    {
+      "title": "Política de troca",
+      "group": "Trocas e devoluções",
+      "text": "O cliente pode solicitar a troca em até 7 dias após o recebimento."
+    }
+  ],
+  "catalogue": {
+    "flows": [
+      {
+        "id": "agendar_visita",
+        "name": "Agendar uma visita",
+        "when": "O cliente quer marcar uma visita técnica."
+      },
+      {
+        "id": "segunda_via",
+        "name": "Segunda via da fatura",
+        "when": ""
+      }
+    ]
+  },
+  "product": {
+    "id": "0192f0a0-0000-7000-8000-000000000001",
+    "name": "Filtro de água linho",
+    "category": "Filtros",
+    "price_text": "R$ 129,90",
+    "price_cents": 12990,
+    "unit": "unidade",
+    "includes": "um refil",
+    "excludes": "instalação",
+    "conditions": "Parcelado em até 3 vezes"
+  },
+  "summary_reply": "O cliente perguntou o prazo de entrega do pedido 4833; a equipe prometeu responder até sexta-feira. Pendente: confirmar a data de envio.",
+  "previous_summary": "O cliente abriu a conversa perguntando sobre o pedido 4833.",
+  "summary_messages": [
+    {
+      "role": "customer",
+      "text": "Olá, qual é o prazo de entrega do pedido 4833?"
+    },
+    {
+      "role": "agent",
+      "text": "Olá! Estou verificando o prazo e confirmo em breve."
+    },
+    {
+      "role": "customer",
+      "text": "Obrigado, aguardo."
+    },
+    {
+      "role": "customer",
+      "text": "Ainda estou aguardando uma resposta sobre o pedido 4833."
+    },
+    {
+      "role": "agent",
+      "text": "Já registrei o seu pedido e estou verificando com a equipe."
+    },
+    {
+      "role": "customer",
+      "text": "Qual é a previsão de entrega?"
+    },
+    {
+      "role": "agent",
+      "text": "A previsão é de 5 dias úteis para a sua região."
+    },
+    {
+      "role": "customer",
+      "text": "Pode confirmar o endereço de entrega?"
+    },
+    {
+      "role": "agent",
+      "text": "O endereço registrado é Rua das Flores, 10."
+    },
+    {
+      "role": "customer",
+      "text": "Ainda estou aguardando uma resposta sobre o pedido 4833."
+    },
+    {
+      "role": "agent",
+      "text": "Já registrei o seu pedido e estou verificando com a equipe."
+    },
+    {
+      "role": "customer",
+      "text": "Qual é a previsão de entrega?"
+    },
+    {
+      "role": "agent",
+      "text": "A previsão é de 5 dias úteis para a sua região."
+    },
+    {
+      "role": "customer",
+      "text": "Pode confirmar o endereço de entrega?"
+    },
+    {
+      "role": "agent",
+      "text": "O endereço registrado é Rua das Flores, 10."
+    },
+    {
+      "role": "customer",
+      "text": "Ainda estou aguardando uma resposta sobre o pedido 4833."
+    },
+    {
+      "role": "agent",
+      "text": "Já registrei o seu pedido e estou verificando com a equipe."
+    },
+    {
+      "role": "customer",
+      "text": "Qual é a previsão de entrega?"
+    },
+    {
+      "role": "agent",
+      "text": "A previsão é de 5 dias úteis para a sua região."
+    },
+    {
+      "role": "customer",
+      "text": "Pode confirmar o endereço de entrega?"
+    },
+    {
+      "role": "agent",
+      "text": "O endereço registrado é Rua das Flores, 10."
+    },
+    {
+      "role": "customer",
+      "text": "Ainda estou aguardando uma resposta sobre o pedido 4833."
+    },
+    {
+      "role": "agent",
+      "text": "Já registrei o seu pedido e estou verificando com a equipe."
+    },
+    {
+      "role": "customer",
+      "text": "Qual é a previsão de entrega?"
+    },
+    {
+      "role": "agent",
+      "text": "A previsão é de 5 dias úteis para a sua região."
+    },
+    {
+      "role": "customer",
+      "text": "Pode confirmar o endereço de entrega?"
+    },
+    {
+      "role": "agent",
+      "text": "O endereço registrado é Rua das Flores, 10."
+    },
+    {
+      "role": "customer",
+      "text": "Ainda estou aguardando uma resposta sobre o pedido 4833."
+    },
+    {
+      "role": "agent",
+      "text": "Já registrei o seu pedido e estou verificando com a equipe."
+    },
+    {
+      "role": "customer",
+      "text": "Qual é a previsão de entrega?"
+    },
+    {
+      "role": "agent",
+      "text": "A previsão é de 5 dias úteis para a sua região."
+    },
+    {
+      "role": "customer",
+      "text": "Pode confirmar o endereço de entrega?"
+    },
+    {
+      "role": "agent",
+      "text": "O endereço registrado é Rua das Flores, 10."
+    },
+    {
+      "role": "customer",
+      "text": "Ainda estou aguardando uma resposta sobre o pedido 4833."
+    },
+    {
+      "role": "agent",
+      "text": "Já registrei o seu pedido e estou verificando com a equipe."
+    },
+    {
+      "role": "customer",
+      "text": "Qual é a previsão de entrega?"
+    },
+    {
+      "role": "agent",
+      "text": "A previsão é de 5 dias úteis para a sua região."
+    },
+    {
+      "role": "customer",
+      "text": "Pode confirmar o endereço de entrega?"
+    },
+    {
+      "role": "agent",
+      "text": "O endereço registrado é Rua das Flores, 10."
+    },
+    {
+      "role": "customer",
+      "text": "Ainda estou aguardando uma resposta sobre o pedido 4833."
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+x
+The flow scheduled a message of its own, which goes out after your reply: do not repeat it.

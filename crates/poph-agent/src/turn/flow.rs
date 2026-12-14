@@ -24,14 +24,13 @@ pub const NAME_TOOL_START: &str = "fluxo_iniciar";
 pub const ABRE_FLOWS: &str = "<fluxos_de_atendimento>";
 pub const CLOSES_FLOWS: &str = "</fluxos_de_atendimento>";
 
-pub(crate) const NOTE_OF_EFFECT: &str =
-    "The flow scheduled a message of its own, which goes out after your reply: do not repeat it.";
+pub(crate) const NOTE_OF_EFFECT: &str = crate::locales::context::ENGLISH.effect_note;
 
-pub(crate) fn apply_note_of_effect(text: String, effects: usize) -> String {
+pub fn apply_note_of_effect(text: String, effects: usize, locale: PromptLocale) -> String {
     if effects == 0 {
         return text;
     }
-    format!("{text}\n{NOTE_OF_EFFECT}")
+    format!("{text}\n{}", ContextText::of(locale).effect_note)
 }
 
 #[derive(Clone)]
@@ -495,7 +494,7 @@ pub(crate) fn start(
     }
 }
 
-pub(crate) fn block_catalog(flows: &[JevFlow], tool: bool, locale: PromptLocale) -> Option<String> {
+pub fn block_catalog(flows: &[JevFlow], tool: bool, locale: PromptLocale) -> Option<String> {
     if flows.is_empty() {
         return None;
     }
@@ -638,7 +637,7 @@ pub(crate) fn decide(
                 let block = block_of_execution(adjustments, store, org, &execution, locale);
                 match block {
                     Some((text, ir)) => FlowOutcome {
-                        text: Some(apply_note_of_effect(text, effects)),
+                        text: Some(apply_note_of_effect(text, effects, locale)),
                         outcome_record: Some(record_started(&execution, &ir)),
                         ..FlowOutcome::default()
                     }
