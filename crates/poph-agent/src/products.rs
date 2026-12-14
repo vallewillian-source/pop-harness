@@ -2,6 +2,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use poph_core::llm::Tool;
 use poph_rag::{Index, IndexReport, ProductHit, ProductRag, SearchConfig};
 use poph_store::{Page, Product, Store};
 use poph_types::{AgentId, OrgId, ProductCategoryId, ProductId, PromptLocale};
@@ -10,7 +11,7 @@ use serde::Serialize;
 use crate::cart::format_brl;
 use crate::config_hot::ConfigHot;
 use crate::error::{AgentError, TransitionOutcome};
-use crate::locales::ContextText;
+use crate::locales::{ContextText, ToolsText};
 use crate::turn::{DefaultRegistry, InternalTool, ProductUsed, ToolContext, ToolFuture};
 
 pub const NAME_TOOL: &str = "buscar_produto";
@@ -277,51 +278,63 @@ impl SearchProduct {
     }
 }
 
+fn parameters_for(locale: PromptLocale) -> serde_json::Value {
+    let text = ToolsText::of(locale);
+    serde_json::json!({
+        "type": "object",
+        "properties": {
+            "termo": {
+                "type": "string",
+                "description": text.search_product_parameter_term
+            },
+            "categoria": {
+                "type": "string",
+                "description": text.search_product_parameter_category
+            },
+            "limite": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10,
+                "description": text.search_product_parameter_limit
+            }
+        },
+        "required": ["termo"],
+        "additionalProperties": false
+    })
+}
+
 impl InternalTool for SearchProduct {
     fn name(&self) -> &'static str {
         NAME_TOOL
     }
 
     fn description(&self) -> &'static str {
-        "Searches products and services in the company catalog and returns the exact price, the unit \
-         and the conditions. Use it before talking about price, value, price range or quote — never \
-         invent a price. If more than one similar result comes back, ask the customer which one they want."
+        ToolsText::of(PromptLocale::En).search_product_description
     }
 
     fn parameters(&self) -> serde_json::Value {
-        serde_json::json!({
-            "type": "object",
-            "properties": {
-                "termo": {
-                    "type": "string",
-                    "description": "What the customer wants: name, nickname, tag or description of the product or service."
-                },
-                "categoria": {
-                    "type": "string",
-                    "description": "Name or id of the category to restrict the search (optional)."
-                },
-                "limite": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 10,
-                    "description": "How many products to return (optional; defaults to the agent top-k)."
-                }
-            },
-            "required": ["termo"],
-            "additionalProperties": false
-        })
+        parameters_for(PromptLocale::En)
+    }
+
+    fn definition(&self, locale: PromptLocale) -> Tool {
+        Tool {
+            name: NAME_TOOL.to_owned(),
+            description: ToolsText::of(locale).search_product_description.to_owned(),
+            parameters: parameters_for(locale),
+        }
     }
 
     fn run(&self, context: ToolContext, arguments: serde_json::Value) -> ToolFuture {
         let config = Arc::clone(&self.config);
         let catalog = Arc::clone(&self.catalog);
         Box::pin(async move {
+            let text = ToolsText::of(context.locale);
             let term = arguments
                 .get("termo")
                 .and_then(serde_json::Value::as_str)
                 .map(str::trim)
                 .filter(|text| !text.is_empty())
-                .ok_or_else(|| "error: the `termo` argument is required".to_owned())?
+                .ok_or_else(|| text.product_required.to_owned())?
                 .to_owned();
             let category = arguments
                 .get("categoria")
@@ -335,9 +348,7 @@ impl InternalTool for SearchProduct {
                 .and_then(|value| usize::try_from(value).ok());
             let hot = config
                 .load_verify(context.org, context.agent)
-                .map_err(|error| {
-                    format!("error: could not load the agent configuration: {error}")
-                })?;
+                .map_err(|error| fill(text.config_load_error, &[&error.to_string()]))?;
             let parameters = ProductParameters {
                 top_k: limit
                     .unwrap_or(usize::try_from(hot.top_k).unwrap_or(3))
@@ -347,7 +358,7 @@ impl InternalTool for SearchProduct {
             let products = catalog
                 .search(context.org, context.agent, term, category, parameters)
                 .await
-                .map_err(|error| format!("error: the product search failed: {error}"))?;
+                .map_err(|error| fill(text.product_search_error, &[&error.to_string()]))?;
             for product in &products {
                 context.usage.register_product(ProductUsed {
                     product: product.product,
@@ -366,7 +377,7 @@ impl InternalTool for SearchProduct {
 pub fn format_products(products: &[FoundProduct], locale: PromptLocale) -> String {
     let text = ContextText::of(locale);
     if products.is_empty() {
-        return text.product_not_found.to_owned();
+        return ToolsText::of(locale).product_not_found.to_owned();
     }
     let mut output = String::from(text.products_intro);
     for (index, product) in products.iter().enumerate() {

@@ -221,7 +221,7 @@ impl Scenario {
                     },
                 )
                 .expect("arquivo na biblioteca");
-            let instructions = StructuredInstructions {
+            let mut instructions = StructuredInstructions {
                 tools: vec![ToolConfig {
                     name: poph_agent::NAME_SEND_FILE.to_owned(),
                     enabled: true,
@@ -229,6 +229,7 @@ impl Scenario {
                 }],
                 ..StructuredInstructions::default()
             };
+            instructions.tone.language = "en".to_owned();
             store
                 .instructions()
                 .save(
