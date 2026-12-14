@@ -205,6 +205,48 @@ async function performRefresh(): Promise<HumanAuth> {
     return result(await parse<unknown>(response));
 }
 
+export type SwitchOrgResult = {
+    access_token: string;
+    token_type: string;
+    expires_in: number;
+};
+
+export async function switchOrg(tenantId: string, accessToken: string): Promise<SwitchOrgResult> {
+    let response: Response;
+    try {
+        response = await fetch(endpoint("/v1/auth/switch-org"), {
+            method: "POST",
+            credentials: "include",
+            headers: {
+                "content-type": "application/json",
+                accept: "application/json",
+                authorization: `Bearer ${accessToken}`,
+            },
+            body: JSON.stringify({ org_id: tenantId }),
+        });
+    } catch (error) {
+        throw networkError(error);
+    }
+    const body = (await parse<unknown>(response)) as Partial<SwitchOrgResult> | undefined;
+    if (typeof body?.access_token !== "string" || body.access_token === "") {
+        throw new ApiError(500, "invalid_response", translate("login.unexpectedError"));
+    }
+    return {
+        access_token: body.access_token,
+        token_type: typeof body.token_type === "string" ? body.token_type : "Bearer",
+        expires_in: typeof body.expires_in === "number" ? body.expires_in : 0,
+    };
+}
+
+export async function waitForPendingRefresh(): Promise<void> {
+    if (refreshPending === null) return;
+    try {
+        await refreshPending;
+    } catch {
+        return;
+    }
+}
+
 export type ReauthOrganization = {
     id: string;
     name: string;
