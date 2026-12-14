@@ -126,11 +126,13 @@ export type PopFlowModuleLoader = (entry: string) => Promise<LoadedPopFlowModule
 
 export class PopFlowError extends Error {
     readonly code: string;
+    readonly status?: number;
 
-    constructor(code: string) {
+    constructor(code: string, status?: number) {
         super(code);
         this.name = "PopFlowError";
         this.code = code;
+        this.status = status;
     }
 }
 
@@ -312,10 +314,31 @@ export async function exchangePopFlowAccess(signal?: AbortSignal): Promise<PopFl
         signal,
     });
     if (response.status === 401 || response.status === 403) {
-        throw new PopFlowError("access_denied");
+        throw new PopFlowError("access_denied", response.status);
     }
     if (!response.ok) throw new PopFlowError("access_unavailable");
     return parsePopFlowAccess(await readJson(response));
+}
+
+async function exchangeAccessWithRetry(
+    signal: AbortSignal | undefined,
+    refreshForTab: (() => Promise<string | null>) | undefined,
+): Promise<PopFlowAccess> {
+    try {
+        return await exchangePopFlowAccess(signal);
+    } catch (error) {
+        if (
+            refreshForTab === undefined ||
+            !(error instanceof PopFlowError) ||
+            error.code !== "access_denied" ||
+            error.status !== 403
+        ) {
+            throw error;
+        }
+        const token = await refreshForTab();
+        if (token === null) throw error;
+        return await exchangePopFlowAccess(signal);
+    }
 }
 
 export function parsePopFlowCapabilities(value: unknown): PopFlowCapabilities {
@@ -587,7 +610,7 @@ export function PopFlowProvider({
 }) {
     const config = useUiConfig();
     const configReady = useUiConfigReady();
-    const { session } = useSession();
+    const { session, refreshForTab } = useSession();
     const [discovery, setDiscovery] = useState<Discovery>(DISABLED_DISCOVERY);
     const [attempt, setAttempt] = useState(0);
     const credential = useRef<FlowCredential | null>(null);
@@ -623,7 +646,7 @@ export function PopFlowProvider({
             }
             const pending = inFlight.current;
             if (pending !== null && pending.orgId === orgId) return pending.promise;
-            const promise = exchangePopFlowAccess(signal).then((access) => {
+            const promise = exchangeAccessWithRetry(signal, refreshForTab).then((access) => {
                 const next: FlowCredential = {
                     orgId,
                     tenant: access.tenant,
@@ -641,7 +664,7 @@ export function PopFlowProvider({
                 if (inFlight.current === entry) inFlight.current = null;
             }
         },
-        [orgId],
+        [orgId, refreshForTab],
     );
 
     const refresh = useCallback(() => setAttempt((current) => current + 1), []);

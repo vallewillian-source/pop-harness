@@ -63,6 +63,7 @@ type TestSession = {
 const state = vi.hoisted(() => ({
     session: null as TestSession | null,
     canAdmin: true,
+    refreshForTab: null as null | (() => Promise<string | null>),
 }));
 
 vi.mock("../session/Session", () => ({
@@ -70,6 +71,7 @@ vi.mock("../session/Session", () => ({
         session: state.session,
         canAdmin: state.canAdmin,
         signOut: () => undefined,
+        refreshForTab: state.refreshForTab ?? undefined,
     }),
 }));
 
@@ -316,6 +318,7 @@ beforeEach(() => {
     setLocale("en-US");
     state.session = { ...session(), token: HUMAN_TOKEN };
     state.canAdmin = true;
+    state.refreshForTab = null;
     setToken(HUMAN_TOKEN);
     window.localStorage.clear();
     window.localStorage.setItem("poph-console.rail", "expanded");
@@ -473,6 +476,97 @@ describe("POP Flow discovery", () => {
             expect(screen.getByTestId("status")).toHaveTextContent("unavailable:access_denied");
         });
         expect(server.callsFor("GET", "/v1/pop-flow/")).toHaveLength(0);
+    });
+
+    it("re-asserts the tab organization and retries flow-access once after a 403", async () => {
+        const renewed = "human_token_2";
+        state.refreshForTab = vi.fn(async () => {
+            setToken(renewed);
+            return renewed;
+        });
+        let exchanges = 0;
+        const server = new FakeServer()
+            .respond("GET", "/admin/v1/ui-config", json(CONFIG))
+            .respond("GET", "/_pop-flow/manifest.json", json(manifest()))
+            .respond("POST", "/v1/auth/flow-access", () => {
+                exchanges += 1;
+                if (exchanges === 1) {
+                    return json({ code: "forbidden", message: "stale organization" }, 403);
+                }
+                return json({ access_token: FLOW_TOKEN, expires_in: 60 });
+            })
+            .respond("GET", `/v1/pop-flow/orgs/${TENANT}/capabilities`, json(capability()))
+            .install();
+        renderProvider(server);
+
+        await waitFor(() => {
+            expect(screen.getByTestId("status")).toHaveTextContent("ready:");
+        });
+        expect(state.refreshForTab).toHaveBeenCalledTimes(1);
+        const calls = server.callsFor("POST", "/v1/auth/flow-access");
+        expect(calls).toHaveLength(2);
+        expect(calls[0]?.headers["authorization"]).toBe(`Bearer ${HUMAN_TOKEN}`);
+        expect(calls[1]?.headers["authorization"]).toBe(`Bearer ${renewed}`);
+    });
+
+    it("surfaces a second flow-access 403 after the tab refresh", async () => {
+        const renewed = "human_token_2";
+        state.refreshForTab = vi.fn(async () => {
+            setToken(renewed);
+            return renewed;
+        });
+        const server = new FakeServer()
+            .respond("GET", "/admin/v1/ui-config", json(CONFIG))
+            .respond("GET", "/_pop-flow/manifest.json", json(manifest()))
+            .respond("POST", "/v1/auth/flow-access", () =>
+                json({ code: "forbidden", message: "still denied" }, 403),
+            )
+            .respond("GET", `/v1/pop-flow/orgs/${TENANT}/capabilities`, json(capability()))
+            .install();
+        renderProvider(server);
+
+        await waitFor(() => {
+            expect(screen.getByTestId("status")).toHaveTextContent("unavailable:access_denied");
+        });
+        expect(state.refreshForTab).toHaveBeenCalledTimes(1);
+        expect(server.callsFor("POST", "/v1/auth/flow-access")).toHaveLength(2);
+        expect(server.callsFor("GET", "/v1/pop-flow/")).toHaveLength(0);
+    });
+
+    it("does not retry flow-access when the tab refresh yields no token", async () => {
+        state.refreshForTab = vi.fn(async () => null);
+        const server = new FakeServer()
+            .respond("GET", "/admin/v1/ui-config", json(CONFIG))
+            .respond("GET", "/_pop-flow/manifest.json", json(manifest()))
+            .respond("POST", "/v1/auth/flow-access", () =>
+                json({ code: "forbidden", message: "denied" }, 403),
+            )
+            .install();
+        renderProvider(server);
+
+        await waitFor(() => {
+            expect(screen.getByTestId("status")).toHaveTextContent("unavailable:access_denied");
+        });
+        expect(state.refreshForTab).toHaveBeenCalledTimes(1);
+        expect(server.callsFor("POST", "/v1/auth/flow-access")).toHaveLength(1);
+    });
+
+    it("does not run the tab refresh for a 401 from flow-access", async () => {
+        state.refreshForTab = vi.fn(async () => HUMAN_TOKEN);
+        const server = new FakeServer()
+            .respond("GET", "/admin/v1/ui-config", json(CONFIG))
+            .respond("GET", "/_pop-flow/manifest.json", json(manifest()))
+            .respond("POST", "/v1/auth/flow-access", () =>
+                json({ code: "unauthorized", message: "expired" }, 401),
+            )
+            .install();
+        renderProvider(server);
+
+        await waitFor(() => {
+            expect(screen.getByTestId("status")).toHaveTextContent("unavailable:access_denied");
+        });
+        expect(state.refreshForTab).not.toHaveBeenCalled();
+        expect(server.callsFor("POST", "/v1/auth/flow-access")).toHaveLength(1);
     });
 
     it("surfaces a tenant divergence declared by the exchange", async () => {

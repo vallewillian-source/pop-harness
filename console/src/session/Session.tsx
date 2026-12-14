@@ -22,7 +22,6 @@ import { translate } from "../i18n";
 import {
     canAdmin as levelCanAdmin,
     canWrite as levelCanWrite,
-    highestRole,
     isAccessLevel,
     isSessionRole,
     levelForRole,
@@ -34,10 +33,28 @@ import {
     logoutHumanSession,
     refreshHumanSession,
     signupWithPassword,
+    switchOrg,
+    waitForPendingRefresh,
     type HumanAuth,
     type SignupPayload,
     type HumanUser,
 } from "./human";
+import {
+    OrgSwitchError,
+    activeRole,
+    buildMemberships,
+    clearActiveTenant,
+    clearOrgNotice,
+    decodeTokenOrgId,
+    findActiveOrg,
+    navigateToOrgHome,
+    orgHomePath,
+    readActiveTenant,
+    writeActiveTenant,
+    writeOrgNotice,
+    type Membership,
+    type OrgNoticeReason,
+} from "./organization";
 import { eraseFragment, readFragmentToken } from "./externalLogin";
 import { useUiConfig, useUiConfigReady } from "../ui/UiConfigProvider";
 
@@ -66,6 +83,10 @@ type Context = {
     "canWrite": boolean;
     "canAdmin": boolean;
     "externalLoginFailed": boolean;
+    "memberships": Membership[];
+    "switching": boolean;
+    "switchOrganization": (tenantId: string) => Promise<void>;
+    "refreshForTab": () => Promise<string | null>;
     "signIn": (token: string) => Promise<Session>;
     "signInWithPassword": (
         email: string,
@@ -87,8 +108,8 @@ function tokenScope(token: string, orgs: Org[]): Scope {
     return orgs.length > 1 ? "global" : "org";
 }
 
-function humanRole(user: HumanUser): SessionRole | null {
-    return highestRole(user.organizations.flatMap((organization) => organization.roles));
+function humanRole(auth: HumanAuth, orgs: Org[]): SessionRole | null {
+    return activeRole(auth.user, orgs, decodeTokenOrgId(auth.access_token));
 }
 
 function tokenSession(token: string, orgs: Org[]): Session {
@@ -104,7 +125,7 @@ function tokenSession(token: string, orgs: Org[]): Session {
 }
 
 function humanSession(auth: HumanAuth, orgs: Org[]): Session {
-    const role = humanRole(auth.user);
+    const role = humanRole(auth, orgs);
     return {
         token: auth.access_token,
         scope: tokenScope(auth.access_token, orgs),
@@ -188,6 +209,45 @@ async function loadOrgs(closeSession = false): Promise<Org[]> {
     return list.items;
 }
 
+async function loadOrgsWithToken(token: string): Promise<Org[]> {
+    let response: Response;
+    try {
+        response = await fetch("/admin/v1/orgs?limit=200", {
+            headers: { accept: "application/json", authorization: `Bearer ${token}` },
+        });
+    } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new ApiError(0, "network", translate("client.networkError", { reason }));
+    }
+    const text = await response.text();
+    let body: unknown;
+    if (text !== "") {
+        try {
+            body = JSON.parse(text) as unknown;
+        } catch {
+            body = undefined;
+        }
+    }
+    if (!response.ok) {
+        const payload = body as { code?: unknown; message?: unknown } | undefined;
+        const code = typeof payload?.code === "string" ? payload.code : `http_${response.status}`;
+        const message =
+            typeof payload?.message === "string" && payload.message !== ""
+                ? payload.message
+                : translate("client.httpError", { status: response.status });
+        throw new ApiError(response.status, code, message);
+    }
+    const list = body as OrgList | undefined;
+    return Array.isArray(list?.items) ? list.items : [];
+}
+
+type RefreshStep = {
+    auth: HumanAuth;
+    "navigated": boolean;
+};
+
+const NEVER: Promise<void> = new Promise<void>(() => undefined);
+
 export const LAST_ORG_STORAGE_KEY = "poph-console.lastOrgId";
 
 function readLastOrgId(): string | null {
@@ -231,6 +291,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const sessionRef = useRef<Session | null>(session);
     const alive = useRef(true);
     const booted = useRef(false);
+    const [switching, setSwitching] = useState(false);
+    const switchingRef = useRef(false);
+    const renewRef = useRef<Promise<string | null> | null>(null);
 
     useEffect(() => {
         sessionRef.current = session;
@@ -244,6 +307,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         }
         setToken(null);
         saveToTab(null);
+        clearActiveTenant();
+        clearOrgNotice();
         sessionRef.current = null;
         setSession(null);
     }, []);
@@ -256,28 +321,83 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return () => whenExpired(null);
     }, [signOut]);
 
-    const renew = useCallback(async (): Promise<string | null> => {
-        if (sessionRef.current === null || sessionRef.current.kind !== "human") return null;
-        try {
-            const auth = await refreshHumanSession();
-            setToken(auth.access_token);
-            setSession((current) => {
-                if (current === null || current.kind !== "human") return current;
-                const next = humanSession(auth, current.orgs);
-                saveToTab(next);
-                sessionRef.current = next;
-                return next;
-            });
-            return auth.access_token;
-        } catch {
-            return null;
+    const adoptTokenOrg = useCallback(
+        async (auth: HumanAuth, tokenOrg: string, reason: OrgNoticeReason): Promise<RefreshStep> => {
+            writeActiveTenant(tokenOrg);
+            writeOrgNotice(reason);
+            let target = "/";
+            try {
+                const orgs = await loadOrgsWithToken(auth.access_token);
+                const org = findActiveOrg(orgs, tokenOrg);
+                if (org !== undefined) target = orgHomePath(org.id);
+            } catch {
+                target = "/";
+            }
+            window.location.assign(target);
+            return { auth, "navigated": true };
+        },
+        [],
+    );
+
+    const refreshForTabStep = useCallback(async (): Promise<RefreshStep> => {
+        const auth = await refreshHumanSession();
+        const tokenOrg = decodeTokenOrgId(auth.access_token);
+        const tabOrg = readActiveTenant();
+        if (tokenOrg === null || tabOrg === null || tokenOrg === tabOrg) {
+            if (tabOrg === null && tokenOrg !== null) {
+                writeActiveTenant(tokenOrg);
+            }
+            return { auth, "navigated": false };
         }
-    }, []);
+        const stillMember = auth.user.organizations.some(
+            (organization) => organization.org_id === tabOrg,
+        );
+        if (!stillMember) {
+            return adoptTokenOrg(auth, tokenOrg, "access-ended");
+        }
+        try {
+            const switched = await switchOrg(tabOrg, auth.access_token);
+            return {
+                auth: { ...auth, access_token: switched.access_token },
+                "navigated": false,
+            };
+        } catch {
+            return adoptTokenOrg(auth, tokenOrg, "switch-failed");
+        }
+    }, [adoptTokenOrg]);
+
+    const refreshForTab = useCallback(async (): Promise<string | null> => {
+        if (sessionRef.current === null || sessionRef.current.kind !== "human") return null;
+        const promise = (async (): Promise<string | null> => {
+            try {
+                const step = await refreshForTabStep();
+                setToken(step.auth.access_token);
+                if (!step.navigated) {
+                    setSession((current) => {
+                        if (current === null || current.kind !== "human") return current;
+                        const next = humanSession(step.auth, current.orgs);
+                        saveToTab(next);
+                        sessionRef.current = next;
+                        return next;
+                    });
+                }
+                return step.auth.access_token;
+            } catch {
+                return null;
+            }
+        })();
+        renewRef.current = promise;
+        try {
+            return await promise;
+        } finally {
+            if (renewRef.current === promise) renewRef.current = null;
+        }
+    }, [refreshForTabStep]);
 
     useEffect(() => {
-        setRefreshHandler(renew);
+        setRefreshHandler(refreshForTab);
         return () => setRefreshHandler(null);
-    }, [renew]);
+    }, [refreshForTab]);
 
     const signIn = useCallback(async (token: string) => {
         const clean = token.trim();
@@ -285,6 +405,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             throw new ApiError(400, "empty_token", translate("login.emptyToken"));
         }
         setToken(clean);
+        clearActiveTenant();
+        clearOrgNotice();
         try {
             const orgs = await loadOrgs();
             const copy = tokenSession(clean, orgs);
@@ -305,6 +427,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         try {
             const orgs = await loadOrgs();
             const copy = humanSession(auth, orgs);
+            const tokenOrg = decodeTokenOrgId(auth.access_token);
+            if (tokenOrg !== null) {
+                writeActiveTenant(tokenOrg);
+            } else {
+                clearActiveTenant();
+            }
+            clearOrgNotice();
             saveToTab(copy);
             sessionRef.current = copy;
             setSession(copy);
@@ -332,6 +461,85 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         async (payload: SignupPayload) => adoptHuman(await signupWithPassword(payload)),
         [adoptHuman],
     );
+
+    const switchOrganization = useCallback(async (tenantId: string): Promise<void> => {
+        if (switchingRef.current) {
+            throw new OrgSwitchError("already-switching");
+        }
+        const current = sessionRef.current;
+        if (current === null || current.kind !== "human") {
+            throw new OrgSwitchError("no-human-session");
+        }
+        const previousTenant =
+            readActiveTenant() ?? decodeTokenOrgId(current.token) ?? decodeTokenOrgId(getToken());
+        switchingRef.current = true;
+        setSwitching(true);
+        let navigated = false;
+        try {
+            if (renewRef.current !== null) {
+                await renewRef.current;
+            }
+            await waitForPendingRefresh();
+            if (sessionRef.current === null || sessionRef.current.kind !== "human") {
+                throw new OrgSwitchError("no-human-session");
+            }
+            const pinNow = readActiveTenant();
+            if (previousTenant !== null && pinNow !== null && pinNow !== previousTenant) {
+                throw new OrgSwitchError("switch-failed");
+            }
+            const bearer = getToken() ?? current.token;
+            if (bearer === null || bearer === "") {
+                throw new OrgSwitchError("switch-failed");
+            }
+            let switched: Awaited<ReturnType<typeof switchOrg>>;
+            try {
+                switched = await switchOrg(tenantId, bearer);
+            } catch (error) {
+                if (error instanceof ApiError && error.status === 403) {
+                    throw new OrgSwitchError("not-a-member", error);
+                }
+                throw new OrgSwitchError("switch-failed", error);
+            }
+            writeActiveTenant(tenantId);
+            let org: Org | undefined;
+            let lookupFailure: unknown = null;
+            let unmapped = false;
+            try {
+                const named = decodeTokenOrgId(switched.access_token);
+                if (named !== null && named !== tenantId) {
+                    throw new ApiError(502, "tenant_mismatch", translate("client.httpError", { status: 502 }));
+                }
+                const orgs = await loadOrgsWithToken(switched.access_token);
+                org = orgs.find((candidate) => candidate.external_tenant_id === tenantId);
+                if (org === undefined) unmapped = true;
+            } catch (error) {
+                lookupFailure = error;
+            }
+            if (org === undefined) {
+                if (previousTenant !== null) {
+                    try {
+                        await switchOrg(previousTenant, switched.access_token);
+                    } catch {
+                    }
+                    writeActiveTenant(previousTenant);
+                } else {
+                    clearActiveTenant();
+                }
+                if (lookupFailure !== null) {
+                    throw new OrgSwitchError("lookup-failed", lookupFailure);
+                }
+                throw new OrgSwitchError(unmapped ? "org-not-mapped" : "lookup-failed");
+            }
+            navigated = true;
+            navigateToOrgHome(org.id);
+            return await NEVER;
+        } finally {
+            if (!navigated) {
+                switchingRef.current = false;
+                setSwitching(false);
+            }
+        }
+    }, []);
 
     useEffect(() => {
         alive.current = true;
@@ -367,14 +575,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
                 if (alive.current) setBooting(false);
                 return;
             }
+            let navigated = false;
             try {
-                const auth = await refreshHumanSession();
+                const step = await refreshForTabStep();
+                navigated = step.navigated;
                 if (!alive.current) return;
                 if (sessionRef.current !== null) return;
-                setToken(auth.access_token);
+                if (step.navigated) return;
+                setToken(step.auth.access_token);
                 const orgs = await loadOrgs();
                 if (!alive.current || sessionRef.current !== null) return;
-                const restored = humanSession(auth, orgs);
+                const restored = humanSession(step.auth, orgs);
                 saveToTab(restored);
                 sessionRef.current = restored;
                 setSession(restored);
@@ -387,12 +598,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
                     setExpired(error instanceof ApiError && error.unauthorized);
                 }
             } finally {
-                if (alive.current) setBooting(false);
+                if (alive.current && !navigated) setBooting(false);
             }
         }
 
         void boot();
-    }, [config.token_param, configReady, initial, signIn]);
+    }, [config.token_param, configReady, initial, refreshForTabStep, signIn]);
 
     const reloadOrgs = useCallback(async () => {
         const orgs = await loadOrgs(true);
@@ -407,6 +618,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const clearExpiryNotice = useCallback(() => setExpired(false), []);
 
     const level = session?.level ?? "read";
+    const memberships = useMemo<Membership[]>(() => {
+        if (session === null || session.kind !== "human" || session.user === null) return [];
+        return buildMemberships(
+            session.user,
+            session.orgs,
+            decodeTokenOrgId(session.token),
+        );
+    }, [session]);
     const value = useMemo<Context>(
         () => ({
             session,
@@ -417,6 +636,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             "canWrite": levelCanWrite(level),
             "canAdmin": levelCanAdmin(level),
             "externalLoginFailed": externalLoginFailed,
+            "memberships": memberships,
+            "switching": switching,
+            "switchOrganization": switchOrganization,
+            "refreshForTab": refreshForTab,
             "signIn": signIn,
             "signInWithPassword": signInWithPassword,
             "signUp": signUp,
@@ -431,6 +654,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             booting,
             externalLoginFailed,
             level,
+            memberships,
+            switching,
+            switchOrganization,
+            refreshForTab,
             signIn,
             signInWithPassword,
             signUp,
