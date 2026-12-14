@@ -1,9 +1,14 @@
+pub mod avatar;
 pub mod client;
 pub mod error;
 pub mod integration;
 pub mod text;
 pub mod webhook;
 
+pub use avatar::{
+    AVATAR_DOWNLOAD_TIMEOUT, AvatarError, CdnPolicy, MAX_AVATAR_BYTES, MAX_AVATAR_DIMENSION,
+    ValidatedImage, download, oe_expired, validate,
+};
 pub use client::{
     ATTACHMENT_CAP, ConfigEvolution, DEFAULT_BODY_CAP, DownloadedAttachment, EvolutionClient,
     Pairing, REACTION_PAGE_SIZE, ReactionKey, ReactionPage, ReactionSent,
