@@ -533,7 +533,7 @@ describe("POP Flow discovery", () => {
         expect(server.callsFor("GET", "/v1/pop-flow/")).toHaveLength(0);
     });
 
-    it("does not retry flow-access when the tab refresh yields no token", async () => {
+    it("does not retry flow-access when the tab refresh navigates to the token organization", async () => {
         state.refreshForTab = vi.fn(async () => null);
         const server = new FakeServer()
             .respond("GET", "/admin/v1/ui-config", json(CONFIG))

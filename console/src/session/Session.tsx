@@ -294,6 +294,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const [switching, setSwitching] = useState(false);
     const switchingRef = useRef(false);
     const renewRef = useRef<Promise<string | null> | null>(null);
+    const navigationPendingRef = useRef(false);
 
     useEffect(() => {
         sessionRef.current = session;
@@ -309,12 +310,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         saveToTab(null);
         clearActiveTenant();
         clearOrgNotice();
+        navigationPendingRef.current = false;
         sessionRef.current = null;
         setSession(null);
     }, []);
 
     useEffect(() => {
         whenExpired(() => {
+            if (navigationPendingRef.current) return;
             setExpired(true);
             signOut();
         });
@@ -323,6 +326,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
     const adoptTokenOrg = useCallback(
         async (auth: HumanAuth, tokenOrg: string, reason: OrgNoticeReason): Promise<RefreshStep> => {
+            navigationPendingRef.current = true;
             writeActiveTenant(tokenOrg);
             writeOrgNotice(reason);
             let target = "/";
@@ -343,10 +347,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const auth = await refreshHumanSession();
         const tokenOrg = decodeTokenOrgId(auth.access_token);
         const tabOrg = readActiveTenant();
-        if (tokenOrg === null || tabOrg === null || tokenOrg === tabOrg) {
-            if (tabOrg === null && tokenOrg !== null) {
-                writeActiveTenant(tokenOrg);
+        if (tokenOrg !== null && tabOrg === null) {
+            const live = sessionRef.current;
+            if (
+                live !== null &&
+                live.kind === "human" &&
+                decodeTokenOrgId(live.token) !== tokenOrg
+            ) {
+                return adoptTokenOrg(auth, tokenOrg, "switch-failed");
             }
+            writeActiveTenant(tokenOrg);
+            return { auth, "navigated": false };
+        }
+        if (tokenOrg === null || tokenOrg === tabOrg) {
             return { auth, "navigated": false };
         }
         const stillMember = auth.user.organizations.some(
@@ -355,15 +368,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (!stillMember) {
             return adoptTokenOrg(auth, tokenOrg, "access-ended");
         }
+        if (tabOrg === null) return { auth, "navigated": false };
+        let switched: Awaited<ReturnType<typeof switchOrg>>;
         try {
-            const switched = await switchOrg(tabOrg, auth.access_token);
-            return {
-                auth: { ...auth, access_token: switched.access_token },
-                "navigated": false,
-            };
+            switched = await switchOrg(tabOrg, auth.access_token);
         } catch {
             return adoptTokenOrg(auth, tokenOrg, "switch-failed");
         }
+        if (decodeTokenOrgId(switched.access_token) !== tabOrg) {
+            return adoptTokenOrg(auth, tokenOrg, "switch-failed");
+        }
+        return {
+            auth: { ...auth, access_token: switched.access_token },
+            "navigated": false,
+        };
     }, [adoptTokenOrg]);
 
     const refreshForTab = useCallback(async (): Promise<string | null> => {
@@ -371,16 +389,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const promise = (async (): Promise<string | null> => {
             try {
                 const step = await refreshForTabStep();
+                if (step.navigated) return null;
+                navigationPendingRef.current = false;
                 setToken(step.auth.access_token);
-                if (!step.navigated) {
-                    setSession((current) => {
-                        if (current === null || current.kind !== "human") return current;
-                        const next = humanSession(step.auth, current.orgs);
-                        saveToTab(next);
-                        sessionRef.current = next;
-                        return next;
-                    });
-                }
+                setSession((current) => {
+                    if (current === null || current.kind !== "human") return current;
+                    const next = humanSession(step.auth, current.orgs);
+                    saveToTab(next);
+                    sessionRef.current = next;
+                    return next;
+                });
                 return step.auth.access_token;
             } catch {
                 return null;
@@ -424,6 +442,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
     const adoptHuman = useCallback(async (auth: HumanAuth) => {
         setToken(auth.access_token);
+        clearActiveTenant();
+        clearOrgNotice();
         try {
             const orgs = await loadOrgs();
             const copy = humanSession(auth, orgs);

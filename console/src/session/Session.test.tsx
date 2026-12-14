@@ -667,4 +667,230 @@ describe("active organization", () => {
         expect(window.sessionStorage.getItem("poph-console.activeTenant")).toBeNull();
         expect(server.callsFor("POST", "/v1/auth/logout")).toHaveLength(1);
     });
+
+    it("does not leave a stale pin or notice when adopting a session fails to load orgs", async () => {
+        pinTenant(TENANT_A);
+        window.sessionStorage.setItem("poph-console.orgNotice", "access-ended");
+        new FakeServer()
+            .respond("POST", "/v1/auth/refresh", {
+                status: 401,
+                body: { error: "invalid authentication" },
+            })
+            .respond("GET", "/admin/v1/orgs", {
+                status: 500,
+                body: { code: "internal", message: "boom" },
+            })
+            .install();
+        build();
+
+        expect(await screen.findByText("none")).toBeInTheDocument();
+        await userEvent.click(screen.getByRole("button", { name: "adopt session" }));
+        await waitFor(() =>
+            expect(window.sessionStorage.getItem("poph-console.activeTenant")).toBeNull(),
+        );
+        expect(window.sessionStorage.getItem("poph-console.orgNotice")).toBeNull();
+        expect(screen.getByTestId("probe")).toHaveTextContent("none");
+    });
+
+    it("adopts on a 401 renew without retrying the original request with the foreign token", async () => {
+        const location = stubLocation("https://console.example.com/orgs/org_1/inicio");
+        pinTenant(TENANT_A);
+        const onlyB = [{ org_id: TENANT_B, name: "Beta", roles: ["viewer"] }];
+        let refreshes = 0;
+        let orgCalls = 0;
+        const server = new FakeServer()
+            .respond("POST", "/v1/auth/refresh", () => {
+                refreshes += 1;
+                return {
+                    status: 200,
+                    body: tenantAuth(refreshes === 1 ? TOKEN_A : TOKEN_B, refreshes === 1 ? BOTH_MEMBERSHIPS : onlyB),
+                };
+            })
+            .respond("POST", "/v1/auth/switch-org", () => switchingAuth(TOKEN_A))
+            .respond("GET", "/admin/v1/orgs", (call) => {
+                orgCalls += 1;
+                if ((call.headers["authorization"] ?? "").includes(TOKEN_B)) {
+                    return { status: 200, body: { items: [HARNESS_B], next_cursor: null } };
+                }
+                if (orgCalls === 2) {
+                    return { status: 401, body: { error: "unauthorized" } };
+                }
+                return { status: 200, body: { items: [HARNESS_A], next_cursor: null } };
+            })
+            .install();
+        build();
+
+        expect(await screen.findByText("human:owner:admin:admin:write")).toBeInTheDocument();
+        await userEvent.click(screen.getByRole("button", { name: "reload orgs" }));
+
+        await waitFor(() =>
+            expect(location.assign).toHaveBeenCalledWith("/orgs/org_2/inicio"),
+        );
+        const orgsCalls = server.callsFor("GET", "/admin/v1/orgs");
+        expect(orgsCalls).toHaveLength(3);
+        expect(orgsCalls[0]?.headers["authorization"]).toBe(`Bearer ${TOKEN_A}`);
+        expect(orgsCalls[1]?.headers["authorization"]).toBe(`Bearer ${TOKEN_A}`);
+        expect(orgsCalls[2]?.headers["authorization"]).toBe(`Bearer ${TOKEN_B}`);
+        expect(server.callsFor("POST", "/v1/auth/switch-org")).toHaveLength(0);
+        expect(getToken()).toBe(TOKEN_A);
+        expect(screen.getByTestId("probe")).toHaveTextContent("human:owner:admin:admin:write");
+        expect(window.sessionStorage.getItem("poph-console.activeTenant")).toBe(TENANT_B);
+        expect(window.sessionStorage.getItem("poph-console.orgNotice")).toBe("access-ended");
+    });
+
+    it("navigates instead of swapping in place after a rollback with no previous tenant", async () => {
+        const location = stubLocation("https://console.example.com/orgs/org_1/inicio");
+        let refreshes = 0;
+        let legacyCalls = 0;
+        const server = new FakeServer()
+            .respond("POST", "/v1/auth/refresh", () => {
+                refreshes += 1;
+                return {
+                    status: 200,
+                    body: tenantAuth(refreshes === 1 ? "human_access" : TOKEN_B, BOTH_MEMBERSHIPS),
+                };
+            })
+            .respond("POST", "/v1/auth/switch-org", {
+                status: 200,
+                body: { access_token: "switched_opaque", token_type: "Bearer", expires_in: 600 },
+            })
+            .respond("GET", "/admin/v1/orgs", (call) => {
+                const authorization = call.headers["authorization"] ?? "";
+                if (authorization.includes("switched_opaque")) {
+                    return { status: 200, body: { items: [], next_cursor: null } };
+                }
+                if (authorization.includes(TOKEN_B)) {
+                    return { status: 200, body: { items: [HARNESS_B], next_cursor: null } };
+                }
+                legacyCalls += 1;
+                if (legacyCalls === 1) {
+                    return { status: 200, body: { items: ORGS, next_cursor: null } };
+                }
+                return { status: 401, body: { error: "unauthorized" } };
+            })
+            .install();
+        build();
+
+        expect(await screen.findByText("human:none:read:limited:read")).toBeInTheDocument();
+        await userEvent.click(screen.getByRole("button", { name: "switch B" }));
+        await waitFor(() =>
+            expect(screen.getByTestId("switch-error")).toHaveTextContent("org-not-mapped"),
+        );
+        expect(window.sessionStorage.getItem("poph-console.activeTenant")).toBeNull();
+        expect(location.assign).not.toHaveBeenCalled();
+
+        await userEvent.click(screen.getByRole("button", { name: "reload orgs" }));
+        await waitFor(() =>
+            expect(location.assign).toHaveBeenCalledWith("/orgs/org_2/inicio"),
+        );
+        expect(window.sessionStorage.getItem("poph-console.activeTenant")).toBe(TENANT_B);
+        expect(window.sessionStorage.getItem("poph-console.orgNotice")).toBe("switch-failed");
+        expect(getToken()).toBe("human_access");
+        expect(screen.getByTestId("probe")).toHaveTextContent("human:none:read:limited:read");
+        const tokenBCalls = server
+            .callsFor("GET", "/admin/v1/orgs")
+            .filter((call) => (call.headers["authorization"] ?? "").includes(TOKEN_B));
+        expect(tokenBCalls).toHaveLength(1);
+    });
+
+    function gateFetch(predicate: (url: string) => boolean) {
+        const realFetch = globalThis.fetch;
+        let releaseGate: () => void = () => undefined;
+        const gate = new Promise<void>((resolve) => {
+            releaseGate = resolve;
+        });
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+                const url =
+                    typeof input === "string"
+                        ? input
+                        : input instanceof URL
+                          ? input.toString()
+                          : input.url;
+                if (predicate(url)) await gate;
+                return realFetch(input, init);
+            }),
+        );
+        return { release: () => releaseGate() };
+    }
+
+    it("waits for a pending refresh before switching organizations", async () => {
+        const location = stubLocation("https://console.example.com/orgs/org_1/inicio");
+        let refreshes = 0;
+        let orgCalls = 0;
+        const server = new FakeServer()
+            .respond("POST", "/v1/auth/refresh", () => {
+                refreshes += 1;
+                return { status: 200, body: tenantAuth(TOKEN_A, BOTH_MEMBERSHIPS) };
+            })
+            .respond("POST", "/v1/auth/switch-org", () => switchingAuth(TOKEN_B))
+            .respond("GET", "/admin/v1/orgs", (call) => {
+                orgCalls += 1;
+                if ((call.headers["authorization"] ?? "").includes(TOKEN_B)) {
+                    return { status: 200, body: { items: [HARNESS_B], next_cursor: null } };
+                }
+                if (orgCalls === 2) {
+                    return { status: 401, body: { error: "unauthorized" } };
+                }
+                return { status: 200, body: { items: [HARNESS_A], next_cursor: null } };
+            })
+            .install();
+        build();
+
+        expect(await screen.findByText("human:owner:admin:admin:write")).toBeInTheDocument();
+        let armed = false;
+        const gate = gateFetch((url) => armed && url.includes("/v1/auth/refresh"));
+        armed = true;
+        await userEvent.click(screen.getByRole("button", { name: "reload orgs" }));
+        await waitFor(() => expect(server.callsFor("GET", "/admin/v1/orgs")).toHaveLength(2));
+        await userEvent.click(screen.getByRole("button", { name: "switch B" }));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(server.callsFor("POST", "/v1/auth/switch-org")).toHaveLength(0);
+        gate.release();
+
+        await waitFor(() =>
+            expect(location.assign).toHaveBeenCalledWith("/orgs/org_2/inicio"),
+        );
+        expect(server.callsFor("POST", "/v1/auth/refresh")).toHaveLength(2);
+        const switches = server.callsFor("POST", "/v1/auth/switch-org");
+        expect(switches).toHaveLength(1);
+        expect(switches[0]?.headers["authorization"]).toBe(`Bearer ${TOKEN_A}`);
+        expect(switches[0]?.body).toEqual({ org_id: TENANT_B });
+    });
+
+    it("rejects a second switch while one is already in progress", async () => {
+        const location = stubLocation("https://console.example.com/orgs/org_1/inicio");
+        const server = new FakeServer()
+            .respond("POST", "/v1/auth/refresh", {
+                status: 200,
+                body: tenantAuth(TOKEN_A, BOTH_MEMBERSHIPS),
+            })
+            .respond("POST", "/v1/auth/switch-org", () => switchingAuth(TOKEN_B))
+            .respond("GET", "/admin/v1/orgs", (call) => ({
+                status: 200,
+                body: {
+                    items: orgsForToken((call.headers["authorization"] ?? "").replace("Bearer ", "")),
+                    next_cursor: null,
+                },
+            }))
+            .install();
+        build();
+
+        expect(await screen.findByText("human:owner:admin:admin:write")).toBeInTheDocument();
+        const gate = gateFetch((url) => url.includes("/v1/auth/switch-org"));
+        await userEvent.click(screen.getByRole("button", { name: "switch B" }));
+        await waitFor(() => expect(screen.getByTestId("switching")).toHaveTextContent("switching"));
+        await userEvent.click(screen.getByRole("button", { name: "switch B" }));
+        await waitFor(() =>
+            expect(screen.getByTestId("switch-error")).toHaveTextContent("already-switching"),
+        );
+        expect(server.callsFor("POST", "/v1/auth/switch-org")).toHaveLength(0);
+        gate.release();
+
+        await waitFor(() =>
+            expect(location.assign).toHaveBeenCalledWith("/orgs/org_2/inicio"),
+        );
+        expect(server.callsFor("POST", "/v1/auth/switch-org")).toHaveLength(1);
+    });
 });
