@@ -243,16 +243,21 @@ open organisation and the trail starts showing `Organisations / <org> / Agents /
 and the empty state says where to create today (`poph agent create` or the API). Situation, default department (name
 resolved by `GET …/departments`) and version appear in the table.
 
-**Instructions tab** — structured form on the left and markdown preview on the right:
+**Instructions tab** — structured form on the left and a compact, collapsible preview of the saved markdown as a
+secondary side card:
 
+- **Layout:** on wide screens (above 1180 px) the preview is a narrow side card that sticks near the top of the
+ viewport; at 1180 px and narrower it moves below the form. It starts collapsed and expands through its "Show full
+ text" toggle ("Collapse preview" brings it back); the full markdown stays in the DOM for assistive technology and
+ the body scrolls when expanded. On a clean screen the save state is a quiet status line; the sticky action bar
+ appears only when there are unsaved changes.
 - **Reading:** `GET …/agents/{id}/instructions/current`. `404` means that the agent has no instructions yet: the
  screen opens with the defaults of the contract and already fills the assistant name with the agent name. Knowledge
  base and catalogue come enabled by default; the other tools do not.
 - **Writing:** `POST …/instructions` when it does not exist (the expected version is `0`), `PATCH
  …/instructions/current` with `If-Match: <version read>` when it exists. The body sends **only `structured`**; the
  server composes the markdown and returns `markdown` + `version`, which the screen adopts.
-- **Preview:** it is the `markdown` the server returns — the Console never reassembles the text. "Refresh preview" rereads the server; with a pending edit, the preview shows the last saved version and a notice
- explains that.
+- **Preview:** it is the `markdown` the server returns — the Console never reassembles the text. "Refresh preview" rereads the server; with a pending edit, the preview shows the last saved version and its caption says that.
 - **Version conflict:** `428` (without `If-Match`) and `412 version_conflict` are handled. On the `412` the screen
  rereads the instructions, starts using the current version and **keeps the draft** with the notice "someone else saved the instructions before you (now at version N)".
 - **Unsaved changes:** changing screen through any internal link (rail, trail, agent list), changing the organisation
@@ -1421,7 +1426,7 @@ Known limits of the Console today, consolidated from the screens above.
  migrating the router was out of scope.
 
 - **The preview does not follow the draft** (medium, when editing): it shows the saved text until the next save; the
- notice in the panel says that. Seeing the markdown of what is on the screen would require a composition route without
+ caption under the preview says that. Seeing the markdown of what is on the screen would require a composition route without
  writing, which does not exist.
 
 - **The preview was never edited by hand** (low): the screen sends only `structured`. The contract accepts pure
