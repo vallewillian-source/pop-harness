@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
@@ -79,6 +80,17 @@ fn captured_logs() -> Arc<Mutex<Vec<u8>>> {
     .clone()
 }
 
+fn reaction_log_lines(org: OrgId) -> Vec<String> {
+    let org = org.to_string();
+    let logs = captured_logs();
+    let text = String::from_utf8_lossy(&logs.lock().unwrap_or_else(|poison| poison.into_inner()))
+        .into_owned();
+    text.lines()
+        .filter(|line| line.contains("poph_server::reaction_sync") && line.contains(&org))
+        .map(str::to_owned)
+        .collect()
+}
+
 #[derive(Debug, Clone)]
 struct ReactionCall {
     instance: String,
@@ -90,6 +102,9 @@ struct FakeEvolution {
     calls: Arc<Mutex<Vec<ReactionCall>>>,
     responses: Arc<Mutex<HashMap<String, Vec<Value>>>>,
     failing: Arc<Mutex<HashSet<String>>>,
+    active: Arc<AtomicUsize>,
+    max_active: Arc<AtomicUsize>,
+    delay_ms: Arc<AtomicU64>,
 }
 
 impl FakeEvolution {
@@ -120,6 +135,23 @@ impl FakeEvolution {
             .unwrap_or_else(|poison| poison.into_inner())
             .insert(jid.to_owned());
     }
+
+    fn set_delay(&self, delay: Duration) {
+        self.delay_ms
+            .store(delay.as_millis() as u64, Ordering::SeqCst);
+    }
+
+    fn active(&self) -> usize {
+        self.active.load(Ordering::SeqCst)
+    }
+
+    fn max_active(&self) -> usize {
+        self.max_active.load(Ordering::SeqCst)
+    }
+
+    fn reset_concurrency(&self) {
+        self.max_active.store(0, Ordering::SeqCst);
+    }
 }
 
 async fn find_messages(
@@ -127,6 +159,8 @@ async fn find_messages(
     Path(instance): Path<String>,
     Json(body): Json<Value>,
 ) -> (StatusCode, Json<Value>) {
+    let active = evo.active.fetch_add(1, Ordering::SeqCst) + 1;
+    evo.max_active.fetch_max(active, Ordering::SeqCst);
     let jid = body["where"]["key"]["remoteJid"]
         .as_str()
         .unwrap_or_default()
@@ -138,41 +172,49 @@ async fn find_messages(
             instance,
             body: body.clone(),
         });
-    if evo
+    let delay = evo.delay_ms.load(Ordering::SeqCst);
+    if delay > 0 {
+        tokio::time::sleep(Duration::from_millis(delay)).await;
+    }
+    let response = if evo
         .failing
         .lock()
         .unwrap_or_else(|poison| poison.into_inner())
         .contains(&jid)
     {
-        return (
+        (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({
                 "message": "CANARY-LEAK 5511999990010@s.whatsapp.net 👍 CANARY-NAME"
             })),
-        );
-    }
-    let records = evo
-        .responses
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner())
-        .get(&jid)
-        .cloned()
-        .unwrap_or_default();
-    let page = body["page"].as_u64().unwrap_or(1).max(1) as usize;
-    let offset = body["offset"].as_u64().unwrap_or(50).max(1) as usize;
-    let start = (page - 1).saturating_mul(offset);
-    let slice: Vec<Value> = records.iter().skip(start).take(offset).cloned().collect();
-    (
-        StatusCode::OK,
-        Json(json!({
-            "messages": {
-                "total": records.len(),
-                "pages": 5,
-                "currentPage": page,
-                "records": slice
-            }
-        })),
-    )
+        )
+    } else {
+        let records = evo
+            .responses
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .get(&jid)
+            .cloned()
+            .unwrap_or_default();
+        let page = body["page"].as_u64().unwrap_or(1).max(1) as usize;
+        let offset = body["offset"].as_u64().unwrap_or(50).max(1) as usize;
+        let start = (page - 1).saturating_mul(offset);
+        let slice: Vec<Value> = records.iter().skip(start).take(offset).cloned().collect();
+        let pages = records.len().div_ceil(offset).max(1);
+        (
+            StatusCode::OK,
+            Json(json!({
+                "messages": {
+                    "total": records.len(),
+                    "pages": pages,
+                    "currentPage": page,
+                    "records": slice
+                }
+            })),
+        )
+    };
+    evo.active.fetch_sub(1, Ordering::SeqCst);
+    response
 }
 
 async fn fetch_instances(State(_evo): State<FakeEvolution>) -> Json<Value> {
@@ -228,6 +270,7 @@ struct Scenario {
     base: String,
     client: Client,
     disable: Option<oneshot::Sender<()>>,
+    server: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl Scenario {
@@ -337,6 +380,7 @@ impl Scenario {
                 .build()
                 .expect("HTTP client"),
             disable: None,
+            server: None,
         }
     }
 
@@ -419,7 +463,7 @@ impl Scenario {
             .expect("ephemeral port");
         let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
-        tokio::spawn(async move {
+        let server = tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, state, async {
                 let _ = signal.await;
             })
@@ -427,7 +471,17 @@ impl Scenario {
         });
         self.base = format!("http://{address}");
         self.disable = Some(disable);
+        self.server = Some(server);
         self.wait_until_up().await;
+    }
+
+    async fn shutdown(&mut self) {
+        if let Some(disable) = self.disable.take() {
+            let _ = disable.send(());
+        }
+        if let Some(server) = self.server.take() {
+            let _ = tokio::time::timeout(Duration::from_secs(5), server).await;
+        }
     }
 
     async fn wait_until_up(&self) {
@@ -581,6 +635,9 @@ impl Drop for Scenario {
     fn drop(&mut self) {
         if let Some(disable) = self.disable.take() {
             let _ = disable.send(());
+        }
+        if let Some(server) = self.server.take() {
+            server.abort();
         }
         let _ = fs::remove_dir_all(&self.folder);
     }
@@ -1908,6 +1965,15 @@ async fn reconciliation_bounds_pages_per_chat() {
         0
     );
     assert_eq!(reaction_events_count(&conn), 0);
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_reaction_dirty_chats",
+            []
+        ),
+        0,
+        "a complete multi-page chat is not left dirty"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1966,25 +2032,28 @@ async fn reconciliation_failure_logs_category_and_does_not_abort_other_chats() {
     expected.sort();
     assert_eq!(called, expected);
 
-    let logs = String::from_utf8_lossy(
-        &captured_logs()
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner()),
-    )
-    .into_owned();
-    let lines: Vec<&str> = logs
-        .lines()
-        .filter(|line| line.contains("poph_server::reaction_sync"))
-        .collect();
+    let conn = scenario.connection();
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_reaction_dirty_chats WHERE chat_key = '5511999990010'",
+            []
+        ),
+        1,
+        "a failed chat is re-marked dirty for the next pass"
+    );
+    drop(conn);
+
+    let lines = reaction_log_lines(scenario.org);
     assert!(!lines.is_empty(), "the failing chat left no log line");
+    assert!(
+        lines.iter().any(|line| line.contains("evolution_response")),
+        "no log line carries the reason category: {lines:?}"
+    );
     let org = scenario.org.to_string();
     for line in &lines {
         assert!(line.contains(&org), "log lacks the org: {line}");
         assert!(line.contains("loja"), "log lacks the instance: {line}");
-        assert!(
-            line.contains("evolution_response"),
-            "log lacks the reason category: {line}"
-        );
         for forbidden in [
             "CANARY",
             "5511999990010",
@@ -2116,4 +2185,530 @@ async fn connected_state_runs_one_reconciliation_pass_and_close_does_not() {
         scenario.fake.calls().is_empty(),
         "a disconnected state must not run reconciliation"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reconciliation_worker_ticks_periodically_and_stops_when_aborted() {
+    assert_eq!(
+        reaction_sync::RECONCILIATION_INTERVAL,
+        Duration::from_secs(60)
+    );
+    let scenario = Scenario::new("tick").await;
+    scenario.seed_channel(PHONE, "MSG-TICK-TARGET", JID);
+    scenario.fake.clear_calls();
+    let state = scenario.state();
+    let handle = reaction_sync::start_with_interval(&state, Duration::from_millis(100))
+        .expect("reconciliation worker");
+    scenario
+        .wait_for("first two reconciliation passes", || {
+            scenario.fake.calls().len() >= 2
+        })
+        .await;
+    let calls = scenario.fake.calls();
+    let windows: Vec<i64> = calls
+        .iter()
+        .map(|call| {
+            call.body["where"]["messageTimestamp"]["lte"]
+                .as_i64()
+                .expect("lte")
+                - call.body["where"]["messageTimestamp"]["gte"]
+                    .as_i64()
+                    .expect("gte")
+        })
+        .collect();
+    assert_eq!(
+        windows[0], REACTION_STARTUP_WINDOW_MS,
+        "the first pass is Startup"
+    );
+    assert!(
+        windows
+            .iter()
+            .skip(1)
+            .any(|window| *window == REACTION_PERIODIC_WINDOW_MS),
+        "a tick runs a Periodic pass: {windows:?}"
+    );
+    assert!(calls.iter().all(|call| call.instance == "loja"));
+    handle.abort();
+    let join = handle.await.expect_err("aborted worker");
+    assert!(join.is_cancelled(), "abort must cancel the worker");
+    scenario.fake.clear_calls();
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    assert!(
+        scenario.fake.calls().is_empty(),
+        "an aborted worker must not tick again"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn connected_flap_is_single_flight_and_coalesces_wakes() {
+    let mut scenario = Scenario::new("flap").await;
+    scenario.seed_channel(PHONE, "MSG-FLAP-TARGET", JID);
+    scenario.fake.clear_calls();
+    scenario.serve().await;
+    scenario
+        .wait_for("startup pass", || {
+            !scenario.fake.calls().is_empty() && scenario.fake.active() == 0
+        })
+        .await;
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    scenario.fake.clear_calls();
+    scenario.fake.reset_concurrency();
+    scenario.fake.set_delay(Duration::from_millis(300));
+    let first = scenario.deliver(state_event("open")).await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.raw);
+    scenario
+        .wait_for("first connected pass active", || {
+            scenario.fake.active() >= 1
+        })
+        .await;
+    let second = scenario.deliver(state_event("open")).await;
+    assert_eq!(second.status, StatusCode::OK, "{}", second.raw);
+    let third = scenario.deliver(state_event("open")).await;
+    assert_eq!(third.status, StatusCode::OK, "{}", third.raw);
+    scenario
+        .wait_for("second sequential pass", || {
+            scenario.fake.calls().len() >= 2
+        })
+        .await;
+    scenario
+        .wait_for("passes quiescent", || scenario.fake.active() == 0)
+        .await;
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    assert_eq!(
+        scenario.fake.max_active(),
+        1,
+        "two connected passes must not overlap"
+    );
+    assert_eq!(
+        scenario.fake.calls().len(),
+        2,
+        "a flap must not queue one pass per event"
+    );
+    assert!(
+        scenario
+            .fake
+            .calls()
+            .iter()
+            .all(|call| call.body["where"]["key"]["remoteJid"] == JID)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reconciliation_mark_written_mid_pass_survives() {
+    let scenario = Scenario::new("mid-pass-dirty").await;
+    let (conversation, _) = scenario.seed_channel(PHONE, "MSG-MID-DIRTY", JID);
+    scenario.fake.set_delay(Duration::from_millis(300));
+    scenario.fake.clear_calls();
+    let state = scenario.state();
+    let worker_state = scenario.state();
+    let task = tokio::spawn(async move {
+        reaction_sync::run_pass(&worker_state, ReactionChatScope::Periodic).await;
+    });
+    scenario
+        .wait_for("fetch in flight", || scenario.fake.active() >= 1)
+        .await;
+    scenario
+        .store
+        .reactions()
+        .mark_dirty(scenario.org, scenario.integration, PHONE)
+        .expect("marks dirty mid-pass");
+    task.await.expect("pass task");
+    let conn = scenario.connection();
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_reaction_dirty_chats WHERE chat_key = ?1",
+            [PHONE]
+        ),
+        1,
+        "a mark written during the pass survives"
+    );
+    conn.execute(
+        "UPDATE conversations
+            SET last_message_at = 1, updated_at = 1, created_at = 1
+          WHERE id = ?1",
+        [conversation.to_string()],
+    )
+    .expect("ages conversation");
+    drop(conn);
+    scenario.fake.clear_calls();
+    scenario.fake.set_delay(Duration::ZERO);
+    reaction_sync::run_pass(&state, ReactionChatScope::Periodic).await;
+    let calls = scenario.fake.calls();
+    assert_eq!(
+        calls.len(),
+        1,
+        "the aged chat is selected because its mid-pass mark survived"
+    );
+    assert_eq!(calls[0].body["where"]["key"]["remoteJid"], JID);
+    let conn = scenario.connection();
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_reaction_dirty_chats",
+            []
+        ),
+        0,
+        "a successful pass clears the mark it consumed"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reconciliation_keeps_dirty_when_pages_are_truncated() {
+    let scenario = Scenario::new("truncated").await;
+    let (conversation, message) = scenario.seed_channel(PHONE, "MSG-TRUNC-TARGET", JID);
+    let mut records = vec![reaction_record(
+        JID,
+        "EV-TRUNC-KNOWN",
+        "MSG-TRUNC-TARGET",
+        false,
+        "👍",
+        TS_MS,
+        "Ana Customer",
+    )];
+    for index in 0..299 {
+        records.push(reaction_record(
+            JID,
+            &format!("EV-TRUNC-{index}"),
+            "MSG-TRUNC-UNKNOWN",
+            true,
+            "❤️",
+            TS_MS + index,
+            "Account",
+        ));
+    }
+    scenario.fake.set_records(JID, records);
+    scenario.fake.clear_calls();
+    let state = scenario.state();
+    reaction_sync::run_pass(&state, ReactionChatScope::Startup).await;
+
+    let pages: Vec<u64> = scenario
+        .fake
+        .calls()
+        .iter()
+        .map(|call| call.body["page"].as_u64().expect("page"))
+        .collect();
+    assert_eq!(pages, vec![1, 2, 3, 4, 5]);
+    let view = scenario.view(scenario.org, conversation, message);
+    let (count, reactors) = route_reactions(&view, "👍").expect("known target applied");
+    assert_eq!(count, 1);
+    assert_eq!(
+        reactors,
+        vec![(ReactorKind::Contact, Some("Ana Customer".to_owned()))]
+    );
+    let conn = scenario.connection();
+    assert_eq!(reaction_events_count(&conn), 1);
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_reaction_dirty_chats WHERE chat_key = ?1",
+            [PHONE]
+        ),
+        1,
+        "truncation keeps the chat dirty"
+    );
+    conn.execute(
+        "UPDATE conversations
+            SET last_message_at = 1, updated_at = 1, created_at = 1
+          WHERE id = ?1",
+        [conversation.to_string()],
+    )
+    .expect("ages conversation");
+    drop(conn);
+
+    scenario.fake.clear_calls();
+    reaction_sync::run_pass(&state, ReactionChatScope::Periodic).await;
+    let pages: Vec<u64> = scenario
+        .fake
+        .calls()
+        .iter()
+        .map(|call| call.body["page"].as_u64().expect("page"))
+        .collect();
+    assert_eq!(
+        pages,
+        vec![1, 2, 3, 4, 5],
+        "the next pass retries the chat and stays bounded"
+    );
+    let conn = scenario.connection();
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM message_reaction_dirty_chats WHERE chat_key = ?1",
+            [PHONE]
+        ),
+        1
+    );
+    assert_eq!(
+        reaction_events_count(&conn),
+        1,
+        "replaying unchanged records emits nothing"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reconciliation_applies_lid_and_alias_chats() {
+    let lid = "100000000000001@lid";
+    let alias_lid = "100000000000002@lid";
+    let alias_jid = "5511999990001@s.whatsapp.net";
+    let scenario = Scenario::new("lid").await;
+    let (lid_conversation, lid_message) = scenario.seed_channel(lid, "MSG-LID-TARGET", lid);
+    let (alias_conversation, alias_message) =
+        scenario.seed_channel(PHONE_B, "MSG-LID-ALIAS-TARGET", alias_lid);
+    scenario.fake.set_records(
+        lid,
+        vec![reaction_record(
+            lid,
+            "EV-LID",
+            "MSG-LID-TARGET",
+            false,
+            "👍",
+            TS_MS,
+            "Ana LID",
+        )],
+    );
+    let alias_record = json!({
+        "id": "EV-LID-ALIAS",
+        "key": {
+            "id": "EV-LID-ALIAS",
+            "remoteJid": alias_lid,
+            "remoteJidAlt": alias_jid,
+            "fromMe": false
+        },
+        "pushName": "Alias Contact",
+        "messageType": "reactionMessage",
+        "message": {
+            "reactionMessage": {
+                "key": {
+                    "id": "MSG-LID-ALIAS-TARGET",
+                    "remoteJid": alias_lid,
+                    "fromMe": true
+                },
+                "text": "❤️",
+                "senderTimestampMs": TS_MS
+            }
+        },
+        "messageTimestamp": TS_MS / 1000
+    });
+    scenario.fake.set_records(alias_lid, vec![alias_record]);
+    scenario.fake.clear_calls();
+    let state = scenario.state();
+    reaction_sync::run_pass(&state, ReactionChatScope::Startup).await;
+
+    let calls = scenario.fake.calls();
+    let mut queried: Vec<String> = calls
+        .iter()
+        .map(|call| {
+            call.body["where"]["key"]["remoteJid"]
+                .as_str()
+                .expect("remoteJid")
+                .to_owned()
+        })
+        .collect();
+    queried.sort();
+    let mut expected = vec![lid.to_owned(), alias_lid.to_owned()];
+    expected.sort();
+    assert_eq!(queried, expected);
+    assert!(calls.iter().all(|call| {
+        call.body["where"]["key"]["remoteJidAlt"] == call.body["where"]["key"]["remoteJid"]
+    }));
+    let lid_view = scenario.view(scenario.org, lid_conversation, lid_message);
+    let (count, reactors) = route_reactions(&lid_view, "👍").expect("LID chat reaction");
+    assert_eq!(count, 1);
+    assert_eq!(
+        reactors,
+        vec![(ReactorKind::Contact, Some("Ana LID".to_owned()))]
+    );
+    let alias_view = scenario.view(scenario.org, alias_conversation, alias_message);
+    let (count, reactors) = route_reactions(&alias_view, "❤️").expect("alias chat reaction");
+    assert_eq!(count, 1);
+    assert_eq!(
+        reactors,
+        vec![(ReactorKind::Contact, Some("Alias Contact".to_owned()))]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reconciliation_caps_selection_at_two_hundred_chats() {
+    let scenario = Scenario::new("cap").await;
+    let conn = scenario.connection();
+    let now = scenario.store.now();
+    for index in 0..205 {
+        conn.execute(
+            "INSERT INTO conversations
+                (id, org_id, agent_id, integration_id, channel, external_peer, status,
+                 created_at, updated_at, last_message_at)
+             VALUES (?1, ?2, ?3, ?4, 'whatsapp', ?5, 'open', ?6, ?6, ?6)",
+            rusqlite::params![
+                ConversationId::generate().to_string(),
+                scenario.org.to_string(),
+                scenario.agent.to_string(),
+                scenario.integration.to_string(),
+                format!("5511888{index:07}"),
+                now
+            ],
+        )
+        .expect("inserts the conversation");
+    }
+    drop(conn);
+    scenario.fake.clear_calls();
+    let state = scenario.state();
+    reaction_sync::run_pass(&state, ReactionChatScope::Startup).await;
+    let calls = scenario.fake.calls();
+    assert_eq!(calls.len(), 200, "the store cap bounds the pass");
+    let unique: HashSet<String> = calls
+        .iter()
+        .map(|call| {
+            call.body["where"]["key"]["remoteJid"]
+                .as_str()
+                .expect("remoteJid")
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(unique.len(), 200);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reaction_during_reconciliation_pass_is_applied_without_loss() {
+    let mut scenario = Scenario::new("during-pass").await;
+    let (conversation, message) = scenario.seed_channel(PHONE, "MSG-DURING-TARGET", JID);
+    scenario.fake.clear_calls();
+    scenario.serve().await;
+    scenario
+        .wait_for("startup pass", || {
+            !scenario.fake.calls().is_empty() && scenario.fake.active() == 0
+        })
+        .await;
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    scenario.fake.clear_calls();
+    scenario.fake.set_delay(Duration::from_millis(250));
+    scenario.fake.set_records(
+        JID,
+        vec![reaction_record(
+            JID,
+            "EV-DURING-RECON",
+            "MSG-DURING-TARGET",
+            false,
+            "👍",
+            TS_MS,
+            "Ana Customer",
+        )],
+    );
+    let open = scenario.deliver(state_event("open")).await;
+    assert_eq!(open.status, StatusCode::OK, "{}", open.raw);
+    scenario
+        .wait_for("reconciliation fetch active", || {
+            scenario.fake.active() >= 1
+        })
+        .await;
+    let live = scenario
+        .deliver(reaction_event(
+            JID,
+            "EV-DURING-WEBHOOK",
+            "MSG-DURING-TARGET",
+            true,
+            "❤️",
+            TS_MS + 1_000,
+            true,
+        ))
+        .await;
+    assert_eq!(live.status, StatusCode::OK, "{}", live.raw);
+    assert_eq!(live.body["effect"], "reaction");
+    scenario
+        .wait_for("reconciliation applied", || {
+            let view = scenario.view(scenario.org, conversation, message);
+            route_reactions(&view, "❤️").is_some() && route_reactions(&view, "👍").is_some()
+        })
+        .await;
+    let view = scenario.view(scenario.org, conversation, message);
+    let (heart, heart_reactors) = route_reactions(&view, "❤️").expect("webhook reaction");
+    assert_eq!(heart, 1);
+    assert_eq!(heart_reactors, vec![(ReactorKind::Account, None)]);
+    let (thumb, thumb_reactors) = route_reactions(&view, "👍").expect("reconciled reaction");
+    assert_eq!(thumb, 1);
+    assert_eq!(
+        thumb_reactors,
+        vec![(ReactorKind::Contact, Some("Ana Customer".to_owned()))]
+    );
+    let events = scenario.reaction_events(scenario.org);
+    assert_eq!(events.len(), 2);
+    let mut revisions: Vec<u64> = events
+        .iter()
+        .map(|event| payload(event)["revision"].as_u64().expect("revision"))
+        .collect();
+    revisions.sort();
+    assert_eq!(revisions, vec![1, 2]);
+    for event in &events {
+        let value = payload(event);
+        assert_eq!(
+            payload_keys(&value),
+            vec!["conversation_id", "message_id", "revision"]
+        );
+        assert_eq!(value["message_id"], message.to_string());
+        assert_eq!(event.conversation_id, Some(conversation));
+    }
+    let conn = scenario.connection();
+    assert_eq!(
+        scalar(&conn, "SELECT count(*) FROM message_reactions", []),
+        2
+    );
+    assert_eq!(reaction_events_count(&conn), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn server_shutdown_cancels_pending_connected_pass() {
+    let mut scenario = Scenario::new("shutdown").await;
+    scenario.seed_channel(PHONE, "MSG-SHUTDOWN-TARGET", JID);
+    scenario.fake.clear_calls();
+    scenario.serve().await;
+    scenario
+        .wait_for("startup pass", || {
+            !scenario.fake.calls().is_empty() && scenario.fake.active() == 0
+        })
+        .await;
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    scenario.fake.clear_calls();
+    scenario.fake.reset_concurrency();
+    scenario.fake.set_delay(Duration::from_millis(300));
+    let first = scenario.deliver(state_event("open")).await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.raw);
+    scenario
+        .wait_for("connected pass active", || scenario.fake.active() >= 1)
+        .await;
+    let pending = scenario.deliver(state_event("open")).await;
+    assert_eq!(pending.status, StatusCode::OK, "{}", pending.raw);
+    scenario.shutdown().await;
+    tokio::time::sleep(Duration::from_millis(450)).await;
+    assert_eq!(
+        scenario.fake.calls().len(),
+        1,
+        "shutdown must not leave a detached pass behind"
+    );
+    assert_eq!(
+        scenario.fake.max_active(),
+        1,
+        "the pending wake never runs after shutdown"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reconciliation_without_client_logs_failure_category() {
+    let scenario = Scenario::new("no-client").await;
+    scenario.seed_channel(PHONE, "MSG-NO-CLIENT", JID);
+    let mut channel = scenario.channel(scenario.org, "loja", scenario.integration);
+    channel.client = None;
+    let state = scenario.state();
+    reaction_sync::run_channel(&state, &channel, ReactionChatScope::Startup).await;
+    let lines = reaction_log_lines(scenario.org);
+    assert!(
+        lines.iter().any(|line| line.contains("client_unavailable")),
+        "no log line carries client_unavailable: {lines:?}"
+    );
+    for line in &lines {
+        assert!(line.contains("loja"), "log lacks the instance: {line}");
+        assert!(
+            line.contains(&scenario.org.to_string()),
+            "log lacks the org: {line}"
+        );
+    }
+    assert!(scenario.fake.calls().is_empty());
 }

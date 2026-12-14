@@ -512,7 +512,7 @@ pub async fn receive(
             let response = receive_state(&state, &channel, &event)?;
             if state_label(&event) == Some("connected") {
                 sync_owner_phone(&state.whatsapp_resolver(), &channel).await;
-                crate::reaction_sync::on_connected(&state, &channel);
+                crate::reaction_sync::on_connected(&state);
             }
             Ok(response)
         }

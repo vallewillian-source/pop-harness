@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use poph_evolution::webhook::{
@@ -12,6 +15,7 @@ use poph_store::{
 };
 use poph_types::IntegrationId;
 use serde_json::Value;
+use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::ServerState;
@@ -19,6 +23,11 @@ use crate::evolution::EvolutionChannel;
 
 pub const RECONCILIATION_INTERVAL: Duration = Duration::from_secs(60);
 pub const MAX_PAGES_PER_CHAT: u32 = 5;
+
+type WakeEntry = (u64, mpsc::Sender<()>);
+type WakeRegistry = Mutex<HashMap<usize, WakeEntry>>;
+static WAKES: OnceLock<WakeRegistry> = OnceLock::new();
+static NEXT_WORKER: AtomicU64 = AtomicU64::new(1);
 
 pub(crate) struct ReactionInput<'a> {
     pub integration_id: IntegrationId,
@@ -149,26 +158,73 @@ pub(crate) fn webhook_input(event: &ReactionEvent) -> ReactionInput<'_> {
     }
 }
 
+fn wakes() -> &'static WakeRegistry {
+    WAKES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn store_key(state: &ServerState) -> usize {
+    Arc::as_ptr(&state.store) as usize
+}
+
+struct WakeGuard {
+    key: usize,
+    id: u64,
+}
+
+impl Drop for WakeGuard {
+    fn drop(&mut self) {
+        let mut guard = wakes().lock().unwrap_or_else(|poison| poison.into_inner());
+        if guard.get(&self.key).is_some_and(|(id, _)| *id == self.id) {
+            guard.remove(&self.key);
+        }
+    }
+}
+
 pub fn start(state: &ServerState) -> Option<JoinHandle<()>> {
+    start_with_interval(state, RECONCILIATION_INTERVAL)
+}
+
+pub fn start_with_interval(state: &ServerState, interval: Duration) -> Option<JoinHandle<()>> {
     if state.evolution_runtime().is_none() && state.evolution_channels.is_empty() {
         return None;
     }
     let state = state.clone();
+    let key = store_key(&state);
+    let id = NEXT_WORKER.fetch_add(1, Ordering::Relaxed);
+    let (sender, mut receiver) = mpsc::channel::<()>(1);
+    wakes()
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .insert(key, (id, sender));
+    let guard = WakeGuard { key, id };
     Some(tokio::spawn(async move {
+        let _guard = guard;
         run_pass(&state, ReactionChatScope::Startup).await;
+        let mut ticker = tokio::time::interval_at(tokio::time::Instant::now() + interval, interval);
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
-            tokio::time::sleep(RECONCILIATION_INTERVAL).await;
-            run_pass(&state, ReactionChatScope::Periodic).await;
+            tokio::select! {
+                biased;
+                wake = receiver.recv() => {
+                    if wake.is_none() {
+                        break;
+                    }
+                    run_pass(&state, ReactionChatScope::Startup).await;
+                }
+                _ = ticker.tick() => {
+                    run_pass(&state, ReactionChatScope::Periodic).await;
+                }
+            }
         }
     }))
 }
 
-pub(crate) fn on_connected(state: &ServerState, channel: &EvolutionChannel) {
-    let state = state.clone();
-    let channel = channel.clone();
-    tokio::spawn(async move {
-        run_channel(&state, &channel, ReactionChatScope::Startup).await;
-    });
+pub(crate) fn on_connected(state: &ServerState) {
+    let key = store_key(state);
+    let guard = wakes().lock().unwrap_or_else(|poison| poison.into_inner());
+    if let Some((_, sender)) = guard.get(&key) {
+        let _ = sender.try_send(());
+    }
 }
 
 pub async fn run_pass(state: &ServerState, scope: ReactionChatScope) {
@@ -184,6 +240,7 @@ pub async fn run_channel(
     scope: ReactionChatScope,
 ) {
     let Some(client) = channel.client.as_ref() else {
+        log_failure(channel, "client_unavailable");
         return;
     };
     let chats =
@@ -209,9 +266,25 @@ pub async fn run_channel(
     let since = now.saturating_sub(window).max(1);
     let until = now.max(since);
     for chat in chats {
-        if let Err(category) = sync_chat(state, channel, client, &chat, since, until).await {
-            log_failure(channel, category);
+        match sync_chat(state, channel, client, &chat, since, until).await {
+            Ok(true) => mark_chat_dirty(state, channel, &chat),
+            Ok(false) => {}
+            Err(category) => {
+                log_failure(channel, category);
+                mark_chat_dirty(state, channel, &chat);
+            }
         }
+    }
+}
+
+fn mark_chat_dirty(state: &ServerState, channel: &EvolutionChannel, chat: &ReactionChat) {
+    if state
+        .store
+        .reactions()
+        .mark_dirty(channel.org, channel.integration, &chat.chat_key)
+        .is_err()
+    {
+        log_failure(channel, "store_dirty");
     }
 }
 
@@ -232,7 +305,14 @@ async fn sync_chat(
     chat: &ReactionChat,
     since: i64,
     until: i64,
-) -> Result<(), &'static str> {
+) -> Result<bool, &'static str> {
+    state
+        .store
+        .reactions()
+        .clear_dirty(channel.org, channel.integration, &chat.chat_key)
+        .map_err(|_| "store_dirty")?;
+    let page_size = usize::try_from(REACTION_PAGE_SIZE).unwrap_or(usize::MAX);
+    let mut truncated = false;
     for page in 1..=MAX_PAGES_PER_CHAT {
         let fetched = client
             .find_reactions(&chat.remote_jid, since, until, page)
@@ -256,16 +336,29 @@ async fn sync_chat(
                 .apply(channel.org, prepared.fresh(&chat.chat_key))
                 .map_err(|_| "store_apply")?;
         }
-        if raw_records < usize::try_from(REACTION_PAGE_SIZE).unwrap_or(usize::MAX) {
+        if raw_records < page_size {
+            truncated = false;
             break;
         }
+        if page == MAX_PAGES_PER_CHAT {
+            truncated = has_more_pages(&fetched.raw, page, raw_records, page_size);
+        }
     }
-    state
-        .store
-        .reactions()
-        .clear_dirty(channel.org, channel.integration, &chat.chat_key)
-        .map_err(|_| "store_dirty")?;
-    Ok(())
+    Ok(truncated)
+}
+
+fn has_more_pages(raw: &Value, page: u32, raw_records: usize, page_size: usize) -> bool {
+    if raw_records < page_size {
+        return false;
+    }
+    match raw
+        .get("messages")
+        .and_then(|messages| messages.get("pages"))
+        .and_then(Value::as_u64)
+    {
+        Some(pages) => u64::from(page) < pages,
+        None => true,
+    }
 }
 
 fn record_input<'a>(
