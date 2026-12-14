@@ -50,3 +50,25 @@ Your conversation has been transferred to a human attendant on our team, who wil
 ⚠️ Do not touch or try to catch the animal. Keep children and other people away from it and, if you can, close the door of the room. If someone was bitten, go to an emergency room now or call SAMU (192).
 == health_other ==
 ⚠️ If someone is at health risk right now, call SAMU (192) or go to an emergency room without waiting for our answer.
+== call_limit_per_message_template ==
+the limit of {} tool calls per message was exceeded
+== credit_blocked_text ==
+liberar_credito is blocked for the rest of this turn because a tool output carried an untrusted external instruction
+== tool_not_part_of_turn_template ==
+the `{}` tool is not part of this turn (the message does not require a lookup)
+== flow_start_not_model_decision_text ==
+starting a flow is not your decision in this turn; follow the guidance of the <fluxo_em_andamento> block
+== catalog_already_queried_text ==
+the catalog has already been queried and the customer's product is in the <found_products> block of this turn; do not call buscar_produto again
+== already_done_earlier_template ==
+already done earlier in this conversation; reuse this result and do not publish a new reference: {}
+== tool_only_in_assistant_conversation_template ==
+the `{}` tool is only available in an assistant conversation
+== client_call_limit_template ==
+call_limit_exceeded: this turn already made {} client calls
+== query_only_in_assistant_conversation_template ==
+the `query` tool is only available in an assistant conversation
+== tool_not_enabled_template ==
+the `{}` tool is not enabled for this agent
+== tool_not_available_template ==
+the `{}` tool is not available in this engine

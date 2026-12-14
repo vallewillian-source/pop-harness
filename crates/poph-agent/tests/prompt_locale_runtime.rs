@@ -21,7 +21,9 @@ use poph_jev::{
     RISK_QUESTION_ID,
 };
 use poph_store::{Direction, NewAgent, NewConversation, NewMessage, Page, Role, Store, TurnState};
-use poph_types::{ConversationId, HandoffConfig, JevGates, MessageId, OrgId, PromptLocale};
+use poph_types::{
+    AgentId, ConversationId, HandoffConfig, JevGates, MessageId, OrgId, PromptLocale,
+};
 
 const EN_SURFACES: &str = include_str!("fixtures/locales/runtime_surfaces_en.txt");
 const PT_SURFACES: &str = include_str!("fixtures/locales/runtime_surfaces_pt-BR.txt");
@@ -84,6 +86,44 @@ fn surfaces(locale: PromptLocale) -> Vec<(&'static str, &'static str)> {
         ("health_ingestion", text.health_ingestion),
         ("health_animal", text.health_animal),
         ("health_other", text.health_other),
+        (
+            "call_limit_per_message_template",
+            text.call_limit_per_message_template,
+        ),
+        ("credit_blocked_text", text.credit_blocked_text),
+        (
+            "tool_not_part_of_turn_template",
+            text.tool_not_part_of_turn_template,
+        ),
+        (
+            "flow_start_not_model_decision_text",
+            text.flow_start_not_model_decision_text,
+        ),
+        (
+            "catalog_already_queried_text",
+            text.catalog_already_queried_text,
+        ),
+        (
+            "already_done_earlier_template",
+            text.already_done_earlier_template,
+        ),
+        (
+            "tool_only_in_assistant_conversation_template",
+            text.tool_only_in_assistant_conversation_template,
+        ),
+        (
+            "client_call_limit_template",
+            text.client_call_limit_template,
+        ),
+        (
+            "query_only_in_assistant_conversation_template",
+            text.query_only_in_assistant_conversation_template,
+        ),
+        ("tool_not_enabled_template", text.tool_not_enabled_template),
+        (
+            "tool_not_available_template",
+            text.tool_not_available_template,
+        ),
     ]
 }
 
@@ -505,6 +545,10 @@ impl ToolRegistry for TestTools {
                 name: "start_exchange",
                 result: r#"{"ok":true}"#,
             })),
+            "liberar_credito" => Some(Arc::new(FixedTool {
+                name: "liberar_credito",
+                result: r#"{"ok":true}"#,
+            })),
             _ => None,
         }
     }
@@ -527,6 +571,7 @@ struct Scenario {
     folder: PathBuf,
     store: Arc<Store>,
     org: OrgId,
+    agent: AgentId,
     conversation: ConversationId,
     metrics: MetricsTurn,
 }
@@ -613,6 +658,7 @@ impl Scenario {
             folder,
             store,
             org,
+            agent: agent.id,
             conversation,
             metrics: MetricsTurn::own(),
         }
@@ -637,6 +683,18 @@ impl Scenario {
             )
             .expect("writes the message")
             .id
+    }
+
+    fn adjust(&self, change: poph_store::AgentChange) {
+        let agent = self
+            .store
+            .agents()
+            .get(self.org, self.agent)
+            .expect("reads the agent");
+        self.store
+            .agents()
+            .update(self.org, self.agent, agent.version, change)
+            .expect("updates the agent");
     }
 
     fn reply_agent(&self, text: &str) {
@@ -1223,11 +1281,12 @@ async fn quarantine_notice_follows_the_locale() {
             &format!("quarantine-{}", locale_label(locale)),
             locale,
             r#"{"guards":{"guard_2c_indirect":true}}"#,
-            &["consultar_pedido"],
+            &["consultar_pedido", "liberar_credito"],
         );
         let judge = guard_judge_by_tool("guard_2c_indirect");
         let (engine, provider) = scenario.engine(vec![
             tool_script("c1", "consultar_pedido"),
+            tool_script("c2", "liberar_credito"),
             script_text("The order is being prepared."),
         ]);
         let engine = engine
@@ -1250,6 +1309,8 @@ async fn quarantine_notice_follows_the_locale() {
             result[0]
         );
         assert!(!result[0].contains("Marina Costa"), "{}", result[0]);
+        let credit = results_of(&provider, 2);
+        assert_eq!(credit[1], format!("error: {}", runtime.credit_blocked_text));
         let stored = scenario.turn_jev_json(&summary);
         assert_eq!(
             stored["guard_quarentena"][0]["ferramenta"],
@@ -1395,5 +1456,96 @@ async fn action_block_reason_follows_the_locale() {
             runtime.action_block_reason
         );
         assert_eq!(stored["guard_acao"][0]["ferramenta"], "start_exchange");
+    }
+}
+
+#[tokio::test]
+async fn loop_call_limit_follows_the_locale() {
+    for locale in LOCALES {
+        let runtime = RuntimeText::of(locale);
+        let scenario = Scenario::new(
+            &format!("limit-{}", locale_label(locale)),
+            locale,
+            "",
+            &["consultar_pedido"],
+        );
+        scenario.adjust(poph_store::AgentChange {
+            max_tools_per_message: Some(1),
+            ..poph_store::AgentChange::default()
+        });
+        let (engine, provider) = scenario.engine(vec![
+            Script::Events(vec![
+                LlmEvent::Tool(ToolCall {
+                    id: "c1".to_owned(),
+                    name: "consultar_pedido".to_owned(),
+                    arguments: serde_json::json!({}),
+                }),
+                LlmEvent::Tool(ToolCall {
+                    id: "c2".to_owned(),
+                    name: "consultar_pedido".to_owned(),
+                    arguments: serde_json::json!({}),
+                }),
+                LlmEvent::End(FinishReason::ToolCalls),
+            ]),
+            script_text("One lookup was enough."),
+        ]);
+        let engine = engine.with_tools(Arc::new(TestTools));
+        let trigger = scenario.say("I want to know about my order.");
+        let summary = scenario.turn(&engine, trigger).await;
+        assert_eq!(summary.state, TurnState::Completed);
+        let results = results_of(&provider, 1);
+        assert_eq!(results.len(), 2);
+        assert_eq!(
+            results[1],
+            format!("error: {}", runtime.call_limit_per_message(1))
+        );
+        if locale == PromptLocale::En {
+            assert_eq!(
+                results[1],
+                "error: the limit of 1 tool calls per message was exceeded"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn tool_refusals_follow_the_locale() {
+    for locale in LOCALES {
+        let runtime = RuntimeText::of(locale);
+        let scenario = Scenario::new(
+            &format!("not-enabled-{}", locale_label(locale)),
+            locale,
+            "",
+            &["consultar_pedido"],
+        );
+        let (engine, provider) = scenario.engine(vec![
+            tool_script("c1", "consultar_base"),
+            script_text("I cannot use that tool."),
+        ]);
+        let engine = engine.with_tools(Arc::new(TestTools));
+        let trigger = scenario.say("Please look this up.");
+        scenario.turn(&engine, trigger).await;
+        assert_eq!(
+            results_of(&provider, 1)[0],
+            format!("error: {}", runtime.tool_not_enabled("consultar_base"))
+        );
+
+        let scenario = Scenario::new(
+            &format!("not-available-{}", locale_label(locale)),
+            locale,
+            "",
+            &["consultar_base"],
+        );
+        let (engine, provider) = scenario.engine(vec![
+            tool_script("c1", "consultar_base"),
+            script_text("I cannot use that tool."),
+        ]);
+        let engine = engine.with_tools(Arc::new(TestTools));
+        let trigger = scenario.say("Please look this up.");
+        scenario.turn(&engine, trigger).await;
+        assert_eq!(
+            results_of(&provider, 1)[0],
+            format!("error: {}", runtime.tool_not_available("consultar_base"))
+        );
     }
 }

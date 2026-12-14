@@ -1587,6 +1587,7 @@ impl TurnEngine {
     ) -> Result<(ModelReply, Vec<Message>), LlmError> {
         let max_rounds = hot_agent.agent.max_tool_rounds.max(1);
         let max_per_message = hot_agent.agent.max_tools_per_message.max(1);
+        let runtime = RuntimeText::of(hot_agent.locale);
         let mut offered = tools::offered(self.tools.as_ref(), &hot_agent.tools, hot_agent.locale);
         offered.extend(hot_agent.tools.iter().filter_map(|name| {
             self.http_tools
@@ -1745,10 +1746,8 @@ impl TurnEngine {
                     &call.arguments
                 };
                 if index >= max_per_message as usize {
-                    let content = format!(
-                        "error: the limit of {max_per_message} tool calls per message was \
-                         exceeded"
-                    );
+                    let content =
+                        format!("error: {}", runtime.call_limit_per_message(max_per_message));
                     turn_calls.register(
                         &call.name,
                         round,
@@ -1805,33 +1804,24 @@ impl TurnEngine {
                 } else if credit_blocked && call.name == CREDIT_TOOL {
                     ToolOutcome::rejected(
                         REASON_OUTSIDE_DO_TURN,
-                        "error: liberar_credito is blocked for the rest of this turn because a \
-                         tool output carried an untrusted external instruction"
-                            .to_owned(),
+                        format!("error: {}", runtime.credit_blocked_text),
                     )
                 } else if prepared.skip_knowledge_and_products
                     && is_knowledge_or_product_tool(&call.name)
                 {
                     ToolOutcome::rejected(
                         REASON_OUTSIDE_DO_TURN,
-                        format!(
-                            "error: the `{}` tool is not part of this turn (the message does not \
-                             require a lookup)",
-                            call.name
-                        ),
+                        format!("error: {}", runtime.tool_not_part_of_turn(&call.name)),
                     )
                 } else if call.name == flow_tools::NAME_START && !prepared.flow_fallback {
                     ToolOutcome::rejected(
                         REASON_OUTSIDE_DO_TURN,
-                        "error: starting a flow is not your decision in this turn; follow the guidance of the <fluxo_em_andamento> block"
-                            .to_owned(),
+                        format!("error: {}", runtime.flow_start_not_model_decision_text),
                     )
                 } else if prepared.skip_product_search && call.name == crate::products::NAME_TOOL {
                     ToolOutcome::rejected(
                         REASON_OUTSIDE_DO_TURN,
-                        "error: the catalog has already been queried and the customer's product is in \
-                         the <found_products> block of this turn; do not call buscar_produto again"
-                            .to_owned(),
+                        format!("error: {}", runtime.catalog_already_queried_text),
                     )
                 } else if client_tools::is_client_tool(&call.name) {
                     let (outcome, cancelled) = self
@@ -1840,6 +1830,7 @@ impl TurnEngine {
                             channel,
                             &call.name,
                             &call.arguments,
+                            hot_agent.locale,
                             cancellation,
                             observer,
                         )
@@ -1848,7 +1839,13 @@ impl TurnEngine {
                     outcome
                 } else if assistant_tools::is_query(&call.name) {
                     let (outcome, resources) = self
-                        .execute_assistant_query(target, caller, channel, &call.arguments)
+                        .execute_assistant_query(
+                            target,
+                            caller,
+                            channel,
+                            &call.arguments,
+                            hot_agent.locale,
+                        )
                         .await;
                     reply.resources.extend(resources);
                     outcome
@@ -1857,9 +1854,7 @@ impl TurnEngine {
                 {
                     ToolOutcome::rejected(
                         REASON_ALREADY_DONE,
-                        format!(
-                            "already done earlier in this conversation; reuse this result and do not publish a new reference: {earlier}"
-                        ),
+                        runtime.already_done_earlier(earlier),
                     )
                 } else if let Some(tool) = http_tool
                     && round < max_rounds
@@ -2725,12 +2720,14 @@ impl TurnEngine {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn execute_client_tool(
         &self,
         turn: TurnId,
         channel: &str,
         name: &str,
         arguments: &serde_json::Value,
+        locale: PromptLocale,
         cancellation: &Cancellation,
         observer: &mut dyn TurnObserver,
     ) -> (ToolOutcome, bool) {
@@ -2739,7 +2736,8 @@ impl TurnEngine {
                 ToolOutcome::rejected(
                     REASON_NOT_ENABLED,
                     format!(
-                        "error: the `{name}` tool is only available in an assistant conversation"
+                        "error: {}",
+                        RuntimeText::of(locale).tool_only_in_assistant_conversation(name)
                     ),
                 ),
                 false,
@@ -2754,31 +2752,29 @@ impl TurnEngine {
                 );
             }
         };
-        let mut pending = match client_tools::begin_call(
-            turn,
-            actions,
-            self.options.client_call_limit,
-        ) {
-            Ok(pending) => pending,
-            Err(client_tools::ClientError::LimitExceeded) => {
-                return (
-                    ToolOutcome::rejected(
-                        client_tools::REASON_CALL_LIMIT,
-                        format!(
-                            "error: call_limit_exceeded: this turn already made {} client calls",
-                            self.options.client_call_limit
+        let mut pending =
+            match client_tools::begin_call(turn, actions, self.options.client_call_limit) {
+                Ok(pending) => pending,
+                Err(client_tools::ClientError::LimitExceeded) => {
+                    return (
+                        ToolOutcome::rejected(
+                            client_tools::REASON_CALL_LIMIT,
+                            format!(
+                                "error: {}",
+                                RuntimeText::of(locale)
+                                    .client_call_limit(self.options.client_call_limit)
+                            ),
                         ),
-                    ),
-                    false,
-                );
-            }
-            Err(error) => {
-                return (
-                    ToolOutcome::rejected(REASON_ERROR_OF_EXECUTION, format!("error: {error}")),
-                    false,
-                );
-            }
-        };
+                        false,
+                    );
+                }
+                Err(error) => {
+                    return (
+                        ToolOutcome::rejected(REASON_ERROR_OF_EXECUTION, format!("error: {error}")),
+                        false,
+                    );
+                }
+            };
         observer.event(TurnEvent::UiRequest {
             call_id: pending.call_id.clone(),
             actions: pending.actions.clone(),
@@ -2817,13 +2813,16 @@ impl TurnEngine {
         caller: Option<&assistant_tools::Caller>,
         channel: &str,
         arguments: &serde_json::Value,
+        locale: PromptLocale,
     ) -> (ToolOutcome, Vec<assistant_tools::ResourceRow>) {
         if channel != client_tools::CHANNEL_ASSISTANT {
             return (
                 ToolOutcome::rejected(
                     REASON_NOT_ENABLED,
-                    "error: the `query` tool is only available in an assistant conversation"
-                        .to_owned(),
+                    format!(
+                        "error: {}",
+                        RuntimeText::of(locale).query_only_in_assistant_conversation()
+                    ),
                 ),
                 Vec::new(),
             );
@@ -2859,8 +2858,8 @@ impl TurnEngine {
             return ToolOutcome::rejected(
                 REASON_NOT_ENABLED,
                 format!(
-                    "error: the `{}` tool is not enabled for this agent",
-                    call.name
+                    "error: {}",
+                    RuntimeText::of(hot_agent.locale).tool_not_enabled(&call.name)
                 ),
             );
         }
@@ -2868,8 +2867,8 @@ impl TurnEngine {
             return ToolOutcome::rejected(
                 REASON_UNKNOWN,
                 format!(
-                    "error: the `{}` tool is not available in this engine",
-                    call.name
+                    "error: {}",
+                    RuntimeText::of(hot_agent.locale).tool_not_available(&call.name)
                 ),
             );
         };

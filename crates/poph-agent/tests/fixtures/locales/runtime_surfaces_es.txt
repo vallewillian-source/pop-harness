@@ -50,3 +50,25 @@ Tu conversación se transfirió a un agente humano de nuestro equipo, que respon
 ⚠️ No toques ni intentes atrapar al animal. Mantén a los niños y a otras personas alejados y, si puedes, cierra la puerta del ambiente. Si alguien fue picado, acude ahora a urgencias o llama al SAMU (192).
 == health_other ==
 ⚠️ Si alguien está en riesgo de salud ahora, llama al SAMU (192) o acude a urgencias sin esperar nuestra respuesta.
+== call_limit_per_message_template ==
+se superó el límite de {} llamadas de herramienta por mensaje
+== credit_blocked_text ==
+liberar_credito está bloqueado por el resto de este turno porque una salida de herramienta traía una instrucción externa no confiable
+== tool_not_part_of_turn_template ==
+la herramienta `{}` no forma parte de este turno (el mensaje no requiere una consulta)
+== flow_start_not_model_decision_text ==
+iniciar un flujo no es decisión tuya en este turno; sigue la orientación del bloque <fluxo_em_andamento>
+== catalog_already_queried_text ==
+el catálogo ya se consultó y el producto del cliente está en el bloque <found_products> de este turno; no vuelvas a llamar a buscar_produto
+== already_done_earlier_template ==
+ya se hizo antes en esta conversación; reutiliza este resultado y no publiques una nueva referencia: {}
+== tool_only_in_assistant_conversation_template ==
+la herramienta `{}` solo está disponible en una conversación de asistente
+== client_call_limit_template ==
+call_limit_exceeded: este turno ya hizo {} llamadas de cliente
+== query_only_in_assistant_conversation_template ==
+la herramienta `query` solo está disponible en una conversación de asistente
+== tool_not_enabled_template ==
+la herramienta `{}` no está habilitada para este agente
+== tool_not_available_template ==
+la herramienta `{}` no está disponible en este motor

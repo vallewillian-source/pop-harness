@@ -829,6 +829,10 @@ async fn tool_not_enabled_not_offered_loop_for_limit() {
                 when_to_use: String::new(),
             },
         ],
+        tone: poph_types::Tone {
+            language: "en".to_owned(),
+            ..poph_types::Tone::default()
+        },
         ..poph_types::StructuredInstructions::default()
     };
     scenario

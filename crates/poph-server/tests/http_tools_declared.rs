@@ -557,6 +557,7 @@ async fn terminal_tool_ends_the_turn_and_the_conversation() {
     let agent_url = format!("{api}/orgs/{org}/agents/{agent}");
     let instructions = json!({
         "structured": {
+            "tone": {"language": "en"},
             "tools": [
                 {"name": TRANSFER_TOOL},
                 {"name": FAIL_TOOL},
