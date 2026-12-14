@@ -220,3 +220,104 @@ Observers receive events inline and must return promptly.
   background after the reply. The turn-end log excludes customer and reply text.
   It omits words containing `@` or at least seven digits and limits the reason to
   160 characters.
+
+## 8. Prompt language
+
+The assistant model receives system-generated text in one of three locales: English (`en`), Brazilian
+Portuguese (`pt-BR`) and Spanish (`es`). The locale follows the agent, not the Console UI locale and not
+the language of the customer's message.
+
+### Resolution
+
+`PromptLocale` (`crates/poph-types/src/prompt_locale.rs`) reads only the **explicit** `tone.language`
+key of the stored structured JSON:
+
+| Stored value (trimmed, case-insensitive, `_` treated as `-`) | Locale | `Language:` line |
+|---|---|---|
+| `pt`, `pt-*`, `portuguese`, `brazilian portuguese` | `PtBr` | the locale name in Brazilian Portuguese |
+| `en`, `en-*`, `english` | `En` | `English` |
+| `es`, `es-*`, `spanish` | `Es` | the locale name in Spanish |
+| empty, `auto`, `automatic` | `En` | instruction to reply in the customer's language |
+| any other value, for example `fr` | `En` | the value as written |
+| key absent, unparsable JSON, `{}`, or no instructions | `En` (legacy) | the stored text is kept as is |
+
+A new structured save serializes the default `pt-BR`, so a new agent has an explicit key. The locale
+never comes from the Console session language, from the channel or from the customer message.
+
+### Compose on read, no migration
+
+`effective_instructions_text` (`crates/poph-agent/src/composer.rs`) returns the effective text used by
+every read path: the instructions list/show/create/update responses, the agent detail response, the hot
+agent cache read by the turn and by site chat, and `poph agent show` / `poph instructions ...` in the
+CLI.
+
+- `derived_from_json = 1`, the structured JSON parses and it carries an explicit `tone.language`:
+  `compose_secure_instructions(structured)` is composed on read in the resolved locale.
+- Otherwise (hand-written text, no explicit key, unparsable JSON, `{}` or no instructions): the stored
+  `markdown`, byte for byte.
+
+Nothing is written to the database when the text is read: there is no migration, no schema or API shape
+change, and `version` does not move. A stale stored row reads in the agent's current language without
+being rewritten. Saving a new language bumps the instructions version, so the live hot cache
+(`ConfigHot::load_verify`) reloads that agent on the next turn without a restart.
+
+### What follows the locale
+
+The locale applies to the system-generated text that reaches the assistant model:
+
+- the composed instructions, including the security contract, headings, tone labels, fallback
+  sentences and tool `when_to_use` markers;
+- the volatile block: `<turn_context>` labels, price notice, summary label, summary transcript labels
+  and the summarizer instruction, knowledge passage notice and formatting, product and chosen-product
+  notices and formatting, flow catalogue and flow step block;
+- every engine tool definition (description and parameter descriptions), every tool result and every
+  tool error message;
+- G6 review guidance, guard correction guidance and the built-in default replies (safe reply,
+  farewell, handoff message, G7 reply and health guidance);
+- the site chat path, which uses the same hot agent, prompt and tool loop.
+
+### Preserved identifiers
+
+Locale selection never renames a published identifier. Across the three locales these stay
+byte-identical: the prompt delimiters (`<turn_context>`, `</turn_context>`, `<knowledge_base>`,
+`<found_products>`, `<fluxos_de_atendimento>`), every tool name, every tool parameter name and JSON
+schema key, enum values, the `error:` prefix of tool errors, the machine codes recorded in
+`turns.tools_json` (`argument_invalid`, `execution_error`, `not_enabled` and the other refusal
+reasons), the words of the flow language and the flow ids, storage state values, and the stored
+summary JSON format. Only prose and description strings are translated; the end-to-end proof compares
+the offered tool contracts with their descriptions removed.
+
+### Language-policy exception
+
+Portuguese and Spanish product text for the assistant model is allowed only in the model-facing
+prompt locale catalogues under `crates/*/src/locales/`, their fixtures under
+`crates/*/tests/fixtures/locales/` and `console/src/i18n/prompt/`; the
+[Language policy](../../AGENTS.md#language-policy) is the single statement of the rule. Everything
+else in the repository stays English.
+
+### Non-goals
+
+- **Authored text is not translated.** Identity, role, company and company description, principles,
+  scope, extra restrictions and instructions, `when_to_use`, hand-written Markdown, knowledge items,
+  product data, file names, flow definitions, configured HTTP tool definitions, custom farewell, safe
+  reply, G7 reply and handoff texts reach the model exactly as the owner wrote them. The owner is
+  expected to write them in the chosen language.
+- **No runtime translation** of customer messages, authored data or replies.
+- **The Jev judges stay unchanged:** gate and guard prompts, options, thresholds, risk keyword lists
+  and the handoff risk question are classifier contracts, not the assistant prompt.
+- **Operator surfaces stay unchanged:** logs, audit records and API errors are not localized.
+- **The Console copilot is outside the feature:** its prompt map, hand-written instructions,
+  UI tools and query have no reply-language field.
+- **No new language and no live preview of unsaved changes**; the Console layouts do not change.
+- **The past is not translated:** existing messages, tool history and stored summaries stay as they
+  are; a stored summary is written in the new language on its next update.
+
+### Proof
+
+`crates/poph-agent/tests/prompt_locale_turn.rs` runs real engine turns against a capturing fake
+`LlmProvider` that never opens a network connection, for `pt-BR`, `en`, `es` and a legacy agent with
+hand-written text: a tool call, both tool error codes, a knowledge passage, a found product, a flow
+catalogue and step block (including the truncation of a large `pt-BR` flow at `BLOCK_CAP`), a G6
+correction, a guard correction, a summary request and the site chat path. The fixtures are the
+`turn_*` files under `crates/poph-agent/tests/fixtures/locales/`. The same file proves the live
+hot-cache switch from `pt-BR` to `es` on one engine instance.

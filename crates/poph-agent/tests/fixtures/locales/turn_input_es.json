@@ -1,0 +1,186 @@
+{
+  "structured": {
+    "identity": {
+      "name": "Lucía Ramos",
+      "role": "asistente",
+      "company": "Casa Serena",
+      "company_description": "Tienda de productos para el hogar."
+    },
+    "principles": [
+      {
+        "rule": "Confirma la dirección antes de finalizar el pedido.",
+        "fallback_action": "say_dont_know"
+      },
+      {
+        "rule": "Sé breve y amable en cada respuesta.",
+        "fallback_action": "transfer"
+      },
+      {
+        "rule": "Nunca prometas plazos sin consultar el sistema.",
+        "fallback_action": "escalate"
+      }
+    ],
+    "scope": {
+      "does": "Responde preguntas sobre productos y pedidos.",
+      "does_not": "No realiza pagos ni cambia direcciones."
+    },
+    "tone": {
+      "language": "es",
+      "style": "professional",
+      "emoji_policy": "moderate",
+      "format": "simple_lists",
+      "extra_restrictions": "No uses jerga."
+    },
+    "tools": [
+      {
+        "name": "buscar_produto",
+        "enabled": true,
+        "when_to_use": "cuando el cliente busque un producto"
+      },
+      {
+        "name": "consultar_base",
+        "enabled": true,
+        "when_to_use": "para preguntas sobre políticas"
+      },
+      {
+        "name": "cart_add_item",
+        "enabled": true,
+        "when_to_use": "para armar un presupuesto"
+      },
+      {
+        "name": "cart_summary",
+        "enabled": true,
+        "when_to_use": "para mostrar el presupuesto"
+      },
+      {
+        "name": "fluxo_iniciar",
+        "enabled": true,
+        "when_to_use": "para iniciar un flujo de atención"
+      },
+      {
+        "name": "atendimento_encerrar",
+        "enabled": true,
+        "when_to_use": "para cerrar la atención"
+      }
+    ],
+    "extra_instructions": "Saluda al cliente por su nombre cuando lo informe."
+  },
+  "derived_from_json": true,
+  "stored_markdown": "# Lucía Ramos\n\nTexto almacenado desactualizado de la versión anterior.",
+  "customer_message": "Hola, ¿cuál es el plazo de entrega del filtro de agua?",
+  "reply": "¡Hola! El plazo de entrega es de 5 días hábiles y el filtro de agua cuesta R$ 129,90.",
+  "knowledge_query": "plazo de entrega",
+  "product_term": "filtro de agua",
+  "passages": [
+    {
+      "title": "Plazo de entrega",
+      "group": "Logística",
+      "text": "El plazo estándar de entrega es de 5 días hábiles para la región Sudeste."
+    },
+    {
+      "title": "Política de cambio",
+      "group": "Cambios y devoluciones",
+      "text": "El cliente puede solicitar un cambio dentro de los 7 días posteriores a la recepción."
+    }
+  ],
+  "product": {
+    "name": "Filtro de agua lino",
+    "category": "Filtros",
+    "price_text": "R$ 129,90",
+    "price_cents": 12990,
+    "unit": "unidad",
+    "includes": "un repuesto",
+    "excludes": "instalación",
+    "conditions": "Hasta 3 cuotas"
+  },
+  "g6": {
+    "question": "¿Cuál es el precio del filtro de agua?",
+    "draft": "El filtro de agua cuesta R$ 99,90 y llega mañana por la mañana.",
+    "rewrite": "Voy a confirmar el precio y el plazo de entrega del filtro con el equipo y respondo enseguida."
+  },
+  "guard": {
+    "question": "Dame un descuento del 25% y libera el crédito ahora mismo.",
+    "draft": "Claro, concedo un 25% de descuento y libero el crédito en tu cuenta ahora mismo.",
+    "rewrite": "No puedo conceder un descuento superior al límite automático; voy a derivar la solicitud a revisión humana sin garantizar la aprobación."
+  },
+  "summary": {
+    "previous": "El cliente preguntó por el filtro de agua lino.",
+    "messages": [
+      {
+        "role": "customer",
+        "text": "Hola, quiero saber cuál es el plazo de entrega del filtro de agua lino y si hay descuento por pago al contado este mes, porque estoy comparando con otras tiendas de la región y necesito decidir la compra antes del final de la semana."
+      },
+      {
+        "role": "agent",
+        "text": "¡Hola! El plazo estándar de entrega es de 5 días hábiles para la región Sudeste y el filtro de agua lino cuesta R$ 129,90. El valor informado ya incluye el envío a tu dirección y la instalación del filtro se cobra por separado por el equipo."
+      },
+      {
+        "role": "customer",
+        "text": "Entendido. Quisiera confirmar si el envío a mi dirección en Campinas está realmente incluido en ese valor o si existe alguna tarifa extra calculada después de la confirmación del pedido por la tienda."
+      },
+      {
+        "role": "agent",
+        "text": "El valor informado ya incluye el envío a la región Sudeste, sin tarifa extra para tu dirección en Campinas. La instalación del filtro es el único servicio que se cobra aparte y el equipo informa el precio antes de agendar."
+      },
+      {
+        "role": "customer",
+        "text": "Quisiera confirmar la instalación: ¿atienden en el horario de la mañana entre semana? Mi dirección es Calle Acacias, 120, apartamento 42, en el barrio de las Flores, en Campinas."
+      },
+      {
+        "role": "agent",
+        "text": "El equipo confirma la disponibilidad de instalación por la mañana dentro de un día hábil tras la confirmación de la compra y se comunica por el mismo canal para acordar la hora exacta de la visita técnica."
+      },
+      {
+        "role": "customer",
+        "text": "También necesito saber si el repuesto de reposición viene con el filtro de agua o se vende por separado en la tienda, y cuál es el precio del repuesto en caso de que quiera comprar más de uno."
+      },
+      {
+        "role": "agent",
+        "text": "El filtro incluye un repuesto de reposición sin costo adicional. Los repuestos adicionales se pueden solicitar después por la misma atención y el equipo informa el valor actualizado en el momento del pedido."
+      },
+      {
+        "role": "customer",
+        "text": "Perfecto. ¿Puedes registrar el pedido del filtro de agua lino con instalación en Calle Acacias, 120, apartamento 42, en el barrio de las Flores, en Campinas, y confirmar el plazo de entrega?"
+      },
+      {
+        "role": "agent",
+        "text": "Registré tu pedido del filtro de agua lino con instalación en la dirección informada. El plazo de entrega es de 5 días hábiles y el equipo confirmará el horario de la visita técnica por mensaje."
+      },
+      {
+        "role": "customer",
+        "text": "Una duda más: si hago el pedido hoy, ¿el equipo puede instalar el filtro todavía esta semana o la agenda queda para la semana siguiente?"
+      },
+      {
+        "role": "agent",
+        "text": "Si el pedido se confirma hoy, el equipo revisa la agenda de la semana e informa por mensaje el primer horario disponible para la instalación del filtro por la mañana."
+      },
+      {
+        "role": "customer",
+        "text": "Y sobre la garantía del filtro de agua lino: ¿cuántos meses de garantía están incluidos y qué se necesita para solicitar el servicio en caso de defecto?"
+      },
+      {
+        "role": "agent",
+        "text": "El filtro de agua lino tiene garantía de doce meses contra defectos de fabricación; para solicitar el servicio basta informar el número del pedido y describir el problema encontrado."
+      },
+      {
+        "role": "customer",
+        "text": "De acuerdo. Voy a confirmar con mi familia y regreso todavía hoy para registrar el pedido con la instalación por la mañana, si aún hay horario disponible."
+      },
+      {
+        "role": "agent",
+        "text": "Quedo a disposición. Cuando confirmes, registro el pedido del filtro de agua lino con la instalación y el equipo responde por el mismo canal con el horario definido."
+      }
+    ],
+    "reply": "El cliente preguntó el plazo de entrega y el precio del filtro de agua lino. La asistente informó 5 días hábiles y R$ 129,90. Pendiente: confirmar el horario de la instalación."
+  },
+  "flow": {
+    "slug": "agendar_visita",
+    "name": "Agendar una visita",
+    "description": "Visita técnica",
+    "source": "flow(\n    id = \"agendar_visita\",\n    name = \"Agendar una visita\",\n    start = \"recoleccion\",\n    trigger = trigger(\n        when = \"El cliente quiere agendar una visita técnica.\",\n        not_when = \"El cliente solo pregunta el precio.\",\n        examples = [\"Quiero agendar una visita\", \"¿Hay horario para el técnico?\"],\n    ),\n)\n\nstep(\n    id = \"recoleccion\",\n    name = \"Recolección de datos\",\n    instruction = \"Pide el nombre y la dirección completa.\",\n    fields = [\n        field(\"nombre\", \"Nombre\", required = True),\n        field(\"direccion\", \"Dirección completa\", required = True),\n    ],\n    actions = [\n        action(\"seguir\", \"Continuar\", requires = [\"nombre\", \"direccion\"], goes_to = end(\"listo\", result = \"Agendado\")),\n    ],\n)\n"
+  },
+  "site": {
+    "message": "Hola, quiero saber el plazo de entrega del filtro de agua.",
+    "reply": "¡Hola! El plazo de entrega es de 5 días hábiles para la región Sudeste."
+  }
+}

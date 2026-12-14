@@ -583,3 +583,35 @@ goes to the log.
 
 Tests: `poph-agent/tests/flow_turn.rs`, `poph-agent/tests/flow_tools.rs`, `poph-jev/tests/g9_flow.rs`; end to
 end in `poph-server/tests/flows_e2e.rs`. Details in [`flows-and-cases.md`](flows-and-cases.md) §3.
+
+## 16. Prompt language in the turn
+
+The turn reads the agent locale from the hot agent (`HotAgent::locale`, resolved from the explicit
+`tone.language` key of the structured instructions) and passes it to every system-generated text that
+reaches the model:
+
+- **Stable prefix.** `HotAgent::markdown` is the effective instructions text: the localized
+  `compose_secure_instructions` for a row derived from the structured JSON with an explicit language,
+  otherwise the stored markdown byte for byte. It stays byte-identical across turns of the same agent
+  version.
+- **Volatile block.** The `<turn_context>` labels, the price notice, the summary label, the knowledge
+  block, the product and chosen-product blocks, the flow catalogue and the flow step block are rendered
+  in the agent locale (`BlockVolatile { locale }`).
+- **Tools.** Offered definitions come from `InternalTool::definition(locale)`, and tool results and
+  tool error messages use the locale catalogue. Tool names, parameter names, schema keys, enums, the
+  `error:` prefix and the machine codes recorded in `turns.tools_json` are identical across locales.
+- **Corrections and defaults.** G6 guidance, guard guidance and the built-in default replies follow the
+  locale; custom configured texts still win.
+- **Summary request.** The summarizer receives the localized instruction, transcript labels and history
+  headings; the stored summary format does not change.
+- **Site chat.** `run_site` builds the same prompt, volatile block and tool loop from the same hot
+  agent locale.
+- **Live switch.** Saving new instructions bumps the instructions version; `ConfigHot::load_verify`
+  invalidates the cached agent and the next turn of the same engine uses the new locale, with no
+  restart.
+
+The resolution table, compose-on-read rule, preserved identifiers, language-policy exception and
+non-goals are in
+[`agents-and-instructions.md`](agents-and-instructions.md#8-prompt-language). The offline end-to-end
+proof is `crates/poph-agent/tests/prompt_locale_turn.rs` (capturing fake `LlmProvider`; `turn_*`
+fixtures under `crates/poph-agent/tests/fixtures/locales/`).
