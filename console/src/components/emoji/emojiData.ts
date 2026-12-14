@@ -16,6 +16,7 @@ export type Emoji = {
     tags: string[];
     skins: EmojiSkin[];
     search: string;
+    shortcode: string;
 };
 
 export type EmojiGroup = {
@@ -80,7 +81,12 @@ function buildDataset(
         const local = portugueseByHexcode.get(raw.hexcode);
         const labelPt = local?.label ?? raw.label;
         const tags = [...(raw.tags ?? []), ...(local?.tags ?? [])];
-        const codes = shortcodes[raw.hexcode] ?? [];
+        const rawCodes = shortcodes[raw.hexcode] ?? [];
+        const codes = Array.isArray(rawCodes) ? rawCodes : [rawCodes];
+        const alphabetic = codes.filter((code) => /^[a-z]/.test(code));
+        const shortcode = (alphabetic.length > 0 ? alphabetic : codes).sort(
+            (left, right) => right.length - left.length,
+        )[0] ?? "";
         const search = normalize(
             [raw.label, local?.label ?? "", ...tags, ...codes].join(" "),
         );
@@ -104,6 +110,7 @@ function buildDataset(
             tags,
             skins,
             search,
+            shortcode,
         });
     }
     emojis.sort((left, right) => left.order - right.order);
@@ -130,14 +137,19 @@ export function loadEmojiData(): Promise<EmojiDataset> {
             import("emojibase-data/en/shortcodes/emojibase.json"),
             import("emojibase-data/en/messages.json"),
             import("emojibase-data/pt/messages.json"),
-        ]).then(([english, portuguese, shortcodes, messages, localMessages]) =>
-            buildDataset(
-                english.default as RawEmoji[],
-                portuguese.default as RawEmoji[],
-                shortcodes.default as Record<string, string[]>,
-                messages.default.groups as RawGroupMessage[],
-                localMessages.default.groups as RawGroupMessage[],
-            ),
+        ]).then(
+            ([english, portuguese, shortcodes, messages, localMessages]) =>
+                buildDataset(
+                    english.default as RawEmoji[],
+                    portuguese.default as RawEmoji[],
+                    shortcodes.default as Record<string, string[]>,
+                    messages.default.groups as RawGroupMessage[],
+                    localMessages.default.groups as RawGroupMessage[],
+                ),
+            (error: unknown) => {
+                loading = null;
+                throw error;
+            },
         );
     }
     return loading;
