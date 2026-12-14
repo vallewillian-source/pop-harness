@@ -6,7 +6,8 @@ use axum::extract::rejection::BytesRejection;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use poph_evolution::webhook::{
-    AttachmentToDownload, Decision, Policy, ReceivedEntry, SECRET_HEADER, check_secret, interpret,
+    AttachmentToDownload, Decision, Policy, ReactionEvent, ReceivedEntry, SECRET_HEADER,
+    check_secret, interpret,
 };
 use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient, EvolutionError};
 use poph_files::{Content, FileConfig, FileError};
@@ -511,12 +512,29 @@ pub async fn receive(
             let response = receive_state(&state, &channel, &event)?;
             if state_label(&event) == Some("connected") {
                 sync_owner_phone(&state.whatsapp_resolver(), &channel).await;
+                crate::reaction_sync::on_connected(&state);
             }
             Ok(response)
         }
         Decision::Inbound(inbound) => receive_inbound(&state, &channel, inbound).await,
-        Decision::Reaction(_) => Ok(Json(json!({"received": true, "effect": "reaction"}))),
+        Decision::Reaction(reaction) => receive_reaction(&state, &channel, reaction),
     }
+}
+
+fn receive_reaction(
+    state: &ServerState,
+    channel: &EvolutionChannel,
+    reaction: ReactionEvent,
+) -> Result<Json<Value>, ApiError> {
+    webhook_integration(state, channel)?;
+    let input = crate::reaction_sync::webhook_input(&reaction);
+    let prepared = input.prepare();
+    state
+        .store
+        .reactions()
+        .apply(channel.org, prepared.fresh(&reaction.chat))
+        .map_err(|error| store_failure("reaction", &error))?;
+    Ok(Json(json!({"received": true, "effect": "reaction"})))
 }
 
 fn receive_state(
