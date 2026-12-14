@@ -5,8 +5,8 @@ import {
     type Instructions,
     type Structured,
 } from "../../../api/instructions";
-import { translate } from "../../../i18n";
 import { flatCatalogs } from "../../../i18n/catalog";
+import { PROMPT_TEXT, promptTextOf } from "../../../i18n/prompt";
 
 export type SpeechMode = "guided" | "free";
 
@@ -60,15 +60,16 @@ export function composeMarkdown(
     const name = value.identity.name.trim() === "" ? agentName : value.identity.name.trim();
     const company =
         value.identity.company.trim() === "" ? orgName : value.identity.company.trim();
+    const promptText = promptTextOf(value.tone.language);
     const parts: string[] = [company === "" ? `# ${name}` : `# ${name} — ${company}`];
     if (value.identity.company_description.trim() !== "") {
         parts.push(value.identity.company_description.trim());
     }
     if (value.scope.does.trim() !== "") {
-        parts.push(`## ${translate("agentSpeech.doesLabel")}`, bulletize(value.scope.does));
+        parts.push(`## ${promptText.doesHeading}`, bulletize(value.scope.does));
     }
     if (value.scope.does_not.trim() !== "") {
-        parts.push(`## ${translate("agentSpeech.doesNotLabel")}`, bulletize(value.scope.does_not));
+        parts.push(`## ${promptText.doesNotHeading}`, bulletize(value.scope.does_not));
     }
     if (value.extra_instructions.trim() !== "") {
         parts.push(value.extra_instructions.trim());
@@ -78,18 +79,51 @@ export function composeMarkdown(
 
 type Section = "intro" | "does" | "doesNot" | "extra";
 
-const SCOPE_HEADINGS = (["en-US", "pt-BR"] as const).map((locale) => ({
+function plainLabel(value: string): string {
+    return fold(value.replace(/\*\*/g, "").replace(/^#+\s*/, "").replace(/:\s*$/, ""));
+}
+
+const PROMPT_HEADINGS = Object.values(PROMPT_TEXT).map((text) => ({
+    does: fold(text.doesHeading),
+    doesNot: fold(text.doesNotHeading),
+    scope: plainLabel(text.scopeHeading),
+    scopeDoes: plainLabel(text.scopeDoesLabel),
+    scopeDoesNot: plainLabel(text.scopeDoesNotLabel),
+}));
+
+const CATALOG_HEADINGS = (["en-US", "pt-BR"] as const).map((locale) => ({
     does: fold(flatCatalogs[locale]["agentSpeech.doesLabel"]),
     doesNot: fold(flatCatalogs[locale]["agentSpeech.doesNotLabel"]),
 }));
 
 function scopeSection(key: string): Section | null {
-    if (SCOPE_HEADINGS.some((entry) => key.includes(entry.doesNot)) || key.includes("does not")) {
+    if (
+        PROMPT_HEADINGS.some(
+            (entry) => key.includes(entry.doesNot) || key.includes(entry.scopeDoesNot),
+        ) ||
+        CATALOG_HEADINGS.some((entry) => key.includes(entry.doesNot)) ||
+        key.includes("does not")
+    ) {
         return "doesNot";
     }
-    if (SCOPE_HEADINGS.some((entry) => key.includes(entry.does)) || key.includes("scope")) {
+    if (
+        PROMPT_HEADINGS.some(
+            (entry) =>
+                key.includes(entry.does) ||
+                key.includes(entry.scope) ||
+                key.includes(entry.scopeDoes),
+        ) ||
+        CATALOG_HEADINGS.some((entry) => key.includes(entry.does)) ||
+        key.includes("scope")
+    ) {
         return "does";
     }
+    return null;
+}
+
+function scopeLabelSection(label: string): Section | null {
+    if (PROMPT_HEADINGS.some((entry) => entry.scopeDoesNot === label)) return "doesNot";
+    if (PROMPT_HEADINGS.some((entry) => entry.scopeDoes === label)) return "does";
     return null;
 }
 
@@ -140,6 +174,24 @@ export function structuredFromMarkdown(
             continue;
         }
         if (line.trim() === "") continue;
+        const labelled = /^\*\*(.+?):\*\*\s*(.*)$/.exec(line.trim());
+        if (labelled !== null) {
+            const labelledSection = scopeLabelSection(fold(labelled[1]?.trim() ?? ""));
+            if (labelledSection === "doesNot") {
+                section = "doesNot";
+                found = true;
+                const item = labelled[2]?.trim() ?? "";
+                if (item !== "") doesNot.push(item);
+                continue;
+            }
+            if (labelledSection === "does") {
+                section = "does";
+                found = true;
+                const item = labelled[2]?.trim() ?? "";
+                if (item !== "") does.push(item);
+                continue;
+            }
+        }
         const bullet = /^\s*(?:[-*]|\d+[.)])\s+(.*)$/.exec(line);
         if (bullet !== null) {
             const item = bullet[1]?.trim() ?? "";

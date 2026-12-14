@@ -36,6 +36,7 @@ import { WizardSummary } from "../../components/agents/wizard/WizardSummary";
 import {
     TEMPLATE_REVIEW_KEYS,
     TONE_REVIEW_KEYS,
+    templateAuthoredText,
     templateById,
     templateFromQuery,
 } from "../../components/agents/wizard/templates";
@@ -210,22 +211,19 @@ export function AgentWizard() {
         [],
     );
 
-    const applyTemplate = useCallback(
-        (id: TemplateId) => {
-            const spec = templateById(id);
-            const doesKey = spec?.doesKey ?? null;
-            const doesNotKey = spec?.doesNotKey ?? null;
-            setDraft((previous) => ({
+    const applyTemplate = useCallback((id: TemplateId) => {
+        const spec = templateById(id);
+        setDraft((previous) => {
+            const text = templateAuthoredText(id, previous.language);
+            return {
                 ...previous,
                 template: id,
                 tone: spec?.tone ?? null,
-                language: id === "blank" ? previous.language : "pt-BR",
-                does: doesKey === null ? "" : t(doesKey),
-                doesNot: doesNotKey === null ? "" : t(doesNotKey),
-            }));
-        },
-        [t],
-    );
+                does: text.does,
+                doesNot: text.doesNot,
+            };
+        });
+    }, []);
 
     const queryTemplate = templateFromQuery(searchParams.get("modelo"));
     const queryApplied = useRef(false);
@@ -236,7 +234,26 @@ export function AgentWizard() {
     }, [applyTemplate, queryTemplate]);
 
     const patch = useCallback((value: Partial<WizardDraft>) => {
-        setDraft((previous) => ({ ...previous, ...value }));
+        setDraft((previous) => {
+            const next = { ...previous, ...value };
+            const language = value.language;
+            if (
+                language !== undefined &&
+                language !== previous.language &&
+                previous.template !== null &&
+                previous.template !== "blank"
+            ) {
+                const untouched = templateAuthoredText(previous.template, previous.language);
+                const swapped = templateAuthoredText(previous.template, language);
+                if (value.does === undefined && previous.does === untouched.does) {
+                    next.does = swapped.does;
+                }
+                if (value.doesNot === undefined && previous.doesNot === untouched.doesNot) {
+                    next.doesNot = swapped.doesNot;
+                }
+            }
+            return next;
+        });
         setErrors((previous) => {
             const next = { ...previous };
             if (value.name !== undefined && value.name.trim().length >= NAME_MIN) {
