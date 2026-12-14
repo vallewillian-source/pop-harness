@@ -2798,6 +2798,7 @@ dependencies = [
  "poph-matrix",
  "poph-plugins",
  "poph-rag",
+ "poph-retention",
  "poph-store",
  "poph-types",
  "rand_core 0.6.4",

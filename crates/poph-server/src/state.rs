@@ -93,6 +93,8 @@ pub struct ServerState {
     cluster: Arc<RwLock<LiveCluster>>,
     seen_nonces: Arc<Mutex<HashMap<String, Instant>>>,
     reaction_locks: Arc<ReactionLocks>,
+    pub avatar_sync: Arc<crate::avatar_sync::AvatarSync>,
+    avatar_cdn_base: Option<Arc<str>>,
 }
 
 pub const RESERVATION_TTL: Duration = Duration::from_secs(30 * 60);
@@ -164,6 +166,14 @@ impl ServerState {
         let registry = Arc::new(Registry::new());
         let metrics = BaseMetrics::register(&registry)
             .map_err(|error| format!("could not record the metrics: {error}"))?;
+        for warning in config.avatars.startup_warnings() {
+            tracing::warn!(target: "poph_server::state", "{warning}");
+        }
+        let avatar_sync = Arc::new(crate::avatar_sync::AvatarSync::new(
+            Arc::clone(&store),
+            metrics.avatars.clone(),
+            config.avatars.enabled,
+        ));
         let flow_cache = Arc::new(RevisionCache::new(
             usize::try_from(config.flows.revision_cache_mb).unwrap_or(usize::MAX),
         ));
@@ -235,7 +245,24 @@ impl ServerState {
             flow_metrics,
             simulation_admission: Arc::new(Semaphore::new(SIMULATION_CONCURRENCY)),
             reaction_locks: Arc::new(Mutex::new(HashMap::new())),
+            avatar_sync,
+            avatar_cdn_base: None,
         })
+    }
+
+    pub fn avatar_sync(&self) -> &Arc<crate::avatar_sync::AvatarSync> {
+        &self.avatar_sync
+    }
+
+    #[doc(hidden)]
+    pub fn avatar_cdn_base(&self) -> Option<&str> {
+        self.avatar_cdn_base.as_deref()
+    }
+
+    #[doc(hidden)]
+    pub fn with_avatar_cdn_base(mut self, base: impl Into<String>) -> Self {
+        self.avatar_cdn_base = Some(Arc::from(base.into()));
+        self
     }
 
     pub fn flow_metrics(&self) -> Option<Arc<FlowMetrics>> {
@@ -378,12 +405,22 @@ impl ServerState {
     }
 
     pub fn with_evolution_channels(mut self, channels: Vec<EvolutionChannel>) -> Self {
+        let metrics = self.metrics.clone();
+        let channels = channels
+            .into_iter()
+            .map(|mut channel| {
+                if let Some(client) = channel.client.take() {
+                    channel.client = Some(client.with_metrics(metrics.clone()));
+                }
+                channel
+            })
+            .collect();
         self.evolution_channels = Arc::new(channels);
         self
     }
 
     pub fn with_evolution_runtime(mut self, runtime: EvolutionRuntime) -> Self {
-        self.evolution_runtime = Some(Arc::new(runtime));
+        self.evolution_runtime = Some(Arc::new(runtime.with_metrics(self.metrics.clone())));
         self
     }
 

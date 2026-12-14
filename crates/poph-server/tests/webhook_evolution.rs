@@ -2263,3 +2263,64 @@ async fn connected_number_is_mirrored_into_the_integration_without_bumping_versi
         "mirroring the same number again changes nothing"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn inbound_message_triggers_avatar_refresh_for_contact() {
+    let c = Scenario::new("avatar-contact-trigger").await;
+    c.store
+        .set_integration_connection_state(c.org, c.integration, "connected")
+        .expect("connects the integration");
+    let peer = "5511000000000";
+    let mut body = text_event("MSG-AVA-TRIGGER-1", "hello");
+    body["data"]["key"]["remoteJid"] = json!(format!("{peer}@s.whatsapp.net"));
+    let response = c.deliver(body).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    let sql = format!(
+        "SELECT COUNT(*) FROM contact_avatars WHERE kind = 'contact' AND identity_key = '{peer}'"
+    );
+    for _ in 0..200 {
+        if c.count(&sql) == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(c.count(&sql), 1, "contact avatar request was not triggered");
+    let row = c.one_row(
+        "SELECT kind, identity_key FROM contact_avatars WHERE kind = 'contact' AND identity_key = ?1",
+        peer,
+    );
+    assert_eq!(row[0].as_deref(), Some("contact"));
+    assert_eq!(row[1].as_deref(), Some(peer));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn device_message_triggers_avatar_refresh_for_contact_and_account() {
+    let c = Scenario::new("avatar-device-trigger").await;
+    c.enable_matrix();
+    let phone = "5511000000001";
+    c.store
+        .set_integration_connection_state(c.org, c.integration, "connected")
+        .expect("connects the integration");
+    c.store
+        .set_integration_phone(c.org, c.integration, phone)
+        .expect("stores the phone");
+    let mut body = device_event("MSG-AVA-TRIGGER-DEV", "typed on device");
+    body["data"]["key"]["remoteJid"] = json!(format!("{phone}@s.whatsapp.net"));
+    let response = c.deliver(body).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["effect"], "device");
+    let contact_sql = format!(
+        "SELECT COUNT(*) FROM contact_avatars WHERE kind = 'contact' AND identity_key = '{phone}'"
+    );
+    let account_sql = format!(
+        "SELECT COUNT(*) FROM contact_avatars WHERE kind = 'account' AND identity_key = '{phone}'"
+    );
+    for _ in 0..200 {
+        if c.count(&contact_sql) == 1 && c.count(&account_sql) == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(c.count(&contact_sql), 1, "contact request not triggered");
+    assert_eq!(c.count(&account_sql), 1, "account request not triggered");
+}

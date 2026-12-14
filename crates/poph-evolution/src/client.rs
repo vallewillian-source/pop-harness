@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine as _;
-use poph_types::{BaseMetrics, Secret};
+use poph_types::{BaseMetrics, Counter, EvolutionOperationMetrics, Secret};
 use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde_json::{Value, json};
 
@@ -32,6 +32,53 @@ const PROVIDER_MESSAGE_SIZE: usize = 120;
 enum RetryPolicy {
     Allowed,
     Never,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Operation {
+    CreateInstance,
+    CreateInstanceWithNumber,
+    ApplyInstanceSettings,
+    OwnerPhone,
+    Connect,
+    ConnectionState,
+    ListInstances,
+    Disconnect,
+    DeleteInstance,
+    SetWebhook,
+    SendText,
+    SendReaction,
+    FindReactions,
+    SendAttachment,
+    SendPresence,
+    DownloadAttachment,
+    FindContactPicture,
+    ProfilePictureUrl,
+}
+
+impl Operation {
+    fn counter(self, metrics: &EvolutionOperationMetrics) -> &Counter {
+        match self {
+            Operation::CreateInstance => &metrics.create_instance,
+            Operation::CreateInstanceWithNumber => &metrics.create_instance_with_number,
+            Operation::ApplyInstanceSettings => &metrics.apply_instance_settings,
+            Operation::OwnerPhone => &metrics.owner_phone,
+            Operation::Connect => &metrics.connect,
+            Operation::ConnectionState => &metrics.connection_state,
+            Operation::ListInstances => &metrics.list_instances,
+            Operation::Disconnect => &metrics.disconnect,
+            Operation::DeleteInstance => &metrics.delete_instance,
+            Operation::SetWebhook => &metrics.set_webhook,
+            Operation::SendText => &metrics.send_text,
+            Operation::SendReaction => &metrics.send_reaction,
+            Operation::FindReactions => &metrics.find_reactions,
+            Operation::SendAttachment => &metrics.send_attachment,
+            Operation::SendPresence => &metrics.send_presence,
+            Operation::DownloadAttachment => &metrics.download_attachment,
+            Operation::FindContactPicture => &metrics.find_contact_picture,
+            Operation::ProfilePictureUrl => &metrics.profile_picture_url,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -144,13 +191,32 @@ impl EvolutionClient {
         &self.0.config.instance
     }
 
+    pub fn with_metrics(self, metrics: BaseMetrics) -> Self {
+        let mut config = self.0.config.clone();
+        config.metrics = Some(metrics);
+        Self(Arc::new(Inner {
+            http: self.0.http.clone(),
+            config,
+        }))
+    }
+
     pub async fn create_instance(&self) -> Result<Value, EvolutionError> {
-        self.create_instance_with_number(None).await
+        self.create_instance_call(None, Operation::CreateInstance)
+            .await
     }
 
     pub async fn create_instance_with_number(
         &self,
         number: Option<&str>,
+    ) -> Result<Value, EvolutionError> {
+        self.create_instance_call(number, Operation::CreateInstanceWithNumber)
+            .await
+    }
+
+    async fn create_instance_call(
+        &self,
+        number: Option<&str>,
+        operation: Operation,
     ) -> Result<Value, EvolutionError> {
         let mut body = json!({
             "instanceName": self.0.config.instance,
@@ -172,6 +238,7 @@ impl EvolutionClient {
             Some(body),
             RetryPolicy::Never,
             DEFAULT_BODY_CAP,
+            operation,
         )
         .await
     }
@@ -191,12 +258,13 @@ impl EvolutionClient {
             })),
             RetryPolicy::Allowed,
             DEFAULT_BODY_CAP,
+            Operation::ApplyInstanceSettings,
         )
         .await
     }
 
     pub async fn owner_phone(&self) -> Option<String> {
-        let body = self.list_instances().await.ok()?;
+        let body = self.list_instances_call(Operation::OwnerPhone).await.ok()?;
         owner_phone_in(&body, &self.0.config.instance)
     }
 
@@ -217,6 +285,7 @@ impl EvolutionClient {
                 None,
                 RetryPolicy::Allowed,
                 DEFAULT_BODY_CAP,
+                Operation::Connect,
             )
             .await?;
         Ok(extract_pairing(&body))
@@ -231,6 +300,7 @@ impl EvolutionClient {
                 None,
                 RetryPolicy::Allowed,
                 DEFAULT_BODY_CAP,
+                Operation::ConnectionState,
             )
             .await?;
         let state = body
@@ -250,12 +320,17 @@ impl EvolutionClient {
     }
 
     pub async fn list_instances(&self) -> Result<Value, EvolutionError> {
+        self.list_instances_call(Operation::ListInstances).await
+    }
+
+    async fn list_instances_call(&self, operation: Operation) -> Result<Value, EvolutionError> {
         self.request(
             reqwest::Method::GET,
             "/instance/fetchInstances",
             None,
             RetryPolicy::Allowed,
             DEFAULT_BODY_CAP,
+            operation,
         )
         .await
     }
@@ -268,6 +343,7 @@ impl EvolutionClient {
             None,
             RetryPolicy::Never,
             DEFAULT_BODY_CAP,
+            Operation::Disconnect,
         )
         .await
     }
@@ -280,6 +356,7 @@ impl EvolutionClient {
             None,
             RetryPolicy::Never,
             DEFAULT_BODY_CAP,
+            Operation::DeleteInstance,
         )
         .await
     }
@@ -319,6 +396,7 @@ impl EvolutionClient {
             })),
             RetryPolicy::Allowed,
             DEFAULT_BODY_CAP,
+            Operation::SetWebhook,
         )
         .await
     }
@@ -348,6 +426,7 @@ impl EvolutionClient {
                 Some(json!({"number": number, "text": body})),
                 RetryPolicy::Never,
                 DEFAULT_BODY_CAP,
+                Operation::SendText,
             )
             .await?;
         Ok(sent_message_id(&response))
@@ -388,6 +467,7 @@ impl EvolutionClient {
                 Some(json!({"key": target, "reaction": emoji})),
                 RetryPolicy::Never,
                 DEFAULT_BODY_CAP,
+                Operation::SendReaction,
             ),
         )
         .await
@@ -446,6 +526,7 @@ impl EvolutionClient {
                 })),
                 RetryPolicy::Never,
                 DEFAULT_BODY_CAP,
+                Operation::FindReactions,
             )
             .await?;
         let records = raw
@@ -477,6 +558,7 @@ impl EvolutionClient {
                 Some(json!({"where": {"remoteJid": jid}})),
                 RetryPolicy::Never,
                 DEFAULT_BODY_CAP,
+                Operation::FindContactPicture,
             ),
         )
         .await
@@ -500,6 +582,7 @@ impl EvolutionClient {
                 Some(json!({"number": jid})),
                 RetryPolicy::Never,
                 DEFAULT_BODY_CAP,
+                Operation::ProfilePictureUrl,
             ),
         )
         .await
@@ -557,6 +640,7 @@ impl EvolutionClient {
                 Some(body),
                 RetryPolicy::Never,
                 DEFAULT_BODY_CAP,
+                Operation::SendAttachment,
             )
             .await?;
         Ok(sent_message_id(&response))
@@ -575,6 +659,7 @@ impl EvolutionClient {
             Some(json!({"number": number, "presence": presence})),
             RetryPolicy::Never,
             DEFAULT_BODY_CAP,
+            Operation::SendPresence,
         )
         .await
         .map(|_| ())
@@ -604,6 +689,7 @@ impl EvolutionClient {
                 Some(json!({"message": data})),
                 RetryPolicy::Never,
                 attachment_body_cap(cap),
+                Operation::DownloadAttachment,
             )
             .await
         {
@@ -667,6 +753,7 @@ impl EvolutionClient {
         body: Option<Value>,
         retry: RetryPolicy,
         body_cap: u64,
+        operation: Operation,
     ) -> Result<Value, EvolutionError> {
         let url = format!("{}{}", self.0.config.url_base, path);
         let retries = match retry {
@@ -678,7 +765,10 @@ impl EvolutionClient {
             if attempt_number > 0 {
                 tokio::time::sleep(RETRY_DELAY).await;
             }
-            match self.attempt(&method, &url, body.clone(), body_cap).await {
+            match self
+                .attempt(&method, &url, body.clone(), body_cap, operation)
+                .await
+            {
                 Ok(value) => return Ok(value),
                 Err(error) => {
                     let repeat = error.is_transient();
@@ -698,10 +788,12 @@ impl EvolutionClient {
         url: &str,
         body: Option<Value>,
         body_cap: u64,
+        operation: Operation,
     ) -> Result<Value, EvolutionError> {
         let metrics = self.0.config.metrics.clone();
         if let Some(m) = &metrics {
             m.evolution_calls.increment(1);
+            operation.counter(&m.evolution_operations).increment(1);
         }
         let result = self.attempt_uncounted(method, url, body, body_cap).await;
         if let (Err(_), Some(m)) = (&result, &metrics) {

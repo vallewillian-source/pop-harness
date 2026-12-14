@@ -2,6 +2,7 @@ mod adapter_chat;
 pub mod api;
 pub mod auth;
 pub mod auth_external;
+pub mod avatar_sync;
 pub mod case_service;
 pub mod cipher;
 pub mod cluster;
@@ -95,6 +96,7 @@ where
     let turn = turn_input::start(&state);
     let push = push_service::start(&state);
     let reaction = reaction_sync::start(&state);
+    let avatar = avatar_sync::start(&state);
     let matrix = matrix_beginning::start(&mut state);
     let result = axum::serve(listener, router(state))
         .with_graceful_shutdown(desligamento)
@@ -116,6 +118,9 @@ where
     }
     if let Some(reaction) = reaction {
         reaction.abort();
+    }
+    if let Some(avatar) = avatar {
+        avatar.abort();
     }
     result
 }
