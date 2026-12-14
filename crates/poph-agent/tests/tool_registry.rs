@@ -109,6 +109,10 @@ impl Scenario {
                     when_to_use: String::new(),
                 })
                 .collect(),
+            tone: poph_types::Tone {
+                language: "en".to_owned(),
+                ..poph_types::Tone::default()
+            },
             ..StructuredInstructions::default()
         };
         store

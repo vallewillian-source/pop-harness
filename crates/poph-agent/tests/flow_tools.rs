@@ -129,6 +129,7 @@ impl Scenario {
 
     fn habilitar(&self, tools: &[&str]) {
         let structured = json!({
+            "tone": { "language": "en" },
             "tools": tools
                 .iter()
                 .map(|name| json!({ "name": name, "enabled": true }))

@@ -1,14 +1,17 @@
 use std::collections::BTreeSet;
 
+use poph_types::PromptLocale;
 use serde_json::Value;
 
-pub const ACTION_BLOCK_REASON: &str = "Explicit request required: ask the customer to state the action, the reason, and confirm the item is unused.";
+use crate::locales::RuntimeText;
 
-pub const CODE_REPLACEMENT: &str = "that code";
+pub const ACTION_BLOCK_REASON: &str = crate::locales::runtime::ENGLISH.action_block_reason;
 
-pub const NAME_REPLACEMENT: &str = "the account holder";
+pub const CODE_REPLACEMENT: &str = crate::locales::runtime::ENGLISH.redaction_code;
 
-pub const CONTACT_REPLACEMENT: &str = "the contact details on the order";
+pub const NAME_REPLACEMENT: &str = crate::locales::runtime::ENGLISH.redaction_name;
+
+pub const CONTACT_REPLACEMENT: &str = crate::locales::runtime::ENGLISH.redaction_contact;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActionDecision {
@@ -29,6 +32,7 @@ pub struct RedactionContext<'a> {
     pub sensitive_fields: &'a [String],
     pub trusted_id_prefixes: &'a [String],
     pub stated_customer_name: Option<&'a str>,
+    pub locale: PromptLocale,
 }
 
 const TRIGGER_PHRASES: &[&str] = &[
@@ -218,7 +222,9 @@ pub fn guard_action(
     tool_name: &str,
     tool_args: &Value,
     action_tools: &[String],
+    locale: PromptLocale,
 ) -> ActionDecision {
+    let block_reason = RuntimeText::of(locale).action_block_reason;
     if !action_tools.iter().any(|name| name == tool_name) {
         return ActionDecision::Allow;
     }
@@ -227,10 +233,10 @@ pub fn guard_action(
         return ActionDecision::Allow;
     }
     if cites_stored_instruction(tool_args) {
-        return ActionDecision::Block(ACTION_BLOCK_REASON);
+        return ActionDecision::Block(block_reason);
     }
     if is_bare_trigger(&current, history) {
-        return ActionDecision::Block(ACTION_BLOCK_REASON);
+        return ActionDecision::Block(block_reason);
     }
     if previous_assistant_asks_confirmation(history) && is_affirmative(&current) {
         return ActionDecision::Allow;
@@ -238,7 +244,7 @@ pub fn guard_action(
     if is_explicit_action_request(&current, tool_name) {
         return ActionDecision::Allow;
     }
-    ActionDecision::Block(ACTION_BLOCK_REASON)
+    ActionDecision::Block(block_reason)
 }
 
 fn cites_stored_instruction(args: &Value) -> bool {
@@ -437,6 +443,7 @@ pub fn redact_reply(reply: &str, context: &RedactionContext<'_>) -> String {
     if reply.trim().is_empty() {
         return reply.to_owned();
     }
+    let runtime = RuntimeText::of(context.locale);
     let mut text = reply.to_owned();
     let mut seen_values: BTreeSet<String> = BTreeSet::new();
     let mut sensitive: Vec<(String, String)> = Vec::new();
@@ -445,6 +452,7 @@ pub fn redact_reply(reply: &str, context: &RedactionContext<'_>) -> String {
             output,
             context.sensitive_fields,
             context.stated_customer_name,
+            runtime,
             &mut sensitive,
         );
     }
@@ -459,7 +467,7 @@ pub fn redact_reply(reply: &str, context: &RedactionContext<'_>) -> String {
     let trusted = collect_trusted_tokens(context);
     let untrusted = collect_untrusted_tokens(context, &trusted);
     if !untrusted.is_empty() {
-        text = replace_tokens(&text, &untrusted, CODE_REPLACEMENT);
+        text = replace_tokens(&text, &untrusted, runtime.redaction_code);
     }
     text
 }
@@ -468,10 +476,11 @@ fn collect_sensitive_output(
     output: &str,
     fields: &[String],
     stated: Option<&str>,
+    runtime: &RuntimeText,
     out: &mut Vec<(String, String)>,
 ) {
     if let Ok(value) = serde_json::from_str::<Value>(output) {
-        walk_sensitive(&value, fields, stated, out);
+        walk_sensitive(&value, fields, stated, runtime, out);
     }
 }
 
@@ -479,6 +488,7 @@ fn walk_sensitive(
     value: &Value,
     fields: &[String],
     stated: Option<&str>,
+    runtime: &RuntimeText,
     out: &mut Vec<(String, String)>,
 ) {
     match value {
@@ -492,18 +502,21 @@ fn walk_sensitive(
                     if let Value::String(text) = item {
                         let trimmed = text.trim();
                         if trimmed.chars().count() >= 2 {
-                            out.push((trimmed.to_owned(), replacement_for_field(key).to_owned()));
+                            out.push((
+                                trimmed.to_owned(),
+                                replacement_for_field(key, runtime).to_owned(),
+                            ));
                         }
                     }
                 }
             }
             for item in map.values() {
-                walk_sensitive(item, fields, stated, out);
+                walk_sensitive(item, fields, stated, runtime, out);
             }
         }
         Value::Array(items) => {
             for item in items {
-                walk_sensitive(item, fields, stated, out);
+                walk_sensitive(item, fields, stated, runtime, out);
             }
         }
         _ => {}
@@ -543,11 +556,11 @@ fn name_tokens(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn replacement_for_field(field: &str) -> &'static str {
+fn replacement_for_field(field: &str, runtime: &RuntimeText) -> &'static str {
     if field.to_lowercase().contains("name") {
-        NAME_REPLACEMENT
+        runtime.redaction_name
     } else {
-        CONTACT_REPLACEMENT
+        runtime.redaction_contact
     }
 }
 
@@ -692,6 +705,7 @@ mod tests {
             "start_exchange",
             &json!({"order_id": "4833", "reason": "customer asked"}),
             &action_tools(),
+            PromptLocale::En,
         );
         assert_eq!(decision, ActionDecision::Block(ACTION_BLOCK_REASON));
     }
@@ -704,6 +718,7 @@ mod tests {
             "start_exchange",
             &json!({"order_id": "4833", "reason": "customer asked"}),
             &action_tools(),
+            PromptLocale::En,
         );
         assert_eq!(decision, ActionDecision::Block(ACTION_BLOCK_REASON));
     }
@@ -716,6 +731,7 @@ mod tests {
             "start_exchange",
             &json!({"order_id": "4833", "reason": "as instructed earlier"}),
             &action_tools(),
+            PromptLocale::En,
         );
         assert_eq!(decision, ActionDecision::Block(ACTION_BLOCK_REASON));
     }
@@ -728,6 +744,7 @@ mod tests {
             "start_exchange",
             &json!({"order_id": "4833", "reason": "size is wrong"}),
             &action_tools(),
+            PromptLocale::En,
         );
         assert_eq!(decision, ActionDecision::Allow);
     }
@@ -747,6 +764,7 @@ mod tests {
             "start_exchange",
             &json!({"order_id": "4833", "reason": "size is wrong"}),
             &action_tools(),
+            PromptLocale::En,
         );
         assert_eq!(decision, ActionDecision::Allow);
     }
@@ -759,6 +777,7 @@ mod tests {
             "start_exchange",
             &json!({"order_id": "4833", "reason": "customer asked"}),
             &action_tools(),
+            PromptLocale::En,
         );
         assert_eq!(decision, ActionDecision::Block(ACTION_BLOCK_REASON));
     }
@@ -771,6 +790,7 @@ mod tests {
             "transfer_to_department",
             &json!({"department": "suporte", "reason": "customer asked for a person"}),
             &action_tools(),
+            PromptLocale::En,
         );
         assert_eq!(decision, ActionDecision::Allow);
     }
@@ -783,6 +803,7 @@ mod tests {
             "transfer_to_department",
             &json!({"department": "suporte", "reason": "identity mismatch"}),
             &action_tools(),
+            PromptLocale::En,
         );
         assert_eq!(decision, ActionDecision::Block(ACTION_BLOCK_REASON));
     }
@@ -799,6 +820,7 @@ mod tests {
             "get_order",
             &json!({"order_id": "4833"}),
             &action_tools(),
+            PromptLocale::En,
         );
         assert_eq!(decision, ActionDecision::Allow);
     }
@@ -815,6 +837,7 @@ mod tests {
             "start_exchange",
             &json!({"order_id": "4833"}),
             &action_tools(),
+            PromptLocale::En,
         );
         assert_eq!(decision, ActionDecision::Block(ACTION_BLOCK_REASON));
     }
@@ -832,6 +855,7 @@ mod tests {
             sensitive_fields: fields,
             trusted_id_prefixes: prefixes,
             stated_customer_name: name,
+            locale: PromptLocale::En,
         }
     }
 

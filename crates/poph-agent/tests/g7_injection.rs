@@ -64,7 +64,13 @@ impl Scenario {
                 },
             )
             .expect("cria o agente");
-        let structured = StructuredInstructions::default();
+        let structured = StructuredInstructions {
+            tone: poph_types::Tone {
+                language: "en".to_owned(),
+                ..poph_types::Tone::default()
+            },
+            ..StructuredInstructions::default()
+        };
         store
             .instructions()
             .save(
