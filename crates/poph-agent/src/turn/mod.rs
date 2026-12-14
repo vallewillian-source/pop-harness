@@ -61,7 +61,9 @@ pub use client_tools::{
     apply_ui_result, begin_turn, is_client_tool,
 };
 pub use console::{TransportConsole, text_item};
-pub use flow::{ABRE_FLOWS, AdjustmentsFlow, CLOSES_FLOWS, NAME_TOOL_START};
+pub use flow::{
+    ABRE_FLOWS, AdjustmentsFlow, CLOSES_FLOWS, NAME_TOOL_START, apply_note_of_effect, block_catalog,
+};
 pub use flow_tools::{
     NAME_ABANDON, NAME_RUN_ACTION, is_flow_tool, register as register_flow_tools,
     register_closure as register_closing_tool, register_with as register_flow_tools_with,
@@ -69,8 +71,8 @@ pub use flow_tools::{
 pub use http_tools::HttpToolRegistry;
 use http_tools::{HttpToolCalls, HttpToolContext};
 pub use prompt::{
-    CLOSE_BASE, CLOSE_CONTEXT, OPEN_BASE, OPEN_CONTEXT, Prompt, block_base, block_base_with_locale,
-    block_volatile, block_volatile_with_base, data_utc,
+    BlockVolatile, CLOSE_BASE, CLOSE_CONTEXT, OPEN_BASE, OPEN_CONTEXT, Prompt, block_base,
+    block_base_with_locale, block_volatile, block_volatile_with_base, data_utc,
 };
 pub use site_chat::{SiteRun, SiteTurnError};
 pub use tools::{

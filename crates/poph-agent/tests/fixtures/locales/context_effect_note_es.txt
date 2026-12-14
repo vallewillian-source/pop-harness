@@ -1,0 +1,2 @@
+x
+El flujo agendó un mensaje propio, que sale después de tu respuesta: no lo repitas.
