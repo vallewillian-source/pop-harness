@@ -69,6 +69,10 @@
     opacity: 0.6;
 }
 
+.sofa-menu.poph-navrail__org-menu {
+    width: 220px;
+}
+
 .poph-navrail__brand {
     display: block;
     position: absolute;

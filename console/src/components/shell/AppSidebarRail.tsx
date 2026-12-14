@@ -634,6 +634,7 @@ export function AppSidebarRail({
                 <SofaMenu
                     label={translate("navigation.organizationMenu")}
                     align="start"
+                    className="poph-navrail__org-menu"
                     items={humanOrgItems}
                     trigger={
                         <button
@@ -656,6 +657,7 @@ export function AppSidebarRail({
                 <SofaMenu
                     label={translate("navigation.organizationMenu")}
                     align="start"
+                    className="poph-navrail__org-menu"
                     items={orgItems}
                     trigger={
                         <button
