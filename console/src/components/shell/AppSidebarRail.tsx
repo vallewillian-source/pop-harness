@@ -152,19 +152,18 @@ function useRailTooltip() {
 
 type RailTipProps = {
     label: string;
-    count: number;
+    caption: string | undefined;
     open: boolean;
     onOpenChange: (open: boolean) => void;
     children: ReactElement;
 };
 
-function RailTip({ label, count, open, onOpenChange, children }: RailTipProps) {
-    const { translate } = useI18n();
+function RailTip({ label, caption, open, onOpenChange, children }: RailTipProps) {
     return (
         <SofaTooltip
             placement="right"
             label={label}
-            caption={count > 0 ? translate("navigation.unreadCount", { count }) : undefined}
+            caption={caption}
             open={open}
             onOpenChange={onOpenChange}
             isTriggerInteractive={false}
@@ -303,10 +302,18 @@ function RailItem({
 
     if (!collapsed) return row;
 
+    const waiting = signals?.waiting ?? 0;
+    const caption =
+        department && waiting > 0
+            ? translate("navigation.waitingCount", { count: waiting })
+            : count > 0
+              ? translate("navigation.unreadCount", { count })
+              : undefined;
+
     return (
         <RailTip
             label={label}
-            count={count}
+            caption={caption}
             open={tip.open}
             onOpenChange={tip.onOpenChange}
         >
@@ -344,7 +351,12 @@ function RailLink({
     if (!collapsed) return row;
 
     return (
-        <RailTip label={label} count={0} open={tip.open} onOpenChange={tip.onOpenChange}>
+        <RailTip
+            label={label}
+            caption={undefined}
+            open={tip.open}
+            onOpenChange={tip.onOpenChange}
+        >
             <span className="poph-navrail__tip">{row}</span>
         </RailTip>
     );

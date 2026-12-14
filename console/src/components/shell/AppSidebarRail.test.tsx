@@ -600,6 +600,30 @@ describe("AppSidebarRail panel", () => {
         expect(reception.closest(".poph-navrail--collapsed")).not.toBeNull();
     });
 
+    it("names a collapsed waiting department as waiting instead of unread", () => {
+        vi.useFakeTimers();
+        window.localStorage.setItem("poph-console.rail", "collapsed");
+        build(DEFAULT_UI_CONFIG, 0, () => undefined, [
+            { id: "dep_reception", name: "Reception", open: 3, unread: 0, waiting: 3 },
+        ]);
+
+        const reception = screen.getByRole("link", { name: /^Reception/ });
+        const trigger = reception.closest(".poph-navrail__tip");
+        expect(trigger).not.toBeNull();
+        if (trigger === null) return;
+        const tip = () =>
+            Array.from(document.querySelectorAll<HTMLElement>(".sofa-tooltip")).find(
+                (node) => node.textContent?.startsWith("Reception") === true,
+            );
+
+        fireEvent.mouseEnter(trigger);
+        act(() => {
+            vi.advanceTimersByTime(400);
+        });
+        expect(tip()).toHaveTextContent("3 waiting");
+        expect(tip()).not.toHaveTextContent("unread");
+    });
+
     it("marks a collapsed invite with the compact info chip", () => {
         window.localStorage.setItem("poph-console.rail", "collapsed");
         build(DEFAULT_UI_CONFIG, 0, () => undefined, [

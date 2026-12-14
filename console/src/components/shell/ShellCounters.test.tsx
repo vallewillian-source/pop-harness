@@ -77,8 +77,20 @@ function prepareSession() {
     );
 }
 
+type DepartmentCountsFixture = {
+    departments: Array<{
+        department_id: string;
+        open: number;
+        unread: number;
+        waiting?: number;
+        activity?: boolean;
+    }>;
+};
+
 function server(
-    counts = { departments: [{ department_id: "dep_reception", open: 3, unread: 2 }] },
+    counts: DepartmentCountsFixture = {
+        departments: [{ department_id: "dep_reception", open: 3, unread: 2 }],
+    },
     unread = () => 0,
 ) {
     return new FakeServer()
@@ -144,6 +156,27 @@ describe("console shell department counters", () => {
         expect(await screen.findByRole("link", { name: /^Reception/ })).toHaveTextContent("2");
         expect(screen.queryByRole("link", { name: /^Sales/ })).not.toBeInTheDocument();
         expect(screen.getByText("DEPARTMENTS")).toBeInTheDocument();
+    });
+
+    it("shows only the activity dot for a read open department conversation", async () => {
+        prepareSession();
+        server({
+            departments: [
+                {
+                    department_id: "dep_reception",
+                    open: 1,
+                    unread: 0,
+                    waiting: 0,
+                    activity: true,
+                },
+            ],
+        }).install();
+
+        render(tree("/orgs/org_1/inbox"));
+
+        const reception = await screen.findByRole("link", { name: /^Reception/ });
+        expect(reception.querySelector(".poph-navrail__count")).toBeNull();
+        expect(reception.querySelector(".poph-navrail__activity")).not.toBeNull();
     });
 
     it("refreshes the counters when the feed reports a new message", async () => {

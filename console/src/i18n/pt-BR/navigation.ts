@@ -33,6 +33,7 @@ export const navigation = {
     departmentsGroup: "DEPARTAMENTOS",
     managementGroup: "GESTÃO",
     unreadCount: "{count} não lidas",
+    waitingCount: "{count} aguardando",
     collapsePanel: "Recolher painel",
     expandPanel: "Expandir painel",
     organizationSwitcher: "Trocar empresa: {name}",

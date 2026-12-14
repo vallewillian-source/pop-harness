@@ -35,6 +35,7 @@ export const navigation: Record<keyof typeof ptBR_navigation, string> = {
     departmentsGroup: "DEPARTMENTS",
     managementGroup: "MANAGEMENT",
     unreadCount: "{count} unread",
+    waitingCount: "{count} waiting",
     collapsePanel: "Collapse panel",
     expandPanel: "Expand panel",
     organizationSwitcher: "Switch company: {name}",

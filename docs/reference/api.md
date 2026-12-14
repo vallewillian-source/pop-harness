@@ -825,9 +825,9 @@ one read route, with no query parameter, and it answers `200`:
   subset assigned to the caller (`status <> 'closed' AND assignee_id = actor`), so it is never greater than
   `team.count`. It differs from the Inbox `counts.mine`, which counts every conversation assigned to the
   actor, a closed one included.
-- The queue here is `counts.queue` and the `queue=true` destination of the Inbox. It is narrower than the
-  `waiting` counter of `GET …/conversations/department-counts` (`status <> 'closed' AND assignee_id IS NULL`),
-  so the two numbers can differ; the operation snapshot keeps the definition of the destination it opens.
+- The queue here is `counts.queue` and the `queue=true` destination of the Inbox, the same definition as
+  the `waiting` counter of `GET …/conversations/department-counts` (`status = 'transferred' AND
+  assignee_id IS NULL` in the department), so the rail signal sums to this count in the same scope.
 - `channels` is one item per integration kind of the organization (archived integrations are out). A channel
   is `connected` when at least one integration of that kind is `active`; `online` is the health of the
   connected ones. Today only `whatsapp` has a stored health signal (`integrations.connection_state`, written

@@ -750,7 +750,7 @@ async fn department_counts_hide_departments_outside_the_operator_scope() {
         .expect("support count");
     assert_eq!(support_count["open"], 2);
     assert_eq!(support_count["unread"], 2);
-    assert_eq!(count(support_count, "waiting"), 2);
+    assert_eq!(count(support_count, "waiting"), 1);
     assert!(flag(support_count, "activity"));
     let sales_count = departments
         .iter()
@@ -788,10 +788,10 @@ async fn department_counts_hide_departments_outside_the_operator_scope() {
         .find(|department| department["department_id"] == sales.id.to_string())
         .expect("sales count");
     assert_eq!(sales_count["open"], 2);
-    assert_eq!(count(sales_count, "waiting"), 1);
+    assert_eq!(count(sales_count, "waiting"), 0);
     assert!(flag(sales_count, "activity"));
     let support_count = department_count(&manager_response, support.id);
-    assert_eq!(count(support_count, "waiting"), 2);
+    assert_eq!(count(support_count, "waiting"), 1);
     let legal_count = department_count(&manager_response, legal.id);
     assert_eq!(count(legal_count, "open"), 0);
     assert_eq!(count(legal_count, "unread"), 0);
@@ -834,7 +834,7 @@ async fn department_counts_mark_activity_only_inside_the_last_day() {
     assert!(flag(department_count(&response, expired.id), "activity"));
     assert!(flag(department_count(&response, closed.id), "activity"));
     assert!(!flag(department_count(&response, idle.id), "activity"));
-    assert_eq!(count(department_count(&response, expired.id), "waiting"), 1);
+    assert_eq!(count(department_count(&response, expired.id), "waiting"), 0);
     assert_eq!(count(department_count(&response, closed.id), "waiting"), 0);
     assert_eq!(count(department_count(&response, idle.id), "waiting"), 0);
 
@@ -852,7 +852,91 @@ async fn department_counts_mark_activity_only_inside_the_last_day() {
     let beyond = request(&base, &path, &token).await;
     assert_eq!(beyond.status, reqwest::StatusCode::OK, "{}", beyond.text);
     assert!(!flag(department_count(&beyond, expired.id), "activity"));
-    assert_eq!(count(department_count(&beyond, expired.id), "waiting"), 1);
+    assert_eq!(count(department_count(&beyond, expired.id), "waiting"), 0);
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn department_counts_do_not_wait_on_a_read_open_conversation() {
+    let c = Scenario::new("deptread");
+    let org = c.org("a", TENANT_A);
+    let agent = c.agent(&org, "bia", "Bia Attendant");
+    let service = c.department(&org, "Service");
+    let queue_department = c.department(&org, "Queue");
+    let manager = "user:manager1";
+
+    let open_conversation = c.conversation(&org, agent.id, "5511", "whatsapp", Some(service.id));
+    c.message(&org, &open_conversation, "hello", MessageKind::Client, None);
+    let last = c.message(&org, &open_conversation, "answer", MessageKind::Agent, None);
+
+    let queued = c.conversation(
+        &org,
+        agent.id,
+        "5522",
+        "whatsapp",
+        Some(queue_department.id),
+    );
+    c.transfer(&org, &queued);
+    c.message(&org, &queued, "waiting", MessageKind::Client, None);
+
+    let conn = rusqlite::Connection::open(c.store.harness_path()).expect("opens the file");
+    conn.execute(
+        "INSERT INTO conversation_reads
+            (conversation_id, actor_id, last_read_message_id, updated_at)
+         VALUES (?1, ?2, NULL, ?3)
+         ON CONFLICT (conversation_id, actor_id) DO UPDATE
+            SET last_read_message_id = NULL, updated_at = excluded.updated_at",
+        rusqlite::params![
+            open_conversation.id.to_string(),
+            manager,
+            last.created_at + 60_000
+        ],
+    )
+    .expect("writes the legacy marker");
+    drop(conn);
+
+    let token = c.signer.token("manager1", TENANT_A, &["manager"]);
+    let (base, disable) = serve(c.state()).await;
+    let path = format!("/admin/v1/orgs/{}/conversations/department-counts", org.id);
+
+    let legacy = request(&base, &path, &token).await;
+    assert_eq!(legacy.status, reqwest::StatusCode::OK, "{}", legacy.text);
+    let service_legacy = department_count(&legacy, service.id);
+    assert_eq!(count(service_legacy, "open"), 1);
+    assert_eq!(count(service_legacy, "unread"), 0);
+    assert_eq!(count(service_legacy, "waiting"), 0);
+    let queue_legacy = department_count(&legacy, queue_department.id);
+    assert_eq!(count(queue_legacy, "waiting"), 1);
+    assert_eq!(count(queue_legacy, "unread"), 1);
+
+    c.set_clock(last.created_at + 120_000);
+    let again = c.message(&org, &open_conversation, "again", MessageKind::Client, None);
+
+    let unread = request(&base, &path, &token).await;
+    assert_eq!(unread.status, reqwest::StatusCode::OK, "{}", unread.text);
+    let service_unread = department_count(&unread, service.id);
+    assert_eq!(count(service_unread, "unread"), 1);
+    assert_eq!(count(service_unread, "waiting"), 0);
+
+    c.store
+        .conversations()
+        .mark_read(
+            org.id,
+            open_conversation.id,
+            manager.to_owned(),
+            Some(again.id),
+        )
+        .expect("marks the open conversation as read");
+
+    let read = request(&base, &path, &token).await;
+    assert_eq!(read.status, reqwest::StatusCode::OK, "{}", read.text);
+    let service_read = department_count(&read, service.id);
+    assert_eq!(count(service_read, "open"), 1);
+    assert_eq!(count(service_read, "unread"), 0);
+    assert_eq!(count(service_read, "waiting"), 0);
+    let queue_read = department_count(&read, queue_department.id);
+    assert_eq!(count(queue_read, "waiting"), 1);
 
     let _ = disable.send(());
 }

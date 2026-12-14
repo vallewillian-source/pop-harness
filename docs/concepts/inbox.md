@@ -82,8 +82,10 @@ and `assignee=me`) and the paging, and honour `channel`, `department`, `assignee
 ```
 
 `open` counts the conversations of the department whose status is not `closed`; `unread` counts those
-with a message the caller has not read; `waiting` counts the ones that are not `closed` and have no
-assignee. `activity` is `true` when some conversation of the department, closed or not, has
+with a message the caller has not read; `waiting` counts the queue of the department (status
+`transferred` and no assignee), the same definition as the Inbox queue filter of §2. An open
+conversation owned by the agent does not wait, so reading it clears its department chip to the
+unread or activity signal. `activity` is `true` when some conversation of the department, closed or not, has
 `last_message_at` (or `updated_at` when it is null) within the last 24 hours. An `operator` gets the
 departments they belong to plus the departments of the conversations assigned to them, and outside
 their own departments only the assigned conversations are counted. `waiting` and `unread` follow the
@@ -129,13 +131,11 @@ decision, not a defect:
 - **`team.mine` is narrower than `counts.mine`.** The Inbox counter counts every conversation assigned to
   the actor, a closed one included; the operation block only counts the open ones, so `mine` never exceeds
   `team.count`. A caller with closed conversations assigned sees a smaller number here than in the tab.
-- **The waiting slot is narrower than the waiting signal of the rail.** The block counts the queue
-  (`transferred`, no assignee, with a department), the same definition behind the Inbox destination
-  `/inbox?scope=queue`. The amber waiting signal of the Inbox rail uses `department-counts.waiting`
-  (`status <> 'closed' AND assignee_id IS NULL`), which is broader: an open conversation without assignee
-  and without department, or an open one never transferred, counts in the rail signal and not in the block.
-  The two numbers may diverge on the same screen until the owner decides which definition the rail should
-  carry.
+- **The waiting slot and the waiting signal of the rail share the queue definition.** Both count the
+  queue (`transferred`, no assignee, with a department), the same definition behind the Inbox destination
+  `/inbox?scope=queue`; the rail splits it by department through `department-counts.waiting`. An open
+  conversation without assignee is owned by the agent (`counts.ai`), not waiting for a person, so it
+  never raises the amber waiting chip.
 
 The scope is the one of the list and of the department counters: the organization plus the visibility of the
 actor. An org token of another organization is `403` and an unknown org is `404`.

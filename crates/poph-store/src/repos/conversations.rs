@@ -1330,7 +1330,7 @@ impl Conversations<'_> {
                                            AND {unread}
                                           THEN 1 ELSE 0 END), 0),
                         COALESCE(SUM(CASE WHEN {visible}
-                                           AND c.status IS NOT NULL AND c.status <> 'closed'
+                                           AND c.status = 'transferred'
                                            AND c.assignee_id IS NULL
                                           THEN 1 ELSE 0 END), 0),
                         COALESCE(MAX(CASE WHEN c.id IS NOT NULL
@@ -1358,7 +1358,7 @@ impl Conversations<'_> {
                         COALESCE(SUM(CASE WHEN c.status IS NOT NULL AND c.status <> 'closed'
                                           THEN 1 ELSE 0 END), 0),
                         COALESCE(SUM(CASE WHEN {unread} THEN 1 ELSE 0 END), 0),
-                        COALESCE(SUM(CASE WHEN c.status IS NOT NULL AND c.status <> 'closed'
+                        COALESCE(SUM(CASE WHEN c.status = 'transferred'
                                            AND c.assignee_id IS NULL
                                           THEN 1 ELSE 0 END), 0),
                         COALESCE(MAX(CASE WHEN c.id IS NOT NULL
