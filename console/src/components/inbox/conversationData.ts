@@ -4,6 +4,9 @@ import type {
     ConversationAttachment,
     ConversationMessage,
     ConversationTurn,
+    MessageReactions,
+    ReactionActor,
+    ReactionGroup,
 } from "../../api/conversation";
 
 export type ConversationAbilities = {
@@ -52,6 +55,107 @@ export function conversationAbilities(
 }
 
 export type MessageSide = "in" | "agent" | "human" | "system";
+
+export function normalizeEmoji(emoji: string): string {
+    return emoji.replace(/\uFE0F/g, "").normalize("NFC");
+}
+
+export function sameEmoji(left: string | null, right: string | null): boolean {
+    if (left === null || right === null) return left === right;
+    return normalizeEmoji(left) === normalizeEmoji(right);
+}
+
+export function messageReactions(message: ConversationMessage): ReactionGroup[] {
+    return message.reactions ?? [];
+}
+
+export function messageRevision(message: ConversationMessage): number {
+    const revision = message.reactions_revision ?? 0;
+    return Number.isSafeInteger(revision) && revision > 0 ? revision : 0;
+}
+
+export function ownReaction(groups: ReactionGroup[]): string | null {
+    for (const group of groups) {
+        if (group.reactors.some((reactor) => reactor.kind === "account")) return group.emoji;
+    }
+    return null;
+}
+
+export function reactionTotal(groups: ReactionGroup[]): number {
+    return groups.reduce(
+        (sum, group) => sum + (Number.isFinite(group.count) ? group.count : group.reactors.length),
+        0,
+    );
+}
+
+export function withOwnReaction(
+    groups: ReactionGroup[],
+    emoji: string | null,
+    actor: ReactionActor,
+): ReactionGroup[] {
+    const next: ReactionGroup[] = [];
+    for (const group of groups) {
+        const reactors = group.reactors.filter((reactor) => reactor.kind !== "account");
+        if (emoji !== null && sameEmoji(group.emoji, emoji)) {
+            next.push({ emoji: group.emoji, count: reactors.length + 1, reactors: [...reactors, actor] });
+        } else if (reactors.length > 0) {
+            next.push({ emoji: group.emoji, count: reactors.length, reactors });
+        }
+    }
+    if (emoji !== null && !next.some((group) => sameEmoji(group.emoji, emoji))) {
+        next.push({ emoji, count: 1, reactors: [actor] });
+    }
+    return next;
+}
+
+export function patchMessageReactions(
+    messages: ConversationMessage[],
+    patch: MessageReactions,
+): ConversationMessage[] {
+    let changed = false;
+    const next = messages.map((message) => {
+        if (message.id !== patch.message_id) return message;
+        if (patch.reactions_revision < messageRevision(message)) return message;
+        changed = true;
+        return {
+            ...message,
+            reactions: patch.reactions,
+            reactions_revision: patch.reactions_revision,
+            can_react: patch.can_react,
+        };
+    });
+    return changed ? next : messages;
+}
+
+export function patchOneMessageReactions(
+    message: ConversationMessage,
+    patch: MessageReactions,
+): ConversationMessage {
+    if (patch.reactions_revision < messageRevision(message)) return message;
+    return {
+        ...message,
+        reactions: patch.reactions,
+        reactions_revision: patch.reactions_revision,
+        can_react: patch.can_react,
+    };
+}
+
+export function reactionErrorKey(error: unknown): TranslationKey {
+    const record = error as { status?: unknown; code?: unknown } | null;
+    const status = typeof record?.status === "number" ? record.status : 0;
+    const code = typeof record?.code === "string" ? record.code : "";
+    if (status === 400) return "conversation.reactions.errorInvalid";
+    if (status === 403) return "conversation.reactions.errorReadOnly";
+    if (status === 404) return "conversation.reactions.errorNotVisible";
+    if (status === 409) {
+        if (code === "conversation_closed") return "conversation.reactions.errorClosed";
+        if (code === "channel_disconnected") return "conversation.reactions.errorDisconnected";
+        return "conversation.reactions.errorUnavailable";
+    }
+    if (status === 502) return "conversation.reactions.errorChannel";
+    if (status === 504) return "conversation.reactions.errorUnknown";
+    return "conversation.reactions.errorGeneric";
+}
 
 export function messageSide(message: ConversationMessage): MessageSide {
     if (message.role === "system" || message.origin === "system") return "system";

@@ -14,10 +14,16 @@ import {
     mergeMessages,
     messageSide,
     newClientMessageId,
+    ownReaction,
     parseAttachments,
+    patchMessageReactions,
+    reactionErrorKey,
+    reactionTotal,
     runningTurn,
+    sameEmoji,
     turnIsStreaming,
     unreadDividerIndex,
+    withOwnReaction,
 } from "./conversationData";
 
 function message(overrides: Partial<ConversationMessage> = {}): ConversationMessage {
@@ -203,5 +209,85 @@ describe("client message id", () => {
         expect(id.startsWith("cmsg_")).toBe(true);
         expect(id.length).toBeLessThan(128);
         expect(newClientMessageId()).not.toBe(id);
+    });
+});
+
+describe("reaction helpers", () => {
+    const account = { kind: "account", operator_name: "Marina Souza" };
+    const contact = { kind: "contact", name: "Ana Paula" };
+
+    it("finds the account reaction ignoring the variation selector", () => {
+        const groups = [
+            { emoji: "👍", count: 2, reactors: [contact, account] },
+            { emoji: "❤️", count: 1, reactors: [contact] },
+        ];
+        expect(ownReaction(groups)).toBe("👍");
+        expect(sameEmoji("❤️", "❤")).toBe(true);
+        expect(reactionTotal(groups)).toBe(3);
+    });
+
+    it("applies the own choice optimistically without duplicating the account", () => {
+        const groups = [
+            { emoji: "👍", count: 2, reactors: [contact, account] },
+            { emoji: "❤️", count: 1, reactors: [contact] },
+        ];
+        const changed = withOwnReaction(groups, "❤️", account);
+        expect(ownReaction(changed)).toBe("❤️");
+        expect(changed.find((group) => group.emoji === "👍")?.count).toBe(1);
+        expect(changed.find((group) => group.emoji === "❤️")?.count).toBe(2);
+        expect(withOwnReaction(changed, null, account)).toEqual([
+            { emoji: "👍", count: 1, reactors: [contact] },
+            { emoji: "❤️", count: 1, reactors: [contact] },
+        ]);
+    });
+
+    it("patches in place and refuses a stale revision", () => {
+        const current = [message({ reactions: [], reactions_revision: 3, can_react: true })];
+        const stale = patchMessageReactions(current, {
+            message_id: "msg_1",
+            reactions: [{ emoji: "👍", count: 1, reactors: [account] }],
+            reactions_revision: 2,
+            can_react: true,
+        });
+        expect(stale).toBe(current);
+        const fresh = patchMessageReactions(current, {
+            message_id: "msg_1",
+            reactions: [{ emoji: "👍", count: 1, reactors: [account] }],
+            reactions_revision: 4,
+            can_react: false,
+        });
+        expect(fresh[0]?.reactions_revision).toBe(4);
+        expect(fresh[0]?.can_react).toBe(false);
+        expect(fresh[0]?.text).toBe("hello");
+    });
+
+    it("maps every send failure to plain language", () => {
+        expect(reactionErrorKey({ status: 400, code: "invalid_emoji" })).toBe(
+            "conversation.reactions.errorInvalid",
+        );
+        expect(reactionErrorKey({ status: 403, code: "forbidden" })).toBe(
+            "conversation.reactions.errorReadOnly",
+        );
+        expect(reactionErrorKey({ status: 404, code: "not_found" })).toBe(
+            "conversation.reactions.errorNotVisible",
+        );
+        expect(reactionErrorKey({ status: 409, code: "conversation_closed" })).toBe(
+            "conversation.reactions.errorClosed",
+        );
+        expect(reactionErrorKey({ status: 409, code: "reaction_unavailable" })).toBe(
+            "conversation.reactions.errorUnavailable",
+        );
+        expect(reactionErrorKey({ status: 409, code: "channel_disconnected" })).toBe(
+            "conversation.reactions.errorDisconnected",
+        );
+        expect(reactionErrorKey({ status: 502, code: "channel_send_failed" })).toBe(
+            "conversation.reactions.errorChannel",
+        );
+        expect(reactionErrorKey({ status: 504, code: "channel_outcome_unknown" })).toBe(
+            "conversation.reactions.errorUnknown",
+        );
+        expect(reactionErrorKey(new Error("boom"))).toBe(
+            "conversation.reactions.errorGeneric",
+        );
     });
 });

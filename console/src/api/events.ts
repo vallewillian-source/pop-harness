@@ -4,6 +4,27 @@ export const ORG_EVENT_MESSAGE_CREATED = "message.created";
 export const ORG_EVENT_CONVERSATION_UPDATED = "conversation.updated";
 export const ORG_EVENT_ASSIGNMENT_CHANGED = "assignment.changed";
 export const ORG_EVENT_READ_UPDATED = "read.updated";
+export const ORG_EVENT_MESSAGE_REACTIONS = "message.reactions";
+
+export type ReactionEventRef = {
+    conversationId: string;
+    messageId: string;
+    revision: number;
+};
+
+export function parseReactionEvent(event: OrgEvent): ReactionEventRef | null {
+    if (event.kind !== ORG_EVENT_MESSAGE_REACTIONS) return null;
+    const conversationId = event.data["conversation_id"];
+    const messageId = event.data["message_id"];
+    const revision = event.data["revision"];
+    if (typeof conversationId !== "string" || conversationId === "") return null;
+    if (event.conversationId !== null && event.conversationId !== conversationId) return null;
+    if (typeof messageId !== "string" || messageId === "") return null;
+    if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) {
+        return null;
+    }
+    return { conversationId, messageId, revision };
+}
 
 export const BASE_RETRY_MS = 500;
 export const MAX_RETRY_MS = 30_000;

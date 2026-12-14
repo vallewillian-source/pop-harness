@@ -5,9 +5,10 @@ import {
     loadTurns,
     type ConversationMessage,
     type ConversationTurn,
+    type MessageReactions,
 } from "../../api/conversation";
 import type { InboxConversation } from "../../api/inbox";
-import { mergeMessages, runningTurn } from "./conversationData";
+import { mergeMessages, patchMessageReactions, runningTurn } from "./conversationData";
 
 export const TURN_POLL_MS = 3000;
 
@@ -67,6 +68,11 @@ export type ConversationMessagesState = {
     refresh: () => void;
     loadMore: () => void;
     append: (message: ConversationMessage) => void;
+    patchReactions: (patch: MessageReactions) => void;
+    patchOwnReactions: (
+        messageId: string,
+        patch: Omit<MessageReactions, "message_id">,
+    ) => void;
 };
 
 export function useConversationMessages(
@@ -181,6 +187,19 @@ export function useConversationMessages(
         setMessages((previous) => mergeMessages(previous, [message]));
     }, []);
 
+    const patchReactions = useCallback((patch: MessageReactions) => {
+        setMessages((previous) => patchMessageReactions(previous, patch));
+    }, []);
+
+    const patchOwnReactions = useCallback(
+        (messageId: string, patch: Omit<MessageReactions, "message_id">) => {
+            setMessages((previous) =>
+                patchMessageReactions(previous, { ...patch, message_id: messageId }),
+            );
+        },
+        [],
+    );
+
     return {
         messages,
         nextCursor,
@@ -192,6 +211,8 @@ export function useConversationMessages(
         refresh,
         loadMore,
         append,
+        patchReactions,
+        patchOwnReactions,
     };
 }
 
