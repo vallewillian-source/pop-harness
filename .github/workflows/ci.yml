@@ -23,7 +23,6 @@ jobs:
     outputs:
       rust: ${{ steps.changes.outputs.rust }}
       console: ${{ steps.changes.outputs.console }}
-      api: ${{ steps.changes.outputs.api }}
       docs_only: ${{ steps.changes.outputs.docs_only }}
     steps:
       - uses: actions/checkout@v4
@@ -38,7 +37,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
-            printf 'rust=true\nconsole=true\napi=true\ndocs_only=false\n' | tee classified.txt >> "$GITHUB_OUTPUT"
+            printf 'rust=true\nconsole=true\ndocs_only=false\n' | tee classified.txt >> "$GITHUB_OUTPUT"
           else
             if [ -n "${BASE}" ]; then git fetch --no-tags --depth=1 origin "${BASE}" || true; fi
             bash scripts/ci-changes.sh --classify "${BASE:-}" | tee classified.txt >> "$GITHUB_OUTPUT"
@@ -118,7 +117,7 @@ jobs:
   slow:
     name: Slow API sweep
     needs: lint
-    if: needs.lint.outputs.api == 'true'
+    if: needs.lint.outputs.rust == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:

@@ -104,10 +104,11 @@ tests, the docs link checker and its test, the public-name guard on the lines th
 Console type check, tests and API client check only when `console/**` or the API routes changed. It ends with `CI-FAST: OK` or the failed steps. CI
 splits the test run into six shards plus one job for the slowest test, and runs the Console in its own job;
 the local mirror runs everything in one pass. The `lint` job classifies the changed paths with
-`scripts/ci-changes.sh --classify`: Clippy, the six shards and the doc tests (their own job, no longer
-inside shard 1) run only when a Rust path changed, the slowest test only when a path that feeds it changed
-(server API, auth, state, organization stores, contracts, the manifests or the lockfile), and the Console
-only when `console/` or the server API changed. A change with only Markdown and `docs/` files runs none of
+`scripts/ci-changes.sh --classify`: Clippy, the six shards, the doc tests (their own job, no longer
+inside shard 1) and the slowest test run only when a Rust path changed, and the Console
+only when `console/` or the server API changed. The slowest test (the organization isolation sweep over
+every published operation) is not gated on a narrower path set: its verdict can depend on any store, server
+or types code, and it runs in parallel with the shards, so skipping it would save no wall time. A change with only Markdown and `docs/` files runs none of
 them, and an unknown path counts as Rust. The final `CI result` job reports the verdict: it fails when a
 needed job failed or was cancelled, and succeeds when every needed job succeeded or was skipped by the
 classification.
