@@ -35,6 +35,22 @@ fn error(code: u16, message: &str) -> Script {
     }
 }
 
+fn evolution_failure(message: &str) -> Script {
+    Script {
+        code: 400,
+        body: json!({
+            "status": 400,
+            "error": "Bad Request",
+            "response": {"message": [message]},
+        })
+        .to_string(),
+    }
+}
+
+fn evolution_media_failure() -> Script {
+    evolution_failure("TypeError: fetch failed")
+}
+
 #[derive(Debug, Clone)]
 struct ReceivedRequest {
     request_line: String,
@@ -80,6 +96,35 @@ fn server(steps: Vec<Script>) -> (String, Arc<Mutex<Vec<ReceivedRequest>>>) {
         }
     });
     (format!("http://127.0.0.1:{port}"), received)
+}
+
+fn slow_server(limit: usize) -> (String, Arc<Mutex<Vec<ReceivedRequest>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("ephemeral port");
+    let port = listener.local_addr().expect("local address").port();
+    let received = Arc::new(Mutex::new(Vec::new()));
+    let registration = Arc::clone(&received);
+    std::thread::spawn(move || {
+        for _ in 0..limit {
+            let Ok((flow, _)) = listener.accept() else {
+                return;
+            };
+            let registration = Arc::clone(&registration);
+            std::thread::spawn(move || {
+                let captured = read_request(&flow);
+                if let Ok(mut guard) = registration.lock() {
+                    guard.push(captured);
+                }
+                std::thread::sleep(Duration::from_millis(250));
+                let _ = write_response(&flow, 200, r#"{"base64": "aGk="}"#);
+            });
+        }
+    });
+    (format!("http://127.0.0.1:{port}"), received)
+}
+
+fn encoded(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
 fn read_request(flow: &TcpStream) -> ReceivedRequest {
@@ -128,7 +173,8 @@ fn client(url: &str) -> EvolutionClient {
     EvolutionClient::new(
         ConfigEvolution::new(url, "pop-atende", Secret::new(KEY.to_owned()))
             .expect("valid configuration")
-            .with_timeout(Duration::from_secs(5)),
+            .with_timeout(Duration::from_secs(5))
+            .with_retry_delay(Duration::ZERO),
     )
     .expect("client")
 }
@@ -212,7 +258,7 @@ async fn file_send_is_not_retried_on_503() {
 }
 
 #[tokio::test]
-async fn presence_is_not_retried_and_attachment_download_is_retried_once() {
+async fn presence_is_not_retried_and_attachment_download_retries_within_bound() {
     let (url, received) = server(vec![
         error(500, "instability"),
         ok(json!({"base64": "aGk="})),
@@ -237,17 +283,21 @@ async fn presence_is_not_retried_and_attachment_download_is_retried_once() {
     let (url, received) = server(vec![
         error(500, "instability"),
         error(500, "instability"),
+        error(500, "instability"),
         ok(json!({"base64": "aGk="})),
     ]);
     let error = client(&url)
         .download_attachment("MSG-9", &data, ATTACHMENT_CAP)
         .await
-        .expect_err("the download retries only once");
+        .expect_err("the download retries only the configured bound");
     assert!(matches!(
         error,
         EvolutionError::Response { status: 500, .. }
     ));
-    assert_eq!(received.lock().unwrap().len(), 2);
+    assert_eq!(
+        received.lock().unwrap().len(),
+        poph_evolution::client::MEDIA_DOWNLOAD_RETRIES as usize + 1
+    );
 }
 
 #[tokio::test]
@@ -444,7 +494,7 @@ async fn connect_carries_the_number_and_returns_qr_and_code() {
 #[tokio::test]
 async fn expiration_only_with_the_evolution_text() {
     let data = json!({"key": {"id": "MSG-7"}, "message": {}});
-    let (url, _) = server(vec![error(400, "Invalid media type for this message")]);
+    let (url, received) = server(vec![error(400, "Invalid media type for this message")]);
     let error = client(&url)
         .download_attachment("MSG-7", &data, ATTACHMENT_CAP)
         .await
@@ -452,6 +502,11 @@ async fn expiration_only_with_the_evolution_text() {
     assert!(
         matches!(error, EvolutionError::Response { status: 400, .. }),
         "it is not an expiration: {error:?}"
+    );
+    assert_eq!(
+        received.lock().unwrap().len(),
+        1,
+        "an unrelated 400 is not retried"
     );
 }
 
@@ -601,32 +656,14 @@ async fn file_above_the_cap_is_refused_before_leaving() {
 }
 
 #[tokio::test]
-async fn media_download_uses_the_media_timeout_and_retries_once() {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("ephemeral port");
-    let port = listener.local_addr().expect("local address").port();
-    let received = Arc::new(Mutex::new(Vec::new()));
-    let registration = Arc::clone(&received);
-    std::thread::spawn(move || {
-        for _ in 0..2 {
-            let Ok((flow, _)) = listener.accept() else {
-                return;
-            };
-            let captured = read_request(&flow);
-            if let Ok(mut guard) = registration.lock() {
-                guard.push(captured);
-            }
-            std::thread::sleep(Duration::from_millis(250));
-            let _ = write_response(&flow, 200, r#"{"base64": "aGk="}"#);
-        }
-    });
+async fn media_download_uses_the_media_timeout_and_bounds_attempts() {
+    let attempts = poph_evolution::client::MEDIA_DOWNLOAD_RETRIES as usize + 1;
+    let (url, received) = slow_server(attempts);
     let client = EvolutionClient::new(
-        ConfigEvolution::new(
-            format!("http://127.0.0.1:{port}"),
-            "pop-atende",
-            Secret::new(KEY.to_owned()),
-        )
-        .expect("configuration")
-        .with_download_timeout(Duration::from_millis(60)),
+        ConfigEvolution::new(url, "pop-atende", Secret::new(KEY.to_owned()))
+            .expect("configuration")
+            .with_download_timeout(Duration::from_millis(60))
+            .with_retry_delay(Duration::ZERO),
     )
     .expect("client");
     let data = json!({"key": {"id": "MSG-TIMEOUT"}, "message": {}});
@@ -640,32 +677,16 @@ async fn media_download_uses_the_media_timeout_and_retries_once() {
     );
     assert_eq!(
         received.lock().unwrap().len(),
-        2,
-        "the download is retried once after the timeout"
+        attempts,
+        "the download is retried up to the configured bound after the timeout"
     );
 
-    let listener = TcpListener::bind("127.0.0.1:0").expect("ephemeral port");
-    let port = listener.local_addr().expect("local address").port();
-    let received = Arc::new(Mutex::new(Vec::new()));
-    let registration = Arc::clone(&received);
-    std::thread::spawn(move || {
-        if let Ok((flow, _)) = listener.accept() {
-            let captured = read_request(&flow);
-            if let Ok(mut guard) = registration.lock() {
-                guard.push(captured);
-            }
-            std::thread::sleep(Duration::from_millis(250));
-            let _ = write_response(&flow, 200, r#"{"base64": "aGk="}"#);
-        }
-    });
-    let mut bounded = ConfigEvolution::new(
-        format!("http://127.0.0.1:{port}"),
-        "pop-atende",
-        Secret::new(KEY.to_owned()),
-    )
-    .expect("configuration")
-    .with_download_timeout(Duration::from_millis(60));
-    bounded.download_budget = Duration::from_millis(100);
+    let (url, received) = slow_server(attempts);
+    let mut bounded = ConfigEvolution::new(url, "pop-atende", Secret::new(KEY.to_owned()))
+        .expect("configuration")
+        .with_download_timeout(Duration::from_millis(200))
+        .with_retry_delay(Duration::ZERO);
+    bounded.download_budget = Duration::from_millis(50);
     let bounded = EvolutionClient::new(bounded).expect("client");
     let error = bounded
         .download_attachment("MSG-TIMEOUT", &data, ATTACHMENT_CAP)
@@ -679,6 +700,220 @@ async fn media_download_uses_the_media_timeout_and_retries_once() {
         received.lock().unwrap().len(),
         1,
         "the total download budget stops the retry"
+    );
+}
+
+#[tokio::test]
+async fn media_download_retries_transient_evolution_fetch_failures() {
+    let content = b"%PDF-1.4 retried media";
+    let body = encoded(content);
+    let data = json!({"key": {"id": "MSG-RETRY"}, "message": {}});
+    for message in [
+        "TypeError: fetch failed",
+        "Error: Connection terminated",
+        "Error: socket hang up",
+        "Error: connect ECONNREFUSED 127.0.0.1:443",
+        "Error: connect ETIMEDOUT",
+        "TimeoutError: request timed out",
+        "Download Media failed, trying to retry in 5 seconds...",
+    ] {
+        let (url, received) = server(vec![
+            evolution_failure(message),
+            ok(json!({
+                "base64": body,
+                "mimetype": "application/pdf",
+                "fileName": "retried.pdf",
+            })),
+        ]);
+        let downloaded = client(&url)
+            .download_attachment("MSG-RETRY", &data, ATTACHMENT_CAP)
+            .await
+            .unwrap_or_else(|error| panic!("{message}: {error:?}"));
+        assert_eq!(downloaded.bytes, content, "{message}");
+        assert_eq!(downloaded.mime, "application/pdf", "{message}");
+        assert_eq!(downloaded.name.as_deref(), Some("retried.pdf"), "{message}");
+        let requests = received.lock().unwrap();
+        assert_eq!(requests.len(), 2, "{message}");
+        for request in requests.iter() {
+            assert_eq!(request.path(), "/chat/getBase64FromMediaMessage/pop-atende");
+            assert_eq!(request.body_json()["message"]["key"]["id"], "MSG-RETRY");
+        }
+    }
+
+    let (url, received) = server(vec![
+        Script {
+            code: 408,
+            body: json!({"message": "request timeout"}).to_string(),
+        },
+        ok(json!({"base64": body, "mimetype": "application/pdf"})),
+    ]);
+    let downloaded = client(&url)
+        .download_attachment("MSG-RETRY", &data, ATTACHMENT_CAP)
+        .await
+        .expect("408 is transient for media downloads");
+    assert_eq!(downloaded.bytes, content);
+    assert_eq!(received.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn media_download_exhausts_bounded_attempts_and_reports_response() {
+    let data = json!({"key": {"id": "MSG-EXHAUST"}, "message": {}});
+    let (url, received) = server(vec![
+        evolution_media_failure(),
+        evolution_media_failure(),
+        evolution_media_failure(),
+    ]);
+    let error = client(&url)
+        .download_attachment("MSG-EXHAUST", &data, ATTACHMENT_CAP)
+        .await
+        .expect_err("the media fetch failure is exhausted");
+    assert!(
+        matches!(
+            error,
+            EvolutionError::Response { status: 400, ref message }
+                if message == "TypeError: fetch failed"
+        ),
+        "{error:?}"
+    );
+    let requests = received.lock().unwrap();
+    assert_eq!(
+        requests.len(),
+        poph_evolution::client::MEDIA_DOWNLOAD_RETRIES as usize + 1,
+        "the attempts are bounded"
+    );
+    assert!(requests.iter().all(|request| {
+        request.path() == "/chat/getBase64FromMediaMessage/pop-atende"
+            && request.body_json()["message"]["key"]["id"] == "MSG-EXHAUST"
+    }));
+}
+
+#[tokio::test]
+async fn media_download_does_not_sleep_past_the_budget_for_a_retry() {
+    let (url, received) = server(vec![evolution_media_failure()]);
+    let mut config = ConfigEvolution::new(url, "pop-atende", Secret::new(KEY.to_owned()))
+        .expect("configuration")
+        .with_download_timeout(Duration::from_secs(1))
+        .with_retry_delay(Duration::from_secs(5));
+    config.download_budget = Duration::from_millis(100);
+    let client = EvolutionClient::new(config).expect("client");
+    let data = json!({"key": {"id": "MSG-BUDGET"}, "message": {}});
+    let started = std::time::Instant::now();
+    let error = client
+        .download_attachment("MSG-BUDGET", &data, ATTACHMENT_CAP)
+        .await
+        .expect_err("the retry backoff does not fit the budget");
+    assert!(matches!(
+        error,
+        EvolutionError::Response { status: 400, .. }
+    ));
+    assert_eq!(received.lock().unwrap().len(), 1);
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "the retry must not sleep past the budget"
+    );
+}
+
+async fn assert_single_attempt(step: Script, cap: u64) -> EvolutionError {
+    let (url, received) = server(vec![step]);
+    let data = json!({"key": {"id": "MSG-PERM"}, "message": {}});
+    let error = client(&url)
+        .download_attachment("MSG-PERM", &data, cap)
+        .await
+        .expect_err("a permanent failure does not succeed");
+    assert_eq!(
+        received.lock().unwrap().len(),
+        1,
+        "a permanent failure is attempted once"
+    );
+    error
+}
+
+#[tokio::test]
+async fn permanent_media_failures_make_a_single_attempt() {
+    let expired =
+        assert_single_attempt(evolution_failure("Message not found"), ATTACHMENT_CAP).await;
+    assert!(
+        matches!(expired, EvolutionError::AttachmentExpired(ref message) if message == "Message not found"),
+        "{expired:?}"
+    );
+    let expired_404 = assert_single_attempt(
+        Script {
+            code: 404,
+            body: json!({"message": "Message not found"}).to_string(),
+        },
+        ATTACHMENT_CAP,
+    )
+    .await;
+    assert!(
+        matches!(expired_404, EvolutionError::AttachmentExpired(_)),
+        "{expired_404:?}"
+    );
+    let expired_text =
+        assert_single_attempt(evolution_failure("Media expired"), ATTACHMENT_CAP).await;
+    assert!(
+        matches!(expired_text, EvolutionError::AttachmentExpired(_)),
+        "{expired_text:?}"
+    );
+    let not_found =
+        assert_single_attempt(evolution_failure("Media not found"), ATTACHMENT_CAP).await;
+    assert!(
+        matches!(not_found, EvolutionError::AttachmentExpired(_)),
+        "{not_found:?}"
+    );
+    let expired_with_fetch_text = assert_single_attempt(
+        evolution_failure("Media expired: fetch failed"),
+        ATTACHMENT_CAP,
+    )
+    .await;
+    assert!(
+        matches!(
+            expired_with_fetch_text,
+            EvolutionError::AttachmentExpired(_)
+        ),
+        "{expired_with_fetch_text:?}"
+    );
+
+    for message in [
+        "The message is not of the media type",
+        "Invalid media key",
+        "Invalid request",
+        "Invalid media type for this message",
+    ] {
+        let error = assert_single_attempt(evolution_failure(message), ATTACHMENT_CAP).await;
+        match &error {
+            EvolutionError::Response {
+                status: 400,
+                message: got,
+            } => assert_eq!(got, message),
+            other => panic!("unexpected error for {message}: {other:?}"),
+        }
+    }
+
+    for (status, message) in [(401, "Unauthorized"), (403, "Forbidden")] {
+        let error = assert_single_attempt(error(status, message), ATTACHMENT_CAP).await;
+        assert!(
+            matches!(error, EvolutionError::Response { status: got, .. } if got == status),
+            "{error:?}"
+        );
+    }
+
+    let missing = assert_single_attempt(ok(json!({"unexpected": true})), ATTACHMENT_CAP).await;
+    assert!(
+        matches!(missing, EvolutionError::InvalidResponse(_)),
+        "{missing:?}"
+    );
+    let invalid = assert_single_attempt(ok(json!({"base64": "%%%"})), ATTACHMENT_CAP).await;
+    assert!(
+        matches!(invalid, EvolutionError::InvalidResponse(_)),
+        "{invalid:?}"
+    );
+    let too_large = assert_single_attempt(ok(json!({"base64": encoded(b"12345")})), 4).await;
+    assert!(
+        matches!(
+            too_large,
+            EvolutionError::AttachmentTooLarge { bytes: 5, cap: 4 }
+        ),
+        "{too_large:?}"
     );
 }
 
@@ -701,11 +936,15 @@ fn media_download_timeout_defaults_to_ten_minutes_and_is_configurable() {
     );
     assert_eq!(config.download_budget, Duration::from_secs(960));
     assert_eq!(config.attachment_cap, ATTACHMENT_CAP);
+    assert_eq!(config.retry_delay, Duration::from_millis(500));
+    assert_eq!(poph_evolution::client::MEDIA_DOWNLOAD_RETRIES, 2);
     let config = config
         .with_download_timeout(Duration::from_secs(5))
-        .with_attachment_cap(2_048);
+        .with_attachment_cap(2_048)
+        .with_retry_delay(Duration::from_millis(25));
     assert_eq!(config.download_timeout, Duration::from_secs(5));
     assert_eq!(config.attachment_cap, 2_048);
+    assert_eq!(config.retry_delay, Duration::from_millis(25));
 }
 
 #[tokio::test]
@@ -777,12 +1016,17 @@ async fn attachment_is_downloaded_and_the_cap_is_checked_before_decoding() {
 #[tokio::test]
 async fn expired_attachment_in_evolution_becomes_a_final_error() {
     let data = json!({"key": {"id": "MSG-2"}, "message": {}});
-    let (url, _) = server(vec![error(404, "Message not found")]);
+    let (url, received) = server(vec![error(404, "Message not found")]);
     let error = client(&url)
         .download_attachment("MSG-2", &data, ATTACHMENT_CAP)
         .await
         .expect_err("expired");
     assert!(matches!(error, EvolutionError::AttachmentExpired(_)));
+    assert_eq!(
+        received.lock().unwrap().len(),
+        1,
+        "an expired media is not retried"
+    );
     assert!(
         !error.is_transient(),
         "repeating does not bring the media back"

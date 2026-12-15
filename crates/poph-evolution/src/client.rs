@@ -13,6 +13,8 @@ use crate::webhook::ReactionRecord;
 
 const RETRY_DELAY: Duration = Duration::from_millis(500);
 
+pub const MEDIA_DOWNLOAD_RETRIES: u32 = 2;
+
 const REACTION_TIMEOUT: Duration = Duration::from_secs(10);
 
 const PICTURE_TIMEOUT: Duration = Duration::from_secs(8);
@@ -35,6 +37,7 @@ const PROVIDER_MESSAGE_SIZE: usize = 120;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RetryPolicy {
     Allowed,
+    MediaDownload,
     Never,
 }
 
@@ -94,6 +97,7 @@ pub struct ConfigEvolution {
     pub download_budget: Duration,
     pub attachment_cap: u64,
     pub retries: u32,
+    pub retry_delay: Duration,
     pub origin: Option<String>,
     pub metrics: Option<BaseMetrics>,
     key: Secret,
@@ -130,6 +134,7 @@ impl ConfigEvolution {
             download_budget: MEDIA_DOWNLOAD_BUDGET,
             attachment_cap: ATTACHMENT_CAP,
             retries: 1,
+            retry_delay: RETRY_DELAY,
             origin: None,
             metrics: None,
             key,
@@ -153,6 +158,11 @@ impl ConfigEvolution {
 
     pub fn with_retries(mut self, retries: u32) -> Self {
         self.retries = retries.min(1);
+        self
+    }
+
+    pub fn with_retry_delay(mut self, delay: Duration) -> Self {
+        self.retry_delay = delay;
         self
     }
 
@@ -726,7 +736,7 @@ impl EvolutionClient {
                 reqwest::Method::POST,
                 &path,
                 Some(json!({"message": data})),
-                RetryPolicy::Allowed,
+                RetryPolicy::MediaDownload,
                 attachment_body_cap(cap),
                 Operation::DownloadAttachment,
             )
@@ -804,12 +814,20 @@ impl EvolutionClient {
             .then(|| tokio::time::Instant::now() + self.0.config.download_budget);
         let retries = match retry {
             RetryPolicy::Allowed => self.0.config.retries,
+            RetryPolicy::MediaDownload => MEDIA_DOWNLOAD_RETRIES,
             RetryPolicy::Never => 0,
         };
         let mut last: Option<EvolutionError> = None;
         for attempt_number in 0..=retries {
             if attempt_number > 0 {
-                tokio::time::sleep(RETRY_DELAY).await;
+                let delay = retry_delay(self.0.config.retry_delay, attempt_number);
+                if let Some(deadline) = deadline {
+                    let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                    if remaining <= delay {
+                        break;
+                    }
+                }
+                tokio::time::sleep(delay).await;
             }
             let attempt_timeout = match deadline {
                 Some(deadline) => {
@@ -834,7 +852,10 @@ impl EvolutionClient {
             {
                 Ok(value) => return Ok(value),
                 Err(error) => {
-                    let repeat = error.is_transient();
+                    let repeat = match retry {
+                        RetryPolicy::MediaDownload => is_transient_download_error(&error),
+                        _ => error.is_transient(),
+                    };
                     last = Some(error);
                     if !repeat {
                         break;
@@ -1223,6 +1244,50 @@ fn is_expired_attachment(status: u16, message: &str) -> bool {
         || lowercase.contains("expired")
 }
 
+fn is_transient_download_error(error: &EvolutionError) -> bool {
+    match error {
+        EvolutionError::Response { status, message } if *status == 408 => true,
+        EvolutionError::Response {
+            status: 400,
+            message,
+        } => !is_expired_attachment(400, message) && is_media_download_failure(message),
+        _ => error.is_transient(),
+    }
+}
+
+fn is_media_download_failure(message: &str) -> bool {
+    let lowercase = message.to_ascii_lowercase();
+    const HINTS: [&str; 21] = [
+        "download media failed",
+        "download failed",
+        "failed to download",
+        "fetch failed",
+        "failed to fetch",
+        "unable to fetch",
+        "etimedout",
+        "econnreset",
+        "econnrefused",
+        "econnaborted",
+        "enotfound",
+        "eai_again",
+        "epipe",
+        "socket",
+        "terminated",
+        "timed out",
+        "timeout",
+        "connection reset",
+        "connection closed",
+        "network failure",
+        "network error",
+    ];
+    HINTS.iter().any(|hint| lowercase.contains(hint))
+}
+
+fn retry_delay(base: Duration, attempt_number: u32) -> Duration {
+    let exponent = attempt_number.saturating_sub(1).min(16);
+    base.saturating_mul(1u32 << exponent)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Pairing {
     pub qr_base64: Option<String>,
@@ -1315,5 +1380,78 @@ fn normalized_name(name: &str, mime: &str) -> String {
         "image/gif" => "image.gif".to_owned(),
         "application/pdf" => "file.pdf".to_owned(),
         _ => "file".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn media_download_retry_delays_double_the_base_delay() {
+        let base = Duration::from_millis(500);
+        assert_eq!(retry_delay(base, 1), Duration::from_millis(500));
+        assert_eq!(retry_delay(base, 2), Duration::from_millis(1_000));
+        assert_eq!(retry_delay(Duration::ZERO, 1), Duration::ZERO);
+        assert_eq!(retry_delay(Duration::ZERO, 2), Duration::ZERO);
+    }
+
+    #[test]
+    fn media_download_classifier_is_scoped_to_fetch_failures() {
+        for message in [
+            "TypeError: fetch failed",
+            "Error: Connection terminated",
+            "Error: socket hang up",
+            "Error: connect ECONNREFUSED 127.0.0.1:443",
+            "Error: connect ETIMEDOUT",
+            "TimeoutError: request timed out",
+            "Download Media failed, trying to retry in 5 seconds...",
+        ] {
+            let error = EvolutionError::Response {
+                status: 400,
+                message: message.to_owned(),
+            };
+            assert!(is_transient_download_error(&error), "{message}");
+            assert!(
+                !error.is_transient(),
+                "other operations keep the old policy: {message}"
+            );
+        }
+        for message in [
+            "Message not found",
+            "Media expired",
+            "Media not available",
+            "The message is not of the media type",
+            "Invalid media key",
+            "Invalid request",
+            "Invalid media type for this message",
+        ] {
+            let error = EvolutionError::Response {
+                status: 400,
+                message: message.to_owned(),
+            };
+            assert!(!is_transient_download_error(&error), "{message}");
+        }
+        assert!(is_transient_download_error(&EvolutionError::Response {
+            status: 408,
+            message: "request timeout".to_owned(),
+        }));
+        assert!(!is_transient_download_error(&EvolutionError::Response {
+            status: 404,
+            message: "fetch failed".to_owned(),
+        }));
+        assert!(is_transient_download_error(&EvolutionError::Response {
+            status: 503,
+            message: "unavailable".to_owned(),
+        }));
+        assert!(is_transient_download_error(&EvolutionError::Network(
+            "timed out".to_owned()
+        )));
+        assert!(!is_transient_download_error(
+            &EvolutionError::InvalidResponse("unexpected".to_owned())
+        ));
+        assert!(!is_transient_download_error(
+            &EvolutionError::AttachmentTooLarge { bytes: 5, cap: 4 }
+        ));
     }
 }

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
@@ -200,9 +200,15 @@ fn log_text() -> String {
     String::from_utf8_lossy(&captured_logs().lock().unwrap()).into_owned()
 }
 
+type FakeResponse = (u16, Value);
+
+type DownloadSequence = VecDeque<FakeResponse>;
+
 #[derive(Clone)]
 struct FakeEvolution {
-    responses: Arc<Mutex<HashMap<String, (u16, Value)>>>,
+    responses: Arc<Mutex<HashMap<String, FakeResponse>>>,
+    sequences: Arc<Mutex<HashMap<String, DownloadSequence>>>,
+    download_ids: Arc<Mutex<Vec<String>>>,
     downloads: Arc<AtomicUsize>,
     sent_media: Arc<Mutex<Vec<Value>>>,
 }
@@ -211,6 +217,8 @@ impl FakeEvolution {
     fn new() -> Self {
         Self {
             responses: Arc::new(Mutex::new(HashMap::new())),
+            sequences: Arc::new(Mutex::new(HashMap::new())),
+            download_ids: Arc::new(Mutex::new(Vec::new())),
             downloads: Arc::new(AtomicUsize::new(0)),
             sent_media: Arc::new(Mutex::new(Vec::new())),
         }
@@ -223,8 +231,19 @@ impl FakeEvolution {
             .insert(id.to_owned(), (status, body));
     }
 
+    fn respond_sequence(&self, id: &str, steps: Vec<(u16, Value)>) {
+        self.sequences
+            .lock()
+            .unwrap()
+            .insert(id.to_owned(), steps.into());
+    }
+
     fn download_calls(&self) -> usize {
         self.downloads.load(Ordering::SeqCst)
+    }
+
+    fn download_ids(&self) -> Vec<String> {
+        self.download_ids.lock().unwrap().clone()
     }
 
     fn sent(&self) -> Vec<Value> {
@@ -242,7 +261,12 @@ async fn evolution_download(
         .as_str()
         .unwrap_or_default()
         .to_owned();
-    let response = fake.responses.lock().unwrap().get(&id).cloned();
+    fake.download_ids.lock().unwrap().push(id.clone());
+    let next = {
+        let mut sequences = fake.sequences.lock().unwrap();
+        sequences.get_mut(&id).and_then(VecDeque::pop_front)
+    };
+    let response = next.or_else(|| fake.responses.lock().unwrap().get(&id).cloned());
     match response {
         Some((status, body)) => (
             StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
@@ -753,7 +777,8 @@ impl Scenario {
         let (url_evo, evo_task) = start_fake_evolution(fake.clone()).await;
         let client = EvolutionClient::new(
             ConfigEvolution::new(url_evo, "loja", Secret::new(EVOLUTION_KEY.to_owned()))
-                .expect("fake Evolution configuration"),
+                .expect("fake Evolution configuration")
+                .with_retry_delay(Duration::ZERO),
         )
         .expect("fake Evolution client");
         let channels = vec![EvolutionChannel {
@@ -1006,6 +1031,17 @@ fn forbidden_values() -> [&'static str; 6] {
         "secret-media-key-value",
         "secret-direct-path",
     ]
+}
+
+fn evolution_media_failure(message: &str) -> (u16, Value) {
+    (
+        400,
+        json!({
+            "status": 400,
+            "error": "Bad Request",
+            "response": {"message": [message]},
+        }),
+    )
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1298,7 +1334,11 @@ async fn download_failure_records_file_unavailable() {
         .deliver(image_event("MSG-FAIL-1", "could not download"))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    assert_eq!(scenario.fake.download_calls(), 2, "one retry on 500");
+    assert_eq!(
+        scenario.fake.download_calls(),
+        3,
+        "the bounded retries on 500 are exhausted"
+    );
     let message_id = response_message(&response);
     assert_eq!(
         scenario.message_text(message_id),
@@ -1309,6 +1349,175 @@ async fn download_failure_records_file_unavailable() {
     );
     assert!(scenario.attachments(message_id).is_empty());
     assert_eq!(scenario.count("SELECT COUNT(*) FROM messages"), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn evolution_media_fetch_failure_is_retried_and_pdf_is_stored() {
+    let scenario = Scenario::disk("media-fetch-retry", 4_096).await;
+    let pdf = pdf_bytes();
+    scenario.fake.respond_sequence(
+        "MSG-RETRY-PDF",
+        vec![
+            evolution_media_failure("TypeError: fetch failed"),
+            (
+                201,
+                json!({
+                    "base64": base64_of(&pdf),
+                    "mimetype": "application/pdf",
+                    "fileName": "document.pdf",
+                }),
+            ),
+        ],
+    );
+    let response = scenario
+        .deliver(document_event(
+            "MSG-RETRY-PDF",
+            "application/pdf",
+            "document.pdf",
+            "retried invoice",
+        ))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(
+        scenario.fake.download_calls(),
+        2,
+        "one retry after the fetch failure"
+    );
+    assert_eq!(
+        scenario.fake.download_ids(),
+        vec!["MSG-RETRY-PDF".to_owned(), "MSG-RETRY-PDF".to_owned()],
+        "the same message is requested in order"
+    );
+    let message_id = response_message(&response);
+    let attachments = scenario.attachments(message_id);
+    assert_eq!(attachments.len(), 1);
+    assert_eq!(attachments[0].mime, "application/pdf");
+    assert_eq!(attachments[0].size_bytes, pdf.len() as u64);
+    assert!(attachments[0].stored_at.is_some());
+    assert_eq!(scenario.message_text(message_id), "retried invoice");
+    let blob = scenario.blobs.join(&attachments[0].blob_path);
+    assert!(blob.is_file());
+    assert_eq!(fs::read(&blob).expect("pdf blob"), pdf);
+    assert!(
+        scenario
+            .state
+            .media()
+            .exists(scenario.org, &attachments[0].sha256)
+            .await
+            .expect("media store lookup")
+    );
+    assert_eq!(scenario.count("SELECT COUNT(*) FROM messages"), 1);
+    assert_eq!(scenario.count("SELECT COUNT(*) FROM inbox"), 1);
+    let metrics = scenario.state.registry.render();
+    assert!(
+        metrics.contains("poph_calls_evolution_download_attachment_total 2"),
+        "{metrics}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn evolution_media_fetch_failure_exhaustion_records_history_without_attachment() {
+    let scenario = Scenario::disk("media-fetch-exhausted", 4_096).await;
+    let (status, body) = evolution_media_failure("TypeError: fetch failed");
+    scenario.fake.respond("MSG-EXHAUST-1", status, body);
+    let response = scenario
+        .deliver(image_event("MSG-EXHAUST-1", "could not fetch"))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(
+        scenario.fake.download_calls(),
+        poph_evolution::client::MEDIA_DOWNLOAD_RETRIES as usize + 1,
+        "the retries are bounded"
+    );
+    let message_id = response_message(&response);
+    assert_eq!(
+        scenario.message_text(message_id),
+        format!(
+            "could not fetch\n{}",
+            UnsupportedContent::FileUnavailable.history_text()
+        )
+    );
+    assert!(scenario.attachments(message_id).is_empty());
+    assert_eq!(scenario.count("SELECT COUNT(*) FROM messages"), 1);
+    let logs = log_text();
+    assert!(
+        logs.contains("outcome=\"response\""),
+        "the media error category is logged: {logs}"
+    );
+    assert!(
+        logs.contains("WhatsApp media not downloaded; the message continues with a history text"),
+        "{logs}"
+    );
+    let metrics = scenario.state.registry.render();
+    assert!(
+        metrics.contains("poph_calls_evolution_download_attachment_total 3"),
+        "{metrics}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn permanent_media_failures_are_not_retried_and_keep_history() {
+    let scenario = Scenario::disk("media-permanent", 4_096).await;
+    let (status, body) = evolution_media_failure("The message is not of the media type");
+    scenario.fake.respond("MSG-PERM-400", status, body);
+    scenario
+        .fake
+        .respond("MSG-PERM-INVALID", 201, json!({"unexpected": true}));
+    scenario.fake.respond(
+        "MSG-PERM-EXPIRED",
+        400,
+        json!({
+            "status": 400,
+            "error": "Bad Request",
+            "response": {"message": ["Message not found"]},
+        }),
+    );
+
+    let permanent = scenario
+        .deliver(image_event("MSG-PERM-400", "not media"))
+        .await;
+    assert_eq!(permanent.status, StatusCode::OK, "{}", permanent.raw);
+    assert_eq!(scenario.fake.download_calls(), 1);
+    let permanent_id = response_message(&permanent);
+    assert_eq!(
+        scenario.message_text(permanent_id),
+        format!(
+            "not media\n{}",
+            UnsupportedContent::FileUnavailable.history_text()
+        )
+    );
+    assert!(scenario.attachments(permanent_id).is_empty());
+
+    let invalid = scenario
+        .deliver(image_event("MSG-PERM-INVALID", "invalid response"))
+        .await;
+    assert_eq!(invalid.status, StatusCode::OK, "{}", invalid.raw);
+    assert_eq!(scenario.fake.download_calls(), 2);
+    let invalid_id = response_message(&invalid);
+    assert_eq!(
+        scenario.message_text(invalid_id),
+        format!(
+            "invalid response\n{}",
+            UnsupportedContent::FileUnavailable.history_text()
+        )
+    );
+    assert!(scenario.attachments(invalid_id).is_empty());
+
+    let expired = scenario
+        .deliver(image_event("MSG-PERM-EXPIRED", "expired media"))
+        .await;
+    assert_eq!(expired.status, StatusCode::OK, "{}", expired.raw);
+    assert_eq!(scenario.fake.download_calls(), 3);
+    let expired_id = response_message(&expired);
+    assert_eq!(
+        scenario.message_text(expired_id),
+        format!(
+            "expired media\n{}",
+            UnsupportedContent::FileUnavailable.history_text()
+        )
+    );
+    assert!(scenario.attachments(expired_id).is_empty());
+    assert_eq!(scenario.count("SELECT COUNT(*) FROM messages"), 3);
 }
 
 #[tokio::test(flavor = "multi_thread")]
