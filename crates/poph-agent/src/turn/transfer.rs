@@ -211,7 +211,7 @@ mod tests {
         }
     }
 
-    fn offered_transferir() -> Vec<Tool> {
+    fn offered_transfer_tools() -> Vec<Tool> {
         vec![Tool {
             name: NAME_TOOL.to_owned(),
             description: ToolsText::of(PromptLocale::En)
@@ -240,7 +240,7 @@ mod tests {
             agent.agent.jev_json =
                 serde_json::json!({"handoff_situations": ["customer insists on a person", "legal threat"]})
                     .to_string();
-            let mut offered = offered_transferir();
+            let mut offered = offered_transfer_tools();
             amend_offered(&mut offered, &agent, "whatsapp");
             assert!(
                 offered[0].description.ends_with(&expected),
@@ -252,19 +252,19 @@ mod tests {
     }
 
     #[test]
-    fn site_channel_removes_transferir_from_offered() {
-        let mut offered = offered_transferir();
+    fn site_channel_removes_transfer_from_offered() {
+        let mut offered = offered_transfer_tools();
         amend_offered(&mut offered, &hot_agent(), "site");
         assert!(
             offered.iter().all(|tool| tool.name != NAME_TOOL),
-            "transferir must not be offered on the site channel: {offered:?}"
+            "transfer must not be offered on the site channel: {offered:?}"
         );
     }
 
     #[test]
-    fn non_site_channels_keep_transferir_when_handoff_is_configured() {
+    fn non_site_channels_keep_transfer_when_handoff_is_configured() {
         for channel in ["whatsapp", "cli", "test", "web"] {
-            let mut offered = offered_transferir();
+            let mut offered = offered_transfer_tools();
             amend_offered(&mut offered, &hot_agent(), channel);
             assert!(
                 offered.iter().any(|tool| tool.name == NAME_TOOL),

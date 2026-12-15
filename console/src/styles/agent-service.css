@@ -40,7 +40,6 @@
     gap: var(--pop-spacing-lg);
 }
 
-/* A channel is one compact row: icon, name over status, one action. */
 .poph-svc__channels > .poph-svc__channel.sofa-card {
     display: flex;
     flex-direction: row;

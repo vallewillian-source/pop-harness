@@ -17,7 +17,6 @@ export type InfoPopoverItem = {
 };
 
 export type InfoPopoverProps = {
-    /** Accessible name of the "i" button. */
     label: string;
     title?: string;
     items: readonly InfoPopoverItem[];
@@ -34,10 +33,6 @@ type Placement = {
     side: "below" | "above";
 };
 
-/**
- * Small "i" button that opens a readable popover on hover, keyboard focus or click.
- * The popover is portalled and clamped to the viewport so a narrow side panel never clips it.
- */
 export function InfoPopover({ label, title, items }: InfoPopoverProps) {
     const popoverId = useId();
     const titleId = useId();

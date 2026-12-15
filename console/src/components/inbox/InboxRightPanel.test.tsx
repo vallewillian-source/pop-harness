@@ -158,7 +158,6 @@ describe("inbox right panel", () => {
         expect(screen.getByText("Bia")).toBeInTheDocument();
         expect(screen.getByText("AI replying on its own")).toBeInTheDocument();
         expect(screen.getByRole("heading", { name: "Transfer" })).toBeInTheDocument();
-        // Take over and hand back live in the strip above the conversation, not here.
         expect(screen.queryByRole("button", { name: /Take over|Hand back/ })).toBeNull();
         expect(screen.getByRole("button", { name: "End conversation" })).toBeInTheDocument();
         expect(screen.queryByText("TECHNICAL DATA & DELIVERY")).toBeNull();

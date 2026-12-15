@@ -65,7 +65,7 @@ function field(label: string | RegExp) {
     return screen.getByLabelText(label) as HTMLInputElement;
 }
 
-async function fill(password = "uma senha longa", confirm = password) {
+async function fill(password = "a long password", confirm = password) {
     await userEvent.type(field(translate("login.orgNameLabel")), "Teste Auth");
     await userEvent.type(field(translate("login.nameLabel")), "Ana Souza");
     await userEvent.type(field(/^E-mail/), "ana@example.com");
@@ -139,7 +139,7 @@ describe("AccountSignup", () => {
             organization_name: "Teste Auth",
             display_name: "Ana Souza",
             email: "ana@example.com",
-            password: "uma senha longa",
+            password: "a long password",
             accept_terms: true,
             plan_key: "starter",
             billing_cycle: "monthly",
@@ -178,7 +178,7 @@ describe("AccountSignup", () => {
         const server = new FakeServer().install();
         build();
 
-        await fill("uma senha longa", "outra senha longa");
+        await fill("a long password", "another long password");
         await userEvent.click(submitButton());
 
         expect(await screen.findByText(translate("login.confirmMismatch"))).toBeInTheDocument();
@@ -193,8 +193,8 @@ describe("AccountSignup", () => {
         await userEvent.type(field(translate("login.orgNameLabel")), "Teste Auth");
         await userEvent.type(field(translate("login.nameLabel")), "Ana Souza");
         await userEvent.type(field(/^E-mail/), "ana@");
-        await userEvent.type(field(/^Password/), "uma senha longa");
-        await userEvent.type(field(translate("login.confirmLabel")), "uma senha longa");
+        await userEvent.type(field(/^Password/), "a long password");
+        await userEvent.type(field(translate("login.confirmLabel")), "a long password");
         await userEvent.click(submitButton());
 
         expect(await screen.findByText(translate("login.emailInvalid"))).toBeInTheDocument();

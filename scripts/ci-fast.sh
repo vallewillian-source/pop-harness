@@ -48,6 +48,10 @@ run "doc tests" cargo test --workspace --locked --doc
 run "docs links" python3 scripts/check-docs.py --structure
 run "docs checker test" python3 scripts/tests/test-check-docs.py
 run "public names" bash scripts/check-private-names.sh "${base}"
+run "comments (gate: allowlist and pending per module)" bash scripts/check-comments.sh
+run "glossary (domain terms defined in docs/reference/glossary.md)" python3 scripts/glossary-terms.py --validate
+run "names (gate: allowlist of published names and pending per module)" bash scripts/check-names.sh
+run "english (gate: Portuguese outside the Console catalogue)" bash scripts/check-english.sh
 
 if [ "${console_steps}" -eq 1 ]; then
     run "console (type check)" bash console/scripts/typecheck.sh

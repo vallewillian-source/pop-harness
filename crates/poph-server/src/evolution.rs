@@ -343,10 +343,6 @@ pub async fn reconcile_webhooks(resolver: &WhatsAppResolver) -> ReconcileSummary
                 );
             }
         }
-        // An instance that is already connected before this process started
-        // never sends a `connection.update` again, so the number is mirrored
-        // here as well; otherwise the Console keeps answering "number not
-        // registered" until the operator reconnects.
         if let Some(client) = channel.client.as_ref()
             && let Ok(raw) = client.connection_state().await
             && raw.trim() == "open"
@@ -357,11 +353,6 @@ pub async fn reconcile_webhooks(resolver: &WhatsAppResolver) -> ReconcileSummary
     summary
 }
 
-/// Mirrors the number Evolution reports for a connected instance into the
-/// integration row. The live state endpoint already answers it; the Console
-/// list reads `configuration.phone`, which stayed empty forever.
-///
-/// The number is never logged: it is the customer's contact data.
 pub async fn sync_owner_phone(resolver: &WhatsAppResolver, channel: &EvolutionChannel) -> bool {
     let Some(client) = channel.client.as_ref() else {
         return false;

@@ -42,7 +42,6 @@
     --poph-surface-hover: #2a2f34;
     --poph-rail-hover: #1a1d20;
     --pop-on-identity: #101213;
-    /* First department tone; the light theme overrides it with a deeper teal. */
     --pop-identity-teal: var(--pop-identity-analytics);
     --poph-line: #2c3236;
     --poph-line-strong: #3a4148;
@@ -219,7 +218,7 @@
 }
 
 .poph-app__content {
-    box-sizing: border-box; /* the 36 px bottom breath lives inside the 100% height */
+    box-sizing: border-box;
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;

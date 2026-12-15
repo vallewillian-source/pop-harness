@@ -122,11 +122,9 @@ export type InboxRightPanelProps = {
     onAssign: (actorId: string | null) => void;
     onTransferDepartment: (departmentId: string) => void;
     onNavigate?: AssistantPanelProps["onNavigate"];
-    /** Display name of the signed-in person, for their avatar when they own the conversation. */
     actorName?: string;
 };
 
-/** Member ids come as `user:<id>`; people read the bare id. */
 function personLabel(id: string): string {
     return id.startsWith("user:") ? id.slice(5) : id;
 }
@@ -185,7 +183,6 @@ export function InboxRightPanel({
         const options: Array<{ value: string; label: string }> = [];
         const isSelf = (id: string) => actorId !== null && sameActor(id, actorId);
         if (actorId !== null) {
-            // Keep the stored spelling so the select shows "You" for `user:<id>` too.
             const value = assignee !== "" && isSelf(assignee) ? assignee : actorId;
             options.push({ value, label: t("conversation.assignSelf") });
         }

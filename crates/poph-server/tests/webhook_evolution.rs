@@ -2366,8 +2366,8 @@ async fn same_instance_name_resolves_per_org_and_other_org_path_gives_404() {
         .store
         .orgs()
         .create(NewOrg {
-            name: "Outra Loja".to_owned(),
-            slug: "outra-loja".to_owned(),
+            name: "Other Store".to_owned(),
+            slug: "other-store".to_owned(),
             config_json: String::new(),
         })
         .expect("creates the second org")
@@ -2378,8 +2378,8 @@ async fn same_instance_name_resolves_per_org_and_other_org_path_gives_404() {
         .create(
             org2,
             NewAgent {
-                name: "Atendente Outra".to_owned(),
-                slug: "atendente-outra".to_owned(),
+                name: "Other Attendant".to_owned(),
+                slug: "attendant-other".to_owned(),
                 ..Default::default()
             },
         )
@@ -2483,8 +2483,6 @@ async fn register_webhook_propagates_fake_500_as_error() {
     assert!(result.is_err(), "a fake 500 is an error, not NotConfigured");
 }
 
-/// Evolution answering only what the number mirror needs: the instance list
-/// with `ownerJid` and the connection state.
 async fn start_fake_evolution_with_owner(instance: String, owner_jid: &'static str) -> String {
     async fn instances(State((name, owner)): State<(String, &'static str)>) -> Json<Value> {
         Json(json!([{ "name": name, "ownerJid": owner }]))

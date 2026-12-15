@@ -1,16 +1,10 @@
-// Plan and billing cycle carried from the marketing site (?plano=&ciclo=)
-// into the signup form. Unknown values fall back to the entry plan on the
-// monthly cycle, so a forged parameter never invents a plan, a price, or a
-// cycle the visitor did not pick on the site.
 export type SitePlan = "inicial" | "expansao" | "operacoes";
 export type BillingCycle = "mensal" | "anual";
 
 export interface SignupPlanSelection {
     plan: SitePlan;
     cycle: BillingCycle;
-    /** Plan key accepted by the identity service. */
     planKey: string;
-    /** Billing cycle accepted by the identity service. */
     billingCycle: string;
 }
 
@@ -39,7 +33,6 @@ export function signupPlanFromSearch(search: string | URLSearchParams): SignupPl
     };
 }
 
-/** Normalized ?plano=&ciclo= for carrying the selection across screens. */
 export function signupPlanSearch(search: string | URLSearchParams): string {
     const params = paramsOf(search);
     if (!params.has("plano") && !params.has("ciclo")) return "";

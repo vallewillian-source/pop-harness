@@ -303,7 +303,6 @@
     outline-offset: 2px;
 }
 
-/* The title button stretches over the card, so the whole card opens the editor. */
 .poph-knw__snippet-open {
     display: block;
     max-width: 100%;
