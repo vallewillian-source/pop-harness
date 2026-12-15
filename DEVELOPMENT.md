@@ -90,7 +90,8 @@ bash console/gen-api.sh        # regenerates console/src/api/schema.d.ts (do not
 ## Test
 
 ```bash
-bash scripts/ci-fast.sh                   # the pull request proof, in CI order
+bash scripts/ci-fast.sh                   # the pull request proof, in changed scope by default
+bash scripts/ci-fast.sh --full            # the whole workspace, as CI runs it
 bash scripts/ci.sh                        # everything, weekly and before a release
 cargo test --locked -p poph-retention     # one crate
 cargo nextest run --workspace --locked    # the Rust suite, the way CI runs it
@@ -98,20 +99,27 @@ cargo nextest run --workspace --locked    # the Rust suite, the way CI runs it
 (cd console && npx vitest run src/screens/Operation.test.tsx)   # one component test
 ```
 
-`scripts/ci-fast.sh` runs the steps of the `fast` job of `.github/workflows/ci.yml`: the changed-path
-scope, `cargo fmt --check`, `cargo clippy -D warnings`, `cargo nextest run` (no separate build), the doc
-tests, the docs link checker and its test, the public-name guard on the lines the change adds, and the
-Console type check, tests and API client check only when `console/**` or the API routes changed. It ends with `CI-FAST: OK` or the failed steps. CI
-splits the test run into six shards plus one job for the slowest test, and runs the Console in its own job;
-the local mirror runs everything in one pass. The `lint` job classifies the changed paths with
-`scripts/ci-changes.sh --classify`: Clippy, the six shards, the doc tests (their own job, no longer
-inside shard 1) and the slowest test run only when a Rust path changed, and the Console
-only when `console/` or the server API changed. The slowest test (the organization isolation sweep over
-every published operation) is not gated on a narrower path set: its verdict can depend on any store, server
-or types code, and it runs in parallel with the shards, so skipping it would save no wall time. A change with only Markdown and `docs/` files runs none of
-them, and an unknown path counts as Rust. The final `CI result` job reports the verdict: it fails when a
-needed job failed or was cancelled, and succeeds when every needed job succeeded or was skipped by the
-classification.
+`scripts/ci-fast.sh` is the local gate before a pull request and mirrors the checks of the `fast` job of
+`.github/workflows/ci.yml`. By default it runs in changed scope: `cargo fmt --check`, the docs link checker
+and its test, the public-name guard on the lines the change adds, and the comments, glossary, names and
+English gates always; `cargo clippy -D warnings`, `cargo nextest run` (no separate build), and the doc tests
+only for the crates changed since the merge-base and their reverse dependents inside the workspace, as
+computed by `scripts/affected-crates.sh` from `cargo metadata`; and the Console type check, tests and API
+client check only when `console/**` or the API routes changed. Any change to a manifest, `Cargo.lock`, the
+toolchain, or a file outside a crate widens the Rust selection to the whole workspace. A change confined to
+`console/**` skips the Rust checks, and a docs-only change runs only the formatting, docs, public-name and
+gate checks. Independent steps run in parallel where safe, and `CI_FAST_TEST_THREADS` overrides the nextest
+parallelism from `.config/nextest.toml`. With `--full`, clippy, the tests and the doc tests run over the
+whole workspace as before. It ends with `CI-FAST: OK (scope=changed, crates=N)`,
+`CI-FAST: OK (scope=changed, crates=all)`, or `CI-FAST: OK (scope=full)`, or the failed steps. On GitHub, the
+`lint` job classifies the changed paths with `scripts/ci-changes.sh --classify`: Clippy, the six shards, the
+doc tests (their own job, no longer inside shard 1) and the slowest test run only when a Rust path changed,
+and the Console only when `console/` or the server API changed. The slowest test (the organization isolation
+sweep over every published operation) is not gated on a narrower path set: its verdict can depend on any
+store, server or types code, and it runs in parallel with the shards, so skipping it would save no wall time.
+A change with only Markdown and `docs/` files runs none of them, and an unknown path counts as Rust. The
+final `CI result` job reports the verdict: it fails when a needed job failed or was cancelled, and succeeds
+when every needed job succeeded or was skipped by the classification.
 
 `scripts/ci.sh` runs the full suite: cache pruning, the Console bundle, the API client check, Console tests,
 the comment remover test, the comment gate, the domain glossary check, the identifier gate, the English gate

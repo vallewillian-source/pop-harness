@@ -189,21 +189,27 @@ repository (see `ROADMAP.md`).
 
 ## Tests and CI
 
-The proof of a pull request is the fast suite, which is also the `fast` job of `.github/workflows/ci.yml`,
-in the same order:
+The proof of a pull request is the fast suite, the local mirror of the `fast` job of
+`.github/workflows/ci.yml`:
 
 ```bash
-bash scripts/ci-fast.sh
+bash scripts/ci-fast.sh          # changed scope by default
+bash scripts/ci-fast.sh --full   # the whole workspace
 ```
 
-It runs the changed-path scope against the base commit, `cargo fmt --check`, `cargo clippy --workspace
---all-targets -D warnings`, the Rust tests with `cargo nextest` and no separate build step (the tests compile
-what they need), the doc tests, the guard that fails on a private product name added by the change
+The default scope runs the changed-path scope against the base commit, `cargo fmt --check`, the docs link
+checker and its test, the comments, glossary, names and English gates, and the guard that fails on a private product name added by the change
 (`scripts/check-private-names.sh`: its patterns come from the `PRIVATE_NAMES` repository secret or from
 `~/.config/pop-harness/private-names.txt`, never from the repository, and without the list it prints one line
-and passes, so a pull request from a fork is not blocked), and, only when `console/**` or
-`crates/poph-server/src/api/**` changed, the Console type check, the component tests and the API client
-check. It ends with one line: `CI-FAST: OK` or the steps that failed.
+and passes, so a pull request from a fork is not blocked), always; `cargo clippy --all-targets -D warnings`,
+the Rust tests with `cargo nextest` and no separate build step (the tests compile what they need), and the
+doc tests only for the crates the change touched and their reverse dependents in the workspace; and, only
+when `console/**` or `crates/poph-server/src/api/**` changed, the Console type check, the component tests
+and the API client check. A change to a manifest, `Cargo.lock`, the toolchain, or a file outside a crate
+widens the Rust checks to the whole workspace; a `console/**`-only change skips them, and a docs-only change
+runs only the formatting, docs, public-name and gate checks. `--full` runs clippy, the tests and the doc tests
+over the whole workspace, as CI does. It ends with one line: `CI-FAST: OK (scope=changed, crates=N)` (or
+`scope=full`), or the steps that failed.
 
 `cargo nextest` is what makes the suite fit the budget: the test bodies are the expensive part and nextest
 runs the test binaries side by side instead of one binary at a time. `.config/nextest.toml` pins four test

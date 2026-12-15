@@ -54,12 +54,17 @@ The command is:
 bash scripts/ci-fast.sh
 ```
 
-It is the same job GitHub runs on the pull request, in the same order: `cargo fmt --check`, `cargo clippy`
-with `-D warnings`, the Rust tests through `cargo nextest` (with no separate build step), the doc tests, a
-guard that fails when the change adds a private product name, and, only when `console/**` or the API routes
-changed, the Console type check, component tests and API client check. It ends with one line, `CI-FAST: OK`
-or the steps that failed. CI splits the same test run into six shards plus one job for the slowest test;
-the local mirror runs it in one pass.
+It mirrors the job GitHub runs on the pull request. By default it runs in changed scope: `cargo fmt --check`,
+the docs link checker and its test, and the guard that fails when the change adds a private product name,
+always; `cargo clippy` with `-D warnings`, the Rust tests through `cargo nextest` (with no separate build
+step), and the doc tests for the crates the change touched plus their dependents in the workspace; the
+comments, glossary, names and English gates always run; and, only
+when `console/**` or the API routes changed, the Console type check, component tests and API client check.
+A manifest, lockfile, toolchain, or outside-a-crate change widens the Rust checks to the whole workspace, a
+`console/**`-only change skips them, and a docs-only change runs only the formatting, docs, public-name and
+gate checks. It ends with one line, `CI-FAST: OK (scope=changed, crates=N)` or the steps that failed. GitHub CI
+always runs the full test run, split into six shards plus one job for the slowest test;
+`bash scripts/ci-fast.sh --full` runs the same whole-workspace selection locally in one pass.
 
 Before a release, and in the weekly workflow, run the full suite instead; it adds the Console bundle, the
 comment, glossary, name and English gates with their tests, the model RAM measurement, the ARM64 check,
