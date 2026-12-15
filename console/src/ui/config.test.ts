@@ -24,11 +24,36 @@ const FULL: UiConfig = {
     pop_flow: true,
     default_locale: "pt-BR",
     max_file_bytes: 10_000_000,
+    modules: [
+        {
+            id: "example-module",
+            route: "example",
+            label: { "en-US": "Example", "pt-BR": "Exemplo" },
+            icon: "grid",
+            assets: "/_example-module/",
+            api: "/v1/example-module/",
+            credential: "session",
+        },
+    ],
 };
+
+function validModule(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+        id: "example-module",
+        route: "example",
+        label: { "en-US": "Example", "pt-BR": "Exemplo" },
+        icon: "grid",
+        assets: "/_example-module/",
+        api: "/v1/example-module/",
+        credential: "session",
+        ...overrides,
+    };
+}
 
 afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
+    vi.restoreAllMocks();
 });
 
 describe("parseUiConfig", () => {
@@ -120,6 +145,130 @@ describe("parseUiConfig", () => {
             theme: { accent: "#ffffff" },
             links: [{ label: "Status", url: "https://example.com/status" }],
         });
+    });
+
+    it("keeps valid modules and defaults a missing credential to session", () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        const entry = validModule();
+        delete entry["credential"];
+        const config = parseUiConfig({ modules: [entry] });
+        expect(config.modules).toEqual([
+            {
+                id: "example-module",
+                route: "example",
+                label: { "en-US": "Example", "pt-BR": "Exemplo" },
+                icon: "grid",
+                assets: "/_example-module/",
+                api: "/v1/example-module/",
+                credential: "session",
+            },
+        ]);
+        expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("treats a missing modules field as an empty list without warning", () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        expect(parseUiConfig({}).modules).toEqual([]);
+        expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("drops invalid module entries with a warning and keeps valid ones", () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        const entries: unknown[] = [
+            validModule(),
+            validModule({ route: "other", assets: "/_other/", api: "/v1/other/" }),
+            validModule({
+                id: "other-module",
+                assets: "/_other-module/",
+                api: "/v1/other-module/",
+            }),
+            validModule({
+                id: "reserved-module",
+                route: "inbox",
+                assets: "/_reserved-module/",
+                api: "/v1/reserved-module/",
+            }),
+            validModule({
+                id: "label-module",
+                route: "labelled",
+                label: { "pt-BR": "Exemplo" },
+                assets: "/_label-module/",
+                api: "/v1/label-module/",
+            }),
+            validModule({
+                id: "Bad Id",
+                route: "plain",
+                assets: "/_plain/",
+                api: "/v1/plain/",
+            }),
+            validModule({
+                id: "icon-module",
+                route: "iconed",
+                icon: "rocket",
+                assets: "/_icon-module/",
+                api: "/v1/icon-module/",
+            }),
+            validModule({
+                id: "prefix-module",
+                route: "prefixed",
+                assets: "/_prefix-module/",
+                api: "/v1/orgs/",
+            }),
+            validModule({
+                id: "asset-module",
+                route: "assets",
+                assets: "/v1/asset-module/",
+                api: "/v1/asset-module/",
+            }),
+            validModule({
+                id: "credential-module",
+                route: "credentialed",
+                credential: "token",
+                assets: "/_credential-module/",
+                api: "/v1/credential-module/",
+            }),
+            validModule({
+                id: "overlap-module",
+                route: "overlapping",
+                assets: "/_example-module/",
+                api: "/v1/overlap-module/",
+            }),
+            "not a module",
+        ];
+
+        const config = parseUiConfig({ modules: entries });
+
+        expect(config.modules).toEqual([
+            {
+                id: "example-module",
+                route: "example",
+                label: { "en-US": "Example", "pt-BR": "Exemplo" },
+                icon: "grid",
+                assets: "/_example-module/",
+                api: "/v1/example-module/",
+                credential: "session",
+            },
+        ]);
+        expect(warn).toHaveBeenCalledTimes(entries.length - 1);
+        const messages = warn.mock.calls.map((call) => String(call[0]));
+        expect(messages.some((message) => message.includes("duplicate id"))).toBe(true);
+        expect(messages.some((message) => message.includes("duplicate route"))).toBe(true);
+        expect(messages.some((message) => message.includes("built-in Console segment"))).toBe(true);
+        expect(messages.some((message) => message.includes("en-US"))).toBe(true);
+        expect(messages.some((message) => message.includes("slug"))).toBe(true);
+        expect(messages.some((message) => message.includes("icon"))).toBe(true);
+        expect(messages.some((message) => message.includes("overlaps a Harness-owned prefix"))).toBe(true);
+        expect(messages.some((message) => message.includes("/_<slug>/"))).toBe(true);
+        expect(messages.some((message) => message.includes("credential"))).toBe(true);
+        expect(messages.some((message) => message.includes("overlaps another module"))).toBe(true);
+        expect(messages.some((message) => message.includes("not an object"))).toBe(true);
+    });
+
+    it("warns and returns an empty list for a modules value that is not an array", () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        expect(parseUiConfig({ modules: "example" }).modules).toEqual([]);
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(String(warn.mock.calls[0]?.[0])).toContain("expected an array");
     });
 });
 

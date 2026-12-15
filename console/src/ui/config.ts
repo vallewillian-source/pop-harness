@@ -10,6 +10,106 @@ export type UiLinkConfig = {
 
 export type UiThemeConfig = Record<string, string>;
 
+export type UiModuleConfig = {
+    id: string;
+    route: string;
+    label: Record<string, string>;
+    icon: string;
+    assets: string;
+    api: string;
+    credential: "session";
+};
+
+export const UI_MODULE_ICONS: readonly string[] = [
+    "alert-circle",
+    "alert-triangle",
+    "arrow-left",
+    "arrow-right",
+    "bar-chart",
+    "bell",
+    "bot",
+    "building",
+    "calendar",
+    "check",
+    "check-circle",
+    "chevron-down",
+    "chevron-left",
+    "chevron-right",
+    "chevron-up",
+    "clock",
+    "close",
+    "copy",
+    "database",
+    "download",
+    "external-link",
+    "eye",
+    "eye-off",
+    "file",
+    "filter",
+    "folder",
+    "gear",
+    "grid",
+    "info",
+    "key",
+    "link",
+    "list",
+    "lock",
+    "log-out",
+    "mail",
+    "map-pin",
+    "message",
+    "minus",
+    "more-horizontal",
+    "pause",
+    "pencil",
+    "phone",
+    "play",
+    "plus",
+    "refresh",
+    "search",
+    "send",
+    "shield",
+    "sliders",
+    "sort-asc",
+    "sort-desc",
+    "star",
+    "tag",
+    "trash",
+    "upload",
+    "user",
+    "users",
+    "workflow",
+    "x-circle",
+];
+
+export const UI_MODULE_RESERVED_ROUTES: readonly string[] = [
+    "inicio",
+    "empresa",
+    "knowledge",
+    "inbox",
+    "channels",
+    "ajuda",
+    "departamentos",
+    "usuarios",
+    "structure",
+    "equipe",
+    "products",
+    "operacao",
+    "diagnostico",
+    "matrix",
+    "agents",
+];
+
+export const UI_MODULE_RESERVED_API_SEGMENTS: readonly string[] = [
+    "orgs",
+    "auth",
+    "internal",
+    "ui",
+    "pop-flow",
+];
+
+export const UI_MODULE_RESERVED_ASSET_SEGMENTS: readonly string[] = ["pop-flow"];
+
 export type AuthMode = "token" | "external" | "token+external";
 
 export type UiConfig = {
@@ -27,6 +127,7 @@ export type UiConfig = {
     pop_flow: boolean;
     default_locale: string;
     max_file_bytes: number;
+    modules: UiModuleConfig[];
 };
 
 const UI_CONFIG_ENDPOINT = "/admin/v1/ui-config";
@@ -47,6 +148,7 @@ export const DEFAULT_UI_CONFIG: UiConfig = {
     pop_flow: false,
     default_locale: "",
     max_file_bytes: 20_971_520,
+    modules: [],
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -107,6 +209,131 @@ function readLinks(value: unknown): UiLinkConfig[] {
     return links;
 }
 
+const UI_MODULE_ICON_SET = new Set<string>(UI_MODULE_ICONS);
+const UI_MODULE_SLUG = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
+function validModuleSlug(value: string): boolean {
+    return value.length <= 64 && UI_MODULE_SLUG.test(value);
+}
+
+function moduleSlugFromPrefix(value: string, prefix: string): string | null {
+    if (!value.startsWith(prefix) || !value.endsWith("/")) return null;
+    const slug = value.slice(prefix.length, -1);
+    return validModuleSlug(slug) ? slug : null;
+}
+
+function readModuleLabel(value: unknown): Record<string, string> | null {
+    if (!isRecord(value)) return null;
+    const label: Record<string, string> = {};
+    for (const [locale, text] of Object.entries(value)) {
+        if (locale !== "en-US" && locale !== "pt-BR") return null;
+        if (typeof text !== "string") return null;
+        if (text.trim() === "" || [...text].length > 80) return null;
+        label[locale] = text;
+    }
+    return label["en-US"] === undefined ? null : label;
+}
+
+type SeenModules = {
+    ids: Set<string>;
+    routes: Set<string>;
+    assets: string[];
+    apis: string[];
+};
+
+function readModule(
+    entry: unknown,
+    seen: SeenModules,
+): { module: UiModuleConfig } | { reason: string } {
+    if (!isRecord(entry)) return { reason: "entry is not an object" };
+    const id = entry["id"];
+    if (typeof id !== "string" || !validModuleSlug(id)) {
+        return { reason: "id must be a slug starting with a letter" };
+    }
+    if (seen.ids.has(id)) return { reason: `duplicate id ${id}` };
+    const route = entry["route"];
+    if (typeof route !== "string" || !validModuleSlug(route)) {
+        return { reason: "route must be one slug segment starting with a letter" };
+    }
+    if (UI_MODULE_RESERVED_ROUTES.includes(route)) {
+        return { reason: `route ${route} is a built-in Console segment` };
+    }
+    if (seen.routes.has(route)) return { reason: `duplicate route ${route}` };
+    const label = readModuleLabel(entry["label"]);
+    if (label === null) {
+        return { reason: "label must carry a non-empty en-US entry" };
+    }
+    const icon = entry["icon"];
+    if (typeof icon !== "string" || !UI_MODULE_ICON_SET.has(icon)) {
+        return { reason: "icon is not a SofaUI icon name" };
+    }
+    const assets = entry["assets"];
+    if (typeof assets !== "string") return { reason: "assets must be a /_<slug>/ prefix" };
+    const assetSlug = moduleSlugFromPrefix(assets, "/_");
+    if (assetSlug === null) return { reason: "assets must be a /_<slug>/ prefix" };
+    if (UI_MODULE_RESERVED_ASSET_SEGMENTS.includes(assetSlug)) {
+        return { reason: `assets ${assets} overlaps a Harness-owned prefix` };
+    }
+    const api = entry["api"];
+    if (typeof api !== "string") return { reason: "api must be a /v1/<slug>/ prefix" };
+    const apiSlug = moduleSlugFromPrefix(api, "/v1/");
+    if (apiSlug === null) return { reason: "api must be a /v1/<slug>/ prefix" };
+    if (UI_MODULE_RESERVED_API_SEGMENTS.includes(apiSlug)) {
+        return { reason: `api ${api} overlaps a Harness-owned prefix` };
+    }
+    const credential = entry["credential"];
+    if (credential !== undefined && credential !== "session") {
+        return { reason: "credential only accepts session" };
+    }
+    if (
+        seen.assets.some(
+            (other) => assets === other || assets.startsWith(other) || other.startsWith(assets),
+        )
+    ) {
+        return { reason: `assets ${assets} overlaps another module` };
+    }
+    if (
+        seen.apis.some(
+            (other) => api === other || api.startsWith(other) || other.startsWith(api),
+        )
+    ) {
+        return { reason: `api ${api} overlaps another module` };
+    }
+    seen.ids.add(id);
+    seen.routes.add(route);
+    seen.assets.push(assets);
+    seen.apis.push(api);
+    return {
+        module: { id, route, label, icon, assets, api, credential: "session" },
+    };
+}
+
+function readModules(value: unknown): UiModuleConfig[] {
+    if (value === undefined) return [];
+    if (!Array.isArray(value)) {
+        console.warn("Ignoring invalid UI modules: expected an array of module entries");
+        return [];
+    }
+    const seen: SeenModules = {
+        ids: new Set<string>(),
+        routes: new Set<string>(),
+        assets: [],
+        apis: [],
+    };
+    const modules: UiModuleConfig[] = [];
+    value.forEach((entry, index) => {
+        const parsed = readModule(entry, seen);
+        if ("module" in parsed) {
+            modules.push(parsed.module);
+        } else {
+            console.warn(
+                `Dropping invalid UI module at index ${index}: ${parsed.reason}`,
+            );
+        }
+    });
+    return modules;
+}
+
 export function parseUiConfig(value: unknown): UiConfig {
     if (!isRecord(value)) {
         return {
@@ -119,6 +346,7 @@ export function parseUiConfig(value: unknown): UiConfig {
             pop_flow: DEFAULT_UI_CONFIG.pop_flow,
             default_locale: DEFAULT_UI_CONFIG.default_locale,
             max_file_bytes: DEFAULT_UI_CONFIG.max_file_bytes,
+            modules: [],
         };
     }
     return {
@@ -136,6 +364,7 @@ export function parseUiConfig(value: unknown): UiConfig {
         pop_flow: readFlag(value["pop_flow"]),
         default_locale: readDefaultLocale(value["default_locale"]),
         max_file_bytes: readMaxFileBytes(value["max_file_bytes"]),
+        modules: readModules(value["modules"]),
     };
 }
 

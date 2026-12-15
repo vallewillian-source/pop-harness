@@ -457,6 +457,8 @@ pub struct UiConfig {
     pub links: Vec<UiLinkConfig>,
     pub pop_flow: bool,
     pub default_locale: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modules: Vec<UiModuleConfig>,
 }
 
 impl Default for UiConfig {
@@ -473,6 +475,7 @@ impl Default for UiConfig {
             links: Vec::new(),
             pop_flow: false,
             default_locale: String::new(),
+            modules: Vec::new(),
         }
     }
 }
@@ -495,6 +498,129 @@ pub struct UiHelpConfig {
 pub struct UiLinkConfig {
     pub label: String,
     pub url: String,
+}
+
+pub const UI_MODULE_ICONS: [&str; 59] = [
+    "alert-circle",
+    "alert-triangle",
+    "arrow-left",
+    "arrow-right",
+    "bar-chart",
+    "bell",
+    "bot",
+    "building",
+    "calendar",
+    "check",
+    "check-circle",
+    "chevron-down",
+    "chevron-left",
+    "chevron-right",
+    "chevron-up",
+    "clock",
+    "close",
+    "copy",
+    "database",
+    "download",
+    "external-link",
+    "eye",
+    "eye-off",
+    "file",
+    "filter",
+    "folder",
+    "gear",
+    "grid",
+    "info",
+    "key",
+    "link",
+    "list",
+    "lock",
+    "log-out",
+    "mail",
+    "map-pin",
+    "message",
+    "minus",
+    "more-horizontal",
+    "pause",
+    "pencil",
+    "phone",
+    "play",
+    "plus",
+    "refresh",
+    "search",
+    "send",
+    "shield",
+    "sliders",
+    "sort-asc",
+    "sort-desc",
+    "star",
+    "tag",
+    "trash",
+    "upload",
+    "user",
+    "users",
+    "workflow",
+    "x-circle",
+];
+
+pub const UI_MODULE_RESERVED_ROUTES: [&str; 15] = [
+    "inicio",
+    "empresa",
+    "knowledge",
+    "inbox",
+    "channels",
+    "ajuda",
+    "departamentos",
+    "usuarios",
+    "structure",
+    "equipe",
+    "products",
+    "operacao",
+    "diagnostico",
+    "matrix",
+    "agents",
+];
+
+pub const UI_MODULE_RESERVED_API_SEGMENTS: [&str; 5] =
+    ["orgs", "auth", "internal", "ui", "pop-flow"];
+
+pub const UI_MODULE_RESERVED_ASSET_SEGMENTS: [&str; 1] = ["pop-flow"];
+
+fn default_ui_module_credential() -> String {
+    "session".to_owned()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiModuleConfig {
+    pub id: String,
+    pub route: String,
+    pub label: BTreeMap<String, String>,
+    pub icon: String,
+    pub assets: String,
+    pub api: String,
+    #[serde(default = "default_ui_module_credential")]
+    pub credential: String,
+}
+
+impl UiModuleConfig {
+    pub fn new(
+        id: impl Into<String>,
+        route: impl Into<String>,
+        label: BTreeMap<String, String>,
+        icon: impl Into<String>,
+        assets: impl Into<String>,
+        api: impl Into<String>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            route: route.into(),
+            label,
+            icon: icon.into(),
+            assets: assets.into(),
+            api: api.into(),
+            credential: default_ui_module_credential(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -1635,6 +1761,173 @@ fn validate_ui(ui: &UiConfig) -> DomainResult<()> {
             "ui.default_locale",
             "inform an empty value, `pt-BR` or `en-US`",
         ));
+    }
+    validate_ui_modules(&ui.modules)?;
+    Ok(())
+}
+
+fn valid_ui_module_slug(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+        && !value.ends_with('-')
+        && !value.contains("--")
+        && value
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+fn validate_ui_modules(modules: &[UiModuleConfig]) -> DomainResult<()> {
+    let mut ids: BTreeSet<&str> = BTreeSet::new();
+    let mut routes: BTreeSet<&str> = BTreeSet::new();
+    for (index, module) in modules.iter().enumerate() {
+        let at = format!("ui.modules[{index}]");
+        if !valid_ui_module_slug(&module.id) {
+            return Err(invalid(
+                "ui.modules",
+                format!(
+                    "`{at}.id` must be a slug of lowercase letters, digits and `-`, starting with a letter"
+                ),
+            ));
+        }
+        if !ids.insert(module.id.as_str()) {
+            return Err(invalid(
+                "ui.modules",
+                format!("`{at}.id` `{}` is declared twice", module.id),
+            ));
+        }
+        if !valid_ui_module_slug(&module.route) {
+            return Err(invalid(
+                "ui.modules",
+                format!(
+                    "`{at}.route` must be one slug segment of lowercase letters, digits and `-`, starting with a letter"
+                ),
+            ));
+        }
+        if UI_MODULE_RESERVED_ROUTES.contains(&module.route.as_str()) {
+            return Err(invalid(
+                "ui.modules",
+                format!(
+                    "`{at}.route` `{}` is a built-in Console segment; use one of: {}",
+                    module.route,
+                    UI_MODULE_RESERVED_ROUTES.join(", ")
+                ),
+            ));
+        }
+        if !routes.insert(module.route.as_str()) {
+            return Err(invalid(
+                "ui.modules",
+                format!("`{at}.route` `{}` is declared twice", module.route),
+            ));
+        }
+        let Some(en_us) = module.label.get("en-US") else {
+            return Err(invalid(
+                "ui.modules",
+                format!("`{at}.label` must carry an `en-US` entry"),
+            ));
+        };
+        if en_us.trim().is_empty() || en_us.chars().count() > 80 {
+            return Err(invalid(
+                "ui.modules",
+                format!("`{at}.label.en-US` must have from 1 to 80 characters"),
+            ));
+        }
+        for (locale, text) in &module.label {
+            if !matches!(locale.as_str(), "en-US" | "pt-BR") {
+                return Err(invalid(
+                    "ui.modules",
+                    format!(
+                        "`{at}.label` locale `{locale}` is not supported; use `en-US` or `pt-BR`"
+                    ),
+                ));
+            }
+            if text.trim().is_empty() || text.chars().count() > 80 {
+                return Err(invalid(
+                    "ui.modules",
+                    format!("`{at}.label.{locale}` must have from 1 to 80 characters"),
+                ));
+            }
+        }
+        if !UI_MODULE_ICONS.contains(&module.icon.as_str()) {
+            return Err(invalid(
+                "ui.modules",
+                format!(
+                    "`{at}.icon` `{}` is not a SofaUI icon name; use one of: {}",
+                    module.icon,
+                    UI_MODULE_ICONS.join(", ")
+                ),
+            ));
+        }
+        let asset_slug = module
+            .assets
+            .strip_prefix("/_")
+            .and_then(|rest| rest.strip_suffix('/'));
+        let Some(asset_slug) = asset_slug.filter(|slug| valid_ui_module_slug(slug)) else {
+            return Err(invalid(
+                "ui.modules",
+                format!("`{at}.assets` must be a `/_<slug>/` prefix with a slug segment"),
+            ));
+        };
+        if UI_MODULE_RESERVED_ASSET_SEGMENTS.contains(&asset_slug) {
+            return Err(invalid(
+                "ui.modules",
+                format!(
+                    "`{at}.assets` `{}` overlaps a Harness-owned prefix",
+                    module.assets
+                ),
+            ));
+        }
+        let api_slug = module
+            .api
+            .strip_prefix("/v1/")
+            .and_then(|rest| rest.strip_suffix('/'));
+        let Some(api_slug) = api_slug.filter(|slug| valid_ui_module_slug(slug)) else {
+            return Err(invalid(
+                "ui.modules",
+                format!("`{at}.api` must be a `/v1/<slug>/` prefix with a slug segment"),
+            ));
+        };
+        if UI_MODULE_RESERVED_API_SEGMENTS.contains(&api_slug) {
+            return Err(invalid(
+                "ui.modules",
+                format!(
+                    "`{at}.api` `{}` overlaps a Harness-owned prefix (`/v1/orgs`, `/v1/auth`, `/v1/internal`, `/v1/ui`, `/admin`)",
+                    module.api
+                ),
+            ));
+        }
+        if module.credential != "session" {
+            return Err(invalid(
+                "ui.modules",
+                format!("`{at}.credential` only accepts `session`; inform `session`"),
+            ));
+        }
+        for (other_index, other) in modules.iter().enumerate().take(index) {
+            if module.assets == other.assets
+                || module.assets.starts_with(&other.assets)
+                || other.assets.starts_with(&module.assets)
+            {
+                return Err(invalid(
+                    "ui.modules",
+                    format!(
+                        "`{at}.assets` `{}` overlaps `ui.modules[{other_index}].assets` `{}`",
+                        module.assets, other.assets
+                    ),
+                ));
+            }
+            if module.api == other.api
+                || module.api.starts_with(&other.api)
+                || other.api.starts_with(&module.api)
+            {
+                return Err(invalid(
+                    "ui.modules",
+                    format!(
+                        "`{at}.api` `{}` overlaps `ui.modules[{other_index}].api` `{}`",
+                        module.api, other.api
+                    ),
+                ));
+            }
+        }
     }
     Ok(())
 }
@@ -3166,6 +3459,304 @@ mod tests {
         let error = serde_json::from_str::<HarnessConfig>(r#"{"ui": {"help": {"body": "x"}}}"#)
             .expect_err("unknown help key");
         assert!(error.to_string().contains("body"), "{error}");
+    }
+
+    fn ui_module(id: &str, route: &str, assets: &str, api: &str) -> UiModuleConfig {
+        UiModuleConfig::new(
+            id,
+            route,
+            [
+                ("en-US".to_owned(), "Example".to_owned()),
+                ("pt-BR".to_owned(), "Exemplo".to_owned()),
+            ]
+            .into_iter()
+            .collect(),
+            "grid",
+            assets,
+            api,
+        )
+    }
+
+    fn config_with_ui_module(module: UiModuleConfig) -> HarnessConfig {
+        let mut cfg = HarnessConfig::default();
+        cfg.ui.modules = vec![module];
+        cfg
+    }
+
+    #[test]
+    fn ui_config_without_modules_serializes_as_before() {
+        let json = serde_json::to_string(&UiConfig::default()).expect("serialize");
+        assert!(!json.contains("modules"), "json: {json}");
+        let cfg = HarnessConfig::default();
+        let json = serde_json::to_string(&cfg.ui).expect("serialize");
+        assert!(!json.contains("modules"), "json: {json}");
+        assert_eq!(cfg.validate(), Ok(()));
+    }
+
+    #[test]
+    fn ui_module_accepts_a_valid_entry_and_round_trips() {
+        let module = ui_module(
+            "example-module",
+            "example",
+            "/_example-module/",
+            "/v1/example-module/",
+        );
+        let cfg = config_with_ui_module(module.clone());
+        assert_eq!(cfg.validate(), Ok(()));
+        let json = serde_json::to_string(&cfg).expect("serialize");
+        let back: HarnessConfig = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back.ui.modules, vec![module]);
+        assert_eq!(back.validate(), Ok(()));
+    }
+
+    #[test]
+    fn ui_module_reads_from_toml_shape_and_defaults_the_credential() {
+        let cfg: HarnessConfig = serde_json::from_str(
+            r#"{"ui": {"modules": [{"id": "example-module", "route": "example", "label": {"en-US": "Example"}, "icon": "grid", "assets": "/_example-module/", "api": "/v1/example-module/"}]}}"#,
+        )
+        .expect("ui");
+        assert_eq!(cfg.ui.modules[0].credential, "session");
+        assert_eq!(cfg.validate(), Ok(()));
+    }
+
+    #[test]
+    fn ui_module_rejects_duplicate_id_and_route() {
+        let first = ui_module(
+            "example-module",
+            "example",
+            "/_example-module/",
+            "/v1/example-module/",
+        );
+        let mut cfg = config_with_ui_module(first.clone());
+        cfg.ui.modules.push(ui_module(
+            "example-module",
+            "other",
+            "/_other/",
+            "/v1/other/",
+        ));
+        let (field, reason) = ui_error(&cfg);
+        assert_eq!(field, "ui.modules");
+        assert!(reason.contains("declared twice"), "{reason}");
+
+        let mut cfg = config_with_ui_module(first);
+        cfg.ui.modules.push(ui_module(
+            "other-module",
+            "example",
+            "/_other/",
+            "/v1/other/",
+        ));
+        let (field, reason) = ui_error(&cfg);
+        assert_eq!(field, "ui.modules");
+        assert!(reason.contains("route"), "{reason}");
+        assert!(reason.contains("declared twice"), "{reason}");
+    }
+
+    #[test]
+    fn ui_module_rejects_a_built_in_route_segment() {
+        for route in [
+            "inicio",
+            "empresa",
+            "knowledge",
+            "inbox",
+            "channels",
+            "ajuda",
+            "departamentos",
+            "usuarios",
+            "structure",
+            "equipe",
+            "products",
+            "operacao",
+            "diagnostico",
+            "matrix",
+            "agents",
+        ] {
+            let cfg = config_with_ui_module(ui_module(
+                "example-module",
+                route,
+                "/_example-module/",
+                "/v1/example-module/",
+            ));
+            let (field, reason) = ui_error(&cfg);
+            assert_eq!(field, "ui.modules", "{route}");
+            assert!(
+                reason.contains("built-in Console segment"),
+                "{route}: {reason}"
+            );
+        }
+    }
+
+    #[test]
+    fn ui_module_rejects_bad_slugs() {
+        for id in [
+            "",
+            "Example",
+            "-example",
+            "example-",
+            "example--module",
+            "exa_mple",
+            "example.module",
+            "1example",
+        ] {
+            let cfg = config_with_ui_module(ui_module(
+                id,
+                "example",
+                "/_example-module/",
+                "/v1/example-module/",
+            ));
+            assert_eq!(ui_error(&cfg).0, "ui.modules", "id {id}");
+        }
+        for route in ["", "Example", "a/b", "a b", "-example", "example-"] {
+            let cfg = config_with_ui_module(ui_module(
+                "example-module",
+                route,
+                "/_example-module/",
+                "/v1/example-module/",
+            ));
+            assert_eq!(ui_error(&cfg).0, "ui.modules", "route {route}");
+        }
+    }
+
+    #[test]
+    fn ui_module_requires_an_en_us_label() {
+        let mut module = ui_module(
+            "example-module",
+            "example",
+            "/_example-module/",
+            "/v1/example-module/",
+        );
+        module.label.remove("en-US");
+        let (field, reason) = ui_error(&config_with_ui_module(module));
+        assert_eq!(field, "ui.modules");
+        assert!(reason.contains("en-US"), "{reason}");
+
+        let mut module = ui_module(
+            "example-module",
+            "example",
+            "/_example-module/",
+            "/v1/example-module/",
+        );
+        module.label.insert("en-US".to_owned(), "  ".to_owned());
+        assert_eq!(ui_error(&config_with_ui_module(module)).0, "ui.modules");
+
+        let mut module = ui_module(
+            "example-module",
+            "example",
+            "/_example-module/",
+            "/v1/example-module/",
+        );
+        module
+            .label
+            .insert("fr-FR".to_owned(), "Exemple".to_owned());
+        assert_eq!(ui_error(&config_with_ui_module(module)).0, "ui.modules");
+    }
+
+    #[test]
+    fn ui_module_rejects_an_unknown_icon_and_credential() {
+        let mut module = ui_module(
+            "example-module",
+            "example",
+            "/_example-module/",
+            "/v1/example-module/",
+        );
+        module.icon = "rocket".to_owned();
+        let (field, reason) = ui_error(&config_with_ui_module(module));
+        assert_eq!(field, "ui.modules");
+        assert!(reason.contains("icon"), "{reason}");
+
+        let mut module = ui_module(
+            "example-module",
+            "example",
+            "/_example-module/",
+            "/v1/example-module/",
+        );
+        module.credential = "token".to_owned();
+        let (field, reason) = ui_error(&config_with_ui_module(module));
+        assert_eq!(field, "ui.modules");
+        assert!(reason.contains("credential"), "{reason}");
+        assert!(reason.contains("session"), "{reason}");
+    }
+
+    #[test]
+    fn ui_module_rejects_overlapping_and_reserved_prefixes() {
+        for api in [
+            "/v1/orgs/",
+            "/v1/auth/",
+            "/v1/internal/",
+            "/v1/ui/",
+            "/v1/pop-flow/",
+        ] {
+            let cfg = config_with_ui_module(ui_module(
+                "example-module",
+                "example",
+                "/_example-module/",
+                api,
+            ));
+            let (field, reason) = ui_error(&cfg);
+            assert_eq!(field, "ui.modules", "{api}");
+            assert!(reason.contains("overlaps"), "{api}: {reason}");
+        }
+        for assets in [
+            "/_pop-flow/",
+            "/_Example/",
+            "example/",
+            "/example/",
+            "/_example-module",
+            "/_exa_mple/",
+        ] {
+            let cfg = config_with_ui_module(ui_module(
+                "example-module",
+                "example",
+                assets,
+                "/v1/example-module/",
+            ));
+            assert_eq!(ui_error(&cfg).0, "ui.modules", "assets {assets}");
+        }
+        for api in [
+            "/v1/example-module",
+            "/example/",
+            "/v2/example-module/",
+            "/v1/Example/",
+        ] {
+            let cfg = config_with_ui_module(ui_module(
+                "example-module",
+                "example",
+                "/_example-module/",
+                api,
+            ));
+            assert_eq!(ui_error(&cfg).0, "ui.modules", "api {api}");
+        }
+
+        let mut cfg = config_with_ui_module(ui_module(
+            "example-module",
+            "example",
+            "/_example-module/",
+            "/v1/example-module/",
+        ));
+        cfg.ui.modules.push(ui_module(
+            "other-module",
+            "other",
+            "/_example-module/",
+            "/v1/other/",
+        ));
+        let (field, reason) = ui_error(&cfg);
+        assert_eq!(field, "ui.modules");
+        assert!(reason.contains("overlaps"), "{reason}");
+
+        let mut cfg = config_with_ui_module(ui_module(
+            "example-module",
+            "example",
+            "/_example-module/",
+            "/v1/example-module/",
+        ));
+        cfg.ui.modules.push(ui_module(
+            "other-module",
+            "other",
+            "/_other/",
+            "/v1/example-module/",
+        ));
+        let (field, reason) = ui_error(&cfg);
+        assert_eq!(field, "ui.modules");
+        assert!(reason.contains("overlaps"), "{reason}");
     }
 
     #[test]

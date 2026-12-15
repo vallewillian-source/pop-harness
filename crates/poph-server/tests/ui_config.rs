@@ -9,6 +9,7 @@ use poph_store::Store;
 use poph_types::HarnessConfig;
 use poph_types::config::{
     AuthMode, ExternalAuthConfig, GlobalTokenConfig, UiConfig, UiHelpConfig, UiLinkConfig,
+    UiModuleConfig,
 };
 use rand_core::OsRng;
 use reqwest::{Client, Method, StatusCode};
@@ -199,6 +200,19 @@ async fn route_publishes_the_configured_values() {
             }],
             pop_flow: true,
             default_locale: "pt-BR".to_owned(),
+            modules: vec![UiModuleConfig::new(
+                "example-module",
+                "example",
+                [
+                    ("en-US".to_owned(), "Example".to_owned()),
+                    ("pt-BR".to_owned(), "Exemplo".to_owned()),
+                ]
+                .into_iter()
+                .collect(),
+                "grid",
+                "/_example-module/",
+                "/v1/example-module/",
+            )],
         };
     })
     .await;
@@ -230,7 +244,16 @@ async fn route_publishes_the_configured_values() {
             "pop_auth": false,
             "pop_flow": true,
             "default_locale": "pt-BR",
-            "max_file_bytes": 4_194_304
+            "max_file_bytes": 4_194_304,
+            "modules": [{
+                "id": "example-module",
+                "route": "example",
+                "label": { "en-US": "Example", "pt-BR": "Exemplo" },
+                "icon": "grid",
+                "assets": "/_example-module/",
+                "api": "/v1/example-module/",
+                "credential": "session"
+            }]
         })
     );
 }
@@ -306,4 +329,21 @@ async fn openapi_publishes_the_route_and_its_schema() {
     assert!(document["components"]["schemas"]["UiConfigJson"].is_object());
     assert!(document["components"]["schemas"]["UiHelpJson"].is_object());
     assert!(document["components"]["schemas"]["UiLinkJson"].is_object());
+    assert!(document["components"]["schemas"]["UiModuleJson"].is_object());
+    let module_schema = &document["components"]["schemas"]["UiModuleJson"];
+    for field in [
+        "id",
+        "route",
+        "label",
+        "icon",
+        "assets",
+        "api",
+        "credential",
+    ] {
+        assert!(
+            module_schema["properties"][field].is_object(),
+            "field {field}"
+        );
+    }
+    assert!(document["components"]["schemas"]["UiConfigJson"]["properties"]["modules"].is_object());
 }

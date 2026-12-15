@@ -4733,6 +4733,13 @@
             "minimum": 0,
             "type": "integer"
           },
+          "modules": {
+            "description": "Generic Console modules of `[[ui.modules]]`; omitted when none is configured.",
+            "items": {
+              "$ref": "#/components/schemas/UiModuleJson"
+            },
+            "type": "array"
+          },
           "plans_url": {
             "description": "Absolute `http(s)` address of the plans page linked from the signup screen, or empty when the deployment has none.",
             "type": "string"
@@ -4819,6 +4826,55 @@
         "required": [
           "label",
           "url"
+        ],
+        "type": "object"
+      },
+      "UiModuleJson": {
+        "description": "Generic Console module declared under `[[ui.modules]]`.",
+        "properties": {
+          "api": {
+            "description": "API prefix of the form `/v1/<slug>/`.",
+            "type": "string"
+          },
+          "assets": {
+            "description": "Asset prefix of the form `/_<slug>/`.",
+            "type": "string"
+          },
+          "credential": {
+            "description": "Credential kind of the module; only `session` is accepted.",
+            "type": "string"
+          },
+          "icon": {
+            "description": "SofaUI icon name in kebab case, without the `Icon` prefix.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Slug identifier of the module.",
+            "type": "string"
+          },
+          "label": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Display label by locale; `en-US` is always present.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "route": {
+            "description": "One path segment under `/orgs/:orgId/`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "route",
+          "label",
+          "icon",
+          "assets",
+          "api",
+          "credential"
         ],
         "type": "object"
       },
