@@ -28,7 +28,9 @@
         "agent_name": "Ana",
         "assignee_id": null,
         "assigned_at": null,
-        "matrix_room_id": null
+        "matrix_room_id": null,
+        "avatar_version": null,
+        "account_avatar_version": null
       },
       {
         "id": "<uuid>",
@@ -56,7 +58,9 @@
         "agent_name": "Ana",
         "assignee_id": null,
         "assigned_at": null,
-        "matrix_room_id": null
+        "matrix_room_id": null,
+        "avatar_version": null,
+        "account_avatar_version": null
       }
     ],
     "next_cursor": null,

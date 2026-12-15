@@ -8,6 +8,7 @@ mod assistant_changes;
 mod attachments;
 mod audit;
 mod authz;
+mod avatars;
 mod backup;
 mod calendar_context;
 mod capabilities;
@@ -426,6 +427,7 @@ pub fn router(state: ServerState) -> Router {
         .merge(calendar_context::routes())
         .merge(actor_offboarding::routes())
         .merge(attachments::routes())
+        .merge(avatars::routes())
         .merge(internal_chat::routes())
         .merge(members::routes())
         .merge(department_invites::routes())
@@ -586,6 +588,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         conversations::handback,
         conversations::read,
         attachments::content,
+        avatars::avatar,
         org_events::events,
         conversations::turns,
         conversations::reopen,

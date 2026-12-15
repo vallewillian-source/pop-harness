@@ -3,6 +3,7 @@ use super::orgs::OrgPath;
 use super::{ListJson, PageQuery, next_cursor};
 use crate::{
     auth::Identity,
+    avatar_sync::AvatarRequest,
     error::{ApiError, id_from_url as parse_path_id},
     state::ServerState,
 };
@@ -13,11 +14,13 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use poph_store::{
-    AttachmentRecord, ConversationAssignment, ConversationLastMessage, ConversationStatus,
-    Direction, FilterConversations, HumanMessage, HumanMessageOutcome, NewHumanMessage,
-    OrderConversations, Origin, Role,
+    AttachmentRecord, AvatarKey, AvatarVersions, ConversationAssignment, ConversationLastMessage,
+    ConversationStatus, Direction, FilterConversations, HumanMessage, HumanMessageOutcome,
+    NewHumanMessage, OrderConversations, Origin, Role,
 };
-use poph_types::{AgentId, AttachmentId, ConversationId, DepartmentId, MessageId, OrgId, Secret};
+use poph_types::{
+    AgentId, AttachmentId, ConversationId, DepartmentId, IntegrationId, MessageId, OrgId, Secret,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -43,6 +46,141 @@ struct Complements {
     assignments: HashMap<ConversationId, ConversationAssignment>,
     last_messages: HashMap<ConversationId, ConversationLastMessage>,
     reads: HashMap<ConversationId, poph_store::ConversationReadState>,
+    avatars: HashMap<ConversationId, AvatarVersions>,
+}
+
+fn push_avatar_key(keys: &mut Vec<AvatarKey>, key: AvatarKey) {
+    if !keys.iter().any(|existing| existing == &key) {
+        keys.push(key);
+    }
+}
+
+fn load_avatar_complements(
+    e: &ServerState,
+    org: OrgId,
+    conversations: &[poph_store::Conversation],
+) -> Result<HashMap<ConversationId, AvatarVersions>, ApiError> {
+    let eligible: Vec<&poph_store::Conversation> = conversations
+        .iter()
+        .filter(|conversation| {
+            conversation.channel == "whatsapp"
+                && conversation.integration_id.is_some()
+                && conversation
+                    .external_peer
+                    .as_deref()
+                    .is_some_and(|peer| !peer.trim().is_empty())
+        })
+        .collect();
+    if eligible.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let versions = e.store.avatars().versions_for(org, conversations)?;
+    let now = e.store.now();
+    let mut integrations: Vec<IntegrationId> = eligible
+        .iter()
+        .filter_map(|conversation| conversation.integration_id)
+        .collect();
+    integrations.sort();
+    integrations.dedup();
+    let mut known: HashMap<IntegrationId, Option<String>> = HashMap::new();
+    for integration in integrations {
+        let Some(channel) = e.store.channel_integration(org, integration)? else {
+            continue;
+        };
+        if channel.kind != "whatsapp" {
+            continue;
+        }
+        let Ok(admin) = e.store.get_integration(org, channel.agent_id, integration) else {
+            continue;
+        };
+        let phone = admin
+            .configuration
+            .get("phone")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned);
+        known.insert(integration, phone);
+    }
+    let mut candidate_keys: Vec<AvatarKey> = Vec::new();
+    for conversation in &eligible {
+        let Some(integration) = conversation.integration_id else {
+            continue;
+        };
+        let Some(phone) = known.get(&integration) else {
+            continue;
+        };
+        if let Some(peer) = conversation.external_peer.as_deref() {
+            push_avatar_key(
+                &mut candidate_keys,
+                AvatarKey::contact(integration, peer.to_owned()),
+            );
+        }
+        if let Some(phone) = phone {
+            push_avatar_key(
+                &mut candidate_keys,
+                AvatarKey::account(integration, phone.clone()),
+            );
+        }
+    }
+    if !candidate_keys.is_empty() {
+        let due = e
+            .store
+            .avatars()
+            .keys_needing_refresh(org, &candidate_keys, now)?;
+        if !due.is_empty() {
+            let requests: Vec<AvatarRequest> = due
+                .into_iter()
+                .map(|key| AvatarRequest::new(org, key.integration_id, key.kind, key.identity_key))
+                .collect();
+            e.avatar_sync.request_many(requests);
+        }
+    }
+    let mut served_keys: Vec<AvatarKey> = Vec::new();
+    for conversation in &eligible {
+        let Some(integration) = conversation.integration_id else {
+            continue;
+        };
+        let Some(phone) = known.get(&integration) else {
+            continue;
+        };
+        let Some(versions) = versions.get(&conversation.id) else {
+            continue;
+        };
+        if versions.contact.is_some()
+            && let Some(peer) = conversation.external_peer.as_deref()
+        {
+            push_avatar_key(
+                &mut served_keys,
+                AvatarKey::contact(integration, peer.to_owned()),
+            );
+        }
+        if versions.account.is_some()
+            && let Some(phone) = phone
+        {
+            push_avatar_key(
+                &mut served_keys,
+                AvatarKey::account(integration, phone.clone()),
+            );
+        }
+    }
+    if !served_keys.is_empty() {
+        e.store
+            .avatars()
+            .touch_requested_many(org, &served_keys, now)?;
+    }
+    let valid: HashMap<ConversationId, AvatarVersions> = versions
+        .into_iter()
+        .filter(|(id, _)| {
+            eligible.iter().any(|conversation| {
+                conversation.id == *id
+                    && conversation
+                        .integration_id
+                        .is_some_and(|integration| known.contains_key(&integration))
+            })
+        })
+        .collect();
+    Ok(valid)
 }
 
 fn complements_of(
@@ -69,12 +207,14 @@ fn complements_of(
     } else {
         HashMap::new()
     };
+    let avatars = load_avatar_complements(e, org, conversations)?;
     Ok(Complements {
         agents,
         room,
         assignments,
         last_messages,
         reads,
+        avatars,
     })
 }
 
@@ -273,6 +413,9 @@ fn conversation_json(c: &poph_store::Conversation, complements: &Complements) ->
         .last_messages
         .get(&c.id)
         .map(|message| last_message_json(message, complements.agents.get(&c.agent_id)));
+    let avatar_versions = complements.avatars.get(&c.id);
+    let avatar_version = avatar_versions.and_then(|versions| versions.contact.as_deref());
+    let account_avatar_version = avatar_versions.and_then(|versions| versions.account.as_deref());
     json!({"id":c.id.to_string(), "org_id":c.org_id.to_string(), "agent_id":c.agent_id.to_string(),
       "integration_id":c.integration_id.map(|x| x.to_string()), "channel":c.channel, "external_peer":c.external_peer,
       "status":c.status.as_text(), "target_department_id":c.target_department.map(|x| x.to_string()),
@@ -285,7 +428,9 @@ fn conversation_json(c: &poph_store::Conversation, complements: &Complements) ->
       "agent_name": complements.agents.get(&c.agent_id),
       "assignee_id": assignee_id,
       "assigned_at": assigned_at,
-      "matrix_room_id": complements.room.get(&c.id)})
+      "matrix_room_id": complements.room.get(&c.id),
+      "avatar_version": avatar_version,
+      "account_avatar_version": account_avatar_version})
 }
 
 fn attachment_json(a: &AttachmentRecord, url: Option<String>) -> Value {

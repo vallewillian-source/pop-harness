@@ -1932,3 +1932,415 @@ fn quota_eviction_of_two_shared_hash_rows_reports_hash_once() {
     assert!(avatar::remove(&scenario.avatars, fixture.org, &sha).expect("removes"));
     assert!(!stored.path.exists());
 }
+
+#[test]
+fn lookup_and_keys_needing_refresh_cover_clock_skew_hard_cap_lease_backoff_and_absent() {
+    let scenario = Scenario::new("helpers-rules", T0);
+    let store = scenario.store();
+    let fixture = prepare(store, "helpers-rules", PHONE);
+    let other = prepare(store, "helpers-rules-other", "5511999999999");
+    let ready_key = AvatarKey::contact(fixture.integration, PEER);
+    let missing_key = AvatarKey::contact(fixture.integration, "5511000000100");
+    let future_key = AvatarKey::contact(fixture.integration, "5511000000101");
+    let capped_key = AvatarKey::contact(fixture.integration, "5511000000102");
+    let leased_key = AvatarKey::contact(fixture.integration, "5511000000103");
+    let failed_key = AvatarKey::contact(fixture.integration, "5511000000104");
+    let failed_image_key = AvatarKey::contact(fixture.integration, "5511000000105");
+    let absent_key = AvatarKey::contact(fixture.integration, "5511000000106");
+    store
+        .avatars()
+        .record_ready(
+            fixture.org,
+            &ready_key,
+            &image(SHA_A, 128, AvatarSource::Stored),
+            AvatarAges::default(),
+            T0,
+        )
+        .expect("ready");
+    store
+        .avatars()
+        .record_ready(
+            fixture.org,
+            &future_key,
+            &image(SHA_B, 128, AvatarSource::Stored),
+            AvatarAges::default(),
+            T0 + 10 * MINUTE,
+        )
+        .expect("future");
+    store
+        .avatars()
+        .record_ready(
+            fixture.org,
+            &capped_key,
+            &image(SHA_C, 128, AvatarSource::Stored),
+            AvatarAges::default(),
+            T0,
+        )
+        .expect("capped");
+    {
+        let connection = db(store);
+        connection
+            .execute(
+                "UPDATE contact_avatars SET valid_until = ?5
+                  WHERE org_id = ?1 AND integration_id = ?2 AND kind = 'contact'
+                    AND identity_key = ?3 AND sha256 = ?4",
+                params![
+                    fixture.org.to_string(),
+                    fixture.integration.to_string(),
+                    "5511000000102",
+                    SHA_C,
+                    T0 + 60 * DAY
+                ],
+            )
+            .expect("extends valid_until");
+    }
+    assert!(
+        store
+            .avatars()
+            .claim(fixture.org, &leased_key, T0)
+            .expect("claims lease")
+    );
+    store
+        .avatars()
+        .record_failed(fixture.org, &failed_key, "timeout", T0)
+        .expect("failed");
+    store
+        .avatars()
+        .record_ready(
+            fixture.org,
+            &failed_image_key,
+            &image(SHA_D, 128, AvatarSource::Stored),
+            AvatarAges::default(),
+            T0,
+        )
+        .expect("failed image ready");
+    store
+        .avatars()
+        .record_failed(fixture.org, &failed_image_key, "timeout", T0 + HOUR)
+        .expect("failed with image");
+    store
+        .avatars()
+        .record_absent(fixture.org, &absent_key, AvatarAges::default(), T0)
+        .expect("absent");
+
+    let ready = store
+        .avatars()
+        .lookup(fixture.org, &ready_key, T0)
+        .expect("lookup ready");
+    assert!(!ready.needs_refresh);
+    let entry = ready.entry.expect("ready entry");
+    assert_eq!(entry.version, version_of(SHA_A));
+    assert_eq!(entry.sha256, SHA_A);
+    assert_eq!(entry.mime, "image/jpeg");
+    assert_eq!(entry.valid_until, T0 + 20 * DAY);
+
+    let missing = store
+        .avatars()
+        .lookup(fixture.org, &missing_key, T0)
+        .expect("lookup missing");
+    assert!(missing.entry.is_none());
+    assert!(missing.needs_refresh);
+    let foreign_scope = store
+        .avatars()
+        .lookup(other.org, &ready_key, T0)
+        .expect("lookup foreign org");
+    assert!(foreign_scope.entry.is_none());
+    assert!(foreign_scope.needs_refresh);
+
+    let future_skew = store
+        .avatars()
+        .lookup(fixture.org, &future_key, T0)
+        .expect("lookup future");
+    assert!(future_skew.entry.is_none());
+    assert!(future_skew.needs_refresh);
+    let future_allowed = store
+        .avatars()
+        .lookup(fixture.org, &future_key, T0 + 5 * MINUTE)
+        .expect("lookup future allowed");
+    assert!(future_allowed.entry.is_some());
+    assert!(!future_allowed.needs_refresh);
+
+    let stale = store
+        .avatars()
+        .lookup(fixture.org, &ready_key, T0 + 14 * DAY)
+        .expect("lookup stale");
+    assert!(stale.entry.is_some());
+    assert!(stale.needs_refresh);
+    let capped_before = store
+        .avatars()
+        .lookup(fixture.org, &capped_key, T0 + 20 * DAY - 1)
+        .expect("lookup capped before");
+    assert!(capped_before.entry.is_some());
+    assert!(capped_before.needs_refresh);
+    let capped = store
+        .avatars()
+        .lookup(fixture.org, &capped_key, T0 + 20 * DAY)
+        .expect("lookup capped");
+    assert!(capped.entry.is_none());
+    assert!(capped.needs_refresh);
+
+    let leased = store
+        .avatars()
+        .lookup(fixture.org, &leased_key, T0)
+        .expect("lookup leased");
+    assert!(leased.entry.is_none());
+    assert!(!leased.needs_refresh);
+    assert!(
+        store
+            .avatars()
+            .keys_needing_refresh(fixture.org, std::slice::from_ref(&leased_key), T0)
+            .expect("leased keys")
+            .is_empty()
+    );
+    let lease_expired = store
+        .avatars()
+        .lookup(fixture.org, &leased_key, T0 + AVATAR_LEASE_MS)
+        .expect("lookup lease expired");
+    assert!(lease_expired.entry.is_none());
+    assert!(lease_expired.needs_refresh);
+
+    let failed = store
+        .avatars()
+        .lookup(fixture.org, &failed_key, T0 + MINUTE)
+        .expect("lookup failed");
+    assert!(failed.entry.is_none());
+    assert!(!failed.needs_refresh);
+    assert!(
+        store
+            .avatars()
+            .keys_needing_refresh(
+                fixture.org,
+                std::slice::from_ref(&failed_key),
+                T0 + 15 * MINUTE - 1
+            )
+            .expect("failed not due")
+            .is_empty()
+    );
+    let failed_due = store
+        .avatars()
+        .lookup(fixture.org, &failed_key, T0 + 15 * MINUTE)
+        .expect("lookup failed due");
+    assert!(failed_due.entry.is_none());
+    assert!(failed_due.needs_refresh);
+
+    let failed_image = store
+        .avatars()
+        .lookup(fixture.org, &failed_image_key, T0 + HOUR)
+        .expect("lookup failed image");
+    assert_eq!(
+        failed_image.entry.expect("kept image").version,
+        version_of(SHA_D)
+    );
+    assert!(!failed_image.needs_refresh);
+    assert!(
+        store
+            .avatars()
+            .keys_needing_refresh(
+                fixture.org,
+                std::slice::from_ref(&failed_image_key),
+                T0 + HOUR + 15 * MINUTE - 1
+            )
+            .expect("failed image not due")
+            .is_empty()
+    );
+    let failed_image_due = store
+        .avatars()
+        .lookup(fixture.org, &failed_image_key, T0 + HOUR + 15 * MINUTE)
+        .expect("lookup failed image due");
+    assert!(failed_image_due.entry.is_some());
+    assert!(failed_image_due.needs_refresh);
+
+    let absent = store
+        .avatars()
+        .lookup(fixture.org, &absent_key, T0 + 2 * DAY + 23 * HOUR)
+        .expect("lookup absent");
+    assert!(absent.entry.is_none());
+    assert!(!absent.needs_refresh);
+    assert!(
+        store
+            .avatars()
+            .keys_needing_refresh(
+                fixture.org,
+                std::slice::from_ref(&absent_key),
+                T0 + 3 * DAY - 1
+            )
+            .expect("absent not due")
+            .is_empty()
+    );
+    let absent_due = store
+        .avatars()
+        .lookup(fixture.org, &absent_key, T0 + 3 * DAY)
+        .expect("lookup absent due");
+    assert!(absent_due.entry.is_none());
+    assert!(absent_due.needs_refresh);
+
+    let due = store
+        .avatars()
+        .keys_needing_refresh(
+            fixture.org,
+            &[
+                ready_key.clone(),
+                ready_key.clone(),
+                missing_key.clone(),
+                missing_key.clone(),
+                future_key.clone(),
+                future_key.clone(),
+            ],
+            T0,
+        )
+        .expect("due keys");
+    assert_eq!(due, vec![missing_key.clone(), future_key.clone()]);
+    let due_all = store
+        .avatars()
+        .keys_needing_refresh(
+            fixture.org,
+            &[
+                ready_key.clone(),
+                missing_key.clone(),
+                future_key.clone(),
+                capped_key.clone(),
+                leased_key.clone(),
+                failed_key.clone(),
+                failed_image_key.clone(),
+                absent_key.clone(),
+            ],
+            T0 + 20 * DAY,
+        )
+        .expect("due at day 20");
+    assert_eq!(
+        due_all,
+        vec![
+            ready_key.clone(),
+            missing_key,
+            future_key,
+            capped_key,
+            leased_key,
+            failed_key,
+            failed_image_key,
+            absent_key,
+        ]
+    );
+}
+
+#[test]
+fn keys_needing_refresh_chunks_over_two_hundred_keys_and_touch_updates_only_the_org() {
+    let scenario = Scenario::new("helpers-batch", T0);
+    let store = scenario.store();
+    let fixture = prepare(store, "helpers-batch", PHONE);
+    let other = prepare(store, "helpers-batch-other", "5511999999999");
+    let mut org_keys = Vec::new();
+    for index in 0..400 {
+        let peer = format!("55110000{index:05}");
+        let key = AvatarKey::contact(fixture.integration, peer);
+        store
+            .avatars()
+            .record_ready(
+                fixture.org,
+                &key,
+                &image(SHA_A, 128, AvatarSource::Stored),
+                AvatarAges::default(),
+                T0,
+            )
+            .expect("records batch entry");
+        org_keys.push(key);
+    }
+    let shared_peer = "5511000088888";
+    let shared_a = AvatarKey::contact(fixture.integration, shared_peer);
+    let shared_b = AvatarKey::contact(other.integration, shared_peer);
+    store
+        .avatars()
+        .record_ready(
+            fixture.org,
+            &shared_a,
+            &image(SHA_B, 128, AvatarSource::Stored),
+            AvatarAges::default(),
+            T0,
+        )
+        .expect("shared a");
+    store
+        .avatars()
+        .record_ready(
+            other.org,
+            &shared_b,
+            &image(SHA_B, 128, AvatarSource::Stored),
+            AvatarAges::default(),
+            T0,
+        )
+        .expect("shared b");
+    org_keys.push(shared_a.clone());
+    let mut missing_keys = Vec::new();
+    for index in 0..5 {
+        let peer = format!("55110001{index:05}");
+        let key = AvatarKey::contact(fixture.integration, peer);
+        missing_keys.push(key.clone());
+        org_keys.push(key);
+    }
+    let mut query_keys = org_keys.clone();
+    query_keys.push(shared_b.clone());
+    assert!(query_keys.len() > 200);
+    let before = store.reads_done();
+    let due = store
+        .avatars()
+        .keys_needing_refresh(fixture.org, &query_keys, T0)
+        .expect("chunked due");
+    assert_eq!(store.reads_done(), before + 1);
+    let mut expected_due = missing_keys.clone();
+    expected_due.push(shared_b.clone());
+    assert_eq!(due, expected_due);
+    let due_later = store
+        .avatars()
+        .keys_needing_refresh(fixture.org, &query_keys, T0 + 15 * DAY)
+        .expect("chunked due later");
+    assert_eq!(due_later.len(), query_keys.len());
+    assert_eq!(due_later.first(), query_keys.first());
+    assert_eq!(due_later.last(), query_keys.last());
+
+    let mut touch_keys = org_keys.clone();
+    touch_keys.push(shared_a.clone());
+    touch_keys.push(shared_b.clone());
+    assert_eq!(
+        store
+            .avatars()
+            .touch_requested_many(fixture.org, &touch_keys, T0 + 5 * MINUTE)
+            .expect("chunked touch"),
+        401
+    );
+    assert_eq!(
+        scalar(
+            store,
+            "SELECT COUNT(*) FROM contact_avatars
+              WHERE org_id = ?1 AND requested_at = ?2 AND updated_at = ?2",
+            params![fixture.org.to_string(), T0 + 5 * MINUTE]
+        ),
+        401
+    );
+    assert_eq!(
+        scalar(
+            store,
+            "SELECT COUNT(*) FROM contact_avatars
+              WHERE org_id = ?1 AND requested_at = ?2 AND updated_at = ?2",
+            params![other.org.to_string(), T0]
+        ),
+        1
+    );
+    assert_eq!(
+        store
+            .avatars()
+            .lookup(fixture.org, &shared_a, T0 + 5 * MINUTE)
+            .expect("lookup a")
+            .entry
+            .expect("entry a")
+            .version,
+        version_of(SHA_B)
+    );
+    assert_eq!(
+        store
+            .avatars()
+            .lookup(other.org, &shared_b, T0 + 5 * MINUTE)
+            .expect("lookup b")
+            .entry
+            .expect("entry b")
+            .version,
+        version_of(SHA_B)
+    );
+}
