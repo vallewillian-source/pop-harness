@@ -103,7 +103,14 @@ scope, `cargo fmt --check`, `cargo clippy -D warnings`, `cargo nextest run` (no 
 tests, the docs link checker and its test, the public-name guard on the lines the change adds, and the
 Console type check, tests and API client check only when `console/**` or the API routes changed. It ends with `CI-FAST: OK` or the failed steps. CI
 splits the test run into six shards plus one job for the slowest test, and runs the Console in its own job;
-the local mirror runs everything in one pass.
+the local mirror runs everything in one pass. The `lint` job classifies the changed paths with
+`scripts/ci-changes.sh --classify`: Clippy, the six shards and the doc tests (their own job, no longer
+inside shard 1) run only when a Rust path changed, the slowest test only when a path that feeds it changed
+(server API, auth, state, organization stores, contracts, the manifests or the lockfile), and the Console
+only when `console/` or the server API changed. A change with only Markdown and `docs/` files runs none of
+them, and an unknown path counts as Rust. The final `CI result` job reports the verdict: it fails when a
+needed job failed or was cancelled, and succeeds when every needed job succeeded or was skipped by the
+classification.
 
 `scripts/ci.sh` runs the full suite: cache pruning, the Console bundle, the API client check, Console tests,
 the comment remover test, the comment gate, the domain glossary check, the identifier gate, the English gate

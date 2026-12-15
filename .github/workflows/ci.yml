@@ -21,7 +21,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
+      rust: ${{ steps.changes.outputs.rust }}
       console: ${{ steps.changes.outputs.console }}
+      api: ${{ steps.changes.outputs.api }}
+      docs_only: ${{ steps.changes.outputs.docs_only }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,14 +35,15 @@ jobs:
         id: changes
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          if [ -n "${BASE}" ]; then git fetch --no-tags --depth=1 origin "${BASE}" || true; fi
-          bash scripts/ci-changes.sh "${BASE:-}" > changed-files.txt
-          if grep -qE '^(console/|crates/poph-server/src/api/)' changed-files.txt; then
-            echo "console=true" >> "$GITHUB_OUTPUT"
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            printf 'rust=true\nconsole=true\napi=true\ndocs_only=false\n' | tee classified.txt >> "$GITHUB_OUTPUT"
           else
-            echo "console=false" >> "$GITHUB_OUTPUT"
+            if [ -n "${BASE}" ]; then git fetch --no-tags --depth=1 origin "${BASE}" || true; fi
+            bash scripts/ci-changes.sh --classify "${BASE:-}" | tee classified.txt >> "$GITHUB_OUTPUT"
           fi
+          { echo "Changed-path classification:"; echo; cat classified.txt; } >> "$GITHUB_STEP_SUMMARY"
       - name: Formatting
         run: cargo fmt --all -- --check
       - name: Docs links
@@ -52,6 +56,8 @@ jobs:
 
   clippy:
     name: Clippy
+    needs: lint
+    if: needs.lint.outputs.rust == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -67,6 +73,8 @@ jobs:
 
   tests:
     name: Tests (${{ matrix.shard }}/6)
+    needs: lint
+    if: needs.lint.outputs.rust == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -89,12 +97,28 @@ jobs:
           cargo nextest run --workspace --locked
           -E 'not test(=org_isolation_generated_from_openapi)'
           --partition count:${{ matrix.shard }}/6
+
+  doctests:
+    name: Doc tests
+    needs: lint
+    if: needs.lint.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
+          cache-on-failure: true
       - name: Doc tests
-        if: matrix.shard == 1
         run: cargo test --workspace --locked --doc
 
   slow:
     name: Slow API sweep
+    needs: lint
+    if: needs.lint.outputs.api == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -142,3 +166,38 @@ jobs:
         run: bash console/scripts/test.sh
       - name: Console OpenAPI client
         run: bash console/scripts/verify-api.sh
+
+  ci-result:
+    name: CI result
+    needs: [lint, clippy, tests, doctests, slow, console]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every needed job to succeed or be skipped by classification
+        env:
+          LINT: ${{ needs.lint.result }}
+          CLIPPY: ${{ needs.clippy.result }}
+          TESTS: ${{ needs.tests.result }}
+          DOCTESTS: ${{ needs.doctests.result }}
+          SLOW: ${{ needs.slow.result }}
+          CONSOLE: ${{ needs.console.result }}
+        run: |
+          failed=""
+          check() {
+            case "$2" in
+              success|skipped) ;;
+              *) failed="${failed} $1=$2" ;;
+            esac
+          }
+          check lint "${LINT}"
+          check clippy "${CLIPPY}"
+          check tests "${TESTS}"
+          check doctests "${DOCTESTS}"
+          check slow "${SLOW}"
+          check console "${CONSOLE}"
+          if [ -n "${failed}" ]; then
+            echo "CI result: failed:${failed}"
+            exit 1
+          fi
+          echo "CI result: every needed job succeeded or was skipped by classification"
