@@ -1239,6 +1239,14 @@ async fn openapi_is_valid_and_covers_every_route() {
             "/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}",
             "get",
         ),
+        (
+            "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/files",
+            "post",
+        ),
+        (
+            "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/files",
+            "post",
+        ),
         ("/healthz", "get"),
         ("/metrics", "get"),
         ("/admin/v1/ui-config", "get"),
@@ -1820,6 +1828,10 @@ async fn all_openapi_writes_require_audit_coverage() {
         ),
         (
             "post",
+            "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/files",
+        ),
+        (
+            "post",
             "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/takeover",
         ),
         (
@@ -1905,6 +1917,10 @@ async fn all_openapi_writes_require_audit_coverage() {
         (
             "post",
             "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/messages",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/files",
         ),
         (
             "post",
@@ -3721,6 +3737,10 @@ async fn org_isolation_covers_all_published_operations() {
         ),
         (
             "post",
+            "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/files",
+        ),
+        (
+            "post",
             "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/takeover",
         ),
         (
@@ -3760,6 +3780,10 @@ async fn org_isolation_covers_all_published_operations() {
         (
             "post",
             "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/messages",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/files",
         ),
         (
             "post",

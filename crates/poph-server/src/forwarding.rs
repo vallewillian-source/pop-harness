@@ -68,7 +68,7 @@ pub fn org_from_path(path: &str) -> Option<&str> {
     None
 }
 
-fn body_limit_for_path(path: &str) -> usize {
+fn body_limit_for_path(path: &str, files_limit: u64) -> usize {
     let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
     if segments.len() >= 2 && segments[0] == "webhook" && segments[1] == "evolution" {
         return poph_evolution::DEFAULT_BODY_CAP as usize;
@@ -79,7 +79,19 @@ fn body_limit_for_path(path: &str) -> usize {
     if path.contains("/test-chat/") && path.ends_with("/messages") {
         return TEST_CHAT_BODY_LIMIT;
     }
+    if is_files_upload_path(&segments) {
+        return crate::api::files::route_body_limit(files_limit);
+    }
     DEFAULT_BODY_LIMIT
+}
+
+fn is_files_upload_path(segments: &[&str]) -> bool {
+    matches!(
+        segments,
+        ["admin", "v1", "orgs", org, "conversations", conversation, "files"]
+            | ["admin", "v1", "orgs", org, "internal-conversations", conversation, "files"]
+            if !org.is_empty() && !conversation.is_empty()
+    )
 }
 
 pub fn join_url(base: &str, target: &str) -> String {
@@ -290,7 +302,7 @@ pub async fn middleware(
         return next.run(request).await;
     }
     let org = org.to_owned();
-    forward(&cluster, &org, &destination, request).await
+    forward(&cluster, &org, &destination, request, state.media_limit()).await
 }
 
 async fn handle_peer_request(
@@ -363,7 +375,7 @@ async fn handle_peer_request(
     }
 
     let target = request_target(&parts.uri);
-    let cap = body_limit_for_path(parts.uri.path());
+    let cap = body_limit_for_path(parts.uri.path(), state.media_limit());
     let bytes = match axum::body::to_bytes(body, cap).await {
         Ok(bytes) => bytes,
         Err(_) => {
@@ -454,6 +466,7 @@ async fn forward(
     org: &str,
     destination: &str,
     request: Request,
+    files_limit: u64,
 ) -> Response {
     let Some(base_url) = cluster
         .config
@@ -480,7 +493,7 @@ async fn forward(
 
     let (parts, body) = request.into_parts();
     let target = request_target(&parts.uri);
-    let cap = body_limit_for_path(parts.uri.path());
+    let cap = body_limit_for_path(parts.uri.path(), files_limit);
     let bytes = match axum::body::to_bytes(body, cap).await {
         Ok(bytes) => bytes,
         Err(_) => {
@@ -662,20 +675,45 @@ mod tests {
 
     #[test]
     fn body_limit_matches_the_route() {
+        let files_limit = 20_971_520;
+        let expected_files = crate::api::files::route_body_limit(files_limit);
         assert_eq!(
-            body_limit_for_path("/webhook/evolution/org_01/store"),
+            body_limit_for_path("/webhook/evolution/org_01/store", files_limit),
             poph_evolution::DEFAULT_BODY_CAP as usize
         );
         assert_eq!(
-            body_limit_for_path("/admin/v1/orgs/org_01/backup/import"),
+            body_limit_for_path("/admin/v1/orgs/org_01/backup/import", files_limit),
             LIMIT_IMPORT_BYTES as usize
         );
         assert_eq!(
-            body_limit_for_path("/admin/v1/orgs/org_01/agents/agt_1/test-chat/c/messages"),
+            body_limit_for_path(
+                "/admin/v1/orgs/org_01/agents/agt_1/test-chat/c/messages",
+                files_limit
+            ),
             TEST_CHAT_BODY_LIMIT
         );
         assert_eq!(
-            body_limit_for_path("/admin/v1/orgs/org_01/agents"),
+            body_limit_for_path(
+                "/admin/v1/orgs/org_01/conversations/cnv_1/files",
+                files_limit
+            ),
+            expected_files
+        );
+        assert_eq!(
+            body_limit_for_path(
+                "/admin/v1/orgs/org_01/internal-conversations/cnv_1/files",
+                files_limit
+            ),
+            expected_files
+        );
+        assert!(
+            body_limit_for_path(
+                "/admin/v1/orgs/org_01/conversations/cnv_1/files",
+                files_limit
+            ) > DEFAULT_BODY_LIMIT
+        );
+        assert_eq!(
+            body_limit_for_path("/admin/v1/orgs/org_01/agents", files_limit),
             DEFAULT_BODY_LIMIT
         );
     }

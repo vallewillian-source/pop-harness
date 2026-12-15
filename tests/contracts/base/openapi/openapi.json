@@ -552,6 +552,35 @@
         ],
         "type": "object"
       },
+      "ConversationFileData": {
+        "description": "Documented body of `POST …/files` (multipart).\n\nThe route reads the multipart by the field names; the type exists for the published contract.",
+        "properties": {
+          "caption": {
+            "description": "Optional caption, at most 1024 characters.",
+            "maxLength": 1024,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "client_message_id": {
+            "description": "Idempotency key of the message, 1 to 128 characters.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "file": {
+            "description": "The file (JPEG, PNG, WebP, GIF, PDF, DOCX, XLSX, PPTX or XLS). Exactly one `file` field.",
+            "format": "binary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "client_message_id"
+        ],
+        "type": "object"
+      },
       "ConversationPage": {
         "properties": {
           "counts": {
@@ -4698,6 +4727,12 @@
             "description": "Absolute `http(s)` address of the logo, or empty for the built-in one.",
             "type": "string"
           },
+          "max_file_bytes": {
+            "description": "Per-file size limit of conversation media (`[media] max_file_bytes`).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "plans_url": {
             "description": "Absolute `http(s)` address of the plans page linked from the signup screen, or empty when the deployment has none.",
             "type": "string"
@@ -4746,7 +4781,8 @@
           "auth_mode",
           "pop_auth",
           "pop_flow",
-          "default_locale"
+          "default_locale",
+          "max_file_bytes"
         ],
         "type": "object"
       },
@@ -10727,7 +10763,7 @@
                 }
               }
             },
-            "description": "Signature invalid or expired, or the token is from another org"
+            "description": "Signature sent and invalid or expired, or the token is from another org"
           },
           "404": {
             "content": {
@@ -10925,6 +10961,161 @@
               }
             },
             "description": "Faltou If-Match"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/files": {
+      "post": {
+        "operationId": "conversations_file_create",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "description": "Documented body of `POST …/files` (multipart).\n\nThe route reads the multipart by the field names; the type exists for the published contract.",
+                "properties": {
+                  "caption": {
+                    "description": "Optional caption, at most 1024 characters.",
+                    "maxLength": 1024,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "client_message_id": {
+                    "description": "Idempotency key of the message, 1 to 128 characters.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "file": {
+                    "description": "The file (JPEG, PNG, WebP, GIF, PDF, DOCX, XLSX, PPTX or XLS). Exactly one `file` field.",
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file",
+                  "client_message_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Identical repetition of `client_message_id`"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "File stored as a human message, the attachment with `stored_at` and the `file` outbox item; the agent is paused"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid multipart body, missing or empty `file`, or invalid `client_message_id` or `caption`"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Identity of another org or a viewer"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conversation not found in the org or not visible"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conversation closed (`conversation_closed`), channel without files (`files_not_supported`) or repeated key with another content (`idempotency_conflict`)"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "File above `max_file_bytes` (`file_too_large`)"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "File type not accepted (`file_type_not_accepted`)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Media store unavailable (`storage_unavailable`)"
           }
         },
         "security": [
@@ -14411,6 +14602,143 @@
               }
             },
             "description": "Identity of another org"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "internal-chat"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/files": {
+      "post": {
+        "operationId": "internal_conversations_file_create",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "description": "Documented body of `POST …/files` (multipart).\n\nThe route reads the multipart by the field names; the type exists for the published contract.",
+                "properties": {
+                  "caption": {
+                    "description": "Optional caption, at most 1024 characters.",
+                    "maxLength": 1024,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "client_message_id": {
+                    "description": "Idempotency key of the message, 1 to 128 characters.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "file": {
+                    "description": "The file (JPEG, PNG, WebP, GIF, PDF, DOCX, XLSX, PPTX or XLS). Exactly one `file` field.",
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file",
+                  "client_message_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "File message stored with its attachment: no outbox item and a `message.created` event"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid multipart body, missing or empty `file`, or invalid `client_message_id` or `caption`"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Identity of another org or a viewer"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conversation outside the org or of another actor"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "File above `max_file_bytes` (`file_too_large`)"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "File type not accepted (`file_type_not_accepted`)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Media store unavailable (`storage_unavailable`)"
           }
         },
         "security": [

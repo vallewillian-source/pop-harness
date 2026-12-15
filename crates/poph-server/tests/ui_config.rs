@@ -157,7 +157,8 @@ async fn route_answers_without_token_and_with_an_administrative_token() {
             "auth_mode": "token",
             "pop_auth": false,
             "pop_flow": false,
-            "default_locale": ""
+            "default_locale": "",
+            "max_file_bytes": 20_971_520
         }),
         "defaults of an absent [ui]"
     );
@@ -177,6 +178,7 @@ async fn route_answers_without_token_and_with_an_administrative_token() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn route_publishes_the_configured_values() {
     let scenario = Scenario::new(|config| {
+        config.media.max_file_bytes = 4_194_304;
         config.ui = UiConfig {
             product_name: "Example Clinic".to_owned(),
             logo_url: "https://cdn.example.com/logo.svg".to_owned(),
@@ -227,7 +229,8 @@ async fn route_publishes_the_configured_values() {
             "auth_mode": "token",
             "pop_auth": false,
             "pop_flow": true,
-            "default_locale": "pt-BR"
+            "default_locale": "pt-BR",
+            "max_file_bytes": 4_194_304
         })
     );
 }

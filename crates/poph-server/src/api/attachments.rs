@@ -106,54 +106,159 @@ fn signature_valid(
     hmac::verify(&mac, input.as_bytes(), &expected).is_ok()
 }
 
-#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/attachments/{attachment_id}", tag="conversations", operation_id="conversations_attachment_content", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path), ("attachment_id"=String, Path), ("exp"=Option<String>, Query), ("sig"=Option<String>, Query)), responses((status=200, description="Attachment content (bytes with the stored MIME)", body=Vec<u8>, content_type="application/octet-stream"), (status=403, description="Signature invalid or expired, or the token is from another org", body=crate::error::ErrorResponse), (status=404, description="Attachment or content not found in the org and conversation", body=crate::error::ErrorResponse)))]
+#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/attachments/{attachment_id}", tag="conversations", operation_id="conversations_attachment_content", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path), ("attachment_id"=String, Path), ("exp"=Option<String>, Query), ("sig"=Option<String>, Query)), responses((status=200, description="Attachment content (bytes with the stored MIME)", body=Vec<u8>, content_type="application/octet-stream"), (status=403, description="Signature sent and invalid or expired, or the token is from another org", body=crate::error::ErrorResponse), (status=404, description="Attachment or content not found in the org and conversation", body=crate::error::ErrorResponse)))]
 pub async fn content(
     State(state): State<ServerState>,
     ident: Identity,
     Path(c): Path<AttachmentPath>,
     Query(q): Query<SignedQuery>,
 ) -> Result<axum::response::Response, ApiError> {
+    let started = std::time::Instant::now();
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let conversation = parse_path_id::<ConversationId>(&c.conversation_id)?;
     let attachment_id = parse_path_id::<AttachmentId>(&c.attachment_id)?;
     let found = state.store.conversations().get(org, conversation)?;
-    let visibility = visibility_of(&state, org, &ident)?;
-    require_visible(&state, org, &visibility, &found)?;
+    if found.channel == poph_store::CHANNEL_INTERNAL {
+        state
+            .store
+            .internal_chat()
+            .conversation_for(org, conversation, &ident.actor_id())?;
+    } else {
+        let visibility = visibility_of(&state, org, &ident)?;
+        require_visible(&state, org, &visibility, &found)?;
+    }
     let attachment = state
         .store
         .messages()
         .attachment_of_conversation(org, conversation, attachment_id)?
         .ok_or_else(|| ApiError::not_found("attachment", &c.attachment_id))?;
-    let Some(key) = state.media_signing_key.as_deref() else {
-        return Err(ApiError::not_found("attachment", &c.attachment_id));
-    };
-    if !signature_valid(
-        key,
-        org,
-        conversation,
-        attachment_id,
-        q.exp.as_deref(),
-        q.sig.as_deref(),
-    ) {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "invalid_signature",
-            "the signature of this attachment URL is invalid or expired",
-        ));
+    if q.exp.is_some() || q.sig.is_some() {
+        let valid = state.media_signing_key.as_deref().is_some_and(|key| {
+            signature_valid(
+                key,
+                org,
+                conversation,
+                attachment_id,
+                q.exp.as_deref(),
+                q.sig.as_deref(),
+            )
+        });
+        if !valid {
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "invalid_signature",
+                "the signature of this attachment URL is invalid or expired",
+            ));
+        }
     }
-    let folder = state.config.blobs();
-    let sha256 = attachment.sha256.clone();
-    let bytes =
-        tokio::task::spawn_blocking(move || super::content::read_blob(&folder, org, &sha256))
-            .await
-            .map_err(|_| ApiError::internal())??;
+    let bytes = read_attachment_bytes(&state, org, conversation, &attachment).await?;
+    tracing::info!(
+        target: "poph_server::files",
+        org = %org,
+        conversation = %conversation,
+        attachment = %attachment_id,
+        size_bytes = bytes.len(),
+        mime = %attachment.mime,
+        outcome = "served",
+        latency_ms = started.elapsed().as_millis(),
+        "attachment content served"
+    );
     Ok(super::content::response(
         bytes,
         &attachment.mime,
         &attachment.name,
         &attachment.sha256,
     ))
+}
+
+async fn read_local(
+    state: &ServerState,
+    org: OrgId,
+    conversation: ConversationId,
+    attachment_id: AttachmentId,
+    sha256: &str,
+    limit: u64,
+) -> Result<Vec<u8>, ApiError> {
+    let folder = state.config.blobs();
+    let sha256 = sha256.to_owned();
+    let result = tokio::task::spawn_blocking(move || {
+        super::content::read_blob_with_limit(&folder, org, &sha256, limit)
+    })
+    .await
+    .map_err(|_| ApiError::internal())?;
+    if result.is_err() {
+        tracing::warn!(
+            target: "poph_server::files",
+            org = %org,
+            conversation = %conversation,
+            attachment = %attachment_id,
+            outcome = "unavailable",
+            "attachment content is not in the local copy"
+        );
+    }
+    result
+}
+
+async fn read_attachment_bytes(
+    state: &ServerState,
+    org: OrgId,
+    conversation: ConversationId,
+    attachment: &poph_store::AttachmentRecord,
+) -> Result<Vec<u8>, ApiError> {
+    let limit = state.media_limit();
+    if attachment.stored_at.is_some() {
+        match state.media().get(org, &attachment.sha256, limit).await {
+            Ok(bytes) => return Ok(bytes),
+            Err(error) => {
+                tracing::warn!(
+                    target: "poph_server::files",
+                    org = %org,
+                    conversation = %conversation,
+                    attachment = %attachment.id,
+                    outcome = "local_fallback",
+                    error = %error,
+                    "attachment was not read from the media store; using the local copy"
+                );
+            }
+        }
+        return read_local(
+            state,
+            org,
+            conversation,
+            attachment.id,
+            &attachment.sha256,
+            limit,
+        )
+        .await;
+    }
+    match read_local(
+        state,
+        org,
+        conversation,
+        attachment.id,
+        &attachment.sha256,
+        limit,
+    )
+    .await
+    {
+        Ok(bytes) => Ok(bytes),
+        Err(local_error) => match state.media().get(org, &attachment.sha256, limit).await {
+            Ok(bytes) => Ok(bytes),
+            Err(store_error) => {
+                tracing::warn!(
+                    target: "poph_server::files",
+                    org = %org,
+                    conversation = %conversation,
+                    attachment = %attachment.id,
+                    outcome = "unavailable",
+                    error = %store_error,
+                    "attachment content is unavailable in the media store and in the local copy"
+                );
+                Err(local_error)
+            }
+        },
+    }
 }
 
 #[cfg(test)]

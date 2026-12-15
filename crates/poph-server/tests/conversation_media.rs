@@ -386,11 +386,17 @@ async fn messages_list_the_signed_url_of_each_attachment() {
 }
 
 #[tokio::test]
-async fn invalid_or_expired_signature_answers_403() {
+async fn bad_or_expired_signature_answers_403_while_the_bearer_alone_reads() {
     let c = Scenario::new("signature").await;
     let attachment = c.first_attachment().await;
     let url = attachment["url"].as_str().expect("signed url").to_owned();
     let (path, query) = url.split_once('?').expect("query");
+
+    let (status, headers, bytes) = c.download(path, &c.token_a).await;
+    assert_eq!(status, StatusCode::OK, "bearer only");
+    assert_eq!(bytes, PNG, "bytes without the signature");
+    assert_eq!(headers["content-type"], "image/png");
+
     let mut tampered = url.clone();
     let last = tampered.pop().expect("signature character");
     tampered.push(if last == '0' { '1' } else { '0' });
@@ -402,8 +408,16 @@ async fn invalid_or_expired_signature_answers_403() {
     assert_eq!(status, StatusCode::FORBIDDEN, "tampered: {body}");
     assert_eq!(code(&body), "invalid_signature");
 
-    let (status, body) = c.ask_with_token(Method::GET, path, &c.token_a, None).await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "without query: {body}");
+    let (status, body) = c
+        .ask_with_token(
+            Method::GET,
+            &format!("{path}?exp={}", now_seconds() + 60),
+            &c.token_a,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "unsigned exp: {body}");
+    assert_eq!(code(&body), "invalid_signature");
 
     let id: AttachmentId = attachment["id"].as_str().expect("id").parse().expect("id");
     let exp = now_seconds().saturating_sub(10);

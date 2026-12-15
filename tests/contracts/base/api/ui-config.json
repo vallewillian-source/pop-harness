@@ -16,6 +16,7 @@
     "auth_mode": "token",
     "pop_auth": false,
     "pop_flow": false,
-    "default_locale": ""
+    "default_locale": "",
+    "max_file_bytes": 20971520
   }
 }

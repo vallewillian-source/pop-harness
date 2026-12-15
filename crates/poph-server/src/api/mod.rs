@@ -20,6 +20,7 @@ mod conversation_analytics;
 mod conversations;
 mod department_invites;
 mod departments;
+pub(crate) mod files;
 pub mod flow_authoring;
 mod flow_publication;
 mod flow_runs;
@@ -428,6 +429,7 @@ pub fn router(state: ServerState) -> Router {
         .merge(actor_offboarding::routes())
         .merge(attachments::routes())
         .merge(avatars::routes())
+        .merge(files::routes(state.media_limit()))
         .merge(internal_chat::routes())
         .merge(members::routes())
         .merge(department_invites::routes())
@@ -581,6 +583,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         conversations::show,
         conversations::messages,
         conversations::post_message,
+        files::upload_conversation_file,
         reactions::set_reaction,
         reactions::clear_reaction,
         reactions::batch,
@@ -607,6 +610,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         internal_chat::list,
         internal_chat::messages,
         internal_chat::send_message,
+        files::upload_internal_file,
         internal_chat::read,
         internal_chat::add_participants,
         internal_chat::leave,
@@ -707,6 +711,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         library::FileJson,
         pagination::ListJson<library::FileJson>,
         test_chat::TestMessageData,
+        files::FileUploadData,
         assistant::CreateThreadBody,
         assistant::UpdateThreadBody,
         assistant::MessageBody,

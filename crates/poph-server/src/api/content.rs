@@ -15,7 +15,16 @@ pub fn read_limit(folder_blobs: &Path) -> u64 {
 }
 
 pub fn read_blob(folder_blobs: &Path, org: OrgId, sha256: &str) -> Result<Vec<u8>, ApiError> {
-    poph_files::blob::read(folder_blobs, org, sha256, read_limit(folder_blobs)).map_err(|error| {
+    read_blob_with_limit(folder_blobs, org, sha256, read_limit(folder_blobs))
+}
+
+pub fn read_blob_with_limit(
+    folder_blobs: &Path,
+    org: OrgId,
+    sha256: &str,
+    limit: u64,
+) -> Result<Vec<u8>, ApiError> {
+    poph_files::blob::read(folder_blobs, org, sha256, limit).map_err(|error| {
         tracing::warn!(org = %org, reason = %error, "file content unavailable");
         ApiError::new(
             StatusCode::NOT_FOUND,
