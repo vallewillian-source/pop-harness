@@ -336,7 +336,8 @@ pub async fn upload_conversation_file(
     let stored = write_and_put(&e, org, id, upload).await?;
     let size_bytes = stored.size_bytes;
     let author_id = ident.actor_id();
-    let author_name = display_name(&ident);
+    super::internal_chat::remember_own_name(&e, org, &ident)?;
+    let author_name = display_name(&e, org, &ident)?;
     let outcome = e.store.messages().record_human_file(
         org,
         id,
@@ -410,7 +411,7 @@ pub async fn upload_internal_file(
         .conversation_for(org, conversation_id, &actor_id)?;
     let upload = read_upload(multipart, e.media_limit()).await?;
     super::internal_chat::remember_own_name(&e, org, &ident)?;
-    let author_name = super::internal_chat::author_name(&ident);
+    let author_name = super::internal_chat::author_name(&e, org, &ident)?;
     let stored = write_and_put(&e, org, conversation_id, upload).await?;
     let size_bytes = stored.size_bytes;
     let mime = stored.mime;
@@ -455,7 +456,8 @@ pub async fn upload_internal_file(
         latency_ms = elapsed_ms(started),
         "internal conversation file recorded"
     );
-    let payload = super::internal_chat::message_json_for(&e, org, &message);
+    let names = std::collections::HashMap::from([(actor_id.clone(), author_name)]);
+    let payload = super::internal_chat::message_json_for(&e, org, &message, &names);
     Ok((StatusCode::CREATED, Json(payload)).into_response())
 }
 

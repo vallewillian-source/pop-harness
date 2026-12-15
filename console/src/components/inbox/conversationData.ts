@@ -182,12 +182,28 @@ export function isVersionConflict(error: unknown): boolean {
     return status === 409 || status === 412;
 }
 
+function isActorIdName(name: string, authorId: string | null): boolean {
+    if (authorId === null || authorId === "") return false;
+    if (name === authorId) return true;
+    if (authorId.startsWith("user:") && name === authorId.slice("user:".length)) return true;
+    if (authorId.startsWith("global:") && name === authorId.slice("global:".length)) {
+        return true;
+    }
+    return false;
+}
+
 export function authorName(
     message: ConversationMessage,
     fallback: string,
 ): string {
     const name = message.author_name?.trim() ?? "";
-    return name === "" ? fallback : name;
+    if (name === "") return fallback;
+    if (!isActorIdName(name, message.author_id)) return name;
+    const cleanFallback = fallback.trim();
+    if (cleanFallback !== "" && !isActorIdName(cleanFallback, message.author_id)) {
+        return fallback;
+    }
+    return name;
 }
 
 export function isAiActive(

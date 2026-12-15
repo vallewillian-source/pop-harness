@@ -1268,7 +1268,7 @@ pub(crate) fn last_by_conversation_in(
         .join(", ");
     let sql = format!(
         "SELECT m.conversation_id, m.text, m.created_at, m.direction, m.role, m.origin,
-                m.author_name
+                m.author_name, m.author_id
            FROM messages m
            JOIN (
                 SELECT conversation_id, MAX(id) AS newest
@@ -1315,6 +1315,7 @@ pub(crate) fn last_by_conversation_in(
             role,
             origin,
             author_name: row.get(6)?,
+            author_id: row.get(7)?,
         })
     })?;
     let mut latest = std::collections::HashMap::new();

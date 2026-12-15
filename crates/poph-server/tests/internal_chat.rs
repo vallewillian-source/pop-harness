@@ -2162,3 +2162,157 @@ async fn members_carry_display_names_and_remember_the_caller() {
 
     let _ = disable.send(());
 }
+
+#[tokio::test]
+async fn a_token_without_a_name_claim_uses_the_profile_name() {
+    let c = Scenario::new("profile-name");
+    let org = c.org("a", TENANT_A);
+    c.store
+        .actor_profiles()
+        .remember(org.id, "user:usr_local_owner", "Owner Local")
+        .expect("seeds the profile");
+    let owner = c.signer.token("usr_local_owner", TENANT_A, &["owner"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let created = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &owner,
+        Some(json!({"participant_ids": ["user:bob"]})),
+    )
+    .await;
+    assert_eq!(
+        created.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        created.text
+    );
+    let conversation = created.json["id"]
+        .as_str()
+        .expect("conversation id")
+        .to_owned();
+
+    let sent = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "messages"),
+        &owner,
+        Some(json!({"text": "hello"})),
+    )
+    .await;
+    assert_eq!(sent.status, reqwest::StatusCode::CREATED, "{}", sent.text);
+    assert_eq!(sent.json["author_id"], "user:usr_local_owner");
+    assert_eq!(sent.json["author_name"], "Owner Local");
+    assert_eq!(
+        c.text(
+            "SELECT author_name FROM messages WHERE conversation_id = ?1",
+            &conversation
+        ),
+        Some("Owner Local".to_owned())
+    );
+
+    let listed = request(
+        &base,
+        Method::GET,
+        &action_path(org.id, &conversation, "messages"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(listed.status, reqwest::StatusCode::OK, "{}", listed.text);
+    assert_eq!(listed.json["items"][0]["author_name"], "Owner Local");
+
+    let listed = request(
+        &base,
+        Method::GET,
+        &conversations_path(org.id),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(listed.status, reqwest::StatusCode::OK, "{}", listed.text);
+    assert_eq!(
+        item_of(&listed.json, &conversation)["last_message"]["author_name"],
+        "Owner Local"
+    );
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn a_historical_subject_name_reads_with_the_profile_name() {
+    let c = Scenario::new("historical-name");
+    let org = c.org("a", TENANT_A);
+    c.store
+        .actor_profiles()
+        .remember(org.id, "user:usr_local_owner", "Owner Local")
+        .expect("seeds the profile");
+    let owner = c.signer.token("usr_local_owner", TENANT_A, &["owner"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let created = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &owner,
+        Some(json!({"participant_ids": ["user:bob"]})),
+    )
+    .await;
+    assert_eq!(
+        created.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        created.text
+    );
+    let conversation_text = created.json["id"]
+        .as_str()
+        .expect("conversation id")
+        .to_owned();
+    let conversation: ConversationId = conversation_text.parse().expect("conversation id");
+    c.store
+        .internal_chat()
+        .post(
+            org.id,
+            conversation,
+            "user:usr_local_owner",
+            "usr_local_owner",
+            "old hello",
+        )
+        .expect("posts the historical message");
+    c.store
+        .internal_chat()
+        .post(org.id, conversation, "user:bob", "bob", "bob hello")
+        .expect("posts the message without a profile");
+
+    let listed = request(
+        &base,
+        Method::GET,
+        &action_path(org.id, &conversation_text, "messages"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(listed.status, reqwest::StatusCode::OK, "{}", listed.text);
+    let items = listed.json["items"].as_array().expect("items");
+    let owner_message = items
+        .iter()
+        .find(|item| item["author_id"] == "user:usr_local_owner")
+        .expect("owner message");
+    assert_eq!(owner_message["author_name"], "Owner Local");
+    let bob_message = items
+        .iter()
+        .find(|item| item["author_id"] == "user:bob")
+        .expect("bob message");
+    assert_eq!(bob_message["author_name"], "bob");
+    assert_eq!(
+        c.text(
+            "SELECT author_name FROM messages WHERE conversation_id = ?1 AND author_id = 'user:usr_local_owner'",
+            &conversation_text
+        ),
+        Some("usr_local_owner".to_owned()),
+        "the stored row is not rewritten on read"
+    );
+
+    let _ = disable.send(());
+}

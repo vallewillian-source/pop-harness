@@ -725,6 +725,7 @@ pub struct ConversationLastMessage {
     pub role: Role,
     pub origin: Origin,
     pub author_name: Option<String>,
+    pub author_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
