@@ -9,8 +9,10 @@ use poph_agent::turn::TurnEngine;
 use poph_evolution::EvolutionClient;
 use poph_files::FileConfig;
 use poph_flows::{Compiled, Ir, Limits, LoadFailure, RevisionCache, RevisionKey, compile};
+use poph_media::MediaStore;
 use poph_store::Store;
 use poph_types::config::{AuthMode, ExternalAuthConfig};
+use poph_types::metrics::MediaMetrics;
 use poph_types::{BaseMetrics, ConversationId, HarnessConfig, MessageId, OrgId, Registry, Secret};
 use tokio::sync::Semaphore;
 
@@ -88,6 +90,7 @@ pub struct ServerState {
     pub http_effects: Arc<HttpEffectRegistry>,
     pub push: Option<Arc<crate::push_service::PushService>>,
     pub media_signing_key: Option<Arc<Secret>>,
+    media: MediaStore,
     flow_metrics: Option<Arc<FlowMetrics>>,
     simulation_admission: Arc<Semaphore>,
     cluster: Arc<RwLock<LiveCluster>>,
@@ -133,8 +136,66 @@ fn build_external_verifier(
     Err("[auth.external] requires jwks_url or jwks_file".to_owned())
 }
 
+fn build_media<F>(
+    config: &HarnessConfig,
+    metrics: &MediaMetrics,
+    lookup: &F,
+) -> Result<MediaStore, String>
+where
+    F: Fn(&str) -> Option<String>,
+{
+    MediaStore::from_config(&config.media, config.blobs(), lookup, Some(metrics.clone()))
+        .map_err(|error| format!("media: {error}"))
+}
+
+fn spawn_media_check(media: MediaStore) {
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) => {
+            handle.spawn(media_check_task(media));
+        }
+        Err(_) => {
+            let _ = std::thread::Builder::new()
+                .name("poph-media-check".to_owned())
+                .spawn(move || {
+                    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                    else {
+                        tracing::error!(
+                            target: "poph::server::media",
+                            "could not start the media store bucket check"
+                        );
+                        return;
+                    };
+                    runtime.block_on(media_check_task(media));
+                });
+        }
+    }
+}
+
+async fn media_check_task(media: MediaStore) {
+    if let Err(error) = media.refresh_availability().await {
+        tracing::error!(
+            target: "poph::server::media",
+            %error,
+            "media store bucket check failed: uploads are unavailable until the store recovers"
+        );
+    }
+}
+
 impl ServerState {
     pub fn new(store: Arc<Store>, config: HarnessConfig) -> Result<Self, String> {
+        Self::with_environment(store, config, |name| std::env::var(name).ok())
+    }
+
+    fn with_environment<F>(
+        store: Arc<Store>,
+        config: HarnessConfig,
+        lookup: F,
+    ) -> Result<Self, String>
+    where
+        F: Fn(&str) -> Option<String>,
+    {
         let mut global_tokens = Vec::with_capacity(config.admin.global_tokens.len());
         for token in &config.admin.global_tokens {
             PasswordHash::new(&token.hash).map_err(|error| {
@@ -200,6 +261,11 @@ impl ServerState {
                 None
             }
         };
+        for warning in config.media.startup_warnings() {
+            tracing::warn!(target: "poph::server::media", "{warning}");
+        }
+        let media = build_media(&config, &metrics.media, &lookup)?;
+        let media_check = media.clone();
         let media_signing_key = media_signing_key();
         if media_signing_key.is_none() {
             WARN_MEDIA_SIGNING.call_once(|| {
@@ -208,7 +274,7 @@ impl ServerState {
                 );
             });
         }
-        Ok(Self {
+        let state = Self {
             store,
             config: Arc::new(config),
             registry,
@@ -241,13 +307,26 @@ impl ServerState {
             flow_cache,
             http_effects,
             push,
+            media,
             media_signing_key,
             flow_metrics,
             simulation_admission: Arc::new(Semaphore::new(SIMULATION_CONCURRENCY)),
             reaction_locks: Arc::new(Mutex::new(HashMap::new())),
             avatar_sync,
             avatar_cdn_base: None,
-        })
+        };
+        if media_check.is_s3() {
+            spawn_media_check(media_check);
+        }
+        Ok(state)
+    }
+
+    pub fn media(&self) -> MediaStore {
+        self.media.clone()
+    }
+
+    pub fn media_limit(&self) -> u64 {
+        self.config.media.max_file_bytes
     }
 
     pub fn avatar_sync(&self) -> &Arc<crate::avatar_sync::AvatarSync> {
@@ -620,6 +699,169 @@ mod tests {
         );
         assert!(locks.contains_key(&(org, other)));
         drop(locks);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn media_config(endpoint: &str) -> HarnessConfig {
+        let mut config = HarnessConfig::default();
+        config.media.backend = poph_types::config::MediaBackend::S3;
+        config.media.s3 = Some(poph_types::config::MediaS3Config {
+            endpoint: endpoint.to_owned(),
+            ..poph_types::config::MediaS3Config::default()
+        });
+        config
+    }
+
+    fn media_metrics() -> (Registry, BaseMetrics) {
+        let registry = Registry::new();
+        let metrics = BaseMetrics::register(&registry).expect("metrics");
+        (registry, metrics)
+    }
+
+    #[test]
+    fn media_defaults_to_disk_and_exposes_the_limit() {
+        let dir = std::env::temp_dir().join(format!(
+            "poph-state-media-test-{}-{}",
+            std::process::id(),
+            MessageId::generate()
+        ));
+        std::fs::create_dir_all(dir.join("data")).expect("data folder");
+        let mut config = HarnessConfig::default();
+        config.data.directory = dir.join("data");
+        config.validate().expect("valid configuration");
+        let store = Arc::new(poph_store::Store::open(&config).expect("opens the database"));
+        let state = ServerState::new(store, config).expect("server state");
+        assert!(state.media().is_disk());
+        assert!(state.media().available());
+        assert_eq!(state.media_limit(), 20_971_520);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn media_s3_missing_environment_variable_aborts_naming_it() {
+        let config = media_config("http://127.0.0.1:9000");
+        config.validate().expect("valid configuration");
+        let (_registry, metrics) = media_metrics();
+        let error = build_media(&config, &metrics.media, &|_| None).expect_err("missing variable");
+        assert!(
+            error.contains("POPH_MEDIA_S3_ACCESS_KEY"),
+            "error names the variable: {error}"
+        );
+        let error = build_media(&config, &metrics.media, &|name| {
+            (name == "POPH_MEDIA_S3_ACCESS_KEY").then(|| "switch-access".to_owned())
+        })
+        .expect_err("missing secret variable");
+        assert!(
+            error.contains("POPH_MEDIA_S3_SECRET_KEY"),
+            "error names the variable: {error}"
+        );
+        let secret = "switch-secret-value-42";
+        let media = build_media(&config, &metrics.media, &|name| {
+            Some(
+                if name == "POPH_MEDIA_S3_SECRET_KEY" {
+                    secret
+                } else {
+                    "switch-access"
+                }
+                .to_owned(),
+            )
+        })
+        .expect("s3 store");
+        assert!(media.is_s3());
+        assert!(!media.available());
+        let text = format!("{media:?}");
+        assert!(!text.contains(secret), "{text}");
+        assert!(!text.contains("switch-access"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn media_s3_unreachable_bucket_check_keeps_the_server_starting() {
+        let dir = std::env::temp_dir().join(format!(
+            "poph-state-media-s3-test-{}-{}",
+            std::process::id(),
+            MessageId::generate()
+        ));
+        std::fs::create_dir_all(dir.join("data")).expect("data folder");
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("address").port();
+        drop(listener);
+        let mut config = media_config(&format!("http://127.0.0.1:{port}"));
+        config.data.directory = dir.join("data");
+        config.validate().expect("valid configuration");
+        let store = Arc::new(poph_store::Store::open(&config).expect("opens the database"));
+        let state = ServerState::with_environment(Arc::clone(&store), config, |_| {
+            Some("test-value".to_owned())
+        })
+        .expect("server state still starts");
+        assert!(state.media().is_s3());
+        assert!(!state.media().available());
+        let result = state.media().refresh_availability().await;
+        assert!(
+            matches!(result, Err(poph_media::MediaError::Unavailable { .. })),
+            "{result:?}"
+        );
+        assert!(!state.media().available());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[derive(Clone, Default)]
+    struct CaptureBuffer(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for CaptureBuffer {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            self.0
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner())
+                .extend_from_slice(data);
+            Ok(data.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for CaptureBuffer {
+        type Writer = CaptureBuffer;
+
+        fn make_writer(&'a self) -> Self::Writer {
+            self.clone()
+        }
+    }
+
+    impl CaptureBuffer {
+        fn text(&self) -> String {
+            String::from_utf8_lossy(&self.0.lock().unwrap_or_else(|poison| poison.into_inner()))
+                .into_owned()
+        }
+    }
+
+    #[test]
+    fn media_plain_http_non_loopback_logs_a_warning_at_startup() {
+        let dir = std::env::temp_dir().join(format!(
+            "poph-state-media-warning-test-{}-{}",
+            std::process::id(),
+            MessageId::generate()
+        ));
+        std::fs::create_dir_all(dir.join("data")).expect("data folder");
+        let mut config = media_config("http://192.0.2.5:9000");
+        config.data.directory = dir.join("data");
+        config.validate().expect("valid configuration");
+        let store = Arc::new(poph_store::Store::open(&config).expect("opens the database"));
+        let buffer = CaptureBuffer::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(buffer.clone())
+            .with_ansi(false)
+            .finish();
+        let result = tracing::subscriber::with_default(subscriber, || {
+            ServerState::with_environment(Arc::clone(&store), config, |_| None)
+        });
+        assert!(result.is_err(), "missing environment must abort startup");
+        let log = buffer.text();
+        assert!(
+            log.contains("media.s3.endpoint uses plain HTTP to `192.0.2.5`"),
+            "{log}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

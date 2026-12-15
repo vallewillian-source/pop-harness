@@ -18,6 +18,7 @@ poph-files = { path = "../poph-files" }
 poph-evolution = { path = "../poph-evolution" }
 poph-plugins = { path = "../poph-plugins" }
 poph-matrix = { path = "../poph-matrix" }
+poph-media = { path = "../poph-media" }
 poph-flows = { path = "../poph-flows" }
 poph-rag = { path = "../poph-rag" }
 poph-retention = { path = "../poph-retention" }

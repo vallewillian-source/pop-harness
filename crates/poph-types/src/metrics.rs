@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -21,6 +22,10 @@ enum Kind {
     Counter(Arc<AtomicU64>),
     Gauge(Arc<AtomicI64>),
     Histogram(Arc<Mutex<State>>, Vec<f64>),
+    LabeledCounter(
+        Arc<Mutex<BTreeMap<Vec<String>, Arc<AtomicU64>>>>,
+        Vec<&'static str>,
+    ),
 }
 
 #[derive(Debug, Default)]
@@ -35,6 +40,52 @@ pub struct Counter(Arc<AtomicU64>);
 
 #[derive(Debug, Clone)]
 pub struct Gauge(Arc<AtomicI64>);
+
+#[derive(Debug, Clone)]
+pub struct LabeledCounter {
+    name: &'static str,
+    labels: Vec<&'static str>,
+    series: Arc<Mutex<BTreeMap<Vec<String>, Arc<AtomicU64>>>>,
+}
+
+impl LabeledCounter {
+    pub fn increment(&self, values: &[&str]) {
+        self.add(values, 1);
+    }
+
+    pub fn add(&self, values: &[&str], amount: u64) {
+        self.series_handle(values)
+            .fetch_add(amount, Ordering::Relaxed);
+    }
+
+    pub fn declare(&self, values: &[&str]) {
+        let _ = self.series_handle(values);
+    }
+
+    pub fn value(&self, values: &[&str]) -> u64 {
+        self.series_handle(values).load(Ordering::Relaxed)
+    }
+
+    fn series_handle(&self, values: &[&str]) -> Arc<AtomicU64> {
+        assert_eq!(
+            values.len(),
+            self.labels.len(),
+            "metric {} expects {} label values",
+            self.name,
+            self.labels.len()
+        );
+        let key: Vec<String> = values.iter().map(|value| (*value).to_owned()).collect();
+        let mut series = match self.series.lock() {
+            Ok(guard) => guard,
+            Err(poison) => poison.into_inner(),
+        };
+        Arc::clone(
+            series
+                .entry(key)
+                .or_insert_with(|| Arc::new(AtomicU64::new(0))),
+        )
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct Histogram {
@@ -96,6 +147,37 @@ impl Registry {
         Ok(Gauge(value))
     }
 
+    pub fn labeled_counter(
+        &self,
+        name: &'static str,
+        help: &'static str,
+        labels: &[&'static str],
+    ) -> DomainResult<LabeledCounter> {
+        if labels.is_empty() || labels.iter().any(|label| !valid_label_name(label)) {
+            return Err(invalid_metric(
+                name,
+                "labels must be non-empty and use lowercase letters, digits and _",
+            ));
+        }
+        let mut unique = labels.to_vec();
+        unique.sort_unstable();
+        unique.dedup();
+        if unique.len() != labels.len() {
+            return Err(invalid_metric(name, "labels must be unique"));
+        }
+        let series = Arc::new(Mutex::new(BTreeMap::new()));
+        self.insert(
+            name,
+            help,
+            Kind::LabeledCounter(Arc::clone(&series), labels.to_vec()),
+        )?;
+        Ok(LabeledCounter {
+            name,
+            labels: labels.to_vec(),
+            series,
+        })
+    }
+
     pub fn histogram(
         &self,
         name: &'static str,
@@ -140,6 +222,24 @@ impl Registry {
                 Kind::Gauge(value) => {
                     let _ = writeln!(output, "# TYPE {} gauge", item.name);
                     let _ = writeln!(output, "{} {}", item.name, value.load(Ordering::Relaxed));
+                }
+                Kind::LabeledCounter(series, labels) => {
+                    let _ = writeln!(output, "# TYPE {} counter", item.name);
+                    let series = match series.lock() {
+                        Ok(guard) => guard,
+                        Err(poison) => poison.into_inner(),
+                    };
+                    for (values, count) in series.iter() {
+                        let _ = write!(output, "{}{{", item.name);
+                        for (index, (label, value)) in labels.iter().zip(values.iter()).enumerate()
+                        {
+                            if index > 0 {
+                                let _ = write!(output, ",");
+                            }
+                            let _ = write!(output, "{}=\"{}\"", label, escape_label_value(value));
+                        }
+                        let _ = writeln!(output, "}} {}", count.load(Ordering::Relaxed));
+                    }
                 }
                 Kind::Histogram(state, limits) => {
                     let _ = writeln!(output, "# TYPE {} histogram", item.name);
@@ -208,6 +308,125 @@ pub struct BaseMetrics {
     pub rag_db_bytes: Gauge,
     pub avatars: AvatarMetrics,
     pub evolution_operations: EvolutionOperationMetrics,
+    pub media: MediaMetrics,
+}
+
+pub const MEDIA_STORE_OPERATIONS: [&str; 6] =
+    ["put", "get", "head_object", "head_bucket", "delete", "list"];
+
+pub const MEDIA_OUTCOMES: [&str; 2] = ["ok", "error"];
+
+pub const MEDIA_UPLOAD_SOURCES: [&str; 3] = ["console", "whatsapp", "reconciler"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaStoreOperation {
+    Put,
+    Get,
+    HeadObject,
+    HeadBucket,
+    Delete,
+    List,
+}
+
+impl MediaStoreOperation {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Put => "put",
+            Self::Get => "get",
+            Self::HeadObject => "head_object",
+            Self::HeadBucket => "head_bucket",
+            Self::Delete => "delete",
+            Self::List => "list",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaOutcome {
+    Ok,
+    Error,
+}
+
+impl MediaOutcome {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Ok => "ok",
+            Self::Error => "error",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaUploadSource {
+    Console,
+    Inbound,
+    Reconciler,
+}
+
+impl MediaUploadSource {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Console => "console",
+            Self::Inbound => "whatsapp",
+            Self::Reconciler => "reconciler",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct MediaMetrics {
+    pub store_ops_total: LabeledCounter,
+    pub uploads_total: LabeledCounter,
+    pub pending_uploads: Gauge,
+}
+
+impl MediaMetrics {
+    pub fn register(registration: &Registry) -> DomainResult<Self> {
+        let store_ops_total = registration.labeled_counter(
+            "poph_media_store_ops_total",
+            "Media store operations by operation and outcome.",
+            &["op", "outcome"],
+        )?;
+        let uploads_total = registration.labeled_counter(
+            "poph_media_uploads_total",
+            "Attachment uploads by source and outcome.",
+            &["source", "outcome"],
+        )?;
+        let pending_uploads = registration.gauge(
+            "poph_media_pending_uploads",
+            "Attachments waiting to be uploaded to the media store.",
+        )?;
+        let metrics = Self {
+            store_ops_total,
+            uploads_total,
+            pending_uploads,
+        };
+        for operation in MEDIA_STORE_OPERATIONS {
+            for outcome in MEDIA_OUTCOMES {
+                metrics.store_ops_total.declare(&[operation, outcome]);
+            }
+        }
+        for source in MEDIA_UPLOAD_SOURCES {
+            for outcome in MEDIA_OUTCOMES {
+                metrics.uploads_total.declare(&[source, outcome]);
+            }
+        }
+        Ok(metrics)
+    }
+
+    pub fn store_op(&self, operation: MediaStoreOperation, outcome: MediaOutcome) {
+        self.store_ops_total
+            .increment(&[operation.label(), outcome.label()]);
+    }
+
+    pub fn upload(&self, source: MediaUploadSource, outcome: MediaOutcome) {
+        self.uploads_total
+            .increment(&[source.label(), outcome.label()]);
+    }
+
+    pub fn set_pending_uploads(&self, count: i64) {
+        self.pending_uploads.set(count);
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -427,6 +646,7 @@ impl BaseMetrics {
             rag_db_bytes: registration.gauge("poph_rag_db_bytes", "Size of rag.db, in bytes.")?,
             avatars: AvatarMetrics::register(registration)?,
             evolution_operations: EvolutionOperationMetrics::register(registration)?,
+            media: MediaMetrics::register(registration)?,
         })
     }
 }
@@ -436,6 +656,28 @@ fn valid_name(name: &str) -> bool {
         && name
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+fn valid_label_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    let Some(first) = bytes.next() else {
+        return false;
+    };
+    (first.is_ascii_lowercase() || first == b'_')
+        && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+fn escape_label_value(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for character in value.chars() {
+        match character {
+            '\\' => escaped.push_str("\\\\"),
+            '"' => escaped.push_str("\\\""),
+            '\n' => escaped.push_str("\\n"),
+            other => escaped.push(other),
+        }
+    }
+    escaped
 }
 
 fn invalid_metric(name: &'static str, reason: &str) -> DomainError {
@@ -509,5 +751,107 @@ mod tests {
         let text = registration.render();
         assert!(text.contains("poph_calls_llm_total 1"));
         assert!(text.contains("poph_latency_step_seconds_count 1"));
+    }
+}
+
+#[cfg(test)]
+mod media_metrics_tests {
+    use super::*;
+
+    #[test]
+    fn labeled_counter_renders_labels_and_escapes_values() {
+        let registration = Registry::new();
+        let counter = registration
+            .labeled_counter("poph_test_ops_total", "Test.", &["op", "outcome"])
+            .expect("registers");
+        counter.declare(&["put", "ok"]);
+        counter.increment(&["put", "ok"]);
+        counter.increment(&["put", "ok"]);
+        counter.increment(&["get", "error"]);
+        assert_eq!(counter.value(&["put", "ok"]), 2);
+        assert_eq!(counter.value(&["get", "error"]), 1);
+        let text = registration.render();
+        assert!(text.contains("# TYPE poph_test_ops_total counter\n"));
+        assert!(text.contains("poph_test_ops_total{op=\"get\",outcome=\"error\"} 1\n"));
+        assert!(text.contains("poph_test_ops_total{op=\"put\",outcome=\"ok\"} 2\n"));
+
+        let messages = registration
+            .labeled_counter("poph_test_messages_total", "Test.", &["kind"])
+            .expect("registers");
+        messages.increment(&["a\"b\\c\nd"]);
+        let text = registration.render();
+        assert!(text.contains("poph_test_messages_total{kind=\"a\\\"b\\\\c\\nd\"} 1\n"));
+    }
+
+    #[test]
+    fn labeled_counter_rejects_bad_label_names() {
+        let registration = Registry::new();
+        assert!(registration.counter("poph_x_total", "Test.").is_ok());
+        assert!(
+            registration
+                .labeled_counter("poph_bad_labels_total", "Test.", &[])
+                .is_err()
+        );
+        assert!(
+            registration
+                .labeled_counter("poph_bad_labels_total", "Test.", &["Op"])
+                .is_err()
+        );
+        assert!(
+            registration
+                .labeled_counter("poph_bad_labels_total", "Test.", &["op", "op"])
+                .is_err()
+        );
+        assert!(
+            registration
+                .labeled_counter("poph_x_total", "Test.", &["op"])
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn media_catalog_registers_its_series() {
+        let registration = Registry::new();
+        let metrics = MediaMetrics::register(&registration).expect("registers");
+        let text = registration.render();
+        assert!(text.contains("# TYPE poph_media_store_ops_total counter\n"));
+        assert!(text.contains("# TYPE poph_media_uploads_total counter\n"));
+        assert!(text.contains("# TYPE poph_media_pending_uploads gauge\n"));
+        assert!(text.contains("poph_media_store_ops_total{op=\"put\",outcome=\"ok\"} 0\n"));
+        assert!(
+            text.contains("poph_media_store_ops_total{op=\"head_bucket\",outcome=\"error\"} 0\n")
+        );
+        assert!(text.contains("poph_media_uploads_total{source=\"whatsapp\",outcome=\"ok\"} 0\n"));
+
+        metrics.store_op(MediaStoreOperation::HeadBucket, MediaOutcome::Ok);
+        metrics.store_op(MediaStoreOperation::Put, MediaOutcome::Error);
+        metrics.upload(MediaUploadSource::Console, MediaOutcome::Ok);
+        metrics.upload(MediaUploadSource::Inbound, MediaOutcome::Error);
+        metrics.upload(MediaUploadSource::Reconciler, MediaOutcome::Ok);
+        metrics.set_pending_uploads(7);
+        let text = registration.render();
+        assert!(text.contains("poph_media_store_ops_total{op=\"head_bucket\",outcome=\"ok\"} 1\n"));
+        assert!(text.contains("poph_media_store_ops_total{op=\"put\",outcome=\"error\"} 1\n"));
+        assert!(text.contains("poph_media_uploads_total{source=\"console\",outcome=\"ok\"} 1\n"));
+        assert!(
+            text.contains("poph_media_uploads_total{source=\"whatsapp\",outcome=\"error\"} 1\n")
+        );
+        assert!(
+            text.contains("poph_media_uploads_total{source=\"reconciler\",outcome=\"ok\"} 1\n")
+        );
+        assert!(text.contains("poph_media_pending_uploads 7\n"));
+    }
+
+    #[test]
+    fn base_catalog_keeps_avatars_and_adds_media() {
+        let registration = Registry::new();
+        let base = BaseMetrics::register(&registration).expect("catalogue registers");
+        base.avatars.refresh_ready.increment(1);
+        base.media
+            .upload(MediaUploadSource::Console, MediaOutcome::Ok);
+        let text = registration.render();
+        assert!(text.contains("poph_avatars_refresh_ready_total 1\n"));
+        assert!(text.contains("poph_media_uploads_total{source=\"console\",outcome=\"ok\"} 1\n"));
+        assert!(text.contains("poph_avatars_stored_bytes 0\n"));
     }
 }

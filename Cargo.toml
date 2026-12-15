@@ -15,6 +15,7 @@ members = [
     "crates/poph-jev",
     "crates/poph-flows",
     "crates/poph-matrix",
+    "crates/poph-media",
     "crates/poph-plugin-eco",
     "crates/poph",
 ]
@@ -40,6 +41,7 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 uuid = { version = "1.29", features = ["v7", "serde"] }
 starlark = "0.14.3"
 blake3 = { version = "1.8", features = ["pure"] }
+rusty-s3 = { version = "0.12", default-features = false, features = ["rustcrypto", "xml"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
