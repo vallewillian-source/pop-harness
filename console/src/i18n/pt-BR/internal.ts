@@ -64,7 +64,6 @@ export const internal = {
     composerHint: "Enter envia · Shift+Enter quebra a linha",
     send: "Enviar",
     attachFile: "Anexar arquivo",
-    attachDisabledHint: "Anexo em conversa interna chega quando o backend aceitar arquivos.",
     readOnly: "Seu perfil lê as conversas internas, sem enviar mensagens.",
     backToList: "Voltar para as conversas",
     notFoundTitle: "Conversa indisponível",

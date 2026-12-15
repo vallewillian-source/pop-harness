@@ -513,6 +513,10 @@
     gap: 8px;
 }
 
+.poph-internal-composer .poph-attach-queue {
+    margin-bottom: 0;
+}
+
 .poph-internal-composer__attach {
     flex: none;
 }

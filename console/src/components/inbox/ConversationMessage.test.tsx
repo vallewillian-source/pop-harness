@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import { clearAvatarCache } from "../../api/avatars";
 import { setToken } from "../../api/client";
 import type { ConversationMessage as Message } from "../../api/conversation";
+import { clearAttachmentSources } from "../../hooks/useAttachmentSource";
 import { FakeServer } from "../../testing/server";
 import { ConversationMessage, StreamingMessage, SystemEvent } from "./ConversationMessage";
 
@@ -44,11 +45,13 @@ beforeEach(() => {
         value: revokeObjectURL,
     });
     clearAvatarCache();
+    clearAttachmentSources();
     setToken("poph_test_token");
 });
 
 afterEach(() => {
     clearAvatarCache();
+    clearAttachmentSources();
     setToken(null);
     vi.unstubAllGlobals();
 });
@@ -128,33 +131,52 @@ describe("conversation message", () => {
         expect(screen.getByText("HUMAN ATTENDANT")).toBeInTheDocument();
     });
 
-    it("links an attachment with the url the API returned", () => {
+    it("renders the attachment card and download action for non-image files", async () => {
+        let status = 404;
+        const server = new FakeServer()
+            .respond("GET", "/conversations/conv_1/attachments/att_pdf", () => {
+                if (status === 200) {
+                    return {
+                        status: 200,
+                        text: "pdf-bytes",
+                        headers: { "content-type": "application/pdf" },
+                    };
+                }
+                return { status: 404, body: { code: "not_found", message: "missing" } };
+            })
+            .install();
         build({
             attachments: [
-                { id: "att_1", name: "exam.pdf", url: "https://files.example/exam.pdf" },
+                {
+                    id: "att_pdf",
+                    name: "exam.pdf",
+                    mime: "application/pdf",
+                    size_bytes: 2048,
+                    url: null,
+                },
             ],
         });
 
-        const link = screen.getByRole("link", { name: "exam.pdf" });
-        expect(link).toHaveAttribute("href", "https://files.example/exam.pdf");
+        expect(await screen.findByText("File unavailable")).toBeInTheDocument();
+        expect(screen.getByText("exam.pdf")).toBeInTheDocument();
+        expect(screen.getByText("2 KB")).toBeInTheDocument();
+
+        status = 200;
+        screen.getByRole("button", { name: "Try again" }).click();
+        expect(await screen.findByRole("button", { name: "Download" })).toBeEnabled();
+        await waitFor(() => expect(server.callsFor("GET", "/attachments/att_pdf")).toHaveLength(2));
     });
 
-    it("builds the download path from the attachment id", () => {
-        build({ attachments: ["5b0f3c9e-9a71-4a4e-8f1a-0b0a8e6f2e11"] });
+    it("shows an unavailable card without a fetch when the attachment has no id", () => {
+        build({
+            attachments: [
+                { id: "", name: "no-url.png", mime: "image/png", size_bytes: 120, url: null },
+            ],
+        });
 
-        const link = screen.getByRole("link", { name: "Attachment" });
-        expect(link).toHaveAttribute(
-            "href",
-            "/admin/v1/orgs/org_1/conversations/conv_1/attachments/5b0f3c9e-9a71-4a4e-8f1a-0b0a8e6f2e11",
-        );
-    });
-
-    it("shows a placeholder when the attachment has no url", () => {
-        build({ attachments: [{ name: "no-url.png" }] });
-
-        const item = screen.getByText(/no-url\.png/);
-        expect(within(item).getByText(/Attachment unavailable/)).toBeInTheDocument();
-        expect(screen.queryByRole("link")).toBeNull();
+        expect(screen.getByText("no-url.png")).toBeInTheDocument();
+        expect(screen.getByText("File unavailable")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
     });
 
     it("renders a system event as a centred divider", () => {
@@ -186,6 +208,165 @@ describe("conversation message", () => {
         expect(screen.getByText("Using buscar_produto…")).toBeInTheDocument();
         expect(screen.getByText("Replying")).toBeInTheDocument();
         expect(screen.getByText("▌")).toBeInTheDocument();
+    });
+});
+
+describe("conversation message attachments", () => {
+    function attachmentServer(kind: "image" | "document" | "error" = "image") {
+        return new FakeServer()
+            .respond("GET", "/conversations/conv_1/attachments/", () => {
+                if (kind === "error") {
+                    return { status: 404, body: { code: "not_found", message: "missing" } };
+                }
+                return {
+                    status: 200,
+                    text: kind === "image" ? "image-bytes" : "document-bytes",
+                    headers: {
+                        "content-type":
+                            kind === "image" ? "image/png" : "application/pdf",
+                    },
+                };
+            })
+            .install();
+    }
+
+    it("shows an image preview that opens the blob in a new tab", async () => {
+        attachmentServer("image");
+        const { container } = build({
+            attachments: [
+                {
+                    id: "att_img",
+                    name: "exam.png",
+                    mime: "image/png",
+                    size_bytes: 2048,
+                    url: null,
+                },
+            ],
+        });
+
+        const link = await screen.findByRole("link", {
+            name: "Open image exam.png at full size",
+        });
+        expect(link.getAttribute("href")).toMatch(/^blob:/);
+        expect(link).toHaveAttribute("target", "_blank");
+        expect(link.getAttribute("rel")).toContain("noopener");
+        expect(link.getAttribute("rel")).toContain("noreferrer");
+
+        const image = within(link).getByRole("img", { name: "exam.png" });
+        expect(image.getAttribute("src")).toBe(link.getAttribute("href"));
+        expect(container.querySelector(".poph-conv-msg__preview")).not.toBeNull();
+        expect(screen.getByText("exam.png")).toBeInTheDocument();
+        expect(screen.getByText("2 KB")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Download" })).toBeInTheDocument();
+    });
+
+    it("reserves the image box with a skeleton until the attachment is near the viewport", () => {
+        class SilentObserver {
+            observe(): void {}
+            unobserve(): void {}
+            disconnect(): void {}
+        }
+        vi.stubGlobal("IntersectionObserver", SilentObserver);
+        const server = attachmentServer("image");
+        const { container } = build({
+            attachments: [
+                {
+                    id: "att_img",
+                    name: "exam.png",
+                    mime: "image/png",
+                    size_bytes: 2048,
+                    url: null,
+                },
+            ],
+        });
+
+        const loading = container.querySelector(".poph-conv-msg__preview--loading");
+        expect(loading).not.toBeNull();
+        expect(loading?.getAttribute("aria-busy")).toBe("true");
+        expect(screen.getByText("Loading image exam.png")).toBeInTheDocument();
+        expect(server.callsFor("GET", "/attachments/att_img")).toHaveLength(0);
+    });
+
+    it("skeletonizes the image box while loading and retries on failure", async () => {
+        let fail = true;
+        new FakeServer()
+            .respond("GET", "/conversations/conv_1/attachments/att_img", () => {
+                if (fail) return { status: 404, body: { code: "not_found", message: "missing" } };
+                return {
+                    status: 200,
+                    text: "image-bytes",
+                    headers: { "content-type": "image/png" },
+                };
+            })
+            .install();
+        const view = build({
+            attachments: [
+                {
+                    id: "att_img",
+                    name: "exam.png",
+                    mime: "image/png",
+                    size_bytes: 2048,
+                    url: null,
+                },
+            ],
+        });
+
+        await waitFor(() => {
+            expect(view.container.querySelector(".poph-conv-msg__preview--error")).not.toBeNull();
+        });
+        expect(screen.getByRole("alert")).toHaveTextContent("File unavailable");
+        expect(screen.getByText("exam.png")).toBeInTheDocument();
+
+        fail = false;
+        screen.getByRole("button", { name: "Try again" }).click();
+        const link = await screen.findByRole("link", {
+            name: "Open image exam.png at full size",
+        });
+        expect(link.getAttribute("href")).toMatch(/^blob:/);
+    });
+
+    it("uses the card for a PDF even when its name looks like an image", async () => {
+        attachmentServer("document");
+        build({
+            attachments: [
+                {
+                    id: "att_doc",
+                    name: "photo.png",
+                    mime: "application/pdf",
+                    size_bytes: 4096,
+                    url: null,
+                },
+            ],
+        });
+
+        expect(await screen.findByRole("button", { name: "Download" })).toBeEnabled();
+        expect(screen.queryByRole("link")).toBeNull();
+        expect(screen.queryByRole("img")).toBeNull();
+        expect(screen.getByText("photo.png")).toBeInTheDocument();
+        expect(screen.getByText("4 KB")).toBeInTheDocument();
+    });
+
+    it("shows an unavailable image preview with retry and keeps the name and size", async () => {
+        attachmentServer("error");
+        const { container } = build({
+            attachments: [
+                {
+                    id: "att_missing",
+                    name: "exam.png",
+                    mime: "image/png",
+                    size_bytes: 2048,
+                    url: null,
+                },
+            ],
+        });
+
+        await waitFor(() => {
+            expect(container.querySelector(".poph-conv-msg__preview--error")).not.toBeNull();
+        });
+        expect(screen.getByRole("alert")).toHaveTextContent("File unavailable");
+        expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+        expect(screen.getByText("exam.png")).toBeInTheDocument();
+        expect(screen.getByText("2 KB")).toBeInTheDocument();
     });
 });
 

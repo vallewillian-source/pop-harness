@@ -6,7 +6,10 @@ import { InternalChat } from "./InternalChat";
 import { InboxWorkspace, InboxWorkspaceEmpty } from "./InboxWorkspace";
 import { InternalInboxProvider } from "../../components/inbox/internalInbox";
 import { FakeServer } from "../../testing/server";
+import { setToken } from "../../api/client";
 import type { InternalConversation, InternalMessage } from "../../api/internalChat";
+
+const sessionState = vi.hoisted(() => ({ canWrite: true }));
 
 vi.mock("../../session/Session", () => ({
     useSession: () => ({
@@ -24,7 +27,7 @@ vi.mock("../../session/Session", () => ({
                 organizations: [],
             },
         },
-        canWrite: true,
+        canWrite: sessionState.canWrite,
         canAdmin: false,
     }),
 }));
@@ -354,6 +357,7 @@ function confirmButton(name: string): HTMLElement {
 }
 
 beforeEach(() => {
+    sessionState.canWrite = true;
     vi.stubGlobal("scrollTo", vi.fn());
     vi.stubGlobal("matchMedia", (query: string) => ({
         matches: false,
@@ -370,6 +374,7 @@ beforeEach(() => {
 afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    setToken(null);
 });
 
 function rowOf(conversationId: string): HTMLElement {
@@ -757,5 +762,134 @@ describe("internal chat avatars", () => {
         expect(document.querySelector(".poph-internal-conv .sofa-avatar__image")).toBeNull();
         expect(document.querySelector(".poph-internal-conv .sofa-avatar img")).toBeNull();
         expect(document.querySelector(".poph-conv-item__avatar img")).toBeNull();
+    });
+});
+
+describe("internal chat files", () => {
+    class FakeUploadXHR {
+        static instances: FakeUploadXHR[] = [];
+        static responseBody: unknown = null;
+        method = "";
+        url = "";
+        headers: Record<string, string> = {};
+        body: unknown = null;
+        status = 0;
+        responseText = "";
+        upload: { onprogress: ((event: ProgressEvent) => void) | null } = { onprogress: null };
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        onabort: (() => void) | null = null;
+        ontimeout: (() => void) | null = null;
+
+        constructor() {
+            FakeUploadXHR.instances.push(this);
+        }
+
+        open(method: string, url: string): void {
+            this.method = method;
+            this.url = url;
+        }
+
+        setRequestHeader(name: string, value: string): void {
+            this.headers[name.toLowerCase()] = value;
+        }
+
+        send(body: unknown): void {
+            this.body = body;
+            queueMicrotask(() => {
+                this.status = 201;
+                this.responseText = JSON.stringify(FakeUploadXHR.responseBody);
+                this.onload?.();
+            });
+        }
+
+        abort(): void {
+            this.onabort?.();
+        }
+    }
+
+    it("sends a file from the internal composer and shows the bubble", async () => {
+        const user = userEvent.setup({ applyAccept: false });
+        setToken("poph_test_token");
+        FakeUploadXHR.instances = [];
+        FakeUploadXHR.responseBody = message({
+            id: "msg_file",
+            conversation_id: "conv_d",
+            author_id: "user:me",
+            author_name: "Marina Souza",
+            text: "Caption for team",
+            attachments: [
+                {
+                    id: "att_1",
+                    name: "sheet.pdf",
+                    mime: "application/pdf",
+                    size_bytes: 7,
+                    url: null,
+                },
+            ],
+            created_at: NOW + 30,
+        });
+        vi.stubGlobal("XMLHttpRequest", FakeUploadXHR);
+        const createObjectURL = vi.fn(() => "blob:internal-1");
+        Object.defineProperty(URL, "createObjectURL", {
+            configurable: true,
+            writable: true,
+            value: createObjectURL,
+        });
+        Object.defineProperty(URL, "revokeObjectURL", {
+            configurable: true,
+            writable: true,
+            value: vi.fn(),
+        });
+        const fake = server();
+        fake.respond("GET", "/conversations/conv_d/attachments/att_1", {
+            status: 200,
+            text: "pdf-bytes",
+            headers: { "content-type": "application/pdf" },
+        });
+        build("/orgs/org_1/inbox/internal/conv_d");
+
+        await threadText("Can you cover the 16h shift?");
+        const field = screen.getByRole("textbox", { name: "Internal message" });
+        await user.type(field, "Caption for team");
+        const input = document.querySelector(
+            '.poph-internal-conv input[type="file"]',
+        ) as HTMLInputElement;
+        expect(input).not.toBeNull();
+        expect(input.accept).toContain("application/pdf");
+        await user.upload(input, new File(["content"], "sheet.pdf", { type: "application/pdf" }));
+        expect(screen.getByText("sheet.pdf")).toBeInTheDocument();
+        const send = screen.getByRole("button", { name: "Send" });
+        await waitFor(() => expect(send).toBeEnabled());
+        await user.click(send);
+
+        await waitFor(() => expect(FakeUploadXHR.instances).toHaveLength(1));
+        const xhr = FakeUploadXHR.instances[0];
+        expect(xhr?.method).toBe("POST");
+        expect(xhr?.url).toBe("/admin/v1/orgs/org_1/internal-conversations/conv_d/files");
+        expect(xhr?.headers["authorization"]).toBe("Bearer poph_test_token");
+        const form = xhr?.body as FormData;
+        expect(form.get("client_message_id")).not.toBe("");
+        expect(form.get("caption")).toBe("Caption for team");
+        expect((form.get("file") as File).name).toBe("sheet.pdf");
+
+        await waitFor(() => {
+            expect(thread().getByText("Caption for team")).toBeInTheDocument();
+        });
+        expect(thread().getByText("sheet.pdf")).toBeInTheDocument();
+        await waitFor(() => expect(field).toHaveValue(""));
+    });
+
+    it("does not let a read-only viewer attach files", async () => {
+        sessionState.canWrite = false;
+        server();
+        build("/orgs/org_1/inbox/internal/conv_d");
+
+        await threadText("Can you cover the 16h shift?");
+        const attach = screen.getByRole("button", {
+            name: "Your profile reads the internal conversations, without sending messages.",
+        });
+        expect(attach).toBeDisabled();
+        expect(document.querySelector('.poph-internal-conv input[type="file"]')).toBeNull();
     });
 });

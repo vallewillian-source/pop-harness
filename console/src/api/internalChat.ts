@@ -1,4 +1,5 @@
 import { request } from "./client";
+import type { ConversationAttachmentJson } from "./conversation";
 
 export const INTERNAL_PAGE_LIMIT = 200;
 
@@ -47,7 +48,7 @@ export type InternalMessage = {
     author_id: string | null;
     author_name: string | null;
     text: string;
-    attachments?: unknown;
+    attachments?: ConversationAttachmentJson[] | null;
     created_at: number;
 };
 

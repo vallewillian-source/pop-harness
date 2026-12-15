@@ -26,6 +26,7 @@ export type UiConfig = {
     pop_auth: boolean;
     pop_flow: boolean;
     default_locale: string;
+    max_file_bytes: number;
 };
 
 const UI_CONFIG_ENDPOINT = "/admin/v1/ui-config";
@@ -45,6 +46,7 @@ export const DEFAULT_UI_CONFIG: UiConfig = {
     pop_auth: false,
     pop_flow: false,
     default_locale: "",
+    max_file_bytes: 20_971_520,
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -84,6 +86,13 @@ function readDefaultLocale(value: unknown): string {
     return value === "pt-BR" || value === "en-US" ? value : "";
 }
 
+function readMaxFileBytes(value: unknown): number {
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
+        return DEFAULT_UI_CONFIG.max_file_bytes;
+    }
+    return value;
+}
+
 function readLinks(value: unknown): UiLinkConfig[] {
     if (!Array.isArray(value)) return [];
     const links: UiLinkConfig[] = [];
@@ -109,6 +118,7 @@ export function parseUiConfig(value: unknown): UiConfig {
             pop_auth: DEFAULT_UI_CONFIG.pop_auth,
             pop_flow: DEFAULT_UI_CONFIG.pop_flow,
             default_locale: DEFAULT_UI_CONFIG.default_locale,
+            max_file_bytes: DEFAULT_UI_CONFIG.max_file_bytes,
         };
     }
     return {
@@ -125,6 +135,7 @@ export function parseUiConfig(value: unknown): UiConfig {
         pop_auth: readFlag(value["pop_auth"]),
         pop_flow: readFlag(value["pop_flow"]),
         default_locale: readDefaultLocale(value["default_locale"]),
+        max_file_bytes: readMaxFileBytes(value["max_file_bytes"]),
     };
 }
 

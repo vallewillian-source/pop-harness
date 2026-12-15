@@ -4,6 +4,7 @@ import {
     IconClock,
     IconClose,
     IconCopy,
+    IconDownload,
     SofaAvatar,
     SofaButton,
     SofaIconButton,
@@ -11,7 +12,8 @@ import {
     SofaTabSwitcher,
 } from "@sofacoding/sofa-ui";
 import { request } from "../../api/client";
-import { attachmentPath, type ConversationAttachment } from "../../api/conversation";
+import type { ConversationAttachment } from "../../api/conversation";
+import { downloadAttachment, formatFileSize } from "../../api/conversationFiles";
 import type { InboxConversation } from "../../api/inbox";
 import type { Department } from "../../api/structure";
 import { useI18n } from "../../i18n";
@@ -33,14 +35,74 @@ import "../../styles/inbox-panel.css";
 type RightTab = InboxPanelTab;
 type ConversationOwner = ReturnType<typeof conversationOwner>;
 
-function attachmentUrl(
-    orgId: string,
-    conversationId: string,
-    attachment: ConversationAttachment,
-): string | null {
-    if (attachment.url !== null && attachment.url !== "") return attachment.url;
-    if (attachment.id.startsWith("attachment-")) return null;
-    return attachmentPath(orgId, conversationId, attachment.id);
+function PanelAttachmentRow({
+    orgId,
+    conversationId,
+    attachment,
+}: {
+    orgId: string;
+    conversationId: string;
+    attachment: ConversationAttachment;
+}) {
+    const { translate: t } = useI18n();
+    const label = attachment.name ?? t("conversation.attachmentName");
+    const size = formatFileSize(attachment.sizeBytes);
+    const validId = attachment.id !== "" && !attachment.id.startsWith("attachment-");
+    const [status, setStatus] = useState<"idle" | "downloading" | "error">(
+        validId ? "idle" : "error",
+    );
+    const download = async () => {
+        if (!validId || status === "downloading") return;
+        setStatus("downloading");
+        try {
+            await downloadAttachment(orgId, conversationId, attachment.id, label);
+            setStatus("idle");
+        } catch {
+            setStatus("error");
+        }
+    };
+    return (
+        <li className="poph-inbox-panel__file" data-state={status}>
+            <span className="poph-inbox-panel__file-name" title={label}>
+                {label}
+            </span>
+            {size !== "" && <span className="poph-inbox-panel__file-size">{size}</span>}
+            {status === "error" ? (
+                <>
+                    <span
+                        className="poph-inbox-panel__file-error"
+                        role="alert"
+                        title={t("conversation.files.downloadFailed", { name: label })}
+                    >
+                        {t("conversation.files.fileUnavailable")}
+                    </span>
+                    <SofaButton
+                        variant="subtle"
+                        size="sm"
+                        className="poph-inbox-panel__retry"
+                        onClick={() => void download()}
+                    >
+                        {t("conversation.files.retry")}
+                    </SofaButton>
+                </>
+            ) : (
+                <SofaIconButton
+                    size={32}
+                    className="poph-inbox-panel__download"
+                    label={t("conversation.downloadAttachment")}
+                    title={
+                        status === "downloading"
+                            ? t("conversation.files.downloading", { name: label })
+                            : t("conversation.downloadAttachment")
+                    }
+                    loading={status === "downloading"}
+                    onClick={() => void download()}
+                >
+                    <IconDownload size={13} aria-hidden="true" />
+                </SofaIconButton>
+            )}
+        </li>
+    );
 }
 
 export type InboxRightPanelProps = {
@@ -393,47 +455,14 @@ export function InboxRightPanel({
                                     </p>
                                 ) : (
                                     <ul className="poph-inbox-panel__files">
-                                        {attachments.map((attachment, index) => {
-                                            const url = attachmentUrl(
-                                                orgId,
-                                                conversation.id,
-                                                attachment,
-                                            );
-                                            const label =
-                                                attachment.name ?? t("conversation.attachmentName");
-                                            return (
-                                                <li
-                                                    className="poph-inbox-panel__file"
-                                                    key={`${attachment.id}-${index}`}
-                                                >
-                                                    {url === null ? (
-                                                        <span className="poph-inbox-panel__file-missing">
-                                                            {label} ·{" "}
-                                                            {t("conversation.attachmentMissing")}
-                                                        </span>
-                                                    ) : (
-                                                        <a
-                                                            className="poph-inbox-panel__file-link"
-                                                            href={url}
-                                                            target="_blank"
-                                                            rel="noreferrer"
-                                                        >
-                                                            {label}
-                                                        </a>
-                                                    )}
-                                                    {url !== null && (
-                                                        <a
-                                                            className="poph-inbox-panel__download"
-                                                            href={url}
-                                                            target="_blank"
-                                                            rel="noreferrer"
-                                                        >
-                                                            {t("conversation.downloadAttachment")}
-                                                        </a>
-                                                    )}
-                                                </li>
-                                            );
-                                        })}
+                                        {attachments.map((attachment, index) => (
+                                            <PanelAttachmentRow
+                                                key={`${attachment.id}-${index}`}
+                                                orgId={orgId}
+                                                conversationId={conversation.id}
+                                                attachment={attachment}
+                                            />
+                                        ))}
                                     </ul>
                                 )}
                             </>

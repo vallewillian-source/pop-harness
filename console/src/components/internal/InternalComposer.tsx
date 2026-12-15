@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from "react";
+import { useId, useRef, type KeyboardEvent } from "react";
 import {
     IconSend,
     SofaButton,
@@ -7,7 +7,15 @@ import {
     SofaTextarea,
     type SofaIconProps,
 } from "@sofacoding/sofa-ui";
+import {
+    ACCEPTED_FILE_ACCEPT,
+    DEFAULT_MAX_FILE_BYTES,
+    formatFileLimit,
+    uploadInternalConversationFile,
+} from "../../api/conversationFiles";
 import { useI18n } from "../../i18n";
+import { useUiConfig } from "../../ui/UiConfigProvider";
+import { AttachmentQueue, useAttachmentQueue, type AttachmentUploadHandler } from "../inbox/AttachmentQueue";
 
 function IconPaperclip(props: SofaIconProps) {
     return (
@@ -25,6 +33,9 @@ export type InternalComposerProps = {
     error: string | null;
     onChange: (value: string) => void;
     onSend: () => void;
+    orgId?: string;
+    conversationId?: string;
+    onUploadFile?: AttachmentUploadHandler;
 };
 
 export function InternalComposer({
@@ -35,13 +46,75 @@ export function InternalComposer({
     error,
     onChange,
     onSend,
+    orgId,
+    conversationId,
+    onUploadFile,
 }: InternalComposerProps) {
     const { translate: t } = useI18n();
+    const uiConfig = useUiConfig();
+    const maxFileBytes =
+        Number.isFinite(uiConfig.max_file_bytes) && uiConfig.max_file_bytes > 0
+            ? uiConfig.max_file_bytes
+            : DEFAULT_MAX_FILE_BYTES;
+    const hintId = useId();
+    const pickerHintId = useId();
+    const fileInput = useRef<HTMLInputElement | null>(null);
+    const valueRef = useRef(value);
+    valueRef.current = value;
+    const fileConversation = orgId !== undefined && orgId !== "" && conversationId !== undefined && conversationId !== "";
+    const filesEnabled = fileConversation;
+    const attachEnabled = filesEnabled && !readOnly;
+    const attachReason = readOnly ? t("internal.readOnly") : t("conversation.attachUnavailable");
+    const attachLabel = attachEnabled ? t("internal.attachFile") : attachReason;
+    const pickerHint = t("conversation.files.pickerHint", {
+        limit: formatFileLimit(maxFileBytes),
+    });
+    const upload: AttachmentUploadHandler = (request) => {
+        if (onUploadFile !== undefined) return onUploadFile(request);
+        if (!fileConversation) return Promise.reject(new Error("file upload is unavailable"));
+        return uploadInternalConversationFile({
+            orgId: orgId ?? "",
+            conversationId: conversationId ?? "",
+            file: request.file,
+            clientMessageId: request.clientMessageId,
+            caption: request.caption,
+            onProgress: request.onProgress,
+            signal: request.signal,
+        });
+    };
+    const queue = useAttachmentQueue({
+        enabled: filesEnabled,
+        maxFileBytes,
+        resetKey: `${orgId ?? ""}:${conversationId ?? ""}`,
+        text: value,
+        onUpload: upload,
+        onSendText: async () => {
+            onSend();
+            return true;
+        },
+        onTextConsumed: (sentText) => {
+            if (valueRef.current.trim() === sentText.trim()) onChange("");
+        },
+    });
     const empty = value.trim() === "";
-    const hint = readOnly ? t("internal.readOnly") : t("internal.attachDisabledHint");
+    const queueEmpty = queue.items.length === 0;
+    const canSend =
+        !readOnly &&
+        !sending &&
+        !queue.uploading &&
+        (queueEmpty ? !empty : queue.hasFiles && !queue.hasRejected);
+    const hint = readOnly
+        ? t("internal.readOnly")
+        : !queueEmpty && queue.hasFiles && !queue.hasRejected
+          ? t("conversation.files.captionHint")
+          : t("internal.composerHint");
 
     const submit = () => {
-        if (empty || sending || readOnly) return;
+        if (!canSend) return;
+        if (!queueEmpty) {
+            void queue.send();
+            return;
+        }
         onSend();
     };
 
@@ -61,17 +134,47 @@ export function InternalComposer({
                 submit();
             }}
         >
+            <AttachmentQueue
+                items={queue.items}
+                maxFileBytes={maxFileBytes}
+                notice={queue.notice}
+                onRemove={queue.remove}
+                onRetry={queue.retry}
+            />
             <div className="poph-internal-composer__row">
                 <SofaIconButton
                     className="poph-internal-composer__attach"
-                    label={t("internal.attachFile")}
+                    label={attachLabel}
                     size={36}
-                    disabled
-                    aria-describedby="poph-internal-composer-hint"
-                    title={hint}
+                    disabled={!attachEnabled}
+                    aria-disabled={!attachEnabled}
+                    aria-describedby={attachEnabled ? pickerHintId : "poph-internal-composer-hint"}
+                    title={attachEnabled ? pickerHint : attachReason}
+                    onClick={() => fileInput.current?.click()}
                 >
                     <IconPaperclip size={15} aria-hidden="true" />
                 </SofaIconButton>
+                {attachEnabled && (
+                    <>
+                        <input
+                            ref={fileInput}
+                            className="poph-visually-hidden"
+                            type="file"
+                            multiple
+                            accept={ACCEPTED_FILE_ACCEPT}
+                            tabIndex={-1}
+                            aria-hidden="true"
+                            onChange={(event) => {
+                                const files = Array.from(event.currentTarget.files ?? []);
+                                event.currentTarget.value = "";
+                                queue.addFiles(files);
+                            }}
+                        />
+                        <span id={pickerHintId} className="poph-visually-hidden">
+                            {pickerHint}
+                        </span>
+                    </>
+                )}
                 <SofaTextarea
                     className="poph-internal-composer__field"
                     rows={1}
@@ -79,7 +182,7 @@ export function InternalComposer({
                     value={value}
                     disabled={readOnly || sending}
                     aria-label={t("internal.composerLabel")}
-                    aria-describedby="poph-internal-composer-hint"
+                    aria-describedby={hintId}
                     placeholder={placeholder}
                     onChange={(event) => onChange(event.target.value)}
                     onKeyDown={keyDown}
@@ -90,13 +193,13 @@ export function InternalComposer({
                     size="md"
                     className="poph-internal-composer__send"
                     icon={<IconSend size={14} aria-hidden="true" />}
-                    loading={sending}
-                    disabled={empty || sending || readOnly}
+                    loading={sending || queue.uploading}
+                    disabled={!canSend}
                 >
                     {t("internal.send")}
                 </SofaButton>
             </div>
-            <p className="poph-internal-composer__hint" id="poph-internal-composer-hint">
+            <p className="poph-internal-composer__hint" id={hintId}>
                 {hint}
             </p>
             {error !== null && (
