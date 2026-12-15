@@ -1,7 +1,10 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { clearAvatarCache } from "../../api/avatars";
+import { setToken } from "../../api/client";
 import type { InboxConversation } from "../../api/inbox";
+import { FakeServer } from "../../testing/server";
 import type { ConversationAbilities } from "./conversationData";
 import { ConversationControlStrip } from "./ConversationControlStrip";
 import { ConversationHeader } from "./ConversationHeader";
@@ -77,9 +80,48 @@ function renderStrip(owner: "ai" | "queue" | "human" | "closed") {
     );
 }
 
+const createObjectURL = vi.fn();
+const revokeObjectURL = vi.fn();
+let objectUrlSequence = 0;
+
+beforeEach(() => {
+    objectUrlSequence = 0;
+    createObjectURL.mockReset();
+    createObjectURL.mockImplementation(() => `blob:avatar-${++objectUrlSequence}`);
+    revokeObjectURL.mockReset();
+    Object.defineProperty(URL, "createObjectURL", {
+        configurable: true,
+        writable: true,
+        value: createObjectURL,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+        configurable: true,
+        writable: true,
+        value: revokeObjectURL,
+    });
+    clearAvatarCache();
+    setToken("poph_test_token");
+});
+
 afterEach(() => {
+    clearAvatarCache();
+    setToken(null);
     vi.unstubAllGlobals();
 });
+
+function avatarServer() {
+    return new FakeServer()
+        .respond("GET", "/avatar", (call) => ({
+            status: 200,
+            text: "image-bytes",
+            headers: {
+                "content-type": "image/png",
+                "cache-control": "private, max-age=60",
+                etag: `"${call.url.split("v=")[1] ?? "v1"}"`,
+            },
+        }))
+        .install();
+}
 
 describe("single takeover button", () => {
     it("removes takeover from the header in AI and queue states", () => {
@@ -157,5 +199,101 @@ describe("single takeover button", () => {
         renderStrip("ai");
         const button = screen.getByRole("button", { name: "Take over now" });
         expect(button).toBeInTheDocument();
+    });
+});
+
+describe("conversation header avatar", () => {
+    it("shows the contact picture with the clients ring and 36px desktop size", async () => {
+        const server = avatarServer();
+        const { container } = renderHeader(
+            "ai",
+            {
+                integration_id: "int_1",
+                external_peer: "5511000000000",
+                avatar_version: "v1",
+            },
+        );
+        await waitFor(() => {
+            expect(container.querySelector(".poph-conv-head__avatar img")).not.toBeNull();
+        });
+        const avatar = container.querySelector(".poph-conv-head__avatar") as HTMLElement;
+        const image = avatar.querySelector("img") as HTMLImageElement;
+        expect(image.getAttribute("src")).toBe("blob:avatar-1");
+        expect(image).toHaveAttribute("alt", "");
+        expect(avatar.style.width).toBe("36px");
+        expect(avatar.style.height).toBe("36px");
+        expect(avatar.style.getPropertyValue("--pop-screen-identity")).toBe(
+            "var(--pop-identity-clients)",
+        );
+        const calls = server.callsFor("GET", "/conversations/conv_1/avatar");
+        expect(calls).toHaveLength(1);
+        expect(calls[0]?.url).toContain("kind=contact&v=v1");
+        expect(calls[0]?.url).not.toMatch(/https?:|whatsapp|facebook|pps\.whatsapp\.net/i);
+    });
+
+    it("uses the group picture at 32px on the phone header", async () => {
+        vi.stubGlobal(
+            "matchMedia",
+            vi.fn((query: string) => ({
+                matches: query.includes("max-width: 768px"),
+                media: query,
+                addEventListener: vi.fn(),
+                removeEventListener: vi.fn(),
+            })),
+        );
+        const server = avatarServer();
+        const { container } = renderHeader(
+            "ai",
+            {
+                integration_id: "int_1",
+                external_peer: "120363000000000000@g.us",
+                client_name: "Reception Team",
+                avatar_version: "group-v1",
+            },
+        );
+        await waitFor(() => {
+            expect(container.querySelector(".poph-conv-head__avatar img")).not.toBeNull();
+        });
+        const avatar = container.querySelector(".poph-conv-head__avatar") as HTMLElement;
+        expect(avatar.style.width).toBe("32px");
+        expect(avatar.style.height).toBe("32px");
+        expect(avatar.querySelector("img")?.getAttribute("src")).toBe("blob:avatar-1");
+        expect(server.callsFor("GET", "/avatar")).toHaveLength(1);
+        expect(server.callsFor("GET", "/avatar")[0]?.url).toContain(
+            "kind=contact&v=group-v1",
+        );
+    });
+
+    it("never fetches for site conversations, missing integrations or missing versions", () => {
+        const server = avatarServer();
+        const cases: Partial<InboxConversation>[] = [
+            {
+                channel: "site",
+                integration_id: "int_1",
+                external_peer: "site-peer",
+                avatar_version: "v1",
+            },
+            {
+                channel: "whatsapp",
+                integration_id: null,
+                external_peer: "5511000000000",
+                avatar_version: "v1",
+            },
+            {
+                channel: "whatsapp",
+                integration_id: "int_1",
+                external_peer: "5511000000000",
+                avatar_version: null,
+            },
+        ];
+        for (const overrides of cases) {
+            const view = renderHeader("ai", overrides);
+            expect(view.container.querySelector(".poph-conv-head__avatar img")).toBeNull();
+            expect(
+                view.container.querySelector(".poph-conv-head__avatar .sofa-avatar__initials"),
+            ).not.toBeNull();
+            view.unmount();
+        }
+        expect(server.callsFor("GET", "/avatar")).toHaveLength(0);
     });
 });

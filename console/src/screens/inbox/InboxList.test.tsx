@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within, cleanup } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within, cleanup } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { clearAvatarCache } from "../../api/avatars";
+import { setToken } from "../../api/client";
 import { InboxList } from "./InboxList";
 import { FakeServer, apiError, textStream, type Call } from "../../testing/server";
 
@@ -184,12 +186,34 @@ function namesIn(section: HTMLElement): string[] {
     );
 }
 
+const createObjectURL = vi.fn();
+const revokeObjectURL = vi.fn();
+let objectUrlSequence = 0;
+
 beforeEach(() => {
     vi.stubGlobal("scrollTo", vi.fn());
     Element.prototype.scrollIntoView = vi.fn();
+    objectUrlSequence = 0;
+    createObjectURL.mockReset();
+    createObjectURL.mockImplementation(() => `blob:avatar-${++objectUrlSequence}`);
+    revokeObjectURL.mockReset();
+    Object.defineProperty(URL, "createObjectURL", {
+        configurable: true,
+        writable: true,
+        value: createObjectURL,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+        configurable: true,
+        writable: true,
+        value: revokeObjectURL,
+    });
+    clearAvatarCache();
+    setToken("poph_test_token");
 });
 
 afterEach(() => {
+    clearAvatarCache();
+    setToken(null);
     vi.unstubAllGlobals();
     access.canAdmin = false;
 });
@@ -496,5 +520,126 @@ describe("Inbox list", () => {
             ).not.toBeInTheDocument();
         });
         expect(server.callsFor("GET", "/admin/v1/orgs/org_1/events")).toHaveLength(2);
+    });
+
+    it("patches list avatars from conversation.avatar events without refetching or moving scroll and clears on null", async () => {
+        const encoder = new TextEncoder();
+        let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+        const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+                streamController = controller;
+            },
+        });
+        const avatarItem = conversation({
+            id: "conv_avatar",
+            client_name: "Ana Photo",
+            integration_id: "int_1",
+            external_peer: "5511000000000",
+            avatar_version: "v1",
+        });
+        const page = {
+            items: [avatarItem],
+            counts: { all: 1, queue: 0, mine: 0, ai: 1, unread: 0 },
+            next_cursor: null,
+        };
+        const server = new FakeServer()
+            .respond("GET", "/admin/v1/orgs/org_1/conversations/conv_avatar/avatar", (call) => ({
+                status: 200,
+                text: call.url.includes("v=v2") ? "second" : "first",
+                headers: {
+                    "content-type": "image/png",
+                    "cache-control": "private, max-age=60",
+                    etag: call.url.includes("v=v2") ? '"v2"' : '"v1"',
+                },
+            }))
+            .respond("GET", "/admin/v1/orgs/org_1/conversations", { status: 200, body: page })
+            .respond("GET", "/admin/v1/orgs/org_1/departments", { status: 200, body: DEPARTMENTS })
+            .respond("GET", "/admin/v1/orgs/org_1/events", { status: 200, stream })
+            .install();
+        const { container } = build();
+
+        await screen.findByText("Ana Photo");
+        await waitFor(() => {
+            expect(
+                container.querySelector(".poph-conv-item__avatar img")?.getAttribute("src"),
+            ).toBe("blob:avatar-1");
+        });
+        const listCalls = () =>
+            server.calls.filter((call) =>
+                call.url.startsWith("/admin/v1/orgs/org_1/conversations?"),
+            );
+        const avatarCalls = () =>
+            server.calls.filter((call) => call.url.includes("/avatar?"));
+        expect(listCalls()).toHaveLength(1);
+        expect(avatarCalls()).toHaveLength(1);
+        const listwrap = container.querySelector(".poph-inbox-listwrap") as HTMLElement;
+        listwrap.scrollTop = 30;
+        expect(listwrap.scrollTop).toBe(30);
+
+        act(() => {
+            streamController?.enqueue(
+                encoder.encode(
+                    'id: 20\nevent: conversation.avatar\ndata: {"seq":20,"conversation_id":"conv_avatar","kind":"conversation.avatar","payload":{"kind":"contact","version":"v2"}}\n\n',
+                ),
+            );
+        });
+        await waitFor(() => {
+            expect(
+                container.querySelector(".poph-conv-item__avatar img")?.getAttribute("src"),
+            ).toBe("blob:avatar-2");
+        });
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        expect(listCalls()).toHaveLength(1);
+        expect(avatarCalls()).toHaveLength(2);
+        expect(avatarCalls()[1]?.url).toContain("kind=contact&v=v2");
+        expect(container.querySelector(".poph-inbox-skeleton")).toBeNull();
+        expect(container.querySelector(".poph-inbox-listwrap")).toBe(listwrap);
+        expect(listwrap.scrollTop).toBe(30);
+
+        act(() => {
+            streamController?.enqueue(
+                encoder.encode(
+                    'id: 21\nevent: conversation.avatar\ndata: {"seq":21,"conversation_id":"conv_avatar","kind":"conversation.avatar","payload":{"kind":"contact","version":null}}\n\n',
+                ),
+            );
+        });
+        await waitFor(() => {
+            expect(container.querySelector(".poph-conv-item__avatar img")).toBeNull();
+        });
+        expect(container.querySelector(".sofa-avatar__initials")?.textContent).toBe("AP");
+        expect(listCalls()).toHaveLength(1);
+        expect(avatarCalls()).toHaveLength(2);
+        expect(listwrap.scrollTop).toBe(30);
+    });
+
+    it("never fetches avatars for site conversations in the list", async () => {
+        const siteItem = conversation({
+            id: "conv_site",
+            channel: "site",
+            external_peer: "site-peer",
+            integration_id: "int_1",
+            avatar_version: "v1",
+        });
+        const page = {
+            items: [siteItem],
+            counts: { all: 1, queue: 0, mine: 0, ai: 1, unread: 0 },
+            next_cursor: null,
+        };
+        const server = new FakeServer()
+            .respond("GET", "/admin/v1/orgs/org_1/conversations/conv_site/avatar", {
+                status: 200,
+                text: "should-not-be-requested",
+                headers: { "cache-control": "private, max-age=60" },
+            })
+            .respond("GET", "/admin/v1/orgs/org_1/conversations", { status: 200, body: page })
+            .respond("GET", "/admin/v1/orgs/org_1/departments", { status: 200, body: DEPARTMENTS })
+            .respond("GET", "/admin/v1/orgs/org_1/events", { status: 200, stream: openStream() })
+            .install();
+        const { container } = build();
+
+        await screen.findByText("Ana Paula");
+        expect(container.querySelectorAll(".poph-conv-item__avatar img")).toHaveLength(0);
+        expect(container.querySelectorAll(".sofa-avatar__initials")).toHaveLength(1);
+        expect(server.calls.filter((call) => call.url.includes("/avatar"))).toHaveLength(0);
     });
 });

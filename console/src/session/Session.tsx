@@ -18,6 +18,7 @@ import {
     type OrgList,
     type Org,
 } from "../api/client";
+import { clearAvatarCache } from "../api/avatars";
 import { translate } from "../i18n";
 import {
     canAdmin as levelCanAdmin,
@@ -307,6 +308,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             void logoutHumanSession(token);
         }
         setToken(null);
+        clearAvatarCache();
         saveToTab(null);
         clearActiveTenant();
         clearOrgNotice();
@@ -329,6 +331,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             navigationPendingRef.current = true;
             writeActiveTenant(tokenOrg);
             writeOrgNotice(reason);
+            clearAvatarCache();
             let target = "/";
             try {
                 const orgs = await loadOrgsWithToken(auth.access_token);
@@ -423,6 +426,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             throw new ApiError(400, "empty_token", translate("login.emptyToken"));
         }
         setToken(clean);
+        clearAvatarCache();
         clearActiveTenant();
         clearOrgNotice();
         try {
@@ -442,6 +446,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
     const adoptHuman = useCallback(async (auth: HumanAuth) => {
         setToken(auth.access_token);
+        clearAvatarCache();
         clearActiveTenant();
         clearOrgNotice();
         try {
@@ -551,6 +556,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
                 throw new OrgSwitchError(unmapped ? "org-not-mapped" : "lookup-failed");
             }
             navigated = true;
+            clearAvatarCache();
             navigateToOrgHome(org.id);
             return await NEVER;
         } finally {

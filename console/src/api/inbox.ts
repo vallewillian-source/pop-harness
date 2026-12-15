@@ -28,6 +28,7 @@ export type InboxConversation = {
     id: string;
     org_id: string;
     agent_id: string;
+    integration_id?: string | null;
     channel: string;
     status: string;
     external_peer: string | null;
@@ -50,7 +51,39 @@ export type InboxConversation = {
     last_message?: InboxLastMessage | null;
     unread?: number;
     last_read_message_id?: string | null;
+    avatar_version?: string | null;
+    account_avatar_version?: string | null;
 };
+
+export type ConversationAvatarKind = "contact" | "account";
+
+export function patchConversationAvatar(
+    conversation: InboxConversation,
+    kind: ConversationAvatarKind,
+    version: string | null,
+): InboxConversation {
+    const field = kind === "account" ? "account_avatar_version" : "avatar_version";
+    const current = conversation[field] ?? null;
+    const next = version === null || version === "" ? null : version;
+    if (current === next) return conversation;
+    return { ...conversation, [field]: next };
+}
+
+export function patchConversationAvatars(
+    items: InboxConversation[],
+    conversationId: string,
+    kind: ConversationAvatarKind,
+    version: string | null,
+): InboxConversation[] {
+    let changed = false;
+    const next = items.map((item) => {
+        if (item.id !== conversationId) return item;
+        const patched = patchConversationAvatar(item, kind, version);
+        if (patched !== item) changed = true;
+        return patched;
+    });
+    return changed ? next : items;
+}
 
 export type InboxQuery = {
     limit?: number;

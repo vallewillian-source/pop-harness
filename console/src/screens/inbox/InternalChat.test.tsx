@@ -746,3 +746,16 @@ describe("Internal chat", () => {
         ).toBeInTheDocument();
     });
 });
+
+describe("internal chat avatars", () => {
+    it("never requests avatar pictures for internal conversations", async () => {
+        const fake = server();
+        build("/orgs/org_1/inbox/internal/conv_d");
+
+        await threadText("Can you cover the 16h shift?");
+        expect(fake.calls.some((call) => call.url.includes("/avatar"))).toBe(false);
+        expect(document.querySelector(".poph-internal-conv .sofa-avatar__image")).toBeNull();
+        expect(document.querySelector(".poph-internal-conv .sofa-avatar img")).toBeNull();
+        expect(document.querySelector(".poph-conv-item__avatar img")).toBeNull();
+    });
+});

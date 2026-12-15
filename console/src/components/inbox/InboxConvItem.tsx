@@ -9,6 +9,8 @@ import {
     SofaCountChip,
 } from "@sofacoding/sofa-ui";
 import type { InboxConversation } from "../../api/inbox";
+import { conversationContactAvatarVersion } from "../../api/avatars";
+import { useAvatarSource } from "../../hooks/useAvatarSource";
 import { useI18n } from "../../i18n";
 import {
     channelKey,
@@ -89,6 +91,12 @@ export function InboxConvItem({
     onAssume,
 }: InboxConvItemProps) {
     const { translate: t } = useI18n();
+    const avatarSrc = useAvatarSource({
+        orgId: conversation.org_id,
+        conversationId: conversation.id,
+        kind: "contact",
+        version: conversationContactAvatarVersion(conversation),
+    });
     const owner = ownerKind(conversation, actorId);
     const name = conversationName(conversation);
     const at = conversationTimestamp(conversation);
@@ -141,7 +149,9 @@ export function InboxConvItem({
             >
                 <span className="poph-conv-item__avatarwrap">
                     <SofaAvatar
+                        key={avatarSrc ?? "initials"}
                         name={name === "" ? "?" : name}
+                        src={avatarSrc}
                         size={32}
                         className="poph-conv-item__avatar"
                     />
