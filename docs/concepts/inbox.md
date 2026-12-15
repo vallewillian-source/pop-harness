@@ -244,6 +244,7 @@ Each frame carries the monotonic `seq` in `id:` and the kind in `event:`; the da
 | `assignment.changed` | takeover, handback or assign | the same payload as the assignment's `conversation.updated` |
 | `read.updated` | a read marker is stored | `conversation_id`, `actor_id`, `last_read_message_id` |
 | `message.reactions` | the visible reaction aggregate or `can_react` of a message changed | `conversation_id`, `message_id`, `revision` (ids only, §11) |
+| `conversation.avatar` | the stored visible contact picture version changed (new, replaced or absent) | `kind` (`contact`), `version` (opaque or `null`; §12) |
 
 `after` (query) and `Last-Event-ID` (header) are cursors; the stream resumes after the greater of the
 two. The server polls the log every 200 ms and sends a keep-alive comment every 15 seconds. The feed
@@ -315,6 +316,9 @@ for the new assignee.
 - `POPH_MEDIA_SIGNING_KEY` signs the attachment URLs; without it the route is `404`.
 - The VAPID variables are all-or-nothing: none disables Web Push, and a partial set is a warning in
   the log with Web Push left off; the server still starts.
+- `[avatars]` configures the contact and account picture cache, the download hosts and the quotas; the full table of
+  defaults and clamps is in [`configuration.md`](../reference/configuration.md#contact-avatars), and
+  `data.avatars` moves the cache folder.
 - The Inbox needs no `[matrix]` section. With the Matrix module absent or disabled the server still
   starts, the WhatsApp webhook still stores and answers messages, and no Application Service route is
   mounted; the Console navigation has no Matrix item, and the Inbox does not read the module. With
@@ -358,3 +362,46 @@ and both themes), then stops everything and writes `<dir>/report.json` with ever
 samples and the LLM request count. It exits 0 only when every scenario passes; screenshots in
 `<dir>/screenshots/` are labeled SIMULATED. The fake Evolution and LLM are test doubles inside the script;
 no real data, number or the 18491 stack is touched.
+
+## 12. Contact avatars
+
+A WhatsApp contact or account picture is cached by the Harness and served through the authenticated admin API; the
+browser never talks to a WhatsApp host. The picture appears only when `channel = "whatsapp"` and the conversation
+has an integration and a non-empty peer. The scope and limits are in the
+[Evolution guide](../guides/whatsapp-evolution.md#contact-and-account-avatars) and the settings in
+[`configuration.md`](../reference/configuration.md#contact-avatars).
+
+- **Where it shows.**
+  - Conversation list row (32 px, neutral ring) and conversation header (36 px desktop, 32 px phone, `clients`
+    ring): the contact's picture; for a group conversation, the group picture.
+  - Message head (24 px): `in` messages of a 1:1 WhatsApp conversation use the contact picture; `origin = device`
+    messages use the connected account picture; agent, operator, system and group-participant messages keep their
+    existing initials and rings. Internal chats, site conversations, the control strip, the right panel and every
+    other surface are unchanged.
+  - The photo is inside the existing `SofaAvatar` box with `object-fit: cover`, decorative `alt=""` and the same
+    sizes as today; loading, missing, failed or expired pictures show the existing initials with no layout shift.
+    Both themes use the existing tokens and no new colours, copy keys or primitives.
+- **Loading and live updates.** The Console fetches `/admin/v1/orgs/{org_id}/conversations/{id}/avatar` with the
+  bearer token, turns the bytes into a `blob:` URL and keeps an in-memory LRU cache with the `max-age` returned by
+  the server. The Console CSP allows `blob:` in `img-src`; the browser never requests `pps.whatsapp.net` or any other
+  external host. A `conversation.avatar` event updates the list row and the open conversation in place, without
+  refetching pages, moving the scroll or reloading.
+- **Freshness.** The store serves the last ready picture until hard expiry (`max_age_days`, default 20) and starts a
+  refresh on demand from the soft window (`refresh_after_days`, default 14). The server fields `avatar_version` and
+  `account_avatar_version` are `null` when the picture is missing, absent, expired or the channel is not WhatsApp;
+  the route then answers `404 avatar_unavailable`. Because a refresh happens only when a contact is viewed or
+  written to, a changed WhatsApp picture can take up to 20 days to replace the cached one; running
+  `poph avatars purge` for the integration and opening the conversation lists it sooner. The sweep and purge are in
+  [`retention.md`](retention.md#contact-avatars-and-the-cache).
+- **Isolation.** The key includes the organization, integration, kind and peer (for the account, the integration's
+  own number). Visibility is the one of the conversation list and message reads: another organization, another
+  department, an operator outside the conversation's department who is not its assignee, and non-WhatsApp or
+  foreign conversations answer `404` and receive no event. The route, headers, payloads and event are in
+  [`api.md`](../reference/api.md#contact-avatars).
+- **Isolated proof.** `python3 scripts/avatars-sim.py --binary <poph> --out <dir>` runs the full SIMULATED proof:
+  fake Evolution, fake CDN and fake LLM against the real binary and real Console, genuine webhook seeding, live
+  arrival, list/header/history, LID and alias lookups, device account picture, group fallback, site/internal
+  unchanged, latency and call counts, failures and backoff, organization/department/integration isolation, browser
+  network and CSP, controlled-time day-14/day-20 and picture swap, keyboard, layout stability and dark/light
+  screenshots at 1440, 768, 390 and 320. It exits 0 only when every scenario passes and leaves `report.json` and
+  SIMULATED screenshots in the output folder; no real data, number or service is touched.

@@ -75,6 +75,31 @@ a turn in `running`.
   `attachments`, `turnos`, `inbox`, `outbox`, `conversas`, `arquivos_sem_dono`, `arquivos_apagados`), the cutoff and
   `simulacao` (`true` in a dry run). No row is written for a skipped org.
 
+## Contact avatars and the cache
+
+The contact avatar cache is outside the history retention. Its rows (`contact_avatars`, migration `0038`) and its
+files (`<data>/avatars/<org>/<sha256>`) are not in the retention tables or the blob sweep: deleting expired history
+never deletes a contact picture and evicting an avatar never deletes an attachment blob (the folders are separate;
+the attachment blob store is unchanged).
+
+The avatar cache has its own cleanup, documented in the
+[Evolution guide](../guides/whatsapp-evolution.md#contact-and-account-avatars) and [`data.md`](../reference/data.md):
+
+- **Hourly sweep** (started by `poph serve` with the refresh worker): removes entries of integrations that no longer
+  exist, entries whose key has no WhatsApp conversation, entries seven days past hard expiry, and files in the avatar
+  folder that no entry references after a one-hour grace period. Deleting an integration or an organization cascades
+  its rows.
+- **`poph avatars purge [--org <id|slug>] [--integration <id>] [--apply]`**: removes cached entries and files for the
+  selected organizations and, optionally, one integration. The default is a dry run that only prints the counts
+  (`entries`, `files`); `--apply` deletes them. It works directly on the database with the server stopped or idle,
+  like the other offline commands. After a purge, the next list/detail view requests the picture again, so an owner
+  can refresh a changed WhatsApp picture before the 20-day hard expiry.
+- **Backup**: `contact_avatars` and the avatar folder are not exported and not imported; see
+  [`backup-format.md`](../reference/backup-format.md). The cache is rebuilt on demand after a restore from the
+  Evolution data.
+- **Files**: one content-addressed file per stored image; files are `0600` and folders `0700`. Quota eviction
+  deletes the oldest least-recently-requested entries and only the hashes no other entry references.
+
 ## Known limits
 
 - **Sweep without a date index.** The query for expired messages reads the whole table of the org. It shows up

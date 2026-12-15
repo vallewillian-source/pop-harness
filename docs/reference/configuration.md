@@ -40,6 +40,7 @@ Each error says where it came from (the file or the variable) and which key is i
 | `data.directory` | `data` | non-empty path | HR-04 (`.gitignore`) |
 | `data.harness_db` / `rag_db` / `blobs` | inside `directory` | optional | PRD §7.1 |
 | `data.models` | `models` inside `directory` | folder of the embedding model (`poph model install`) | HR-15 (D-09) |
+| `data.avatars` | `avatars` inside `directory` | folder of the cached contact/account pictures, outside `blobs` | AVA-03 |
 | `log.level` | `info` | trace, debug, info, warn or error | PRD §15 |
 | `log.format` | `readable` | `readable` or `json` | PRD §15 |
 | `retention.days` | `30` | `0` = do not delete | PRD §7.4 |
@@ -124,6 +125,41 @@ See [Site conversations](api.md#site-conversations) for the HTTP contract.
 `max_text_bytes` limit defaults to 16384 and accepts 1–262144 UTF-8 bytes. It applies to each message
 written by the adapter. The setting is server-side and requires no additional credential.
 See [Adapter conversations](api.md#adapter-conversations) for the HTTP contract.
+
+### Contact avatars
+
+`[avatars]` controls the contact and account picture cache used by WhatsApp conversations. Inbound picture reads
+need `[evolution].url_base` and `EVOLUTION_API_KEY`; without them the cache stays empty and the routes answer
+`404 avatar_unavailable`. The settings are server-side and require no additional credential.
+
+| Key | Default | Rule |
+|---|---|---|
+| `enabled` | `true` | turns the refresh worker, sweep and triggers on or off |
+| `max_age_days` | `20` | hard validity in days; clamped to 1–20 (20 is the maximum) |
+| `refresh_after_days` | `14` | soft refresh window in days; must be lower than `max_age_days` (clamped to at most `max_age_days - 1`) |
+| `absent_days` | `3` | how long a "no picture" answer is remembered; clamped to at most 20 |
+| `max_bytes` | `262144` | maximum download size in bytes (256 KiB); positive |
+| `download_hosts` | `["pps.whatsapp.net"]` | non-empty list of lowercase host names without scheme, port or path; one entry per allowed CDN host |
+| `require_https` | `true` | when `false`, plain `http` downloads are allowed and a warning is logged at startup |
+| `per_org_entries` | `5000` | maximum cached entries per organization; positive |
+| `per_org_bytes` | `268435456` | maximum cached bytes per organization (256 MiB); positive |
+| `total_bytes` | `1073741824` | maximum cached bytes across the instance (1 GiB); positive |
+| `concurrency` | `2` | global simultaneous refreshes; positive |
+| `per_integration_per_minute` | `20` | refresh token bucket per integration and minute; positive |
+| `per_integration_per_day` | `500` | refresh token bucket per integration and day; positive |
+
+A downloaded URL must pass the host allowlist and the URL policy: `https` unless `require_https = false`, no user
+information, no explicit port and no IP-literal host (even when that literal is listed in `download_hosts`), no
+redirects, a 10 s timeout and at most `max_bytes` bytes. JPEG, PNG and WebP are validated by content and header
+dimensions (≤ 1024 × 1024). The detected MIME type is stored, never the CDN header. The refresh rules, failure
+backoff and 14/20-day windows are in
+[`whatsapp-evolution.md`](../guides/whatsapp-evolution.md#contact-and-account-avatars); the storage table is in
+[`data.md`](data.md), and the sweep/purge in [`retention.md`](../concepts/retention.md#contact-avatars-and-the-cache).
+
+The isolated simulator uses a loopback-only test configuration: `download_hosts = ["127.0.0.1", "localhost4"]`,
+`require_https = false`, higher `per_integration_per_minute`/`per_integration_per_day` for seeding and a private
+network namespace with a port 80 forwarder, because IP-literal URLs and explicit ports are refused. Those values
+belong only to the temporary test configuration; the defaults above are the product defaults.
 
 ### Internal HTTP tools
 
