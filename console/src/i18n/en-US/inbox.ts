@@ -79,6 +79,16 @@ export const inbox: Record<keyof typeof ptBRInbox, string> = {
     emptyDescription:
         "Take a conversation from your department queue or wait for a new transfer.",
     emptyAction: "See department queue",
+    emptyQueueTitle: "No conversation in the queue",
+    emptyQueueDescription:
+        "When a customer is transferred to this department, the conversation appears here waiting for service.",
+    emptyAiTitle: "No conversation with the AI",
+    emptyAiDescription:
+        "Conversations handled by the AI appear here. Transfer a conversation to the AI or wait for new messages.",
+    emptyClosedTitle: "No closed conversation",
+    emptyClosedDescription: "Closed conversations appear here. Nothing has been closed yet.",
+    emptySeeAllAction: "See all conversations",
+    emptyClosedAction: "See open conversations",
     emptyFilteredTitle: "No results",
     emptyFilteredDescription: "No conversation matches the current filters.",
     emptyFilteredSearch: "No conversation found for “{query}”.",

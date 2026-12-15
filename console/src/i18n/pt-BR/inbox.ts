@@ -77,6 +77,17 @@ export const inbox = {
     emptyDescription:
         "Assuma um atendimento na fila do seu setor ou aguarde uma nova transferência.",
     emptyAction: "Ver fila do setor",
+    emptyQueueTitle: "Nenhuma conversa na fila",
+    emptyQueueDescription:
+        "Quando um cliente for transferido para este setor, a conversa aparece aqui aguardando atendimento.",
+    emptyAiTitle: "Nenhuma conversa com a IA",
+    emptyAiDescription:
+        "As conversas em atendimento pela IA aparecem aqui. Transfira uma conversa para a IA ou aguarde novas mensagens.",
+    emptyClosedTitle: "Nenhuma conversa encerrada",
+    emptyClosedDescription:
+        "As conversas encerradas aparecem aqui. Nada foi encerrado ainda.",
+    emptySeeAllAction: "Ver todas as conversas",
+    emptyClosedAction: "Ver conversas abertas",
     emptyFilteredTitle: "Nenhum resultado",
     emptyFilteredDescription: "Nenhuma conversa corresponde aos filtros atuais.",
     emptyFilteredSearch: "Nenhuma conversa encontrada para “{query}”.",
