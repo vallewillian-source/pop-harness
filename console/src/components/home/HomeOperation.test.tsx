@@ -23,7 +23,7 @@ function snapshot(overrides: Partial<HomeOperationData> = {}): HomeOperationData
             count: 7,
             by_agent: [
                 { agent_id: "ag_1", name: "Bia", count: 5 },
-                { agent_id: "ag_2", name: "Léo", count: 2 },
+                { agent_id: "ag_2", name: "Leo", count: 2 },
             ],
         },
         team: { count: 2, mine: 1 },
@@ -77,7 +77,7 @@ describe("HomeOperation", () => {
         );
         expect(within(ai as HTMLElement).getByText("7")).toBeVisible();
         expect(within(ai as HTMLElement).getByText("being handled")).toBeVisible();
-        expect(within(ai as HTMLElement).getByText("Bia (5) · Léo (2)")).toBeVisible();
+        expect(within(ai as HTMLElement).getByText("Bia (5) · Leo (2)")).toBeVisible();
 
         const team = container.querySelector<HTMLAnchorElement>(
             'a[href="/orgs/org_1/inbox?scope=mine"]',
@@ -116,7 +116,7 @@ describe("HomeOperation", () => {
                     count: 10,
                     by_agent: [
                         { agent_id: "ag_1", name: "Bia", count: 4 },
-                        { agent_id: "ag_2", name: "Léo", count: 3 },
+                        { agent_id: "ag_2", name: "Leo", count: 3 },
                         { agent_id: "ag_3", name: "Dora", count: 2 },
                         { agent_id: "ag_4", name: "Eva", count: 1 },
                     ],
@@ -129,7 +129,7 @@ describe("HomeOperation", () => {
         const ai = container.querySelector<HTMLAnchorElement>(
             'a[href="/orgs/org_1/inbox?scope=ai"]',
         );
-        expect(within(ai as HTMLElement).getByText("Bia (4) · Léo (3) · Dora (2)")).toBeVisible();
+        expect(within(ai as HTMLElement).getByText("Bia (4) · Leo (3) · Dora (2)")).toBeVisible();
         expect(within(ai as HTMLElement).queryByText(/Eva/)).toBeNull();
     });
 

@@ -4,7 +4,6 @@ import type { TranslationKey } from "../i18n/catalog";
 import { translate, useLocale } from "../i18n";
 import { useUiConfig } from "./UiConfigProvider";
 
-/** What a route contributes to the tab title: a page and, optionally, its section. */
 export type TitleParts = { page: TranslationKey; section?: TranslationKey } | null;
 
 const AGENT_TABS: Record<string, TranslationKey> = {
@@ -31,7 +30,6 @@ const ORG_PAGES: Record<string, TranslationKey> = {
     matrix: "element.pageTitle",
 };
 
-/** Maps a pathname to the translation keys of its title; `null` falls back to the generic one. */
 export function titlePartsFor(pathname: string): TitleParts {
     const segments = pathname.split("/").filter(Boolean);
     const [first, orgId, area, ...rest] = segments;
@@ -85,7 +83,6 @@ export function titlePartsFor(pathname: string): TitleParts {
     }
 }
 
-/** Builds the tab title for a route in the current language. */
 export function buildDocumentTitle(pathname: string, product: string): string {
     const parts = titlePartsFor(pathname);
     if (parts === null) return translate("documentTitle.fallback", { product });
@@ -100,7 +97,6 @@ export function buildDocumentTitle(pathname: string, product: string): string {
     });
 }
 
-/** Keeps `document.title` on `<screen> · <instance name>` for the route and language in use. */
 export function useDocumentTitle(): void {
     const { pathname } = useLocation();
     const { product_name: product } = useUiConfig();

@@ -44,10 +44,6 @@ function statusOf(state: ChannelIntegration): { key: TranslationKey; tone: SofaS
     return { key: "agentServiceTab.disconnected", tone: "muted" };
 }
 
-/**
- * One channel as a compact row: tinted icon, name over status, and a single
- * quiet action on the right (Connect / Configure, or Manage once it exists).
- */
 export function ChannelCard({ state, onManage }: ChannelCardProps) {
     const { translate } = useI18n();
     const status = statusOf(state);

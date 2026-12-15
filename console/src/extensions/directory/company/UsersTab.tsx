@@ -138,10 +138,6 @@ function rolesForOrganization(
     orgs: readonly { id: string; external_tenant_id?: string | null }[],
 ): string[] {
     if (user === null || user === undefined) return [];
-    // `orgId` is the Console organization id from the route. A human session
-    // carries the identity organizations in `user.organizations`, so the
-    // bridge is the Console `external_tenant_id`; a token session or a legacy
-    // instance without the bridge still matches the id directly.
     const tenant =
         orgs.find((candidate) => candidate.id === orgId)?.external_tenant_id ?? "";
     const organization = user.organizations.find(

@@ -146,7 +146,6 @@ export function SnippetPanel({
                         <div className="poph-knw__snippet-top">
                             <div className="poph-knw__snippet-heading">
                                 <h3 className="poph-knw__snippet-title">
-                                    {/* Covers the whole card (see ::after): a click anywhere edits. */}
                                     <button
                                         type="button"
                                         className="poph-knw__snippet-open"

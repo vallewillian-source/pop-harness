@@ -33,7 +33,6 @@ export function errorDetail(error: unknown): string | undefined {
     return String(error);
 }
 
-/** Shown only after a short wait, so a fast load does not flash the placeholder. */
 export function InboxListSkeleton() {
     const { translate: t } = useI18n();
     const visible = useDelayedVisible();

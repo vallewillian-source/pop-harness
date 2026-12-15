@@ -15,11 +15,6 @@
     padding-top: 80px;
 }
 
-/*
- * The assistant header is the Console PageHeader: avatar, name and switcher,
- * then one quiet status line ("● Ativo · WhatsApp"); actions on the right and
- * the tabs below, whose rule is the only divider.
- */
 .poph-ag .poph-ag__avatar.sofa-avatar {
     padding: 3px;
     border: 1px solid var(--pop-identity-agents);
@@ -208,10 +203,6 @@
     }
 }
 
-/*
- * Phones: the name keeps the whole first line (the avatar steps out) and the
- * status line drops below it, so a long name is never squeezed by the meta.
- */
 @media (max-width: 600px) {
     .poph-ag .poph-page-header__leading {
         display: none;

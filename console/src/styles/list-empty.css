@@ -51,7 +51,6 @@
     grid-row: 2;
 }
 
-/* The message is as wide as its title; the description wraps inside that width. */
 .poph-list-empty--welcome .poph-list-empty__message,
 .poph-list-empty--result .poph-list-empty__message {
     width: fit-content;

@@ -3,30 +3,17 @@ import { IconChevronDown } from "@sofacoding/sofa-ui";
 import "../styles/page-header.css";
 
 export type PageHeaderProps = {
-    /**
-     * The screen name, always the same text as its item in the side menu; on
-     * the page of one record (an assistant), that record's name.
-     */
     title: string;
-    /** A small mark before the title, such as the record's avatar. */
     leading?: ReactNode;
-    /** A compact control right after the title, such as a record switcher. */
     titleAddon?: ReactNode;
-    /** Item count shown next to the title; hidden when absent or zero. */
     count?: number;
-    /** What the count means, read by screen readers instead of the bare number. */
     countLabel?: string;
-    /** Extra details beside the title (a tag, a status). */
     meta?: ReactNode;
-    /** Buttons on the right of the title line, primary last. */
     actions?: ReactNode;
-    /** Tabs below the title line; their rule is the header's only divider. */
     tabs?: ReactNode;
-    /** Extra class for screen-level tweaks. */
     className?: string;
 };
 
-/** The single title line every Console list and settings screen starts with. */
 export function PageHeader({
     title,
     leading,
@@ -79,15 +66,11 @@ export function PageHeader({
 }
 
 export type PageHeaderButtonLabelProps = {
-    /** The full label; it stays the button's accessible name at every width. */
     label: string;
-    /** Shorter label shown on narrow screens. */
     short?: string;
-    /** Adds the chevron of a button that opens a menu. */
     menu?: boolean;
 };
 
-/** Button content for header actions: full or short label and the menu chevron. */
 export function PageHeaderButtonLabel({ label, short, menu = false }: PageHeaderButtonLabelProps) {
     return (
         <>

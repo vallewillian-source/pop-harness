@@ -92,13 +92,13 @@ function serve({ integrations, onState, onQr }: ServeOptions) {
             status: 200,
             body: { items: integrations, next_cursor: null },
         })
-        .respond("POST", `/agents/${AGENT}/test-chat/conv_sim/messages`, {
+        .respond("POST", `/agents/${AGENT}/test-chat/conv_simulation/messages`, {
             status: 200,
             stream: 'event: fim\ndata: {"text":"Simulation reply"}\n\n',
         })
         .respond("POST", `/agents/${AGENT}/test-chat`, {
             status: 200,
-            body: { id: "conv_sim" },
+            body: { id: "conv_simulation" },
         })
         .respond("GET", `/agents/${AGENT}/test-chat`, {
             status: 200,

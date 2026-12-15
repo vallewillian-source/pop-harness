@@ -18,7 +18,6 @@ export type CompanyHeaderProps = {
     tab: string;
     onChangeTab: (tab: string) => void;
     admin: boolean;
-    /** Advanced mode shows the company slug next to the title. */
     advanced: boolean;
     extensionTabs?: readonly ExtensionCompanyTab[];
 };

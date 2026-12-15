@@ -1,7 +1,3 @@
-/*
- * Mini button: a step below SofaUI `sm` (32 px) for quiet actions that sit inside
- * small, centred blocks such as list empty states. Colours stay with the variant.
- */
 .sofa-button.poph-button-mini {
     --poph-button-mini-height: calc(var(--pop-spacing-3xl) + var(--pop-spacing-micro));
 
@@ -15,7 +11,6 @@
     font-size: var(--pop-font-size-body-sm);
 }
 
-/* Touch screens keep a comfortable target. */
 @media (pointer: coarse) {
     .sofa-button.poph-button-mini {
         --poph-button-mini-height: calc(var(--pop-spacing-3xl) + var(--pop-spacing-md));

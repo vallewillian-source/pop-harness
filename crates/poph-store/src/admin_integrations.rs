@@ -7,7 +7,6 @@ use poph_types::{AgentId, DomainError, IntegrationId, OrgId};
 use rusqlite::{OptionalExtension, Row, params};
 use serde_json::Value;
 
-/// Configuration key the Console reads to show the connected number.
 pub const WHATSAPP_PHONE_FIELD: &str = "phone";
 
 #[derive(Debug, Default)]
@@ -296,13 +295,6 @@ impl Store {
         })
     }
 
-    /// Mirrors the number Evolution reports for a connected instance into the
-    /// integration configuration, so the Console surfaces that read
-    /// `configuration.phone` stop answering "number not registered".
-    ///
-    /// The version is deliberately not bumped: this mirrors a read-only field in
-    /// the background, and bumping it would invalidate the `If-Match` of an
-    /// edit the operator already has open.
     pub fn set_integration_phone(
         &self,
         org: OrgId,

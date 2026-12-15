@@ -1005,7 +1005,6 @@
     }
 }
 
-/* Same content ceiling as the Home: above 1920 the thread column grows to 1440. */
 @media (min-width: 1921px) {
     .poph-inbox {
         --poph-content-width: 1440px;

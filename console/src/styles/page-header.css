@@ -1,9 +1,3 @@
-/*
- * The one header of the Console list and settings screens: a single line with
- * the title (plus count or meta) on the left and the actions on the right,
- * optionally followed by tabs. The line is as tall as an md button, so screens
- * with and without actions start their content at the same y.
- */
 
 .poph-page-header {
     display: flex;
@@ -36,7 +30,6 @@
     margin-right: var(--pop-spacing-xs);
 }
 
-/* Title plus its addon: one unit that shrinks (ellipsis) instead of wrapping. */
 .poph-page-header__title-group {
     display: flex;
     flex: 0 1 auto;
@@ -149,11 +142,6 @@
         display: none;
     }
 
-    /*
-     * Phones: the full screen name must fit, never "Base de con…". The title
-     * steps down to the compact title size and the actions keep only their
-     * icons (+ and the menu chevron); the full label stays the accessible name.
-     */
     .poph-page-header__title {
         font-size: var(--pop-font-size-title-md);
         line-height: var(--poph-page-title-line);

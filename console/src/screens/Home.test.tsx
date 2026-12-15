@@ -259,7 +259,7 @@ describe("Home live stages", () => {
         store.data = dataWith(1);
     });
 
-    it("shows the green hero and Operação agora, and dismisses the hero for good", async () => {
+    it("shows the green hero and the running-now panel, and dismisses the hero for good", async () => {
         const user = userEvent.setup();
         const first = renderHome();
 
@@ -528,7 +528,7 @@ describe("Home setup stages", () => {
         const data = dataWith(1);
         data.agents = [
             agent({ id: "ag_1", name: "Bia" }),
-            agent({ id: "ag_2", name: "Léo" }),
+            agent({ id: "ag_2", name: "Leo" }),
         ];
         data.integrations = {
             ag_1: [channelFor("ag_1", "disconnected")],
@@ -544,7 +544,7 @@ describe("Home setup stages", () => {
                 Array.from(view.container.querySelectorAll(".poph-hm-agent__name")).map(
                     (node) => node.textContent,
                 ),
-            ).toEqual(["Bia", "Léo"]),
+            ).toEqual(["Bia", "Leo"]),
         );
     });
 
@@ -553,7 +553,7 @@ describe("Home setup stages", () => {
         const data = dataWith(1);
         data.agents = [
             agent({ id: "ag_1", name: "Bia" }),
-            agent({ id: "ag_2", name: "Léo" }),
+            agent({ id: "ag_2", name: "Leo" }),
             agent({ id: "ag_3", name: "Ana" }),
         ];
         data.integrations = {
@@ -571,7 +571,7 @@ describe("Home setup stages", () => {
         renderHome();
 
         expect(await screen.findByRole("heading", { name: "Bia" })).toBeVisible();
-        expect(screen.getByRole("heading", { name: "Léo" })).toBeVisible();
+        expect(screen.getByRole("heading", { name: "Leo" })).toBeVisible();
         expect(screen.queryByRole("heading", { name: "Ana" })).toBeNull();
 
         await user.click(screen.getAllByRole("button", { name: /^Test on / })[0]!);
