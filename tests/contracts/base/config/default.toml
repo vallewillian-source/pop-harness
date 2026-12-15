@@ -95,3 +95,7 @@ total_bytes = 1073741824
 concurrency = 2
 per_integration_per_minute = 20
 per_integration_per_day = 500
+
+[media]
+max_file_bytes = 20971520
+backend = "disk"

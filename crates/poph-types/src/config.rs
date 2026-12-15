@@ -45,6 +45,8 @@ pub struct HarnessConfig {
     pub http_effects: HttpEffectsConfig,
     #[serde(default)]
     pub avatars: AvatarsConfig,
+    #[serde(default)]
+    pub media: MediaConfig,
 }
 
 pub const AVATAR_MAX_AGE_DAYS_CAP: u32 = 20;
@@ -199,6 +201,90 @@ impl AvatarsConfig {
 
     pub fn validate(&self) -> DomainResult<()> {
         validate_avatars(self)
+    }
+}
+
+pub const MEDIA_DEFAULT_MAX_FILE_BYTES: u64 = 20_971_520;
+pub const MEDIA_MAX_FILE_BYTES_LIMIT: u64 = 104_857_600;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum MediaBackend {
+    #[default]
+    Disk,
+    #[serde(rename = "s3")]
+    S3,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct MediaConfig {
+    pub max_file_bytes: u64,
+    pub backend: MediaBackend,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub s3: Option<MediaS3Config>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct MediaS3Config {
+    pub endpoint: String,
+    pub region: String,
+    pub bucket: String,
+    pub prefix: String,
+    pub path_style: bool,
+    pub access_key_env: String,
+    pub secret_key_env: String,
+}
+
+impl Default for MediaConfig {
+    fn default() -> Self {
+        Self {
+            max_file_bytes: MEDIA_DEFAULT_MAX_FILE_BYTES,
+            backend: MediaBackend::Disk,
+            s3: None,
+        }
+    }
+}
+
+impl Default for MediaS3Config {
+    fn default() -> Self {
+        Self {
+            endpoint: "http://127.0.0.1:9000".to_owned(),
+            region: "us-east-1".to_owned(),
+            bucket: "pop-harness-media".to_owned(),
+            prefix: String::new(),
+            path_style: true,
+            access_key_env: "POPH_MEDIA_S3_ACCESS_KEY".to_owned(),
+            secret_key_env: "POPH_MEDIA_S3_SECRET_KEY".to_owned(),
+        }
+    }
+}
+
+impl MediaConfig {
+    pub fn validate(&self) -> DomainResult<()> {
+        validate_media(self)
+    }
+
+    pub fn startup_warnings(&self) -> Vec<String> {
+        let mut warnings = Vec::new();
+        if self.backend == MediaBackend::S3
+            && let Some(s3) = &self.s3
+            && let Some((scheme, host)) = media_endpoint_parts(&s3.endpoint)
+            && scheme == "http"
+            && !media_endpoint_is_loopback(host)
+        {
+            warnings.push(format!(
+                "media.s3.endpoint uses plain HTTP to `{host}`: credentials and files travel without encryption"
+            ));
+        }
+        warnings
+    }
+}
+
+impl MediaS3Config {
+    pub fn validate(&self) -> DomainResult<()> {
+        validate_media_s3(self)
     }
 }
 
@@ -1005,6 +1091,7 @@ impl HarnessConfig {
         }
         validate_flows(&self.flows)?;
         validate_avatars(&self.avatars)?;
+        validate_media(&self.media)?;
         Ok(())
     }
 
@@ -1925,6 +2012,129 @@ fn validate_avatars(avatars: &AvatarsConfig) -> DomainResult<()> {
         }
     }
     Ok(())
+}
+
+fn validate_media(media: &MediaConfig) -> DomainResult<()> {
+    if !(1..=MEDIA_MAX_FILE_BYTES_LIMIT).contains(&media.max_file_bytes) {
+        return Err(invalid(
+            "media.max_file_bytes",
+            format!("outside the range 1 to {MEDIA_MAX_FILE_BYTES_LIMIT}"),
+        ));
+    }
+    if media.backend != MediaBackend::S3 {
+        return Ok(());
+    }
+    let Some(s3) = &media.s3 else {
+        return Err(invalid("media.s3", "required when media.backend is \"s3\""));
+    };
+    validate_media_s3(s3)
+}
+
+fn validate_media_s3(s3: &MediaS3Config) -> DomainResult<()> {
+    if media_endpoint_parts(&s3.endpoint).is_none() {
+        return Err(invalid(
+            "media.s3.endpoint",
+            "use an http(s) base URL without path, query or userinfo",
+        ));
+    }
+    if s3.region.trim().is_empty() {
+        return Err(invalid("media.s3.region", "inform the region"));
+    }
+    if s3.bucket.trim().is_empty() {
+        return Err(invalid("media.s3.bucket", "inform the bucket name"));
+    }
+    if s3.prefix.starts_with('/') {
+        return Err(invalid("media.s3.prefix", "cannot start with a slash"));
+    }
+    if !valid_env_name(&s3.access_key_env) {
+        return Err(invalid(
+            "media.s3.access_key_env",
+            "must be the name of an environment variable (letters, digits and `_`, starting with a letter or `_`)",
+        ));
+    }
+    if !valid_env_name(&s3.secret_key_env) {
+        return Err(invalid(
+            "media.s3.secret_key_env",
+            "must be the name of an environment variable (letters, digits and `_`, starting with a letter or `_`)",
+        ));
+    }
+    Ok(())
+}
+
+fn media_endpoint_parts(endpoint: &str) -> Option<(&str, &str)> {
+    let endpoint = endpoint.trim();
+    if endpoint.is_empty() || endpoint.chars().any(char::is_whitespace) {
+        return None;
+    }
+    let (scheme, rest) = if let Some(rest) = endpoint.strip_prefix("https://") {
+        ("https", rest)
+    } else {
+        ("http", endpoint.strip_prefix("http://")?)
+    };
+    let rest = rest.strip_suffix('/').unwrap_or(rest);
+    if rest.is_empty()
+        || rest.contains('/')
+        || rest.contains('?')
+        || rest.contains('#')
+        || rest.contains('@')
+    {
+        return None;
+    }
+    let host = if let Some(after_open) = rest.strip_prefix('[') {
+        let (host, port_part) = after_open.split_once(']')?;
+        if host.is_empty() {
+            return None;
+        }
+        if !port_part.is_empty() {
+            let port = port_part.strip_prefix(':')?;
+            if !valid_media_port(port) {
+                return None;
+            }
+        }
+        if host.parse::<std::net::Ipv6Addr>().is_err() {
+            return None;
+        }
+        host
+    } else if let Some((host, port)) = rest.split_once(':') {
+        if host.is_empty() || !valid_media_port(port) {
+            return None;
+        }
+        if !valid_media_hostname(host) {
+            return None;
+        }
+        host
+    } else {
+        if !valid_media_hostname(rest) {
+            return None;
+        }
+        rest
+    };
+    Some((scheme, host))
+}
+
+fn valid_media_hostname(host: &str) -> bool {
+    !host.is_empty()
+        && !host.starts_with('.')
+        && !host.ends_with('.')
+        && !host.contains("..")
+        && host
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'-')
+}
+
+fn valid_media_port(port: &str) -> bool {
+    !port.is_empty()
+        && port.len() <= 5
+        && port.bytes().all(|byte| byte.is_ascii_digit())
+        && port.parse::<u16>().is_ok_and(|number| number != 0)
+}
+
+fn media_endpoint_is_loopback(host: &str) -> bool {
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    host.parse::<IpAddr>()
+        .is_ok_and(|address| address.is_loopback())
 }
 
 fn valid_avatar_host(host: &str) -> bool {
@@ -3835,5 +4045,259 @@ mod flows_tests {
             ..AvatarsConfig::default()
         };
         assert_eq!(local.validate(), Ok(()));
+    }
+}
+
+#[cfg(test)]
+mod media_tests {
+    use super::*;
+
+    fn s3_config(endpoint: &str, prefix: &str) -> MediaConfig {
+        MediaConfig {
+            backend: MediaBackend::S3,
+            s3: Some(MediaS3Config {
+                endpoint: endpoint.to_owned(),
+                prefix: prefix.to_owned(),
+                ..MediaS3Config::default()
+            }),
+            ..MediaConfig::default()
+        }
+    }
+
+    #[test]
+    fn media_defaults_match_the_prd() {
+        let config = HarnessConfig::default();
+        assert_eq!(config.media.max_file_bytes, 20_971_520);
+        assert_eq!(config.media.backend, MediaBackend::Disk);
+        assert!(config.media.s3.is_none());
+        assert_eq!(config.validate(), Ok(()));
+        let s3 = MediaS3Config::default();
+        assert_eq!(s3.endpoint, "http://127.0.0.1:9000");
+        assert_eq!(s3.region, "us-east-1");
+        assert_eq!(s3.bucket, "pop-harness-media");
+        assert_eq!(s3.prefix, "");
+        assert!(s3.path_style);
+        assert_eq!(s3.access_key_env, "POPH_MEDIA_S3_ACCESS_KEY");
+        assert_eq!(s3.secret_key_env, "POPH_MEDIA_S3_SECRET_KEY");
+        assert_eq!(s3.validate(), Ok(()));
+        let json = serde_json::to_string(&config).expect("serialize");
+        assert!(json.contains("\"media\""), "{json}");
+        assert!(json.contains("\"backend\":\"disk\""), "{json}");
+    }
+
+    #[test]
+    fn media_bounds_accept_one_and_the_maximum_and_reject_outside() {
+        for value in [1, 20_971_520, 104_857_600] {
+            let mut config = HarnessConfig::default();
+            config.media.max_file_bytes = value;
+            assert_eq!(config.validate(), Ok(()), "{value}");
+        }
+        for value in [0, 104_857_601] {
+            let mut config = HarnessConfig::default();
+            config.media.max_file_bytes = value;
+            match config.validate() {
+                Err(DomainError::Validation { field, reason }) => {
+                    assert_eq!(field, "media.max_file_bytes");
+                    assert!(reason.contains("1 to 104857600"), "{reason}");
+                    assert!(
+                        !reason.contains(&format!("{value} ")),
+                        "the message must not repeat the value: {reason}"
+                    );
+                }
+                other => panic!("expected validation error for {value}, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn media_unknown_keys_are_rejected_in_both_sections() {
+        let error = serde_json::from_str::<HarnessConfig>(
+            r#"{"media": {"max_file_bytes": 100, "doesnotexist": 1}}"#,
+        )
+        .expect_err("unknown media key");
+        assert!(error.to_string().contains("doesnotexist"), "{error}");
+        let error = serde_json::from_str::<HarnessConfig>(
+            r#"{"media": {"backend": "s3", "s3": {"bucket": "b", "doesnotexist": 1}}}"#,
+        )
+        .expect_err("unknown media.s3 key");
+        assert!(error.to_string().contains("doesnotexist"), "{error}");
+        let error = serde_json::from_str::<HarnessConfig>(r#"{"media": {"backend": "ftp"}}"#)
+            .expect_err("invalid backend");
+        assert!(error.to_string().contains("ftp"), "{error}");
+    }
+
+    #[test]
+    fn media_s3_backend_requires_the_section() {
+        let mut config = HarnessConfig::default();
+        config.media.backend = MediaBackend::S3;
+        match config.validate() {
+            Err(DomainError::Validation { field, .. }) => assert_eq!(field, "media.s3"),
+            other => panic!("expected validation error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn media_s3_validation_names_the_field_without_the_value() {
+        let cases: Vec<(MediaS3Config, &'static str)> = vec![
+            (
+                MediaS3Config {
+                    endpoint: String::new(),
+                    ..MediaS3Config::default()
+                },
+                "media.s3.endpoint",
+            ),
+            (
+                MediaS3Config {
+                    endpoint: "127.0.0.1:9000".to_owned(),
+                    ..MediaS3Config::default()
+                },
+                "media.s3.endpoint",
+            ),
+            (
+                MediaS3Config {
+                    endpoint: "http://127.0.0.1:9000/path".to_owned(),
+                    ..MediaS3Config::default()
+                },
+                "media.s3.endpoint",
+            ),
+            (
+                MediaS3Config {
+                    endpoint: "http://user:pass@127.0.0.1:9000".to_owned(),
+                    ..MediaS3Config::default()
+                },
+                "media.s3.endpoint",
+            ),
+            (
+                MediaS3Config {
+                    endpoint: "http://127.0.0.1:9000?query=1".to_owned(),
+                    ..MediaS3Config::default()
+                },
+                "media.s3.endpoint",
+            ),
+            (
+                MediaS3Config {
+                    region: " ".to_owned(),
+                    ..MediaS3Config::default()
+                },
+                "media.s3.region",
+            ),
+            (
+                MediaS3Config {
+                    bucket: String::new(),
+                    ..MediaS3Config::default()
+                },
+                "media.s3.bucket",
+            ),
+            (
+                MediaS3Config {
+                    prefix: "/media".to_owned(),
+                    ..MediaS3Config::default()
+                },
+                "media.s3.prefix",
+            ),
+            (
+                MediaS3Config {
+                    access_key_env: String::new(),
+                    ..MediaS3Config::default()
+                },
+                "media.s3.access_key_env",
+            ),
+            (
+                MediaS3Config {
+                    access_key_env: "MY KEY".to_owned(),
+                    ..MediaS3Config::default()
+                },
+                "media.s3.access_key_env",
+            ),
+            (
+                MediaS3Config {
+                    secret_key_env: String::new(),
+                    ..MediaS3Config::default()
+                },
+                "media.s3.secret_key_env",
+            ),
+        ];
+        for (s3, expected) in cases {
+            let config = HarnessConfig {
+                media: MediaConfig {
+                    backend: MediaBackend::S3,
+                    s3: Some(s3),
+                    ..MediaConfig::default()
+                },
+                ..HarnessConfig::default()
+            };
+            match config.validate() {
+                Err(DomainError::Validation { field, .. }) => assert_eq!(field, expected),
+                other => panic!("expected validation error for {expected}, got {other:?}"),
+            }
+        }
+        for endpoint in [
+            "http://127.0.0.1:9000",
+            "http://127.0.0.1:9000/",
+            "http://localhost:9000",
+            "http://[::1]:9000",
+            "https://s3.example.test",
+            "https://s3.example.test:443",
+        ] {
+            assert_eq!(
+                s3_config(endpoint, "media/").validate(),
+                Ok(()),
+                "{endpoint}"
+            );
+        }
+        assert_eq!(
+            s3_config("http://127.0.0.1:9000", "sim-1/").validate(),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn media_plain_http_to_non_loopback_logs_a_warning() {
+        for endpoint in ["http://minio.example:9000", "http://10.0.0.5:9000"] {
+            let config = s3_config(endpoint, "");
+            let warnings = config.startup_warnings();
+            assert_eq!(warnings.len(), 1, "{endpoint}: {warnings:?}");
+            assert!(warnings[0].contains("media.s3.endpoint"), "{warnings:?}");
+            assert!(warnings[0].to_lowercase().contains("http"), "{warnings:?}");
+            let harness = HarnessConfig {
+                media: config,
+                ..HarnessConfig::default()
+            };
+            assert_eq!(harness.validate(), Ok(()));
+        }
+        for endpoint in [
+            "http://127.0.0.1:9000",
+            "http://localhost:9000",
+            "http://[::1]:9000",
+            "https://minio.example:9000",
+        ] {
+            let config = s3_config(endpoint, "");
+            assert!(
+                config.startup_warnings().is_empty(),
+                "{endpoint}: {:?}",
+                config.startup_warnings()
+            );
+        }
+        let disk = MediaConfig {
+            s3: Some(MediaS3Config {
+                endpoint: "http://minio.example:9000".to_owned(),
+                ..MediaS3Config::default()
+            }),
+            ..MediaConfig::default()
+        };
+        assert!(disk.startup_warnings().is_empty());
+        assert_eq!(disk.validate(), Ok(()));
+    }
+
+    #[test]
+    fn media_debug_never_contains_secret_values() {
+        let config = HarnessConfig {
+            media: s3_config("http://127.0.0.1:9000", ""),
+            ..HarnessConfig::default()
+        };
+        let text = format!("{:?}", config.media);
+        assert!(!text.contains("secret-value"), "{text}");
+        assert!(!text.contains("access-value"), "{text}");
+        assert!(text.contains("POPH_MEDIA_S3_SECRET_KEY"), "{text}");
     }
 }

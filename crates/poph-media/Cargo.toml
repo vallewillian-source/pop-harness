@@ -1,0 +1,26 @@
+[package]
+name = "poph-media"
+description = "POP Harness media store: S3/MinIO client with SigV4 and the Disk or S3 media store."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+poph-types = { path = "../poph-types" }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
+rusty-s3.workspace = true
+futures = "0.3"
+thiserror.workspace = true
+url = "2"
+
+[dev-dependencies]
+jiff = { version = "1", default-features = false, features = ["std"] }
+serde_json.workspace = true
+sha2 = "0.11"
+tempfile = "3"
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "time"] }
+
+[lints]
+workspace = true
