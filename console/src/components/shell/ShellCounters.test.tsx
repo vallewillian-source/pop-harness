@@ -325,3 +325,41 @@ describe("console shell conversation menu badge", () => {
         await waitFor(() => expect(link).toHaveTextContent("2"));
     });
 });
+
+describe("console shell avatar events", () => {
+    it("ignores conversation.avatar events and does not refresh counters or unread", async () => {
+        prepareSession();
+        const fake = server().install();
+        const view = render(tree("/orgs/org_1/inbox"));
+
+        await screen.findByRole("link", { name: /^Reception/ });
+        await waitFor(() =>
+            expect(
+                fake.callsFor("GET", "/conversations/department-counts"),
+            ).toHaveLength(1),
+        );
+        await waitFor(() =>
+            expect(fake.callsFor("GET", "/conversations?limit=1")).toHaveLength(1),
+        );
+
+        orgEvents.current = {
+            events: [
+                {
+                    id: 1,
+                    kind: "conversation.avatar",
+                    conversationId: "conv_1",
+                    data: { kind: "contact", version: "v2" },
+                },
+            ],
+            lastEventId: 1,
+            unreadTotal: 0,
+        };
+        view.rerender(tree("/orgs/org_1/inbox"));
+        await new Promise((resolve) => setTimeout(resolve, 300));
+
+        expect(
+            fake.callsFor("GET", "/conversations/department-counts"),
+        ).toHaveLength(1);
+        expect(fake.callsFor("GET", "/conversations?limit=1")).toHaveLength(1);
+    });
+});

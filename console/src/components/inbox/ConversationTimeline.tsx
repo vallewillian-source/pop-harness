@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef } from "react";
 import { SofaButton, SofaErrorState, SofaSkeleton } from "@sofacoding/sofa-ui";
+import type { MessageAvatarVersions } from "../../api/avatars";
 import type { ConversationMessage as Message } from "../../api/conversation";
 import { useI18n } from "../../i18n";
 import { messageSide, unreadDividerIndex } from "./conversationData";
@@ -34,6 +35,7 @@ export type ConversationTimelineProps = {
     unreadMarker: string | null;
     viewerId: string | null;
     channel: string | null;
+    avatarVersions?: MessageAvatarVersions;
     streaming: { agentName: string; tools: string[] } | null;
     names: { client: string; agent: string; actor: string };
     reactions?: TimelineReactionControls;
@@ -53,6 +55,7 @@ export function ConversationTimeline({
     unreadMarker,
     viewerId,
     channel,
+    avatarVersions,
     streaming,
     names,
     reactions,
@@ -160,6 +163,7 @@ export function ConversationTimeline({
                                 agentName={names.agent}
                                 actorName={names.actor}
                                 channel={channel}
+                                avatarVersions={avatarVersions}
                                 reactions={
                                     reactions === undefined
                                         ? undefined

@@ -5,12 +5,35 @@ export const ORG_EVENT_CONVERSATION_UPDATED = "conversation.updated";
 export const ORG_EVENT_ASSIGNMENT_CHANGED = "assignment.changed";
 export const ORG_EVENT_READ_UPDATED = "read.updated";
 export const ORG_EVENT_MESSAGE_REACTIONS = "message.reactions";
+export const ORG_EVENT_CONVERSATION_AVATAR = "conversation.avatar";
 
 export type ReactionEventRef = {
     conversationId: string;
     messageId: string;
     revision: number;
 };
+
+export type AvatarEventRef = {
+    conversationId: string;
+    kind: "contact" | "account";
+    version: string | null;
+};
+
+export function parseAvatarEvent(event: OrgEvent): AvatarEventRef | null {
+    if (event.kind !== ORG_EVENT_CONVERSATION_AVATAR) return null;
+    const conversationId = event.conversationId;
+    if (typeof conversationId !== "string" || conversationId === "") return null;
+    const rawPayload = event.data["payload"];
+    const payload = isPlainObject(rawPayload) ? rawPayload : event.data;
+    const kind = payload["kind"];
+    if (kind !== "contact" && kind !== "account") return null;
+    const rawVersion = payload["version"];
+    if (rawVersion === null) {
+        return { conversationId, kind, version: null };
+    }
+    if (typeof rawVersion !== "string" || rawVersion === "") return null;
+    return { conversationId, kind, version: rawVersion };
+}
 
 export function parseReactionEvent(event: OrgEvent): ReactionEventRef | null {
     if (event.kind !== ORG_EVENT_MESSAGE_REACTIONS) return null;

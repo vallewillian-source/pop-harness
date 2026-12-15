@@ -19,6 +19,7 @@ import {
     ORG_EVENT_ASSIGNMENT_CHANGED,
     ORG_EVENT_MESSAGE_CREATED,
     ORG_EVENT_READ_UPDATED,
+    parseAvatarEvent,
     type OrgEvent,
 } from "../../api/events";
 import { useOrgEvents } from "../../hooks/useOrgEvents";
@@ -120,10 +121,17 @@ function ExternalInboxList() {
     });
     const processedEvent = useRef(0);
     const refreshList = list.refresh;
+    const applyListAvatar = list.applyAvatar;
     useEffect(() => {
         const fresh = feed.events.filter((event) => event.id > processedEvent.current);
         if (fresh.length === 0) return;
         processedEvent.current = fresh[fresh.length - 1]?.id ?? processedEvent.current;
+        for (const event of fresh) {
+            const avatar = parseAvatarEvent(event);
+            if (avatar !== null) {
+                applyListAvatar(avatar.conversationId, avatar.kind, avatar.version);
+            }
+        }
         const relevant = fresh.some(
             (event) =>
                 event.kind === ORG_EVENT_MESSAGE_CREATED ||
@@ -133,7 +141,7 @@ function ExternalInboxList() {
         if (!relevant) return;
         const timer = globalThis.setTimeout(() => refreshList(), 200);
         return () => globalThis.clearTimeout(timer);
-    }, [feed.events, refreshList]);
+    }, [feed.events, refreshList, applyListAvatar]);
 
     const actorId = session?.user?.id ?? null;
     const actorName = session?.user?.display_name ?? "";

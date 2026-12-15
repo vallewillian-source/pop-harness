@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { clearAvatarCache } from "../../api/avatars";
+import { setToken } from "../../api/client";
 import { ConversationView } from "./ConversationView";
-import { FakeServer, apiError } from "../../testing/server";
+import { FakeServer, apiError, type Call } from "../../testing/server";
 
 type FakeSession = {
     token: string;
@@ -124,6 +126,13 @@ type ServerOptions = {
     readStatus?: number;
     showStatus?: number;
     sendStatus?: number;
+    events?: ReadableStream<Uint8Array>;
+    avatar?: (call: Call) => {
+        status: number;
+        text?: string;
+        headers?: Record<string, string>;
+        body?: unknown;
+    };
 };
 
 function install(options: ServerOptions = {}) {
@@ -209,7 +218,11 @@ function install(options: ServerOptions = {}) {
             status: 200,
             body: { items: [], next_cursor: null },
         })
-        .respond("GET", "/events", { status: 200, stream: openStream() })
+        .respond("GET", "/events", { status: 200, stream: options.events ?? openStream() })
+        .respond("GET", `/conversations/${CONVERSATION}/avatar`, (call) => {
+            if (options.avatar !== undefined) return options.avatar(call);
+            return { status: 404, body: { code: "avatar_unavailable", message: "no avatar" } };
+        })
         .respond("GET", `/conversations/${CONVERSATION}`, {
             status: options.showStatus ?? 200,
             body: options.showStatus === 403
@@ -231,9 +244,29 @@ function build() {
     );
 }
 
+const createObjectURL = vi.fn();
+const revokeObjectURL = vi.fn();
+let objectUrlSequence = 0;
+
 beforeEach(() => {
     currentCanWrite = true;
     window.localStorage.clear();
+    objectUrlSequence = 0;
+    createObjectURL.mockReset();
+    createObjectURL.mockImplementation(() => `blob:avatar-${++objectUrlSequence}`);
+    revokeObjectURL.mockReset();
+    Object.defineProperty(URL, "createObjectURL", {
+        configurable: true,
+        writable: true,
+        value: createObjectURL,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+        configurable: true,
+        writable: true,
+        value: revokeObjectURL,
+    });
+    clearAvatarCache();
+    setToken("poph_test_token");
     currentSession = {
         token: "poph_teste",
         scope: "org",
@@ -252,8 +285,39 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    clearAvatarCache();
+    setToken(null);
     vi.unstubAllGlobals();
 });
+
+function avatarBytes(call: Call) {
+    const version = new URLSearchParams(call.url.split("?")[1] ?? "").get("v") ?? "v1";
+    return {
+        status: 200,
+        text: `image-${version}`,
+        headers: {
+            "content-type": "image/png",
+            "cache-control": "private, max-age=60",
+            etag: `"${version}"`,
+        },
+    };
+}
+
+function detailCalls(server: FakeServer): number {
+    return server.calls.filter(
+        (call) =>
+            call.method === "GET" &&
+            call.url.endsWith(`/conversations/${CONVERSATION}`),
+    ).length;
+}
+
+function messageCalls(server: FakeServer): number {
+    return server.calls.filter(
+        (call) =>
+            call.method === "GET" &&
+            call.url.includes(`/conversations/${CONVERSATION}/messages`),
+    ).length;
+}
 
 describe("conversation view", () => {
     it("renders the history with author, origin and time", async () => {
@@ -501,5 +565,169 @@ describe("conversation view", () => {
 
         expect(await screen.findByText("You do not have access to this department")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Back to Inbox" })).toBeInTheDocument();
+    });
+
+    it("updates contact and account photos in place from conversation.avatar events without refetching or moving scroll", async () => {
+        const encoder = new TextEncoder();
+        let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+        const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+                streamController = controller;
+            },
+        });
+        const server = install({
+            conversation: conversation({
+                integration_id: "int_1",
+                external_peer: "5511000000000",
+                avatar_version: "v1",
+                account_avatar_version: "a1",
+            }),
+            messages: [
+                ...MESSAGES,
+                message({
+                    id: "msg_4",
+                    direction: "out",
+                    role: "assistant",
+                    origin: "device",
+                    author_name: "Marina Souza",
+                    text: "Sent from the phone",
+                    created_at: 1_700_000_360_000,
+                }),
+            ],
+            avatar: avatarBytes,
+            events: stream,
+        });
+        const { container } = build();
+
+        const header = () => container.querySelector(".poph-conv-head__avatar") as HTMLElement;
+        const inHead = () =>
+            container.querySelector(
+                'li[data-message-id="msg_1"] .poph-conv-msg__avatar',
+            ) as HTMLElement;
+        const deviceHead = () =>
+            container.querySelector(
+                'li[data-message-id="msg_4"] .poph-conv-msg__avatar',
+            ) as HTMLElement;
+
+        await waitFor(() => {
+            expect(header().querySelector("img")?.getAttribute("src")).toBe("blob:avatar-1");
+            expect(inHead().querySelector("img")?.getAttribute("src")).toBe("blob:avatar-1");
+            expect(deviceHead().querySelector("img")?.getAttribute("src")).toBe("blob:avatar-2");
+        });
+        const detailBefore = detailCalls(server);
+        const messagesBefore = messageCalls(server);
+        expect(detailBefore).toBe(1);
+        expect(messagesBefore).toBe(1);
+        const scroller = container.querySelector(".poph-conv-scroll") as HTMLElement;
+        scroller.scrollTop = 40;
+        expect(scroller.scrollTop).toBe(40);
+
+        const send = (frame: string) => {
+            act(() => {
+                streamController?.enqueue(encoder.encode(frame));
+            });
+        };
+
+        send(
+            'id: 10\nevent: conversation.avatar\ndata: {"seq":10,"conversation_id":"conv_1","kind":"conversation.avatar","payload":{"kind":"contact","version":"v2"}}\n\n',
+        );
+        await waitFor(() => {
+            expect(header().querySelector("img")?.getAttribute("src")).toBe("blob:avatar-3");
+            expect(inHead().querySelector("img")?.getAttribute("src")).toBe("blob:avatar-3");
+        });
+        expect(deviceHead().querySelector("img")?.getAttribute("src")).toBe("blob:avatar-2");
+        expect(detailCalls(server)).toBe(detailBefore);
+        expect(messageCalls(server)).toBe(messagesBefore);
+        expect(container.querySelector(".poph-conv-loading")).toBeNull();
+        expect(scroller.scrollTop).toBe(40);
+
+        send(
+            'id: 11\nevent: conversation.avatar\ndata: {"seq":11,"conversation_id":"conv_1","kind":"conversation.avatar","payload":{"kind":"account","version":"a2"}}\n\n',
+        );
+        await waitFor(() => {
+            expect(deviceHead().querySelector("img")?.getAttribute("src")).toBe("blob:avatar-4");
+        });
+        expect(header().querySelector("img")?.getAttribute("src")).toBe("blob:avatar-3");
+        expect(detailCalls(server)).toBe(detailBefore);
+        expect(messageCalls(server)).toBe(messagesBefore);
+        expect(scroller.scrollTop).toBe(40);
+
+        send(
+            'id: 12\nevent: conversation.avatar\ndata: {"seq":12,"conversation_id":"conv_1","kind":"conversation.avatar","payload":{"kind":"contact","version":null}}\n\n',
+        );
+        await waitFor(() => {
+            expect(header().querySelector("img")).toBeNull();
+            expect(inHead().querySelector("img")).toBeNull();
+        });
+        expect(header().querySelector(".sofa-avatar__initials")).not.toBeNull();
+        expect(inHead().querySelector(".sofa-avatar__initials")).not.toBeNull();
+        expect(deviceHead().querySelector("img")?.getAttribute("src")).toBe("blob:avatar-4");
+        expect(detailCalls(server)).toBe(detailBefore);
+        expect(messageCalls(server)).toBe(messagesBefore);
+        expect(scroller.scrollTop).toBe(40);
+        expect(container.querySelector(".poph-conv-loading")).toBeNull();
+    });
+
+    it("shows the group picture in the header but never fetches photos for group messages", async () => {
+        const server = install({
+            conversation: conversation({
+                integration_id: "int_1",
+                external_peer: "120363000000000000@g.us",
+                avatar_version: "group-v1",
+                account_avatar_version: "account-v1",
+            }),
+            messages: [
+                ...MESSAGES,
+                message({
+                    id: "msg_4",
+                    direction: "out",
+                    role: "assistant",
+                    origin: "device",
+                    author_name: "Marina Souza",
+                    text: "Sent from the phone",
+                    created_at: 1_700_000_360_000,
+                }),
+            ],
+            avatar: avatarBytes,
+        });
+        const { container } = build();
+
+        await waitFor(() => {
+            expect(
+                container.querySelector(".poph-conv-head__avatar img")?.getAttribute("src"),
+            ).toBe("blob:avatar-1");
+        });
+        expect(container.querySelectorAll(".poph-conv-msg__avatar img")).toHaveLength(0);
+        expect(
+            container.querySelectorAll(".poph-conv-msg__avatar .sofa-avatar__initials").length,
+        ).toBeGreaterThan(0);
+        const calls = server.callsFor("GET", "/conversations/conv_1/avatar");
+        expect(calls).toHaveLength(1);
+        expect(calls[0]?.url).toContain("kind=contact&v=group-v1");
+        expect(calls.some((call) => call.url.includes("kind=account"))).toBe(false);
+    });
+
+    it("never fetches avatars for a site conversation", async () => {
+        const server = install({
+            conversation: conversation({
+                channel: "site",
+                external_peer: null,
+                integration_id: null,
+                avatar_version: "ignored",
+                account_avatar_version: "ignored-account",
+            }),
+            avatar: avatarBytes,
+        });
+        const { container } = build();
+
+        expect(
+            await screen.findByRole("heading", { level: 1, name: "Ana Paula" }),
+        ).toBeInTheDocument();
+        await waitFor(() => {
+            expect(container.querySelectorAll(".poph-conv-msg").length).toBeGreaterThan(0);
+        });
+        expect(container.querySelectorAll(".poph-conv-head__avatar img")).toHaveLength(0);
+        expect(container.querySelectorAll(".poph-conv-msg__avatar img")).toHaveLength(0);
+        expect(server.callsFor("GET", "/conversations/conv_1/avatar")).toHaveLength(0);
     });
 });

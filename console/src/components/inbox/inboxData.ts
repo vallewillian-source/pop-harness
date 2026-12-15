@@ -3,6 +3,8 @@ import type { Department } from "../../api/structure";
 import { listStructure } from "../../api/structure";
 import {
     listConversations,
+    patchConversationAvatars,
+    type ConversationAvatarKind,
     type InboxConversation,
     type InboxCounts,
     type InboxPage,
@@ -258,6 +260,11 @@ export type UseInboxConversations = InboxListState & {
     reload: () => void;
     refresh: () => void;
     loadMore: () => void;
+    applyAvatar: (
+        conversationId: string,
+        kind: ConversationAvatarKind,
+        version: string | null,
+    ) => void;
 };
 
 export function useInboxConversations(
@@ -350,6 +357,22 @@ export function useInboxConversations(
             });
     }, [orgId, query, state.nextCursor, loadingMore]);
 
+    const applyAvatar = useCallback(
+        (conversationId: string, kind: ConversationAvatarKind, version: string | null) => {
+            setState((previous) => {
+                const items = patchConversationAvatars(
+                    previous.items,
+                    conversationId,
+                    kind,
+                    version,
+                );
+                if (items === previous.items) return previous;
+                return { ...previous, items };
+            });
+        },
+        [],
+    );
+
     return {
         items: state.items,
         counts: state.counts,
@@ -360,6 +383,7 @@ export function useInboxConversations(
         reload,
         refresh,
         loadMore,
+        applyAvatar,
     };
 }
 

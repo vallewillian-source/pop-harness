@@ -12,9 +12,16 @@ import {
     transferConversation,
     type ConversationAttachment,
 } from "../../api/conversation";
-import { ORG_EVENT_READ_UPDATED, parseReactionEvent } from "../../api/events";
+import {
+    ORG_EVENT_CONVERSATION_AVATAR,
+    ORG_EVENT_READ_UPDATED,
+    parseAvatarEvent,
+    parseReactionEvent,
+} from "../../api/events";
+import { isGroupPeer, normalizeAvatarVersion } from "../../api/avatars";
 import {
     markConversationRead,
+    patchConversationAvatar,
     type InboxConversation,
 } from "../../api/inbox";
 import { useOrgEvents } from "../../hooks/useOrgEvents";
@@ -77,6 +84,8 @@ export function ConversationView() {
 
     const detail = useConversationDetail(orgId, conversationId);
     const conversation = detail.conversation;
+    const liveConversation = useRef<InboxConversation | null>(conversation);
+    liveConversation.current = conversation;
     const departments = useInboxDepartments(orgId);
 
     const messages = useConversationMessages(orgId, conversationId);
@@ -125,6 +134,8 @@ export function ConversationView() {
         departmentId === null
             ? ""
             : (departments.find((item) => item.id === departmentId)?.name ?? "");
+    const groupConversation =
+        conversation !== null && isGroupPeer(conversation.external_peer);
     const channel = conversation === null ? null : channelKey(conversation.channel);
     const channelLabel =
         conversation === null
@@ -179,6 +190,24 @@ export function ConversationView() {
         onEvent: (event) => {
             if (event.conversationId !== conversationId) return;
             if (event.kind === ORG_EVENT_READ_UPDATED) return;
+            if (event.kind === ORG_EVENT_CONVERSATION_AVATAR) {
+                const avatar = parseAvatarEvent(event);
+                if (avatar !== null) {
+                    const current = liveConversation.current;
+                    if (current !== null) {
+                        const patched = patchConversationAvatar(
+                            current,
+                            avatar.kind,
+                            avatar.version,
+                        );
+                        if (patched !== current) {
+                            liveConversation.current = patched;
+                            detail.apply(patched);
+                        }
+                    }
+                }
+                return;
+            }
             const reactionRef = parseReactionEvent(event);
             if (reactionRef !== null) {
                 reactions.noteEvent(reactionRef);
@@ -411,6 +440,14 @@ export function ConversationView() {
                 unreadMarker={openMarker}
                 viewerId={actorId}
                 channel={conversation.channel}
+                avatarVersions={{
+                    contact: groupConversation
+                        ? null
+                        : normalizeAvatarVersion(conversation.avatar_version),
+                    account: groupConversation
+                        ? null
+                        : normalizeAvatarVersion(conversation.account_avatar_version),
+                }}
                 streaming={
                     streamingActive
                         ? {

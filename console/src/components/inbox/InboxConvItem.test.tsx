@@ -1,8 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
+import { clearAvatarCache } from "../../api/avatars";
+import { setToken } from "../../api/client";
 import type { InboxConversation } from "../../api/inbox";
+import { FakeServer } from "../../testing/server";
 import { InboxConvItem } from "./InboxConvItem";
 
 const NOW = Date.now();
@@ -31,6 +34,35 @@ function conversation(overrides: Partial<InboxConversation> = {}): InboxConversa
         ...overrides,
     };
 }
+
+const createObjectURL = vi.fn();
+const revokeObjectURL = vi.fn();
+let objectUrlSequence = 0;
+
+beforeEach(() => {
+    objectUrlSequence = 0;
+    createObjectURL.mockReset();
+    createObjectURL.mockImplementation(() => `blob:avatar-${++objectUrlSequence}`);
+    revokeObjectURL.mockReset();
+    Object.defineProperty(URL, "createObjectURL", {
+        configurable: true,
+        writable: true,
+        value: createObjectURL,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+        configurable: true,
+        writable: true,
+        value: revokeObjectURL,
+    });
+    clearAvatarCache();
+    setToken("poph_test_token");
+});
+
+afterEach(() => {
+    clearAvatarCache();
+    setToken(null);
+    vi.unstubAllGlobals();
+});
 
 type ItemOptions = {
     selected?: boolean;
@@ -201,5 +233,162 @@ describe("InboxConvItem", () => {
 
         expect(assume).toHaveBeenCalledTimes(1);
         expect(assume.mock.calls[0]?.[0]).toMatchObject({ id: "conv_1" });
+    });
+});
+
+function avatarServer() {
+    return new FakeServer()
+        .respond("GET", "/avatar", (call) => ({
+            status: 200,
+            text: call.url.includes("v=v2") ? "second" : "first",
+            headers: {
+                "content-type": "image/png",
+                "cache-control": "private, max-age=60",
+                etag: call.url.includes("v=v2") ? '"v2"' : '"v1"',
+            },
+        }))
+        .install();
+}
+
+describe("InboxConvItem avatars", () => {
+    it("shows the contact picture from the avatar route with the neutral 32px ring", async () => {
+        const server = avatarServer();
+        const { container } = renderItem(
+            conversation({
+                integration_id: "int_1",
+                external_peer: "5511000000000",
+                avatar_version: "v1",
+            }),
+        );
+        await waitFor(() => {
+            expect(container.querySelector(".poph-conv-item__avatar img")).not.toBeNull();
+        });
+        const avatar = container.querySelector(".poph-conv-item__avatar") as HTMLElement;
+        const image = avatar.querySelector("img") as HTMLImageElement;
+        expect(image.getAttribute("src")).toBe("blob:avatar-1");
+        expect(image).toHaveAttribute("alt", "");
+        expect(avatar.style.width).toBe("32px");
+        expect(avatar.style.height).toBe("32px");
+        expect(avatar.style.getPropertyValue("--pop-screen-identity")).toBe("");
+        const calls = server.callsFor("GET", "/conversations/conv_1/avatar");
+        expect(calls).toHaveLength(1);
+        expect(calls[0]?.url).toContain("kind=contact&v=v1");
+        expect(calls[0]?.headers.authorization).toBe("Bearer poph_test_token");
+        expect(calls[0]?.url).not.toMatch(/https?:|whatsapp|facebook|pps\.whatsapp\.net/i);
+    });
+
+    it("deduplicates one fetch across 20 list rows of the same contact and uses the group picture", async () => {
+        const server = avatarServer();
+        const item = conversation({
+            integration_id: "int_1",
+            external_peer: "120363000000000000@g.us",
+            client_name: "Reception Team",
+            avatar_version: "group-v1",
+        });
+        const { container } = render(
+            <MemoryRouter>
+                <ul>
+                    {Array.from({ length: 20 }, (_, index) => (
+                        <InboxConvItem
+                            key={index}
+                            conversation={item}
+                            actorId={ACTOR}
+                            actorName="Marina Souza"
+                            now={NOW}
+                        />
+                    ))}
+                </ul>
+            </MemoryRouter>,
+        );
+        await waitFor(() => {
+            expect(container.querySelectorAll(".poph-conv-item__avatar img")).toHaveLength(20);
+        });
+        expect(server.callsFor("GET", "/avatar")).toHaveLength(1);
+        expect(server.callsFor("GET", "/avatar")[0]?.url).toContain("kind=contact&v=group-v1");
+    });
+
+    it("never fetches for site or internal conversations", () => {
+        const server = avatarServer();
+        const { container } = render(
+            <MemoryRouter>
+                <ul>
+                    <InboxConvItem
+                        conversation={conversation({
+                            id: "conv_site",
+                            channel: "site",
+                            integration_id: "int_1",
+                            external_peer: "site-peer",
+                            avatar_version: "v1",
+                        })}
+                        actorId={ACTOR}
+                        actorName="Marina Souza"
+                        now={NOW}
+                    />
+                    <InboxConvItem
+                        conversation={conversation({
+                            id: "conv_internal",
+                            channel: "internal",
+                            integration_id: "int_1",
+                            external_peer: "internal-peer",
+                            avatar_version: "v1",
+                        })}
+                        actorId={ACTOR}
+                        actorName="Marina Souza"
+                        now={NOW}
+                    />
+                </ul>
+            </MemoryRouter>,
+        );
+        expect(container.querySelectorAll(".poph-conv-item__avatar img")).toHaveLength(0);
+        expect(container.querySelectorAll(".sofa-avatar__initials")).toHaveLength(2);
+        expect(server.callsFor("GET", "/avatar")).toHaveLength(0);
+    });
+
+    it("swaps the picture when the version changes and returns to initials when it is cleared", async () => {
+        const server = avatarServer();
+        const { container, rerender } = renderItem(
+            conversation({
+                integration_id: "int_1",
+                external_peer: "5511000000000",
+                avatar_version: "v1",
+            }),
+        );
+        await waitFor(() => {
+            expect(container.querySelector(".poph-conv-item__avatar img")?.getAttribute("src")).toBe(
+                "blob:avatar-1",
+            );
+        });
+
+        const mount = (version: string | null) => (
+            <MemoryRouter>
+                <ul>
+                    <InboxConvItem
+                        conversation={conversation({
+                            integration_id: "int_1",
+                            external_peer: "5511000000000",
+                            avatar_version: version,
+                        })}
+                        actorId={ACTOR}
+                        actorName="Marina Souza"
+                        departmentName="Reception"
+                        now={NOW}
+                    />
+                </ul>
+            </MemoryRouter>
+        );
+        rerender(mount("v2"));
+        await waitFor(() => {
+            expect(container.querySelector(".poph-conv-item__avatar img")?.getAttribute("src")).toBe(
+                "blob:avatar-2",
+            );
+        });
+        expect(server.callsFor("GET", "/avatar")).toHaveLength(2);
+
+        rerender(mount(null));
+        await waitFor(() => {
+            expect(container.querySelector(".poph-conv-item__avatar img")).toBeNull();
+        });
+        expect(container.querySelector(".sofa-avatar__initials")?.textContent).toBe("AP");
+        expect(server.callsFor("GET", "/avatar")).toHaveLength(2);
     });
 });

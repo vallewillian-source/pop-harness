@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { avatarCacheSize, clearAvatarCache, requestAvatarSource } from "../api/avatars";
 import { getToken } from "../api/client";
 import { setLocale, translate } from "../i18n";
 import { SessionProvider, useSession } from "./Session";
@@ -195,6 +196,7 @@ function build() {
 }
 
 afterEach(() => {
+    clearAvatarCache();
     vi.unstubAllGlobals();
     window.sessionStorage.clear();
     window.localStorage.clear();
@@ -480,6 +482,72 @@ describe("active organization", () => {
             .callsFor("GET", "/admin/v1/orgs")
             .filter((call) => call.headers["authorization"] === `Bearer ${TOKEN_B}`);
         expect(lookups).toHaveLength(1);
+    });
+
+    it("clears cached avatar object URLs on organization switch and sign-out", async () => {
+        const createObjectURL = vi.fn();
+        const revokeObjectURL = vi.fn();
+        let sequence = 0;
+        createObjectURL.mockImplementation(() => `blob:avatar-${++sequence}`);
+        Object.defineProperty(URL, "createObjectURL", {
+            configurable: true,
+            writable: true,
+            value: createObjectURL,
+        });
+        Object.defineProperty(URL, "revokeObjectURL", {
+            configurable: true,
+            writable: true,
+            value: revokeObjectURL,
+        });
+        const location = stubLocation("https://console.example.com/orgs/org_1/inicio");
+        new FakeServer()
+            .respond("GET", "/avatar", {
+                status: 200,
+                text: "image-bytes",
+                headers: { "cache-control": "private, max-age=60", etag: '"v1"' },
+            })
+            .respond("POST", "/v1/auth/refresh", {
+                status: 200,
+                body: tenantAuth(TOKEN_A, BOTH_MEMBERSHIPS),
+            })
+            .respond("POST", "/v1/auth/switch-org", () => switchingAuth(TOKEN_B))
+            .respond("GET", "/admin/v1/orgs", (call) => ({
+                status: 200,
+                body: {
+                    items: orgsForToken((call.headers["authorization"] ?? "").replace("Bearer ", "")),
+                    next_cursor: null,
+                },
+            }))
+            .respond("POST", "/v1/auth/logout", { status: 204 })
+            .install();
+        build();
+
+        expect(await screen.findByText("human:owner:admin:admin:write")).toBeInTheDocument();
+        await requestAvatarSource({
+            orgId: "org_1",
+            conversationId: "conv_1",
+            kind: "contact",
+            version: "v1",
+        });
+        expect(avatarCacheSize()).toBe(1);
+
+        await userEvent.click(screen.getByRole("button", { name: "switch B" }));
+        await waitFor(() => expect(location.assign).toHaveBeenCalledWith("/orgs/org_2/inicio"));
+        expect(avatarCacheSize()).toBe(0);
+        expect(revokeObjectURL).toHaveBeenCalledWith("blob:avatar-1");
+
+        await requestAvatarSource({
+            orgId: "org_2",
+            conversationId: "conv_2",
+            kind: "contact",
+            version: "v2",
+        });
+        expect(avatarCacheSize()).toBe(1);
+
+        await userEvent.click(screen.getByRole("button", { name: "sign out" }));
+        await waitFor(() => expect(screen.getByTestId("probe")).toHaveTextContent("none"));
+        expect(avatarCacheSize()).toBe(0);
+        expect(revokeObjectURL).toHaveBeenCalledWith("blob:avatar-2");
     });
 
     it("keeps the current organization when the switch is refused and allows a retry", async () => {

@@ -223,13 +223,18 @@ export async function requestFlow(
 export type BinaryResponse = {
     blob: Blob;
     headers: Headers;
+    status: number;
+};
+
+export type BinaryRequestOptions = RequestOptions & {
+    headers?: HeadersInit;
 };
 
 export async function requestBytes(
     path: string,
-    options: RequestOptions = {},
+    options: BinaryRequestOptions = {},
 ): Promise<BinaryResponse> {
-    const headers = new Headers();
+    const headers = new Headers(options.headers);
 
     const send = async (): Promise<Response> => {
         try {
@@ -254,12 +259,16 @@ export async function requestBytes(
         }
     }
 
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
         const body = readBody(await response.text());
         throw responseError(response, body, options["closeSession"] ?? true);
     }
 
-    return { blob: await response.blob(), headers: response.headers };
+    return {
+        blob: response.status === 304 ? new Blob() : await response.blob(),
+        headers: response.headers,
+        status: response.status,
+    };
 }
 
 export type Health = {

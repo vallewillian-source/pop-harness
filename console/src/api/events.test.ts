@@ -3,9 +3,11 @@ import { ApiError, setToken } from "./client";
 import {
     BASE_RETRY_MS,
     MAX_RETRY_MS,
+    ORG_EVENT_CONVERSATION_AVATAR,
     ORG_EVENT_MESSAGE_REACTIONS,
     backoffDelay,
     eventsPath,
+    parseAvatarEvent,
     parseOrgEventFrame,
     parseReactionEvent,
     readOrgEvents,
@@ -170,6 +172,78 @@ describe("message.reactions events", () => {
                 conversationId: "conv_other",
             }),
         ).toBeNull();
+    });
+});
+
+describe("conversation.avatar events", () => {
+    const frame = [
+        "id: 12",
+        "event: conversation.avatar",
+        'data: {"seq":12,"org_id":"org_1","conversation_id":"conv_1","kind":"conversation.avatar","payload":{"kind":"contact","version":"abc123"},"created_at":1760000000000}',
+    ].join("\n");
+
+    it("carries the conversation, kind and version from the nested payload", () => {
+        expect(ORG_EVENT_CONVERSATION_AVATAR).toBe("conversation.avatar");
+        const event = parseOrgEventFrame(frame);
+        expect(event?.kind).toBe(ORG_EVENT_CONVERSATION_AVATAR);
+        expect(parseAvatarEvent(event!)).toEqual({
+            conversationId: "conv_1",
+            kind: "contact",
+            version: "abc123",
+        });
+    });
+
+    it("parses a null version as absent", () => {
+        const event = parseOrgEventFrame(
+            'id: 13\nevent: conversation.avatar\ndata: {"seq":13,"conversation_id":"conv_1","kind":"conversation.avatar","payload":{"kind":"contact","version":null}}',
+        );
+        expect(parseAvatarEvent(event!)).toEqual({
+            conversationId: "conv_1",
+            kind: "contact",
+            version: null,
+        });
+    });
+
+    it("accepts the account kind and flat payloads", () => {
+        const nested = parseOrgEventFrame(
+            'id: 14\nevent: conversation.avatar\ndata: {"seq":14,"conversation_id":"conv_1","kind":"conversation.avatar","payload":{"kind":"account","version":"acc1"}}',
+        );
+        expect(parseAvatarEvent(nested!)).toEqual({
+            conversationId: "conv_1",
+            kind: "account",
+            version: "acc1",
+        });
+        expect(
+            parseAvatarEvent({
+                id: 15,
+                kind: ORG_EVENT_CONVERSATION_AVATAR,
+                conversationId: "conv_1",
+                data: { kind: "contact", version: "flat1" },
+            }),
+        ).toEqual({ conversationId: "conv_1", kind: "contact", version: "flat1" });
+    });
+
+    it("ignores other kinds, unknown payload kinds and malformed payloads", () => {
+        const base: OrgEvent = {
+            id: 1,
+            kind: ORG_EVENT_CONVERSATION_AVATAR,
+            conversationId: "conv_1",
+            data: { conversation_id: "conv_1", payload: { kind: "contact", version: "v1" } },
+        };
+        expect(parseAvatarEvent({ ...base, kind: "conversation.updated" })).toBeNull();
+        expect(parseAvatarEvent({ ...base, conversationId: null })).toBeNull();
+        expect(parseAvatarEvent({ ...base, conversationId: "" })).toBeNull();
+        expect(
+            parseAvatarEvent({ ...base, data: { payload: { kind: "group", version: "v1" } } }),
+        ).toBeNull();
+        expect(parseAvatarEvent({ ...base, data: {} })).toBeNull();
+        expect(
+            parseAvatarEvent({ ...base, data: { payload: { kind: "contact", version: "" } } }),
+        ).toBeNull();
+        expect(
+            parseAvatarEvent({ ...base, data: { payload: { kind: "contact", version: 4 } } }),
+        ).toBeNull();
+        expect(parseAvatarEvent({ ...base, data: { payload: { kind: "contact" } } })).toBeNull();
     });
 });
 

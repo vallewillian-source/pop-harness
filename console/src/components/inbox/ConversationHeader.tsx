@@ -15,6 +15,8 @@ import {
     type SofaMenuItemSpec,
 } from "@sofacoding/sofa-ui";
 import type { InboxConversation } from "../../api/inbox";
+import { conversationContactAvatarVersion } from "../../api/avatars";
+import { useAvatarSource } from "../../hooks/useAvatarSource";
 import { useI18n } from "../../i18n";
 import { conversationName } from "./inboxData";
 import type { ConversationAbilities } from "./conversationData";
@@ -70,6 +72,12 @@ export function ConversationHeader({
 }: ConversationHeaderProps) {
     const { translate: t } = useI18n();
     const mobile = useIsMobile();
+    const avatarSrc = useAvatarSource({
+        orgId: conversation.org_id,
+        conversationId: conversation.id,
+        kind: "contact",
+        version: conversationContactAvatarVersion(conversation),
+    });
     const orgId = conversation.org_id;
     const name = conversationName(conversation);
     const closed = conversation.status === "closed";
@@ -159,7 +167,9 @@ export function ConversationHeader({
             )}
             <div className="poph-conv-head__identity">
                 <SofaAvatar
+                    key={avatarSrc ?? "initials"}
                     name={name === "" ? "?" : name}
+                    src={avatarSrc}
                     size={mobile ? 32 : 36}
                     identity="clients"
                     className="poph-conv-head__avatar"

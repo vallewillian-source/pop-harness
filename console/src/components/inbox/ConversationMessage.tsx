@@ -1,6 +1,9 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { SofaAvatar, SofaButton, SofaIcon } from "@sofacoding/sofa-ui";
+import type { AvatarKind, MessageAvatarVersions } from "../../api/avatars";
+import { normalizeAvatarVersion } from "../../api/avatars";
 import { attachmentPath, type ConversationAttachment, type ConversationMessage } from "../../api/conversation";
+import { useAvatarSource } from "../../hooks/useAvatarSource";
 import { formatTime } from "../../i18n/format";
 import { useI18n } from "../../i18n";
 import { EmojiPicker } from "../emoji/EmojiPicker";
@@ -112,21 +115,40 @@ function Attachments({
     );
 }
 
+type MessageHeadPhoto = {
+    kind: AvatarKind;
+    version: string;
+};
+
 function MessageHead({
     side,
     name,
     at,
+    orgId,
+    conversationId,
+    photo,
 }: {
     side: MessageSide;
     name: string;
     at: number;
+    orgId?: string;
+    conversationId?: string;
+    photo?: MessageHeadPhoto | null;
 }) {
     const { translate: t } = useI18n();
+    const avatarSrc = useAvatarSource({
+        orgId: orgId ?? "",
+        conversationId: conversationId ?? "",
+        kind: photo?.kind ?? "contact",
+        version: photo?.version ?? null,
+    });
     return (
         <div className="poph-conv-msg__head">
             <SofaAvatar
+                key={avatarSrc ?? "initials"}
                 className="poph-conv-msg__avatar"
                 name={name === "" ? "?" : name}
+                src={avatarSrc}
                 size={24}
                 identity={IDENTITY[side]}
             />
@@ -149,6 +171,7 @@ export type ConversationMessageProps = {
     agentName: string;
     actorName: string;
     channel?: string | null;
+    avatarVersions?: MessageAvatarVersions;
     reactions?: MessageReactionControls;
 };
 
@@ -160,6 +183,7 @@ export function ConversationMessage({
     agentName,
     actorName,
     channel = null,
+    avatarVersions,
     reactions,
 }: ConversationMessageProps) {
     const { translate: t } = useI18n();
@@ -183,6 +207,16 @@ export function ConversationMessage({
     const attachments = parseAttachments(message.attachments);
     const text = message.text?.trim() ?? "";
     const dialect = channel === "whatsapp" && message.direction === "in" ? "whatsapp" : "markdown";
+    let headPhoto: MessageHeadPhoto | null = null;
+    if (channel === "whatsapp" && side !== "system" && side !== "agent") {
+        if (side === "in") {
+            const version = normalizeAvatarVersion(avatarVersions?.contact);
+            if (version !== null) headPhoto = { kind: "contact", version };
+        } else if (message.origin === "device") {
+            const version = normalizeAvatarVersion(avatarVersions?.account);
+            if (version !== null) headPhoto = { kind: "account", version };
+        }
+    }
     const groups = messageReactions(message);
     const own = ownReaction(groups);
     const canReact = (message.can_react ?? false) && reactions !== undefined;
@@ -253,7 +287,14 @@ export function ConversationMessage({
                             if (longPressed.current) event.preventDefault();
                         }}
                     >
-                        <MessageHead side={side} name={name} at={message.created_at} />
+                        <MessageHead
+                            side={side}
+                            name={name}
+                            at={message.created_at}
+                            orgId={orgId}
+                            conversationId={conversationId}
+                            photo={headPhoto}
+                        />
                         {text !== "" && (
                             <div className="poph-conv-msg__text">
                                 <MessageText text={text} dialect={dialect} />
