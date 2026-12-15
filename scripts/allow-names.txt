@@ -274,11 +274,13 @@ name	anchors	published json field: anchors
 name	ANTIGRAVITY_API_KEY	published environment variable: ANTIGRAVITY_API_KEY
 name	any	flow language word, frozen by P6
 name	any_of	flow language word, frozen by P6
+name	api	published json field: api
 name	apikey	published plugin protocol: apikey
 name	applied	published json field: applied
 name	applied_at	published column: applied_at
 name	apply	published cli flag: apply
 name	approve	published route: approve
+name	assets	published json field: assets
 name	assign	published route: assign
 name	assigned_at	published column: assigned_at
 name	assignee_id	published column: assignee_id
@@ -447,6 +449,7 @@ name	CreateDepartment	published openapi schema: CreateDepartment
 name	CreateOrg	published openapi schema: CreateOrg
 name	CreateToken	published openapi schema: CreateToken
 name	CreationData	published openapi schema: CreationData
+name	credential	published json field: credential
 name	current	published route: current
 name	current_node	published column: current_node
 name	current_revision	published column: current_revision
@@ -691,6 +694,7 @@ name	history	published operation id: history
 name	human_handoff_department_id	published column: human_handoff_department_id
 name	human_handoff_enabled	published column: human_handoff_enabled
 name	HumanMessageBody	published openapi schema: HumanMessageBody
+name	icon	published json field: icon
 name	id	published column: id
 name	idempotency_key	published column: idempotency_key
 name	identity_key	published column: identity_key
@@ -946,6 +950,7 @@ name	model	published column: model
 name	model_failure_attempts	published toml key: model_failure_attempts
 name	model_failure_delay_ms	published toml key: model_failure_delay_ms
 name	model_turn_refusal	published toml key: model_turn_refusal
+name	modules	published json field: modules
 name	mxc	published column: mxc
 name	name	published column: name
 name	native_tool	published json field: native_tool
@@ -1261,6 +1266,7 @@ name	role	published column: role
 name	room_id	published column: room_id
 name	rooms_forgotten	published json field: rooms_forgotten
 name	rounds	published cli flag: rounds
+name	route	published json field: route
 name	run	published json field: run
 name	runs	published route: runs
 name	schema_version	published column: schema_version
@@ -1404,6 +1410,7 @@ name	ui	published route: ui
 name	UiConfigJson	published openapi schema: UiConfigJson
 name	UiHelpJson	published openapi schema: UiHelpJson
 name	UiLinkJson	published openapi schema: UiLinkJson
+name	UiModuleJson	published openapi schema: UiModuleJson
 name	unit	published column: unit
 name	unit_price_cents	published column: unit_price_cents
 name	unlink	published cli command: unlink
