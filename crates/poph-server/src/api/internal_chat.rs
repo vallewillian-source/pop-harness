@@ -173,20 +173,63 @@ fn clean_author_name(raw: &str) -> Option<String> {
     Some(trimmed.chars().take(LIMIT_AUTHOR_NAME).collect())
 }
 
-pub(super) fn author_name(identity: &Identity) -> String {
+pub(super) fn author_name(
+    e: &ServerState,
+    org: OrgId,
+    identity: &Identity,
+) -> Result<String, ApiError> {
     let claim_name = match identity {
         Identity::External {
             name: Some(name), ..
         } => clean_author_name(name),
         _ => None,
     };
+    if let Some(name) = claim_name {
+        return Ok(name);
+    }
+    let actor_id = identity.actor_id();
+    let names = e
+        .store
+        .actor_profiles()
+        .names_for(org, std::slice::from_ref(&actor_id))?;
+    if let Some(name) = names
+        .get(&actor_id)
+        .and_then(|name| clean_author_name(name))
+    {
+        return Ok(name);
+    }
     let raw = match identity {
         Identity::Token { label, .. } => label.as_str(),
         Identity::External { subject, .. } => subject.as_str(),
     };
-    claim_name
-        .or_else(|| clean_author_name(raw))
-        .unwrap_or_else(|| crate::matrix_response::DEFAULT_ATTENDANT_NAME.to_owned())
+    Ok(clean_author_name(raw)
+        .unwrap_or_else(|| crate::matrix_response::DEFAULT_ATTENDANT_NAME.to_owned()))
+}
+
+pub(super) fn is_actor_id_name(name: &str, actor_id: &str) -> bool {
+    let raw = actor_id
+        .strip_prefix("user:")
+        .or_else(|| actor_id.strip_prefix("global:"))
+        .unwrap_or(actor_id);
+    name == actor_id || name == raw
+}
+
+pub(super) fn resolved_stored_name(
+    stored: Option<&str>,
+    actor_id: Option<&str>,
+    names: &HashMap<String, String>,
+) -> Option<String> {
+    let trimmed = stored.map(str::trim).unwrap_or("");
+    if let Some(actor_id) = actor_id
+        && (trimmed.is_empty() || is_actor_id_name(trimmed, actor_id))
+        && let Some(clean) = names
+            .get(actor_id)
+            .map(|name| name.trim())
+            .filter(|name| !name.is_empty())
+    {
+        return Some(clean.to_owned());
+    }
+    stored.map(str::to_owned)
 }
 
 pub(crate) fn remember_own_name(
@@ -295,11 +338,15 @@ fn conversation_json(
     })
 }
 
-fn last_message_json(message: &InternalLastMessage) -> Value {
+fn last_message_json(message: &InternalLastMessage, names: &HashMap<String, String>) -> Value {
     json!({
         "id": message.id.to_string(),
         "author_id": message.author_id,
-        "author_name": message.author_name,
+        "author_name": resolved_stored_name(
+            message.author_name.as_deref(),
+            message.author_id.as_deref(),
+            names,
+        ),
         "text": super::conversations::preview_text(&message.text),
         "created_at": message.created_at,
     })
@@ -313,7 +360,7 @@ fn conversation_item_json(
     value["last_message"] = item
         .last_message
         .as_ref()
-        .map(last_message_json)
+        .map(|message| last_message_json(message, names))
         .unwrap_or(Value::Null);
     value["unread"] = json!(item.unread);
     value["event_seq"] = json!(item.event_seq);
@@ -338,14 +385,23 @@ fn attachment_values(
         .collect()
 }
 
-pub(super) fn message_json_for(e: &ServerState, org: OrgId, message: &InternalMessage) -> Value {
+pub(super) fn message_json_for(
+    e: &ServerState,
+    org: OrgId,
+    message: &InternalMessage,
+    names: &HashMap<String, String>,
+) -> Value {
     json!({
         "id": message.id.to_string(),
         "org_id": message.org_id.to_string(),
         "conversation_id": message.conversation_id.to_string(),
         "channel": poph_store::CHANNEL_INTERNAL,
         "author_id": message.author_id,
-        "author_name": message.author_name,
+        "author_name": resolved_stored_name(
+            message.author_name.as_deref(),
+            message.author_id.as_deref(),
+            names,
+        ),
         "text": message.text,
         "attachments": attachment_values(e, org, message.conversation_id, &message.attachments),
         "created_at": message.created_at,
@@ -409,6 +465,11 @@ pub async fn list(
     let actor_ids: Vec<String> = conversations
         .iter()
         .flat_map(|item| participant_actor_ids(&item.conversation))
+        .chain(conversations.iter().filter_map(|item| {
+            item.last_message
+                .as_ref()
+                .and_then(|message| message.author_id.clone())
+        }))
         .collect::<HashSet<_>>()
         .into_iter()
         .collect();
@@ -442,9 +503,14 @@ pub async fn messages(
         e.store
             .internal_chat()
             .messages(org, conversation_id, &ident.actor_id(), page)?;
+    let author_ids: Vec<String> = messages
+        .iter()
+        .filter_map(|message| message.author_id.clone())
+        .collect();
+    let names = display_names(&e, org, &author_ids)?;
     let items: Vec<Value> = messages
         .iter()
-        .map(|message| message_json_for(&e, org, message))
+        .map(|message| message_json_for(&e, org, message, &names))
         .collect();
     let next = next_cursor(&items, page.limit, |value| {
         value["id"].as_str().unwrap_or_default().to_owned()
@@ -478,13 +544,11 @@ pub async fn send_message(
         ));
     }
     remember_own_name(&e, org, &ident)?;
-    let message = e.store.internal_chat().post(
-        org,
-        conversation_id,
-        &ident.actor_id(),
-        &author_name(&ident),
-        text,
-    )?;
+    let name = author_name(&e, org, &ident)?;
+    let message =
+        e.store
+            .internal_chat()
+            .post(org, conversation_id, &ident.actor_id(), &name, text)?;
     super::audit::register(
         &e,
         &ident,
@@ -493,9 +557,10 @@ pub async fn send_message(
         "internal_conversation",
         conversation_id.to_string(),
     )?;
+    let names = HashMap::from([(ident.actor_id(), name)]);
     Ok((
         StatusCode::CREATED,
-        Json(message_json_for(&e, org, &message)),
+        Json(message_json_for(&e, org, &message, &names)),
     )
         .into_response())
 }

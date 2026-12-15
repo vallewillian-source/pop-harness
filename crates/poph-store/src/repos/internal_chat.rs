@@ -360,7 +360,10 @@ impl InternalChat<'_> {
                     continue;
                 }
                 let name = author_name.trim();
-                let raw = actor_id.strip_prefix("user:").unwrap_or(actor_id.as_str());
+                let raw = actor_id
+                    .strip_prefix("user:")
+                    .or_else(|| actor_id.strip_prefix("global:"))
+                    .unwrap_or(actor_id.as_str());
                 if name == actor_id.as_str() || name == raw {
                     continue;
                 }

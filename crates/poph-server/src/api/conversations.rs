@@ -1,3 +1,4 @@
+use super::internal_chat::{display_names, remember_own_name, resolved_stored_name};
 use super::members::{ActorVisibility, Authority, visibility_of};
 use super::orgs::OrgPath;
 use super::{ListJson, PageQuery, next_cursor};
@@ -47,6 +48,7 @@ struct Complements {
     last_messages: HashMap<ConversationId, ConversationLastMessage>,
     reads: HashMap<ConversationId, poph_store::ConversationReadState>,
     avatars: HashMap<ConversationId, AvatarVersions>,
+    actor_names: HashMap<String, String>,
 }
 
 fn push_avatar_key(keys: &mut Vec<AvatarKey>, key: AvatarKey) {
@@ -208,6 +210,11 @@ fn complements_of(
         HashMap::new()
     };
     let avatars = load_avatar_complements(e, org, conversations)?;
+    let preview_author_ids: Vec<String> = last_messages
+        .values()
+        .filter_map(|message| message.author_id.clone())
+        .collect();
+    let actor_names = display_names(e, org, &preview_author_ids)?;
     Ok(Complements {
         agents,
         room,
@@ -215,6 +222,7 @@ fn complements_of(
         last_messages,
         reads,
         avatars,
+        actor_names,
     })
 }
 
@@ -389,11 +397,20 @@ fn preview_origin(message: &ConversationLastMessage) -> &'static str {
     }
 }
 
-fn last_message_json(message: &ConversationLastMessage, agent_name: Option<&String>) -> Value {
+fn last_message_json(
+    message: &ConversationLastMessage,
+    agent_name: Option<&String>,
+    actor_names: &HashMap<String, String>,
+) -> Value {
     let origin = preview_origin(message);
+    let resolved = resolved_stored_name(
+        message.author_name.as_deref(),
+        message.author_id.as_deref(),
+        actor_names,
+    );
     let author_name = match origin {
-        "agent" => message.author_name.clone().or_else(|| agent_name.cloned()),
-        "human" => message.author_name.clone(),
+        "agent" => resolved.or_else(|| agent_name.cloned()),
+        "human" => resolved,
         _ => None,
     };
     json!({
@@ -409,10 +426,13 @@ fn conversation_json(c: &poph_store::Conversation, complements: &Complements) ->
     let assignee_id = assignment.and_then(|assignment| assignment.assignee_id.clone());
     let assigned_at = assignment.and_then(|assignment| assignment.assigned_at);
     let read = complements.reads.get(&c.id).copied().unwrap_or_default();
-    let last_message = complements
-        .last_messages
-        .get(&c.id)
-        .map(|message| last_message_json(message, complements.agents.get(&c.agent_id)));
+    let last_message = complements.last_messages.get(&c.id).map(|message| {
+        last_message_json(
+            message,
+            complements.agents.get(&c.agent_id),
+            &complements.actor_names,
+        )
+    });
     let avatar_versions = complements.avatars.get(&c.id);
     let avatar_version = avatar_versions.and_then(|versions| versions.contact.as_deref());
     let account_avatar_version = avatar_versions.and_then(|versions| versions.account.as_deref());
@@ -472,9 +492,10 @@ fn message_attachments(
 fn message_json(
     m: &poph_store::Message,
     author_id: Option<&String>,
+    author_name: Option<String>,
     attachments: &[Value],
 ) -> Value {
-    json!({"id":m.id.to_string(),"org_id":m.org_id.to_string(),"conversation_id":m.conversation_id.to_string(),"direction":m.direction.as_text(),"role":m.role.as_text(),"origin":m.origin.as_text(),"author_id":author_id,"author_name":m.author_name,"text":m.text,"attachments":attachments,"turn_id":m.turn_id.map(|v|v.to_string()),"created_at":m.created_at})
+    json!({"id":m.id.to_string(),"org_id":m.org_id.to_string(),"conversation_id":m.conversation_id.to_string(),"direction":m.direction.as_text(),"role":m.role.as_text(),"origin":m.origin.as_text(),"author_id":author_id,"author_name":author_name,"text":m.text,"attachments":attachments,"turn_id":m.turn_id.map(|v|v.to_string()),"created_at":m.created_at})
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, ToSchema)]
@@ -901,17 +922,24 @@ pub async fn messages(
     let messages = e.store.messages().list(org, id, p)?;
     let ids: Vec<MessageId> = messages.iter().map(|message| message.id).collect();
     let authors = e.store.messages().authors(org, id, &ids)?;
+    let author_ids: Vec<String> = authors
+        .values()
+        .filter_map(|author| author.clone())
+        .collect();
+    let actor_names = display_names(&e, org, &author_ids)?;
     let reactions = e.store.reactions().reactions_for(org, id, &ids)?;
     let caller_write = super::reactions::caller_can_write(&e, &ident);
     let media = e.media_signing_key.as_deref();
     let mut items = Vec::with_capacity(messages.len());
     for message in &messages {
         let attachments = message_attachments(&e, org, id, message, media)?;
-        let mut value = message_json(
-            message,
-            authors.get(&message.id).and_then(|author| author.as_ref()),
-            &attachments,
+        let author_id = authors.get(&message.id).and_then(|author| author.as_ref());
+        let author_name = resolved_stored_name(
+            message.author_name.as_deref(),
+            author_id.map(String::as_str),
+            &actor_names,
         );
+        let mut value = message_json(message, author_id, author_name, &attachments);
         match reactions.get(&message.id) {
             Some(current) => {
                 value["reactions"] =
@@ -1111,12 +1139,46 @@ pub struct BodyConversationRead {
     last_read_message_id: Option<String>,
 }
 
-pub(crate) fn display_name(identity: &Identity) -> String {
+fn cleaned_name_candidate(raw: &str) -> Option<String> {
+    let clean: String = raw
+        .chars()
+        .filter(|character| !character.is_control())
+        .collect();
+    let trimmed = clean.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(trimmed.chars().take(LIMIT_AUTHOR_NAME).collect())
+}
+
+pub(crate) fn display_name(
+    e: &ServerState,
+    org: OrgId,
+    identity: &Identity,
+) -> Result<String, ApiError> {
+    if let Identity::External {
+        name: Some(name), ..
+    } = identity
+        && let Some(clean) = cleaned_name_candidate(name)
+    {
+        return Ok(clean);
+    }
+    let actor_id = identity.actor_id();
+    let names = e
+        .store
+        .actor_profiles()
+        .names_for(org, std::slice::from_ref(&actor_id))?;
+    if let Some(clean) = names
+        .get(&actor_id)
+        .and_then(|name| cleaned_name_candidate(name))
+    {
+        return Ok(clean);
+    }
     let raw = match identity {
         Identity::Token { label, .. } => label.as_str(),
         Identity::External { subject, .. } => subject.as_str(),
     };
-    clean_display_name(raw)
+    Ok(clean_display_name(raw))
 }
 
 fn clean_display_name(raw: &str) -> String {
@@ -1154,8 +1216,14 @@ pub(super) fn human_json(
         &human.message,
         e.media_signing_key.as_deref(),
     )?;
+    let actor_names = display_names(e, org, std::slice::from_ref(&human.author_id))?;
+    let author_name = resolved_stored_name(
+        human.message.author_name.as_deref(),
+        Some(human.author_id.as_str()),
+        &actor_names,
+    );
     Ok(json!({
-        "message": message_json(&human.message, Some(&human.author_id), &attachments),
+        "message": message_json(&human.message, Some(&human.author_id), author_name, &attachments),
         "outbox": {
             "id": human.outbox.id.to_string(),
             "turn_id": human.outbox.turn_id.to_string(),
@@ -1218,9 +1286,10 @@ pub async fn post_message(
                 .map_err(|_| ApiError::validation("attachment_ids", "provide attachment ids"))
         })
         .collect::<Result<Vec<_>, _>>()?;
+    remember_own_name(&e, org, &ident)?;
     let name = match data.author_name.as_deref().map(str::trim) {
         Some(name) if !name.is_empty() => clean_display_name(name),
-        _ => display_name(&ident),
+        _ => display_name(&e, org, &ident)?,
     };
     let sent_text = crate::matrix_response::queued_text(&name, &text);
     let outcome = e.store.messages().register_response_human_message(

@@ -12,8 +12,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_server::ServerState;
 use poph_store::{
-    Agent, Conversation, Direction, Message, NewAgent, NewConversation, NewMessage, NewOrg, Org,
-    Origin, Page, Role, Store,
+    Agent, Conversation, Direction, HumanMessageOutcome, Message, NewAgent, NewConversation,
+    NewHumanMessage, NewMessage, NewOrg, Org, Origin, Page, Role, Store,
 };
 use poph_types::HarnessConfig;
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
@@ -950,6 +950,121 @@ async fn a_legacy_null_marker_counts_as_read_until_its_updated_at() {
     assert_eq!(read.json["last_read_message_id"], third.id.to_string());
     let list = request(&base, Method::GET, &inbox_path(org.id), &legacy_token, None).await;
     assert_eq!(inbox_item(&list.json, target.id)["unread"], 0);
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn human_message_uses_the_profile_name_without_a_name_claim() {
+    let c = Scenario::new("profile-name");
+    let org = c.org("a", TENANT_A);
+    c.store
+        .actor_profiles()
+        .remember(org.id, "user:usr_local_owner", "Owner Local")
+        .expect("seeds the profile");
+    let owner = c.signer.token("usr_local_owner", TENANT_A, &["owner"]);
+    let agent = c.agent(&org, "bia");
+    let target = c.conversation(&org, agent.id, "5511");
+    let (base, disable) = serve(c.state()).await;
+
+    let response = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, target.id, "messages"),
+        &owner,
+        Some(human_body("hello from the owner", "client-1")),
+    )
+    .await;
+    assert_eq!(
+        response.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        response.text
+    );
+    assert_eq!(
+        response.json["message"]["author_id"],
+        "user:usr_local_owner"
+    );
+    assert_eq!(response.json["message"]["author_name"], "Owner Local");
+    assert_eq!(
+        c.text(
+            "SELECT author_name FROM messages WHERE conversation_id = ?1",
+            &target.id.to_string()
+        ),
+        Some("Owner Local".to_owned())
+    );
+    let payload = c
+        .text(
+            "SELECT payload_json FROM outbox WHERE conversation_id = ?1",
+            &target.id.to_string(),
+        )
+        .expect("outbox payload");
+    let payload: Value = serde_json::from_str(&payload).expect("payload JSON");
+    assert_eq!(payload["text"], "**[Owner Local]**:\nhello from the owner");
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn historical_human_message_reads_with_the_profile_name() {
+    let c = Scenario::new("historical-name");
+    let org = c.org("a", TENANT_A);
+    c.store
+        .actor_profiles()
+        .remember(org.id, "user:usr_local_owner", "Owner Local")
+        .expect("seeds the profile");
+    let (token, _actor) = c.token(org.id, "ana");
+    let agent = c.agent(&org, "bia");
+    let target = c.conversation(&org, agent.id, "5511");
+    let outcome = c
+        .store
+        .messages()
+        .register_response_human_message(
+            org.id,
+            target.id,
+            NewHumanMessage {
+                client_message_id: "client-old",
+                raw_text: "old hello",
+                sent_text: "**[usr_local_owner]**:\nold hello",
+                author_id: "user:usr_local_owner",
+                author_name: "usr_local_owner",
+                attachment_ids: &[],
+            },
+        )
+        .expect("seeds the historical message");
+    assert!(matches!(outcome, HumanMessageOutcome::Stored(_)));
+    let (base, disable) = serve(c.state()).await;
+
+    let listed = request(
+        &base,
+        Method::GET,
+        &action_path(org.id, target.id, "messages"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(listed.status, reqwest::StatusCode::OK, "{}", listed.text);
+    assert_eq!(listed.json["items"][0]["author_id"], "user:usr_local_owner");
+    assert_eq!(listed.json["items"][0]["author_name"], "Owner Local");
+
+    let shown = request(
+        &base,
+        Method::GET,
+        &format!("/admin/v1/orgs/{}/conversations/{}", org.id, target.id),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(shown.status, reqwest::StatusCode::OK, "{}", shown.text);
+    assert_eq!(shown.json["last_message"]["author_name"], "Owner Local");
+    assert_eq!(
+        c.text(
+            "SELECT author_name FROM messages WHERE conversation_id = ?1",
+            &target.id.to_string()
+        ),
+        Some("usr_local_owner".to_owned()),
+        "the stored row is not rewritten on read"
+    );
 
     let _ = disable.send(());
 }

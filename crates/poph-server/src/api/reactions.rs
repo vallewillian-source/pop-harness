@@ -437,7 +437,8 @@ async fn send_change_locked(
                 .envelope_id
                 .filter(|value| !value.trim().is_empty())
                 .unwrap_or_else(|| format!("console-reaction-{}", uuid::Uuid::new_v4()));
-            let operator_name = display_name(identity);
+            super::internal_chat::remember_own_name(state, org, identity)?;
+            let operator_name = display_name(state, org, identity)?;
             let applied = state.store.reactions().apply(
                 org,
                 NewReaction {

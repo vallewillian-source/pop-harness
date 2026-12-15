@@ -75,6 +75,7 @@ function avatarServer() {
 type BuildOptions = {
     channel?: string | null;
     avatarVersions?: { contact: string | null; account: string | null };
+    actorName?: string;
 };
 
 function buildMessage(overrides: Partial<Message> = {}, options: BuildOptions = {}) {
@@ -86,7 +87,7 @@ function buildMessage(overrides: Partial<Message> = {}, options: BuildOptions = 
                 conversationId="conv_1"
                 clientName="Ana Paula"
                 agentName="Bia"
-                actorName="Marina Souza"
+                actorName={options.actorName ?? "Marina Souza"}
                 channel={options.channel}
                 avatarVersions={options.avatarVersions}
             />
@@ -131,6 +132,22 @@ describe("conversation message", () => {
 
         expect(screen.getByText("Leo Mendes")).toBeInTheDocument();
         expect(screen.getByText("HUMAN ATTENDANT")).toBeInTheDocument();
+    });
+
+    it("shows the profile name when the author name is the actor id", () => {
+        build(
+            {
+                id: "msg_4",
+                direction: "out",
+                origin: "human",
+                author_id: "user:usr_local_owner",
+                author_name: "usr_local_owner",
+            },
+            { actorName: "Owner Local" },
+        );
+
+        expect(screen.getByText("Owner Local")).toBeInTheDocument();
+        expect(screen.queryByText("usr_local_owner")).not.toBeInTheDocument();
     });
 
     it("renders the attachment card and download action for non-image files", async () => {

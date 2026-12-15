@@ -101,6 +101,45 @@ describe("message side", () => {
         expect(authorName(message(), "Ana Paula")).toBe("Ana Paula");
         expect(authorName(message({ author_name: "Marina" }), "Ana Paula")).toBe("Marina");
     });
+
+    it("prefers the profile name when the author name is the actor id", () => {
+        expect(
+            authorName(
+                message({ author_id: "user:usr_local_owner", author_name: "usr_local_owner" }),
+                "Owner Local",
+            ),
+        ).toBe("Owner Local");
+        expect(
+            authorName(
+                message({ author_id: "user:usr_local_owner", author_name: "user:usr_local_owner" }),
+                "Owner Local",
+            ),
+        ).toBe("Owner Local");
+        expect(
+            authorName(
+                message({ author_id: "global:usr_local_owner", author_name: "usr_local_owner" }),
+                "Owner Local",
+            ),
+        ).toBe("Owner Local");
+    });
+
+    it("keeps the actor id when no profile name is available", () => {
+        expect(
+            authorName(
+                message({ author_id: "user:usr_local_owner", author_name: "usr_local_owner" }),
+                "",
+            ),
+        ).toBe("usr_local_owner");
+        expect(
+            authorName(
+                message({ author_id: "user:usr_local_owner", author_name: "usr_local_owner" }),
+                "usr_local_owner",
+            ),
+        ).toBe("usr_local_owner");
+        expect(
+            authorName(message({ author_id: null, author_name: "usr_local_owner" }), "Owner Local"),
+        ).toBe("usr_local_owner");
+    });
 });
 
 describe("conversation owner", () => {
