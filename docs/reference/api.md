@@ -220,8 +220,14 @@ Single format across the API (PRD §8.1):
 | `backup_incomplete` | 409 | org export with a library file without content on the disk (the export does not come out halfway) |
 | `import_overwrites` | 409 | backup import that would update rows that already exist in the org, without `?overwrite=true` (detail in `details.tables`, `details.lines`, `details.examples`); nothing was written |
 | `payload_too_large` | 413 | body above the cap of the route (backup import 64 MB, test chat message 24 MB, webhook 1 MB) |
+| `file_too_large` | 413 | conversation file above `[media] max_file_bytes` on an upload route (`details.limit_bytes`; a file of exactly the limit passes) |
+| `file_type_not_accepted` | 415 | conversation upload content is not JPEG, PNG, WebP, GIF, PDF, DOCX, XLSX, PPTX or XLS (the real type is checked from the content) |
+| `files_not_supported` | 409 | file upload on a conversation whose channel is not `whatsapp` (internal chat has its own route) |
+| `storage_unavailable` | 503 | media store unavailable during a Console upload; nothing is recorded, the caller may retry |
+| `idempotency_conflict` | 409 | `client_message_id` already used for another message or file content |
 | `invalid_cluster` | 400 | invalid `cluster.toml` on the reload: the previous map stays in use (detail in `details.problems`) |
 | `invalid_signature` | 401 | forwarding between instances with a peer header (including the nonce) missing/unreadable/malformed, wrong signature, timestamp outside the window, unknown instance or repeated nonce |
+| `invalid_signature` | 403 | conversation attachment request that sends `exp` or `sig` with an invalid or expired signature |
 | `forwarding_loop` | 421 | a request already forwarded would need to be forwarded again (`x-poph-hop > 1`) or the org does not live on this instance according to the map |
 | `map_divergent` | 421 | the cluster map of whoever forwarded is not the one of this instance (detail in `details.fingerprint_received` and `details.fingerprint_local`) |
 | `instance_outside` | 503 | the instance that owns the org did not answer the forwarding (detail in `details.instance` and `details.url`) |
@@ -303,7 +309,8 @@ The Console reads it at load to dress itself. The keys, defaults and validation 
   "auth_mode": "token",
   "pop_auth": false,
   "pop_flow": false,
-  "default_locale": "pt-BR"
+  "default_locale": "pt-BR",
+  "max_file_bytes": 20971520
 }
 ```
 
@@ -322,9 +329,11 @@ The Console reads it at load to dress itself. The keys, defaults and validation 
 | `pop_auth` | boolean | `[auth].pop_auth` of the server: `true` when the external identity offers the account screens |
 | `pop_flow` | boolean | `[ui].pop_flow`: `true` when the Console mounts the opt-in POP Flow extension |
 | `default_locale` | string | `[ui].default_locale`: `pt-BR` or `en-US`; empty when unset |
+| `max_file_bytes` | number | `[media] max_file_bytes`: per-file limit of conversation media; default 20,971,520 |
 
 - Without `[ui]`, the response carries the defaults: `POP Harness`, empty `logo_url`, empty `login_url`,
-  `return_to`, `token`, empty `help`, empty `theme`, empty `links`, `pop_flow` off and empty `default_locale`.
+  `return_to`, `token`, empty `help`, empty `theme`, empty `links`, `pop_flow` off, empty `default_locale` and
+  `max_file_bytes: 20971520`. `max_file_bytes` follows `[media] max_file_bytes` of the instance.
 - The values are product text: the route returns them verbatim and never translates them.
 - The values are resolved when the process starts; a change to `poph.toml` requires restarting `poph serve`.
 - The route carries no secret: it publishes only the `[ui]` presentation values, and no token, key, environment
@@ -402,6 +411,20 @@ Synapse). The latency is measured per operation of the mirror, not per individua
 `/healthz` and `/metrics` stay outside `/admin/v1` and without authentication: the server listens only on its own
 machine by default and the two routes return no customer data. When changing `server.address` to the network,
 whoever protects it is the proxy.
+
+### Media store metrics (`poph_media_*`)
+
+Registered at startup with the other base metrics and updated by the media store and the reconciler:
+
+- `poph_media_store_ops_total{op,outcome}` — one per store operation, `op` in `put`, `get`, `head_object`,
+  `head_bucket`, `delete`, `list`, `outcome` in `ok` or `error`. The startup bucket check records `head_bucket`.
+- `poph_media_uploads_total{source,outcome}` — attachment uploads by `source` (`console` or `whatsapp` for the
+  inbound download, `reconciler` for the periodic pass) and `outcome` (`ok` or `error`).
+- `poph_media_pending_uploads` — attachments waiting for the store, set by the reconciliation pass and zero when
+  no row is pending.
+
+With `[media] backend = "disk"` the upload counters stay at zero (the local copy is the store) and the pending
+gauge stays at zero.
 
 ## TypeScript client of the Console
 
@@ -777,6 +800,7 @@ The Inbox lets a person answer a conversation without Matrix. The actor is `user
 | Method | Route | What it does |
 | --- | --- | --- |
 | POST | `…/conversations/{conversation_id}/messages` | body `{text, client_message_id, attachment_ids?, author_name?}`; `201` stores the message and the outbox item, `200` is an identical repetition of `client_message_id`, `409` is another content for the same key (`idempotency_conflict`) or a closed conversation (`conversation_closed`) |
+| POST | `…/conversations/{conversation_id}/files` | `multipart/form-data` with `file` (exactly one), `client_message_id` (1 to 128 characters) and optional `caption` (up to 1024 characters); WhatsApp only; one file per message |
 
 The first human answer moves the conversation to `transferred`, assigns it to the actor and pauses the agent (a
 later answer keeps an existing assignee). The outbox item carries
@@ -784,6 +808,19 @@ later answer keeps an existing assignee). The outbox item carries
 `messages.text`. The name is `author_name` when sent, otherwise the actor's display name, cut at 100 characters.
 `text` is limited to 16 KiB, `client_message_id` to 128 characters and `attachment_ids` to 10 items. The response
 brings `message`, `outbox`, `conversation`, `transferred` and `repeated`.
+
+**File upload.** `POST …/conversations/{conversation_id}/files` keeps the authorization, visibility, `If-Match`,
+closed-conversation and takeover rules of `POST …/messages`, and only accepts a conversation with
+`channel = whatsapp` (another channel answers `409 files_not_supported`). It validates the real streamed bytes
+against `[media] max_file_bytes` (exactly the limit passes; `limit + 1` answers `413 file_too_large` with
+`details.limit_bytes`) and the content type (JPEG, PNG, WebP, GIF, PDF, DOCX, XLSX, PPTX or XLS; otherwise
+`415 file_type_not_accepted`). A missing or empty `file`, a missing or invalid `client_message_id` or a caption
+above 1024 characters is `400`; a viewer is `403`; a conversation outside the org or visibility is `404`; a closed
+conversation or an identical key with another content is `409` (`conversation_closed`, `idempotency_conflict`).
+The response has the same shape as `POST …/messages` with `201` (or `200` and `repeated: true` for an identical
+repetition); the stored attachment carries `stored_at`, and a `file` outbox item delivers the bytes through the
+channel with the caption. When the media store is unavailable it answers `503 storage_unavailable` and records
+nothing. The bytes stay in the local copy and are also put in the bucket when `[media] backend = "s3"`.
 
 ### Assignment and read markers
 
@@ -941,10 +978,37 @@ Tests: `crates/poph-store/tests/conversations_operation.rs` and
 
 ### Attachments
 
-`GET …/conversations/{conversation_id}/attachments/{attachment_id}` serves the blob when `exp` and `sig` are valid.
-The signature is an HMAC-SHA256 over `{org}/{conversation}/{attachment}/{exp}`, keyed by `POPH_MEDIA_SIGNING_KEY`,
-valid for 600 seconds. Invalid or expired signature is `403 invalid_signature`; another org, another conversation or
-no signing key in the server is `404`.
+`GET …/conversations/{conversation_id}/attachments/{attachment_id}` serves the bytes with the stored MIME,
+`Content-Length`, `Content-Disposition`, `ETag`, `x-content-sha256`, `nosniff` and the restrictive
+`Content-Security-Policy` headers. It requires a bearer identity of the org and the conversation visibility
+(`require_visible`; an internal conversation requires participation). Another organization, another conversation,
+an invisible conversation or a non-participant answers `404 not_found`; an identity of another org is `403`.
+
+The route reads from the media store when `attachments.stored_at` is set, falling back to the local copy when the
+object is missing or the store is unavailable; otherwise it reads the local copy first and falls back to the
+store. The read limit is `[media] max_file_bytes`.
+
+`exp` and `sig` are optional query parameters. When either is sent the signature must be an HMAC-SHA256 over
+`{org_id}/{conversation_id}/{attachment_id}/{exp}` keyed by `POPH_MEDIA_SIGNING_KEY`, valid for 600 seconds;
+a missing, invalid or expired signature in that request is `403 invalid_signature`. The Console downloads with
+its bearer token and renders the bytes from a `blob:` URL, so it does not need the signing key; the attachment
+`url` field of the message listing is `null` when no key is configured. No route returns a WhatsApp media URL,
+`directPath`, `mediaKey` or a presigned bucket URL.
+
+### Conversation files and media
+
+| Method | Route | What it does |
+| --- | --- | --- |
+| POST | `…/conversations/{conversation_id}/files` | WhatsApp file upload (one file per message), caption and idempotency; `201`/`200`/`400`/`403`/`404`/`409`/`413`/`415`/`503` |
+| POST | `…/internal-conversations/{conversation_id}/files` | internal chat file upload; participant only; `201` with the message JSON including `attachments`; no outbox |
+
+Both routes share the multipart fields, limits and type allowlist of the Human answer section. The internal route
+requires the caller to be a participant (otherwise `404`), accepts the same `file`, `client_message_id` and
+`caption` fields, and writes the message and the attachment in one transaction with no outbox item and a
+`message.created` event. The internal message JSON (list and create) carries `attachments` with the same item
+shape as the inbox messages (`id`, `name`, `mime`, `size_bytes`, `url`), and a file-only message has an empty
+`text` while `last_message.text` previews the file name. A viewer is `403` on both uploads (the write level
+required by the authorization middleware); a non-participant of an internal conversation is `404`.
 
 ### Organization events
 
@@ -967,6 +1031,7 @@ restarts.
 | POST | `…/internal-conversations` | body `{title?, participant_ids}`; creator plus participants, at most 100 |
 | GET | `…/internal-conversations` | internal conversations of the actor |
 | GET/POST | `…/internal-conversations/{conversation_id}/messages` | history and a new message; no outbox and no Case |
+| POST | `…/internal-conversations/{conversation_id}/files` | one multipart file (`file`, `client_message_id`, optional `caption`); participant only; message JSON with `attachments`; no outbox |
 | POST | `…/internal-conversations/{conversation_id}/read` | personal read marker |
 | POST | `…/internal-conversations/{conversation_id}/participants` | body `{actor_ids}`; a participant adds participants |
 | POST | `…/internal-conversations/{conversation_id}/leave` | any participant leaves |
@@ -1005,7 +1070,11 @@ participant:
 An internal conversation is `channel = 'internal'`; another actor receives `404`. A new message publishes
 `message.created`, a participant change publishes `conversation.updated`, and neither writes an outbox item nor
 opens a Case. The caller's name from the token is remembered by the internal-chat and members handlers, with no
-write when it is unchanged.
+write when it is unchanged. Internal message JSON carries `attachments` (same item shape as inbox messages: `id`,
+`name`, `mime`, `size_bytes`, `url`), and a file-only message keeps an empty `text` with the file name as the
+`last_message.text` preview. `POST …/files` accepts one file, `client_message_id` and optional `caption`, applies
+the same `[media] max_file_bytes` limit and type allowlist as the WhatsApp route, and writes the message and
+attachment in one transaction.
 
 ### Web Push
 

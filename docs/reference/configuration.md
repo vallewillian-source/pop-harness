@@ -99,6 +99,15 @@ Each error says where it came from (the file or the variable) and which key is i
 | `ui.links[].label` | — | non-empty, up to 80 characters; product text, not translated | HUI-01 |
 | `ui.links[].url` | — | absolute `http(s)` URL | HUI-01 |
 | `ui.default_locale` | empty | empty (unset), `pt-BR` or `en-US`; any other value fails validation | HUI-01 |
+| `media.max_file_bytes` | `20971520` | per-file limit of conversation media, in bytes; 1 to 104857600 | ARQ-02 |
+| `media.backend` | `disk` | `disk` (the local copy is the store) or `s3`; with `s3` the `[media.s3]` section is required | ARQ-02 |
+| `media.s3.endpoint` | `http://127.0.0.1:9000` | `http(s)` base URL without path, query, fragment or user information | ARQ-02 |
+| `media.s3.region` | `us-east-1` | non-empty region used in the SigV4 signature | ARQ-02 |
+| `media.s3.bucket` | `pop-harness-media` | non-empty bucket name; the bucket stays private | ARQ-02 |
+| `media.s3.prefix` | empty | optional key prefix without a leading slash; end it with `/` to keep the `orgs/` namespace | ARQ-02 |
+| `media.s3.path_style` | `true` | path-style addressing (MinIO and most S3-compatible stores) | ARQ-02 |
+| `media.s3.access_key_env` | `POPH_MEDIA_S3_ACCESS_KEY` | name of an environment variable (not the key) | ARQ-02 |
+| `media.s3.secret_key_env` | `POPH_MEDIA_S3_SECRET_KEY` | name of an environment variable (not the secret) | ARQ-02 |
 
 An agent chooses a named provider with its `provider` field (`--provider` in the CLI, `provider` in the API);
 empty, `openai_compativel` or `antigravity2api` use the `[llm]` default. The provider contract, both ways of
@@ -308,6 +317,65 @@ them when it loads. The effect of each key on the screen is in [`console.md`](co
 
 The strings are product text: they are rendered verbatim and are not part of the Console translation catalogue.
 
+### Conversation media (`[media]` and `[media.s3]`)
+
+Conversation files (Console uploads and inbound WhatsApp media) use one per-file limit and an optional
+S3/MinIO store. The defaults keep the local disk copy as the store:
+
+```toml
+[media]
+max_file_bytes = 20971520          # per file; 1 ..= 104857600 (default 20 MiB)
+backend = "disk"                   # "disk" (default) or "s3"
+
+[media.s3]                         # required when backend = "s3"
+endpoint = "http://127.0.0.1:9000"
+region = "us-east-1"
+bucket = "pop-harness-media"
+prefix = ""                        # optional; prefix must end with "/" for a folder namespace
+path_style = true
+access_key_env = "POPH_MEDIA_S3_ACCESS_KEY"
+secret_key_env = "POPH_MEDIA_S3_SECRET_KEY"
+```
+
+- Unknown keys are refused by the configuration loader (`deny_unknown_fields`). `max_file_bytes` is the
+  single limit enforced on real bytes at every entry (Console pre-check, streamed multipart, inbound declared and
+  decoded sizes and outbound `sendMedia`); exactly the limit passes and `limit + 1` fails everywhere. It is
+  published to the Console by `GET /admin/v1/ui-config` as `max_file_bytes`.
+- With `backend = "s3"`, `endpoint`, `bucket` and both environment variable names must be present. The key and
+  secret are read only from the environment variables named by `access_key_env` and `secret_key_env` (defaults
+  `POPH_MEDIA_S3_ACCESS_KEY` and `POPH_MEDIA_S3_SECRET_KEY`). A missing or empty variable refuses startup with
+  an error that names the variable and never its value; secrets never appear in logs, errors, `Debug`, metrics
+  or API output.
+- `endpoint` is validated as an `http(s)` base URL with a host and no path, query, fragment or userinfo. Plain
+  `http` to a non-loopback host is allowed with a startup warning (credentials and files travel without
+  encryption). `prefix` cannot start with a slash; because keys are `<prefix>orgs/<org>/attachments/<sha256>`,
+  the operational convention is to end the prefix with `/` (for example `sim-1/` or `tenant-a/`), otherwise the
+  prefix is concatenated directly to `orgs/`.
+- At startup the server runs `HEAD bucket` asynchronously. A failure logs an error and marks the store
+  unavailable: the server still starts, inbound messages keep being recorded on the local copy, Console uploads
+  answer `503 storage_unavailable` and the store recovers automatically when a later operation succeeds.
+  `[media] backend = "disk"` needs no `[media.s3]` section and never contacts a bucket.
+- **Storage layout and dedupe.** Every conversation attachment keeps its local copy under the org blob folder
+  and, with S3, is also written to `<prefix>orgs/<org_id>/attachments/<sha256>` with the detected MIME as
+  `Content-Type`; the bucket must stay private (no anonymous policy), and keys and metadata carry no file name,
+  number or user data. The same content in the same org dedupes by hash. The store client uses SigV4 (30-second
+  timeouts, no redirects) and reports only status codes; the Harness is the only reader and writer.
+- **Reconciliation and sweep.** A task runs on start and every 5 minutes, uploads at most 50 attachments with
+  `stored_at IS NULL` whose local copy exists (one at a time) and sets `stored_at`; an hourly sweep per existing
+  org deletes unreferenced objects under `orgs/<org>/attachments/` older than one hour. A store error stops the
+  pass and retries next time. The per-org object list is assembled in memory, so a very large org uses memory
+  proportional to its object count during the sweep; prefixes of deleted organizations are not enumerated and
+  are left to manual cleanup. Metrics: `poph_media_store_ops_total{op,outcome}`,
+  `poph_media_uploads_total{source,outcome}` and `poph_media_pending_uploads`.
+- **Migration and rollback.** Migration `0039_attachment_storage` adds `attachments.stored_at` and a partial
+  index; it is additive and the previous binary opens the migrated database. The backup format version is
+  unchanged, but the serialized `attachments` rows now carry the nullable `stored_at`: an old backup without it
+  imports as `NULL` and is reconciled, while a backup taken after 0039 is refused by a pre-0039 binary as a file
+  from a newer version. Rollback is the previous binary with `backend = "disk"`; rows and local copies stay and
+  bucket objects are kept; use a pre-upgrade database backup as the restore point for the previous binary. Full
+  behavior, authorization, failure texts and privacy rules are in
+  [`inbox.md`](../concepts/inbox.md#6-attachments) and the routes in [`api.md`](api.md#attachments).
+
 ### Instance capabilities
 
 `GET /admin/v1/orgs/{org_id}/capabilities` is authenticated and org-scoped like its sibling routes. It answers
@@ -388,7 +456,8 @@ They never go into a file, report, log or API response. `poph doctor` only shows
 | `TYPESAFE_API_KEY` | Jev | only with `jev.active = true` |
 | `EVOLUTION_API_KEY` | Evolution (WhatsApp) | only with the `[evolution]` section |
 | `POPH_CLUSTER_SECRET` | shared secret between instances (forwarding HMAC, HR-50b) | only with a `cluster.toml` that declares instances |
-| `POPH_MEDIA_SIGNING_KEY` | HMAC-SHA256 key of the conversation attachment signed URLs (600 s TTL) | only to serve conversation attachments by signed URL |
+| `POPH_MEDIA_SIGNING_KEY` | HMAC-SHA256 key of the optional `exp`/`sig` conversation attachment URLs (600 s TTL); the Console uses bearer downloads and does not need it | only when a client sends signed attachment URLs |
+| `POPH_MEDIA_S3_ACCESS_KEY` / `POPH_MEDIA_S3_SECRET_KEY` | S3/MinIO credentials for the `[media.s3]` store; the names are configurable through `media.s3.access_key_env` and `media.s3.secret_key_env` | only with `[media] backend = "s3"`; a missing variable refuses startup by name |
 | `POPH_MATRIX_AS_TOKEN` | Application Service token of the Matrix module, which Harness presents to Synapse | only with `[matrix] enabled = true` |
 | `POPH_MATRIX_HS_TOKEN` | Application Service token that Synapse presents to Harness | only with `[matrix] enabled = true` |
 | `POPH_MATRIX_ADMIN_TOKEN` | Synapse administrative API (deletes expired media) | **phase 2**; not read yet |

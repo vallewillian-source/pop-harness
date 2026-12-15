@@ -57,6 +57,10 @@ production instance is only confirmed with a real number.
 - Evolution address (`url_base`, `http://` on the local network or `https://`), instance name and the time limit per
   attempt (default 20 s).
 - Key: environment variable `EVOLUTION_API_KEY`. It does not go in the configuration file.
+- File cap and store: `[media] max_file_bytes` (default 20,971,520 bytes) and `[media] backend` (`disk` or `s3`,
+  with `[media.s3]` endpoint, region, bucket, prefix and the credential variable names) in
+  [`configuration.md`](../reference/configuration.md#conversation-media-media-and-medias3). The key and secret are read
+  only from the environment variables named there; never from this file.
 - Webhook callback base (`[evolution].webhook_base_url`, optional): the absolute `http://` or `https://` address
   Evolution must call back, with a host and no query, fragment, user information or whitespace; a trailing path is
   allowed. It is validated at startup and an invalid value refuses the configuration. The callback path is
@@ -137,10 +141,14 @@ number is never logged.
 
 ## Limits
 
-- **File** (send and download): 16 MB (`ATTACHMENT_CAP`), checked before uploading or decoding. Media refused on send does
-  not go out; media above the cap on download is refused without decoding.
-- **Evolution response**: 1 MB for common responses; for media download, what is needed for 16 MB in base64. Beyond
-  that, reading stops and the error is `ResponseTooLarge`.
+- **File** (send and download): `[media] max_file_bytes` of the instance (default 20,971,520 bytes, 20 MiB,
+  configurable from 1 byte to 104,857,600 bytes; see
+  [`configuration.md`](../reference/configuration.md#conversation-media-media-and-medias3)). The cap is checked on
+  the real bytes before sending and before decoding; a file of exactly the limit passes and `limit + 1` is refused.
+  Media refused on send does not go out; media above the cap on download becomes the `FileTooLarge` history text
+  instead of an attachment.
+- **Evolution response**: 1 MB for common responses; for media download, the base64 body needed for the configured
+  limit plus the one-megabyte margin. Beyond that, reading stops and the error is `ResponseTooLarge`.
 - **Expired media**: Evolution keeps received media for a few days (`ATTACHMENT_DAYS = 4`), then answers the download
   with an error. A download is only treated as expired with a 400/404 response that contains "message not found",
   "media not found", "media not available" or "expired/expirad" (these are the provider's own texts, matched as they
@@ -148,9 +156,10 @@ number is never logged.
 - **Provider error text**: cleaned before it becomes a message. Numbers, JIDs (anything with `@`), any run of 7 or more
   digits and the key itself are removed; the text is cut at 120 characters.
   Limitation: free text without a number (for example, a contact name that the provider echoes) is not detected.
-- **Retries**: only reads and configuration are retried, and only once, on network drop, timeout, 429 or 5xx. Sending
-  and downloading are never retried inside the client. Whoever decides to try again later is the output queue, which
-  uses the error's transient marking.
+- **Retries**: reads, configuration and media download are retried once on network drop, timeout, 429 or 5xx.
+  Media download allows a 600-second attempt with a 960-second budget; the second attempt starts after a short delay.
+  Sending is never retried inside the client: the output queue decides later attempts from the error's transient
+  marking.
 
 ## Incoming messages (webhook, HR-26b)
 
@@ -202,11 +211,30 @@ not resolve: its callbacks answer 404.
 | Body that is not a JSON object | 400 | — |
 | Our failure to record (database or blob) | 503, `unavailable` | nothing is left half-done; Evolution resends |
 
-**Messages.** Text and captions become the message text. Images are downloaded by Evolution, stored in the blob store
-(by hash, in the org's folder) and become attachments. PDF and Office go through the same intake of library files
-(real type from the content, text reading with the extractor). Media that fails (expired, over 16 MB, unsupported
-type, unreadable file) **does not bring down the message**: it comes in with the text it had and a warning in the log.
-Audio, video, stickers, contacts and location do not come in (decision of the maintainer: file = image + PDF/Office).
+**Messages.** Text and captions become the message text. Images and documents are downloaded **server-side** by
+Harness through Evolution `POST /chat/getBase64FromMediaMessage/{instance}` (never by the browser and never from a
+WhatsApp URL), written to the local blob store (by hash, in the org's folder) and, with `[media] backend = "s3"`,
+put in the bucket under `<prefix>orgs/<org>/attachments/<sha256>`; the attachment is stored with `stored_at` in the
+same transaction as the message. PDF and Office go through the same intake of library files (real type from the
+content, text reading with the extractor for documents up to 16 MiB; a non-image document above 16 MiB is stored
+with `extraction_status = "skipped"`).
+
+A media failure **does not bring down the message**: the message is always recorded with its caption and a fixed
+history text from `poph_types::UnsupportedContent` — `File` for an unaccepted type (including an unaccepted
+document, which no longer makes the whole message ignored), `FileTooLarge` for a declared or decoded size above
+`[media] max_file_bytes`, and `FileUnavailable` for an expired media or a failed `getBase64FromMediaMessage`
+download. Audio, video, stickers, contacts, locations and polls remain history texts and are not downloaded. If the
+media store is down the webhook still succeeds and the attachment is recorded with `stored_at = NULL`; the
+reconciler uploads it once the store is back. The webhook body's `url`, `directPath`, `mediaKey` and thumbnail are
+never persisted or returned, and the media fields and logs never carry the WhatsApp media URL or bucket
+credentials; the pre-existing `metadata.remote_jid` is a chat JID, outside that media contract.
+
+**Evolution 2.3.7 measured rule (ARQ-00).** A document sent with `mediatype = "document"` preserves the exact source
+bytes and requires `fileName` for base64; an image sent with `mediatype = "image"` is re-encoded to JPEG by
+Evolution 2.3.7 and its bytes and size change. Send the file as `document` when the exact bytes matter; the real
+download of a document near 20 MiB can fail once or take minutes, hence the 600-second attempt timeout, the
+960-second budget and the single retry. The isolated proof exercises these paths with generated fixtures and a
+fake Evolution; the live self-chat proof is ARQ-09.
 
 **`fromMe`.** A message with `fromMe = true` is **discarded by default**, because the webhook returns as `fromMe` both
 our own send and what the customer typed on the phone; without the filter the agent would talk to itself. Accepting it
@@ -273,12 +301,19 @@ channel refuses the delivery before reading the body.
   wrapping it again.
 - Blob written before the transaction: if the database fails afterwards, a file is left without an attachment row (same
   content, same hash; it is reused on a later delivery).
-- PDF and Office through the webhook **were not tested end to end**: text reading uses the `poph-extractor` program,
-  which must sit next to the executable. The image was tested.
+- Images and PDFs through the webhook are covered end to end in the isolated proof with a fake Evolution and the
+  real `poph-extractor`; the extractor must sit next to the `poph` executable (a non-image document above 16 MiB is
+  stored without extraction). Office formats use the same intake but are not part of that proof.
 - **Not proven with a real number.** The recorded message becomes a turn in `poph serve` (next section) and is
   covered by tests with a fake Evolution and with the body formats captured from Evolution 2.3.7 in the isolated
   environment. Still unproven: the real QR scan linking a phone, and any difference between real inbound and
   outbound payloads and the captured formats. Nothing here claims either.
+- **Isolated proof.** `python3 scripts/media-sim.py --binary <poph> --out <dir>` starts a temporary Harness with
+  `[media] backend = "s3"` on the test bucket (prefix `sim-<run-id>/`, removed on exit), a fake Evolution, a toggle
+  proxy in front of MinIO and a fake LLM, then runs `console/scripts/media-proof.mjs` in the real browser. It covers
+  Console files to an internal chat and to WhatsApp, the inbound webhook path, the exact size limit, authorization,
+  store outage and reconciliation, Evolution outage, both themes at 1440/768/390/320 and the keyboard path, and
+  writes `report.json` and screenshots labelled SIMULATED.
 
 ## Output: from the output queue to WhatsApp (HR-26c)
 
@@ -298,13 +333,22 @@ runtime or a declared instance exists) and follows these rules:
   startup: after setting the key, `poph serve` must be restarted for the items to go out.
 - **Text over 4000 characters** goes out cut, ending in `…`, in a single message. It is not split (POP Atende rule,
   `WHATSAPP_TEXT_LIMIT = 4000`).
-- **File** goes out as media, with the content read from the library's blob. A file over 16 MB is refused **before** it
-  is read and becomes `failed` with the reason; the text of the same turn continues.
+- **File** goes out as media, with the content read from the local blob copy of the attachment (or the library
+  file). The configured `[media] max_file_bytes` cap is checked before reading/sending: a file above it is refused and
+  becomes `failed`; the message and the file stay visible in the Console. A file sent by a human attendant in the
+  Console reaches this same outbox as a `file` item with its caption; a file of exactly the limit passes and
+  `limit + 1` is refused.
+- **Image versus document.** The client sends `mediatype = "image"` when the stored MIME starts with `image/` and
+  `document` otherwise, with `mimetype` and `fileName`. Under Evolution 2.3.7 `image` is transcoded to JPEG and is not
+  byte-preserving; `document` preserves the exact bytes and requires `fileName` (the ARQ-00 rule above). The Console
+  stores and downloads the original source bytes; the transcode applies only to what Evolution delivers to WhatsApp.
 - **No retry within an attempt.** Sending text and media makes one request per attempt.
 - **Transient failure** (network, 429, 5xx) goes back to the queue with growing waits (500 ms, doubling, cap of 60 s).
-  After 8 attempts it becomes `failed` with "tentativas de envio esgotadas" ("send attempts exhausted").
+  After 8 attempts it becomes `failed` with `sending attempts exhausted`; the message and the file remain in the
+  conversation.
 - **Definitive failure** (4xx, expired media, file over the cap) goes to `failed` immediately and is not retried. The
-  recorded reason already comes without phone number, JID or key.
+  recorded reason already comes without phone number, JID or key. An Evolution outage leaves the item `failed` after
+  the retries, never deleting the message or attachment.
 - **Repetition between attempts is accepted.** If Evolution receives the message and the response is lost, the next
   attempt may duplicate the message on the customer's WhatsApp. This is the risk accepted in the queue (D11); Evolution
   has no idempotency key to prevent it.
@@ -405,8 +449,10 @@ fixtures can be seeded in one run; the product defaults remain those of
 - **Test with a real number**: not done. The real QR scan, a real inbound message and a real outbound delivery to
   a phone are still unproven; acceptance so far uses a local fake server and an isolated Evolution. Real inbound
   or outbound payload differences from the captured Evolution 2.3.7 formats are likewise unmeasured.
-- **Real number and real model**: both ends (input and output) were proven with a fake Evolution and a fake model. The
-  proof with a real WhatsApp number is still pending.
+- **Real number and real model**: both ends (input and output) were proven with a fake Evolution and a fake model,
+  and the isolated media proof runs the real browser, the real Harness, the real MinIO test bucket and the real
+  extractor with a fake Evolution. The proof with a real WhatsApp number and real customer files is still pending
+  (ARQ-09).
 - **Create instance and pair through the Harness API**: done. Creating a `whatsapp` integration with
   `evolution_instance_name` provisions the instance, and the `qrcode`, `state` and `disconnect` routes pair,
   report and disconnect it (see "Provisioning through the API" above and the
@@ -463,7 +509,14 @@ cargo test -p poph-server --test turn_whatsapp --locked
 ```
 
 The tests use a fake server on `127.0.0.1` with a script of responses. None of them talks to the real Evolution or to a
-WhatsApp number.
+WhatsApp number. The isolated media proof is one command (MinIO test variables `POPH_TEST_S3_*` loaded at run time):
+
+```
+python3 scripts/media-sim.py --binary <poph> --out <dir>
+```
+
+It requires the generated fixtures only and never copies real data; it prints a JSON summary and writes `report.json`
+and `screenshots/` labelled SIMULATED.
 
 **The one test against the real Evolution** (`crates/poph-evolution/tests/evolution_real.rs`) is `#[ignore]`, so it only
 runs when asked, and it needs the address and the key in the environment:

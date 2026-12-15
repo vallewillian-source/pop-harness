@@ -163,6 +163,43 @@ actor. An org token of another organization is `403` and an unknown org is `404`
 The outbox item is delivered by the channel loop (WhatsApp, site chat or plugin). The Inbox does not
 call the channel directly, and a channel failure stays in the outbox as any agent answer does.
 
+### Sending a file
+
+`POST /admin/v1/orgs/{org_id}/conversations/{conversation_id}/files` sends exactly one file as one
+message to a WhatsApp conversation. The body is `multipart/form-data` with `file` (exactly one field),
+`client_message_id` (1 to 128 characters) and an optional `caption` (up to 1024 characters). The same
+authorization, visibility, `If-Match`, closed-conversation and takeover rules of `POST …/messages`
+apply: the first human file transfers the conversation, assigns it to the actor and pauses the agent;
+a later one keeps the assignee. Only `channel = whatsapp` accepts files; another channel answers
+`409 files_not_supported`.
+
+- **One file, one message.** The file is written to the local copy first and, with `[media]
+  backend = "s3"`, put in the bucket. The message (text = caption), the attachment with `stored_at`
+  and a `file` outbox item are written in one transaction; delivery uses the normal outbox and the
+  configured limit. An Evolution failure leaves the outbox item `failed` and the message and file in
+  the conversation.
+- **Real bytes.** The route counts the streamed multipart bytes, never `Content-Length`, and aborts
+  at `max_file_bytes + 1` with `413 file_too_large` and `details.limit_bytes`. A file of exactly
+  `max_file_bytes` passes. The Console pre-checks `File.size` and shows the server reason in the chip
+  when the route refuses it.
+- **Types.** JPEG, PNG, WebP, GIF, PDF, DOCX, XLSX, PPTX and XLS are accepted; the real type comes
+  from the content, not the name. Anything else is `415 file_type_not_accepted`; a missing or empty
+  file is `400`.
+- **Idempotency.** An identical repetition of `client_message_id` with the same file and caption
+  answers `200` with the stored message and `repeated: true`; the same key with another content
+  answers `409 idempotency_conflict`.
+- **Store outage.** When the media store is unavailable the upload answers
+  `503 storage_unavailable` and **nothing** is recorded: no message, no attachment row and no outbox
+  item. The Console keeps the failed chip with its retry; a retry after recovery sends the file with
+  the same `client_message_id`.
+- **Internal chat.** `POST /admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/files`
+  has the same fields and limits, but only a participant may upload, the message has no outbox item
+  and the internal message JSON carries `attachments`. A file-only message has an empty text and its
+  `last_message.text` preview is the file name.
+
+The limit and the store are described in [`configuration.md`](../reference/configuration.md#conversation-media-media-and-medias3);
+the inbound path, the download authorization and the reconciler are in §6.
+
 ## 4. Takeover, handback and assignment
 
 | Route | Effect |
@@ -217,14 +254,121 @@ overwrites a newer one.
 
 ## 6. Attachments
 
-`GET …/conversations/{id}/attachments/{attachment_id}` serves the bytes from the Harness blob. The URL
-must carry `exp` and `sig`: an HMAC-SHA256 over `{org_id}/{conversation_id}/{attachment_id}/{exp}`,
-keyed by `POPH_MEDIA_SIGNING_KEY`, with a 600-second lifetime. A missing, invalid or expired signature
-is `403 invalid_signature`; an attachment of another organization or conversation is `404`. Without
-the signing key the route answers `404`.
+Conversation attachments have three origins: a file sent from the Console (WhatsApp or internal
+chat), media received from WhatsApp through Evolution, and rows created before the media store
+existed. Every attachment keeps the local working copy in the org's blob folder and, with
+`[media] backend = "s3"`, is also put in the bucket under
+`<prefix>orgs/<org>/attachments/<sha256>`; `attachments.stored_at` records when the object was
+confirmed in the store. The local copy is not a second source of truth for the Console: both readers
+fall back to it when the store is unavailable or an object is missing.
 
-The message listing issues these URLs in `attachments[].url`; the Console renders the media from the
-Harness, without the `mxc://` proxy.
+### 6.1 Accepted types, limits and real bytes
+
+JPEG, PNG, WebP, GIF, PDF, DOCX, XLSX, PPTX and XLS are accepted in both directions. The server
+detects the type from the content (the file name only supplies the display name and is checked
+against the detected family); audio, video, stickers, contacts, locations, polls, archives, scripts,
+executables, plain text and legacy `.doc`/`.ppt` are refused or recorded as history text, never as an
+attachment.
+
+`[media] max_file_bytes` is the single per-file limit, default **20,971,520 bytes** (20 MiB),
+configurable from 1 byte to 104,857,600 bytes (100 MiB). It is enforced on the real bytes:
+
+- the Console checks `File.size` before enqueueing the upload;
+- both upload routes count the streamed multipart bytes and answer `413 file_too_large` with
+  `details.limit_bytes` at `limit + 1`; their body cap is `limit + 1 MiB` for the multipart overhead;
+- inbound download skips a file whose declared `fileLength` is above the limit and rejects a decoded
+  body above it;
+- outbound `sendMedia` refuses a file above the limit before calling Evolution;
+- the read route uses the same limit.
+
+Exactly `limit` bytes pass everywhere; `limit + 1` fails everywhere.
+
+### 6.2 Inbound from WhatsApp
+
+The webhook parses `imageMessage` and `documentMessage` and downloads the bytes **server-side**
+through Evolution `POST /chat/getBase64FromMediaMessage/{instance}`; the WhatsApp URL, the thumbnail,
+`directPath` and `mediaKey` are never persisted or returned. After the local copy and the store put,
+the attachment is stored with `stored_at` in the same transaction as the message. The webhook route
+itself never fails because a media file failed.
+
+- A failed download, an expired media (Evolution keeps received media for a few days), a file above
+  the limit or an unaccepted type does not lose the customer message: the message is recorded with
+  its caption plus one of the fixed history texts from `poph_types::UnsupportedContent` —
+  `File` (`[The customer sent a file, which the system cannot open]`), `FileTooLarge`
+  (`[The customer sent a file that is above the size limit, which the system cannot open]`) or
+  `FileUnavailable` (`[The customer sent a file that could not be downloaded, which the system cannot
+  open]`). An unaccepted document no longer makes the whole message ignored.
+- When the media store cannot be written, the attachment is recorded with `stored_at = NULL` and the
+  message and local copy stay; the reconciler uploads it later.
+- Audio, video, sticker, contact, location and poll remain history texts and are not downloaded.
+
+**Evolution 2.3.7 measured rule (ARQ-00).** A document sent with `mediatype = "document"` preserves
+the exact source bytes and requires a `fileName` for base64 requests; a file sent with
+`mediatype = "image"` is re-encoded to JPEG by Evolution 2.3.7 and is not byte-preserving. The client
+therefore sends a WhatsApp file as `document` whenever the exact bytes matter. A document near the
+20 MiB limit may make the Evolution download fail or take minutes; the client allows a 600-second
+attempt with a 960-second budget and one retry on transient failures. Non-image documents above
+16 MiB are stored without text extraction (`extraction_status = "skipped"`) instead of failing the
+intake; smaller documents use the real `poph-extractor`.
+
+### 6.3 Download and authorization
+
+`GET /admin/v1/orgs/{org_id}/conversations/{conversation_id}/attachments/{attachment_id}` requires a
+bearer identity of the org and the conversation visibility of §2; an internal conversation requires
+participation (§8). Another organization, another conversation, an invisible conversation or a
+non-participant answers `404`. A viewer reads and downloads but cannot upload. `exp` and `sig` are
+optional: when either is sent the signature must be valid, otherwise the route answers
+`403 invalid_signature`; the Console uses the bearer fetch and does not need `POPH_MEDIA_SIGNING_KEY`.
+
+Bytes come from the store when `stored_at` is set, falling back to the local copy when the object is
+missing or the store is unavailable; otherwise they come from the local copy, falling back to the
+store. The response keeps the content headers (`Content-Type` from the stored MIME, `Content-Length`,
+`Content-Disposition`, `ETag`, `x-content-sha256`, `nosniff`, the restrictive CSP and
+`private, max-age=0`). The Console fetches the bytes with its bearer token and renders them from a
+`blob:` URL; it never receives a WhatsApp URL or a presigned bucket URL. The signed URL path remains
+for integrations that already use it.
+
+### 6.4 Reconciliation and sweep
+
+A server task uploads attachments whose `stored_at` is `NULL` and whose local copy exists: it runs on
+start and then every 5 minutes, handles at most 50 rows per pass, one at a time, marks
+`stored_at` only after the store confirmed the put, and stops the pass on a store error, retrying in
+the next one. It also covers rows created before the instance switched to S3. The metrics are
+`poph_media_pending_uploads` and `poph_media_uploads_total{source="reconciler",outcome="ok|error"}`.
+
+Once an hour, per existing org, it lists `orgs/<org>/attachments/` and deletes objects whose hash no
+attachment row of the org references and whose `LastModified` is older than one hour (following
+retention). The list of an org is assembled in memory, so a very large org uses memory proportional
+to its object count during the sweep. The sweep only walks orgs that still exist in the Harness:
+objects under the prefix of a deleted organization are not swept automatically. The configured
+`[media.s3] prefix` must end with `/` to keep the `orgs/` namespace; without the slash the keys are
+concatenated directly.
+
+### 6.5 Failure semantics and privacy
+
+- Store down: a Console upload answers `503` and records nothing; an inbound message is recorded and
+  reconciled; a download falls back to the local copy.
+- Evolution down: the outbox item of a sent file becomes `failed` after the configured attempts and
+  the message and file stay visible; a later retry is an operator action.
+- Inbound failure: the message always exists; the file becomes one of the history texts above.
+- Logs carry org, conversation, attachment id, size, detected MIME, outcome code and latency. They do
+  not carry file names, captions, phone numbers, JIDs, WhatsApp media URLs, `directPath`, `mediaKey`,
+  bucket credentials or any secret. The API returns no WhatsApp media URL either. A conversation may
+  expose the pre-existing `metadata.remote_jid` (a chat JID, not a media URL) from the inbound event;
+  that field is outside the attachment and media contract.
+
+### 6.6 Migration, backup and rollback
+
+Migration `0039_attachment_storage` is additive: it adds `attachments.stored_at` and the partial
+index `ix_attachments_unstored` on `created_at WHERE stored_at IS NULL`. The previous binary opens
+the migrated database; the backup format version is unchanged, but the serialized `attachments`
+rows now include the nullable `stored_at`. A backup made before the migration has no `stored_at`
+value and imports into the migrated schema as `NULL`, so the reconciler uploads those rows; a backup
+taken after 0039 carries the column and is refused by a binary whose schema predates it as a file
+from a newer version. A restore needs the local blobs (the bucket is not part of the org backup)
+for the attachment content. Rollback is the previous binary plus `[media] backend = "disk"`: the
+rows and local copies remain and the bucket objects are kept; use a pre-upgrade database backup as
+the restore point for the previous binary and do not delete the bucket as part of a rollback.
 
 ## 7. Events
 
@@ -269,6 +413,7 @@ participants and a group has more.
 | `GET /internal-conversations` | conversations of the actor, in id order with cursor |
 | `GET` / `POST /internal-conversations/{id}/messages` | history and a new message (at most 16 KiB); the write publishes `message.created` and writes no outbox item |
 | `POST /internal-conversations/{id}/read` | personal read marker, same rules as §5 |
+| `POST /internal-conversations/{id}/files` | one multipart file (§3 and §6); participant only, no outbox, message JSON with `attachments` |
 | `POST /internal-conversations/{id}/participants` | body `{actor_ids}`; only a participant adds participants |
 | `POST /internal-conversations/{id}/leave` | any participant leaves |
 | `DELETE /internal-conversations/{id}/participants/{actor_id}` | the creator of the group or a manager removes a participant; a direct conversation answers `409 direct_conversation` |
@@ -313,7 +458,16 @@ for the new assignee.
 
 - `[auth].mode` chooses the identity: `token` keeps the administrative token, `external` trusts the
   configured issuer and `token+external` accepts both while an installation migrates.
-- `POPH_MEDIA_SIGNING_KEY` signs the attachment URLs; without it the route is `404`.
+- `[media] max_file_bytes` (default 20,971,520; range 1 to 104,857,600), `[media] backend`
+  (`disk` or `s3`) and `[media.s3]` (endpoint, region, bucket, prefix, path style and the names of the
+  credential variables) are described in
+  [`configuration.md`](../reference/configuration.md#conversation-media-media-and-medias3). With
+  `backend = "s3"` a missing credential variable refuses startup by name; a failing `HEAD bucket`
+  only logs an error and leaves uploads at `503` until the store recovers. The server still starts
+  and the inbound path continues on the local copy.
+- `POPH_MEDIA_SIGNING_KEY` signs the attachment URLs; exp/sig are optional and the Console does not
+  need the key. Without it the route serves bearer downloads and only a request that sends `exp` or
+  `sig` is `403`.
 - The VAPID variables are all-or-nothing: none disables Web Push, and a partial set is a warning in
   the log with Web Push left off; the server still starts.
 - `[avatars]` configures the contact and account picture cache, the download hosts and the quotas; the full table of
