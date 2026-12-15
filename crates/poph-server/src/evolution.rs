@@ -15,7 +15,9 @@ use poph_store::{
     NewChannelAttachment, NewChannelInboxItem, NewDeviceMessage, Received, ReceivedFromDevice,
     ReceivedWithMessage, Store, WhatsAppIntegration,
 };
-use poph_types::{HarnessConfig, InboundEvent, IntegrationId, OrgId, Secret, StateEvent};
+use poph_types::{
+    BaseMetrics, HarnessConfig, InboundEvent, IntegrationId, OrgId, Secret, StateEvent,
+};
 use serde_json::{Value, json};
 
 use crate::cipher::CipherKey;
@@ -36,18 +38,31 @@ pub struct EvolutionChannel {
 pub struct EvolutionRuntime {
     url_base: String,
     key: Secret,
+    metrics: Option<BaseMetrics>,
 }
 
 impl EvolutionRuntime {
     pub fn new(url_base: impl Into<String>, key: Secret) -> Result<Self, EvolutionError> {
         let url_base = url_base.into().trim().trim_end_matches('/').to_owned();
         ConfigEvolution::new(url_base.clone(), "runtime", key.clone())?;
-        Ok(Self { url_base, key })
+        Ok(Self {
+            url_base,
+            key,
+            metrics: None,
+        })
+    }
+
+    pub fn with_metrics(mut self, metrics: BaseMetrics) -> Self {
+        self.metrics = Some(metrics);
+        self
     }
 
     pub fn client(&self, instance: &str) -> Result<EvolutionClient, EvolutionError> {
-        ConfigEvolution::new(self.url_base.clone(), instance, self.key.clone())
-            .and_then(EvolutionClient::new)
+        let mut config = ConfigEvolution::new(self.url_base.clone(), instance, self.key.clone())?;
+        if let Some(metrics) = &self.metrics {
+            config = config.with_metrics(metrics.clone());
+        }
+        EvolutionClient::new(config)
     }
 }
 
@@ -601,6 +616,7 @@ async fn receive_inbound(
     let attachments = download_attachments(state, channel, &inbound.attachments).await?;
 
     let event = inbound.event;
+    let peer_for_avatar = event.peer.clone();
     let event_json = serde_json::to_string(&event).map_err(|_| ApiError::internal())?;
     let customer_name = event
         .metadata
@@ -623,6 +639,12 @@ async fn receive_inbound(
         .inbox()
         .receive_from_channel(channel.org, new)
         .map_err(|error| store_failure("mensagem", &error))?;
+    let _ = state.avatar_sync.request(
+        channel.org,
+        channel.integration,
+        poph_store::AvatarKind::Contact,
+        peer_for_avatar,
+    );
 
     tracing::info!(
         target: "poph_server::evolution",
@@ -678,6 +700,7 @@ fn receive_from_device(
     inbound: ReceivedEntry,
 ) -> Result<Json<Value>, ApiError> {
     let event = inbound.event;
+    let peer_for_avatar = event.peer.clone();
 
     let is_echo = state
         .store
@@ -718,6 +741,18 @@ fn receive_from_device(
             },
         )
         .map_err(|error| store_failure("device message", &error))?;
+    let _ = state.avatar_sync.request(
+        channel.org,
+        channel.integration,
+        poph_store::AvatarKind::Contact,
+        peer_for_avatar,
+    );
+    let _ = state.avatar_sync.request(
+        channel.org,
+        channel.integration,
+        poph_store::AvatarKind::Account,
+        "",
+    );
 
     tracing::info!(
         target: "poph_server::evolution",
