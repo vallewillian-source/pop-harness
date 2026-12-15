@@ -124,3 +124,4 @@ Decisions, measurements and retired history.
 
 Pages follow the Diataxis quadrants plus `contributing/` and `project/`; see the
 [documentation style guide](contributing/documentation-style.md) for placement, naming and link rules.
+
