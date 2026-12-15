@@ -885,6 +885,7 @@ fn cases() -> Vec<IsolationCase> {
             &format!("{CV}/messages"),
             Json(r#"{"text":"Invadido","client_message_id":"invasion"}"#),
         ),
+        isolation_case("post", &format!("{CV}/files"), Multipart),
         isolation_case("post", &format!("{CV}/takeover"), Empty),
         isolation_case("post", &format!("{CV}/handback"), Empty),
         isolation_case("post", &format!("{CV}/read"), Empty),
@@ -955,6 +956,11 @@ fn cases() -> Vec<IsolationCase> {
             "post",
             "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/messages",
             Json(r#"{"text":"Invadido"}"#),
+        ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/files",
+            Multipart,
         ),
         isolation_case(
             "post",
@@ -1459,9 +1465,6 @@ fn expected_control(method: &str, model: &str) -> Option<u16> {
         return Some(404);
     }
     if model.ends_with("/internal-conversations/{conversation_id}/messages") {
-        return Some(404);
-    }
-    if model.ends_with("/conversations/{conversation_id}/attachments/{attachment_id}") {
         return Some(404);
     }
     if model.ends_with("/conversations/{conversation_id}/avatar") {

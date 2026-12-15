@@ -584,6 +584,7 @@ Columns:
 | Conversations | GET | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/attachments/{attachment_id}` | exception: the CLI has no conversation command | n/a | n/a | yes |
 | Conversations | GET | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/avatar` | exception: the CLI has no conversation command | n/a | n/a | yes |
 | Conversations | POST | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages` | exception: the CLI has no conversation command | n/a | yes | yes |
+| Conversations | POST | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/files` | exception: the CLI has no conversation command | n/a | yes | yes |
 | Conversations | PUT | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages/{message_id}/reaction` | exception: the CLI has no conversation command | n/a | n/a | yes |
 | Conversations | DELETE | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages/{message_id}/reaction` | exception: the CLI has no conversation command | n/a | n/a | yes |
 | Conversations | POST | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/takeover` | exception: the CLI has no conversation command | n/a | yes | yes |
@@ -602,6 +603,7 @@ Columns:
 | Internal conversations | GET | `/admin/v1/orgs/{org_id}/internal-conversations` | exception: the CLI has no internal chat command | n/a | n/a | yes |
 | Internal conversations | GET | `/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/messages` | exception: the CLI has no internal chat command | n/a | n/a | yes |
 | Internal conversations | POST | `/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/messages` | exception: the CLI has no internal chat command | n/a | yes | yes |
+| Internal conversations | POST | `/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/files` | exception: the CLI has no internal chat command | n/a | yes | yes |
 | Internal conversations | POST | `/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/read` | exception: the CLI has no internal chat command | n/a | n/a | yes |
 | Internal conversations | POST | `/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/participants` | exception: the CLI has no internal chat command | n/a | yes | yes |
 | Internal conversations | DELETE | `/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/participants/{actor_id}` | exception: the CLI has no internal chat command | n/a | yes | yes |

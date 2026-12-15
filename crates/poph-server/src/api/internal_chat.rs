@@ -173,7 +173,7 @@ fn clean_author_name(raw: &str) -> Option<String> {
     Some(trimmed.chars().take(LIMIT_AUTHOR_NAME).collect())
 }
 
-fn author_name(identity: &Identity) -> String {
+pub(super) fn author_name(identity: &Identity) -> String {
     let claim_name = match identity {
         Identity::External {
             name: Some(name), ..
@@ -320,7 +320,25 @@ fn conversation_item_json(
     value
 }
 
-fn message_json(message: &InternalMessage) -> Value {
+fn attachment_values(
+    e: &ServerState,
+    org: OrgId,
+    conversation: ConversationId,
+    attachments: &[poph_store::AttachmentRecord],
+) -> Vec<Value> {
+    attachments
+        .iter()
+        .map(|attachment| {
+            let url = e
+                .media_signing_key
+                .as_deref()
+                .map(|key| super::attachments::signed_path(key, org, conversation, attachment.id));
+            super::conversations::attachment_json(attachment, url)
+        })
+        .collect()
+}
+
+pub(super) fn message_json_for(e: &ServerState, org: OrgId, message: &InternalMessage) -> Value {
     json!({
         "id": message.id.to_string(),
         "org_id": message.org_id.to_string(),
@@ -329,6 +347,7 @@ fn message_json(message: &InternalMessage) -> Value {
         "author_id": message.author_id,
         "author_name": message.author_name,
         "text": message.text,
+        "attachments": attachment_values(e, org, message.conversation_id, &message.attachments),
         "created_at": message.created_at,
     })
 }
@@ -423,7 +442,10 @@ pub async fn messages(
         e.store
             .internal_chat()
             .messages(org, conversation_id, &ident.actor_id(), page)?;
-    let items: Vec<Value> = messages.iter().map(message_json).collect();
+    let items: Vec<Value> = messages
+        .iter()
+        .map(|message| message_json_for(&e, org, message))
+        .collect();
     let next = next_cursor(&items, page.limit, |value| {
         value["id"].as_str().unwrap_or_default().to_owned()
     });
@@ -471,7 +493,11 @@ pub async fn send_message(
         "internal_conversation",
         conversation_id.to_string(),
     )?;
-    Ok((StatusCode::CREATED, Json(message_json(&message))).into_response())
+    Ok((
+        StatusCode::CREATED,
+        Json(message_json_for(&e, org, &message)),
+    )
+        .into_response())
 }
 
 #[utoipa::path(post, path="/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/read", tag="internal-chat", operation_id="internal_conversations_read", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), request_body=BodyInternalRead, responses((status=200, description="Personal read marker stored (an empty body marks the whole conversation)", body=Value), (status=400, description="Malformed message id", body=crate::error::ErrorResponse), (status=404, description="Conversation or message outside the org or of another actor", body=crate::error::ErrorResponse)))]

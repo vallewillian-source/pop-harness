@@ -433,7 +433,7 @@ fn conversation_json(c: &poph_store::Conversation, complements: &Complements) ->
       "account_avatar_version": account_avatar_version})
 }
 
-fn attachment_json(a: &AttachmentRecord, url: Option<String>) -> Value {
+pub(super) fn attachment_json(a: &AttachmentRecord, url: Option<String>) -> Value {
     json!({
         "id": a.id.to_string(),
         "name": a.name,
@@ -1131,7 +1131,7 @@ fn clean_display_name(raw: &str) -> String {
     trimmed.chars().take(LIMIT_AUTHOR_NAME).collect()
 }
 
-fn human_json(
+pub(super) fn human_json(
     e: &ServerState,
     org: OrgId,
     human: &HumanMessage,

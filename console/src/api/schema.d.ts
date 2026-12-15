@@ -1062,6 +1062,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["conversations_file_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/handback": {
         parameters: {
             query?: never;
@@ -1662,6 +1678,22 @@ export interface paths {
         get: operations["internal_conversations_list"];
         put?: never;
         post: operations["internal_conversations_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["internal_conversations_file_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2365,6 +2397,22 @@ export interface components {
             queue: number;
             /** Format: int64 */
             unread: number;
+        };
+        /**
+         * @description Documented body of `POST …/files` (multipart).
+         *
+         *     The route reads the multipart by the field names; the type exists for the published contract.
+         */
+        ConversationFileData: {
+            /** @description Optional caption, at most 1024 characters. */
+            caption?: string | null;
+            /** @description Idempotency key of the message, 1 to 128 characters. */
+            client_message_id: string;
+            /**
+             * Format: binary
+             * @description The file (JPEG, PNG, WebP, GIF, PDF, DOCX, XLSX, PPTX or XLS). Exactly one `file` field.
+             */
+            file: string;
         };
         ConversationPage: {
             counts: components["schemas"]["ConversationCountsJson"];
@@ -3877,6 +3925,11 @@ export interface components {
             login_url: string;
             /** @description Absolute `http(s)` address of the logo, or empty for the built-in one. */
             logo_url: string;
+            /**
+             * Format: int64
+             * @description Per-file size limit of conversation media (`[media] max_file_bytes`).
+             */
+            max_file_bytes: number;
             /** @description Absolute `http(s)` address of the plans page linked from the signup screen, or empty when the deployment has none. */
             plans_url: string;
             /** @description `[auth].pop_auth` of the server: the external identity offers the account screens. */
@@ -7356,7 +7409,7 @@ export interface operations {
                     "application/octet-stream": number[];
                 };
             };
-            /** @description Signature invalid or expired, or the token is from another org */
+            /** @description Signature sent and invalid or expired, or the token is from another org */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -7481,6 +7534,115 @@ export interface operations {
             };
             /** @description Faltou If-Match */
             428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    conversations_file_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** @description Optional caption, at most 1024 characters. */
+                    caption?: string | null;
+                    /** @description Idempotency key of the message, 1 to 128 characters. */
+                    client_message_id: string;
+                    /**
+                     * Format: binary
+                     * @description The file (JPEG, PNG, WebP, GIF, PDF, DOCX, XLSX, PPTX or XLS). Exactly one `file` field.
+                     */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Identical repetition of `client_message_id` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description File stored as a human message, the attachment with `stored_at` and the `file` outbox item; the agent is paused */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Invalid multipart body, missing or empty `file`, or invalid `client_message_id` or `caption` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Identity of another org or a viewer */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation not found in the org or not visible */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation closed (`conversation_closed`), channel without files (`files_not_supported`) or repeated key with another content (`idempotency_conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description File above `max_file_bytes` (`file_too_large`) */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description File type not accepted (`file_type_not_accepted`) */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Media store unavailable (`storage_unavailable`) */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9696,6 +9858,97 @@ export interface operations {
             };
             /** @description Identity of another org */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    internal_conversations_file_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** @description Optional caption, at most 1024 characters. */
+                    caption?: string | null;
+                    /** @description Idempotency key of the message, 1 to 128 characters. */
+                    client_message_id: string;
+                    /**
+                     * Format: binary
+                     * @description The file (JPEG, PNG, WebP, GIF, PDF, DOCX, XLSX, PPTX or XLS). Exactly one `file` field.
+                     */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description File message stored with its attachment: no outbox item and a `message.created` event */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Invalid multipart body, missing or empty `file`, or invalid `client_message_id` or `caption` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Identity of another org or a viewer */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conversation outside the org or of another actor */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description File above `max_file_bytes` (`file_too_large`) */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description File type not accepted (`file_type_not_accepted`) */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Media store unavailable (`storage_unavailable`) */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

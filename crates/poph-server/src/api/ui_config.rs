@@ -37,6 +37,8 @@ pub struct UiConfigJson {
     pub pop_flow: bool,
     #[doc = " `[ui].default_locale`: the Console default locale (`pt-BR` or `en-US`), empty when unset."]
     pub default_locale: String,
+    #[doc = " Per-file size limit of conversation media (`[media] max_file_bytes`)."]
+    pub max_file_bytes: u64,
 }
 
 #[doc = " Support text and address of the Console."]
@@ -73,6 +75,7 @@ impl From<&UiConfig> for UiConfigJson {
             pop_auth: false,
             pop_flow: config.pop_flow,
             default_locale: config.default_locale.clone(),
+            max_file_bytes: poph_types::config::MEDIA_DEFAULT_MAX_FILE_BYTES,
         }
     }
 }
@@ -87,6 +90,12 @@ impl UiConfigJson {
     #[must_use]
     pub fn with_pop_auth(mut self, pop_auth: bool) -> Self {
         self.pop_auth = pop_auth;
+        self
+    }
+
+    #[must_use]
+    pub fn with_max_file_bytes(mut self, max_file_bytes: u64) -> Self {
+        self.max_file_bytes = max_file_bytes;
         self
     }
 }
@@ -129,7 +138,8 @@ pub async fn show(State(state): State<ServerState>) -> Json<UiConfigJson> {
     Json(
         UiConfigJson::from(&state.config.ui)
             .with_auth_mode(state.config.auth.mode)
-            .with_pop_auth(state.config.auth.pop_auth),
+            .with_pop_auth(state.config.auth.pop_auth)
+            .with_max_file_bytes(state.media_limit()),
     )
 }
 
@@ -157,9 +167,17 @@ mod tests {
                 "auth_mode": "token",
                 "pop_auth": false,
                 "pop_flow": false,
-                "default_locale": ""
+                "default_locale": "",
+                "max_file_bytes": 20_971_520
             })
         );
+    }
+
+    #[test]
+    fn the_file_limit_follows_the_configuration_value() {
+        let base = UiConfigJson::from(&UiConfig::default());
+        assert_eq!(base.max_file_bytes, 20_971_520);
+        assert_eq!(base.with_max_file_bytes(4096).max_file_bytes, 4096);
     }
 
     #[test]
