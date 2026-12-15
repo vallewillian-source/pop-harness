@@ -1004,8 +1004,15 @@ tenant capability are compatible. The module bundle is imported only when the ro
 **Host ABI.** `mount(element, host)` returns `{ update(nextHost), unmount() }`. The host gives the module the
 active POP Auth tenant as `orgId`, plus locale, theme, route, capability, navigation, the shared assistant slot,
 one request callback and the optional focus mode. Navigation stays on the Harness organization route
-`/orgs/:orgId/flows` and `/orgs/:orgId/flows/:draftId?panel=…&block=…`, while every module request uses the
-tenant. The callback prefixes `/v1/pop-flow`, injects the Flow credential, refuses absolute URLs, other tenants
+`/orgs/:orgId/flows` and `/orgs/:orgId/flows/:draftId?…`, while every module request uses the tenant. The
+editor query carries the legacy `panel` and `block` names beside the spec names `view`, `node`, `problems`,
+`test`, `describe` and `generated`. The host parses both shapes into the matching route fields and hands them
+to the module unchanged; the module applies the surface precedence (`describe`, then `generated`, then
+`problems`, then `test`, then the legacy panel, then a bare node) and keeps the node selection beside any
+surface. On navigate the host writes the spec names together with the legacy companions: an absent `panel`
+is derived from the winning spec surface (`generated` to `publish`, `problems`, `test`, a bare node to
+`block`; `describe` has no legacy panel) and an absent `block` is derived from `node`, so an older module
+build keeps working through `panel` and `block` alone. The ABI stays 1 in both directions. The callback prefixes `/v1/pop-flow`, injects the Flow credential, refuses absolute URLs, other tenants
 and methods outside `GET`, `POST`, `PUT` and `PATCH`, and renews the credential once after `401` only while the
 renewed credential keeps the same tenant. The credential never enters the DOM or a configuration value.
 

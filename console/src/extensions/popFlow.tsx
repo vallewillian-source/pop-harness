@@ -44,6 +44,7 @@ const DENIED_REASONS: readonly string[] = [
 
 export type PopFlowMethod = (typeof FLOW_METHODS)[number];
 export type PopFlowPanel = "block" | "publish" | "test" | "history" | "problems";
+export type PopFlowView = "map" | "list";
 export type PopFlowLocale = "pt-BR" | "en-US";
 export type PopFlowTheme = "light" | "dark";
 export type PopFlowCapabilityStatus = "enabled" | "disabled" | "denied" | "unavailable";
@@ -61,6 +62,12 @@ export type PopFlowRoute =
           readonly draftId: string;
           readonly panel?: PopFlowPanel;
           readonly blockId?: string;
+          readonly view?: PopFlowView;
+          readonly node?: string;
+          readonly problems?: boolean;
+          readonly test?: boolean;
+          readonly describe?: boolean;
+          readonly generated?: boolean;
       };
 
 export type PopFlowCapabilities = {
@@ -827,6 +834,22 @@ function isPanel(value: string | null): value is PopFlowPanel {
     return value !== null && PANEL_VALUES.includes(value as PopFlowPanel);
 }
 
+function isFlag(params: URLSearchParams, name: string): boolean {
+    const value = params.get(name);
+    return value === "1" || value === "true";
+}
+
+function derivedPanel(
+    route: Extract<PopFlowRoute, { readonly name: "editor" }>,
+): PopFlowPanel | undefined {
+    if (route.describe === true) return undefined;
+    if (route.generated === true) return "publish";
+    if (route.problems === true) return "problems";
+    if (route.test === true) return "test";
+    if (route.node !== undefined && route.node !== "") return "block";
+    return undefined;
+}
+
 export function popFlowRouteFromLocation(
     pathname: string,
     search: string,
@@ -853,11 +876,19 @@ export function popFlowRouteFromLocation(
     if (draftId === "" || draftId.includes("/")) return { name: "catalogue" };
     const panel = params.get("panel");
     const blockId = params.get("block");
+    const view = params.get("view");
+    const node = params.get("node");
     return {
         name: "editor",
         draftId,
         ...(isPanel(panel) ? { panel } : {}),
         ...(blockId !== null && blockId !== "" ? { blockId } : {}),
+        ...(view === "list" ? { view } : {}),
+        ...(node !== null && node !== "" ? { node } : {}),
+        ...(isFlag(params, "problems") ? { problems: true } : {}),
+        ...(isFlag(params, "test") ? { test: true } : {}),
+        ...(isFlag(params, "describe") ? { describe: true } : {}),
+        ...(isFlag(params, "generated") ? { generated: true } : {}),
     };
 }
 
@@ -873,10 +904,21 @@ export function popFlowPath(orgId: string, route: PopFlowRoute): string {
         const query = params.toString();
         return query === "" ? base : `${base}?${query}`;
     }
-    if (route.panel !== undefined) params.set("panel", route.panel);
-    if (route.blockId !== undefined && route.blockId !== "") {
-        params.set("block", route.blockId);
-    }
+    const panel = route.panel ?? derivedPanel(route);
+    if (panel !== undefined) params.set("panel", panel);
+    const blockId =
+        route.blockId !== undefined && route.blockId !== ""
+            ? route.blockId
+            : route.node !== undefined && route.node !== ""
+              ? route.node
+              : undefined;
+    if (blockId !== undefined) params.set("block", blockId);
+    if (route.view === "list") params.set("view", "list");
+    if (route.node !== undefined && route.node !== "") params.set("node", route.node);
+    if (route.problems === true) params.set("problems", "1");
+    if (route.test === true) params.set("test", "1");
+    if (route.describe === true) params.set("describe", "1");
+    if (route.generated === true) params.set("generated", "1");
     const query = params.toString();
     const target = `${base}/${encodeURIComponent(route.draftId)}`;
     return query === "" ? target : `${target}?${query}`;

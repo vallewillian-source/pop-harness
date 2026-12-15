@@ -719,6 +719,27 @@ describe("POP Flow lazy load and host ABI", () => {
         expect(module.unmount).toHaveBeenCalledTimes(1);
     });
 
+    it("hands the spec editor fields from the URL to the module route", async () => {
+        const server = defaultServer().install();
+        const module = fakeModule();
+        renderRoute(
+            server,
+            module.loader,
+            `/orgs/${ORG}/flows/draft_9?view=list&node=blk_2&problems=1`,
+        );
+
+        await waitFor(() => {
+            expect(module.host()).not.toBeNull();
+        });
+        expect(module.host()?.route).toEqual({
+            name: "editor",
+            draftId: "draft_9",
+            view: "list",
+            node: "blk_2",
+            problems: true,
+        });
+    });
+
     it("unmounts the module and refuses requests after logout", async () => {
         const server = defaultServer().install();
         const module = fakeModule();
@@ -1173,6 +1194,15 @@ describe("POP Flow manifest and module boundary", () => {
     });
 });
 
+function parsePopFlowPath(path: string) {
+    const url = new URL(path, "http://localhost");
+    return popFlowRouteFromLocation(url.pathname, url.search, ORG);
+}
+
+function popFlowQuery(path: string): URLSearchParams {
+    return new URLSearchParams(path.split("?")[1] ?? "");
+}
+
 describe("POP Flow routes", () => {
     it("registers the catalogue and nested editor routes", () => {
         const registry: ExtensionRegistry = registerPopFlowExtension(
@@ -1214,6 +1244,233 @@ describe("POP Flow routes", () => {
                 blockId: "blk_1",
             }),
         ).toBe(`/orgs/${ORG}/flows/draft_9?panel=history&block=blk_1`);
+    });
+
+    it("reads the spec editor names and keeps the node beside a surface", () => {
+        expect(
+            popFlowRouteFromLocation(
+                `/orgs/${ORG}/flows/draft_9`,
+                "?view=list&node=blk_1&problems=1",
+                ORG,
+            ),
+        ).toEqual({
+            name: "editor",
+            draftId: "draft_9",
+            view: "list",
+            node: "blk_1",
+            problems: true,
+        });
+        expect(
+            popFlowRouteFromLocation(`/orgs/${ORG}/flows/draft_9`, "?node=blk_1", ORG),
+        ).toEqual({ name: "editor", draftId: "draft_9", node: "blk_1" });
+        expect(
+            popFlowRouteFromLocation(
+                `/orgs/${ORG}/flows/draft_9`,
+                "?describe=1&node=blk_1",
+                ORG,
+            ),
+        ).toEqual({ name: "editor", draftId: "draft_9", node: "blk_1", describe: true });
+        expect(
+            popFlowRouteFromLocation(`/orgs/${ORG}/flows/draft_9`, "?test=1", ORG),
+        ).toEqual({ name: "editor", draftId: "draft_9", test: true });
+        expect(
+            popFlowRouteFromLocation(`/orgs/${ORG}/flows/draft_9`, "?generated=true", ORG),
+        ).toEqual({ name: "editor", draftId: "draft_9", generated: true });
+    });
+
+    it("ignores unknown parameters and values that name no state", () => {
+        expect(
+            popFlowRouteFromLocation(
+                `/orgs/${ORG}/flows/draft_9`,
+                "?panel=nope&foo=bar&node=blk_1",
+                ORG,
+            ),
+        ).toEqual({ name: "editor", draftId: "draft_9", node: "blk_1" });
+        expect(
+            popFlowRouteFromLocation(`/orgs/${ORG}/flows/draft_9`, "?view=bogus", ORG),
+        ).toEqual({ name: "editor", draftId: "draft_9" });
+        expect(
+            popFlowRouteFromLocation(`/orgs/${ORG}/flows/draft_9`, "?view=map", ORG),
+        ).toEqual({ name: "editor", draftId: "draft_9" });
+        expect(
+            popFlowRouteFromLocation(`/orgs/${ORG}/flows/draft_9`, "?problems=0&test=", ORG),
+        ).toEqual({ name: "editor", draftId: "draft_9" });
+    });
+
+    it("round-trips legacy-only and dual-shape editor routes", () => {
+        const legacy = { name: "editor", draftId: "draft_9", panel: "test", blockId: "blk_1" } as const;
+        expect(popFlowPath(ORG, legacy)).toBe(
+            `/orgs/${ORG}/flows/draft_9?panel=test&block=blk_1`,
+        );
+        expect(parsePopFlowPath(popFlowPath(ORG, legacy))).toEqual(legacy);
+
+        const dual = {
+            name: "editor",
+            draftId: "draft_9",
+            panel: "problems",
+            blockId: "blk_1",
+            view: "list",
+            node: "blk_1",
+            problems: true,
+        } as const;
+        const dualQuery = popFlowQuery(popFlowPath(ORG, dual));
+        expect(dualQuery.get("panel")).toBe("problems");
+        expect(dualQuery.get("block")).toBe("blk_1");
+        expect(dualQuery.get("view")).toBe("list");
+        expect(dualQuery.get("node")).toBe("blk_1");
+        expect(dualQuery.get("problems")).toBe("1");
+        expect(parsePopFlowPath(popFlowPath(ORG, dual))).toEqual(dual);
+
+        const step = {
+            name: "editor",
+            draftId: "draft_9",
+            panel: "block",
+            blockId: "blk_1",
+            node: "blk_1",
+        } as const;
+        expect(parsePopFlowPath(popFlowPath(ORG, step))).toEqual(step);
+
+        const generated = {
+            name: "editor",
+            draftId: "draft_9",
+            panel: "publish",
+            generated: true,
+        } as const;
+        expect(parsePopFlowPath(popFlowPath(ORG, generated))).toEqual(generated);
+
+        const describeOnly = {
+            name: "editor",
+            draftId: "draft_9",
+            describe: true,
+        } as const;
+        const describePath = popFlowPath(ORG, describeOnly);
+        expect(popFlowQuery(describePath).get("describe")).toBe("1");
+        expect(popFlowQuery(describePath).get("panel")).toBeNull();
+        expect(parsePopFlowPath(describePath)).toEqual(describeOnly);
+    });
+
+    it("writes legacy companions for spec-only routes so older modules keep working", () => {
+        const nodePath = popFlowPath(ORG, {
+            name: "editor",
+            draftId: "draft_9",
+            node: "blk_1",
+        });
+        const nodeQuery = popFlowQuery(nodePath);
+        expect(nodeQuery.get("panel")).toBe("block");
+        expect(nodeQuery.get("block")).toBe("blk_1");
+        expect(nodeQuery.get("node")).toBe("blk_1");
+        expect(parsePopFlowPath(nodePath)).toEqual({
+            name: "editor",
+            draftId: "draft_9",
+            panel: "block",
+            blockId: "blk_1",
+            node: "blk_1",
+        });
+
+        const problemsQuery = popFlowQuery(
+            popFlowPath(ORG, {
+                name: "editor",
+                draftId: "draft_9",
+                node: "blk_1",
+                problems: true,
+            }),
+        );
+        expect(problemsQuery.get("panel")).toBe("problems");
+        expect(problemsQuery.get("block")).toBe("blk_1");
+        expect(problemsQuery.get("problems")).toBe("1");
+
+        const testQuery = popFlowQuery(
+            popFlowPath(ORG, { name: "editor", draftId: "draft_9", test: true }),
+        );
+        expect(testQuery.get("panel")).toBe("test");
+        expect(testQuery.get("test")).toBe("1");
+
+        const generatedQuery = popFlowQuery(
+            popFlowPath(ORG, { name: "editor", draftId: "draft_9", generated: true }),
+        );
+        expect(generatedQuery.get("panel")).toBe("publish");
+        expect(generatedQuery.get("generated")).toBe("1");
+
+        const listQuery = popFlowQuery(
+            popFlowPath(ORG, { name: "editor", draftId: "draft_9", view: "list" }),
+        );
+        expect(listQuery.get("view")).toBe("list");
+        expect(listQuery.get("panel")).toBeNull();
+
+        const mapQuery = popFlowQuery(
+            popFlowPath(ORG, {
+                name: "editor",
+                draftId: "draft_9",
+                view: "map",
+                node: "blk_1",
+            }),
+        );
+        expect(mapQuery.get("view")).toBeNull();
+        expect(mapQuery.get("node")).toBe("blk_1");
+    });
+
+    it("derives the legacy panel by the module surface precedence", () => {
+        const describeQuery = popFlowQuery(
+            popFlowPath(ORG, {
+                name: "editor",
+                draftId: "draft_9",
+                describe: true,
+                generated: true,
+            }),
+        );
+        expect(describeQuery.get("panel")).toBeNull();
+        expect(describeQuery.get("describe")).toBe("1");
+        expect(describeQuery.get("generated")).toBe("1");
+
+        const generatedQuery = popFlowQuery(
+            popFlowPath(ORG, {
+                name: "editor",
+                draftId: "draft_9",
+                generated: true,
+                problems: true,
+                test: true,
+            }),
+        );
+        expect(generatedQuery.get("panel")).toBe("publish");
+
+        const problemsQuery = popFlowQuery(
+            popFlowPath(ORG, {
+                name: "editor",
+                draftId: "draft_9",
+                problems: true,
+                test: true,
+            }),
+        );
+        expect(problemsQuery.get("panel")).toBe("problems");
+
+        const testQuery = popFlowQuery(
+            popFlowPath(ORG, {
+                name: "editor",
+                draftId: "draft_9",
+                test: true,
+                node: "blk_1",
+            }),
+        );
+        expect(testQuery.get("panel")).toBe("test");
+        expect(testQuery.get("block")).toBe("blk_1");
+    });
+
+    it("preserves an explicit legacy panel beside a spec flag", () => {
+        const route = popFlowRouteFromLocation(
+            `/orgs/${ORG}/flows/draft_9`,
+            "?panel=history&test=1",
+            ORG,
+        );
+        expect(route).toEqual({
+            name: "editor",
+            draftId: "draft_9",
+            panel: "history",
+            test: true,
+        });
+        const query = popFlowQuery(popFlowPath(ORG, route));
+        expect(query.get("panel")).toBe("history");
+        expect(query.get("test")).toBe("1");
+        expect(parsePopFlowPath(popFlowPath(ORG, route))).toEqual(route);
     });
 });
 
