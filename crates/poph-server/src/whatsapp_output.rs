@@ -211,6 +211,7 @@ impl WhatsAppOutput {
             client,
             integration,
             Arc::clone(&self.attachment_source),
+            channel.attachment_limit,
         ));
 
         let id = item.id;
@@ -346,7 +347,9 @@ pub fn start(state: &ServerState) -> Option<tokio::task::JoinHandle<()>> {
     }
     let output = Arc::new(WhatsAppOutput::new(
         Arc::clone(&state.store),
-        state.whatsapp_resolver(),
+        state
+            .whatsapp_resolver()
+            .with_attachment_limit(state.media_limit()),
         state.config.blobs(),
         WhatsAppOutputOptions::default(),
     ));

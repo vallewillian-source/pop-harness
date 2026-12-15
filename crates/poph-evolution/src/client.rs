@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine as _;
+use poph_types::config::MEDIA_DEFAULT_MAX_FILE_BYTES;
 use poph_types::{BaseMetrics, Counter, EvolutionOperationMetrics, Secret};
 use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde_json::{Value, json};
@@ -18,9 +19,11 @@ const PICTURE_TIMEOUT: Duration = Duration::from_secs(8);
 
 pub const REACTION_PAGE_SIZE: u32 = 50;
 
-pub const ATTACHMENT_CAP: u64 = 16 * 1024 * 1024;
+pub const ATTACHMENT_CAP: u64 = MEDIA_DEFAULT_MAX_FILE_BYTES;
 
 pub const DEFAULT_BODY_CAP: u64 = 1024 * 1024;
+
+pub const MEDIA_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
 
 pub fn attachment_body_cap(cap: u64) -> u64 {
     cap / 3 * 4 + DEFAULT_BODY_CAP
@@ -86,6 +89,8 @@ pub struct ConfigEvolution {
     pub url_base: String,
     pub instance: String,
     pub timeout: Duration,
+    pub download_timeout: Duration,
+    pub attachment_cap: u64,
     pub retries: u32,
     pub origin: Option<String>,
     pub metrics: Option<BaseMetrics>,
@@ -119,6 +124,8 @@ impl ConfigEvolution {
             url_base,
             instance,
             timeout: Duration::from_secs(20),
+            download_timeout: MEDIA_DOWNLOAD_TIMEOUT,
+            attachment_cap: ATTACHMENT_CAP,
             retries: 1,
             origin: None,
             metrics: None,
@@ -128,6 +135,16 @@ impl ConfigEvolution {
 
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
+        self
+    }
+
+    pub fn with_download_timeout(mut self, timeout: Duration) -> Self {
+        self.download_timeout = timeout;
+        self
+    }
+
+    pub fn with_attachment_cap(mut self, cap: u64) -> Self {
+        self.attachment_cap = cap;
         self
     }
 
@@ -599,6 +616,26 @@ impl EvolutionClient {
         name: &str,
         caption: Option<&str>,
     ) -> Result<Option<String>, EvolutionError> {
+        self.send_attachment_with_cap(
+            number,
+            bytes,
+            mime,
+            name,
+            caption,
+            self.0.config.attachment_cap,
+        )
+        .await
+    }
+
+    pub async fn send_attachment_with_cap(
+        &self,
+        number: &str,
+        bytes: &[u8],
+        mime: &str,
+        name: &str,
+        caption: Option<&str>,
+        cap: u64,
+    ) -> Result<Option<String>, EvolutionError> {
         let number = number.trim();
         if number.is_empty() {
             return Err(EvolutionError::InvalidConfiguration(
@@ -606,18 +643,17 @@ impl EvolutionClient {
             ));
         }
         let size = bytes.len() as u64;
-        if size > ATTACHMENT_CAP {
-            return Err(EvolutionError::AttachmentTooLarge {
-                bytes: size,
-                cap: ATTACHMENT_CAP,
-            });
+        if size > cap {
+            return Err(EvolutionError::AttachmentTooLarge { bytes: size, cap });
         }
         if size == 0 {
             return Err(EvolutionError::InvalidConfiguration(
                 "empty file send".to_owned(),
             ));
         }
-        let attachment_kind = if mime.trim().to_ascii_lowercase().starts_with("image/") {
+        let mime = normalized_mime(mime);
+        let name = normalized_name(name, mime);
+        let attachment_kind = if mime.to_ascii_lowercase().starts_with("image/") {
             "image"
         } else {
             "document"
@@ -687,7 +723,7 @@ impl EvolutionClient {
                 reqwest::Method::POST,
                 &path,
                 Some(json!({"message": data})),
-                RetryPolicy::Never,
+                RetryPolicy::Allowed,
                 attachment_body_cap(cap),
                 Operation::DownloadAttachment,
             )
@@ -709,18 +745,19 @@ impl EvolutionClient {
             ));
         };
         let without_spaces: String = encoded.chars().filter(|c| !c.is_whitespace()).collect();
-        let estimated = (without_spaces.len() as u64).saturating_mul(3) / 4;
+        let image_body = without_spaces
+            .split_once(',')
+            .filter(|(prefix, _)| prefix.starts_with("data:"))
+            .map(|(_, rest)| rest.to_owned())
+            .unwrap_or(without_spaces);
+        let trimmed = image_body.trim_end_matches('=');
+        let estimated = (trimmed.len() as u64).saturating_mul(3) / 4;
         if estimated > cap {
             return Err(EvolutionError::AttachmentTooLarge {
                 bytes: estimated,
                 cap,
             });
         }
-        let image_body = without_spaces
-            .split_once(',')
-            .filter(|(prefix, _)| prefix.starts_with("data:"))
-            .map(|(_, rest)| rest.to_owned())
-            .unwrap_or(without_spaces);
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(image_body.as_bytes())
             .map_err(|error| {
@@ -756,6 +793,10 @@ impl EvolutionClient {
         operation: Operation,
     ) -> Result<Value, EvolutionError> {
         let url = format!("{}{}", self.0.config.url_base, path);
+        let timeout = match operation {
+            Operation::DownloadAttachment => self.0.config.download_timeout,
+            _ => self.0.config.timeout,
+        };
         let retries = match retry {
             RetryPolicy::Allowed => self.0.config.retries,
             RetryPolicy::Never => 0,
@@ -766,7 +807,7 @@ impl EvolutionClient {
                 tokio::time::sleep(RETRY_DELAY).await;
             }
             match self
-                .attempt(&method, &url, body.clone(), body_cap, operation)
+                .attempt(&method, &url, body.clone(), body_cap, operation, timeout)
                 .await
             {
                 Ok(value) => return Ok(value),
@@ -789,13 +830,16 @@ impl EvolutionClient {
         body: Option<Value>,
         body_cap: u64,
         operation: Operation,
+        timeout: Duration,
     ) -> Result<Value, EvolutionError> {
         let metrics = self.0.config.metrics.clone();
         if let Some(m) = &metrics {
             m.evolution_calls.increment(1);
             operation.counter(&m.evolution_operations).increment(1);
         }
-        let result = self.attempt_uncounted(method, url, body, body_cap).await;
+        let result = self
+            .attempt_uncounted(method, url, body, body_cap, timeout)
+            .await;
         if let (Err(_), Some(m)) = (&result, &metrics) {
             m.evolution_errors.increment(1);
         }
@@ -808,6 +852,7 @@ impl EvolutionClient {
         url: &str,
         body: Option<Value>,
         body_cap: u64,
+        timeout: Duration,
     ) -> Result<Value, EvolutionError> {
         let mut headers = HeaderMap::new();
         headers.insert(
@@ -826,7 +871,12 @@ impl EvolutionClient {
         }
         headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
 
-        let mut builder = self.0.http.request(method.clone(), url).headers(headers);
+        let mut builder = self
+            .0
+            .http
+            .request(method.clone(), url)
+            .headers(headers)
+            .timeout(timeout);
         if let Some(body) = body {
             builder = builder.json(&body);
         }
@@ -1219,5 +1269,29 @@ fn truncate_caption(caption: &str) -> String {
         converted
     } else {
         converted.chars().take(cap - 1).collect::<String>() + "…"
+    }
+}
+
+fn normalized_mime(mime: &str) -> &str {
+    let trimmed = mime.trim();
+    if trimmed.is_empty() {
+        "application/octet-stream"
+    } else {
+        trimmed
+    }
+}
+
+fn normalized_name(name: &str, mime: &str) -> String {
+    let trimmed = name.trim();
+    if !trimmed.is_empty() {
+        return trimmed.to_owned();
+    }
+    match mime.to_ascii_lowercase().as_str() {
+        "image/jpeg" => "image.jpg".to_owned(),
+        "image/png" => "image.png".to_owned(),
+        "image/webp" => "image.webp".to_owned(),
+        "image/gif" => "image.gif".to_owned(),
+        "application/pdf" => "file.pdf".to_owned(),
+        _ => "file".to_owned(),
     }
 }

@@ -333,6 +333,7 @@ impl FlowEffects {
                     client,
                     integration,
                     Arc::clone(&self.attachment_source),
+                    channel.attachment_limit,
                 ));
                 Ok(Plan::Deliver(Delivery::Whatsapp {
                     channel,
@@ -581,7 +582,9 @@ pub fn start(state: &ServerState) -> Option<tokio::task::JoinHandle<()>> {
     let effects = Arc::new(
         FlowEffects::new(
             Arc::clone(&state.store),
-            state.whatsapp_resolver(),
+            state
+                .whatsapp_resolver()
+                .with_attachment_limit(state.media_limit()),
             state.config.blobs(),
             state.flow_metrics(),
             FlowEffectOptions::default(),

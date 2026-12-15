@@ -112,7 +112,7 @@ fn pdf_enters_with_its_original_name() {
 }
 
 #[test]
-fn unsupported_document_type_is_refused_with_a_reason() {
+fn unsupported_document_type_becomes_file_history_text() {
     let body = body(
         "messages.upsert",
         envelope(json!({"documentMessage": {
@@ -120,10 +120,38 @@ fn unsupported_document_type_is_refused_with_a_reason() {
             "fileName": "package.zip",
         }})),
     );
+    let Decision::Inbound(inbound) = interpret(integration(), &body, &Policy::default()) else {
+        panic!("expected an inbound");
+    };
     assert_eq!(
-        interpret(integration(), &body, &Policy::default()),
-        Decision::Ignored(IgnoreReason::MimeNotSupported("application/zip".to_owned()))
+        inbound.event.text,
+        poph_types::UnsupportedContent::File.history_text()
     );
+    assert!(inbound.attachments.is_empty());
+    assert!(inbound.event.attachments.is_empty());
+}
+
+#[test]
+fn unsupported_document_with_caption_keeps_the_caption_and_history_text() {
+    let body = body(
+        "messages.upsert",
+        envelope(json!({"documentMessage": {
+            "mimetype": "application/zip",
+            "fileName": "package.zip",
+            "caption": "the archive",
+        }})),
+    );
+    let Decision::Inbound(inbound) = interpret(integration(), &body, &Policy::default()) else {
+        panic!("expected an inbound");
+    };
+    assert_eq!(
+        inbound.event.text,
+        format!(
+            "the archive\n{}",
+            poph_types::UnsupportedContent::File.history_text()
+        )
+    );
+    assert!(inbound.attachments.is_empty());
 }
 
 #[test]

@@ -277,7 +277,7 @@ fn mirror(scenario: &Scenario, fake: Arc<Fake>) -> MatrixMirror<Signal> {
 }
 
 #[tokio::test]
-async fn six_types_become_notice_in_room_and_next_caption_passes() {
+async fn all_unsupported_types_become_notice_in_room_and_next_caption_passes() {
     let scenario = Scenario::new("seis-tipos");
     let store = scenario.store();
     let org = create_org(&store, "a");
@@ -301,11 +301,12 @@ async fn six_types_become_notice_in_room_and_next_caption_passes() {
         .await
         .expect("ciclo");
 
+    let notices = UnsupportedContent::ALL_VALUES.len();
     let texts = fake.texts();
     assert_eq!(
         texts.len(),
-        7,
-        "six notices and the text caption: {texts:?}"
+        notices + 1,
+        "all notices and the text caption: {texts:?}"
     );
     for (delivered, kind) in texts.iter().zip(UnsupportedContent::ALL_VALUES) {
         assert_eq!(delivered.msgtype, "m.notice", "{kind:?}");
@@ -316,14 +317,14 @@ async fn six_types_become_notice_in_room_and_next_caption_passes() {
             "the notice comes from the agent ghost, the room owner"
         );
     }
-    let last = &texts[6];
+    let last = &texts[notices];
     assert_eq!(last.msgtype, "m.text", "the next message enters as text");
     assert_eq!(last.body, "all good, can you answer me by text?");
     assert_eq!(
         last.sender, "@ph_wa_5511977770001:matrix-dev.local",
         "the text caption goes out through the customer ghost, as before"
     );
-    assert_eq!(report.sent, 7);
+    assert_eq!(report.sent, (notices + 1) as u32);
     assert_eq!(cursor(&store, org), last_rowid_and_id(&store));
 }
 

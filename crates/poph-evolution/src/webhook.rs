@@ -223,15 +223,22 @@ pub fn interpret(integration: IntegrationId, body: &Value, policy: &Policy) -> D
             text = text_in(document, "caption");
         }
         if !supported_mime(&mime) {
-            return Decision::Ignored(IgnoreReason::MimeNotSupported(mime));
+            let history = UnsupportedContent::File.history_text();
+            text = Some(match text.take() {
+                Some(caption) if !caption.trim().is_empty() => {
+                    format!("{}\n{history}", caption.trim())
+                }
+                _ => history.to_owned(),
+            });
+        } else {
+            attachments.push(AttachmentToDownload {
+                name: attachment_name(document, &id, &mime, "document"),
+                mime,
+                message_id: id.clone(),
+                declared_size: declared_size(document),
+                data: data.clone(),
+            });
         }
-        attachments.push(AttachmentToDownload {
-            name: attachment_name(document, &id, &mime, "document"),
-            mime,
-            message_id: id.clone(),
-            declared_size: declared_size(document),
-            data: data.clone(),
-        });
     } else if let Some(kind) = unsupported_attachment(&content) {
         if from_me {
             return Decision::Ignored(IgnoreReason::AttachmentNotSupported(

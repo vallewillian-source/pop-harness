@@ -44,6 +44,11 @@ impl ChannelConfig {
         self.webhook_url = if url.is_empty() { None } else { Some(url) };
         self
     }
+
+    pub fn with_attachment_cap(mut self, cap: u64) -> Self {
+        self.attachment_cap = cap;
+        self
+    }
 }
 
 pub type ReceiptFuture =
@@ -100,11 +105,12 @@ impl WhatsAppEvolution {
         config: ChannelConfig,
         source: Arc<dyn AttachmentSource>,
     ) -> Self {
+        let manifest = Arc::new(manifest(config.attachment_cap));
         Self {
             client,
             config,
             source,
-            manifest: Arc::new(manifest()),
+            manifest,
             state: Arc::new(Mutex::new(IntegrationState::Starting)),
         }
     }
@@ -113,13 +119,14 @@ impl WhatsAppEvolution {
         client: EvolutionClient,
         integration: IntegrationId,
         source: Arc<dyn AttachmentSource>,
+        attachment_cap: u64,
     ) -> Self {
         let config = ChannelConfig {
             integration,
             webhook_url: None,
             webhook_secret: Secret::new(String::new()),
             accept_from_me: false,
-            attachment_cap: ATTACHMENT_CAP,
+            attachment_cap,
         };
         Self::new(client, config, source)
     }
@@ -211,6 +218,7 @@ impl WhatsAppEvolution {
             Decision::State(state) => receiver.receive(poph_types::IntegrationEvent::State(state)),
             Decision::Inbound(inbound) => {
                 let mut attachments = Vec::new();
+                let mut history = Vec::new();
                 for attachment in &inbound.attachments {
                     match self.download_attachment(attachment).await {
                         Ok(downloaded) => attachments.push(crate::webhook::embedded_attachment(
@@ -218,15 +226,19 @@ impl WhatsAppEvolution {
                             &downloaded.mime,
                             &downloaded.bytes,
                         )),
-                        Err(error) => tracing::warn!(
-                            target: "poph_evolution",
-                            message_id = %attachment.message_id,
-                            reason = %error,
-                            "WhatsApp media not downloaded; the event proceeds without the attachment"
-                        ),
+                        Err(error) => {
+                            history.push(download_failure_kind(&error));
+                            tracing::warn!(
+                                target: "poph_evolution",
+                                message_id = %attachment.message_id,
+                                outcome = download_failure_code(&error),
+                                "WhatsApp media not downloaded; the event proceeds without the attachment"
+                            );
+                        }
                     }
                 }
-                let event: InboundEvent = inbound.with_attachments(attachments);
+                let mut event: InboundEvent = inbound.with_attachments(attachments);
+                append_history(&mut event.text, &history);
                 receiver.receive(poph_types::IntegrationEvent::Inbound(event))
             }
             Decision::Reaction(_) => {}
@@ -276,12 +288,13 @@ impl WhatsAppEvolution {
             .read(&command.blob_ref)
             .map_err(|error| error.to_integration("enviar_arquivo"))?;
         self.client
-            .send_attachment(
+            .send_attachment_with_cap(
                 &command.peer,
                 &bytes,
                 &command.mime,
                 &command.name,
                 command.caption.as_deref(),
+                self.config.attachment_cap,
             )
             .await
             .map_err(|error| error.to_integration("enviar_arquivo"))
@@ -348,7 +361,36 @@ impl Integration for WhatsAppEvolution {
     }
 }
 
-fn manifest() -> Manifest {
+fn download_failure_kind(error: &EvolutionError) -> poph_types::UnsupportedContent {
+    match error {
+        EvolutionError::AttachmentTooLarge { .. } => poph_types::UnsupportedContent::FileTooLarge,
+        _ => poph_types::UnsupportedContent::FileUnavailable,
+    }
+}
+
+fn download_failure_code(error: &EvolutionError) -> &'static str {
+    match error {
+        EvolutionError::AttachmentExpired(_) => "expired",
+        EvolutionError::AttachmentTooLarge { .. } => "too_large",
+        EvolutionError::Network(_) => "network",
+        EvolutionError::Response { .. } => "response",
+        EvolutionError::InvalidResponse(_) => "invalid_response",
+        EvolutionError::ResponseTooLarge { .. } => "response_too_large",
+        EvolutionError::InvalidConfiguration(_) => "configuration",
+        EvolutionError::BlobUnreadable { .. } => "blob_unreadable",
+    }
+}
+
+fn append_history(text: &mut String, history: &[poph_types::UnsupportedContent]) {
+    for kind in history {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(kind.history_text());
+    }
+}
+
+fn manifest(attachment_cap: u64) -> Manifest {
     Manifest {
         name: "WhatsApp (Evolution)".to_owned(),
         kind: "whatsapp".to_owned(),
@@ -363,7 +405,7 @@ fn manifest() -> Manifest {
             read_receipt: false,
         },
         limits: ChannelLimits {
-            max_attachment_bytes: ATTACHMENT_CAP,
+            max_attachment_bytes: attachment_cap,
             max_text_bytes: TEXT_LIMIT as u64,
             accepted_types: vec![
                 "image/*".to_owned(),
@@ -422,13 +464,27 @@ mod tests {
 
     #[test]
     fn manifest_declares_what_the_channel_does() {
-        let manifest = manifest();
+        let manifest = manifest(ATTACHMENT_CAP);
         assert_eq!(manifest.kind, "whatsapp");
         assert_eq!(manifest.protocol, PROTOCOL_VERSION);
         assert!(manifest.capabilities.text);
         assert!(manifest.capabilities.file_in);
         assert!(manifest.capabilities.file_out);
+        assert_eq!(manifest.limits.max_attachment_bytes, ATTACHMENT_CAP);
         assert_eq!(manifest.validate(), Ok(()));
+    }
+
+    #[test]
+    fn configured_attachment_cap_reaches_the_manifest() {
+        let manifest = manifest(4_096);
+        assert_eq!(manifest.limits.max_attachment_bytes, 4_096);
+        let config = ChannelConfig::new(
+            IntegrationId::generate(),
+            Secret::new("webhook-secret".to_owned()),
+        )
+        .expect("channel configuration")
+        .with_attachment_cap(4_096);
+        assert_eq!(config.attachment_cap, 4_096);
     }
 
     #[test]
