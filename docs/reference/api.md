@@ -582,6 +582,7 @@ Columns:
 | Adapter conversations | GET | `/admin/v1/orgs/{org_id}/adapter-conversations/{id}/events` | exception: no CLI equivalent | n/a | n/a | yes |
 | Adapter conversations | GET | `/admin/v1/orgs/{org_id}/agents/{agent_id}/adapter-conversations/{id}/events` | exception: no CLI equivalent | n/a | n/a | yes |
 | Conversations | GET | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/attachments/{attachment_id}` | exception: the CLI has no conversation command | n/a | n/a | yes |
+| Conversations | GET | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/avatar` | exception: the CLI has no conversation command | n/a | n/a | yes |
 | Conversations | POST | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages` | exception: the CLI has no conversation command | n/a | yes | yes |
 | Conversations | PUT | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages/{message_id}/reaction` | exception: the CLI has no conversation command | n/a | n/a | yes |
 | Conversations | DELETE | `/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages/{message_id}/reaction` | exception: the CLI has no conversation command | n/a | n/a | yes |

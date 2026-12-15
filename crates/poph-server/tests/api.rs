@@ -3700,6 +3700,10 @@ async fn org_isolation_covers_all_published_operations() {
             "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/attachments/{attachment_id}",
         ),
         (
+            "get",
+            "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/avatar",
+        ),
+        (
             "post",
             "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/reopen",
         ),

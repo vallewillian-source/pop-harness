@@ -115,6 +115,20 @@ pub struct AvatarVersions {
     pub account: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AvatarEntry {
+    pub version: String,
+    pub sha256: String,
+    pub mime: String,
+    pub valid_until: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AvatarLookup {
+    pub entry: Option<AvatarEntry>,
+    pub needs_refresh: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AvatarAges {
     pub max_age_days: u32,
@@ -226,6 +240,7 @@ struct AvatarStateRow {
     state: String,
     version: Option<String>,
     sha256: Option<String>,
+    mime: Option<String>,
     fetched_at: Option<i64>,
     valid_until: Option<i64>,
     refresh_after: Option<i64>,
@@ -356,50 +371,116 @@ impl Avatars<'_> {
         let (integration, kind, identity) = key_parts(key)?;
         let text_org = org.to_string();
         self.0.read(move |conn| {
-            let found: Option<AvatarStateRow> = conn
-                .query_row(
-                    "SELECT state, version, sha256, fetched_at, valid_until, refresh_after,
-                            next_attempt_at, lease_until
+            let row = read_state_row(conn, &text_org, &integration, kind, &identity)?;
+            Ok(row.as_ref().is_none_or(|row| row_needs_refresh(row, now)))
+        })
+    }
+
+    pub fn lookup(&self, org: OrgId, key: &AvatarKey, now: i64) -> TransitionOutcome<AvatarLookup> {
+        let (integration, kind, identity) = key_parts(key)?;
+        let text_org = org.to_string();
+        self.0.read(move |conn| {
+            let row = read_state_row(conn, &text_org, &integration, kind, &identity)?;
+            Ok(match row {
+                None => AvatarLookup {
+                    entry: None,
+                    needs_refresh: true,
+                },
+                Some(row) => AvatarLookup {
+                    entry: row_entry(&row, now),
+                    needs_refresh: row_needs_refresh(&row, now),
+                },
+            })
+        })
+    }
+
+    pub fn keys_needing_refresh(
+        &self,
+        org: OrgId,
+        keys: &[AvatarKey],
+        now: i64,
+    ) -> TransitionOutcome<Vec<AvatarKey>> {
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut normalized: Vec<(String, &'static str, String)> = Vec::with_capacity(keys.len());
+        for key in keys {
+            let (integration, kind, identity) = key_parts(key)?;
+            normalized.push((integration, kind, identity));
+        }
+        let original = keys.to_vec();
+        let text_org = org.to_string();
+        self.0.read(move |conn| {
+            let mut found: BTreeMap<(String, String, String), AvatarStateRow> = BTreeMap::new();
+            for chunk in normalized.chunks(200) {
+                let mut sql = String::from(
+                    "SELECT integration_id, kind, identity_key, state, version, sha256, mime,
+                            fetched_at, valid_until, refresh_after, next_attempt_at, lease_until
                        FROM contact_avatars
-                      WHERE org_id = ?1 AND integration_id = ?2 AND kind = ?3
-                        AND identity_key = ?4",
-                    params![text_org, integration, kind, identity],
-                    |row| {
-                        Ok(AvatarStateRow {
-                            state: row.get(0)?,
-                            version: row.get(1)?,
-                            sha256: row.get(2)?,
-                            fetched_at: row.get(3)?,
-                            valid_until: row.get(4)?,
-                            refresh_after: row.get(5)?,
-                            next_attempt_at: row.get(6)?,
-                            lease_until: row.get(7)?,
-                        })
-                    },
-                )
-                .optional()
-                .map_err(StoreError::from)?;
-            let Some(row) = found else {
-                return Ok(true);
-            };
-            if row.lease_until.is_some_and(|lease| lease > now) {
-                return Ok(false);
-            }
-            let due = match row.state.as_str() {
-                "ready" => {
-                    let servable = servable(
-                        row.version.as_deref(),
-                        row.sha256.as_deref(),
-                        row.fetched_at,
-                        row.valid_until,
-                        now,
-                    );
-                    !servable || row.refresh_after.is_none_or(|after| now >= after)
+                      WHERE org_id = ?1 AND (integration_id, kind, identity_key) IN (",
+                );
+                let mut values: Vec<String> = vec![text_org.clone()];
+                for (index, (integration, kind, identity)) in chunk.iter().enumerate() {
+                    if index > 0 {
+                        sql.push(',');
+                    }
+                    let base = values.len() + 1;
+                    sql.push_str(&format!(
+                        "(?{base},?{next},?{after})",
+                        next = base + 1,
+                        after = base + 2
+                    ));
+                    values.push(integration.clone());
+                    values.push((*kind).to_owned());
+                    values.push(identity.clone());
                 }
-                "absent" => row.valid_until.is_none_or(|until| now >= until),
-                "failed" => row.next_attempt_at.is_none_or(|attempt| now >= attempt),
-                _ => true,
-            };
+                sql.push(')');
+                let mapped = {
+                    let mut statement = conn.prepare(&sql)?;
+                    let rows = statement.query_map(
+                        params_from_iter(values.iter().map(String::as_str)),
+                        |row| {
+                            Ok((
+                                (
+                                    row.get::<_, String>(0)?,
+                                    row.get::<_, String>(1)?,
+                                    row.get::<_, String>(2)?,
+                                ),
+                                AvatarStateRow {
+                                    state: row.get(3)?,
+                                    version: row.get(4)?,
+                                    sha256: row.get(5)?,
+                                    mime: row.get(6)?,
+                                    fetched_at: row.get(7)?,
+                                    valid_until: row.get(8)?,
+                                    refresh_after: row.get(9)?,
+                                    next_attempt_at: row.get(10)?,
+                                    lease_until: row.get(11)?,
+                                },
+                            ))
+                        },
+                    )?;
+                    let mut collected = Vec::new();
+                    for row in rows {
+                        collected.push(row?);
+                    }
+                    collected
+                };
+                for (key, state) in mapped {
+                    found.insert(key, state);
+                }
+            }
+            let mut due = Vec::new();
+            for (key, (integration, kind, identity)) in original.iter().zip(normalized.iter()) {
+                let found_key = (integration.clone(), (*kind).to_owned(), identity.clone());
+                let needs = match found.get(&found_key) {
+                    Some(row) => row_needs_refresh(row, now),
+                    None => true,
+                };
+                if needs {
+                    due.push(key.clone());
+                }
+            }
             Ok(due)
         })
     }
@@ -751,6 +832,57 @@ impl Avatars<'_> {
         })
     }
 
+    pub fn touch_requested_many(
+        &self,
+        org: OrgId,
+        keys: &[AvatarKey],
+        now: i64,
+    ) -> TransitionOutcome<u64> {
+        if keys.is_empty() {
+            return Ok(0);
+        }
+        let mut seen = BTreeSet::new();
+        let mut normalized: Vec<(String, &'static str, String)> = Vec::new();
+        for key in keys {
+            let (integration, kind, identity) = key_parts(key)?;
+            if seen.insert((integration.clone(), kind, identity.clone())) {
+                normalized.push((integration, kind, identity));
+            }
+        }
+        let text_org = org.to_string();
+        self.0.write(move |conn| {
+            let mut total = 0u64;
+            for chunk in normalized.chunks(200) {
+                let mut sql = String::from(
+                    "UPDATE contact_avatars
+                        SET requested_at = ?2, updated_at = ?2
+                      WHERE org_id = ?1 AND (integration_id, kind, identity_key) IN (",
+                );
+                let mut values: Vec<String> = vec![text_org.clone(), now.to_string()];
+                for (index, (integration, kind, identity)) in chunk.iter().enumerate() {
+                    if index > 0 {
+                        sql.push(',');
+                    }
+                    let base = values.len() + 1;
+                    sql.push_str(&format!(
+                        "(?{base},?{next},?{after})",
+                        next = base + 1,
+                        after = base + 2
+                    ));
+                    values.push(integration.clone());
+                    values.push((*kind).to_owned());
+                    values.push(identity.clone());
+                }
+                sql.push(')');
+                let changed = conn
+                    .execute(&sql, params_from_iter(values.iter().map(String::as_str)))
+                    .map_err(StoreError::from)?;
+                total += changed as u64;
+            }
+            Ok(total)
+        })
+    }
+
     pub fn conversations_for_event(
         &self,
         org: OrgId,
@@ -1057,6 +1189,83 @@ impl Avatars<'_> {
             }
         })
     }
+}
+
+fn read_state_row(
+    conn: &Connection,
+    org: &str,
+    integration: &str,
+    kind: &str,
+    identity: &str,
+) -> TransitionOutcome<Option<AvatarStateRow>> {
+    conn.query_row(
+        "SELECT state, version, sha256, mime, fetched_at, valid_until, refresh_after,
+                next_attempt_at, lease_until
+           FROM contact_avatars
+          WHERE org_id = ?1 AND integration_id = ?2 AND kind = ?3 AND identity_key = ?4",
+        params![org, integration, kind, identity],
+        |row| {
+            Ok(AvatarStateRow {
+                state: row.get(0)?,
+                version: row.get(1)?,
+                sha256: row.get(2)?,
+                mime: row.get(3)?,
+                fetched_at: row.get(4)?,
+                valid_until: row.get(5)?,
+                refresh_after: row.get(6)?,
+                next_attempt_at: row.get(7)?,
+                lease_until: row.get(8)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(StoreError::from)
+}
+
+fn row_needs_refresh(row: &AvatarStateRow, now: i64) -> bool {
+    if row.lease_until.is_some_and(|lease| lease > now) {
+        return false;
+    }
+    match row.state.as_str() {
+        "ready" => {
+            let servable = servable(
+                row.version.as_deref(),
+                row.sha256.as_deref(),
+                row.fetched_at,
+                row.valid_until,
+                now,
+            );
+            !servable || row.refresh_after.is_none_or(|after| now >= after)
+        }
+        "absent" => row.valid_until.is_none_or(|until| now >= until),
+        "failed" => row.next_attempt_at.is_none_or(|attempt| now >= attempt),
+        _ => true,
+    }
+}
+
+fn row_entry(row: &AvatarStateRow, now: i64) -> Option<AvatarEntry> {
+    if !matches!(row.state.as_str(), "ready" | "failed") {
+        return None;
+    }
+    if !servable(
+        row.version.as_deref(),
+        row.sha256.as_deref(),
+        row.fetched_at,
+        row.valid_until,
+        now,
+    ) {
+        return None;
+    }
+    let version = row.version.clone()?;
+    let sha256 = row.sha256.clone()?;
+    let mime = row.mime.clone().filter(|value| !value.trim().is_empty())?;
+    let valid_until = row.valid_until?;
+    Some(AvatarEntry {
+        version,
+        sha256,
+        mime,
+        valid_until,
+    })
 }
 
 fn referenced_hashes_in(conn: &Connection, org: &str) -> TransitionOutcome<BTreeSet<String>> {

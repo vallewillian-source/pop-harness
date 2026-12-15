@@ -15,9 +15,10 @@ use futures::{Stream, StreamExt};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_server::ServerState;
 use poph_store::{
-    Agent, Conversation, Direction, NewAdapterMessage, NewAdapterTurn, NewAgent,
-    NewChannelInboxItem, NewConversation, NewDepartment, NewDeviceMessage, NewInboxItemWithMessage,
-    NewOrg, Origin, Role, SiteOutcome, SiteReply, SiteSubmission, SiteTurnKey, Store,
+    Agent, AvatarAges, AvatarChange, AvatarImage, AvatarKey, AvatarSource, Conversation, Direction,
+    EVENT_CONVERSATION_AVATAR, NewAdapterMessage, NewAdapterTurn, NewAgent, NewChannelInboxItem,
+    NewConversation, NewDepartment, NewDeviceMessage, NewInboxItemWithMessage, NewOrg, Origin,
+    Role, SiteOutcome, SiteReply, SiteSubmission, SiteTurnKey, Store,
 };
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
 use poph_types::{AgentId, DepartmentId, HarnessConfig, IntegrationId, MessageId, OrgId};
@@ -30,6 +31,7 @@ use tokio::sync::oneshot;
 const ISSUER: &str = "https://auth.example.test";
 const AUDIENCE: &str = "test-harness";
 const TENANT_A: &str = "tenant-a";
+const TENANT_B: &str = "tenant-b";
 
 fn hash_argon2(value: &str) -> String {
     let salt = SaltString::generate(&mut OsRng);
@@ -932,5 +934,306 @@ async fn every_inbox_writer_publishes_its_events() {
     let first = feed.next_event().await;
     assert_eq!(first["org_id"], org.to_string());
     assert_eq!(first["kind"], "message.created");
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn conversation_avatar_events_follow_visibility_and_carry_no_contact_data() {
+    let c = Scenario::new("avatar-events");
+    let org = c.org("a", Some(TENANT_A));
+    let agent = c.agent(org, "bia");
+    let integration = c.integration(org, agent.id);
+    let second_integration = c.integration(org, agent.id);
+    let first = c.department(org, "first");
+    let second = c.department(org, "second");
+    let third = c.department(org, "third");
+    c.member(org, first, "user:alice");
+    c.member(org, second, "user:zoe");
+    let peer = "5511000000100";
+    let other_peer = "5511000000101";
+    let make = |integration_id: IntegrationId, peer: &str, department: DepartmentId| {
+        c.store
+            .conversations()
+            .create(
+                org,
+                NewConversation {
+                    agent_id: agent.id,
+                    integration_id: Some(integration_id),
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some(peer.to_owned()),
+                    target_department: Some(department),
+                },
+            )
+            .expect("creates the conversation")
+    };
+    let in_first = make(integration, peer, first);
+    let in_second = make(integration, peer, second);
+    let assigned_alice = make(integration, peer, third);
+    c.store
+        .conversations()
+        .takeover_audited(org, assigned_alice.id, "user:alice".to_owned())
+        .expect("assigns to alice");
+    let other_peer_conversation = make(integration, other_peer, first);
+    let second_integration_conversation = make(second_integration, peer, first);
+    let other_org = c.org("b", Some(TENANT_B));
+    let other_agent = c.agent(other_org, "caio");
+    let other_integration = c.integration(other_org, other_agent.id);
+    let foreign_conversation = c
+        .store
+        .conversations()
+        .create(
+            other_org,
+            NewConversation {
+                agent_id: other_agent.id,
+                integration_id: Some(other_integration),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some(peer.to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("creates the foreign conversation");
+    let now = c.store.now();
+    let after = c
+        .store
+        .org_events()
+        .list_since(org, None, 1000)
+        .expect("reads the events")
+        .last()
+        .map(|event| event.seq)
+        .unwrap_or(0);
+    let (base, disable) = serve(c.state()).await;
+    let alice = c.external(TENANT_A, "alice", &["operator"]);
+    let zoe = c.external(TENANT_A, "zoe", &["operator"]);
+    let foreign = c.external(TENANT_B, "bia", &["admin"]);
+    let mut alice_feed = connect(&base, &alice, org, Some(after), None).await;
+    let mut zoe_feed = connect(&base, &zoe, org, Some(after), None).await;
+
+    let bytes = b"fictitious-avatar-bytes-ava05";
+    let sha = poph_files::blob::sha256_hex(bytes);
+    let version = sha[..16].to_owned();
+    let image = AvatarImage {
+        sha256: &sha,
+        mime: "image/jpeg",
+        size_bytes: bytes.len() as u64,
+        width: 2,
+        height: 2,
+        source: AvatarSource::Stored,
+    };
+    let key = AvatarKey::contact(integration, peer);
+    assert_eq!(
+        c.store
+            .avatars()
+            .record_ready(org, &key, &image, AvatarAges::default(), now)
+            .expect("records ready"),
+        AvatarChange::Changed
+    );
+
+    let mut alice_events = Vec::new();
+    for _ in 0..2 {
+        alice_events.push(alice_feed.next_event().await);
+    }
+    let mut alice_ids: Vec<String> = alice_events
+        .iter()
+        .map(|event| {
+            event["conversation_id"]
+                .as_str()
+                .expect("conversation")
+                .to_owned()
+        })
+        .collect();
+    alice_ids.sort();
+    let mut expected_alice = vec![in_first.id.to_string(), assigned_alice.id.to_string()];
+    expected_alice.sort();
+    assert_eq!(alice_ids, expected_alice);
+    for event in &alice_events {
+        assert_eq!(event["kind"], "conversation.avatar");
+        let payload = event["payload"].as_object().expect("payload object");
+        let keys: Vec<&str> = payload.keys().map(String::as_str).collect();
+        assert_eq!(keys, vec!["kind", "version"]);
+        assert_eq!(payload["kind"], "contact");
+        assert_eq!(payload["version"], version);
+        let text = serde_json::to_string(event).expect("event json");
+        for forbidden in [
+            peer,
+            other_peer,
+            "@",
+            "http",
+            "pps.whatsapp.net",
+            "Fixture",
+            "5511",
+        ] {
+            assert!(
+                !text.contains(forbidden),
+                "event leaked {forbidden}: {text}"
+            );
+        }
+    }
+    assert!(
+        alice_feed
+            .event_within(Duration::from_millis(700))
+            .await
+            .is_none(),
+        "alice receives no invisible event"
+    );
+
+    let zoe_event = zoe_feed.next_event().await;
+    assert_eq!(zoe_event["kind"], "conversation.avatar");
+    assert_eq!(zoe_event["conversation_id"], in_second.id.to_string());
+    assert_eq!(
+        zoe_event["payload"],
+        json!({"kind": "contact", "version": version})
+    );
+    assert!(
+        zoe_feed
+            .event_within(Duration::from_millis(700))
+            .await
+            .is_none(),
+        "zoe receives no invisible event"
+    );
+
+    let response = Client::new()
+        .get(format!("{base}/admin/v1/orgs/{org}/events"))
+        .bearer_auth(&foreign)
+        .send()
+        .await
+        .expect("foreign stream");
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+    let all = c
+        .store
+        .org_events()
+        .list_since(org, None, 1000)
+        .expect("reads the events");
+    let mut ids: Vec<String> = all
+        .iter()
+        .filter(|event| event.kind == EVENT_CONVERSATION_AVATAR)
+        .map(|event| event.conversation_id.expect("conversation").to_string())
+        .collect();
+    ids.sort();
+    let mut expected_all = vec![
+        in_first.id.to_string(),
+        in_second.id.to_string(),
+        assigned_alice.id.to_string(),
+    ];
+    expected_all.sort();
+    assert_eq!(ids, expected_all);
+    assert!(!ids.contains(&other_peer_conversation.id.to_string()));
+    assert!(!ids.contains(&second_integration_conversation.id.to_string()));
+    assert!(!ids.contains(&foreign_conversation.id.to_string()));
+    assert!(
+        c.store
+            .org_events()
+            .list_since(other_org, None, 1000)
+            .expect("reads the foreign events")
+            .iter()
+            .all(|event| event.kind != EVENT_CONVERSATION_AVATAR)
+    );
+
+    let second_sha = poph_files::blob::sha256_hex(b"other-integration-avatar");
+    let second_version = second_sha[..16].to_owned();
+    let second_image = AvatarImage {
+        sha256: &second_sha,
+        mime: "image/png",
+        size_bytes: 10,
+        width: 1,
+        height: 1,
+        source: AvatarSource::Stored,
+    };
+    c.store
+        .avatars()
+        .record_ready(
+            org,
+            &AvatarKey::contact(second_integration, peer),
+            &second_image,
+            AvatarAges::default(),
+            now + 1,
+        )
+        .expect("records the second integration");
+    let all = c
+        .store
+        .org_events()
+        .list_since(org, None, 1000)
+        .expect("reads the events");
+    let latest: Vec<_> = all
+        .iter()
+        .filter(|event| {
+            event.kind == EVENT_CONVERSATION_AVATAR && event.payload.contains(&second_version)
+        })
+        .collect();
+    assert_eq!(latest.len(), 1);
+    assert_eq!(
+        latest[0].conversation_id,
+        Some(second_integration_conversation.id)
+    );
+
+    let before_account = c
+        .store
+        .org_events()
+        .list_since(org, None, 1000)
+        .expect("reads the events")
+        .last()
+        .map(|event| event.seq)
+        .unwrap_or(0);
+    let account_sha = poph_files::blob::sha256_hex(b"account-avatar-bytes");
+    let account_image = AvatarImage {
+        sha256: &account_sha,
+        mime: "image/jpeg",
+        size_bytes: 10,
+        width: 1,
+        height: 1,
+        source: AvatarSource::Stored,
+    };
+    c.store
+        .avatars()
+        .record_ready(
+            org,
+            &AvatarKey::account(integration, "5511000000001"),
+            &account_image,
+            AvatarAges::default(),
+            now + 2,
+        )
+        .expect("records the account");
+    assert_eq!(
+        c.store
+            .org_events()
+            .list_since(org, Some(before_account), 1000)
+            .expect("reads the events")
+            .len(),
+        0
+    );
+
+    let after_absent = c
+        .store
+        .org_events()
+        .list_since(org, None, 1000)
+        .expect("reads the events")
+        .last()
+        .map(|event| event.seq)
+        .unwrap_or(0);
+    let mut alice_absent = connect(&base, &alice, org, Some(after_absent), None).await;
+    assert_eq!(
+        c.store
+            .avatars()
+            .record_absent(org, &key, AvatarAges::default(), now + 3)
+            .expect("records absent"),
+        AvatarChange::Changed
+    );
+    let mut absent_events = Vec::new();
+    for _ in 0..2 {
+        absent_events.push(alice_absent.next_event().await);
+    }
+    for event in absent_events {
+        assert_eq!(event["kind"], "conversation.avatar");
+        assert_eq!(
+            event["payload"],
+            json!({"kind": "contact", "version": null})
+        );
+    }
+    assert!(
+        alice_absent
+            .event_within(Duration::from_millis(700))
+            .await
+            .is_none()
+    );
     let _ = disable.send(());
 }

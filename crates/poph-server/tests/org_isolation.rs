@@ -871,6 +871,7 @@ fn cases() -> Vec<IsolationCase> {
         isolation_case("get", CV, Empty),
         isolation_case("get", &format!("{CV}/messages"), Empty),
         isolation_case("get", &format!("{CV}/attachments/{{attachment_id}}"), Empty),
+        isolation_case("get", &format!("{CV}/avatar"), Empty),
         isolation_case("get", &format!("{CV}/turns"), Empty),
         isolation_case("post", &format!("{CV}/reopen"), Empty),
         isolation_case("post", &format!("{CV}/close"), Empty),
@@ -1461,6 +1462,9 @@ fn expected_control(method: &str, model: &str) -> Option<u16> {
         return Some(404);
     }
     if model.ends_with("/conversations/{conversation_id}/attachments/{attachment_id}") {
+        return Some(404);
+    }
+    if model.ends_with("/conversations/{conversation_id}/avatar") {
         return Some(404);
     }
     if model.ends_with("/conversations/{conversation_id}/reactions") {

@@ -10,7 +10,7 @@ mod embedded {
 
 // IBM Plex Sans comes embedded as data: in the bundle CSS, so font-src allows data:.
 const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
-                   img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'; \
+                   img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; \
                    worker-src 'self'; manifest-src 'self'; \
                    frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
