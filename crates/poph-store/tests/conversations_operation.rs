@@ -296,8 +296,8 @@ fn conversations_operation_team_counts_humans_and_the_actor() {
         .counts(org.id, &FilterConversations::default(), "user:attendant")
         .expect("reads the inbox counters");
     assert_eq!(
-        inbox.mine, 2,
-        "the inbox counter still counts the closed conversation assigned to the actor"
+        inbox.mine, 1,
+        "the inbox counter excludes the closed conversation assigned to the actor"
     );
 }
 

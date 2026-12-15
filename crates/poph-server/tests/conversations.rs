@@ -1019,8 +1019,8 @@ async fn operation_snapshot_reports_queue_ai_team_and_channels() {
     assert_eq!(inbox.status, reqwest::StatusCode::OK, "{}", inbox.text);
     assert_eq!(
         count(counts_of(&inbox), "mine"),
-        2,
-        "the inbox counter still counts the closed conversation assigned to the caller"
+        1,
+        "the inbox counter excludes the closed conversation assigned to the caller"
     );
 
     let channels = &response.json["channels"];
