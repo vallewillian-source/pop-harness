@@ -643,3 +643,4 @@ The high-fidelity frames of the original drawing are not part of this repository
 
 This specification fully meets the requirements of task HR-37 and unlocks the development of the subsequent
 tasks:
+
