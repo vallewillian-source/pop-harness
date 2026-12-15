@@ -357,7 +357,9 @@ Text in the Prometheus exposition format. The ones the server updates on every r
 The catalogue also registers `poph_agents_loaded`, `poph_conversations_active` and the histogram
 `poph_latency_step_seconds` (steps of the turn), besides the counters of calls and errors of LLM,
 Jev and Evolution. The gauges that depend on the turn engine appear at zero until the engine is on in the server;
-whoever fills the latency is the turn, not the HTTP.
+whoever fills the latency is the turn, not the HTTP. The avatar cache adds the `poph_avatars_*` counters and the
+gauge listed under [Contact avatars](#contact-avatars), and the Evolution operation counters
+`poph_calls_evolution_find_contact_picture_total` and `poph_calls_evolution_profile_picture_url_total`.
 
 ### Matrix module metrics (`poph_matrix_*`)
 
@@ -840,6 +842,57 @@ unread counters or the list order, and never creates a turn. Ingress, ordering a
 Tests: `crates/poph-server/tests/conversation_reactions.rs`, `crates/poph-server/tests/webhook_reactions.rs` and
 `crates/poph-server/tests/org_events.rs`.
 
+### Contact avatars
+
+Conversation list and detail items add two flat fields:
+
+| Field | Content |
+|---|---|
+| `avatar_version` | opaque version (first 16 hex of the stored image sha256) of the WhatsApp contact or group picture, or `null` |
+| `account_avatar_version` | opaque version of the WhatsApp connected account picture, or `null` |
+
+Both are `null` for non-WhatsApp conversations, missing or absent pictures and hard-expired entries (day 20). The
+fields do not change the OpenAPI schema. `GET` on list/detail requests refreshes (non-blocking, at most 50 keys per
+response) for visible WhatsApp items that are missing, soft-stale or expired and not in failure backoff.
+
+`GET /admin/v1/orgs/{org_id}/conversations/{conversation_id}/avatar?kind=contact|account&v=<version>` serves the
+picture bytes. `kind` defaults to `contact`; any other value is `400`. The route uses the same authentication,
+organization, department/assignee visibility and read level as the message list. A foreign organization token,
+invisible conversation, non-WhatsApp conversation or foreign/non-WhatsApp integration answers `404` (`not_found`);
+a missing, absent or expired picture answers `404` with code `avatar_unavailable` and requests a refresh. A matching
+`If-None-Match` answers `304` with an empty body. `200` carries the detected image bytes and these headers:
+
+| Header | Value |
+|---|---|
+| `Content-Type` | detected `image/jpeg`, `image/png` or `image/webp` (never the CDN header) |
+| `Cache-Control` | `private, max-age=<min(remaining validity, 86400)>`; `0` when under one second remains; never past hard expiry |
+| `ETag` | `"<version>"` |
+| `Vary` | `Authorization` |
+| `X-Content-Type-Options` | `nosniff` |
+| `Content-Security-Policy` | `default-src 'none'; sandbox` |
+| `Cross-Origin-Resource-Policy` | `same-origin` |
+| `Content-Disposition` | `inline; filename="avatar"` |
+
+The event `conversation.avatar` has payload `{"kind":"contact","version":"…"}` (or `"version":null` when the
+picture was replaced by absent): only those two keys, never a number, JID, URL, name or hash tied to a contact. It is
+written in the same transaction as a visible contact version change (new, changed or replaced by absent) for every
+open or transferred conversation of that key updated in the last 30 days (at most 5). An account picture change and
+time-based expiry emit no event. The feed applies the visibility filter of
+[`inbox.md`](../concepts/inbox.md) §2, so an operator outside the department and not assigned receives neither the
+picture nor the event; another organization is `403` on the events route.
+
+The Console CSP is `img-src 'self' data: blob: https:` (only `blob:` added); the browser fetches the route with the
+bearer token and renders `blob:` URLs. Counters in `/metrics`: `poph_avatars_refresh_ready_total`,
+`poph_avatars_refresh_same_total`, `poph_avatars_refresh_absent_total`, `poph_avatars_refresh_failed_total`,
+`poph_avatars_refresh_skipped_total`, `poph_avatars_cdn_downloads_total`, `poph_avatars_route_200_total`,
+`poph_avatars_route_304_total`, `poph_avatars_route_404_total`, `poph_avatars_route_other_total`,
+`poph_avatars_queue_drops_total`, `poph_avatars_evictions_total`, the gauge `poph_avatars_stored_bytes`, and the
+Evolution operation counters `poph_calls_evolution_find_contact_picture_total` and
+`poph_calls_evolution_profile_picture_url_total` (one per HTTP attempt, alongside `poph_calls_evolution_total`).
+Behavior, defaults, failures and the 14/20-day windows are in
+[`whatsapp-evolution.md`](../guides/whatsapp-evolution.md#contact-and-account-avatars) and
+[`configuration.md`](configuration.md#contact-avatars).
+
 ### Operation now
 
 `GET /admin/v1/orgs/{org_id}/operation` is the snapshot of the Home block that shows the operation now. It is
@@ -897,8 +950,8 @@ no signing key in the server is `404`.
 
 `GET …/events` is a `text/event-stream` over `org_events`. The `id:` is the monotonic `seq`; `after` (query) and
 `Last-Event-ID` (header) are cursors, and the stream resumes after the greater of the two. The kinds are
-`message.created`, `conversation.updated`, `assignment.changed`, `read.updated` and `message.reactions`; the data is
-`{seq, org_id, conversation_id, kind, payload, created_at}`. The feed applies the visibility of the actor, sends a
+`message.created`, `conversation.updated`, `assignment.changed`, `read.updated`, `message.reactions` and
+`conversation.avatar`; the data is `{seq, org_id, conversation_id, kind, payload, created_at}`. The feed applies the visibility of the actor, sends a
 keep-alive every 15 seconds and answers `422` for an invalid cursor. An open stream also ends when the external
 actor that opened it was offboarded: every poll tick reads that actor's cutoff once, and when the token's `iat` is
 older than the stored cutoff the server closes the connection before delivering an event appended after the cut;

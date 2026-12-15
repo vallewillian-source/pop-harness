@@ -53,6 +53,22 @@ change; it is always marked **Breaking** in the notes.
 
 ### Added
 
+- **Contact and account avatars in the inbox.** WhatsApp contact and group pictures (and the connected account
+  picture on device messages) are fetched from Evolution through a stored-first lookup with a live
+  `fetchProfilePictureUrl` fallback, downloaded safely (host allowlist, HTTPS default, 256 KiB, JPEG/PNG/WebP,
+  ≤ 1024 × 1024, no redirects or IP-literal URLs), validated and cached in the isolated `contact_avatars` table
+  (migration `0038`) and `<data>/avatars` folder (`0600`), excluding them from backups and history retention. The
+  refresh worker is on demand (webhook, list/detail, route miss), deduplicated with a lease and quotas, backs off on
+  failure and keeps the old valid picture; pictures are soft-stale at day 14 and hard-expire at day 20, so a changed
+  WhatsApp picture can take up to 20 days (or `poph avatars purge` plus a view). The admin API adds
+  `avatar_version`/`account_avatar_version`, the authorized `…/conversations/{id}/avatar` route with private
+  `max-age` capped by validity, ETag/304, `nosniff`, sandbox CSP and `same-origin`, the ids-only
+  `conversation.avatar` SSE event and the `blob:` Console CSP; the Console shows the pictures in the list row,
+  conversation header and message heads with in-place updates, initials while missing and no layout shift. Docs cover
+  configuration, behavior, privacy and logs; the isolated proof is one command:
+  `python3 scripts/avatars-sim.py --binary <poph> --out <dir>` (fake Evolution, fake CDN, fake LLM, real binary and
+  browser, SIMULATED report and screenshots); see
+  [`docs/concepts/inbox.md`](docs/concepts/inbox.md#12-contact-avatars).
 - **WhatsApp message reactions.** Reactions arrive through the Evolution webhook (account, contact and group
   participants, add/change/remove with duplicate, reorder and early-arrival convergence), are stored per chat
   with tombstones and a revision per message, and are recovered by per-chat `findMessages` reconciliation.

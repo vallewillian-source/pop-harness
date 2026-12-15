@@ -80,6 +80,11 @@ the queue (the item stays `sent`).
   from another environment). On the destination instance the module starts turned off and, when the org turns it
   on, it creates the rooms again from the conversations that exist. The same applies to import: a file never
   carries these tables, and their schema is not touched.
+- **Contact avatar cache (`contact_avatars` and the `<data>/avatars` folder)**: the pictures are a rebuildable cache
+  and **do not** travel in the backup or in the export. The integration travels with its configuration (including
+  the mirrored `phone`), never with an image or a CDN URL; after an import the cache is empty and the next
+  list/detail view requests the pictures again from Evolution. Import never deletes or overwrites avatar files, and
+  the backup file contains no contact picture, hash or size.
 
 ## Secret
 

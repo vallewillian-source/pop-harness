@@ -111,7 +111,8 @@ Its own runner (decision: ~60 lines, without `rusqlite_migration`), because PRD 
   stored values; `0026_english_columns` renames, in a database created by an older version, the last Portuguese
   columns to their English names, keeping the rows. `0027_inbox` adds the human-messaging tables and columns, and
   the files already create the English names; `0033_actor_profiles` adds the actor profiles (§4);
-  `0034_actor_offboarding` adds the offboarding state and receipts (§4); the next free number is `0035`.
+  `0034_actor_offboarding` adds the offboarding state and receipts (§4); `0035_pop_flow_publications`, `0036_pop_flow_run_index`,
+  `0037_message_reactions`, `0038_contact_avatars` and `0039_attachment_storage` follow in order; the next free number is `0040`.
 
 `poph doctor` reads the version **without opening the database for writing**: `file_version` opens in read-only
 mode and queries `schema_migrations` (before, it read the `user_version` header, which does not follow the
@@ -264,6 +265,30 @@ moves backwards and `read.updated` is written only when it moves. A legacy row w
 An internal conversation is a row in `conversations` with `channel = 'internal'`, stored `closed`, with the reserved
 archived agent `slug = 'internal-chat'` as `agent_id` (the schema requires one). It has no integration, no Case and
 no outbox item; its messages are ordinary rows with the participant as `author_id`.
+
+### Contact avatars (migration `0038`)
+
+`0038_contact_avatars` is additive and stores the authorized contact and account picture cache:
+
+| Column | What it holds |
+|---|---|
+| `org_id`, `integration_id`, `kind`, `identity_key` | primary key; `kind` is `contact` (key = conversation `external_peer`: digits for a phone, full `@lid` or `@g.us`) or `account` (key = the integration's own number, digits). Composite org/integration scope isolates the cache; `org_id` and `integration_id` cascade on deletion |
+| `state` | `ready`, `absent` or `failed` |
+| `sha256`, `mime`, `size_bytes`, `width`, `height`, `version`, `source` | the stored image metadata; `sha256` is the content hash, `version` is its first 16 hex characters, `source` is `stored` (from Evolution's stored URL) or `live` (from `fetchProfilePictureUrl`); `NULL` for `absent`/first `failed`; `version` is the value exposed by the API and events |
+| `fetched_at`, `valid_until`, `refresh_after` | hard validity until `fetched_at + max_age_days`, soft refresh due at `fetched_at + refresh_after_days`; `fetched_at` more than 5 minutes in the future counts as expired |
+| `next_attempt_at`, `failures`, `last_error` | failure backoff (15 min → 1 h → 6 h → 24 h) and the short error code; a still-valid `failed` row keeps its image and is still served |
+| `lease_until` | 60-second claim lease used by the refresh worker to avoid duplicate refreshes across concurrent requests and restarts |
+| `requested_at`, `created_at`, `updated_at` | last request/cache timestamps used by LRU eviction and the sweep |
+
+The indexes are `ix_contact_avatars_requested (org_id, requested_at)` and `ix_contact_avatars_valid_until
+(valid_until)`. The image bytes live outside SQLite in the avatar folder (`data.avatars`, default
+`<data>/avatars/<org>/<sha256>`, files `0600`, folders `0700`), separate from the attachment blob store. The cache is
+not listed in the backup tables and is not part of history retention; a sweep removes entries of vanished
+integrations, keys without a conversation, rows seven days past `valid_until` and unreferenced files after one hour.
+A stored picture change writes `conversation.avatar` in the same transaction as the visible version change (for
+`contact` only); time-based expiry writes nothing. The refresh worker and purge CLI are described in
+[`whatsapp-evolution.md`](../guides/whatsapp-evolution.md#contact-and-account-avatars) and
+[`retention.md`](../concepts/retention.md#contact-avatars-and-the-cache).
 
 ### Department invites (migration `0032`)
 

@@ -20,6 +20,8 @@ that POP Atende uses (`core/integrations/evolution_api.py`, `core/integrations/e
 | List reactions | `POST /chat/findMessages/{instance}` | **no** |
 | "Typing" | `POST /chat/sendPresence/{instance}` | no |
 | Download received media | `POST /chat/getBase64FromMediaMessage/{instance}` | **no** |
+| Find contact picture | `POST /chat/findContacts/{instance}` | **no** |
+| Fetch current picture URL | `POST /chat/fetchProfilePictureUrl/{instance}` | **no** |
 
 Authentication: the key goes only in the `apikey` header. It never appears in an error, `Debug` output or log.
 
@@ -340,6 +342,63 @@ Interval setting: `[turn] dispatch_interval_ms` (default 1000).
 When the model fails in the middle of a turn, the customer's message is tried again up to 3 times
 (`[turn] model_failure_attempts`), with a wait of 30 s and then 120 s (`model_failure_delay_ms`). If all of them fail,
 the message is completed with no reply and nothing goes out on WhatsApp. Details in [`turn.md`](../concepts/turn.md), section 11.
+
+## Contact and account avatars
+
+The WhatsApp client also reads contact and account pictures for the Inbox. The refresh worker and the store live in
+`poph-server` and `poph-store`; the client calls are owned by this crate.
+
+- **Lookup.** `find_contact_picture(jid)` sends `POST /chat/findContacts/{instance}` with
+  `{"where":{"remoteJid":"<jid>"}}`; the body without `where` is never sent. It returns the `profilePicUrl` of the
+  row whose `remoteJid` equals the argument, or `null`. `profile_picture_url(jid)` is the live fallback:
+  `POST /chat/fetchProfilePictureUrl/{instance}` with `{"number":"<jid>"}` (the full JID is preserved). Both use the
+  8 s picture timeout, `RetryPolicy::Never`, and count in the Evolution counters.
+- **Stored first.** A refresh uses the stored URL while its `oe` signature is in the future. When the stored URL is
+  missing, expired, or the CDN answers `403`, `404` or `410`, the worker makes one live lookup and one retry — never
+  a loop and never the same expired URL again. An old signature kept in Evolution's own contact row therefore does
+  not keep an old picture alive across cycles.
+- **Download.** One CDN `GET` with no cookies, no proxy credentials, no redirects, a 10 s limit and a 256 KiB cap.
+  The host must be in `[avatars].download_hosts` (default `pps.whatsapp.net`), `https` is required by default, and
+  user information, explicit ports and IP-literal URLs are refused. JPEG, PNG and WebP are accepted only when the
+  magic bytes and header dimensions (≤ 1024 × 1024) are valid; the detected type is stored, never the CDN header.
+  The bytes go to `<data>/avatars/<org>/<sha256>` (files `0600`, folders `0700`), outside the attachment blob store.
+- **When it runs.** A recorded inbound WhatsApp message, a list or detail composition for an item that needs a
+  refresh, or a miss on the avatar route. A request never waits for Evolution or the CDN; no timer crawls contacts.
+  The worker deduplicates the key for 10 minutes, claims it with a 60 s lease, allows 2 concurrent refreshes globally
+  (one per integration), and applies the per-integration minute and day caps.
+- **Freshness.** The picture is served for at most `[avatars].max_age_days` (20); from `refresh_after_days` (14) it
+  is still shown while a refresh is requested on demand. A failure keeps a still-valid picture and backs off
+  15 min → 1 h → 6 h → 24 h; a contact without a picture is remembered as absent for `absent_days` (3). A change on
+  WhatsApp can therefore take up to 20 days to appear; `poph avatars purge` followed by a list view refreshes it
+  sooner.
+- **Privacy.** Logs carry org, integration, kind, outcome code and latency only. Phone numbers, JIDs, picture URLs,
+  bytes and hashes with a contact never enter a log or an event payload. The event `conversation.avatar` carries
+  `{kind, version}` only.
+- **Backup, retention and sweep.** The cache is not part of a backup; history retention does not touch the avatar
+  folder or the table. The worker sweeps vanished integrations, keys without a conversation, entries seven days past
+  hard expiry and orphan files after a one-hour grace.
+
+The API fields, route, headers and event are in [`api.md`](../reference/api.md#contact-avatars), the settings in
+[`configuration.md`](../reference/configuration.md#contact-avatars) and the purge command in
+[`retention.md`](../concepts/retention.md#contact-avatars-and-the-cache).
+
+## Isolated proof (SIMULATED)
+
+`python3 scripts/avatars-sim.py --binary <poph> --out <dir>` is the single entrypoint. It starts a temporary Harness
+with fresh data and throwaway secrets, a fake Evolution, a fake CDN on localhost and a fake LLM, seeds fictitious
+contacts through the real webhook route, drives the real Console in system Chrome through
+`console/scripts/avatars-proof.mjs`, then stops every child process and writes `<dir>/report.json`, `harness.log`,
+`browser.log` and screenshots labelled SIMULATED. The script runs inside a private Linux user and network namespace:
+the Harness, the fakes and Chrome see only loopback, never a real WhatsApp, Facebook or CDN host. The temporary
+configuration sets `download_hosts = ["127.0.0.1", "localhost4"]` and `require_https = false`; because the product
+refuses IP-literal URLs and explicit ports, the fake Evolution returns URLs whose host is the loopback IPv4 name
+`localhost4` (resolved by `/etc/hosts`), and a loopback port 80 forwarder inside the namespace reaches the fake CDN
+on `127.0.0.1:18897`. The report records this simulation-only deviation. The proof ages `contact_avatars` timestamps
+to exercise the day-14 soft refresh and the day-20 hard expiry without waiting, and changes the fake Evolution
+picture to prove that an expired stored URL is never downloaded and that the new picture replaces the old one in
+place. The temporary configuration raises only the per-integration quotas (200 per minute, 2,000 per day) so all
+fixtures can be seeded in one run; the product defaults remain those of
+[`configuration.md`](../reference/configuration.md#contact-avatars).
 
 ## What it does not do yet
 
