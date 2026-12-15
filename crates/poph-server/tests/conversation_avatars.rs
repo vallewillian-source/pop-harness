@@ -1730,6 +1730,14 @@ async fn visibility_and_scope_bound_refresh_and_touch_work() {
         Some(PEER_FOREIGN),
         Some(first),
     );
+    let non_whatsapp_integration_conversation = env.conversation_in(
+        env.org,
+        env.agent,
+        Some(site_integration),
+        "whatsapp",
+        Some(PEER_SITE),
+        Some(first),
+    );
     env.set_now(T0 + HOUR);
     let state = env.build_state_with(|config| config.avatars.enabled = false);
     let server = HttpServer::start(state.clone()).await;
@@ -1739,7 +1747,7 @@ async fn visibility_and_scope_bound_refresh_and_touch_work() {
     assert_eq!(response.status(), StatusCode::OK);
     let body: Value = response.json().await.expect("list");
     let items = body["items"].as_array().expect("items");
-    assert_eq!(items.len(), 4);
+    assert_eq!(items.len(), 5);
     let by_id: BTreeMap<&str, &Value> = items
         .iter()
         .map(|item| (item["id"].as_str().expect("id"), item))
@@ -1751,6 +1759,14 @@ async fn visibility_and_scope_bound_refresh_and_touch_work() {
     );
     assert_eq!(
         by_id[foreign_integration_conversation.to_string().as_str()]["account_avatar_version"],
+        Value::Null
+    );
+    assert_eq!(
+        by_id[non_whatsapp_integration_conversation.to_string().as_str()]["avatar_version"],
+        Value::Null
+    );
+    assert_eq!(
+        by_id[non_whatsapp_integration_conversation.to_string().as_str()]["account_avatar_version"],
         Value::Null
     );
     assert_eq!(
@@ -1832,6 +1848,20 @@ async fn visibility_and_scope_bound_refresh_and_touch_work() {
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
     assert_eq!(error_code(response).await, "not_found");
     assert_eq!(state.metrics.avatars.refresh_skipped.value(), 1);
+
+    let response = server
+        .get(
+            &avatar_path(env.org, non_whatsapp_integration_conversation),
+            &alice,
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert_eq!(error_code(response).await, "not_found");
+    assert_eq!(state.metrics.avatars.refresh_skipped.value(), 1);
+    assert_eq!(
+        requested_at(&env, env.org, site_integration, "contact", PEER_SITE),
+        Some(old)
+    );
 
     env.set_now(T0 + 3 * HOUR);
     let response = server
@@ -1963,6 +1993,97 @@ async fn route_follows_conversation_visibility_and_read_level() {
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     let response = server.get(&avatar_path(env.org, in_first), "").await;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn route_status_counters_count_each_response_class_without_leaking() {
+    let env = Env::new("route-counters").await;
+    let _foreign_org = env.new_org("route-counters-b", TENANT_B);
+    let admin = env.external(TENANT_A, "admin", &["admin"]);
+    let foreign = env.external(TENANT_B, "foreign", &["admin"]);
+    let ready = env.conversation(PEER);
+    let missing = env.conversation(PEER_MISSING);
+    let non_whatsapp = env.conversation_with(None, "test", None, None);
+    let (version, _) = env.record_ready(
+        env.org,
+        env.integration,
+        AvatarKind::Contact,
+        PEER,
+        "tiny.jpg",
+        T0,
+    );
+    let state = env.build_state();
+    let server = HttpServer::start(state.clone()).await;
+    let counters = |state: &ServerState| {
+        (
+            state.metrics.avatars.route_200.value(),
+            state.metrics.avatars.route_304.value(),
+            state.metrics.avatars.route_404.value(),
+            state.metrics.avatars.route_other.value(),
+        )
+    };
+    assert_eq!(counters(&state), (0, 0, 0, 0));
+
+    let response = server.get(&avatar_path(env.org, ready), &admin).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let _ = respond_discard(response).await;
+    assert_eq!(counters(&state), (1, 0, 0, 0));
+
+    let quoted = format!("\"{version}\"");
+    let response = server
+        .get_with(
+            &avatar_path(env.org, ready),
+            &admin,
+            &[("If-None-Match", &quoted)],
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::NOT_MODIFIED);
+    assert_eq!(counters(&state), (1, 1, 0, 0));
+
+    let response = server.get(&avatar_path(env.org, missing), &admin).await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let _ = respond_discard(response).await;
+    assert_eq!(counters(&state), (1, 1, 1, 0));
+
+    let response = server
+        .get(&avatar_path(env.org, non_whatsapp), &admin)
+        .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let _ = respond_discard(response).await;
+    assert_eq!(counters(&state), (1, 1, 2, 0));
+
+    let response = server
+        .get(&avatar_path(env.org, ConversationId::generate()), &admin)
+        .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let _ = respond_discard(response).await;
+    assert_eq!(counters(&state), (1, 1, 3, 0));
+
+    let response = server
+        .get(
+            &format!("{}?kind=owner", avatar_path(env.org, ready)),
+            &admin,
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let _ = respond_discard(response).await;
+    assert_eq!(counters(&state), (1, 1, 3, 1));
+
+    let response = server.get(&avatar_path(env.org, ready), &foreign).await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let _ = respond_discard(response).await;
+    assert_eq!(counters(&state), (1, 1, 3, 2));
+
+    let response = server
+        .get(
+            &format!("/admin/v1/orgs/{}/conversations/not-an-id/avatar", env.org),
+            &admin,
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let _ = respond_discard(response).await;
+    assert_eq!(counters(&state), (1, 1, 3, 3));
     server.stop().await;
 }
 

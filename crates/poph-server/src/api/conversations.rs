@@ -169,7 +169,18 @@ fn load_avatar_complements(
             .avatars()
             .touch_requested_many(org, &served_keys, now)?;
     }
-    Ok(versions.into_iter().collect())
+    let valid: HashMap<ConversationId, AvatarVersions> = versions
+        .into_iter()
+        .filter(|(id, _)| {
+            eligible.iter().any(|conversation| {
+                conversation.id == *id
+                    && conversation
+                        .integration_id
+                        .is_some_and(|integration| known.contains_key(&integration))
+            })
+        })
+        .collect();
+    Ok(valid)
 }
 
 fn complements_of(

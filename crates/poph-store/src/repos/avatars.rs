@@ -403,12 +403,16 @@ impl Avatars<'_> {
         if keys.is_empty() {
             return Ok(Vec::new());
         }
+        let mut seen = BTreeSet::new();
+        let mut original: Vec<AvatarKey> = Vec::with_capacity(keys.len());
         let mut normalized: Vec<(String, &'static str, String)> = Vec::with_capacity(keys.len());
         for key in keys {
             let (integration, kind, identity) = key_parts(key)?;
-            normalized.push((integration, kind, identity));
+            if seen.insert((integration.clone(), kind, identity.clone())) {
+                original.push(key.clone());
+                normalized.push((integration, kind, identity));
+            }
         }
-        let original = keys.to_vec();
         let text_org = org.to_string();
         self.0.read(move |conn| {
             let mut found: BTreeMap<(String, String, String), AvatarStateRow> = BTreeMap::new();
