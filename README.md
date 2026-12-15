@@ -583,7 +583,8 @@ opening a large pull request, open an issue so we can agree on the design.
 
 - Read [`CONTRIBUTING.md`](CONTRIBUTING.md): how to set up, run the tests, the style and what we expect in a PR.
 - The verification command for a pull request is `bash scripts/ci-fast.sh` (formatting, clippy with `-D
-  warnings`, tests and the public-name guard); `bash scripts/ci.sh` adds the repository gates, the ARM check,
+  warnings`, tests and the public-name guard, scoped to the changed crates by default; `--full` runs the
+  whole workspace); `bash scripts/ci.sh` adds the repository gates, the ARM check,
   licenses and the dependency audit for the weekly run and for a release.
 - Look for issues labeled `good first issue` and `help wanted`.
 - Taking part means accepting the [Code of Conduct](CODE_OF_CONDUCT.md).
