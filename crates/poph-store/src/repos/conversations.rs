@@ -201,6 +201,7 @@ fn build_conditions(
     if let Some(assignee) = &filter.assignee {
         values.push(ValueSql::Text(assignee.clone()));
         conditions.push(format!("assignee_id = ?{}", values.len()));
+        conditions.push("(status IS NULL OR status <> 'closed')".to_owned());
     }
     if filter.unassigned {
         conditions.push("assignee_id IS NULL".to_owned());
@@ -338,6 +339,7 @@ fn counters_sql(org: String, filter: &FilterConversations, actor: &str) -> (Stri
                                    AND target_department_id IS NOT NULL
                                   THEN 1 ELSE 0 END), 0),
                 COALESCE(SUM(CASE WHEN assignee_id = ?{actor_position}
+                                   AND (status IS NULL OR status <> 'closed')
                                   THEN 1 ELSE 0 END), 0),
                 COALESCE(SUM(CASE WHEN status = 'open' AND assignee_id IS NULL
                                   THEN 1 ELSE 0 END), 0),

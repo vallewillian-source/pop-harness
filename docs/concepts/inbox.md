@@ -69,11 +69,17 @@ the list:
 ```
 
 `all` counts every conversation in the scope, `queue` the queue (`status = 'transferred'`,
-`assignee_id IS NULL` and a department), `mine` the conversations assigned to the caller, `ai` the
+`assignee_id IS NULL` and a department), `mine` the conversations assigned to the caller with
+`status <> 'closed'` (a closed conversation is no longer with anyone, even though closing keeps
+`assignee_id`), `ai` the
 ones the agent owns (`status = 'open'` and `assignee_id IS NULL`) and `unread` the conversations with a
 message the caller has not read. The counters ignore the tab preset (`queue`, `status`, `unassigned`
 and `assignee=me`) and the paging, and honour `channel`, `department`, `assignee` of another actor,
 `q` and the role/department scope, so they describe what the list can show.
+
+An `assignee` filter (including `assignee=me`) never returns a closed conversation, with or
+without an explicit `status`: `assignee=<actor>&status=closed` answers an empty page. The closed
+conversation stays reachable with `status=closed` and no `assignee` filter.
 
 `GET /admin/v1/orgs/{org_id}/conversations/department-counts` returns the counters of the left menu:
 
@@ -125,12 +131,12 @@ only when at least one channel is connected and all the connected ones are onlin
 of the Home block shows Online/Offline from exactly this field, and plugin health (`manifests.situation`)
 does not feed it.
 
-Two definitions of this block differ on purpose from the ones of the Inbox, and the difference is a product
+One definition of this block differs on purpose from the Inbox one, and the difference is a product
 decision, not a defect:
 
-- **`team.mine` is narrower than `counts.mine`.** The Inbox counter counts every conversation assigned to
-  the actor, a closed one included; the operation block only counts the open ones, so `mine` never exceeds
-  `team.count`. A caller with closed conversations assigned sees a smaller number here than in the tab.
+- **`team.mine` uses the same assignment rule as `counts.mine`.** Both count the conversations assigned
+  to the actor with `status <> 'closed'`, so `mine` never exceeds `team.count` and a closed conversation
+  assigned to the caller is counted by neither.
 - **The waiting slot and the waiting signal of the rail share the queue definition.** Both count the
   queue (`transferred`, no assignee, with a department), the same definition behind the Inbox destination
   `/inbox?scope=queue`; the rail splits it by department through `department-counts.waiting`. An open
