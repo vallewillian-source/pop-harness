@@ -111,6 +111,8 @@ export const conversation: Record<keyof typeof ptBRConversation, string> = {
     "files.retry": "Try again",
     "files.captionHint": "The text becomes the first file's caption.",
     "files.imagePreviewLabel": "Open image {name} at full size",
+    "files.imagePreviewDialog": "Image preview: {name}",
+    "files.imagePreviewClose": "Close image {name}",
     "files.imageLoading": "Loading image {name}",
     "files.fileUnavailable": "File unavailable",
     "files.downloading": "Downloading {name}…",

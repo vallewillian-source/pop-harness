@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { clearAvatarCache } from "../../api/avatars";
 import { setToken } from "../../api/client";
 import type { ConversationMessage as Message } from "../../api/conversation";
@@ -50,6 +51,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    document.body.style.overflow = "";
     clearAvatarCache();
     clearAttachmentSources();
     setToken(null);
@@ -230,8 +232,9 @@ describe("conversation message attachments", () => {
             .install();
     }
 
-    it("shows an image preview that opens the blob in a new tab", async () => {
-        attachmentServer("image");
+    it("shows an image preview button that opens the blob in an in-page modal", async () => {
+        const server = attachmentServer("image");
+        const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
         const { container } = build({
             attachments: [
                 {
@@ -244,20 +247,49 @@ describe("conversation message attachments", () => {
             ],
         });
 
-        const link = await screen.findByRole("link", {
+        const trigger = await screen.findByRole("button", {
             name: "Open image exam.png at full size",
         });
-        expect(link.getAttribute("href")).toMatch(/^blob:/);
-        expect(link).toHaveAttribute("target", "_blank");
-        expect(link.getAttribute("rel")).toContain("noopener");
-        expect(link.getAttribute("rel")).toContain("noreferrer");
+        expect(trigger.tagName).toBe("BUTTON");
+        expect(trigger).not.toHaveAttribute("target");
+        expect(trigger).toHaveAttribute("aria-haspopup", "dialog");
+        expect(screen.queryByRole("link")).toBeNull();
+        expect(container.querySelector('a[target="_blank"]')).toBeNull();
 
-        const image = within(link).getByRole("img", { name: "exam.png" });
-        expect(image.getAttribute("src")).toBe(link.getAttribute("href"));
+        const previewImage = within(trigger).getByRole("img", { name: "exam.png" });
+        const previewSrc = previewImage.getAttribute("src");
+        expect(previewSrc).toMatch(/^blob:/);
         expect(container.querySelector(".poph-conv-msg__preview")).not.toBeNull();
         expect(screen.getByText("exam.png")).toBeInTheDocument();
         expect(screen.getByText("2 KB")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Download" })).toBeInTheDocument();
+
+        const user = userEvent.setup();
+        await user.click(trigger);
+
+        const dialog = screen.getByRole("dialog", { name: "Image preview: exam.png" });
+        expect(dialog).toHaveAttribute("aria-modal", "true");
+        const modalImage = within(dialog).getByRole("img", { name: "exam.png" });
+        expect(modalImage.getAttribute("src")).toBe(previewSrc);
+        expect(within(dialog).getByRole("heading", { name: "exam.png" })).toBeInTheDocument();
+        expect(
+            within(dialog).getByRole("button", { name: "Close image exam.png" }),
+        ).toBeInTheDocument();
+        expect(document.querySelector('[role="dialog"] a[target="_blank"]')).toBeNull();
+        expect(window.open).not.toHaveBeenCalled();
+        expect(server.callsFor("GET", "/conversations/conv_1/attachments/att_img")).toHaveLength(
+            1,
+        );
+        expect(document.body.style.overflow).toBe("hidden");
+        expect(document.activeElement).toBe(
+            within(dialog).getByRole("button", { name: "Close image exam.png" }),
+        );
+
+        await user.keyboard("{Escape}");
+        expect(screen.queryByRole("dialog")).toBeNull();
+        expect(document.body.style.overflow).toBe("");
+        await waitFor(() => expect(trigger).toHaveFocus());
+        expect(openSpy).not.toHaveBeenCalled();
     });
 
     it("reserves the image box with a skeleton until the attachment is near the viewport", () => {
@@ -319,10 +351,12 @@ describe("conversation message attachments", () => {
 
         fail = false;
         screen.getByRole("button", { name: "Try again" }).click();
-        const link = await screen.findByRole("link", {
+        const trigger = await screen.findByRole("button", {
             name: "Open image exam.png at full size",
         });
-        expect(link.getAttribute("href")).toMatch(/^blob:/);
+        const image = within(trigger).getByRole("img", { name: "exam.png" });
+        expect(image.getAttribute("src")).toMatch(/^blob:/);
+        expect(screen.queryByRole("link")).toBeNull();
     });
 
     it("uses the card for a PDF even when its name looks like an image", async () => {
@@ -342,6 +376,8 @@ describe("conversation message attachments", () => {
         expect(await screen.findByRole("button", { name: "Download" })).toBeEnabled();
         expect(screen.queryByRole("link")).toBeNull();
         expect(screen.queryByRole("img")).toBeNull();
+        expect(screen.queryByRole("button", { name: /Open image/ })).toBeNull();
+        expect(screen.queryByRole("dialog")).toBeNull();
         expect(screen.getByText("photo.png")).toBeInTheDocument();
         expect(screen.getByText("4 KB")).toBeInTheDocument();
     });
@@ -365,8 +401,252 @@ describe("conversation message attachments", () => {
         });
         expect(screen.getByRole("alert")).toHaveTextContent("File unavailable");
         expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: /Open image/ })).toBeNull();
+        expect(screen.queryByRole("dialog")).toBeNull();
         expect(screen.getByText("exam.png")).toBeInTheDocument();
         expect(screen.getByText("2 KB")).toBeInTheDocument();
+    });
+});
+
+describe("conversation message image preview modal", () => {
+    function imageAttachment(id: string, name: string) {
+        return {
+            id,
+            name,
+            mime: "image/png",
+            size_bytes: 2048,
+            url: null,
+        };
+    }
+
+    function imageServer() {
+        return new FakeServer()
+            .respond("GET", "/conversations/conv_1/attachments/", () => ({
+                status: 200,
+                text: "image-bytes",
+                headers: { "content-type": "image/png" },
+            }))
+            .install();
+    }
+
+    it("closes with the close button, Escape and the backdrop, but not on image or header", async () => {
+        imageServer();
+        build({ attachments: [imageAttachment("att_img", "exam.png")] });
+        const user = userEvent.setup();
+        const trigger = await screen.findByRole("button", {
+            name: "Open image exam.png at full size",
+        });
+
+        await user.click(trigger);
+        let dialog = screen.getByRole("dialog", { name: "Image preview: exam.png" });
+        await user.click(within(dialog).getByRole("img", { name: "exam.png" }));
+        expect(screen.getByRole("dialog")).toBeInTheDocument();
+        await user.click(within(dialog).getByRole("heading", { name: "exam.png" }));
+        expect(screen.getByRole("dialog")).toBeInTheDocument();
+        await user.click(within(dialog).getByRole("button", { name: "Close image exam.png" }));
+        expect(screen.queryByRole("dialog")).toBeNull();
+        await waitFor(() => expect(trigger).toHaveFocus());
+
+        await user.click(trigger);
+        dialog = screen.getByRole("dialog", { name: "Image preview: exam.png" });
+        await user.keyboard("{Escape}");
+        expect(screen.queryByRole("dialog")).toBeNull();
+        await waitFor(() => expect(trigger).toHaveFocus());
+
+        await user.click(trigger);
+        expect(screen.getByRole("dialog")).toBeInTheDocument();
+        const backdrop = document.querySelector(".poph-image-preview") as HTMLElement;
+        fireEvent.click(backdrop);
+        expect(screen.queryByRole("dialog")).toBeNull();
+        await waitFor(() => expect(trigger).toHaveFocus());
+        expect(document.body.style.overflow).toBe("");
+    });
+
+    it("traps focus in the dialog and locks and restores the body scroll", async () => {
+        imageServer();
+        document.body.style.overflow = "scroll";
+        build({ attachments: [imageAttachment("att_img", "exam.png")] });
+        const user = userEvent.setup();
+        const trigger = await screen.findByRole("button", {
+            name: "Open image exam.png at full size",
+        });
+        trigger.focus();
+        await user.keyboard("{Enter}");
+        const dialog = screen.getByRole("dialog", { name: "Image preview: exam.png" });
+        const close = within(dialog).getByRole("button", { name: "Close image exam.png" });
+        expect(close).toHaveFocus();
+        expect(document.body.style.overflow).toBe("hidden");
+
+        await user.tab();
+        expect(close).toHaveFocus();
+        await user.tab({ shift: true });
+        expect(close).toHaveFocus();
+        trigger.focus();
+        fireEvent.keyDown(document, { key: "Tab" });
+        expect(close).toHaveFocus();
+
+        await user.keyboard("{Escape}");
+        expect(screen.queryByRole("dialog")).toBeNull();
+        expect(document.body.style.overflow).toBe("scroll");
+        await waitFor(() => expect(trigger).toHaveFocus());
+    });
+
+    it("opens from the keyboard with Enter and Space", async () => {
+        imageServer();
+        build({ attachments: [imageAttachment("att_img", "exam.png")] });
+        const user = userEvent.setup();
+        const trigger = await screen.findByRole("button", {
+            name: "Open image exam.png at full size",
+        });
+        trigger.focus();
+        await user.keyboard("{Enter}");
+        expect(screen.getByRole("dialog", { name: "Image preview: exam.png" })).toBeInTheDocument();
+        await user.keyboard("{Escape}");
+        await waitFor(() => expect(trigger).toHaveFocus());
+        await user.keyboard(" ");
+        expect(screen.getByRole("dialog", { name: "Image preview: exam.png" })).toBeInTheDocument();
+        await user.keyboard("{Escape}");
+        expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("closes when the organization changes and restores the body scroll", async () => {
+        imageServer();
+        const view = render(
+            <ul>
+                <ConversationMessage
+                    message={message({ attachments: [imageAttachment("att_img", "exam.png")] })}
+                    orgId="org_1"
+                    conversationId="conv_1"
+                    clientName="Ana Paula"
+                    agentName="Bia"
+                    actorName="Marina Souza"
+                />
+            </ul>,
+        );
+        const user = userEvent.setup();
+        const trigger = await screen.findByRole("button", {
+            name: "Open image exam.png at full size",
+        });
+        await user.click(trigger);
+        expect(screen.getByRole("dialog")).toBeInTheDocument();
+        expect(document.body.style.overflow).toBe("hidden");
+
+        view.rerender(
+            <ul>
+                <ConversationMessage
+                    message={message({ attachments: [imageAttachment("att_img", "exam.png")] })}
+                    orgId="org_2"
+                    conversationId="conv_1"
+                    clientName="Ana Paula"
+                    agentName="Bia"
+                    actorName="Marina Souza"
+                />
+            </ul>,
+        );
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect(document.body.style.overflow).toBe("");
+    });
+
+    it("closes when the conversation changes and restores the body scroll", async () => {
+        imageServer();
+        const view = render(
+            <ul>
+                <ConversationMessage
+                    message={message({ attachments: [imageAttachment("att_img", "exam.png")] })}
+                    orgId="org_1"
+                    conversationId="conv_1"
+                    clientName="Ana Paula"
+                    agentName="Bia"
+                    actorName="Marina Souza"
+                />
+            </ul>,
+        );
+        const user = userEvent.setup();
+        const trigger = await screen.findByRole("button", {
+            name: "Open image exam.png at full size",
+        });
+        await user.click(trigger);
+        expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+        view.rerender(
+            <ul>
+                <ConversationMessage
+                    message={message({ attachments: [imageAttachment("att_img", "exam.png")] })}
+                    orgId="org_1"
+                    conversationId="conv_2"
+                    clientName="Ana Paula"
+                    agentName="Bia"
+                    actorName="Marina Souza"
+                />
+            </ul>,
+        );
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect(document.body.style.overflow).toBe("");
+    });
+
+    it("closes the dialog and restores scroll when the message unmounts", async () => {
+        imageServer();
+        const view = build({ attachments: [imageAttachment("att_img", "exam.png")] });
+        const user = userEvent.setup();
+        const trigger = await screen.findByRole("button", {
+            name: "Open image exam.png at full size",
+        });
+        await user.click(trigger);
+        expect(screen.getByRole("dialog")).toBeInTheDocument();
+        expect(document.body.style.overflow).toBe("hidden");
+
+        view.unmount();
+        expect(screen.queryByRole("dialog")).toBeNull();
+        expect(document.body.style.overflow).toBe("");
+    });
+
+    it("keeps only one modal active at a time", async () => {
+        imageServer();
+        build({
+            attachments: [
+                imageAttachment("att_one", "first.png"),
+                imageAttachment("att_two", "second.png"),
+            ],
+        });
+        const user = userEvent.setup();
+        const first = await screen.findByRole("button", {
+            name: "Open image first.png at full size",
+        });
+        const second = screen.getByRole("button", {
+            name: "Open image second.png at full size",
+        });
+        const firstSrc = within(first)
+            .getByRole("img", { name: "first.png" })
+            .getAttribute("src");
+        const secondSrc = within(second)
+            .getByRole("img", { name: "second.png" })
+            .getAttribute("src");
+
+        await user.click(first);
+        let dialog = screen.getByRole("dialog", { name: "Image preview: first.png" });
+        expect(
+            within(dialog).getByRole("img", { name: "first.png" }).getAttribute("src"),
+        ).toBe(firstSrc);
+
+        fireEvent.click(second);
+        await waitFor(() =>
+            expect(
+                screen.getByRole("dialog", { name: "Image preview: second.png" }),
+            ).toBeInTheDocument(),
+        );
+        expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+        dialog = screen.getByRole("dialog", { name: "Image preview: second.png" });
+        expect(
+            within(dialog).getByRole("img", { name: "second.png" }).getAttribute("src"),
+        ).toBe(secondSrc);
+        expect(
+            within(dialog).getByRole("button", { name: "Close image second.png" }),
+        ).toHaveFocus();
+        expect(document.body.style.overflow).toBe("hidden");
+
+        await user.keyboard("{Escape}");
+        expect(screen.queryByRole("dialog")).toBeNull();
+        expect(document.body.style.overflow).toBe("");
     });
 });
 
