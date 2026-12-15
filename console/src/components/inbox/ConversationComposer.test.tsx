@@ -97,16 +97,19 @@ describe("conversation composer", () => {
         expect(onReload).toHaveBeenCalledTimes(1);
     });
 
-    it("shows attach disabled with the reason", () => {
+    it("keeps the attach disabled reason as the title and a visually hidden note", () => {
         const { view } = build();
         expect(view.container.querySelector('input[type="file"]')).toBeNull();
         const attach = screen.getByRole("button", {
             name: "Attachments cannot be sent yet",
         });
         expect(attach).toBeDisabled();
-        expect(screen.getByRole("note")).toHaveTextContent(
-            "Attachments cannot be sent yet",
-        );
+        expect(attach).toHaveAttribute("title", "Attachments cannot be sent yet");
+        const note = screen.getByRole("note");
+        expect(note).toHaveTextContent("Attachments cannot be sent yet");
+        expect(note).toHaveClass("poph-visually-hidden");
+        expect(note).not.toHaveClass("poph-conv-composer__attach-note");
+        expect(view.container.querySelector(".poph-conv-composer__attach-note")).toBeNull();
     });
 
     it("shows the send failure", () => {
@@ -389,12 +392,43 @@ describe("conversation composer files", () => {
                 name: "Attachments cannot be sent yet",
             });
             expect(attach).toBeDisabled();
+            expect(attach).toHaveAttribute("title", "Attachments cannot be sent yet");
             expect(input).toBeNull();
+            const note = view.getByRole("note");
+            expect(note).toHaveTextContent("Attachments cannot be sent yet");
+            expect(note).toHaveClass("poph-visually-hidden");
+            expect(note).not.toHaveClass("poph-conv-composer__attach-note");
+            expect(view.container.querySelector(".poph-conv-composer__attach-note")).toBeNull();
             view.unmount();
         }
     });
 
-    it("disables attach for a viewer and for a closed conversation with the visible reason", () => {
+    it("uses the native title as the only hint and keeps the hint as a visually hidden description", () => {
+        const hint = "Images, PDF, DOCX, XLSX, PPTX or XLS · up to 20 MB";
+        const { view } = buildWithFiles();
+        const attach = view.getByRole("button", { name: "Attach file" });
+        expect(attach).toHaveAttribute("title", hint);
+        const descriptionId = attach.getAttribute("aria-describedby");
+        expect(descriptionId).not.toBeNull();
+        const description = document.getElementById(descriptionId ?? "");
+        expect(description).not.toBeNull();
+        expect(description).toHaveTextContent(hint);
+        expect(description).toHaveClass("poph-visually-hidden");
+        expect(description).not.toHaveClass("poph-conv-composer__attach-note");
+        expect(view.container.querySelector(".poph-conv-composer__attach-note")).toBeNull();
+        view.unmount();
+    });
+
+    it("opens the file input from the attach button", async () => {
+        const { view, input } = buildWithFiles();
+        if (input === null) throw new Error("file input not rendered");
+        const click = vi.spyOn(input, "click").mockImplementation(() => undefined);
+        await userEvent.setup().click(view.getByRole("button", { name: "Attach file" }));
+        expect(click).toHaveBeenCalledTimes(1);
+        view.unmount();
+    });
+
+    it("disables attach for a viewer and for a closed conversation with the reason in the title", () => {
         const viewer = buildWithFiles({
             canReply: false,
             draftKey: "conv_viewer",
@@ -403,7 +437,12 @@ describe("conversation composer files", () => {
             name: "You can read and mark as read, but you cannot reply.",
         });
         expect(viewerAttach).toBeDisabled();
+        expect(viewerAttach).toHaveAttribute(
+            "title",
+            "You can read and mark as read, but you cannot reply.",
+        );
         expect(viewer.input).toBeNull();
+        expect(viewer.view.queryByRole("note")).toBeNull();
         viewer.view.unmount();
 
         const closed = buildWithFiles({ closed: true, draftKey: "conv_closed" });
@@ -411,7 +450,12 @@ describe("conversation composer files", () => {
             name: "This conversation is closed. Reopen it to reply.",
         });
         expect(closedAttach).toBeDisabled();
+        expect(closedAttach).toHaveAttribute(
+            "title",
+            "This conversation is closed. Reopen it to reply.",
+        );
         expect(closed.input).toBeNull();
+        expect(closed.view.queryByRole("note")).toBeNull();
         closed.view.unmount();
     });
 

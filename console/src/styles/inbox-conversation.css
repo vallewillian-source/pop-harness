@@ -839,29 +839,6 @@
     display: inline-flex;
 }
 
-.poph-conv-composer__attach-note {
-    position: absolute;
-    bottom: 38px;
-    left: 0;
-    z-index: 5;
-    display: none;
-    max-width: 220px;
-    padding: 5px 8px;
-    border: 1px solid var(--pop-line);
-    border-radius: 6px;
-    background: var(--pop-surface-raised);
-    color: var(--pop-text-secondary);
-    font-size: 10.5px;
-    line-height: 14px;
-    white-space: normal;
-    box-shadow: var(--pop-shadow-floating, 0 4px 12px rgba(0, 0, 0, 0.2));
-}
-
-.poph-conv-composer__attach-wrap:hover .poph-conv-composer__attach-note,
-.poph-conv-composer__attach-wrap:focus-within .poph-conv-composer__attach-note {
-    display: block;
-}
-
 .poph-conv-composer__send.sofa-button {
     min-height: 32px;
     height: 32px;
