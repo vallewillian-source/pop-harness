@@ -6,7 +6,7 @@ import {
     useState,
     type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { useMatch, useNavigate, useParams } from "react-router-dom";
+import { useMatch, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
     SofaButton,
     SofaFilterSelect,
@@ -35,10 +35,11 @@ import {
     InboxError,
     InboxFeedBanner,
     InboxListSkeleton,
-    InboxMineEmpty,
     InboxWelcome,
     ListNoResults,
 } from "../../components/inbox/InboxStates";
+import { ListEmptyState } from "../../components/inbox/ListEmptyState";
+import { IconInbox } from "../../components/shell/icons";
 import { useIsMobile } from "../../components/inbox/responsive";
 import { InstallBanner, PushBanner } from "../../components/pwa/PwaBanners";
 import {
@@ -106,7 +107,12 @@ function ExternalInboxList() {
     const orgName = org?.name ?? "";
     const accountName = session?.user?.display_name ?? "";
     const departments = useInboxDepartments(orgId);
-    const [filters, setFilters] = useState<InboxFilters>(EMPTY_INBOX_FILTERS);
+    const [searchParams, setSearchParams] = useSearchParams();
+    const urlDepartment = searchParams.get("department") || "all";
+    const [filters, setFilters] = useState<InboxFilters>(() => ({
+        ...EMPTY_INBOX_FILTERS,
+        department: searchParams.get("department") || "all",
+    }));
     const [filterOpen, setFilterOpen] = useState(false);
     const [assumingId, setAssumingId] = useState<string | null>(null);
     const [actionError, setActionError] = useState<string | null>(null);
@@ -158,6 +164,9 @@ function ExternalInboxList() {
             ? undefined
             : departments.find((item) => item.id === filters.department);
     const departmentActive = filters.department !== "all";
+    const panelTitle = departmentActive
+        ? (department?.name ?? t("inbox.pageTitle"))
+        : t("inbox.pageTitle");
     const grouped =
         filters.scope === "all" &&
         filters.status === "all" &&
@@ -184,8 +193,39 @@ function ExternalInboxList() {
     const typing = useMemo(() => streamingConversations(feed.events), [feed.events]);
     const live = feed.status === "open";
 
-    const update = (change: Partial<InboxFilters>) =>
+    const syncDepartmentParam = (department: string) => {
+        if ((searchParams.get("department") || "all") === department) return;
+        const next = new URLSearchParams(searchParams);
+        if (department === "all") {
+            next.delete("department");
+        } else {
+            next.set("department", department);
+        }
+        setSearchParams(next, { replace: true });
+    };
+
+    const update = (change: Partial<InboxFilters>) => {
         setFilters((previous) => ({ ...previous, ...change }));
+        if (change.department !== undefined) syncDepartmentParam(change.department);
+    };
+
+    const clearAllFilters = () => {
+        setFilters(EMPTY_INBOX_FILTERS);
+        syncDepartmentParam("all");
+    };
+
+    const inboxIndexMatch = useMatch("/orgs/:orgId/inbox");
+    const syncedDepartment = useRef(urlDepartment);
+    useEffect(() => {
+        if (syncedDepartment.current === urlDepartment) return;
+        syncedDepartment.current = urlDepartment;
+        if (inboxIndexMatch === null) return;
+        setFilters((previous) =>
+            previous.department === urlDepartment
+                ? previous
+                : { ...previous, department: urlDepartment },
+        );
+    }, [inboxIndexMatch, urlDepartment]);
 
     useEffect(() => {
         if (selectedId !== null && navigable.some((item) => item.id === selectedId)) {
@@ -203,8 +243,12 @@ function ExternalInboxList() {
 
     const goChannels = () => navigate(`/orgs/${encodeURIComponent(orgId)}/channels`);
     const searchTerm = filters.search.trim();
-    const mineOnly =
-        filters.scope === "mine" && searchTerm === "" && !popoverFilters;
+    const closedView = filters.status === "closed";
+    const searchOrFilterEmpty =
+        searchTerm !== "" ||
+        filters.channel !== "all" ||
+        filters.unread ||
+        (filters.status !== "all" && filters.status !== "closed");
 
     const clearPopoverFilters = () =>
         update({
@@ -449,7 +493,7 @@ function ExternalInboxList() {
         kind: "button",
         label: t("inbox.clearFilters"),
         visible: filtered,
-        onClick: () => setFilters(EMPTY_INBOX_FILTERS),
+        onClick: clearAllFilters,
     });
 
     useAffordance({
@@ -462,7 +506,7 @@ function ExternalInboxList() {
     useAffordance({
         id: "inbox.conversation",
         kind: "list",
-        label: t("inbox.pageTitle"),
+        label: panelTitle,
         items: [],
         total: visibleItems.length,
         visible: !list.loading && list.error === null && visibleItems.length > 0,
@@ -523,6 +567,20 @@ function ExternalInboxList() {
             </section>
         );
 
+    const renderTabEmpty = (
+        title: string,
+        description: string,
+        action?: { label: string; onClick: () => void },
+    ) => (
+        <ListEmptyState
+            tone="welcome"
+            icon={<IconInbox size={26} strokeWidth={1.5} />}
+            title={title}
+            description={description}
+            action={action}
+        />
+    );
+
     const emptyList =
         visibleItems.length === 0 ||
         (groups !== null &&
@@ -540,7 +598,7 @@ function ExternalInboxList() {
             {mobile && <InstallBanner />}
             {mobile && <PushBanner orgId={orgId} />}
             <InboxListHeader
-                title={departmentActive ? department?.name ?? t("inbox.pageTitle") : t("inbox.pageTitle")}
+                title={panelTitle}
                 seal={
                     departmentActive
                         ? (department?.name ?? "?").trim().charAt(0).toUpperCase()
@@ -613,11 +671,7 @@ function ExternalInboxList() {
                 ) : list.error !== null && list.items.length === 0 ? (
                     <InboxError error={list.error} onRetry={list.reload} onBack={goHome} />
                 ) : emptyList ? (
-                    !filtered ? (
-                        <InboxWelcome onSeeChannels={canAdmin ? goChannels : undefined} />
-                    ) : mineOnly ? (
-                        <InboxMineEmpty onSeeQueue={() => update({ scope: "queue" })} />
-                    ) : (
+                    searchOrFilterEmpty ? (
                         <ListNoResults
                             title={t("inbox.emptyFilteredTitle")}
                             description={
@@ -626,15 +680,45 @@ function ExternalInboxList() {
                                     : t("inbox.emptyFilteredSearch", { query: searchTerm })
                             }
                             clearLabel={t("inbox.clearFilters")}
-                            onClear={() => setFilters(EMPTY_INBOX_FILTERS)}
+                            onClear={clearAllFilters}
                         />
+                    ) : closedView ? (
+                        renderTabEmpty(
+                            t("inbox.emptyClosedTitle"),
+                            t("inbox.emptyClosedDescription"),
+                            {
+                                label: t("inbox.emptyClosedAction"),
+                                onClick: () => update({ scope: "all", status: "all" }),
+                            },
+                        )
+                    ) : filters.scope === "mine" ? (
+                        renderTabEmpty(t("inbox.emptyTitle"), t("inbox.emptyDescription"), {
+                            label: t("inbox.emptyAction"),
+                            onClick: () => update({ scope: "queue" }),
+                        })
+                    ) : filters.scope === "queue" ? (
+                        renderTabEmpty(
+                            t("inbox.emptyQueueTitle"),
+                            t("inbox.emptyQueueDescription"),
+                            {
+                                label: t("inbox.emptySeeAllAction"),
+                                onClick: () => update({ scope: "all" }),
+                            },
+                        )
+                    ) : filters.scope === "ai" ? (
+                        renderTabEmpty(t("inbox.emptyAiTitle"), t("inbox.emptyAiDescription"), {
+                            label: t("inbox.emptySeeAllAction"),
+                            onClick: () => update({ scope: "all" }),
+                        })
+                    ) : (
+                        <InboxWelcome onSeeChannels={canAdmin ? goChannels : undefined} />
                     )
                 ) : (
                     <>
                         <div
                             className="poph-inbox-listwrap"
                             tabIndex={0}
-                            aria-label={t("inbox.pageTitle")}
+                            aria-label={panelTitle}
                             onKeyDown={onKeyDown}
                         >
                             {groups === null ? (

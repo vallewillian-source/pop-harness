@@ -367,6 +367,16 @@ describe("Inbox workspace", () => {
         },
     );
 
+    it("shows the department name as the list title when entered with the department parameter", async () => {
+        install();
+        build(`/orgs/${ORG}/inbox?department=dep_1`);
+
+        expect(
+            await screen.findByRole("heading", { level: 1, name: "Reception" }),
+        ).toBeInTheDocument();
+        expect(screen.getByText("Select a conversation")).toBeInTheDocument();
+    });
+
     it("mounts the workspace on both internal routes", async () => {
         install();
         build(`/orgs/${ORG}/inbox/internal`);

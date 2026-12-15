@@ -438,7 +438,7 @@ describe("Inbox list", () => {
             counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: 0 },
             next_cursor: null,
         });
-        build();
+        const { container } = build();
 
         await screen.findByText("Customer conversations land here");
         await user.click(screen.getByRole("tab", { name: /With you/ }));
@@ -452,6 +452,8 @@ describe("Inbox list", () => {
         });
         expect(await screen.findByText("No conversation assigned to you")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "See department queue" })).toBeInTheDocument();
+        expect(container.querySelector(".poph-list-empty--welcome")).not.toBeNull();
+        expect(screen.queryByText("No results")).toBeNull();
     });
 
     it("never renders a closed assigned conversation in mine and shows the mine empty state", async () => {
@@ -515,6 +517,111 @@ describe("Inbox list", () => {
         await waitFor(() => {
             expect(screen.queryByText("Marcos Closed Mine")).toBeNull();
         });
+    });
+
+    it("shows the department name as the panel title when entered with the department parameter", async () => {
+        const user = userEvent.setup();
+        const server = installPage();
+        build("/orgs/org_1/inbox?department=dep_1");
+
+        expect(
+            await screen.findByRole("heading", { level: 1, name: "Reception" }),
+        ).toBeInTheDocument();
+        await waitFor(() => {
+            expect(
+                server
+                    .callsFor("GET", "/admin/v1/orgs/org_1/conversations")
+                    .some((call) => call.url.includes("department=dep_1")),
+            ).toBe(true);
+        });
+
+        await user.click(screen.getByRole("button", { name: /All departments/ }));
+
+        expect(
+            await screen.findByRole("heading", { level: 1, name: "Customer service" }),
+        ).toBeInTheDocument();
+    });
+
+    it("shows the general title in the all departments view", async () => {
+        installPage();
+        build();
+
+        expect(
+            await screen.findByRole("heading", { level: 1, name: "Customer service" }),
+        ).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: /All departments/ })).toBeNull();
+    });
+
+    it("shows the queue empty state with the welcome pattern and its own texts", async () => {
+        const user = userEvent.setup();
+        installPage({
+            items: [],
+            counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: 0 },
+            next_cursor: null,
+        });
+        const { container } = build();
+
+        await screen.findByText("Customer conversations land here");
+        await user.click(screen.getByRole("tab", { name: /In queue/ }));
+
+        expect(
+            await screen.findByRole("heading", { name: "No conversation in the queue" }),
+        ).toBeInTheDocument();
+        expect(screen.getByText(/transferred to this department/)).toBeInTheDocument();
+        expect(screen.queryByText("No results")).toBeNull();
+        expect(container.querySelector(".poph-list-empty--welcome")).not.toBeNull();
+        expect(container.querySelector(".poph-list-empty__icon svg")).not.toBeNull();
+
+        await user.click(screen.getByRole("button", { name: "See all conversations" }));
+        expect(await screen.findByText("Customer conversations land here")).toBeInTheDocument();
+    });
+
+    it("shows the ai empty state with the welcome pattern and its own texts", async () => {
+        const user = userEvent.setup();
+        installPage({
+            items: [],
+            counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: 0 },
+            next_cursor: null,
+        });
+        const { container } = build();
+
+        await screen.findByText("Customer conversations land here");
+        await user.click(screen.getByRole("tab", { name: /With AI/ }));
+
+        expect(
+            await screen.findByRole("heading", { name: "No conversation with the AI" }),
+        ).toBeInTheDocument();
+        expect(screen.getByText(/handled by the AI/)).toBeInTheDocument();
+        expect(screen.queryByText("No results")).toBeNull();
+        expect(container.querySelector(".poph-list-empty--welcome")).not.toBeNull();
+
+        await user.click(screen.getByRole("button", { name: "See all conversations" }));
+        expect(await screen.findByText("Customer conversations land here")).toBeInTheDocument();
+    });
+
+    it("shows the closed empty state with the welcome pattern and its own texts", async () => {
+        const user = userEvent.setup();
+        installPage({
+            items: [],
+            counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: 0 },
+            next_cursor: null,
+        });
+        const { container } = build();
+
+        await screen.findByText("Customer conversations land here");
+        await user.click(screen.getByRole("button", { name: "Filters" }));
+        const panel = screen.getByRole("dialog", { name: "Filters" });
+        await user.selectOptions(within(panel).getByLabelText("Status"), "closed");
+
+        expect(
+            await screen.findByRole("heading", { name: "No closed conversation" }),
+        ).toBeInTheDocument();
+        expect(screen.getByText(/Closed conversations appear here/)).toBeInTheDocument();
+        expect(screen.queryByText("No results")).toBeNull();
+        expect(container.querySelector(".poph-list-empty--welcome")).not.toBeNull();
+
+        await user.click(screen.getByRole("button", { name: "See open conversations" }));
+        expect(await screen.findByText("Customer conversations land here")).toBeInTheDocument();
     });
 
     it("shows the error state and retries the request", async () => {
