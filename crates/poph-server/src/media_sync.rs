@@ -21,6 +21,7 @@ pub struct MediaSyncReport {
     pub uploaded: usize,
     pub upload_failures: usize,
     pub deleted: usize,
+    pub invalid_keys: usize,
     pub store_errors: usize,
 }
 
@@ -93,17 +94,6 @@ pub async fn sync_pending(
     if !media.is_s3() {
         return report;
     }
-    if !media.available()
-        && let Err(error) = media.refresh_availability().await
-    {
-        report.store_errors += 1;
-        tracing::warn!(
-            target: "poph_server::media_sync",
-            outcome = media_error_category(&error),
-            "media store unavailable; pending uploads are retried in the next pass"
-        );
-        return report;
-    }
     let pending = match store
         .messages()
         .pending_attachment_uploads(PENDING_SCAN_LIMIT)
@@ -123,6 +113,17 @@ pub async fn sync_pending(
     report.pending = pending.len();
     let mut remaining = pending.len() as i64;
     metrics.set_pending_uploads(remaining);
+    if !media.available()
+        && let Err(error) = media.refresh_availability().await
+    {
+        report.store_errors += 1;
+        tracing::warn!(
+            target: "poph_server::media_sync",
+            outcome = media_error_category(&error),
+            "media store unavailable; pending uploads are retried in the next pass"
+        );
+        return report;
+    }
     for (org, id, sha, mime, blob_path) in pending.into_iter().take(PENDING_BATCH) {
         let Some(path) = local_blob_path(blobs, &blob_path) else {
             report.upload_failures += 1;
@@ -199,7 +200,13 @@ pub async fn sync_pending(
             }
         }
     }
-    metrics.set_pending_uploads(remaining);
+    let observed = store
+        .messages()
+        .pending_attachment_uploads(PENDING_SCAN_LIMIT)
+        .map(|rows| i64::try_from(rows.len()).unwrap_or(i64::MAX))
+        .unwrap_or(remaining)
+        .min(i64::from(PENDING_SCAN_LIMIT));
+    metrics.set_pending_uploads(observed);
     report
 }
 
@@ -276,6 +283,16 @@ pub async fn sweep_orphans(
                 }
             };
             for object in objects {
+                if !is_content_hash(&object.hash) {
+                    report.invalid_keys += 1;
+                    tracing::warn!(
+                        target: "poph_server::media_sync",
+                        org = %org.id,
+                        outcome = "invalid_key",
+                        "orphan candidate key is not a content hash; it was skipped"
+                    );
+                    continue;
+                }
                 if hashes.contains(&object.hash) {
                     continue;
                 }
@@ -317,6 +334,13 @@ pub async fn sweep_orphans(
         }
     }
     report
+}
+
+fn is_content_hash(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn local_blob_path(blobs: &Path, blob_path: &str) -> Option<PathBuf> {

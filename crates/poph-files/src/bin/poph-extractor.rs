@@ -1,11 +1,12 @@
 use std::io::{Read, Write};
 use std::time::Instant;
 
+use poph_files::extraction::MAX_EXTRACTION_INPUT_BYTES;
 use poph_files::isolation::limit_memory;
 use poph_files::readers::read;
 use serde_json::json;
 
-const MAX_INPUT_SIZE: u64 = 16 * 1024 * 1024 + 1;
+const MAX_INPUT_SIZE: u64 = MAX_EXTRACTION_INPUT_BYTES + 1;
 
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();

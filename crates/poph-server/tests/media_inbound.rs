@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -55,6 +55,87 @@ fn png_bytes() -> Vec<u8> {
 
 fn pdf_bytes() -> Vec<u8> {
     b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n".to_vec()
+}
+
+fn real_extractor_path() -> PathBuf {
+    let mut candidates = Vec::new();
+    if let Ok(target) = std::env::var("CARGO_TARGET_DIR") {
+        candidates.push(PathBuf::from(target).join("debug").join("poph-extractor"));
+    }
+    if let Ok(executable) = std::env::current_exe()
+        && let Some(folder) = executable.parent()
+    {
+        candidates.push(folder.join("poph-extractor"));
+        if let Some(profile) = folder.parent() {
+            candidates.push(profile.join("poph-extractor"));
+        }
+    }
+    if let Some(manifest) = option_env!("CARGO_MANIFEST_DIR")
+        && let Some(root) = Path::new(manifest).ancestors().nth(2)
+    {
+        candidates.push(root.join("target").join("debug").join("poph-extractor"));
+    }
+    candidates
+        .into_iter()
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| {
+            panic!(
+                "poph-extractor binary not found; build the poph-files crate before running this test"
+            )
+        })
+}
+
+fn build_pdf(content_len: usize) -> Vec<u8> {
+    let header = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n";
+    let obj1 = b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
+    let obj2 = b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n";
+    let obj3 = b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << >> /Contents 4 0 R >>\nendobj\n";
+    let base = b"q\nQ\n";
+    let mut line = Vec::with_capacity(79);
+    line.extend_from_slice(b"% ");
+    line.extend_from_slice(&[b'A'; 76]);
+    line.push(b'\n');
+    let count = content_len.saturating_sub(base.len()) / line.len();
+    let mut content = Vec::with_capacity(content_len);
+    content.extend_from_slice(base);
+    for _ in 0..count {
+        content.extend_from_slice(&line);
+    }
+    content.resize(content_len, b' ');
+    let mut stream = format!("4 0 obj\n<< /Length {content_len} >>\nstream\n").into_bytes();
+    stream.extend_from_slice(&content);
+    stream.extend_from_slice(b"\nendstream\nendobj\n");
+    let parts = vec![obj1.to_vec(), obj2.to_vec(), obj3.to_vec(), stream];
+    let mut out = Vec::new();
+    out.extend_from_slice(header);
+    let mut offsets = Vec::new();
+    for part in &parts {
+        offsets.push(out.len());
+        out.extend_from_slice(part);
+    }
+    let xref_pos = out.len();
+    out.extend_from_slice(b"xref\n0 5\n0000000000 65535 f \n");
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!("trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n").as_bytes(),
+    );
+    out
+}
+
+fn exact_pdf(target: usize) -> Vec<u8> {
+    let mut content_len: i64 = 1024;
+    for _ in 0..16 {
+        let data = build_pdf(content_len as usize);
+        let diff = target as i64 - data.len() as i64;
+        if diff == 0 {
+            return data;
+        }
+        content_len += diff;
+        assert!(content_len >= 0, "could not build exact-size PDF");
+    }
+    panic!("could not build exact-size PDF of {target} bytes");
 }
 
 fn base64_of(bytes: &[u8]) -> String {
@@ -581,7 +662,11 @@ struct WebhookResponse {
 
 impl Scenario {
     async fn disk(label: &str, limit: u64) -> Self {
-        Self::new_inner(label, limit, None).await
+        Self::new_inner(label, limit, None, false).await
+    }
+
+    async fn disk_real_extractor(label: &str, limit: u64) -> Self {
+        Self::new_inner(label, limit, None, true).await
     }
 
     async fn s3(label: &str, limit: u64, env: &S3TestEnv, prefix: &str, via_proxy: bool) -> Self {
@@ -592,7 +677,7 @@ impl Scenario {
             (env.endpoint.clone(), None)
         };
         let setup = Some((env, prefix, endpoint));
-        let mut scenario = Self::new_inner(label, limit, setup).await;
+        let mut scenario = Self::new_inner(label, limit, setup, false).await;
         scenario.proxy = proxy;
         scenario
     }
@@ -601,6 +686,7 @@ impl Scenario {
         label: &str,
         limit: u64,
         s3_setup: Option<(&S3TestEnv, &str, String)>,
+        real_extractor: bool,
     ) -> Self {
         captured_logs();
         let folder = std::env::temp_dir().join(format!(
@@ -679,21 +765,26 @@ impl Scenario {
             attachment_limit: limit,
         }];
 
-        let extractor = folder.join("fake-extractor.sh");
-        fs::write(
-            &extractor,
-            "#!/bin/sh\ncat >/dev/null\nprintf '{\"ok\":true,\"text\":\"\"}'\n",
-        )
-        .expect("extractor script");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut permissions = fs::metadata(&extractor)
-                .expect("extractor metadata")
-                .permissions();
-            permissions.set_mode(0o755);
-            fs::set_permissions(&extractor, permissions).expect("extractor permissions");
-        }
+        let extractor = if real_extractor {
+            real_extractor_path()
+        } else {
+            let script = folder.join("fake-extractor.sh");
+            fs::write(
+                &script,
+                "#!/bin/sh\ncat >/dev/null\nprintf '{\"ok\":true,\"text\":\"\"}'\n",
+            )
+            .expect("extractor script");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mut permissions = fs::metadata(&script)
+                    .expect("extractor metadata")
+                    .permissions();
+                permissions.set_mode(0o755);
+                fs::set_permissions(&script, permissions).expect("extractor permissions");
+            }
+            script
+        };
         let mut files = FileConfig::default(&blobs);
         files.extractor_path = Some(extractor);
 
@@ -1056,6 +1147,74 @@ async fn inbound_file_of_exactly_limit_is_stored() {
     assert_eq!(scenario.message_text(message_id), "exact size");
     let blob = scenario.blobs.join(&attachments[0].blob_path);
     assert_eq!(fs::read(&blob).expect("exact blob"), pdf);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn inbound_document_at_default_limit_above_16mib_uses_real_extractor_and_is_stored() {
+    let limit = 20_971_520u64;
+    assert!(real_extractor_path().is_file());
+    let scenario = Scenario::disk_real_extractor("real-extractor-default", limit).await;
+    let pdf = exact_pdf(limit as usize);
+    assert_eq!(pdf.len(), 20_971_520);
+    scenario.fake.respond(
+        "MSG-BIG-PDF-1",
+        201,
+        json!({"base64": base64_of(&pdf), "mimetype": "application/pdf", "fileName": "large.pdf"}),
+    );
+    let response = scenario
+        .deliver(document_event(
+            "MSG-BIG-PDF-1",
+            "application/pdf",
+            "large.pdf",
+            "large valid pdf",
+        ))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(scenario.fake.download_calls(), 1);
+    let message_id = response_message(&response);
+    let attachments = scenario.attachments(message_id);
+    assert_eq!(
+        attachments.len(),
+        1,
+        "the accepted document is stored, not FileUnavailable"
+    );
+    assert_eq!(attachments[0].mime, "application/pdf");
+    assert_eq!(attachments[0].size_bytes, limit);
+    assert_eq!(attachments[0].extraction_status, "skipped");
+    assert!(attachments[0].extracted_text.is_none());
+    assert!(attachments[0].stored_at.is_some());
+    assert_eq!(scenario.message_text(message_id), "large valid pdf");
+    let blob = scenario.blobs.join(&attachments[0].blob_path);
+    assert_eq!(fs::metadata(&blob).expect("blob metadata").len(), limit);
+    assert_eq!(fs::read(&blob).expect("blob bytes"), pdf);
+    assert!(
+        scenario
+            .state
+            .media()
+            .exists(scenario.org, &attachments[0].sha256)
+            .await
+            .expect("media store lookup")
+    );
+    assert_eq!(scenario.count("SELECT COUNT(*) FROM messages"), 1);
+
+    let mut oversize = image_event("MSG-OVER-1", "too big");
+    oversize["data"]["message"]["imageMessage"]["fileLength"] = json!(limit + 1);
+    let second = scenario.deliver(oversize).await;
+    assert_eq!(second.status, StatusCode::OK, "{}", second.raw);
+    assert_eq!(
+        scenario.fake.download_calls(),
+        1,
+        "above the configured limit it is not downloaded"
+    );
+    let second_id = response_message(&second);
+    assert_eq!(
+        scenario.message_text(second_id),
+        format!(
+            "too big\n{}",
+            UnsupportedContent::FileTooLarge.history_text()
+        )
+    );
+    assert!(scenario.attachments(second_id).is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1709,6 +1868,7 @@ async fn reconciler_uploads_pending_oldest_first_and_marks_stored() {
             uploaded: 2,
             upload_failures: 0,
             deleted: 0,
+            invalid_keys: 0,
             store_errors: 0,
         }
     );
@@ -1873,6 +2033,7 @@ async fn orphan_sweep_deletes_old_unreferenced_and_keeps_new_referenced_and_othe
     let new_key = format!("prefix/orgs/{org}/attachments/{new_sha}");
     let referenced_key = format!("prefix/orgs/{org}/attachments/{referenced_sha}");
     let other_key = format!("prefix/orgs/{other_org}/attachments/{other_sha}");
+    let invalid_key = format!("prefix/orgs/{org}/attachments/0000-not-a-content-hash");
     core.fake_s3
         .insert(&old_key, b"old", "2026-12-14T10:00:00.000Z");
     core.fake_s3
@@ -1881,6 +2042,8 @@ async fn orphan_sweep_deletes_old_unreferenced_and_keeps_new_referenced_and_othe
         .insert(&referenced_key, b"referenced", "2026-12-14T09:00:00.000Z");
     core.fake_s3
         .insert(&other_key, b"other", "2026-12-14T09:00:00.000Z");
+    core.fake_s3
+        .insert(&invalid_key, b"garbage", "2026-12-14T09:00:00.000Z");
     let now = media_sync::parse_iso8601_seconds("2026-12-14T12:00:00Z").expect("now");
     let report = media_sync::sweep_orphans(&core.store, &core.media, &core.metrics, now).await;
     assert_eq!(
@@ -1890,6 +2053,7 @@ async fn orphan_sweep_deletes_old_unreferenced_and_keeps_new_referenced_and_othe
             uploaded: 0,
             upload_failures: 0,
             deleted: 1,
+            invalid_keys: 1,
             store_errors: 0,
         }
     );
@@ -1903,6 +2067,7 @@ async fn orphan_sweep_deletes_old_unreferenced_and_keeps_new_referenced_and_othe
     assert!(keys.contains(&new_key));
     assert!(keys.contains(&referenced_key));
     assert!(keys.contains(&other_key));
+    assert!(keys.contains(&invalid_key));
     let metrics = core.registry.render();
     assert!(
         metrics.contains("poph_media_store_ops_total{op=\"delete\",outcome=\"ok\"} 1"),
@@ -1935,6 +2100,10 @@ async fn orphan_sweep_stops_when_the_store_is_unavailable() {
 fn media_constants_and_limits_match_the_contract() {
     assert_eq!(ATTACHMENT_CAP, 20_971_520);
     assert_eq!(MEDIA_DOWNLOAD_TIMEOUT, Duration::from_secs(600));
+    assert_eq!(
+        poph_evolution::client::MEDIA_DOWNLOAD_BUDGET,
+        Duration::from_secs(960)
+    );
     let limit = HarnessConfig::default().media.max_file_bytes;
     assert_eq!(limit, 20_971_520);
     assert!(media_sync::SYNC_INTERVAL >= Duration::from_secs(300));

@@ -643,6 +643,43 @@ async fn media_download_uses_the_media_timeout_and_retries_once() {
         2,
         "the download is retried once after the timeout"
     );
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("ephemeral port");
+    let port = listener.local_addr().expect("local address").port();
+    let received = Arc::new(Mutex::new(Vec::new()));
+    let registration = Arc::clone(&received);
+    std::thread::spawn(move || {
+        if let Ok((flow, _)) = listener.accept() {
+            let captured = read_request(&flow);
+            if let Ok(mut guard) = registration.lock() {
+                guard.push(captured);
+            }
+            std::thread::sleep(Duration::from_millis(250));
+            let _ = write_response(&flow, 200, r#"{"base64": "aGk="}"#);
+        }
+    });
+    let mut bounded = ConfigEvolution::new(
+        format!("http://127.0.0.1:{port}"),
+        "pop-atende",
+        Secret::new(KEY.to_owned()),
+    )
+    .expect("configuration")
+    .with_download_timeout(Duration::from_millis(60));
+    bounded.download_budget = Duration::from_millis(100);
+    let bounded = EvolutionClient::new(bounded).expect("client");
+    let error = bounded
+        .download_attachment("MSG-TIMEOUT", &data, ATTACHMENT_CAP)
+        .await
+        .expect_err("the slow download times out");
+    assert!(
+        matches!(error, EvolutionError::Network(ref reason) if reason.contains("timed out")),
+        "{error:?}"
+    );
+    assert_eq!(
+        received.lock().unwrap().len(),
+        1,
+        "the total download budget stops the retry"
+    );
 }
 
 #[test]
@@ -658,6 +695,11 @@ fn media_download_timeout_defaults_to_ten_minutes_and_is_configurable() {
         poph_evolution::client::MEDIA_DOWNLOAD_TIMEOUT
     );
     assert_eq!(config.download_timeout, Duration::from_secs(600));
+    assert_eq!(
+        config.download_budget,
+        poph_evolution::client::MEDIA_DOWNLOAD_BUDGET
+    );
+    assert_eq!(config.download_budget, Duration::from_secs(960));
     assert_eq!(config.attachment_cap, ATTACHMENT_CAP);
     let config = config
         .with_download_timeout(Duration::from_secs(5))

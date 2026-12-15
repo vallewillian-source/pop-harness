@@ -11,6 +11,8 @@ use crate::error::FileError;
 const MAX_OUTPUT_BYTES: u64 = 4 * 1024 * 1024;
 const CHECK_INTERVAL: Duration = Duration::from_millis(5);
 
+pub const MAX_EXTRACTION_INPUT_BYTES: u64 = 16 * 1024 * 1024;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Extracted {
     pub text: String,

@@ -32,6 +32,7 @@ pub enum Content {
         truncated: bool,
     },
     NoText,
+    Skipped,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +68,9 @@ impl ReceivedFile {
             Content::NoText => vec![FilePart::Text(
                 "I could not read the text of the sent file. It may be a scanned image, with no selectable text. Tell the customer the file could not be read and ask for another format or the typed text. Do not invent the content.".to_owned(),
             )],
+            Content::Skipped => vec![FilePart::Text(
+                "The file is larger than the text reader input limit, so its text was not extracted. The file was stored and is available for download; do not invent its content.".to_owned(),
+            )],
         }
     }
 }
@@ -96,6 +100,8 @@ pub fn receive(
             mime: kind.mime().to_owned(),
             bytes: bytes.to_vec(),
         }
+    } else if size > extraction::MAX_EXTRACTION_INPUT_BYTES {
+        Content::Skipped
     } else {
         let format = kind
             .reader_format()

@@ -940,6 +940,7 @@ async fn download_attachments(
             Content::Image { .. } => (None, "skipped"),
             Content::Text { envelopado, .. } => (Some(envelopado), "ok"),
             Content::NoText => (None, "failed"),
+            Content::Skipped => (None, "skipped"),
         };
         attachments.push(NewChannelAttachment {
             name: metadata.original_name,

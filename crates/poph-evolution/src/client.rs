@@ -24,6 +24,7 @@ pub const ATTACHMENT_CAP: u64 = MEDIA_DEFAULT_MAX_FILE_BYTES;
 pub const DEFAULT_BODY_CAP: u64 = 1024 * 1024;
 
 pub const MEDIA_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
+pub const MEDIA_DOWNLOAD_BUDGET: Duration = Duration::from_secs(960);
 
 pub fn attachment_body_cap(cap: u64) -> u64 {
     cap / 3 * 4 + DEFAULT_BODY_CAP
@@ -90,6 +91,7 @@ pub struct ConfigEvolution {
     pub instance: String,
     pub timeout: Duration,
     pub download_timeout: Duration,
+    pub download_budget: Duration,
     pub attachment_cap: u64,
     pub retries: u32,
     pub origin: Option<String>,
@@ -125,6 +127,7 @@ impl ConfigEvolution {
             instance,
             timeout: Duration::from_secs(20),
             download_timeout: MEDIA_DOWNLOAD_TIMEOUT,
+            download_budget: MEDIA_DOWNLOAD_BUDGET,
             attachment_cap: ATTACHMENT_CAP,
             retries: 1,
             origin: None,
@@ -797,6 +800,8 @@ impl EvolutionClient {
             Operation::DownloadAttachment => self.0.config.download_timeout,
             _ => self.0.config.timeout,
         };
+        let deadline = (operation == Operation::DownloadAttachment)
+            .then(|| tokio::time::Instant::now() + self.0.config.download_budget);
         let retries = match retry {
             RetryPolicy::Allowed => self.0.config.retries,
             RetryPolicy::Never => 0,
@@ -806,8 +811,25 @@ impl EvolutionClient {
             if attempt_number > 0 {
                 tokio::time::sleep(RETRY_DELAY).await;
             }
+            let attempt_timeout = match deadline {
+                Some(deadline) => {
+                    let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                    if remaining.is_zero() {
+                        break;
+                    }
+                    timeout.min(remaining)
+                }
+                None => timeout,
+            };
             match self
-                .attempt(&method, &url, body.clone(), body_cap, operation, timeout)
+                .attempt(
+                    &method,
+                    &url,
+                    body.clone(),
+                    body_cap,
+                    operation,
+                    attempt_timeout,
+                )
                 .await
             {
                 Ok(value) => return Ok(value),
