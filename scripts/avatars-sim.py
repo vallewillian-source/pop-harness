@@ -2953,7 +2953,7 @@ class Simulation:
                 "loopback_only": True,
                 "simulation": {
                     "method": "fake Evolution, fake CDN, fake LLM and real poph inside a private Linux user and network namespace; localhost4 port 80 forwarder to the fake CDN on 127.0.0.1:18897; Playwright with system Chrome",
-                    "controlled_time": "temperature-free timestamp aging of the temporary contact_avatars rows (soft-stale day 14 and hard expiry day 20) and fake Evolution URL swap with expired oe; documented in report detail",
+                    "controlled_time": "controlled-time simulation on the temporary isolated database: aging contact_avatars timestamps (soft-stale day 14, hard expiry day 20) and fake Evolution URL swaps whose stored URL has oe in the past; details under controlled_time",
                     "stale_url_guard": "old stored Evolution URLs with oe in the past are never downloaded; CDN serves old path 200 if requested and asserts zero requests during swaps",
                     "deviation": "the product refuses IP literal hosts and explicit ports, so the temp config allowlists 127.0.0.1 and localhost4 and downloads use http://localhost4/... forwarded inside the private network namespace to 127.0.0.1:18897",
                 },
