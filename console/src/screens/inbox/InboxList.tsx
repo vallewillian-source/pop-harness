@@ -162,9 +162,19 @@ function ExternalInboxList() {
         filters.scope === "all" &&
         filters.status === "all" &&
         filters.department === "all";
-    const groups = grouped ? partitionInbox(list.items, actorId, now) : null;
+    const visibleItems =
+        filters.scope === "mine"
+            ? list.items.filter(
+                  (item) =>
+                      item.status !== "closed" &&
+                      item.owner_type?.toLowerCase() !== "closed",
+              )
+            : list.items;
+    const groups = grouped ? partitionInbox(visibleItems, actorId, now) : null;
     const navigable =
-        groups === null ? list.items : [...groups.queue, ...groups.mine, ...groups.active];
+        groups === null
+            ? visibleItems
+            : [...groups.queue, ...groups.mine, ...groups.active];
     const navigableSignature = navigable.map((conversation) => conversation.id).join("|");
 
     const forbidden = list.error instanceof ApiError && list.error.status === 403;
@@ -454,8 +464,8 @@ function ExternalInboxList() {
         kind: "list",
         label: t("inbox.pageTitle"),
         items: [],
-        total: list.items.length,
-        visible: !list.loading && list.error === null && list.items.length > 0,
+        total: visibleItems.length,
+        visible: !list.loading && list.error === null && visibleItems.length > 0,
     });
 
     useAffordance({
@@ -514,7 +524,7 @@ function ExternalInboxList() {
         );
 
     const emptyList =
-        list.items.length === 0 ||
+        visibleItems.length === 0 ||
         (groups !== null &&
             groups.queue.length === 0 &&
             groups.mine.length === 0 &&
@@ -628,7 +638,7 @@ function ExternalInboxList() {
                             onKeyDown={onKeyDown}
                         >
                             {groups === null ? (
-                                renderItems(list.items)
+                                renderItems(visibleItems)
                             ) : (
                                 <>
                                     {renderGroup("queue", t("inbox.groupWaiting"), groups.queue)}

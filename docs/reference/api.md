@@ -954,8 +954,9 @@ one read route, with no query parameter, and it answers `200`:
   ordered by `count` descending, up to 20 agents, each name coming from `agents.name`.
 - `team.count` is every open (`status <> 'closed'`) conversation with an `assignee_id`; `team.mine` is its
   subset assigned to the caller (`status <> 'closed' AND assignee_id = actor`), so it is never greater than
-  `team.count`. It differs from the Inbox `counts.mine`, which counts every conversation assigned to the
-  actor, a closed one included.
+  `team.count`. The Inbox `counts.mine` uses the same rule: conversations assigned to the caller with
+  `status <> 'closed'`. An `assignee` filter never returns a closed conversation, so
+  `assignee=<actor>&status=closed` answers an empty page.
 - The queue here is `counts.queue` and the `queue=true` destination of the Inbox, the same definition as
   the `waiting` counter of `GET …/conversations/department-counts` (`status = 'transferred' AND
   assignee_id IS NULL` in the department), so the rail signal sums to this count in the same scope.

@@ -18,7 +18,14 @@ vi.mock("../../api/structure", () => ({
     listStructure: vi.fn(async () => []),
 }));
 
-import { EMPTY_INBOX_FILTERS, useInboxConversations } from "./inboxData";
+import {
+    EMPTY_INBOX_FILTERS,
+    buildInboxQuery,
+    inboxCounts,
+    partitionInbox,
+    useInboxConversations,
+    type InboxFilters,
+} from "./inboxData";
 
 function conversation(id: string, unread = 0): InboxConversation {
     return {
@@ -50,6 +57,36 @@ function page(items: InboxConversation[], unread: number): InboxPage {
 beforeEach(() => {
     api.listConversations.mockReset();
     api.loadDepartmentCounts.mockReset();
+});
+
+describe("mine scope and closed conversations", () => {
+    const mineFilters: InboxFilters = { ...EMPTY_INBOX_FILTERS, scope: "mine" };
+    const openMine: InboxConversation = {
+        ...conversation("conv_open"),
+        assignee_id: "actor_1",
+    };
+    const closedMine: InboxConversation = {
+        ...conversation("conv_closed"),
+        status: "closed",
+        assignee_id: "actor_1",
+    };
+
+    it("sends assignee=me in mine scope and keeps an explicit closed status for the server contract", () => {
+        expect(buildInboxQuery(mineFilters)).toMatchObject({ assignee: "me" });
+        expect(buildInboxQuery(mineFilters)).not.toHaveProperty("status");
+        expect(buildInboxQuery({ ...mineFilters, status: "closed" })).toMatchObject({
+            assignee: "me",
+            status: "closed",
+        });
+    });
+
+    it("counts a closed assigned conversation in neither mine nor the mine group", () => {
+        const items = [openMine, closedMine];
+        expect(inboxCounts(items, "actor_1").mine).toBe(1);
+        const groups = partitionInbox(items, "actor_1", closedMine.last_message_at ?? 0);
+        expect(groups.mine.map((item) => item.id)).toEqual(["conv_open"]);
+        expect(groups.closedToday.map((item) => item.id)).toEqual(["conv_closed"]);
+    });
 });
 
 describe("useInboxConversations refresh", () => {

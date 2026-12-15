@@ -12,8 +12,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_server::ServerState;
 use poph_store::{
-    Agent, Conversation, Direction, NewAgent, NewConversation, NewDepartment, NewMessage, NewOrg,
-    Org, Origin, Role, Store,
+    Agent, Conversation, ConversationStatus, Direction, NewAgent, NewConversation, NewDepartment,
+    NewMessage, NewOrg, Org, Origin, Role, Store,
 };
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
 use poph_types::{AgentId, DepartmentId, HarnessConfig, OrgId};
@@ -903,6 +903,183 @@ async fn listing_filters_assignee_state_department_channel_search_unread_and_que
     )
     .await;
     assert_eq!(contradiction.status, reqwest::StatusCode::BAD_REQUEST);
+
+    drop(disable);
+    drop(base);
+}
+
+#[tokio::test]
+async fn closed_assigned_conversation_leaves_assignee_listing_and_mine_count() {
+    let c = Scenario::new("closed-mine");
+    let org = c.org("a", TENANT_A);
+    let agent = c.agent(&org, "bia");
+    let manager = actor("manager1");
+    let alice = actor("alice");
+
+    let open_assigned = c.conversation(&org, agent.id, "557701", "whatsapp", None);
+    let transferred_assigned = c.conversation(&org, agent.id, "557702", "whatsapp", None);
+    let closed_assigned = c.conversation(&org, agent.id, "557703", "whatsapp", None);
+
+    c.store
+        .conversations()
+        .assign_audited(
+            org.id,
+            open_assigned.id,
+            Some(alice.clone()),
+            manager.clone(),
+        )
+        .expect("assigns the open conversation");
+    c.store
+        .conversations()
+        .transfer(org.id, transferred_assigned.id, None, None, "{}".to_owned())
+        .expect("transfers");
+    c.store
+        .conversations()
+        .assign_audited(
+            org.id,
+            transferred_assigned.id,
+            Some(alice.clone()),
+            manager.clone(),
+        )
+        .expect("assigns the transferred conversation");
+    let assigned = c
+        .store
+        .conversations()
+        .assign_audited(
+            org.id,
+            closed_assigned.id,
+            Some(alice.clone()),
+            manager.clone(),
+        )
+        .expect("assigns the conversation that will close");
+    c.message(&org, &closed_assigned, "history before closing");
+    let closed = c
+        .store
+        .conversations()
+        .change_status(
+            org.id,
+            closed_assigned.id,
+            assigned.version,
+            ConversationStatus::Closed,
+            None,
+        )
+        .expect("closes the assigned conversation");
+    assert_eq!(closed.status, ConversationStatus::Closed);
+
+    let token = c.signer.token("alice", TENANT_A, &["manager"]);
+    let (base, disable) = serve(c.state()).await;
+    let live = BTreeSet::from([
+        open_assigned.id.to_string(),
+        transferred_assigned.id.to_string(),
+    ]);
+
+    let by_me = request(
+        &base,
+        Method::GET,
+        &list_path(org.id, "assignee=me"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(by_me.status, reqwest::StatusCode::OK, "{}", by_me.json);
+    assert_eq!(
+        ids(&by_me),
+        live,
+        "assignee=me excludes the closed conversation"
+    );
+    assert_eq!(
+        by_me.json["counts"]["mine"], 2,
+        "counts.mine excludes closed"
+    );
+
+    let by_alice = request(
+        &base,
+        Method::GET,
+        &list_path(org.id, &format!("assignee={alice}")),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(
+        ids(&by_alice),
+        live,
+        "an explicit assignee excludes closed too"
+    );
+    assert_eq!(by_alice.json["counts"]["mine"], 2);
+
+    let mine_open = request(
+        &base,
+        Method::GET,
+        &list_path(org.id, "assignee=me&status=open"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(
+        ids(&mine_open),
+        BTreeSet::from([open_assigned.id.to_string()])
+    );
+
+    let mine_transferred = request(
+        &base,
+        Method::GET,
+        &list_path(org.id, "assignee=me&status=transferred"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(
+        ids(&mine_transferred),
+        BTreeSet::from([transferred_assigned.id.to_string()])
+    );
+
+    let mine_closed = request(
+        &base,
+        Method::GET,
+        &list_path(org.id, "assignee=me&status=closed"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(
+        mine_closed.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        mine_closed.json
+    );
+    assert!(
+        ids(&mine_closed).is_empty(),
+        "assignee always excludes closed, even with an explicit status=closed"
+    );
+    assert_eq!(mine_closed.json["counts"]["mine"], 2);
+
+    let mine_search = request(
+        &base,
+        Method::GET,
+        &list_path(org.id, "assignee=me&q=557703"),
+        &token,
+        None,
+    )
+    .await;
+    assert!(
+        ids(&mine_search).is_empty(),
+        "search inside mine does not bring the closed conversation back"
+    );
+
+    let history = request(
+        &base,
+        Method::GET,
+        &list_path(org.id, "status=closed"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(
+        ids(&history),
+        BTreeSet::from([closed_assigned.id.to_string()]),
+        "the closed conversation stays in the history without an assignee filter"
+    );
+    assert_eq!(history.json["counts"]["mine"], 2);
 
     drop(disable);
     drop(base);

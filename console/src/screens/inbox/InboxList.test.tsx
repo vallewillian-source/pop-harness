@@ -454,6 +454,69 @@ describe("Inbox list", () => {
         expect(screen.getByRole("button", { name: "See department queue" })).toBeInTheDocument();
     });
 
+    it("never renders a closed assigned conversation in mine and shows the mine empty state", async () => {
+        const user = userEvent.setup();
+        const closedMine = conversation({
+            id: "conv_cm1",
+            client_name: "Marcos Closed Mine",
+            status: "closed",
+            assignee_id: "actor_1",
+            assignee: { id: "actor_1", name: "Marina Souza" },
+            closed_by_name: "Marina Souza",
+        });
+        installPage({
+            items: [closedMine],
+            counts: { all: 1, queue: 0, mine: 1, ai: 0, unread: 0 },
+            next_cursor: null,
+        });
+        build();
+
+        await screen.findByRole("button", { name: /Closed today/ });
+        await user.click(screen.getByRole("tab", { name: /With you/ }));
+
+        expect(await screen.findByText("No conversation assigned to you")).toBeInTheDocument();
+        expect(screen.queryByText("Marcos Closed Mine")).toBeNull();
+    });
+
+    it("keeps a closed assigned conversation out of mine under search and popover filters", async () => {
+        const user = userEvent.setup();
+        const closedMine = conversation({
+            id: "conv_cm2",
+            client_name: "Marcos Closed Mine",
+            status: "closed",
+            assignee_id: "actor_1",
+            assignee: { id: "actor_1", name: "Marina Souza" },
+            closed_by_name: "Marina Souza",
+        });
+        installPage({
+            items: [ACTIVE_HUMAN, closedMine],
+            counts: { all: 2, queue: 0, mine: 1, ai: 0, unread: 0 },
+            next_cursor: null,
+        });
+        build();
+
+        await screen.findByText("Marina Human");
+        await user.click(screen.getByRole("tab", { name: /With you/ }));
+
+        expect(await screen.findByText("Marina Human")).toBeInTheDocument();
+        expect(screen.queryByText("Marcos Closed Mine")).toBeNull();
+
+        fireEvent.change(screen.getByLabelText("Search conversations"), {
+            target: { value: "Marcos" },
+        });
+        await waitFor(() => {
+            expect(screen.queryByText("Marcos Closed Mine")).toBeNull();
+        });
+
+        await user.click(screen.getByRole("button", { name: "Filters" }));
+        const panel = screen.getByRole("dialog", { name: "Filters" });
+        await user.selectOptions(within(panel).getByLabelText("Status"), "closed");
+
+        await waitFor(() => {
+            expect(screen.queryByText("Marcos Closed Mine")).toBeNull();
+        });
+    });
+
     it("shows the error state and retries the request", async () => {
         const user = userEvent.setup();
         let attempts = 0;
