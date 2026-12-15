@@ -69,6 +69,29 @@ change; it is always marked **Breaking** in the notes.
   `python3 scripts/avatars-sim.py --binary <poph> --out <dir>` (fake Evolution, fake CDN, fake LLM, real binary and
   browser, SIMULATED report and screenshots); see
   [`docs/concepts/inbox.md`](docs/concepts/inbox.md#12-contact-avatars).
+- **Conversation files stored in S3/MinIO and shown in the Console.** Console users can attach one file per message
+  (JPEG, PNG, WebP, GIF, PDF, DOCX, XLSX, PPTX or XLS) to WhatsApp conversations and internal chats through
+  `POST …/conversations/{id}/files` and `POST …/internal-conversations/{id}/files` (multipart `file`,
+  `client_message_id`, optional `caption`; idempotent; `413 file_too_large`, `415 file_type_not_accepted`,
+  `409 files_not_supported`, `503 storage_unavailable`). Inbound WhatsApp images and documents are downloaded
+  server-side through Evolution and stored with `stored_at`; failed, expired, oversize or unaccepted files keep the
+  message and add the `File`/`FileTooLarge`/`FileUnavailable` history text, and the webhook never fails because of
+  media. Attachments live in the local blob copy and, with `[media] backend = "s3"`, in
+  `<prefix>orgs/<org>/attachments/<sha256>`; the per-file limit `[media] max_file_bytes` defaults to 20,971,520
+  bytes and is enforced on real bytes everywhere (exactly the limit passes, `limit + 1` fails), with secrets read
+  only from the environment variables named in `[media.s3]`. A five-minute reconciler uploads pending rows
+  (`stored_at IS NULL`) after a store outage and an hourly sweep removes unreferenced objects; download is
+  authorized by bearer and visibility/participation, with the optional `exp`/`sig` path still accepted. Migration
+  `0039_attachment_storage` adds `attachments.stored_at` and a partial index (additive; previous binary opens the
+  migrated database; rollback is the previous binary with `backend = "disk"`, bucket objects kept). Routes, limits,
+  failure texts, the ARQ-00 Evolution 2.3.7 image/document rule and operational notes (prefix trailing slash,
+  deleted-org prefixes, sweep memory, pre-existing `metadata.remote_jid`) are documented in
+  [`docs/concepts/inbox.md`](docs/concepts/inbox.md#6-attachments),
+  [`docs/reference/api.md`](docs/reference/api.md#attachments),
+  [`docs/reference/configuration.md`](docs/reference/configuration.md#conversation-media-media-and-medias3) and
+  [`docs/guides/whatsapp-evolution.md`](docs/guides/whatsapp-evolution.md). The isolated proof is one command:
+  `python3 scripts/media-sim.py --binary <poph> --out <dir>` (temporary Harness, real MinIO test bucket, toggle
+  proxy, fake Evolution and LLM, real browser; `report.json` and screenshots labelled SIMULATED).
 - **WhatsApp message reactions.** Reactions arrive through the Evolution webhook (account, contact and group
   participants, add/change/remove with duplicate, reorder and early-arrival convergence), are stored per chat
   with tombstones and a revision per message, and are recovered by per-chat `findMessages` reconciliation.
