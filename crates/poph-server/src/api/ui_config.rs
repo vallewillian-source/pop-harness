@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use axum::Json;
 use axum::extract::State;
-use poph_types::config::{AuthMode, UiConfig, UiHelpConfig, UiLinkConfig};
+use poph_types::config::{AuthMode, UiConfig, UiHelpConfig, UiLinkConfig, UiModuleConfig};
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -39,6 +39,9 @@ pub struct UiConfigJson {
     pub default_locale: String,
     #[doc = " Per-file size limit of conversation media (`[media] max_file_bytes`)."]
     pub max_file_bytes: u64,
+    #[doc = " Generic Console modules of `[[ui.modules]]`; omitted when none is configured."]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub modules: Vec<UiModuleJson>,
 }
 
 #[doc = " Support text and address of the Console."]
@@ -59,6 +62,25 @@ pub struct UiLinkJson {
     pub url: String,
 }
 
+#[doc = " Generic Console module declared under `[[ui.modules]]`."]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct UiModuleJson {
+    #[doc = " Slug identifier of the module."]
+    pub id: String,
+    #[doc = " One path segment under `/orgs/:orgId/`."]
+    pub route: String,
+    #[doc = " Display label by locale; `en-US` is always present."]
+    pub label: BTreeMap<String, String>,
+    #[doc = " SofaUI icon name in kebab case, without the `Icon` prefix."]
+    pub icon: String,
+    #[doc = " Asset prefix of the form `/_<slug>/`."]
+    pub assets: String,
+    #[doc = " API prefix of the form `/v1/<slug>/`."]
+    pub api: String,
+    #[doc = " Credential kind of the module; only `session` is accepted."]
+    pub credential: String,
+}
+
 impl From<&UiConfig> for UiConfigJson {
     fn from(config: &UiConfig) -> Self {
         Self {
@@ -76,6 +98,7 @@ impl From<&UiConfig> for UiConfigJson {
             pop_flow: config.pop_flow,
             default_locale: config.default_locale.clone(),
             max_file_bytes: poph_types::config::MEDIA_DEFAULT_MAX_FILE_BYTES,
+            modules: config.modules.iter().map(UiModuleJson::from).collect(),
         }
     }
 }
@@ -126,6 +149,20 @@ impl From<&UiLinkConfig> for UiLinkJson {
     }
 }
 
+impl From<&UiModuleConfig> for UiModuleJson {
+    fn from(config: &UiModuleConfig) -> Self {
+        Self {
+            id: config.id.clone(),
+            route: config.route.clone(),
+            label: config.label.clone(),
+            icon: config.icon.clone(),
+            assets: config.assets.clone(),
+            api: config.api.clone(),
+            credential: config.credential.clone(),
+        }
+    }
+}
+
 #[doc = " `GET /admin/v1/ui-config` — the resolved `[ui]` configuration, without authentication."]
 #[utoipa::path(
     get,
@@ -145,8 +182,8 @@ pub async fn show(State(state): State<ServerState>) -> Json<UiConfigJson> {
 
 #[cfg(test)]
 mod tests {
-    use super::{UiConfigJson, UiLinkJson};
-    use poph_types::config::{UiConfig, UiHelpConfig, UiLinkConfig};
+    use super::{UiConfigJson, UiLinkJson, UiModuleJson};
+    use poph_types::config::{UiConfig, UiHelpConfig, UiLinkConfig, UiModuleConfig};
     use serde_json::json;
 
     #[test]
@@ -235,6 +272,19 @@ mod tests {
             }],
             pop_flow: true,
             default_locale: "pt-BR".to_owned(),
+            modules: vec![UiModuleConfig::new(
+                "example-module",
+                "example",
+                [
+                    ("en-US".to_owned(), "Example".to_owned()),
+                    ("pt-BR".to_owned(), "Exemplo".to_owned()),
+                ]
+                .into_iter()
+                .collect(),
+                "grid",
+                "/_example-module/",
+                "/v1/example-module/",
+            )],
         };
         let body = UiConfigJson::from(&config);
         assert_eq!(body.product_name, "POP Atende");
@@ -255,11 +305,36 @@ mod tests {
         );
         assert!(body.pop_flow);
         assert_eq!(body.default_locale, "pt-BR");
+        assert_eq!(
+            body.modules,
+            vec![UiModuleJson {
+                id: "example-module".to_owned(),
+                route: "example".to_owned(),
+                label: [
+                    ("en-US".to_owned(), "Example".to_owned()),
+                    ("pt-BR".to_owned(), "Exemplo".to_owned()),
+                ]
+                .into_iter()
+                .collect(),
+                icon: "grid".to_owned(),
+                assets: "/_example-module/".to_owned(),
+                api: "/v1/example-module/".to_owned(),
+                credential: "session".to_owned(),
+            }]
+        );
     }
 
     #[test]
     fn an_unset_default_locale_is_published_empty() {
         assert_eq!(UiConfigJson::from(&UiConfig::default()).default_locale, "");
+    }
+
+    #[test]
+    fn modules_are_omitted_when_none_is_configured() {
+        let body = UiConfigJson::from(&UiConfig::default());
+        assert!(body.modules.is_empty());
+        let text = serde_json::to_string(&body).expect("json");
+        assert!(!text.contains("\"modules\""), "body: {text}");
     }
 
     #[test]

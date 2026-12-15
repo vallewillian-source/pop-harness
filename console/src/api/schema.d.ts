@@ -3930,6 +3930,8 @@ export interface components {
              * @description Per-file size limit of conversation media (`[media] max_file_bytes`).
              */
             max_file_bytes: number;
+            /** @description Generic Console modules of `[[ui.modules]]`; omitted when none is configured. */
+            modules?: components["schemas"]["UiModuleJson"][];
             /** @description Absolute `http(s)` address of the plans page linked from the signup screen, or empty when the deployment has none. */
             plans_url: string;
             /** @description `[auth].pop_auth` of the server: the external identity offers the account screens. */
@@ -3960,6 +3962,25 @@ export interface components {
             label: string;
             /** @description Absolute `http(s)` address of the link. */
             url: string;
+        };
+        /** @description Generic Console module declared under `[[ui.modules]]`. */
+        UiModuleJson: {
+            /** @description API prefix of the form `/v1/<slug>/`. */
+            api: string;
+            /** @description Asset prefix of the form `/_<slug>/`. */
+            assets: string;
+            /** @description Credential kind of the module; only `session` is accepted. */
+            credential: string;
+            /** @description SofaUI icon name in kebab case, without the `Icon` prefix. */
+            icon: string;
+            /** @description Slug identifier of the module. */
+            id: string;
+            /** @description Display label by locale; `en-US` is always present. */
+            label: {
+                [key: string]: string;
+            };
+            /** @description One path segment under `/orgs/:orgId/`. */
+            route: string;
         };
         /** @description Category change body. */
         UpdateCategory: {

@@ -306,6 +306,20 @@ them when it loads. The effect of each key on the screen is in [`console.md`](co
   account-mode session discovers the module manifest, exchanges a Flow-scoped credential for the active
   organization and checks the tenant capability before showing the module. The flag carries no token, no
   remote URL and no module lookup at server boot.
+- `modules` (default empty) declares generic Console modules under `[[ui.modules]]`. Each entry carries
+  `id` (a slug: lowercase letters, digits and `-`, starting with a letter, up to 64 characters), `route`
+  (one slug segment under `/orgs/:orgId/`), `label` (a table by locale; `en-US` is required, `pt-BR` is also
+  accepted, and each value holds from 1 to 80 characters), `icon` (a SofaUI icon name in kebab case without
+  the `Icon` prefix, such as `grid` or `bar-chart`), `assets` (a `/_<slug>/` prefix), `api` (a
+  `/v1/<slug>/` prefix) and `credential` (only `session` is accepted; omitted, it defaults to `session`).
+  Startup validation refuses duplicate module ids or routes, a route that is a built-in Console segment
+  (any segment the built-in screens already serve under `/orgs/:orgId/`), a prefix that overlaps a
+  Harness-owned one (`/v1/orgs`, `/v1/auth`, `/v1/internal`, `/v1/ui`, `/admin`, `/v1/pop-flow` or
+  `/_pop-flow/`), prefixes that overlap between entries, a label without `en-US`, a bad slug, an icon that
+  is not a SofaUI icon name and any credential other than `session`. The resolved entries are published by
+  `GET /admin/v1/ui-config` as `modules`; with none configured, that response and the serialized
+  configuration are exactly as before. The Console parses the same rules and drops an invalid entry with a
+  console warning, keeping the valid ones.
 - `default_locale` (default empty) is the Console default locale published by `ui-config`: empty leaves the
   choice to the Console, `pt-BR` or `en-US` set the installation default. Any other value fails configuration
   validation at startup. The Console resolves its language in this order: the explicit choice stored under
@@ -409,6 +423,18 @@ accent = "#0a84ff"
 [[ui.links]]
 label = "Plan and billing"
 url = "https://example.com/billing"
+
+[[ui.modules]]
+id = "example-module"
+route = "example"
+icon = "grid"
+assets = "/_example-module/"
+api = "/v1/example-module/"
+credential = "session"
+
+[ui.modules.label]
+"en-US" = "Example"
+"pt-BR" = "Exemplo"
 ~~~
 
 ## Environment variables
