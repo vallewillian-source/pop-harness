@@ -109,6 +109,8 @@ export const conversation = {
     "files.retry": "Tentar novamente",
     "files.captionHint": "O texto vira legenda do primeiro arquivo.",
     "files.imagePreviewLabel": "Abrir imagem {name} em tamanho real",
+    "files.imagePreviewDialog": "Visualização da imagem: {name}",
+    "files.imagePreviewClose": "Fechar imagem {name}",
     "files.imageLoading": "Carregando imagem {name}",
     "files.fileUnavailable": "Arquivo indisponível",
     "files.downloading": "Baixando {name}…",

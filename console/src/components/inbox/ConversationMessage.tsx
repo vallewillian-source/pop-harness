@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { SofaAvatar, SofaButton, SofaIcon, SofaSkeleton } from "@sofacoding/sofa-ui";
 import type { AvatarKind, MessageAvatarVersions } from "../../api/avatars";
 import { normalizeAvatarVersion } from "../../api/avatars";
@@ -14,6 +14,7 @@ import { useAvatarSource } from "../../hooks/useAvatarSource";
 import { formatTime } from "../../i18n/format";
 import { useI18n } from "../../i18n";
 import { EmojiPicker } from "../emoji/EmojiPicker";
+import { closeActiveImagePreview, ImagePreviewDialog } from "./ImagePreviewDialog";
 import {
     authorName,
     authorTagKey,
@@ -74,11 +75,21 @@ function AttachmentItem({
     });
     const [manualError, setManualError] = useState(false);
     const [downloading, setDownloading] = useState(false);
+    const [previewOpen, setPreviewOpen] = useState(false);
+    const previewTriggerRef = useRef<HTMLButtonElement | null>(null);
     const name = attachment.name ?? t("conversation.attachmentName");
     const size = formatFileSize(attachment.sizeBytes);
     const image = isImageAttachment(attachment);
     const failed = !validId || source.status === "error" || manualError;
     const loading = !failed && source.status !== "ready";
+
+    useEffect(() => {
+        setPreviewOpen(false);
+    }, [orgId, conversationId, attachment.id]);
+
+    useEffect(() => {
+        if (!image || failed || loading || source.url === null) setPreviewOpen(false);
+    }, [image, failed, loading, source.url]);
 
     const retry = () => {
         setManualError(false);
@@ -146,15 +157,19 @@ function AttachmentItem({
                         </span>
                     </div>
                 ) : (
-                    <a
+                    <button
+                        ref={previewTriggerRef}
+                        type="button"
                         className="poph-conv-msg__preview"
-                        href={source.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
                         aria-label={t("conversation.files.imagePreviewLabel", { name })}
+                        aria-haspopup="dialog"
+                        onClick={() => {
+                            closeActiveImagePreview();
+                            setPreviewOpen(true);
+                        }}
                     >
                         <img className="poph-conv-msg__preview-image" src={source.url} alt={name} />
-                    </a>
+                    </button>
                 )}
                 <div className="poph-conv-msg__file-body">
                     <span className="poph-conv-msg__file-icon" aria-hidden="true">
@@ -166,6 +181,16 @@ function AttachmentItem({
                     {size !== "" && <span className="poph-conv-msg__file-size">{size}</span>}
                     {downloadButton}
                 </div>
+                {previewOpen && source.url !== null && (
+                    <ImagePreviewDialog
+                        open
+                        src={source.url}
+                        alt={name}
+                        name={name}
+                        triggerRef={previewTriggerRef}
+                        onClose={() => setPreviewOpen(false)}
+                    />
+                )}
             </li>
         );
     }
