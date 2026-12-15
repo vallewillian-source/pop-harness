@@ -23,6 +23,7 @@ const FULL: UiConfig = {
     pop_auth: true,
     pop_flow: true,
     default_locale: "pt-BR",
+    max_file_bytes: 10_000_000,
 };
 
 afterEach(() => {
@@ -85,6 +86,15 @@ describe("parseUiConfig", () => {
         expect(parseUiConfig({ pop_flow: false }).pop_flow).toBe(false);
         expect(parseUiConfig({ pop_flow: "true" }).pop_flow).toBe(false);
         expect(parseUiConfig({}).pop_flow).toBe(false);
+    });
+
+    it("reads max_file_bytes and falls back to the default for invalid values", () => {
+        expect(parseUiConfig({ max_file_bytes: 104_857_600 }).max_file_bytes).toBe(104_857_600);
+        expect(parseUiConfig({}).max_file_bytes).toBe(20_971_520);
+        expect(parseUiConfig({ max_file_bytes: 0 }).max_file_bytes).toBe(20_971_520);
+        expect(parseUiConfig({ max_file_bytes: -5 }).max_file_bytes).toBe(20_971_520);
+        expect(parseUiConfig({ max_file_bytes: 1.5 }).max_file_bytes).toBe(20_971_520);
+        expect(parseUiConfig({ max_file_bytes: "100" }).max_file_bytes).toBe(20_971_520);
     });
 
     it("ignores wrongly typed fields and keeps valid ones", () => {

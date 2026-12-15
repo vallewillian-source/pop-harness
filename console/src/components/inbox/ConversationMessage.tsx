@@ -1,8 +1,15 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { SofaAvatar, SofaButton, SofaIcon } from "@sofacoding/sofa-ui";
+import { SofaAvatar, SofaButton, SofaIcon, SofaSkeleton } from "@sofacoding/sofa-ui";
 import type { AvatarKind, MessageAvatarVersions } from "../../api/avatars";
 import { normalizeAvatarVersion } from "../../api/avatars";
-import { attachmentPath, type ConversationAttachment, type ConversationMessage } from "../../api/conversation";
+import type { ConversationAttachment, ConversationMessage } from "../../api/conversation";
+import {
+    downloadAttachment,
+    formatFileSize,
+    isImageAttachment,
+    triggerBlobDownload,
+} from "../../api/conversationFiles";
+import { useAttachmentSource } from "../../hooks/useAttachmentSource";
 import { useAvatarSource } from "../../hooks/useAvatarSource";
 import { formatTime } from "../../i18n/format";
 import { useI18n } from "../../i18n";
@@ -48,11 +55,147 @@ function IconPaperclip({ size = 13 }: { size?: number }) {
     );
 }
 
-function formatSize(bytes: number | null): string {
-    if (bytes === null || !Number.isFinite(bytes) || bytes <= 0) return "";
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+function AttachmentItem({
+    attachment,
+    orgId,
+    conversationId,
+}: {
+    attachment: ConversationAttachment;
+    orgId: string;
+    conversationId: string;
+}) {
+    const { translate: t } = useI18n();
+    const validId = attachment.id !== "" && !attachment.id.startsWith("attachment-");
+    const source = useAttachmentSource({
+        orgId,
+        conversationId,
+        attachmentId: attachment.id,
+        enabled: validId,
+    });
+    const [manualError, setManualError] = useState(false);
+    const [downloading, setDownloading] = useState(false);
+    const name = attachment.name ?? t("conversation.attachmentName");
+    const size = formatFileSize(attachment.sizeBytes);
+    const image = isImageAttachment(attachment);
+    const failed = !validId || source.status === "error" || manualError;
+    const loading = !failed && source.status !== "ready";
+
+    const retry = () => {
+        setManualError(false);
+        if (validId) source.retry();
+    };
+
+    const download = async () => {
+        if (downloading || failed) return;
+        setDownloading(true);
+        try {
+            if (source.status === "ready" && source.url !== null) {
+                triggerBlobDownload(source.url, name);
+            } else {
+                await downloadAttachment(orgId, conversationId, attachment.id, name);
+            }
+        } catch {
+            setManualError(true);
+        } finally {
+            setDownloading(false);
+        }
+    };
+
+    const failureTitle = t("conversation.files.downloadFailed", { name });
+    const downloadButton = !failed && (
+        <SofaButton
+            variant="secondary"
+            size="sm"
+            className="poph-conv-msg__file-download"
+            loading={downloading}
+            title={downloading ? t("conversation.files.downloading", { name }) : undefined}
+            onClick={() => void download()}
+        >
+            {t("conversation.downloadAttachment")}
+        </SofaButton>
+    );
+
+    if (image) {
+        return (
+            <li
+                className={`poph-conv-msg__file poph-conv-msg__file--image${
+                    failed ? " poph-conv-msg__file--error" : ""
+                }`}
+                ref={source.targetRef}
+            >
+                {failed ? (
+                    <div
+                        className="poph-conv-msg__preview poph-conv-msg__preview--error"
+                        role="alert"
+                    >
+                        <span className="poph-conv-msg__preview-error-text" title={failureTitle}>
+                            {t("conversation.files.fileUnavailable")}
+                        </span>
+                        <SofaButton variant="subtle" size="sm" onClick={retry}>
+                            {t("conversation.files.retry")}
+                        </SofaButton>
+                    </div>
+                ) : loading || source.url === null ? (
+                    <div
+                        className="poph-conv-msg__preview poph-conv-msg__preview--loading"
+                        aria-busy="true"
+                    >
+                        <SofaSkeleton width="100%" height="100%" radius="8px" />
+                        <span className="poph-visually-hidden">
+                            {t("conversation.files.imageLoading", { name })}
+                        </span>
+                    </div>
+                ) : (
+                    <a
+                        className="poph-conv-msg__preview"
+                        href={source.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={t("conversation.files.imagePreviewLabel", { name })}
+                    >
+                        <img className="poph-conv-msg__preview-image" src={source.url} alt={name} />
+                    </a>
+                )}
+                <div className="poph-conv-msg__file-body">
+                    <span className="poph-conv-msg__file-icon" aria-hidden="true">
+                        <IconPaperclip size={15} />
+                    </span>
+                    <span className="poph-conv-msg__file-name" title={name}>
+                        {name}
+                    </span>
+                    {size !== "" && <span className="poph-conv-msg__file-size">{size}</span>}
+                    {downloadButton}
+                </div>
+            </li>
+        );
+    }
+
+    return (
+        <li
+            className={`poph-conv-msg__file${failed ? " poph-conv-msg__file--error" : ""}`}
+            ref={source.targetRef}
+        >
+            <div className="poph-conv-msg__file-body">
+                <span className="poph-conv-msg__file-icon" aria-hidden="true">
+                    <IconPaperclip size={15} />
+                </span>
+                <span className="poph-conv-msg__file-name" title={name}>
+                    {name}
+                </span>
+                {size !== "" && <span className="poph-conv-msg__file-size">{size}</span>}
+                {failed ? (
+                    <div className="poph-conv-msg__file-failure" role="alert">
+                        <span title={failureTitle}>{t("conversation.files.fileUnavailable")}</span>
+                        <SofaButton variant="subtle" size="sm" onClick={retry}>
+                            {t("conversation.files.retry")}
+                        </SofaButton>
+                    </div>
+                ) : (
+                    downloadButton
+                )}
+            </div>
+        </li>
+    );
 }
 
 function Attachments({
@@ -64,53 +207,17 @@ function Attachments({
     orgId: string;
     conversationId: string;
 }) {
-    const { translate: t } = useI18n();
     if (attachments.length === 0) return null;
     return (
         <ul className="poph-conv-msg__files">
-            {attachments.map((attachment, index) => {
-                const url =
-                    attachment.url ??
-                    (attachment.id.startsWith("attachment-")
-                        ? null
-                        : attachmentPath(orgId, conversationId, attachment.id));
-                const name = attachment.name ?? t("conversation.attachmentName");
-                const size = formatSize(attachment.sizeBytes);
-                return (
-                    <li className="poph-conv-msg__file" key={`${attachment.id}-${index}`}>
-                        <span className="poph-conv-msg__file-icon">
-                            <IconPaperclip />
-                        </span>
-                        {url === null ? (
-                            <span className="poph-conv-msg__file-missing">
-                                {name} · {t("conversation.attachmentMissing")}
-                            </span>
-                        ) : (
-                            <span className="poph-conv-msg__file-body">
-                                <a
-                                    className="poph-conv-msg__file-link"
-                                    href={url}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                >
-                                    {name}
-                                </a>
-                                {size !== "" && (
-                                    <span className="poph-conv-msg__file-size">{size}</span>
-                                )}
-                                <a
-                                    className="poph-conv-msg__file-download"
-                                    href={url}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                >
-                                    {t("conversation.downloadAttachment")}
-                                </a>
-                            </span>
-                        )}
-                    </li>
-                );
-            })}
+            {attachments.map((attachment, index) => (
+                <AttachmentItem
+                    key={`${attachment.id}-${index}`}
+                    attachment={attachment}
+                    orgId={orgId}
+                    conversationId={conversationId}
+                />
+            ))}
         </ul>
     );
 }

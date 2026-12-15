@@ -251,19 +251,98 @@ describe("inbox right panel", () => {
         expect(screen.queryByRole("option", { name: "user:actor_1" })).toBeNull();
     });
 
-    it("renders attachments with a download link", () => {
-        install();
+    it("downloads an attachment through the authenticated helper", async () => {
+        const user = userEvent.setup();
+        const server = install();
+        server.respond("GET", `/conversations/${CONVERSATION}/attachments/att_1`, {
+            status: 200,
+            text: "pdf-bytes",
+            headers: { "content-type": "application/pdf" },
+        });
+        const createObjectURL = vi.fn(() => "blob:panel-1");
+        const revokeObjectURL = vi.fn();
+        Object.defineProperty(URL, "createObjectURL", {
+            configurable: true,
+            writable: true,
+            value: createObjectURL,
+        });
+        Object.defineProperty(URL, "revokeObjectURL", {
+            configurable: true,
+            writable: true,
+            value: revokeObjectURL,
+        });
+        const downloads: string[] = [];
+        const click = vi
+            .spyOn(HTMLAnchorElement.prototype, "click")
+            .mockImplementation(function capture(this: HTMLAnchorElement) {
+                downloads.push(this.download);
+            });
         renderPanel({
             attachments: [
                 { id: "att_1", name: "exam.pdf", url: null, mime: "application/pdf", sizeBytes: 2048 },
             ],
         });
 
-        expect(screen.getByRole("link", { name: "exam.pdf" })).toHaveAttribute(
-            "href",
-            `/admin/v1/orgs/${ORG}/conversations/${CONVERSATION}/attachments/att_1`,
+        expect(screen.getByText("exam.pdf")).toBeInTheDocument();
+        expect(screen.getByText("2 KB")).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Download" }));
+        await waitFor(() => {
+            expect(
+                server.callsFor(
+                    "GET",
+                    `/conversations/${CONVERSATION}/attachments/att_1`,
+                ),
+            ).toHaveLength(1);
+        });
+        await waitFor(() => expect(downloads).toEqual(["exam.pdf"]));
+        expect(server.calls[0]?.url).not.toMatch(/https?:|whatsapp|bucket/i);
+        click.mockRestore();
+    });
+
+    it("shows the unavailable state with retry when the download fails", async () => {
+        const user = userEvent.setup();
+        let status = 404;
+        const server = install();
+        server.respond("GET", `/conversations/${CONVERSATION}/attachments/att_1`, () => {
+            if (status === 404) {
+                return { status: 404, body: { code: "not_found", message: "missing" } };
+            }
+            return {
+                status: 200,
+                text: "pdf-bytes",
+                headers: { "content-type": "application/pdf" },
+            };
+        });
+        const createObjectURL = vi.fn(() => "blob:panel-2");
+        Object.defineProperty(URL, "createObjectURL", {
+            configurable: true,
+            writable: true,
+            value: createObjectURL,
+        });
+        Object.defineProperty(URL, "revokeObjectURL", {
+            configurable: true,
+            writable: true,
+            value: vi.fn(),
+        });
+        const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+        renderPanel({
+            attachments: [
+                { id: "att_1", name: "exam.pdf", url: null, mime: "application/pdf", sizeBytes: 2048 },
+            ],
+        });
+
+        await user.click(screen.getByRole("button", { name: "Download" }));
+        expect(await screen.findByText("File unavailable")).toBeInTheDocument();
+        expect(screen.getByText("exam.pdf")).toBeInTheDocument();
+        status = 200;
+        await user.click(screen.getByRole("button", { name: "Try again" }));
+        await waitFor(() =>
+            expect(
+                server.callsFor("GET", `/conversations/${CONVERSATION}/attachments/att_1`),
+            ).toHaveLength(2),
         );
-        expect(screen.getByRole("link", { name: "Download" })).toBeInTheDocument();
+        await waitFor(() => expect(click).toHaveBeenCalled());
+        click.mockRestore();
     });
 
     it("shows the empty context when there is no summary or attachment", () => {

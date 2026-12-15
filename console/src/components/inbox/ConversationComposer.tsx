@@ -1,5 +1,6 @@
 import {
     useEffect,
+    useId,
     useMemo,
     useRef,
     useState,
@@ -7,10 +8,13 @@ import {
     type KeyboardEvent,
 } from "react";
 import { IconSend, SofaButton, SofaIcon, SofaIconButton } from "@sofacoding/sofa-ui";
+import { ACCEPTED_FILE_ACCEPT, DEFAULT_MAX_FILE_BYTES, formatFileLimit } from "../../api/conversationFiles";
 import { useAffordance } from "../../assistant";
 import { useI18n } from "../../i18n";
+import { useUiConfig } from "../../ui/UiConfigProvider";
 import { EmojiPicker } from "../emoji/EmojiPicker";
 import { insertAtCursor, removeEmojiBackward } from "../emoji/insertAtCursor";
+import { AttachmentQueue, useAttachmentQueue, type AttachmentUploadHandler } from "./AttachmentQueue";
 import { useDraft } from "./useDrafts";
 
 const LIMIT_SEND_BYTES = 16 * 1024;
@@ -82,8 +86,14 @@ export type ConversationComposerProps = {
     hint?: string;
     draftKey?: string;
     channel?: string | null;
+    readOnlyHint?: string;
     onSend: (text: string) => Promise<boolean>;
+    onUploadFile?: AttachmentUploadHandler;
 };
+
+async function unavailableUpload(): Promise<never> {
+    throw new Error("file upload is unavailable");
+}
 
 export function ConversationComposer({
     canReply,
@@ -99,13 +109,24 @@ export function ConversationComposer({
     hint,
     draftKey,
     channel = null,
+    readOnlyHint,
     onSend,
+    onUploadFile,
 }: ConversationComposerProps) {
     const { translate: t } = useI18n();
     const { draft, setDraft, clear } = useDraft(draftKey ?? null);
+    const uiConfig = useUiConfig();
+    const maxFileBytes =
+        Number.isFinite(uiConfig.max_file_bytes) && uiConfig.max_file_bytes > 0
+            ? uiConfig.max_file_bytes
+            : DEFAULT_MAX_FILE_BYTES;
+    const attachHintId = useId();
     const [pickerOpen, setPickerOpen] = useState(false);
     const field = useRef<HTMLTextAreaElement | null>(null);
+    const fileInput = useRef<HTMLInputElement | null>(null);
     const pendingCaret = useRef<number | null>(null);
+    const draftRef = useRef(draft);
+    draftRef.current = draft;
     const composerLabel = label ?? t("conversation.composerLabel");
     const locked = !canReply || closed || sending;
     const text = draft.trim();
@@ -115,7 +136,42 @@ export function ConversationComposer({
     const whatsappWarning =
         channel === "whatsapp" && characters > WHATSAPP_CUT_CHARS && !tooLong;
     const touch = useMemo(usesTouchKeyboard, []);
-    const canSend = canReply && !closed && !sending && text !== "" && !tooLong;
+    const filesEnabled = channel === "whatsapp" || channel === "internal";
+    const attachEnabled = filesEnabled && canReply && !closed;
+    const attachDisabledReason = !filesEnabled
+        ? t("conversation.attachUnavailable")
+        : closed
+          ? t("conversation.closedComposerHint")
+          : !canReply
+            ? (readOnlyHint ?? t("conversation.readOnlyHint"))
+            : "";
+    const pickerHint = t("conversation.files.pickerHint", {
+        limit: formatFileLimit(maxFileBytes),
+    });
+    const queue = useAttachmentQueue({
+        enabled: filesEnabled,
+        maxFileBytes,
+        resetKey: draftKey ?? "",
+        text: draft,
+        onUpload: onUploadFile ?? unavailableUpload,
+        onSendText: onSend,
+        onTextConsumed: (sentText) => {
+            if (draftRef.current.trim() === sentText.trim()) {
+                clear();
+                afterPaint(() => field.current?.focus());
+            }
+        },
+    });
+    const queueEmpty = queue.items.length === 0;
+    const canSend =
+        canReply &&
+        !closed &&
+        !sending &&
+        !queue.uploading &&
+        !tooLong &&
+        (queueEmpty
+            ? text !== ""
+            : queue.hasFiles && !queue.hasRejected);
 
     useEffect(() => {
         if (pendingCaret.current !== null) {
@@ -146,9 +202,10 @@ export function ConversationComposer({
     useAffordance({
         id: "inbox.attach",
         kind: "button",
-        label: t("conversation.attachFile"),
-        enabled: false,
+        label: attachEnabled ? t("conversation.attachFile") : attachDisabledReason,
+        enabled: attachEnabled,
         visible: true,
+        onClick: () => fileInput.current?.click(),
     });
 
     useAffordance({
@@ -163,24 +220,34 @@ export function ConversationComposer({
         id: "inbox.send",
         kind: "commit",
         label: aiActive ? t("conversation.sendAndTakeover") : t("conversation.send"),
-        dirty: text !== "",
+        dirty: text !== "" || !queueEmpty,
         enabled: canSend,
         summary: aiActive ? t("conversation.sendAndTakeover") : t("conversation.send"),
         commit: { risk: "R2", destructive: false },
     });
 
     const resolvedHint =
-        hint ??
-        (closed
-            ? t("conversation.closedComposerHint")
-            : !canReply
-              ? t("conversation.readOnlyHint")
-              : aiActive
-                ? t("conversation.composerAssumeHint")
-                : t("conversation.composerHumanHint", { name: actorName }));
+        !queueEmpty && queue.hasFiles && !queue.hasRejected && canReply && !closed
+            ? t("conversation.files.captionHint")
+            : hint ??
+              (closed
+                  ? t("conversation.closedComposerHint")
+                  : !canReply
+                    ? (readOnlyHint ?? t("conversation.readOnlyHint"))
+                    : aiActive
+                      ? t("conversation.composerAssumeHint")
+                      : t("conversation.composerHumanHint", { name: actorName }));
 
     const submit = async () => {
         if (!canSend) return;
+        if (!queueEmpty) {
+            const settled = await queue.send();
+            if (settled) {
+                field.current?.focus();
+                afterPaint(() => field.current?.focus());
+            }
+            return;
+        }
         const sent = await onSend(text);
         if (sent) {
             clear();
@@ -257,6 +324,14 @@ export function ConversationComposer({
                 </div>
             )}
 
+            <AttachmentQueue
+                items={queue.items}
+                maxFileBytes={maxFileBytes}
+                notice={queue.notice}
+                onRemove={queue.remove}
+                onRetry={queue.retry}
+            />
+
             <div className="poph-conv-composer__frame">
                 <textarea
                     ref={field}
@@ -279,15 +354,45 @@ export function ConversationComposer({
                         <SofaIconButton
                             size={32}
                             className="poph-conv-composer__attach"
-                            label={t("conversation.attachUnavailable")}
-                            title={t("conversation.attachUnavailable")}
-                            disabled
+                            label={attachEnabled ? t("conversation.attachFile") : attachDisabledReason}
+                            title={attachEnabled ? pickerHint : attachDisabledReason}
+                            disabled={!attachEnabled}
+                            aria-disabled={!attachEnabled}
+                            aria-describedby={attachEnabled ? attachHintId : undefined}
+                            onClick={() => fileInput.current?.click()}
                         >
                             <IconPaperclip />
                         </SofaIconButton>
-                        <span className="poph-conv-composer__attach-note" role="note">
-                            {t("conversation.attachUnavailable")}
-                        </span>
+                        {!attachEnabled && !filesEnabled && (
+                            <span className="poph-conv-composer__attach-note" role="note">
+                                {attachDisabledReason}
+                            </span>
+                        )}
+                        {attachEnabled && (
+                            <>
+                                <input
+                                    ref={fileInput}
+                                    className="poph-visually-hidden"
+                                    type="file"
+                                    multiple
+                                    accept={ACCEPTED_FILE_ACCEPT}
+                                    tabIndex={-1}
+                                    aria-hidden="true"
+                                    onChange={(event) => {
+                                        const files = Array.from(event.currentTarget.files ?? []);
+                                        event.currentTarget.value = "";
+                                        queue.addFiles(files);
+                                    }}
+                                />
+                                <span
+                                    id={attachHintId}
+                                    className="poph-conv-composer__attach-note"
+                                    role="note"
+                                >
+                                    {pickerHint}
+                                </span>
+                            </>
+                        )}
                     </span>
                     <SofaIconButton
                         size={32}
@@ -305,7 +410,7 @@ export function ConversationComposer({
                             size="md"
                             className="poph-conv-composer__send"
                             icon={<IconSend size={14} aria-hidden="true" />}
-                            loading={sending}
+                            loading={sending || queue.uploading}
                             disabled={!canSend}
                             aria-label={
                                 aiActive

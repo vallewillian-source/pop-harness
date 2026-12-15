@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
     IconCheck,
@@ -10,9 +10,11 @@ import {
     SofaTag,
 } from "@sofacoding/sofa-ui";
 import type { ConversationMessage as Message } from "../../api/conversation";
+import { uploadInternalConversationFile } from "../../api/conversationFiles";
 import type { InternalMessage } from "../../api/internalChat";
 import { useI18n } from "../../i18n";
 import { formatTime } from "../../i18n/format";
+import type { AttachmentUploadHandler } from "../../components/inbox/AttachmentQueue";
 import { ConversationComposer } from "../../components/inbox/ConversationComposer";
 import { ConversationMessage } from "../../components/inbox/ConversationMessage";
 import { ConversationSkeleton, InboxFeedBanner } from "../../components/inbox/InboxStates";
@@ -109,6 +111,7 @@ export function InternalChat() {
     const conversation = inbox.selected;
     const selectedId = inbox.selectedId;
     const [openUnread, setOpenUnread] = useState<Record<string, number>>({});
+    const [uploaded, setUploaded] = useState<InternalMessage[]>([]);
 
     useEffect(() => {
         if (selectedId === null) return;
@@ -120,6 +123,37 @@ export function InternalChat() {
                 : previous,
         );
     }, [selectedId, inbox.unread]);
+
+    useEffect(() => {
+        setUploaded([]);
+    }, [selectedId]);
+
+    const allMessages = useMemo(() => {
+        const seen = new Set(inbox.messages.map((message) => message.id));
+        const extra = uploaded.filter(
+            (message) =>
+                message.conversation_id === selectedId && !seen.has(message.id),
+        );
+        return extra.length === 0 ? inbox.messages : [...inbox.messages, ...extra];
+    }, [inbox.messages, selectedId, uploaded]);
+
+    const uploadFile: AttachmentUploadHandler = async (request) => {
+        if (conversation === null) return;
+        const message = await uploadInternalConversationFile({
+            orgId: inbox.orgId,
+            conversationId: conversation.id,
+            file: request.file,
+            clientMessageId: request.clientMessageId,
+            caption: request.caption,
+            onProgress: request.onProgress,
+            signal: request.signal,
+        });
+        setUploaded((previous) =>
+            previous.some((item) => item.id === message.id)
+                ? previous
+                : [...previous, message],
+        );
+    };
 
     if (conversation === null) {
         if (inbox.selectedId !== null && inbox.listLoading) {
@@ -167,8 +201,8 @@ export function InternalChat() {
         identity: "members" as const,
     }));
     const unread = openUnread[conversation.id] ?? 0;
-    const dividerId = dividerMessageId(inbox.messages, unread, inbox.selfId);
-    const entries = entriesOf(inbox.messages, inbox.systemEvents[conversation.id] ?? []);
+    const dividerId = dividerMessageId(allMessages, unread, inbox.selfId);
+    const entries = entriesOf(allMessages, inbox.systemEvents[conversation.id] ?? []);
 
     return (
         <section className="poph-inbox poph-conv poph-internal-conv" aria-label={title}>
@@ -234,7 +268,7 @@ export function InternalChat() {
             )}
 
             <InternalTimeline
-                messages={inbox.messages}
+                messages={allMessages}
                 systemEvents={inbox.systemEvents[conversation.id] ?? []}
                 entries={entries}
                 dividerId={dividerId}
@@ -257,8 +291,11 @@ export function InternalChat() {
                 label={t("internal.composerLabel")}
                 placeholder={t("internal.composerPlaceholder", { name: title })}
                 hint={t("internal.composerHint")}
+                readOnlyHint={t("internal.readOnly")}
                 draftKey={`internal:${conversation.id}`}
+                channel="internal"
                 onSend={inbox.send}
+                onUploadFile={uploadFile}
             />
 
             <InternalParticipantsDrawer

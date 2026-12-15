@@ -18,6 +18,7 @@ import {
     parseAvatarEvent,
     parseReactionEvent,
 } from "../../api/events";
+import { uploadConversationFile } from "../../api/conversationFiles";
 import { isGroupPeer, normalizeAvatarVersion } from "../../api/avatars";
 import {
     markConversationRead,
@@ -28,6 +29,7 @@ import { useOrgEvents } from "../../hooks/useOrgEvents";
 import { useI18n } from "../../i18n";
 import { useSession } from "../../session/Session";
 import { ConversationAssignDialog } from "../../components/inbox/ConversationAssignDialog";
+import type { AttachmentUploadHandler } from "../../components/inbox/AttachmentQueue";
 import { ConversationComposer } from "../../components/inbox/ConversationComposer";
 import { ConversationControlStrip } from "../../components/inbox/ConversationControlStrip";
 import { ConversationHeader } from "../../components/inbox/ConversationHeader";
@@ -86,6 +88,8 @@ export function ConversationView() {
     const conversation = detail.conversation;
     const liveConversation = useRef<InboxConversation | null>(conversation);
     liveConversation.current = conversation;
+    const versionRef = useRef<number | undefined>(conversation?.version);
+    versionRef.current = conversation?.version;
     const departments = useInboxDepartments(orgId);
 
     const messages = useConversationMessages(orgId, conversationId);
@@ -282,9 +286,10 @@ export function ConversationView() {
             const sent = await sendHumanMessage(orgId, conversationId, {
                 text: text,
                 clientMessageId: clientMessageId,
-                ifMatch: conversation?.version,
+                ifMatch: versionRef.current,
             });
             pendingClientId.current = null;
+            versionRef.current = sent.conversation.version;
             messages.append(sent.message);
             detail.apply(sent.conversation);
             setLastOutboxState(sent.outbox.state);
@@ -299,6 +304,30 @@ export function ConversationView() {
             return false;
         } finally {
             setSending(false);
+        }
+    };
+
+    const uploadFile: AttachmentUploadHandler = async (request) => {
+        setSendError(null);
+        try {
+            const sent = await uploadConversationFile({
+                orgId,
+                conversationId,
+                file: request.file,
+                clientMessageId: request.clientMessageId,
+                caption: request.caption,
+                ifMatch: versionRef.current,
+                onProgress: request.onProgress,
+                signal: request.signal,
+            });
+            versionRef.current = sent.conversation.version;
+            messages.append(sent.message);
+            detail.apply(sent.conversation);
+            setLastOutboxState(sent.outbox.state);
+            refresh();
+        } catch (failure) {
+            if (isVersionConflict(failure)) setSendConflict(true);
+            throw failure;
         }
     };
 
@@ -480,6 +509,7 @@ export function ConversationView() {
                 conflict={sendConflict}
                 onReload={reloadAfterConflict}
                 onSend={send}
+                onUploadFile={uploadFile}
                 draftKey={conversationId}
                 channel={conversation.channel}
             />

@@ -41,6 +41,14 @@ export type ConversationAttachment = {
     sizeBytes: number | null;
 };
 
+export type ConversationAttachmentJson = {
+    id: string;
+    name: string | null;
+    mime: string | null;
+    size_bytes: number | null;
+    url: string | null;
+};
+
 export type ConversationMessage = {
     id: string;
     org_id: string;
@@ -51,7 +59,7 @@ export type ConversationMessage = {
     author_id: string | null;
     author_name: string | null;
     text: string | null;
-    attachments: unknown;
+    attachments: ConversationAttachmentJson[] | null;
     turn_id: string | null;
     created_at: number;
     reactions?: ReactionGroup[];

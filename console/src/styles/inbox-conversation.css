@@ -384,7 +384,7 @@
 .poph-conv-msg__files {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 6px;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -395,17 +395,18 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
-    padding: 6px 8px;
-    border-radius: 8px;
-    background: var(--pop-surface-card-control, var(--pop-surface));
-    font-size: 11.5px;
+    max-width: 100%;
+    padding: 8px 10px;
+    border-radius: var(--pop-radius-sm);
+    background: var(--pop-surface-card, var(--pop-surface-raised));
+    font-size: 12px;
     line-height: 16px;
 }
 
-.poph-conv-msg__file-icon {
-    display: inline-flex;
-    flex: none;
-    color: var(--pop-text-muted-card, var(--pop-text-muted));
+.poph-conv-msg__file--image {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
 }
 
 .poph-conv-msg__file-body {
@@ -416,43 +417,118 @@
     min-width: 0;
 }
 
-.poph-conv-msg__file-link {
-    overflow: hidden;
-    color: var(--pop-info-strong);
-    text-decoration: underline;
-    text-underline-offset: 2px;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+.poph-conv-msg__file-icon {
+    display: inline-flex;
+    flex: none;
+    color: var(--pop-text-muted);
 }
 
-.poph-conv-msg__file-link:focus-visible,
-.poph-conv-msg__file-download:focus-visible {
-    outline: 2px solid var(--poph-accent-ink);
-    outline-offset: 2px;
+.poph-conv-msg__file-name {
+    overflow: hidden;
+    flex: 0 1 auto;
+    color: var(--pop-text-primary);
+    font-size: 12px;
+    font-weight: var(--poph-weight-semibold);
+    line-height: 16px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
 }
 
 .poph-conv-msg__file-size {
     flex: none;
     color: var(--pop-text-muted-card, var(--pop-text-muted));
     font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
-    font-size: 10px;
+    font-size: 10.5px;
+    line-height: 14px;
     font-variant-numeric: tabular-nums;
 }
 
-.poph-conv-msg__file-download {
+.poph-conv-msg__file-download.sofa-button {
     flex: none;
+    min-height: 28px;
+    height: 28px;
     margin-left: auto;
+    padding: 0 8px;
     color: var(--pop-text-secondary);
     font-size: 11px;
-    text-decoration: none;
 }
 
-.poph-conv-msg__file-download:hover {
-    color: var(--pop-text-primary);
+.poph-conv-msg__file-download.sofa-button:focus-visible,
+.poph-conv-msg__file-failure .sofa-button:focus-visible,
+.poph-conv-msg__preview:focus-visible,
+.poph-conv-msg__preview--error .sofa-button:focus-visible {
+    outline: 2px solid var(--poph-accent-ink);
+    outline-offset: 2px;
 }
 
-.poph-conv-msg__file-missing {
-    color: var(--pop-text-muted-card, var(--pop-text-muted));
+.poph-conv-msg__file-failure {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    min-width: 0;
+    color: var(--pop-danger);
+    font-size: 11px;
+    line-height: 15px;
+}
+
+.poph-conv-msg__file--error,
+.poph-conv-msg__preview--error {
+    border: 1px solid var(--pop-danger-line);
+    background: var(--pop-danger-soft);
+    color: var(--pop-danger);
+}
+
+.poph-conv-msg__file--error .poph-conv-msg__file-name {
+    color: var(--pop-danger);
+}
+
+.poph-conv-msg__preview {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 280px;
+    max-width: 100%;
+    aspect-ratio: 1 / 1;
+    max-height: 280px;
+    overflow: hidden;
+    border-radius: var(--pop-radius-sm);
+    background: var(--pop-surface-card, var(--pop-surface-glass));
+}
+
+.poph-conv-msg__preview--loading {
+    padding: 0;
+}
+
+.poph-conv-msg__preview--loading .sofa-skeleton__line {
+    display: block;
+    width: 100% !important;
+    height: 100% !important;
+}
+
+.poph-conv-msg__preview-image {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.poph-conv-msg__preview--error {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 12px;
+    text-align: center;
+    font-size: 11.5px;
+    line-height: 16px;
+}
+
+.poph-conv-msg__preview-error-text {
+    color: var(--pop-danger);
+    font-weight: var(--poph-weight-semibold);
 }
 
 .poph-conv-system {
@@ -540,6 +616,162 @@
     flex-direction: column;
     gap: 12px;
     padding: 16px 20px;
+}
+
+.poph-attach-queue {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    margin-bottom: 2px;
+}
+
+.poph-attach-queue__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+}
+
+.poph-attach-queue__title {
+    color: var(--pop-text-muted-card, var(--pop-text-muted));
+    font-size: 10px;
+    font-weight: var(--poph-weight-bold);
+    line-height: 14px;
+    letter-spacing: 0.55px;
+    text-transform: uppercase;
+}
+
+.poph-attach-queue__hint {
+    color: var(--pop-text-muted-card, var(--pop-text-muted));
+    font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
+    font-size: 10px;
+    line-height: 14px;
+}
+
+.poph-attach-queue__list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.poph-attach-chip {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 28px;
+    padding: 0 4px 0 10px;
+    border-radius: var(--pop-radius-sm);
+    background: var(--pop-surface-glass);
+    color: var(--pop-text-secondary);
+}
+
+.poph-attach-chip__row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    min-height: 28px;
+}
+
+.poph-attach-chip__icon {
+    display: inline-flex;
+    flex: none;
+    color: var(--pop-text-muted);
+}
+
+.poph-attach-chip__name {
+    overflow: hidden;
+    max-width: 180px;
+    color: var(--pop-text-secondary);
+    font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
+    font-size: 11.5px;
+    line-height: 16px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.poph-attach-chip__size {
+    flex: none;
+    color: var(--pop-text-secondary);
+    font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
+    font-size: 11.5px;
+    line-height: 16px;
+    font-variant-numeric: tabular-nums;
+}
+
+.poph-attach-chip__progress {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    width: 76px;
+    min-width: 0;
+}
+
+.poph-attach-chip__progress .sofa-progress {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.poph-attach-chip__percent {
+    flex: none;
+    width: 3ch;
+    color: var(--pop-text-secondary);
+    font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
+    font-size: 10px;
+    line-height: 14px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.poph-attach-chip__remove.sofa-icon-button {
+    flex: none;
+    margin: -2px 0;
+    color: var(--pop-text-muted);
+}
+
+.poph-attach-chip__retry.sofa-button {
+    flex: none;
+    min-height: 32px;
+    height: 32px;
+    padding: 0 6px;
+    font-size: 11px;
+}
+
+.poph-attach-chip__reason {
+    margin: 0;
+    padding: 0 6px 4px 0;
+    color: var(--pop-danger);
+    font-size: 11px;
+    line-height: 15px;
+}
+
+.poph-attach-chip--rejected,
+.poph-attach-chip--failed {
+    border: 1px solid var(--pop-danger-line);
+    background: var(--pop-danger-soft);
+    color: var(--pop-danger);
+}
+
+.poph-attach-chip__remove.sofa-icon-button:focus-visible,
+.poph-attach-chip__retry.sofa-button:focus-visible {
+    outline: 2px solid var(--poph-accent-ink);
+    outline-offset: 2px;
+}
+
+.poph-attach-queue__notice {
+    margin: 0;
+    color: var(--pop-danger);
+    font-size: 11.5px;
+    line-height: 16px;
 }
 
 .poph-conv-composer {
@@ -865,11 +1097,27 @@
         max-width: 88%;
     }
 
-    .poph-conv-msg__file-link,
-    .poph-conv-msg__file-download {
-        display: inline-flex;
-        align-items: center;
+    .poph-conv-msg__file-download.sofa-button,
+    .poph-conv-msg__file-failure .sofa-button,
+    .poph-conv-msg__preview--error .sofa-button {
         min-height: 44px;
+    }
+
+    .poph-attach-chip__remove.sofa-icon-button {
+        width: 44px;
+        height: 44px;
+        min-width: 44px;
+        min-height: 44px;
+        margin: 0;
+    }
+
+    .poph-attach-chip__row {
+        min-height: 44px;
+    }
+
+    .poph-attach-chip__retry.sofa-button {
+        min-height: 44px;
+        height: 44px;
     }
 
     .poph-conv-empty,
@@ -939,6 +1187,25 @@
 
     .poph-conv-skeleton {
         padding: 12px;
+    }
+}
+
+@media (max-width: 460px) {
+    .poph-conv-msg__file:not(.poph-conv-msg__file--image) {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .poph-conv-msg__file--image .poph-conv-msg__file-body {
+        flex-wrap: wrap;
+    }
+
+    .poph-conv-msg__file-download.sofa-button {
+        margin-left: auto;
+    }
+
+    .poph-attach-chip__name {
+        max-width: 42vw;
     }
 }
 

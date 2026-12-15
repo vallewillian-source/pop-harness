@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { AttachmentUploadRequest } from "../inbox/AttachmentQueue";
 import { InternalComposer } from "./InternalComposer";
 
 function setup(overrides: Partial<Parameters<typeof InternalComposer>[0]> = {}) {
     const onChange = vi.fn();
     const onSend = vi.fn();
-    render(
+    const view = render(
         <InternalComposer
             value=""
             sending={false}
@@ -18,19 +19,56 @@ function setup(overrides: Partial<Parameters<typeof InternalComposer>[0]> = {}) 
             {...overrides}
         />,
     );
-    return { onChange, onSend };
+    return { view, onChange, onSend };
 }
 
 describe("InternalComposer", () => {
-    it("keeps the attachment control disabled and explains why", () => {
+    it("keeps the attachment control disabled without a conversation", () => {
         setup();
-        const attach = screen.getByRole("button", { name: "Attach file" });
+        const attach = screen.getByRole("button", {
+            name: "Attachments cannot be sent yet",
+        });
         expect(attach).toBeDisabled();
-        expect(
-            screen.getByText(
-                "Attachment in an internal conversation arrives when the backend accepts files.",
-            ),
-        ).toBeInTheDocument();
+    });
+
+    it("enables attach and sends a file with the caption as a participant", async () => {
+        const user = userEvent.setup({ applyAccept: false });
+        const calls: AttachmentUploadRequest[] = [];
+        const upload = vi.fn(async (request: AttachmentUploadRequest) => {
+            calls.push(request);
+            return undefined;
+        });
+        const { view, onChange } = setup({
+            value: "Team caption",
+            orgId: "org_1",
+            conversationId: "conv_d",
+            onUploadFile: upload,
+        });
+        const attach = screen.getByRole("button", { name: "Attach file" });
+        expect(attach).toBeEnabled();
+        const input = view.container.querySelector('input[type="file"]') as HTMLInputElement;
+        expect(input.accept).toContain("application/pdf");
+        const file = new File(["content"], "sheet.pdf", { type: "application/pdf" });
+        await user.upload(input, file);
+        expect(screen.getByText("sheet.pdf")).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Send" }));
+        await waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
+        expect(calls[0]?.file.name).toBe("sheet.pdf");
+        expect(calls[0]?.caption).toBe("Team caption");
+        expect(calls[0]?.clientMessageId).not.toBe("");
+        await waitFor(() => expect(onChange).toHaveBeenCalledWith(""));
+    });
+
+    it("disables attach for a read-only viewer with the internal reason", () => {
+        setup({
+            readOnly: true,
+            orgId: "org_1",
+            conversationId: "conv_d",
+        });
+        const attach = screen.getByRole("button", {
+            name: "Your profile reads the internal conversations, without sending messages.",
+        });
+        expect(attach).toBeDisabled();
     });
 
     it("sends with Enter and keeps Shift+Enter for a new line", async () => {

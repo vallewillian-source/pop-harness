@@ -266,37 +266,72 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
-    font-size: 11.5px;
-    line-height: 16px;
+    min-height: 30px;
+    padding: 0 4px 0 10px;
+    border-radius: var(--pop-radius-sm);
+    background: var(--pop-surface-glass);
+    color: var(--pop-text-secondary);
+    font-size: 11px;
+    line-height: 14px;
 }
 
-.poph-inbox-panel__file-link {
+.poph-inbox-panel__file-name {
     overflow: hidden;
     flex: 1 1 auto;
-    color: var(--pop-info-strong);
-    text-decoration: underline;
-    text-underline-offset: 2px;
+    min-width: 0;
+    color: var(--pop-text-secondary);
+    font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
+    font-size: 11px;
+    line-height: 14px;
     white-space: nowrap;
     text-overflow: ellipsis;
 }
 
-.poph-inbox-panel__file-link:focus-visible,
-.poph-inbox-panel__download:focus-visible {
-    outline: 2px solid var(--poph-accent);
+.poph-inbox-panel__file-size {
+    flex: none;
+    color: var(--pop-text-muted-card, var(--pop-text-muted));
+    font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
+    font-size: 11px;
+    line-height: 14px;
+    font-variant-numeric: tabular-nums;
+}
+
+.poph-inbox-panel__download.sofa-icon-button {
+    flex: none;
+    margin: -1px 0;
+    color: var(--pop-text-muted);
+}
+
+@media (max-width: 768px) {
+    .poph-inbox-panel__download.sofa-icon-button {
+        min-width: 44px;
+        min-height: 44px;
+    }
+}
+
+.poph-inbox-panel__download.sofa-icon-button:focus-visible,
+.poph-inbox-panel__retry.sofa-button:focus-visible {
+    outline: 2px solid var(--poph-accent-ink);
     outline-offset: 2px;
 }
 
-.poph-inbox-panel__file-missing {
-    flex: 1 1 auto;
-    color: var(--pop-text-muted-card, var(--poph-text-muted));
+.poph-inbox-panel__file[data-state="error"] {
+    flex-wrap: wrap;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    border: 1px solid var(--pop-danger-line);
+    background: var(--pop-danger-soft);
 }
 
-.poph-inbox-panel__download {
+.poph-inbox-panel__file-error {
     flex: none;
-    color: var(--poph-text-secondary);
+    color: var(--pop-danger);
     font-size: 10.5px;
-    text-decoration: underline;
-    text-underline-offset: 2px;
+    line-height: 14px;
+}
+
+.poph-inbox-panel__retry.sofa-button {
+    flex: none;
 }
 
 .poph-inbox-panel__technical {

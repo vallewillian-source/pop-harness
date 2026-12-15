@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { clearAvatarCache } from "../../api/avatars";
 import { setToken } from "../../api/client";
+import { clearAttachmentSources } from "../../hooks/useAttachmentSource";
 import { ConversationView } from "./ConversationView";
 import { FakeServer, apiError, type Call } from "../../testing/server";
 
@@ -266,6 +267,7 @@ beforeEach(() => {
         value: revokeObjectURL,
     });
     clearAvatarCache();
+    clearAttachmentSources();
     setToken("poph_test_token");
     currentSession = {
         token: "poph_teste",
@@ -286,6 +288,7 @@ beforeEach(() => {
 
 afterEach(() => {
     clearAvatarCache();
+    clearAttachmentSources();
     setToken(null);
     vi.unstubAllGlobals();
 });
@@ -705,6 +708,127 @@ describe("conversation view", () => {
         expect(calls).toHaveLength(1);
         expect(calls[0]?.url).toContain("kind=contact&v=group-v1");
         expect(calls.some((call) => call.url.includes("kind=account"))).toBe(false);
+    });
+
+    it("sends a WhatsApp file through the upload route and appends the bubble", async () => {
+        class FakeUploadXHR {
+            static instances: FakeUploadXHR[] = [];
+            static responseBody: unknown = null;
+            method = "";
+            url = "";
+            headers: Record<string, string> = {};
+            body: unknown = null;
+            status = 0;
+            responseText = "";
+            upload: { onprogress: ((event: ProgressEvent) => void) | null } = {
+                onprogress: null,
+            };
+            onload: (() => void) | null = null;
+            onerror: (() => void) | null = null;
+            onabort: (() => void) | null = null;
+            ontimeout: (() => void) | null = null;
+
+            constructor() {
+                FakeUploadXHR.instances.push(this);
+            }
+
+            open(method: string, url: string): void {
+                this.method = method;
+                this.url = url;
+            }
+
+            setRequestHeader(name: string, value: string): void {
+                this.headers[name.toLowerCase()] = value;
+            }
+
+            send(body: unknown): void {
+                this.body = body;
+                queueMicrotask(() => {
+                    this.status = 201;
+                    this.responseText = JSON.stringify(FakeUploadXHR.responseBody);
+                    this.onload?.();
+                });
+            }
+
+            abort(): void {
+                this.onabort?.();
+            }
+        }
+        const user = userEvent.setup();
+        const server = install();
+        server.respond("GET", `/conversations/${CONVERSATION}/attachments/att_file`, {
+            status: 200,
+            text: "pdf-bytes",
+            headers: { "content-type": "application/pdf" },
+        });
+        vi.stubGlobal("XMLHttpRequest", FakeUploadXHR);
+        FakeUploadXHR.instances = [];
+        FakeUploadXHR.responseBody = {
+            message: message({
+                id: "msg_file",
+                direction: "out",
+                role: "assistant",
+                origin: "human",
+                author_name: "Marina Souza",
+                text: "Caption one",
+                attachments: [
+                    {
+                        id: "att_file",
+                        name: "sheet.pdf",
+                        mime: "application/pdf",
+                        size_bytes: 7,
+                        url: null,
+                    },
+                ],
+                created_at: 1_700_000_500_000,
+            }),
+            outbox: {
+                id: "out_2",
+                turn_id: "turn_1",
+                kind: "file",
+                state: "pending",
+                created_at: 1_700_000_500_000,
+            },
+            conversation: conversation(),
+            transferred: false,
+            repeated: false,
+        };
+        const { container } = build();
+
+        await screen.findByRole("heading", { level: 1, name: "Ana Paula" });
+        const field = screen.getByRole("textbox", { name: "Message to the customer" });
+        await user.clear(field);
+        await user.type(field, "Caption one");
+        const input = container.querySelector(
+            '.poph-conv-composer input[type="file"]',
+        ) as HTMLInputElement;
+        expect(input).not.toBeNull();
+        expect(input.accept).toContain("application/pdf");
+        await user.upload(
+            input,
+            new File(["content"], "sheet.pdf", { type: "application/pdf" }),
+        );
+        expect(screen.getByText("sheet.pdf")).toBeInTheDocument();
+        const send = screen.getByRole("button", { name: "Send" });
+        await waitFor(() => expect(send).toBeEnabled());
+        await user.click(send);
+
+        await waitFor(() => expect(FakeUploadXHR.instances).toHaveLength(1));
+        const xhr = FakeUploadXHR.instances[0];
+        expect(xhr?.method).toBe("POST");
+        expect(xhr?.url).toBe(`/admin/v1/orgs/${ORG}/conversations/${CONVERSATION}/files`);
+        expect(xhr?.headers["authorization"]).toBe("Bearer poph_test_token");
+        expect(xhr?.headers["if-match"]).toBe("3");
+        const form = xhr?.body as FormData;
+        expect(form.get("caption")).toBe("Caption one");
+        expect((form.get("file") as File).name).toBe("sheet.pdf");
+        expect(form.get("client_message_id")).not.toBe("");
+
+        await waitFor(() => {
+            expect(screen.getByText("Caption one")).toBeInTheDocument();
+        });
+        expect(screen.getAllByText("sheet.pdf").length).toBeGreaterThanOrEqual(2);
+        await waitFor(() => expect(field).toHaveValue(""));
     });
 
     it("never fetches avatars for a site conversation", async () => {

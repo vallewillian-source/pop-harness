@@ -66,7 +66,6 @@ export const internal: Record<keyof typeof ptBRInternal, string> = {
     composerHint: "Enter sends · Shift+Enter adds a line",
     send: "Send",
     attachFile: "Attach file",
-    attachDisabledHint: "Attachment in an internal conversation arrives when the backend accepts files.",
     readOnly: "Your profile reads the internal conversations, without sending messages.",
     backToList: "Back to conversations",
     notFoundTitle: "Conversation unavailable",

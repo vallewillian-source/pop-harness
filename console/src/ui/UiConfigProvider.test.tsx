@@ -18,6 +18,7 @@ const CUSTOM: UiConfig = {
     pop_auth: false,
     pop_flow: false,
     default_locale: "",
+    max_file_bytes: 20_971_520,
 };
 
 const LOADED: UiConfig = {
