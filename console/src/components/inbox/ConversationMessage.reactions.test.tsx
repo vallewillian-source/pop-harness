@@ -144,9 +144,59 @@ describe("conversation message reactions", () => {
         expect(await screen.findByText("You (by Marina Souza)")).toBeInTheDocument();
         expect(screen.getByRole("tab", { name: "All" })).toBeInTheDocument();
         expect(screen.getByText(/Tap to remove your reaction/)).toBeInTheDocument();
+        const rows = Array.from(document.querySelectorAll(".poph-reaction-sheet__row"));
+        const contactRow = rows.find((row) => row.textContent?.includes("Ana Paula")) as HTMLElement;
+        const accountRow = rows.find((row) =>
+            row.textContent?.includes("You (by Marina Souza)"),
+        ) as HTMLElement;
+        const contactAvatarRow = contactRow.querySelector(".sofa-avatar") as HTMLElement;
+        const accountAvatarRow = accountRow.querySelector(".sofa-avatar") as HTMLElement;
+        expect(contactAvatarRow.classList.contains("poph-avatar--plain")).toBe(true);
+        expect(contactAvatarRow.style.getPropertyValue("--pop-screen-identity")).toBe("");
+        expect(accountAvatarRow.classList.contains("poph-avatar--plain")).toBe(false);
+        expect(accountAvatarRow.style.getPropertyValue("--pop-screen-identity")).toBe(
+            "var(--pop-identity-members)",
+        );
 
         await userEvent.setup().click(screen.getByRole("button", { name: "Remove your reaction" }));
         expect(reactionControls.onChoose).toHaveBeenCalledWith("msg_1", "👍");
+    });
+
+    it("shows group participants plain in the sheet and keeps the account ring", async () => {
+        const participant = {
+            kind: "participant",
+            name: null,
+            operator_actor_id: null,
+            operator_name: null,
+            participant_number: 2,
+        };
+        build(
+            {
+                reactions: [
+                    { emoji: "👍", count: 2, reactors: [participant, account] },
+                ],
+                reactions_revision: 2,
+            },
+            controls(),
+        );
+
+        await userEvent.setup().click(screen.getByRole("button", { name: /2 reactions: 👍 2/ }));
+        expect(await screen.findByText("Participant 2")).toBeInTheDocument();
+        const rows = Array.from(document.querySelectorAll(".poph-reaction-sheet__row"));
+        const participantRow = rows.find((row) =>
+            row.textContent?.includes("Participant 2"),
+        ) as HTMLElement;
+        const accountRow = rows.find((row) =>
+            row.textContent?.includes("You (by Marina Souza)"),
+        ) as HTMLElement;
+        const participantAvatar = participantRow.querySelector(".sofa-avatar") as HTMLElement;
+        const accountAvatar = accountRow.querySelector(".sofa-avatar") as HTMLElement;
+        expect(participantAvatar.classList.contains("poph-avatar--plain")).toBe(true);
+        expect(participantAvatar.style.getPropertyValue("--pop-screen-identity")).toBe("");
+        expect(accountAvatar.classList.contains("poph-avatar--plain")).toBe(false);
+        expect(accountAvatar.style.getPropertyValue("--pop-screen-identity")).toBe(
+            "var(--pop-identity-members)",
+        );
     });
 
     it("shows reactions to a read-level user without a working trigger or remove", async () => {

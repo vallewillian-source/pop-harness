@@ -151,6 +151,8 @@ export function ReactionSheet({ open, groups, canReact, onOpenChange, onRemoveOw
                                 (row.reactor.operator_name?.trim() ?? "") !== ""
                                     ? (row.reactor.operator_name as string)
                                     : name;
+                            const external =
+                                row.reactor.kind === "participant" || row.reactor.kind === "contact";
                             return (
                                 <li
                                     key={`${row.emoji}-${row.reactor.kind}-${index}`}
@@ -160,12 +162,8 @@ export function ReactionSheet({ open, groups, canReact, onOpenChange, onRemoveOw
                                     <SofaAvatar
                                         name={avatarName}
                                         size={36}
-                                        identity={
-                                            row.reactor.kind === "participant" ||
-                                            row.reactor.kind === "contact"
-                                                ? "clients"
-                                                : "members"
-                                        }
+                                        identity={external ? undefined : "members"}
+                                        className={external ? "poph-avatar--plain" : undefined}
                                     />
                                     <span className="poph-reaction-sheet__emoji" aria-hidden="true">
                                         {row.emoji}

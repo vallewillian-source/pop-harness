@@ -203,7 +203,7 @@ describe("single takeover button", () => {
 });
 
 describe("conversation header avatar", () => {
-    it("shows the contact picture with the clients ring and 36px desktop size", async () => {
+    it("shows the contact picture as a plain avatar without a ring and 36px desktop size", async () => {
         const server = avatarServer();
         const { container } = renderHeader(
             "ai",
@@ -222,9 +222,8 @@ describe("conversation header avatar", () => {
         expect(image).toHaveAttribute("alt", "");
         expect(avatar.style.width).toBe("36px");
         expect(avatar.style.height).toBe("36px");
-        expect(avatar.style.getPropertyValue("--pop-screen-identity")).toBe(
-            "var(--pop-identity-clients)",
-        );
+        expect(avatar.style.getPropertyValue("--pop-screen-identity")).toBe("");
+        expect(avatar.classList.contains("poph-avatar--plain")).toBe(true);
         const calls = server.callsFor("GET", "/conversations/conv_1/avatar");
         expect(calls).toHaveLength(1);
         expect(calls[0]?.url).toContain("kind=contact&v=v1");
