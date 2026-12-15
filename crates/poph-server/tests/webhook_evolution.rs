@@ -67,6 +67,18 @@ fn captured_logs() -> Arc<Mutex<Vec<u8>>> {
 #[derive(Clone)]
 struct FakeEvolution {
     downloads: Arc<AtomicUsize>,
+    retry_calls: Arc<AtomicUsize>,
+}
+
+fn evolution_media_failure(message: &str) -> (StatusCode, Json<Value>) {
+    (
+        StatusCode::BAD_REQUEST,
+        Json(json!({
+            "status": 400,
+            "error": "Bad Request",
+            "response": {"message": [message]},
+        })),
+    )
 }
 
 async fn download_fake_media(
@@ -86,6 +98,19 @@ async fn download_fake_media(
             StatusCode::OK,
             Json(json!({"base64": PNG_B64, "mimetype": "image/png"})),
         ),
+        "MSG-RETRY-1" => {
+            let attempt = evo.retry_calls.fetch_add(1, Ordering::SeqCst);
+            if attempt == 0 {
+                evolution_media_failure("TypeError: fetch failed")
+            } else {
+                (
+                    StatusCode::OK,
+                    Json(json!({"base64": PNG_B64, "mimetype": "image/png"})),
+                )
+            }
+        }
+        "MSG-EXHAUST-1" => evolution_media_failure("TypeError: fetch failed"),
+        "MSG-PERMANENT-400" => evolution_media_failure("Invalid media key"),
         _ => (
             StatusCode::NOT_FOUND,
             Json(json!({"status": 404, "error": "Not Found", "message": "Message not found"})),
@@ -102,6 +127,7 @@ async fn start_fake_evolution() -> (String, Arc<AtomicUsize>) {
         )
         .with_state(FakeEvolution {
             downloads: Arc::clone(&downloads),
+            retry_calls: Arc::new(AtomicUsize::new(0)),
         });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -184,7 +210,8 @@ impl Scenario {
         let (url_evo, downloads) = start_fake_evolution().await;
         let evolution_client = EvolutionClient::new(
             ConfigEvolution::new(url_evo, "loja", Secret::new(EVOLUTION_KEY.to_owned()))
-                .expect("fake Evolution configuration"),
+                .expect("fake Evolution configuration")
+                .with_retry_delay(Duration::ZERO),
         )
         .expect("fake Evolution client");
 
@@ -751,6 +778,119 @@ async fn expired_media_keeps_caption_and_adds_file_unavailable_history() {
         "without an attachment when the media expired"
     );
     assert_eq!(c.pending_count(), 1, "the message entered the inbox");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn retried_media_fetch_failure_stores_attachment_and_keeps_caption() {
+    let c = Scenario::new("media-fetch-retried").await;
+    let response = c
+        .deliver(image_event("MSG-RETRY-1", "photo after retry"))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["situation"], "new");
+    assert_eq!(
+        c.downloads.load(Ordering::SeqCst),
+        2,
+        "the media fetch failure was retried once"
+    );
+    let message = Scenario::message_id(&response);
+    let attachments = c
+        .store
+        .messages()
+        .attachments(c.org, message)
+        .expect("lists attachments");
+    assert_eq!(attachments.len(), 1);
+    assert_eq!(attachments[0].mime, "image/png");
+    assert_eq!(attachments[0].extraction_status, "skipped");
+    assert!(attachments[0].stored_at.is_some());
+    let blob = c
+        .folder
+        .join("dados")
+        .join("blobs")
+        .join(&attachments[0].blob_path);
+    assert!(blob.is_file());
+    assert_eq!(
+        fs::metadata(&blob).expect("blob metadata").len(),
+        attachments[0].size_bytes
+    );
+    let stored = c
+        .store
+        .messages()
+        .get(c.org, c.conversations()[0].id, message)
+        .expect("reads the message");
+    assert_eq!(stored.text, "photo after retry");
+    no_client_data(&response);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn exhausted_media_fetch_failure_records_history_after_bounded_attempts() {
+    let c = Scenario::new("media-fetch-exhausted").await;
+    let response = c
+        .deliver(image_event("MSG-EXHAUST-1", "could not be fetched"))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["situation"], "new");
+    assert_eq!(
+        c.downloads.load(Ordering::SeqCst),
+        poph_evolution::client::MEDIA_DOWNLOAD_RETRIES as usize + 1,
+        "the retries are bounded"
+    );
+    let message = Scenario::message_id(&response);
+    let stored = c
+        .store
+        .messages()
+        .get(c.org, c.conversations()[0].id, message)
+        .expect("reads the message");
+    assert_eq!(
+        stored.text,
+        format!(
+            "could not be fetched\n{}",
+            poph_types::UnsupportedContent::FileUnavailable.history_text()
+        )
+    );
+    assert!(
+        c.store
+            .messages()
+            .attachments(c.org, message)
+            .expect("lists attachments")
+            .is_empty()
+    );
+    assert_eq!(c.pending_count(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn permanent_media_400_is_not_retried_and_records_history() {
+    let c = Scenario::new("media-permanent-400").await;
+    let response = c
+        .deliver(image_event("MSG-PERMANENT-400", "invalid media"))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["situation"], "new");
+    assert_eq!(
+        c.downloads.load(Ordering::SeqCst),
+        1,
+        "the unrelated 400 is not retried"
+    );
+    let message = Scenario::message_id(&response);
+    let stored = c
+        .store
+        .messages()
+        .get(c.org, c.conversations()[0].id, message)
+        .expect("reads the message");
+    assert_eq!(
+        stored.text,
+        format!(
+            "invalid media\n{}",
+            poph_types::UnsupportedContent::FileUnavailable.history_text()
+        )
+    );
+    assert!(
+        c.store
+            .messages()
+            .attachments(c.org, message)
+            .expect("lists attachments")
+            .is_empty()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
