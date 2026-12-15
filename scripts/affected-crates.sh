@@ -42,7 +42,36 @@ FULL_BASENAMES = {
     "deny.toml",
 }
 FULL_PREFIXES = (".cargo/", ".config/")
-NO_CRATE_PREFIXES = ("console/", "scripts/", ".github/")
+NO_CRATE_PREFIXES = ("console/", ".github/")
+NO_RUST_SCRIPTS = {
+    "scripts/affected-crates.sh",
+    "scripts/allow-comments.txt",
+    "scripts/allow-names.txt",
+    "scripts/check-comments.sh",
+    "scripts/check_comments.py",
+    "scripts/check-docs.py",
+    "scripts/check-english.py",
+    "scripts/check-english.sh",
+    "scripts/check-names.sh",
+    "scripts/check_names.py",
+    "scripts/check-private-names.sh",
+    "scripts/check_private_names.py",
+    "scripts/ci-fast.sh",
+    "scripts/clean-cache.sh",
+    "scripts/english-codemod.py",
+    "scripts/english-names.py",
+    "scripts/english-names.tsv",
+    "scripts/glossary-map.txt",
+    "scripts/glossary-terms.py",
+    "scripts/pending-comment.txt",
+    "scripts/pending-english.txt",
+    "scripts/pending-names.txt",
+    "scripts/rename.py",
+    "scripts/rename.sh",
+    "scripts/rename_ts.mjs",
+    "scripts/strip-comments.py",
+}
+NO_RUST_SCRIPT_PREFIXES = ("scripts/tests/",)
 
 
 def fail_safe():
@@ -55,6 +84,10 @@ for path in changed:
     if os.path.basename(path) in FULL_BASENAMES:
         fail_safe()
     if path.startswith(FULL_PREFIXES):
+        fail_safe()
+    if path.startswith("scripts/"):
+        if path in NO_RUST_SCRIPTS or path.startswith(NO_RUST_SCRIPT_PREFIXES):
+            continue
         fail_safe()
     if path.startswith(NO_CRATE_PREFIXES):
         continue

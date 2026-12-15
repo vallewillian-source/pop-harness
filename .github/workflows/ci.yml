@@ -53,6 +53,24 @@ jobs:
           PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
         run: bash scripts/check-private-names.sh "${BASE:-}"
 
+  repo-gates:
+    name: Repository gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Comments gate
+        run: bash scripts/check-comments.sh
+      - name: Glossary
+        run: python3 scripts/glossary-terms.py --validate
+      - name: Names gate
+        run: bash scripts/check-names.sh
+      - name: English gate
+        run: bash scripts/check-english.sh
+
   clippy:
     name: Clippy
     needs: lint
@@ -168,7 +186,7 @@ jobs:
 
   ci-result:
     name: CI result
-    needs: [lint, clippy, tests, doctests, slow, console]
+    needs: [lint, repo-gates, clippy, tests, doctests, slow, console]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -176,6 +194,7 @@ jobs:
       - name: Require every needed job to succeed or be skipped by classification
         env:
           LINT: ${{ needs.lint.result }}
+          REPO_GATES: ${{ needs.repo-gates.result }}
           CLIPPY: ${{ needs.clippy.result }}
           TESTS: ${{ needs.tests.result }}
           DOCTESTS: ${{ needs.doctests.result }}
@@ -190,6 +209,7 @@ jobs:
             esac
           }
           check lint "${LINT}"
+          check repo-gates "${REPO_GATES}"
           check clippy "${CLIPPY}"
           check tests "${TESTS}"
           check doctests "${DOCTESTS}"
