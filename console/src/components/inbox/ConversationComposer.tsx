@@ -364,7 +364,7 @@ export function ConversationComposer({
                             <IconPaperclip />
                         </SofaIconButton>
                         {!attachEnabled && !filesEnabled && (
-                            <span className="poph-conv-composer__attach-note" role="note">
+                            <span className="poph-visually-hidden" role="note">
                                 {attachDisabledReason}
                             </span>
                         )}
@@ -386,7 +386,7 @@ export function ConversationComposer({
                                 />
                                 <span
                                     id={attachHintId}
-                                    className="poph-conv-composer__attach-note"
+                                    className="poph-visually-hidden"
                                     role="note"
                                 >
                                     {pickerHint}
