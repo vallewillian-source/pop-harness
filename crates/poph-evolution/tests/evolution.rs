@@ -212,7 +212,7 @@ async fn file_send_is_not_retried_on_503() {
 }
 
 #[tokio::test]
-async fn presence_and_attachment_download_are_not_retried() {
+async fn presence_is_not_retried_and_attachment_download_is_retried_once() {
     let (url, received) = server(vec![
         error(500, "instability"),
         ok(json!({"base64": "aGk="})),
@@ -231,8 +231,23 @@ async fn presence_and_attachment_download_are_not_retried() {
     client(&url)
         .download_attachment("MSG-9", &data, ATTACHMENT_CAP)
         .await
-        .expect_err("the download is not repeated");
-    assert_eq!(received.lock().unwrap().len(), 1);
+        .expect("the download is retried once");
+    assert_eq!(received.lock().unwrap().len(), 2);
+
+    let (url, received) = server(vec![
+        error(500, "instability"),
+        error(500, "instability"),
+        ok(json!({"base64": "aGk="})),
+    ]);
+    let error = client(&url)
+        .download_attachment("MSG-9", &data, ATTACHMENT_CAP)
+        .await
+        .expect_err("the download retries only once");
+    assert!(matches!(
+        error,
+        EvolutionError::Response { status: 500, .. }
+    ));
+    assert_eq!(received.lock().unwrap().len(), 2);
 }
 
 #[tokio::test]
@@ -495,7 +510,10 @@ async fn network_drop_does_not_hang_and_is_transient() {
 
 #[tokio::test]
 async fn file_goes_out_as_attachment_with_the_right_type() {
-    let (url, received) = server(vec![ok(json!({"key": {"id": "ID-3"}}))]);
+    let (url, received) = server(vec![
+        ok(json!({"key": {"id": "ID-3"}})),
+        ok(json!({"key": {"id": "ID-4"}})),
+    ]);
     client(&url)
         .send_attachment(
             "5511999999999",
@@ -506,6 +524,10 @@ async fn file_goes_out_as_attachment_with_the_right_type() {
         )
         .await
         .expect("media send");
+    client(&url)
+        .send_attachment("5511999999999", b"PNGDATA", "image/png", "", None)
+        .await
+        .expect("image send");
     let requests = received.lock().unwrap();
     assert_eq!(requests[0].path(), "/message/sendMedia/pop-atende");
     let body = requests[0].body_json();
@@ -519,27 +541,171 @@ async fn file_goes_out_as_attachment_with_the_right_type() {
             .expect("base64")
             .starts_with("JVBERi0")
     );
+    let image = requests[1].body_json();
+    assert_eq!(image["mediatype"], "image");
+    assert_eq!(image["mimetype"], "image/png");
+    assert_eq!(image["fileName"], "image.png");
+}
+
+#[tokio::test]
+async fn document_sends_always_carry_file_name_and_mimetype() {
+    let (url, received) = server(vec![ok(json!({"key": {"id": "ID-5"}}))]);
+    client(&url)
+        .send_attachment("5511999999999", b"raw-bytes", "   ", "   ", None)
+        .await
+        .expect("document send");
+    let body = received.lock().unwrap()[0].body_json();
+    assert_eq!(body["mediatype"], "document");
+    assert_eq!(body["mimetype"], "application/octet-stream");
+    assert_eq!(body["fileName"], "file");
 }
 
 #[tokio::test]
 async fn file_above_the_cap_is_refused_before_leaving() {
     let (url, received) = server(vec![ok(json!({}))]);
-    let oversized = vec![0u8; (ATTACHMENT_CAP + 1) as usize];
+    let cap = 4_096;
+    let oversized = vec![0u8; 4_097];
     let error = client(&url)
-        .send_attachment(
+        .send_attachment_with_cap(
             "5511999999999",
             &oversized,
             "application/pdf",
             "large.pdf",
             None,
+            cap,
         )
         .await
         .expect_err("exceeds the cap");
-    assert!(matches!(error, EvolutionError::AttachmentTooLarge { .. }));
+    assert_eq!(
+        error,
+        EvolutionError::AttachmentTooLarge { bytes: 4_097, cap }
+    );
     assert!(
         received.lock().unwrap().is_empty(),
         "nothing should have been sent"
     );
+    let (url, received) = server(vec![ok(json!({"key": {"id": "ID-6"}}))]);
+    let exact = vec![b'x'; cap as usize];
+    client(&url)
+        .send_attachment_with_cap(
+            "5511999999999",
+            &exact,
+            "application/pdf",
+            "exact.pdf",
+            None,
+            cap,
+        )
+        .await
+        .expect("exactly the cap passes");
+    assert_eq!(received.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn media_download_uses_the_media_timeout_and_retries_once() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("ephemeral port");
+    let port = listener.local_addr().expect("local address").port();
+    let received = Arc::new(Mutex::new(Vec::new()));
+    let registration = Arc::clone(&received);
+    std::thread::spawn(move || {
+        for _ in 0..2 {
+            let Ok((flow, _)) = listener.accept() else {
+                return;
+            };
+            let captured = read_request(&flow);
+            if let Ok(mut guard) = registration.lock() {
+                guard.push(captured);
+            }
+            std::thread::sleep(Duration::from_millis(250));
+            let _ = write_response(&flow, 200, r#"{"base64": "aGk="}"#);
+        }
+    });
+    let client = EvolutionClient::new(
+        ConfigEvolution::new(
+            format!("http://127.0.0.1:{port}"),
+            "pop-atende",
+            Secret::new(KEY.to_owned()),
+        )
+        .expect("configuration")
+        .with_download_timeout(Duration::from_millis(60)),
+    )
+    .expect("client");
+    let data = json!({"key": {"id": "MSG-TIMEOUT"}, "message": {}});
+    let error = client
+        .download_attachment("MSG-TIMEOUT", &data, ATTACHMENT_CAP)
+        .await
+        .expect_err("the slow download times out");
+    assert!(
+        matches!(error, EvolutionError::Network(ref reason) if reason.contains("timed out")),
+        "{error:?}"
+    );
+    assert_eq!(
+        received.lock().unwrap().len(),
+        2,
+        "the download is retried once after the timeout"
+    );
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("ephemeral port");
+    let port = listener.local_addr().expect("local address").port();
+    let received = Arc::new(Mutex::new(Vec::new()));
+    let registration = Arc::clone(&received);
+    std::thread::spawn(move || {
+        if let Ok((flow, _)) = listener.accept() {
+            let captured = read_request(&flow);
+            if let Ok(mut guard) = registration.lock() {
+                guard.push(captured);
+            }
+            std::thread::sleep(Duration::from_millis(250));
+            let _ = write_response(&flow, 200, r#"{"base64": "aGk="}"#);
+        }
+    });
+    let mut bounded = ConfigEvolution::new(
+        format!("http://127.0.0.1:{port}"),
+        "pop-atende",
+        Secret::new(KEY.to_owned()),
+    )
+    .expect("configuration")
+    .with_download_timeout(Duration::from_millis(60));
+    bounded.download_budget = Duration::from_millis(100);
+    let bounded = EvolutionClient::new(bounded).expect("client");
+    let error = bounded
+        .download_attachment("MSG-TIMEOUT", &data, ATTACHMENT_CAP)
+        .await
+        .expect_err("the slow download times out");
+    assert!(
+        matches!(error, EvolutionError::Network(ref reason) if reason.contains("timed out")),
+        "{error:?}"
+    );
+    assert_eq!(
+        received.lock().unwrap().len(),
+        1,
+        "the total download budget stops the retry"
+    );
+}
+
+#[test]
+fn media_download_timeout_defaults_to_ten_minutes_and_is_configurable() {
+    let config = ConfigEvolution::new(
+        "http://127.0.0.1:9",
+        "pop-atende",
+        Secret::new(KEY.to_owned()),
+    )
+    .expect("configuration");
+    assert_eq!(
+        config.download_timeout,
+        poph_evolution::client::MEDIA_DOWNLOAD_TIMEOUT
+    );
+    assert_eq!(config.download_timeout, Duration::from_secs(600));
+    assert_eq!(
+        config.download_budget,
+        poph_evolution::client::MEDIA_DOWNLOAD_BUDGET
+    );
+    assert_eq!(config.download_budget, Duration::from_secs(960));
+    assert_eq!(config.attachment_cap, ATTACHMENT_CAP);
+    let config = config
+        .with_download_timeout(Duration::from_secs(5))
+        .with_attachment_cap(2_048);
+    assert_eq!(config.download_timeout, Duration::from_secs(5));
+    assert_eq!(config.attachment_cap, 2_048);
 }
 
 #[tokio::test]
@@ -580,6 +746,31 @@ async fn attachment_is_downloaded_and_the_cap_is_checked_before_decoding() {
         .download_attachment("MSG-1", &data, 4)
         .await
         .expect_err("exceeds the cap");
+    assert!(matches!(error, EvolutionError::AttachmentTooLarge { .. }));
+
+    let exact = vec![b'x'; 4_096];
+    let exact_encoded = {
+        use base64::Engine as _;
+        base64::engine::general_purpose::STANDARD.encode(&exact)
+    };
+    let (url, _) = server(vec![ok(json!({
+        "base64": format!("data:application/pdf;base64,{exact_encoded}"),
+    }))]);
+    let downloaded = client(&url)
+        .download_attachment("MSG-1", &data, 4_096)
+        .await
+        .expect("a body of exactly the cap passes");
+    assert_eq!(downloaded.bytes, exact);
+    let oversized = vec![b'x'; 4_097];
+    let oversized_encoded = {
+        use base64::Engine as _;
+        base64::engine::general_purpose::STANDARD.encode(&oversized)
+    };
+    let (url, _) = server(vec![ok(json!({"base64": oversized_encoded}))]);
+    let error = client(&url)
+        .download_attachment("MSG-1", &data, 4_096)
+        .await
+        .expect_err("one byte above the cap is refused");
     assert!(matches!(error, EvolutionError::AttachmentTooLarge { .. }));
 }
 
@@ -927,11 +1118,135 @@ async fn failing_attachment_does_not_prevent_the_message_from_arriving() {
     let IntegrationEvent::Inbound(event) = &events[0] else {
         panic!("expected an inbound");
     };
-    assert_eq!(event.text, "the note I received");
+    assert_eq!(
+        event.text,
+        format!(
+            "the note I received\n{}",
+            poph_types::UnsupportedContent::FileUnavailable.history_text()
+        )
+    );
     assert!(
         event.attachments.is_empty(),
         "without attachment, but with the text"
     );
+}
+
+#[tokio::test]
+async fn attachment_above_the_channel_cap_adds_file_too_large_history() {
+    let (url, _) = server(vec![ok(json!({
+        "base64": "aGk=",
+        "mimetype": "application/pdf",
+    }))]);
+    let config = ChannelConfig::new(
+        IntegrationId::generate(),
+        Secret::new("webhook-secret".to_owned()),
+    )
+    .expect("channel configuration")
+    .with_attachment_cap(1);
+    let channel = WhatsAppEvolution::new(
+        client(&url),
+        config,
+        Arc::new(DiskBlobs::new("/tmp/poph-evolution-tests-without-blobs")),
+    );
+    let body = json!({
+        "event": "messages.upsert",
+        "data": {
+            "key": {"id": "MSG-11", "remoteJid": "5511999999999@s.whatsapp.net"},
+            "message": {"imageMessage": {
+                "mimetype": "image/png",
+                "caption": "too large",
+                "fileLength": 2,
+            }},
+            "messageTimestamp": 1_795_000_000u64,
+        }
+    });
+    let decision = channel
+        .receive_webhook(Some("webhook-secret"), &body)
+        .expect("webhook");
+    let collector = Collector::default();
+    channel.receive_and_deliver(decision, &collector).await;
+    let events = collector.events.lock().unwrap();
+    let IntegrationEvent::Inbound(event) = &events[0] else {
+        panic!("expected an inbound");
+    };
+    assert_eq!(
+        event.text,
+        format!(
+            "too large\n{}",
+            poph_types::UnsupportedContent::FileTooLarge.history_text()
+        )
+    );
+    assert!(event.attachments.is_empty());
+}
+
+#[tokio::test]
+async fn unaccepted_document_type_arrives_with_file_history_text() {
+    let channel = channel("http://127.0.0.1:1");
+    let body = json!({
+        "event": "messages.upsert",
+        "data": {
+            "key": {"id": "MSG-12", "remoteJid": "5511999999999@s.whatsapp.net"},
+            "message": {"documentMessage": {
+                "mimetype": "application/zip",
+                "fileName": "archive.zip",
+                "caption": "the archive",
+            }},
+            "messageTimestamp": 1_795_000_000u64,
+        }
+    });
+    let decision = channel
+        .receive_webhook(Some("webhook-secret"), &body)
+        .expect("webhook");
+    let collector = Collector::default();
+    channel.receive_and_deliver(decision, &collector).await;
+    let events = collector.events.lock().unwrap();
+    let IntegrationEvent::Inbound(event) = &events[0] else {
+        panic!("expected an inbound");
+    };
+    assert_eq!(
+        event.text,
+        format!(
+            "the archive\n{}",
+            poph_types::UnsupportedContent::File.history_text()
+        )
+    );
+    assert!(event.attachments.is_empty());
+}
+
+#[tokio::test]
+async fn download_retry_success_is_delivered_with_the_attachment() {
+    let content = b"PNGDATA";
+    let encoded = {
+        use base64::Engine as _;
+        base64::engine::general_purpose::STANDARD.encode(content)
+    };
+    let (url, received) = server(vec![
+        error(500, "instability"),
+        ok(json!({
+            "base64": encoded,
+            "mimetype": "image/png",
+        })),
+    ]);
+    let channel = channel(&url);
+    let body = json!({
+        "event": "messages.upsert",
+        "data": {
+            "key": {"id": "MSG-13", "remoteJid": "5511999999999@s.whatsapp.net"},
+            "message": {"imageMessage": {"mimetype": "image/png"}},
+            "messageTimestamp": 1_795_000_000u64,
+        }
+    });
+    let decision = channel
+        .receive_webhook(Some("webhook-secret"), &body)
+        .expect("webhook");
+    let collector = Collector::default();
+    channel.receive_and_deliver(decision, &collector).await;
+    assert_eq!(received.lock().unwrap().len(), 2);
+    let events = collector.events.lock().unwrap();
+    let IntegrationEvent::Inbound(event) = &events[0] else {
+        panic!("expected an inbound");
+    };
+    assert_eq!(event.attachments.len(), 1);
 }
 
 #[tokio::test]

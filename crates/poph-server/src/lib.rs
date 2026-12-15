@@ -23,6 +23,7 @@ pub mod matrix_metrics;
 pub mod matrix_mirror;
 pub mod matrix_response;
 pub mod matrix_state;
+pub mod media_sync;
 pub mod push_service;
 pub mod reaction_sync;
 mod site_chat;
@@ -97,6 +98,7 @@ where
     let push = push_service::start(&state);
     let reaction = reaction_sync::start(&state);
     let avatar = avatar_sync::start(&state);
+    let media = media_sync::start(&state);
     let matrix = matrix_beginning::start(&mut state);
     let result = axum::serve(listener, router(state))
         .with_graceful_shutdown(desligamento)
@@ -121,6 +123,9 @@ where
     }
     if let Some(avatar) = avatar {
         avatar.abort();
+    }
+    if let Some(media) = media {
+        media.abort();
     }
     result
 }

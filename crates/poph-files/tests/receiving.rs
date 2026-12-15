@@ -32,6 +32,59 @@ fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|error| panic!("fixture {name}: {error}"))
 }
 
+fn build_pdf(content_len: usize) -> Vec<u8> {
+    let header = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n";
+    let obj1 = b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
+    let obj2 = b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n";
+    let obj3 = b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << >> /Contents 4 0 R >>\nendobj\n";
+    let base = b"q\nQ\n";
+    let mut line = Vec::with_capacity(79);
+    line.extend_from_slice(b"% ");
+    line.extend_from_slice(&[b'A'; 76]);
+    line.push(b'\n');
+    let count = content_len.saturating_sub(base.len()) / line.len();
+    let mut content = Vec::with_capacity(content_len);
+    content.extend_from_slice(base);
+    for _ in 0..count {
+        content.extend_from_slice(&line);
+    }
+    content.resize(content_len, b' ');
+    let mut stream = format!("4 0 obj\n<< /Length {content_len} >>\nstream\n").into_bytes();
+    stream.extend_from_slice(&content);
+    stream.extend_from_slice(b"\nendstream\nendobj\n");
+    let parts = vec![obj1.to_vec(), obj2.to_vec(), obj3.to_vec(), stream];
+    let mut out = Vec::new();
+    out.extend_from_slice(header);
+    let mut offsets = Vec::new();
+    for part in &parts {
+        offsets.push(out.len());
+        out.extend_from_slice(part);
+    }
+    let xref_pos = out.len();
+    out.extend_from_slice(b"xref\n0 5\n0000000000 65535 f \n");
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!("trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n").as_bytes(),
+    );
+    out
+}
+
+fn exact_pdf(target: usize) -> Vec<u8> {
+    let mut content_len: i64 = 1024;
+    for _ in 0..16 {
+        let data = build_pdf(content_len as usize);
+        let diff = target as i64 - data.len() as i64;
+        if diff == 0 {
+            return data;
+        }
+        content_len += diff;
+        assert!(content_len >= 0, "could not build exact-size PDF");
+    }
+    panic!("could not build exact-size PDF of {target} bytes");
+}
+
 fn text_of_parts(parts: &[FilePart]) -> String {
     parts
         .iter()
@@ -443,6 +496,41 @@ fn name_with_folder_does_not_escape_org_directory() {
             .blob_path
             .starts_with(amb.blobs.join(org.to_string()))
     );
+}
+
+#[test]
+fn document_above_extractor_input_limit_is_stored_with_text_extraction_skipped() {
+    let mut amb = environment();
+    amb.config.byte_limit = 20_971_520;
+    let org = OrgId::generate();
+    let pdf = exact_pdf(20_971_520);
+    assert_eq!(pdf.len(), 20_971_520);
+    let received = receive(&amb.config, org, "large.pdf", &pdf)
+        .expect("an accepted document above the extractor input limit is stored");
+    assert_eq!(received.metadata.size_bytes, 20_971_520);
+    assert_eq!(received.metadata.mime_real, "application/pdf");
+    assert_eq!(received.content, Content::Skipped);
+    assert!(received.metadata.blob_path.is_file());
+    assert_eq!(
+        std::fs::read(&received.metadata.blob_path).expect("blob bytes"),
+        pdf
+    );
+    let parts = received.for_llm();
+    let notice = text_of_parts(&parts);
+    assert!(notice.contains("not extracted"), "{notice}");
+    assert!(
+        !notice.contains(UNTRUSTED_OPEN),
+        "there cannot be an invented content block"
+    );
+
+    let over = exact_pdf(20_971_521);
+    let error = receive(&amb.config, org, "over.pdf", &over)
+        .expect_err("above the configured limit is refused before extraction");
+    assert!(matches!(error, FileError::Large { .. }), "{error:?}");
+    let blobs = std::fs::read_dir(amb.blobs.join(org.to_string()))
+        .expect("org blobs folder")
+        .count();
+    assert_eq!(blobs, 1, "only the accepted document wrote a blob");
 }
 
 #[test]

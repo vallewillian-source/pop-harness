@@ -6,16 +6,22 @@ pub enum UnsupportedContent {
     Contact,
     Location,
     Poll,
+    File,
+    FileTooLarge,
+    FileUnavailable,
 }
 
 impl UnsupportedContent {
-    pub const ALL_VALUES: [Self; 6] = [
+    pub const ALL_VALUES: [Self; 9] = [
         Self::Audio,
         Self::Video,
         Self::Sticker,
         Self::Contact,
         Self::Location,
         Self::Poll,
+        Self::File,
+        Self::FileTooLarge,
+        Self::FileUnavailable,
     ];
 
     pub fn label(self) -> &'static str {
@@ -26,6 +32,9 @@ impl UnsupportedContent {
             Self::Contact => "contact",
             Self::Location => "location",
             Self::Poll => "poll",
+            Self::File => "file",
+            Self::FileTooLarge => "file too large",
+            Self::FileUnavailable => "file unavailable",
         }
     }
 
@@ -37,6 +46,13 @@ impl UnsupportedContent {
             Self::Contact => "[The customer sent a contact, which the system cannot open]",
             Self::Location => "[The customer sent a location, which the system cannot open]",
             Self::Poll => "[The customer sent a poll, which the system cannot open]",
+            Self::File => "[The customer sent a file, which the system cannot open]",
+            Self::FileTooLarge => {
+                "[The customer sent a file that is above the size limit, which the system cannot open]"
+            }
+            Self::FileUnavailable => {
+                "[The customer sent a file that could not be downloaded, which the system cannot open]"
+            }
         }
     }
 
@@ -58,6 +74,13 @@ impl UnsupportedContent {
                 "The customer sent a location. This kind of message is not supported yet."
             }
             Self::Poll => "The customer sent a poll. This kind of message is not supported yet.",
+            Self::File => "The customer sent a file. This kind of message is not supported yet.",
+            Self::FileTooLarge => {
+                "The customer sent a file that is above the size limit and was not received."
+            }
+            Self::FileUnavailable => {
+                "The customer sent a file that could not be downloaded and was not received."
+            }
         }
     }
 

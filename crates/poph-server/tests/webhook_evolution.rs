@@ -393,7 +393,37 @@ fn image_event(id: &str, caption: &str) -> Value {
             "key": {"id": id, "remoteJid": format!("{PHONE}@s.whatsapp.net"), "fromMe": false},
             "pushName": "Test Customer",
             "messageType": "imageMessage",
-            "message": {"imageMessage": {"mimetype": "image/png", "caption": caption}},
+            "message": {"imageMessage": {
+                "mimetype": "image/png",
+                "caption": caption,
+                "url": "https://mmg.whatsapp.net/v/t62.7118-24/fake",
+                "directPath": "/v/t62.7118-24/fake",
+                "mediaKey": "fake-media-key",
+                "jpegThumbnail": "ZmFrZS10aHVtYg=="
+            }},
+            "messageTimestamp": 1795177000
+        }
+    })
+}
+
+fn document_event(id: &str, mimetype: &str, name: &str, caption: &str) -> Value {
+    json!({
+        "event": "messages.upsert",
+        "instance": "loja",
+        "apikey": EVOLUTION_KEY,
+        "destination": "http://harness.test/webhook/evolution/x/store",
+        "data": {
+            "key": {"id": id, "remoteJid": format!("{PHONE}@s.whatsapp.net"), "fromMe": false},
+            "pushName": "Test Customer",
+            "messageType": "documentMessage",
+            "message": {"documentMessage": {
+                "mimetype": mimetype,
+                "fileName": name,
+                "caption": caption,
+                "url": "https://mmg.whatsapp.net/v/t62.7118-24/fake",
+                "directPath": "/v/t62.7118-24/fake",
+                "mediaKey": "fake-media-key"
+            }},
             "messageTimestamp": 1795177000
         }
     })
@@ -625,6 +655,10 @@ async fn image_becomes_attachment_with_blob_on_disk_and_redelivery_does_not_down
     assert_eq!(attachments[0].mime, "image/png");
     assert_eq!(attachments[0].extraction_status, "skipped");
     assert!(attachments[0].size_bytes > 0);
+    assert!(
+        attachments[0].stored_at.is_some(),
+        "the local copy is the store on the disk backend"
+    );
 
     let blob = c
         .folder
@@ -663,11 +697,23 @@ async fn image_becomes_attachment_with_blob_on_disk_and_redelivery_does_not_down
             .len(),
         1
     );
+    let payload = c.one_row(
+        "SELECT payload_json FROM inbox WHERE external_message_id = ?1",
+        "MSG-IMG-1",
+    );
+    let payload = payload[0].clone().unwrap_or_default();
+    for forbidden in ["mmg.", "directPath", "mediaKey", "fake-media-key"] {
+        assert!(!payload.contains(forbidden), "payload leaked `{forbidden}`");
+        assert!(
+            !first.raw.contains(forbidden),
+            "response leaked `{forbidden}`"
+        );
+    }
     no_client_data(&first);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn expired_media_keeps_message_text() {
+async fn expired_media_keeps_caption_and_adds_file_unavailable_history() {
     let c = Scenario::new("expirada").await;
     let response = c
         .deliver(image_event(
@@ -689,7 +735,13 @@ async fn expired_media_keeps_message_text() {
         .messages()
         .get(c.org, c.conversations()[0].id, message)
         .expect("reads the message");
-    assert_eq!(stored.text, "the caption follows even without the image");
+    assert_eq!(
+        stored.text,
+        format!(
+            "the caption follows even without the image\n{}",
+            poph_types::UnsupportedContent::FileUnavailable.history_text()
+        )
+    );
     assert!(
         c.store
             .messages()
@@ -699,6 +751,85 @@ async fn expired_media_keeps_message_text() {
         "without an attachment when the media expired"
     );
     assert_eq!(c.pending_count(), 1, "the message entered the inbox");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unaccepted_document_becomes_file_history_without_download() {
+    let c = Scenario::new("documento-recusado").await;
+    let response = c
+        .deliver(document_event(
+            "MSG-ZIP-1",
+            "application/zip",
+            "package.zip",
+            "the archive",
+        ))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["situation"], "new");
+    assert_eq!(
+        c.downloads.load(Ordering::SeqCst),
+        0,
+        "an unaccepted document is not downloaded"
+    );
+    let message = Scenario::message_id(&response);
+    let stored = c
+        .store
+        .messages()
+        .get(c.org, c.conversations()[0].id, message)
+        .expect("reads the message");
+    assert_eq!(
+        stored.text,
+        format!(
+            "the archive\n{}",
+            poph_types::UnsupportedContent::File.history_text()
+        )
+    );
+    assert!(
+        c.store
+            .messages()
+            .attachments(c.org, message)
+            .expect("lists attachments")
+            .is_empty()
+    );
+    assert_eq!(c.pending_count(), 1);
+    for forbidden in ["mmg.", "directPath", "mediaKey", "fake-media-key"] {
+        assert!(!response.raw.contains(forbidden));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn declared_size_above_limit_is_not_downloaded_and_adds_history() {
+    let c = Scenario::new("declarado-grande").await;
+    let mut event = image_event("MSG-BIG-1", "too large to fetch");
+    event["data"]["message"]["imageMessage"]["fileLength"] = json!(20_971_521u64);
+    let response = c.deliver(event).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["situation"], "new");
+    assert_eq!(
+        c.downloads.load(Ordering::SeqCst),
+        0,
+        "the declared size above the configured limit skips the download"
+    );
+    let message = Scenario::message_id(&response);
+    let stored = c
+        .store
+        .messages()
+        .get(c.org, c.conversations()[0].id, message)
+        .expect("reads the message");
+    assert_eq!(
+        stored.text,
+        format!(
+            "too large to fetch\n{}",
+            poph_types::UnsupportedContent::FileTooLarge.history_text()
+        )
+    );
+    assert!(
+        c.store
+            .messages()
+            .attachments(c.org, message)
+            .expect("lists attachments")
+            .is_empty()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -869,6 +1000,7 @@ fn instance(secret_env: &str) -> EvolutionInstanceConfig {
 fn configuration_reads_secret_from_variable_name_and_rejects_unsafe_name() {
     let config = config_with_instances(vec![instance("POPH_EVO_SECRET_STORE")]);
     config.validate().expect("valid configuration");
+    assert_eq!(config.media.max_file_bytes, 20_971_520);
 
     let with_value = channels_from_config(
         &config,
@@ -878,6 +1010,7 @@ fn configuration_reads_secret_from_variable_name_and_rejects_unsafe_name() {
     .expect("canais");
     assert_eq!(with_value.len(), 1);
     assert!(with_value[0].secret.is_some());
+    assert_eq!(with_value[0].attachment_limit, 20_971_520);
     assert!(
         with_value[0].client.is_some(),
         "with a key, the instance downloads media"
@@ -904,6 +1037,20 @@ fn configuration_reads_secret_from_variable_name_and_rejects_unsafe_name() {
         lowercase.validate().is_err(),
         "an instance name with a slash is refused"
     );
+}
+
+#[test]
+fn channel_attachment_limit_comes_from_the_media_configuration() {
+    let mut config = config_with_instances(vec![instance("POPH_EVO_SECRET_LIMIT")]);
+    config.media.max_file_bytes = 4_096;
+    let channels = channels_from_config(
+        &config,
+        Some(Secret::new(EVOLUTION_KEY.to_owned())),
+        &|_| Some("test-secret-value".to_owned()),
+    )
+    .expect("canais");
+    assert_eq!(channels.len(), 1);
+    assert_eq!(channels[0].attachment_limit, 4_096);
 }
 
 #[test]

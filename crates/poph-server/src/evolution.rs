@@ -9,14 +9,17 @@ use poph_evolution::webhook::{
     AttachmentToDownload, Decision, Policy, ReactionEvent, ReceivedEntry, SECRET_HEADER,
     check_secret, interpret,
 };
-use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient, EvolutionError};
-use poph_files::{Content, FileConfig, FileError};
+use poph_evolution::{ConfigEvolution, EvolutionClient, EvolutionError};
+use poph_files::{Content, FileError};
 use poph_store::{
     NewChannelAttachment, NewChannelInboxItem, NewDeviceMessage, Received, ReceivedFromDevice,
     ReceivedWithMessage, Store, WhatsAppIntegration,
 };
+use poph_types::config::MEDIA_DEFAULT_MAX_FILE_BYTES;
+use poph_types::metrics::{MediaOutcome, MediaUploadSource};
 use poph_types::{
     BaseMetrics, HarnessConfig, InboundEvent, IntegrationId, OrgId, Secret, StateEvent,
+    UnsupportedContent,
 };
 use serde_json::{Value, json};
 
@@ -113,6 +116,7 @@ pub struct WhatsAppResolver {
     runtime: Option<Arc<EvolutionRuntime>>,
     cipher_key: Option<Arc<CipherKey>>,
     webhook_base_url: Option<String>,
+    attachment_limit: u64,
 }
 
 impl WhatsAppResolver {
@@ -132,7 +136,13 @@ impl WhatsAppResolver {
             runtime,
             cipher_key,
             webhook_base_url,
+            attachment_limit: MEDIA_DEFAULT_MAX_FILE_BYTES,
         }
+    }
+
+    pub fn with_attachment_limit(mut self, limit: u64) -> Self {
+        self.attachment_limit = limit;
+        self
     }
 
     pub fn webhook_base_url(&self) -> Option<&str> {
@@ -195,7 +205,8 @@ impl WhatsAppResolver {
             integration: row.id,
             secret,
             client,
-            attachment_limit: ATTACHMENT_CAP,
+            attachment_limit: declared
+                .map_or(self.attachment_limit, |channel| channel.attachment_limit),
         }
     }
 
@@ -446,6 +457,7 @@ pub fn channels_from_config(
                 None
             }
             Some(key) => ConfigEvolution::new(evolution.url_base.clone(), name.clone(), key)
+                .map(|client_config| client_config.with_attachment_cap(config.media.max_file_bytes))
                 .and_then(EvolutionClient::new)
                 .map_err(|error| {
                     tracing::warn!(
@@ -464,7 +476,7 @@ pub fn channels_from_config(
             integration,
             secret,
             client,
-            attachment_limit: ATTACHMENT_CAP,
+            attachment_limit: config.media.max_file_bytes,
         });
     }
     Ok(channels)
@@ -483,7 +495,7 @@ pub async fn receive(
     headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let channel = state
+    let mut channel = state
         .whatsapp_resolver()
         .by_instance(&org_id, &instance)
         .ok_or_else(|| {
@@ -493,6 +505,7 @@ pub async fn receive(
                 "WhatsApp instance not configured in this server",
             )
         })?;
+    channel.attachment_limit = state.media_limit();
 
     let received = headers
         .get(SECRET_HEADER)
@@ -613,9 +626,10 @@ async fn receive_inbound(
 
     let integration = webhook_integration(state, channel)?;
 
-    let attachments = download_attachments(state, channel, &inbound.attachments).await?;
-
-    let event = inbound.event;
+    let (attachments, text) =
+        download_attachments(state, channel, &inbound.attachments, &inbound.event.text).await?;
+    let mut event = inbound.event;
+    event.text = text;
     let peer_for_avatar = event.peer.clone();
     let event_json = serde_json::to_string(&event).map_err(|_| ApiError::internal())?;
     let customer_name = event
@@ -793,36 +807,56 @@ async fn download_attachments(
     state: &ServerState,
     channel: &EvolutionChannel,
     pending: &[AttachmentToDownload],
-) -> Result<Vec<NewChannelAttachment>, ApiError> {
-    let config = FileConfig::default(state.config.blobs());
+    caption: &str,
+) -> Result<(Vec<NewChannelAttachment>, String), ApiError> {
+    let limit = channel.attachment_limit;
+    let mut config = (*state.files).clone();
+    config.byte_limit = state.media_limit();
     let mut attachments = Vec::new();
+    let mut history = Vec::new();
     for attachment in pending {
         let Some(client) = channel.client.as_ref() else {
-            tracing::warn!(target: "poph_server::evolution", "media without an Evolution client; it goes on without the attachment");
+            tracing::warn!(
+                target: "poph_server::evolution",
+                org = %channel.org,
+                outcome = "no_client",
+                "WhatsApp media not downloaded; the message continues with a history text"
+            );
+            history.push(UnsupportedContent::FileUnavailable);
             continue;
         };
         if attachment
             .declared_size
-            .is_some_and(|declared| declared > channel.attachment_limit)
+            .is_some_and(|declared| declared > limit)
         {
-            tracing::warn!(target: "poph_server::evolution", "media above the cap; it goes on without the attachment");
+            tracing::warn!(
+                target: "poph_server::evolution",
+                org = %channel.org,
+                declared_bytes = attachment.declared_size.unwrap_or_default(),
+                limit_bytes = limit,
+                outcome = "above_limit",
+                "WhatsApp media above the limit; it was not downloaded"
+            );
+            history.push(UnsupportedContent::FileTooLarge);
             continue;
         }
         let downloaded = match client
-            .download_attachment(
-                &attachment.message_id,
-                &attachment.data,
-                channel.attachment_limit,
-            )
+            .download_attachment(&attachment.message_id, &attachment.data, limit)
             .await
         {
             Ok(downloaded) => downloaded,
             Err(error) => {
+                let kind = match &error {
+                    EvolutionError::AttachmentTooLarge { .. } => UnsupportedContent::FileTooLarge,
+                    _ => UnsupportedContent::FileUnavailable,
+                };
                 tracing::warn!(
                     target: "poph_server::evolution",
-                    reason = %download_error_category(&error),
-                    "WhatsApp media not downloaded; the message goes on without the attachment"
+                    org = %channel.org,
+                    outcome = download_error_category(&error),
+                    "WhatsApp media not downloaded; the message continues with a history text"
                 );
+                history.push(kind);
                 continue;
             }
         };
@@ -830,8 +864,9 @@ async fn download_attachments(
         let name = attachment.name.clone();
         let org = channel.org;
         let worker_config = config.clone();
-        let stored = tokio::task::spawn_blocking(move || {
-            poph_files::receive(&worker_config, org, &name, &downloaded.bytes)
+        let (stored, bytes) = tokio::task::spawn_blocking(move || {
+            let result = poph_files::receive(&worker_config, org, &name, &downloaded.bytes);
+            (result, downloaded.bytes)
         })
         .await
         .map_err(|_| ApiError::internal())?;
@@ -839,20 +874,63 @@ async fn download_attachments(
         let file = match stored {
             Ok(file) => file,
             Err(FileError::WriteOutcome(detail)) => {
-                tracing::error!(target: "poph_server::evolution", reason = %detail, "media blob not written");
+                tracing::error!(
+                    target: "poph_server::evolution",
+                    org = %org,
+                    reason = %detail,
+                    outcome = "blob_write",
+                    "media blob not written"
+                );
                 return Err(unavailable());
             }
             Err(error) => {
+                let kind = match &error {
+                    FileError::Large { .. } => UnsupportedContent::FileTooLarge,
+                    FileError::UnsupportedType(_)
+                    | FileError::MisleadingExtension { .. }
+                    | FileError::Empty => UnsupportedContent::File,
+                    _ => UnsupportedContent::FileUnavailable,
+                };
                 tracing::warn!(
                     target: "poph_server::evolution",
-                    reason = %file_error_category(&error),
-                    "received file refused or unreadable; the message goes on without the attachment"
+                    org = %org,
+                    outcome = file_error_category(&error),
+                    "received file refused or unreadable; the message continues with a history text"
                 );
+                history.push(kind);
                 continue;
             }
         };
 
         let metadata = file.metadata;
+        let stored_at = match state
+            .media()
+            .put(org, &metadata.sha256, &metadata.mime_real, &bytes)
+            .await
+        {
+            Ok(()) => {
+                state
+                    .metrics
+                    .media
+                    .upload(MediaUploadSource::Inbound, MediaOutcome::Ok);
+                Some(state.store.now())
+            }
+            Err(error) => {
+                state
+                    .metrics
+                    .media
+                    .upload(MediaUploadSource::Inbound, MediaOutcome::Error);
+                tracing::warn!(
+                    target: "poph_server::evolution",
+                    org = %org,
+                    size_bytes = metadata.size_bytes,
+                    mime = %metadata.mime_real,
+                    outcome = media_error_category(&error),
+                    "media store upload failed; the attachment is kept for reconciliation"
+                );
+                None
+            }
+        };
         let blob_path = metadata
             .blob_path
             .strip_prefix(&config.blob_folder)
@@ -862,6 +940,7 @@ async fn download_attachments(
             Content::Image { .. } => (None, "skipped"),
             Content::Text { envelopado, .. } => (Some(envelopado), "ok"),
             Content::NoText => (None, "failed"),
+            Content::Skipped => (None, "skipped"),
         };
         attachments.push(NewChannelAttachment {
             name: metadata.original_name,
@@ -871,29 +950,62 @@ async fn download_attachments(
             blob_path,
             extracted_text,
             extraction_status,
-            stored_at: None,
+            stored_at,
         });
     }
-    Ok(attachments)
+    let text = combined_text(caption, &history);
+    Ok((attachments, text))
+}
+
+fn combined_text(caption: &str, history: &[UnsupportedContent]) -> String {
+    let mut text = caption.trim().to_owned();
+    for kind in history {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(kind.history_text());
+    }
+    text
 }
 
 fn download_error_category(error: &EvolutionError) -> &'static str {
     match error {
-        EvolutionError::AttachmentExpired(_) => "media expired in Evolution",
-        EvolutionError::AttachmentTooLarge { .. } => "media above the cap",
-        _ => "failed to download the media",
+        EvolutionError::AttachmentExpired(_) => "expired",
+        EvolutionError::AttachmentTooLarge { .. } => "too_large",
+        EvolutionError::Network(_) => "network",
+        EvolutionError::Response { .. } => "response",
+        EvolutionError::InvalidResponse(_) => "invalid_response",
+        EvolutionError::ResponseTooLarge { .. } => "response_too_large",
+        EvolutionError::InvalidConfiguration(_) => "configuration",
+        EvolutionError::BlobUnreadable { .. } => "blob_unreadable",
     }
 }
 
 fn file_error_category(error: &FileError) -> &'static str {
     match error {
-        FileError::Empty => "empty file",
-        FileError::Large { .. } => "file above the limit",
-        FileError::UnsupportedType(_) | FileError::MisleadingExtension { .. } => {
-            "type not accepted"
-        }
-        FileError::Reading(_) | FileError::Time { .. } => "unreadable file",
-        _ => "failure reading the file",
+        FileError::Empty => "empty",
+        FileError::Large { .. } => "above_limit",
+        FileError::UnsupportedType(_) => "unsupported_type",
+        FileError::MisleadingExtension { .. } => "misleading_extension",
+        FileError::Reading(_) => "unreadable",
+        FileError::Time { .. } => "timeout",
+        FileError::Extractor(_) => "extractor",
+        FileError::WriteOutcome(_) => "blob_write",
+        FileError::Configuration(_) => "configuration",
+        _ => "file_error",
+    }
+}
+
+fn media_error_category(error: &poph_media::MediaError) -> &'static str {
+    match error {
+        poph_media::MediaError::Configuration { .. } => "configuration",
+        poph_media::MediaError::MissingEnvironment { .. } => "configuration",
+        poph_media::MediaError::InvalidKey => "invalid_key",
+        poph_media::MediaError::NotFound => "not_found",
+        poph_media::MediaError::TooLarge => "too_large",
+        poph_media::MediaError::Unavailable { .. } => "unavailable",
+        poph_media::MediaError::Remote { .. } => "remote",
+        poph_media::MediaError::Protocol { .. } => "protocol",
     }
 }
 
