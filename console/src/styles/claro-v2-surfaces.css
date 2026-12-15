@@ -24,6 +24,10 @@
     background: var(--pop-surface-card-control);
 }
 
+[data-theme="light"] .sofa-avatar.poph-avatar--plain {
+    background: transparent;
+}
+
 [data-theme="light"] .sofa-avatar__status {
     border-color: var(--pop-surface-card-control);
 }

@@ -413,6 +413,16 @@
     flex: none;
 }
 
+.sofa-avatar.poph-avatar--plain {
+    border: 0;
+    padding: 0;
+    background: transparent;
+}
+
+.sofa-avatar.poph-avatar--plain .sofa-avatar__inner {
+    border-radius: 9px;
+}
+
 .poph-conv-item__body {
     display: flex;
     flex: 1 1 auto;

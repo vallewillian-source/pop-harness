@@ -171,8 +171,7 @@ export function ConversationHeader({
                     name={name === "" ? "?" : name}
                     src={avatarSrc}
                     size={mobile ? 32 : 36}
-                    identity="clients"
-                    className="poph-conv-head__avatar"
+                    className="poph-conv-head__avatar poph-avatar--plain"
                 />
                 <div className="poph-conv-head__texts">
                     <div className="poph-conv-head__titleline">

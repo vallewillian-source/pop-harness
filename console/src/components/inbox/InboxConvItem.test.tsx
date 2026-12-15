@@ -251,7 +251,7 @@ function avatarServer() {
 }
 
 describe("InboxConvItem avatars", () => {
-    it("shows the contact picture from the avatar route with the neutral 32px ring", async () => {
+    it("shows the contact picture from the avatar route as a plain 32px avatar without a ring", async () => {
         const server = avatarServer();
         const { container } = renderItem(
             conversation({
@@ -270,6 +270,7 @@ describe("InboxConvItem avatars", () => {
         expect(avatar.style.width).toBe("32px");
         expect(avatar.style.height).toBe("32px");
         expect(avatar.style.getPropertyValue("--pop-screen-identity")).toBe("");
+        expect(avatar.classList.contains("poph-avatar--plain")).toBe(true);
         const calls = server.callsFor("GET", "/conversations/conv_1/avatar");
         expect(calls).toHaveLength(1);
         expect(calls[0]?.url).toContain("kind=contact&v=v1");

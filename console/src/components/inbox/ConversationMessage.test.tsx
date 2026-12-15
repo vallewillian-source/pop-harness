@@ -449,15 +449,21 @@ describe("conversation message avatars", () => {
         ) as HTMLElement;
         expect(incoming.querySelector("img")?.getAttribute("src")).toBe("blob:avatar-1");
         expect(incoming.style.width).toBe("24px");
-        expect(incoming.style.getPropertyValue("--pop-screen-identity")).toBe(
-            "var(--pop-identity-clients)",
-        );
+        expect(incoming.style.getPropertyValue("--pop-screen-identity")).toBe("");
+        expect(incoming.classList.contains("poph-avatar--plain")).toBe(true);
+        const rings: Record<string, string> = {
+            msg_agent: "var(--pop-identity-agents)",
+            msg_human: "var(--pop-identity-members)",
+            msg_system: "var(--pop-identity-members)",
+        };
         for (const id of ["msg_agent", "msg_human", "msg_system"]) {
             const avatar = container.querySelector(
                 `li[data-message-id="${id}"] .poph-conv-msg__avatar`,
             ) as HTMLElement;
             expect(avatar.querySelector("img")).toBeNull();
             expect(avatar.querySelector(".sofa-avatar__initials")).not.toBeNull();
+            expect(avatar.style.getPropertyValue("--pop-screen-identity")).toBe(rings[id]);
+            expect(avatar.classList.contains("poph-avatar--plain")).toBe(false);
         }
         const calls = server.callsFor("GET", "/conversations/conv_1/avatar");
         expect(calls).toHaveLength(1);
@@ -487,6 +493,7 @@ describe("conversation message avatars", () => {
         expect(avatar.style.getPropertyValue("--pop-screen-identity")).toBe(
             "var(--pop-identity-members)",
         );
+        expect(avatar.classList.contains("poph-avatar--plain")).toBe(false);
         const calls = server.callsFor("GET", "/conversations/conv_1/avatar");
         expect(calls).toHaveLength(1);
         expect(calls[0]?.url).toContain("kind=account&v=account-v1");
@@ -501,6 +508,9 @@ describe("conversation message avatars", () => {
             ),
         );
         expect(site.container.querySelector(".poph-conv-msg__avatar img")).toBeNull();
+        expect(
+            site.container.querySelector(".poph-conv-msg__avatar")?.classList.contains("poph-avatar--plain"),
+        ).toBe(true);
 
         const group = render(
             <ul>
@@ -536,6 +546,18 @@ describe("conversation message avatars", () => {
         expect(
             group.container.querySelectorAll(".poph-conv-msg__avatar .sofa-avatar__initials"),
         ).toHaveLength(2);
+        const groupIncoming = group.container.querySelector(
+            'li[data-message-id="msg_group_in"] .poph-conv-msg__avatar',
+        ) as HTMLElement;
+        const groupDevice = group.container.querySelector(
+            'li[data-message-id="msg_group_device"] .poph-conv-msg__avatar',
+        ) as HTMLElement;
+        expect(groupIncoming.classList.contains("poph-avatar--plain")).toBe(true);
+        expect(groupIncoming.style.getPropertyValue("--pop-screen-identity")).toBe("");
+        expect(groupDevice.classList.contains("poph-avatar--plain")).toBe(false);
+        expect(groupDevice.style.getPropertyValue("--pop-screen-identity")).toBe(
+            "var(--pop-identity-members)",
+        );
         expect(server.callsFor("GET", "/avatar")).toHaveLength(0);
     });
 

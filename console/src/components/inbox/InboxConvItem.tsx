@@ -153,7 +153,7 @@ export function InboxConvItem({
                         name={name === "" ? "?" : name}
                         src={avatarSrc}
                         size={32}
-                        className="poph-conv-item__avatar"
+                        className="poph-conv-item__avatar poph-avatar--plain"
                     />
                     <OwnerBadge owner={owner} />
                 </span>

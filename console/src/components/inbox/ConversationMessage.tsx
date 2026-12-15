@@ -249,15 +249,18 @@ function MessageHead({
         kind: photo?.kind ?? "contact",
         version: photo?.version ?? null,
     });
+    const plain = side === "in";
     return (
         <div className="poph-conv-msg__head">
             <SofaAvatar
                 key={avatarSrc ?? "initials"}
-                className="poph-conv-msg__avatar"
+                className={
+                    plain ? "poph-conv-msg__avatar poph-avatar--plain" : "poph-conv-msg__avatar"
+                }
                 name={name === "" ? "?" : name}
                 src={avatarSrc}
                 size={24}
-                identity={IDENTITY[side]}
+                identity={plain ? undefined : IDENTITY[side]}
             />
             <span className="poph-conv-msg__author">{name === "" ? "—" : name}</span>
             <span className={`poph-conv-msg__tag poph-conv-msg__tag--${side}`}>

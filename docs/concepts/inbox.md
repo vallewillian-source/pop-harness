@@ -525,16 +525,23 @@ has an integration and a non-empty peer. The scope and limits are in the
 [Evolution guide](../guides/whatsapp-evolution.md#contact-and-account-avatars) and the settings in
 [`configuration.md`](../reference/configuration.md#contact-avatars).
 
-- **Where it shows.**
-  - Conversation list row (32 px, neutral ring) and conversation header (36 px desktop, 32 px phone, `clients`
-    ring): the contact's picture; for a group conversation, the group picture.
-  - Message head (24 px): `in` messages of a 1:1 WhatsApp conversation use the contact picture; `origin = device`
-    messages use the connected account picture; agent, operator, system and group-participant messages keep their
-    existing initials and rings. Internal chats, site conversations, the control strip, the right panel and every
-    other surface are unchanged.
+- **Where it shows.** External faces are plain: the photo or the initials only, with no colored identity
+  ring. Assistants and internal users keep their colored identity rings (`agents` blue, `members` purple).
+  - Conversation list row (32 px) and conversation header (36 px desktop, 32 px phone): the contact's picture
+    as a plain avatar with no ring; for a group conversation, the group picture, also plain. Site customers are
+    plain in both places too.
+  - Message head (24 px): `in` messages are plain — a 1:1 WhatsApp conversation uses the contact picture without
+    a ring, and site or group-participant messages keep their initials without a ring and never fetch a photo.
+    `origin = device` messages use the connected account picture and keep the `members` ring; agent, operator
+    and system messages keep their initials and colored rings.
+  - Reaction sheet: external reactors (`contact` and group `participant`) are plain, with initials only; the
+    connected account (`account`) keeps the `members` ring.
+  - Internal chats, the control strip, the right panel, the mobile bar and every other internal or assistant
+    surface keep the colored identity rings unchanged.
   - The photo is inside the existing `SofaAvatar` box with `object-fit: cover`, decorative `alt=""` and the same
     sizes as today; loading, missing, failed or expired pictures show the existing initials with no layout shift.
-    Both themes use the existing tokens and no new colours, copy keys or primitives.
+    Both themes use the existing tokens and no new colours, copy keys or primitives; the plain treatment removes
+    the border, padding and background in dark and light themes alike, so the image or initials fill the box.
 - **Loading and live updates.** The Console fetches `/admin/v1/orgs/{org_id}/conversations/{id}/avatar` with the
   bearer token, turns the bytes into a `blob:` URL and keeps an in-memory LRU cache with the `max-age` returned by
   the server. The Console CSP allows `blob:` in `img-src`; the browser never requests `pps.whatsapp.net` or any other
