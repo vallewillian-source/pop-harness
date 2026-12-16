@@ -1,3 +1,4 @@
+pub mod agent_avatar;
 pub mod config;
 pub mod error;
 pub mod flows;
@@ -9,6 +10,7 @@ pub mod prompt_locale;
 pub mod secret;
 pub mod unsupported_content;
 
+pub use agent_avatar::{AgentAvatarColor, MAX_AGENT_AVATAR_BYTES, MAX_AGENT_AVATAR_DIMENSION};
 pub use config::{
     ACCEPTED_LLM_PROVIDERS, AVATAR_ABSENT_DAYS_CAP, AVATAR_MAX_AGE_DAYS_CAP, AvatarsConfig,
     ClusterConfig, ClusterInstance, DataConfig, EvolutionConfig, FlowsConfig, Format,

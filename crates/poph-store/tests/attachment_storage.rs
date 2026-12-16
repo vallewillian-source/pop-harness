@@ -194,13 +194,13 @@ fn migration_adds_stored_at_and_partial_index_and_keeps_rows() {
     );
 
     let last = HARNESS_MIGRATIONS.last().expect("last migration");
-    assert_eq!(last.name, "0039_attachment_storage");
-    assert_eq!(last.version, 39);
+    assert_eq!(last.name, "0040_agent_avatars");
+    assert_eq!(last.version, 40);
     assert_eq!(
         file_version(store.harness_path()).expect("version"),
         Some(harness_target_version())
     );
-    assert_eq!(harness_target_version(), 39);
+    assert_eq!(harness_target_version(), 40);
 
     let conn = connection(store);
     let index_sql: String = conn
@@ -242,9 +242,13 @@ fn migration_adds_stored_at_and_partial_index_and_keeps_rows() {
     let conn = Connection::open(&path).expect("opens old database");
     conn.pragma_update(None, "foreign_keys", "ON")
         .expect("pragma");
-    let before = &HARNESS_MIGRATIONS[..HARNESS_MIGRATIONS.len() - 1];
+    let before: Vec<_> = HARNESS_MIGRATIONS
+        .iter()
+        .copied()
+        .filter(|migration| migration.version <= 38)
+        .collect();
     assert_eq!(before.last().expect("previous last").version, 38);
-    migrate(&conn, "harness.db", &path, before, 1).expect("migrates up to 38");
+    migrate(&conn, "harness.db", &path, &before, 1).expect("migrates up to 38");
     let previous_columns: Vec<String> = conn
         .prepare("PRAGMA table_info(attachments)")
         .expect("info")
@@ -286,7 +290,12 @@ fn migration_adds_stored_at_and_partial_index_and_keeps_rows() {
         params![sha(1)],
     )
     .expect("old attachment");
-    let report = migrate(&conn, "harness.db", &path, HARNESS_MIGRATIONS, 2).expect("migrates");
+    let up_to_39: Vec<_> = HARNESS_MIGRATIONS
+        .iter()
+        .copied()
+        .filter(|migration| migration.version <= 39)
+        .collect();
+    let report = migrate(&conn, "harness.db", &path, &up_to_39, 2).expect("migrates");
     assert_eq!(report.version_after, 39);
     assert_eq!(report.applied.len(), 1);
     assert_eq!(report.applied[0].version, 39);

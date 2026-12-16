@@ -276,6 +276,11 @@ pub struct Agent {
     pub rag_top_k: u32,
     pub rag_cutoff: f64,
     pub jev_json: String,
+    pub avatar_sha256: Option<String>,
+    pub avatar_mime: Option<String>,
+    pub avatar_size_bytes: Option<u64>,
+    pub avatar_version: Option<String>,
+    pub avatar_border_color: Option<String>,
     pub version: u64,
     pub created_at: i64,
     pub updated_at: i64,
@@ -348,6 +353,23 @@ pub struct AgentChange {
     pub rag_top_k: Option<u32>,
     pub rag_cutoff: Option<f64>,
     pub jev_json: Option<String>,
+    pub avatar_border_color: Option<Option<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentAvatarMetadata {
+    pub sha256: String,
+    pub mime: String,
+    pub size_bytes: u64,
+    pub version: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentSummary {
+    pub id: AgentId,
+    pub name: String,
+    pub avatar_version: Option<String>,
+    pub avatar_border_color: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

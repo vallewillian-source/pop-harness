@@ -554,6 +554,7 @@ fn update(store: &Store, org: OrgId, configuration: &HarnessConfig, args: Update
         rag_top_k: args.rag_top_k,
         rag_cutoff: args.rag_min_score,
         jev_json: args.jev_json,
+        avatar_border_color: None,
     };
     let mut current = agent;
     if has_change {

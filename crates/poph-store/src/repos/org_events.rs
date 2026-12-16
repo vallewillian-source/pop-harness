@@ -17,6 +17,7 @@ pub const EVENT_ASSIGNMENT_CHANGED: &str = "assignment.changed";
 pub const EVENT_READ_UPDATED: &str = "read.updated";
 pub const EVENT_MESSAGE_REACTIONS: &str = "message.reactions";
 pub const EVENT_CONVERSATION_AVATAR: &str = "conversation.avatar";
+pub const EVENT_AGENT_AVATAR: &str = "agent.avatar";
 
 pub const LIMIT_EVENTS: usize = 1000;
 
