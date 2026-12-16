@@ -63,7 +63,7 @@ import {
 } from "@sofacoding/sofa-ui";
 import { departmentInitial, departmentTone } from "../departments/DepartmentAvatar";
 import type { TranslationKey } from "../../i18n/catalog";
-import type { UiModuleConfig } from "../../ui/config";
+import type { UiConfig, UiModuleConfig } from "../../ui/config";
 import {
     IconBookOpen,
     IconBotOutline,
@@ -336,6 +336,24 @@ export const POP_FLOW_NAV_ITEM: ShellNavItem = {
     route: (orgId) => shellRoute("flows", orgId),
     section: 1,
 };
+
+export function popFlowNavItem(
+    config: Pick<UiConfig, "pop_flow_label" | "pop_flow_section">,
+    locale: string,
+): ShellNavItem {
+    const section: ShellNavSection =
+        config.pop_flow_section === "management" ? 3 : 1;
+    const label =
+        config.pop_flow_label?.[locale] ?? config.pop_flow_label?.["en-US"];
+    if (label === undefined) return { ...POP_FLOW_NAV_ITEM, section };
+    return {
+        id: POP_FLOW_NAV_ITEM.id,
+        label,
+        icon: POP_FLOW_NAV_ITEM.icon,
+        route: POP_FLOW_NAV_ITEM.route,
+        section,
+    };
+}
 
 const MODULE_ICONS: Readonly<Record<string, ComponentType<SofaIconProps>>> = {
     "alert-circle": IconAlertCircle,

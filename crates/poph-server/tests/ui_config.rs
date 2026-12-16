@@ -199,6 +199,15 @@ async fn route_publishes_the_configured_values() {
                 url: "https://docs.example.com".to_owned(),
             }],
             pop_flow: true,
+            pop_flow_section: Some("management".to_owned()),
+            pop_flow_label: Some(
+                [
+                    ("en-US".to_owned(), "Example Flows".to_owned()),
+                    ("pt-BR".to_owned(), "Exemplo".to_owned()),
+                ]
+                .into_iter()
+                .collect(),
+            ),
             default_locale: "pt-BR".to_owned(),
             modules: vec![{
                 let mut module = UiModuleConfig::new(
@@ -247,6 +256,8 @@ async fn route_publishes_the_configured_values() {
             "auth_mode": "token",
             "pop_auth": false,
             "pop_flow": true,
+            "pop_flow_section": "management",
+            "pop_flow_label": { "en-US": "Example Flows", "pt-BR": "Exemplo" },
             "default_locale": "pt-BR",
             "max_file_bytes": 4_194_304,
             "modules": [{
@@ -352,4 +363,11 @@ async fn openapi_publishes_the_route_and_its_schema() {
         );
     }
     assert!(document["components"]["schemas"]["UiConfigJson"]["properties"]["modules"].is_object());
+    let config_schema = &document["components"]["schemas"]["UiConfigJson"];
+    for field in ["pop_flow_section", "pop_flow_label"] {
+        assert!(
+            config_schema["properties"][field].is_object(),
+            "field {field}"
+        );
+    }
 }

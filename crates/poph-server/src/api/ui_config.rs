@@ -35,6 +35,12 @@ pub struct UiConfigJson {
     pub pop_auth: bool,
     #[doc = " `[ui].pop_flow`: the Console mounts the opt-in POP Flow extension."]
     pub pop_flow: bool,
+    #[doc = " `[ui].pop_flow_section`: rail section key of the POP Flow item; `management` places the item in the Management group, omitted keeps the default placement."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pop_flow_section: Option<String>,
+    #[doc = " `[ui].pop_flow_label`: display label of the POP Flow item by locale, omitted keeps the Console default label."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pop_flow_label: Option<BTreeMap<String, String>>,
     #[doc = " `[ui].default_locale`: the Console default locale (`pt-BR` or `en-US`), empty when unset."]
     pub default_locale: String,
     #[doc = " Per-file size limit of conversation media (`[media] max_file_bytes`)."]
@@ -99,6 +105,8 @@ impl From<&UiConfig> for UiConfigJson {
             auth_mode: auth_mode_name(AuthMode::default()).to_owned(),
             pop_auth: false,
             pop_flow: config.pop_flow,
+            pop_flow_section: config.pop_flow_section.clone(),
+            pop_flow_label: config.pop_flow_label.clone(),
             default_locale: config.default_locale.clone(),
             max_file_bytes: poph_types::config::MEDIA_DEFAULT_MAX_FILE_BYTES,
             modules: config.modules.iter().map(UiModuleJson::from).collect(),
@@ -275,6 +283,15 @@ mod tests {
                 url: "https://docs.example.com".to_owned(),
             }],
             pop_flow: true,
+            pop_flow_section: Some("management".to_owned()),
+            pop_flow_label: Some(
+                [
+                    ("en-US".to_owned(), "Example Flows".to_owned()),
+                    ("pt-BR".to_owned(), "Exemplo".to_owned()),
+                ]
+                .into_iter()
+                .collect(),
+            ),
             default_locale: "pt-BR".to_owned(),
             modules: vec![{
                 let mut module = UiModuleConfig::new(
@@ -312,6 +329,18 @@ mod tests {
             }]
         );
         assert!(body.pop_flow);
+        assert_eq!(body.pop_flow_section, Some("management".to_owned()));
+        assert_eq!(
+            body.pop_flow_label,
+            Some(
+                [
+                    ("en-US".to_owned(), "Example Flows".to_owned()),
+                    ("pt-BR".to_owned(), "Exemplo".to_owned()),
+                ]
+                .into_iter()
+                .collect()
+            )
+        );
         assert_eq!(body.default_locale, "pt-BR");
         assert_eq!(
             body.modules,
@@ -357,6 +386,16 @@ mod tests {
         assert_eq!(body.modules[0].section, None);
         let text = serde_json::to_string(&body).expect("json");
         assert!(!text.contains("\"section\""), "body: {text}");
+    }
+
+    #[test]
+    fn pop_flow_overrides_are_omitted_when_none_is_configured() {
+        let body = UiConfigJson::from(&UiConfig::default());
+        assert_eq!(body.pop_flow_section, None);
+        assert_eq!(body.pop_flow_label, None);
+        let text = serde_json::to_string(&body).expect("json");
+        assert!(!text.contains("pop_flow_section"), "body: {text}");
+        assert!(!text.contains("pop_flow_label"), "body: {text}");
     }
 
     #[test]

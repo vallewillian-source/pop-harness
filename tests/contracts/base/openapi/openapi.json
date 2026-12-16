@@ -4776,6 +4776,26 @@
             "description": "`[ui].pop_flow`: the Console mounts the opt-in POP Flow extension.",
             "type": "boolean"
           },
+          "pop_flow_label": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "`[ui].pop_flow_label`: display label of the POP Flow item by locale, omitted keeps the Console default label.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "pop_flow_section": {
+            "description": "`[ui].pop_flow_section`: rail section key of the POP Flow item; `management` places the item in the Management group, omitted keeps the default placement.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "product_name": {
             "description": "Product name shown by the Console.",
             "type": "string"
@@ -4889,6 +4909,13 @@
           "route": {
             "description": "One path segment under `/orgs/:orgId/`.",
             "type": "string"
+          },
+          "section": {
+            "description": "Rail section key of the module; `management` places the item in the Management group, omitted keeps the default placement.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [

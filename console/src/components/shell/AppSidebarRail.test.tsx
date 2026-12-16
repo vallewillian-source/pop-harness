@@ -40,6 +40,7 @@ const state = vi.hoisted(() => ({
     switchOrganization: async (): Promise<void> => undefined,
     onOrgSwitchError: (_kind: string): void => undefined,
     moduleDiscoveries: {} as Record<string, { status: string }>,
+    popFlowAvailable: false,
 }));
 
 vi.mock("../../session/Session", () => ({
@@ -68,6 +69,10 @@ vi.mock("../../extensions/modules/ModuleProvider", () => ({
         },
         openCase: async () => undefined,
     }),
+}));
+
+vi.mock("../../extensions/popFlow", () => ({
+    usePopFlow: () => ({ available: state.popFlowAvailable }),
 }));
 
 vi.mock("../health", () => ({
@@ -167,6 +172,7 @@ beforeEach(() => {
     state.switchOrganization = vi.fn(async () => undefined);
     state.onOrgSwitchError = vi.fn();
     state.moduleDiscoveries = {};
+    state.popFlowAvailable = false;
 });
 
 afterEach(() => {
@@ -324,6 +330,36 @@ describe("AppSidebarRail panel", () => {
         expect(documentation).toHaveAttribute("href", "https://docs.example.com");
         expect(documentation).toHaveAttribute("target", "_blank");
         expect(documentation).toHaveAttribute("rel", "noopener noreferrer");
+    });
+
+    it("shows the POP Flow item with the default label in the first group", () => {
+        state.popFlowAvailable = true;
+        build({ ...DEFAULT_UI_CONFIG, pop_flow: true });
+
+        const label = translate("navigation.popFlow");
+        const link = screen.getByRole("link", { name: label });
+        expect(link).toHaveAttribute("href", "/orgs/org_1/flows");
+        const order = labels();
+        expect(order.indexOf(label)).toBeGreaterThan(order.indexOf("Channels"));
+        expect(order.indexOf(label)).toBeLessThan(order.indexOf("Catalog"));
+    });
+
+    it("shows the POP Flow item with the configured label in the management group", () => {
+        state.popFlowAvailable = true;
+        build({
+            ...DEFAULT_UI_CONFIG,
+            pop_flow: true,
+            pop_flow_section: "management",
+            pop_flow_label: { "en-US": "Example Flows", "pt-BR": "Exemplo" },
+        });
+
+        const link = screen.getByRole("link", { name: "Example Flows" });
+        expect(link).toHaveAttribute("href", "/orgs/org_1/flows");
+        expect(screen.getByText("MANAGEMENT")).toBeInTheDocument();
+        const order = labels();
+        expect(order.indexOf("Example Flows")).toBeGreaterThan(order.indexOf("Channels"));
+        expect(order.indexOf("Example Flows")).toBeGreaterThan(order.indexOf("Company"));
+        expect(order.indexOf("Example Flows")).toBeGreaterThan(order.indexOf("Catalog"));
     });
 
     it("opens the organisation switcher when the session can switch", async () => {

@@ -1047,7 +1047,9 @@ name	plans_url	published json field: plans_url
 name	plugin	published binary: plugin
 name	pop_auth	published json field: pop_auth
 name	pop_flow	published json field: pop_flow
+name	pop_flow_label	published json field: pop_flow_label
 name	pop_flow_publications	published table: pop_flow_publications
+name	pop_flow_section	published json field: pop_flow_section
 name	poph	published binary: poph
 name	POPH_ACCEPTANCE_DIR	published environment variable: POPH_ACCEPTANCE_DIR
 name	poph_agents_loaded	published metric: poph_agents_loaded
@@ -1288,6 +1290,7 @@ name	search	published json field: search
 name	SearchCapabilityJson	published openapi schema: SearchCapabilityJson
 name	secrets	published plugin protocol: secrets
 name	secrets_enc	published column: secrets_enc
+name	section	published json field: section
 name	semantic_equality	published json field: semantic_equality
 name	sender	published plugin protocol: sender
 name	sent_at	published column: sent_at

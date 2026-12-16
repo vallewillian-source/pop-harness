@@ -22,6 +22,8 @@ const FULL: UiConfig = {
     auth_mode: "external",
     pop_auth: true,
     pop_flow: true,
+    pop_flow_section: "management",
+    pop_flow_label: { "en-US": "Example Flows", "pt-BR": "Exemplo" },
     default_locale: "pt-BR",
     max_file_bytes: 10_000_000,
     modules: [
@@ -112,6 +114,58 @@ describe("parseUiConfig", () => {
         expect(parseUiConfig({ pop_flow: false }).pop_flow).toBe(false);
         expect(parseUiConfig({ pop_flow: "true" }).pop_flow).toBe(false);
         expect(parseUiConfig({}).pop_flow).toBe(false);
+    });
+
+    it("keeps a valid POP Flow section and label override", () => {
+        const config = parseUiConfig({
+            pop_flow_section: "management",
+            pop_flow_label: { "en-US": "Example Flows", "pt-BR": "Exemplo" },
+        });
+        expect(config.pop_flow_section).toBe("management");
+        expect(config.pop_flow_label).toEqual({
+            "en-US": "Example Flows",
+            "pt-BR": "Exemplo",
+        });
+        expect(
+            parseUiConfig({ pop_flow_label: { "pt-BR": "Exemplo" } }).pop_flow_label,
+        ).toEqual({ "pt-BR": "Exemplo" });
+        expect(parseUiConfig({ pop_flow_label: {} }).pop_flow_label).toEqual({});
+    });
+
+    it("ignores an invalid POP Flow section and keeps the default placement", () => {
+        expect(parseUiConfig({}).pop_flow_section).toBeUndefined();
+        expect(parseUiConfig({ pop_flow_section: "management" }).pop_flow_section).toBe(
+            "management",
+        );
+        expect(parseUiConfig({ pop_flow_section: "top" }).pop_flow_section).toBeUndefined();
+        expect(parseUiConfig({ pop_flow_section: "" }).pop_flow_section).toBeUndefined();
+        expect(parseUiConfig({ pop_flow_section: 3 }).pop_flow_section).toBeUndefined();
+        expect(parseUiConfig({ pop_flow_section: null }).pop_flow_section).toBeUndefined();
+    });
+
+    it("ignores an invalid POP Flow label override as a whole", () => {
+        expect(parseUiConfig({}).pop_flow_label).toBeUndefined();
+        expect(parseUiConfig({ pop_flow_label: "Example Flows" }).pop_flow_label).toBeUndefined();
+        expect(
+            parseUiConfig({ pop_flow_label: { "fr-FR": "Exemple" } }).pop_flow_label,
+        ).toBeUndefined();
+        expect(
+            parseUiConfig({ pop_flow_label: { "en-US": "" } }).pop_flow_label,
+        ).toBeUndefined();
+        expect(
+            parseUiConfig({ pop_flow_label: { "en-US": "   " } }).pop_flow_label,
+        ).toBeUndefined();
+        expect(
+            parseUiConfig({ pop_flow_label: { "en-US": 7 } }).pop_flow_label,
+        ).toBeUndefined();
+        expect(
+            parseUiConfig({ pop_flow_label: { "en-US": "x".repeat(81) } }).pop_flow_label,
+        ).toBeUndefined();
+        expect(
+            parseUiConfig({
+                pop_flow_label: { "en-US": "Example Flows", "pt-BR": "" },
+            }).pop_flow_label,
+        ).toBeUndefined();
     });
 
     it("reads max_file_bytes and falls back to the default for invalid values", () => {

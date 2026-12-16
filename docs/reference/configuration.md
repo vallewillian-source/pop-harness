@@ -306,6 +306,13 @@ them when it loads. The effect of each key on the screen is in [`console.md`](co
   account-mode session discovers the module manifest, exchanges a Flow-scoped credential for the active
   organization and checks the tenant capability before showing the module. The flag carries no token, no
   remote URL and no module lookup at server boot.
+- `pop_flow_section` (optional) places the POP Flow rail item; only `management` is accepted, as with a
+  module `section`, and omitted it keeps its default placement. Any other value fails startup validation.
+- `pop_flow_label` (optional) is a table by locale (`en-US` and/or `pt-BR`, each value from 1 to 80
+  characters) with the POP Flow rail item label. The Console uses the active locale entry, then the
+  `en-US` entry, then its own translated default; omitted, the item keeps the translated default. An
+  unsupported locale or an empty or overlong value fails startup validation; an invalid value in the
+  published configuration is ignored by the Console.
 - `modules` (default empty) declares generic Console modules under `[[ui.modules]]`. Each entry carries
   `id` (a slug: lowercase letters, digits and `-`, starting with a letter, up to 64 characters), `route`
   (one slug segment under `/orgs/:orgId/`), `label` (a table by locale; `en-US` is required, `pt-BR` is also

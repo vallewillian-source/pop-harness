@@ -7,6 +7,7 @@ import {
     isShellNavActive,
     moduleNavItems,
     POP_FLOW_NAV_ITEM,
+    popFlowNavItem,
     shellRoute,
     SHELL_NAV,
     SHELL_NAV_ADVANCED,
@@ -223,6 +224,75 @@ describe("shell navigation", () => {
             isShellNavActive(POP_FLOW_NAV_ITEM, "/orgs/org_1/flows/draft_1", "org_1"),
         ).toBe(true);
         expect(isShellNavActive(POP_FLOW_NAV_ITEM, "/orgs/org_1/agents", "org_1")).toBe(false);
+    });
+
+    it("keeps the default POP Flow item when no override is configured", () => {
+        const item = popFlowNavItem({}, "en-US");
+        expect(item).toEqual(POP_FLOW_NAV_ITEM);
+        expect(item.id).toBe("flows");
+        expect(item.labelKey).toBe("navigation.popFlow");
+        expect(item.label).toBeUndefined();
+        expect(item.section).toBe(1);
+        expect(item.route("org_1")).toBe("/orgs/org_1/flows");
+        expect(popFlowNavItem({ pop_flow_label: {} }, "pt-BR")).toEqual(POP_FLOW_NAV_ITEM);
+    });
+
+    it("places the POP Flow item in the management section with the management override", () => {
+        const item = popFlowNavItem({ pop_flow_section: "management" }, "en-US");
+        const managedModule = moduleNavItems(
+            [
+                {
+                    id: "managed-mod",
+                    route: "managed",
+                    label: { "en-US": "Managed" },
+                    icon: "grid",
+                    assets: "/_managed-mod/",
+                    api: "/v1/managed-mod/",
+                    credential: "session",
+                    section: "management",
+                },
+            ],
+            { "managed-mod": { status: "ready" } },
+            "en-US",
+        )[0];
+        expect(item.section).toBe(3);
+        expect(item.section).toBe(managedModule?.section);
+        expect(item.labelKey).toBe("navigation.popFlow");
+        expect(isShellNavActive(item, "/orgs/org_1/flows", "org_1")).toBe(true);
+        expect(isShellNavActive(item, "/orgs/org_1/flows/draft_1", "org_1")).toBe(true);
+    });
+
+    it("uses the label override for the active locale with an en-US fallback", () => {
+        const config = {
+            pop_flow_label: { "en-US": "Example Flows", "pt-BR": "Exemplo" },
+        };
+        expect(popFlowNavItem(config, "pt-BR").label).toBe("Exemplo");
+        expect(popFlowNavItem(config, "en-US").label).toBe("Example Flows");
+        expect(popFlowNavItem(config, "fr-FR").label).toBe("Example Flows");
+        expect(popFlowNavItem(config, "fr-FR").labelKey).toBeUndefined();
+        expect(popFlowNavItem(config, "en-US").route("org_1")).toBe("/orgs/org_1/flows");
+        expect(popFlowNavItem(config, "en-US").icon).toBe(POP_FLOW_NAV_ITEM.icon);
+    });
+
+    it("falls back to the i18n default label when the override has no matching locale", () => {
+        const item = popFlowNavItem(
+            { pop_flow_label: { "pt-BR": "Exemplo" } },
+            "en-US",
+        );
+        expect(item.label).toBeUndefined();
+        expect(item.labelKey).toBe("navigation.popFlow");
+        expect(item.section).toBe(1);
+
+        const managed = popFlowNavItem(
+            {
+                pop_flow_label: { "pt-BR": "Exemplo" },
+                pop_flow_section: "management",
+            },
+            "en-US",
+        );
+        expect(managed.label).toBeUndefined();
+        expect(managed.labelKey).toBe("navigation.popFlow");
+        expect(managed.section).toBe(3);
     });
 });
 
