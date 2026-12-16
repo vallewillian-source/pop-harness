@@ -1,6 +1,17 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import {
+    useCallback,
+    useEffect,
+    useLayoutEffect,
+    useRef,
+    useState,
+    type CSSProperties,
+    type KeyboardEvent,
+    type RefObject,
+} from "react";
+import { createPortal } from "react-dom";
 import { useI18n } from "../../../i18n";
 import { sameEmoji } from "../conversationData";
+import { placeReactionBar, type PopoverAlign, type PopoverPlacement } from "./placement";
 
 export const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"] as const;
 
@@ -9,13 +20,53 @@ export type QuickReactionsProps = {
     onChoose: (emoji: string) => void;
     onMore: () => void;
     onClose: () => void;
+    anchorRef?: RefObject<HTMLElement | null>;
+    align?: PopoverAlign;
 };
 
-export function QuickReactions({ currentEmoji, onChoose, onMore, onClose }: QuickReactionsProps) {
+export function QuickReactions({
+    currentEmoji,
+    onChoose,
+    onMore,
+    onClose,
+    anchorRef,
+    align = "start",
+}: QuickReactionsProps) {
     const { translate: t } = useI18n();
     const [focusIndex, setFocusIndex] = useState(0);
+    const [placement, setPlacement] = useState<PopoverPlacement | null>(null);
     const barRef = useRef<HTMLDivElement | null>(null);
     const count = QUICK_REACTIONS.length + 1;
+
+    const measure = useCallback(() => {
+        const anchor = anchorRef?.current;
+        const bar = barRef.current;
+        if (anchor === null || anchor === undefined || bar === null) return;
+        const rect = anchor.getBoundingClientRect();
+        setPlacement(
+            placeReactionBar(
+                { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
+                { width: bar.offsetWidth, height: bar.offsetHeight },
+                { width: window.innerWidth, height: window.innerHeight },
+                align,
+            ),
+        );
+    }, [anchorRef, align]);
+
+    useLayoutEffect(() => {
+        if (anchorRef === undefined) return;
+        measure();
+    }, [anchorRef, measure]);
+
+    useEffect(() => {
+        if (anchorRef === undefined) return;
+        window.addEventListener("resize", measure);
+        window.addEventListener("scroll", measure, true);
+        return () => {
+            window.removeEventListener("resize", measure);
+            window.removeEventListener("scroll", measure, true);
+        };
+    }, [anchorRef, measure]);
 
     useEffect(() => {
         const timer = globalThis.setTimeout(() => {
@@ -65,12 +116,24 @@ export function QuickReactions({ currentEmoji, onChoose, onMore, onClose }: Quic
         }
     };
 
-    return (
+    const portalStyle: CSSProperties | undefined =
+        anchorRef === undefined
+            ? undefined
+            : placement === null
+              ? { visibility: "hidden", top: 0, left: 0 }
+              : { top: placement.top, left: placement.left };
+
+    const bar = (
         <div
             ref={barRef}
-            className="poph-quick-reactions"
+            className={
+                anchorRef === undefined
+                    ? "poph-quick-reactions"
+                    : "poph-quick-reactions poph-quick-reactions--portal"
+            }
             role="toolbar"
             aria-label={t("conversation.reactions.quickBar")}
+            style={portalStyle}
             onKeyDown={onKeyDown}
         >
             {QUICK_REACTIONS.map((emoji, index) => {
@@ -108,4 +171,7 @@ export function QuickReactions({ currentEmoji, onChoose, onMore, onClose }: Quic
             </button>
         </div>
     );
+
+    if (anchorRef === undefined) return bar;
+    return createPortal(bar, document.body);
 }

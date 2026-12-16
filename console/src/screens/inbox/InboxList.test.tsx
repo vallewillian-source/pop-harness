@@ -292,7 +292,7 @@ describe("Inbox list", () => {
             screen.getByRole("button", { name: /Channel: WhatsApp/ }),
         ).toBeInTheDocument();
         expect(
-            screen.getByRole("button", { name: "Unread — Clear" }),
+            screen.getByRole("button", { name: "Remove filter Unread" }),
         ).toBeInTheDocument();
 
         await user.click(screen.getByRole("button", { name: /Channel: WhatsApp/ }));
@@ -307,7 +307,7 @@ describe("Inbox list", () => {
         await user.click(screen.getByRole("button", { name: "Clear" }));
 
         await waitFor(() => {
-            expect(screen.queryByRole("button", { name: "Unread — Clear" })).toBeNull();
+            expect(screen.queryByRole("button", { name: "Remove filter Unread" })).toBeNull();
         });
     });
 
@@ -345,6 +345,38 @@ describe("Inbox list", () => {
             ).toHaveLength(1);
         });
         expect(screen.queryByText("Conversation opened")).toBeNull();
+    });
+
+    it("opens the context menu on a right-click and closes the conversation for real", async () => {
+        const user = userEvent.setup();
+        const server = installPage();
+        server.respond("POST", "/admin/v1/orgs/org_1/conversations/conv_q1/close", {
+            status: 200,
+            body: { ...QUEUE_OLD, status: "closed" },
+        });
+        server.install();
+        build();
+
+        await screen.findByText("Ana Old");
+        const row = document.querySelector('[data-conversation-id="conv_q1"]') as HTMLElement;
+        const handled = fireEvent.contextMenu(row, { clientX: 120, clientY: 140 });
+        expect(handled).toBe(false);
+
+        const menu = await screen.findByRole("menu", { name: "Conversation actions" });
+        expect(within(menu).getByRole("menuitem", { name: "Take over conversation" })).toBeInTheDocument();
+        expect(within(menu).getByRole("menuitem", { name: "Assign" })).toBeInTheDocument();
+        expect(within(menu).getByRole("menuitem", { name: "Close" })).toBeInTheDocument();
+        expect(within(menu).queryByRole("menuitem", { name: "Reopen" })).toBeNull();
+        expect(within(menu).queryByRole("menuitem", { name: "Hand back to assistant" })).toBeNull();
+
+        await user.click(within(menu).getByRole("menuitem", { name: "Close" }));
+
+        await waitFor(() => {
+            expect(
+                server.callsFor("POST", "/admin/v1/orgs/org_1/conversations/conv_q1/close"),
+            ).toHaveLength(1);
+        });
+        expect(screen.queryByRole("menu")).toBeNull();
     });
 
     it("moves the selection with the keyboard and opens with Enter", async () => {

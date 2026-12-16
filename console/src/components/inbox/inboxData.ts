@@ -11,6 +11,11 @@ import {
     type InboxPage,
     type InboxQuery,
 } from "../../api/inbox";
+import {
+    ORG_EVENT_MESSAGE_CREATED,
+    ORG_EVENT_READ_UPDATED,
+    type OrgEvent,
+} from "../../api/events";
 import type { TranslationKey } from "../../i18n/catalog";
 import type { TranslationParams } from "../../i18n/types";
 
@@ -254,6 +259,46 @@ export type InboxListState = {
     nextCursor: string | null;
 };
 
+export function applyInboxEvent(
+    state: InboxListState,
+    event: OrgEvent,
+    actorId: string | null,
+): InboxListState {
+    const conversationId = event.conversationId;
+    if (conversationId === null) return state;
+    let delta = 0;
+    let makeUnread: ((current: number) => number) | null = null;
+    if (event.kind === ORG_EVENT_MESSAGE_CREATED) {
+        if (event.data["direction"] !== "in") return state;
+        delta = 1;
+        makeUnread = (current) => current + 1;
+    } else if (event.kind === ORG_EVENT_READ_UPDATED) {
+        const reader = event.data["actor_id"];
+        if (actorId !== null && typeof reader === "string" && !sameActor(reader, actorId)) {
+            return state;
+        }
+        makeUnread = () => 0;
+    } else {
+        return state;
+    }
+    let changed = false;
+    const items = state.items.map((item) => {
+        if (item.id !== conversationId) return item;
+        const current = item.unread ?? 0;
+        const next = makeUnread !== null ? makeUnread(current) : current;
+        if (next === current) return item;
+        changed = true;
+        delta = (next > 0 ? 1 : 0) - (current > 0 ? 1 : 0);
+        return { ...item, unread: next };
+    });
+    if (!changed) return state;
+    const counts =
+        state.counts === null
+            ? null
+            : { ...state.counts, unread: Math.max(0, state.counts.unread + delta) };
+    return { ...state, items, counts };
+}
+
 export type UseInboxConversations = InboxListState & {
     loading: boolean;
     loadingMore: boolean;
@@ -261,6 +306,7 @@ export type UseInboxConversations = InboxListState & {
     reload: () => void;
     refresh: () => void;
     loadMore: () => void;
+    applyEvent: (event: OrgEvent, actorId: string | null) => void;
     applyAvatar: (
         conversationId: string,
         kind: ConversationAvatarKind,
@@ -359,6 +405,10 @@ export function useInboxConversations(
             });
     }, [orgId, query, state.nextCursor, loadingMore]);
 
+    const applyEvent = useCallback((event: OrgEvent, actorId: string | null) => {
+        setState((previous) => applyInboxEvent(previous, event, actorId));
+    }, []);
+
     const applyAvatar = useCallback(
         (conversationId: string, kind: ConversationAvatarKind, version: string | null) => {
             setState((previous) => {
@@ -396,6 +446,7 @@ export function useInboxConversations(
         reload,
         refresh,
         loadMore,
+        applyEvent,
         applyAvatar,
         applyAgentAvatar,
     };

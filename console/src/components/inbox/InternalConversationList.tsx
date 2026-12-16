@@ -93,6 +93,7 @@ function InternalRow({
                         className="poph-conv-item__avatar"
                         name={title === "" ? "?" : title}
                         size={32}
+                        identity="members"
                     />
                     {group && (
                         <span

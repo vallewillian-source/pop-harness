@@ -264,4 +264,43 @@ describe("conversation message reactions", () => {
         });
         expect(screen.queryByRole("toolbar")).toBeNull();
     });
+
+    it("clamps the quick bar inside a 390px viewport for a right-side message near the top", async () => {
+        const rectSpy = vi
+            .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+            .mockReturnValue({
+                left: 340,
+                top: 24,
+                right: 382,
+                bottom: 56,
+                width: 42,
+                height: 32,
+                x: 340,
+                y: 24,
+                toJSON: () => ({}),
+            } as DOMRect);
+        const widthSpy = vi
+            .spyOn(window, "innerWidth", "get")
+            .mockReturnValue(390);
+        const heightSpy = vi
+            .spyOn(window, "innerHeight", "get")
+            .mockReturnValue(844);
+        try {
+            build({ direction: "out", origin: "agent", role: "assistant", author_name: "Bia" });
+            await userEvent.setup().click(
+                screen.getByRole("button", { name: "React to Bia's message" }),
+            );
+            const bar = screen.getByRole("toolbar", { name: "Quick reactions" }) as HTMLElement;
+            expect(bar.classList.contains("poph-quick-reactions--portal")).toBe(true);
+            const left = Number.parseFloat(bar.style.left);
+            const top = Number.parseFloat(bar.style.top);
+            expect(left).toBeGreaterThanOrEqual(8);
+            expect(left).toBeLessThanOrEqual(390 - 8);
+            expect(top).toBeGreaterThanOrEqual(8);
+        } finally {
+            rectSpy.mockRestore();
+            widthSpy.mockRestore();
+            heightSpy.mockRestore();
+        }
+    });
 });

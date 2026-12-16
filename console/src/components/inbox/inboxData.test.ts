@@ -20,11 +20,13 @@ vi.mock("../../api/structure", () => ({
 
 import {
     EMPTY_INBOX_FILTERS,
+    applyInboxEvent,
     buildInboxQuery,
     inboxCounts,
     partitionInbox,
     useInboxConversations,
     type InboxFilters,
+    type InboxListState,
 } from "./inboxData";
 
 function conversation(id: string, unread = 0): InboxConversation {
@@ -142,5 +144,143 @@ describe("useInboxConversations refresh", () => {
         });
         expect(result.current.items[0]?.id).toBe("conv_new");
         expect(result.current.counts?.unread).toBe(1);
+    });
+});
+
+describe("applyInboxEvent unread seam", () => {
+    function state(): InboxListState {
+        return {
+            items: [conversation("conv_1", 2), conversation("conv_2", 0)],
+            counts: { all: 2, queue: 0, mine: 0, ai: 2, unread: 1 },
+            nextCursor: null,
+        };
+    }
+
+    it("increments the item and total unread on an incoming message without a refetch", () => {
+        const before = state();
+        const after = applyInboxEvent(
+            before,
+            {
+                id: 10,
+                kind: "message.created",
+                conversationId: "conv_2",
+                data: { direction: "in", conversation_id: "conv_2" },
+            },
+            "actor_1",
+        );
+        expect(after.items[1]?.unread).toBe(1);
+        expect(after.items[0]?.unread).toBe(2);
+        expect(after.counts?.unread).toBe(2);
+        expect(before.items[1]?.unread).toBe(0);
+        const again = applyInboxEvent(
+            after,
+            {
+                id: 17,
+                kind: "message.created",
+                conversationId: "conv_2",
+                data: { direction: "in", conversation_id: "conv_2" },
+            },
+            "actor_1",
+        );
+        expect(again.items[1]?.unread).toBe(2);
+        expect(again.counts?.unread).toBe(2);
+    });
+
+    it("ignores outbound messages and unknown conversations", () => {
+        const before = state();
+        expect(
+            applyInboxEvent(
+                before,
+                {
+                    id: 11,
+                    kind: "message.created",
+                    conversationId: "conv_2",
+                    data: { direction: "out", conversation_id: "conv_2" },
+                },
+                "actor_1",
+            ),
+        ).toBe(before);
+        expect(
+            applyInboxEvent(
+                before,
+                {
+                    id: 12,
+                    kind: "message.created",
+                    conversationId: "conv_missing",
+                    data: { direction: "in", conversation_id: "conv_missing" },
+                },
+                "actor_1",
+            ),
+        ).toBe(before);
+    });
+
+    it("clears the item and total unread on my own read.updated", () => {
+        const after = applyInboxEvent(
+            state(),
+            {
+                id: 13,
+                kind: "read.updated",
+                conversationId: "conv_1",
+                data: { actor_id: "actor_1", conversation_id: "conv_1" },
+            },
+            "actor_1",
+        );
+        expect(after.items[0]?.unread).toBe(0);
+        expect(after.counts?.unread).toBe(0);
+    });
+
+    it("keeps my unread when another actor reads the conversation", () => {
+        const before = state();
+        expect(
+            applyInboxEvent(
+                before,
+                {
+                    id: 14,
+                    kind: "read.updated",
+                    conversationId: "conv_1",
+                    data: { actor_id: "actor_2", conversation_id: "conv_1" },
+                },
+                "actor_1",
+            ),
+        ).toBe(before);
+    });
+
+    it("applies through the hook immediately and does not refetch the list", async () => {
+        api.listConversations.mockResolvedValue(page([conversation("conv_1", 0)], 0));
+        const { result } = renderHook(() =>
+            useInboxConversations("org_1", EMPTY_INBOX_FILTERS),
+        );
+        await waitFor(() => expect(result.current.loading).toBe(false));
+        const calls = api.listConversations.mock.calls.length;
+
+        act(() => {
+            result.current.applyEvent(
+                {
+                    id: 15,
+                    kind: "message.created",
+                    conversationId: "conv_1",
+                    data: { direction: "in", conversation_id: "conv_1" },
+                },
+                "actor_1",
+            );
+        });
+        expect(result.current.items[0]?.unread).toBe(1);
+        expect(result.current.counts?.unread).toBe(1);
+        expect(api.listConversations.mock.calls.length).toBe(calls);
+
+        act(() => {
+            result.current.applyEvent(
+                {
+                    id: 16,
+                    kind: "read.updated",
+                    conversationId: "conv_1",
+                    data: { actor_id: "actor_1", conversation_id: "conv_1" },
+                },
+                "actor_1",
+            );
+        });
+        expect(result.current.items[0]?.unread).toBe(0);
+        expect(result.current.counts?.unread).toBe(0);
+        expect(api.listConversations.mock.calls.length).toBe(calls);
     });
 });

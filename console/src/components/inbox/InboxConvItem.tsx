@@ -42,6 +42,11 @@ export type InboxConvItemProps = {
     typing?: boolean;
     assuming?: boolean;
     onAssume?: (conversation: InboxConversation) => void;
+    onContextMenu?: (
+        conversation: InboxConversation,
+        point: { x: number; y: number },
+        target: HTMLElement,
+    ) => boolean;
 };
 
 type Translate = ReturnType<typeof useI18n>["translate"];
@@ -89,6 +94,7 @@ export function InboxConvItem({
     typing = false,
     assuming = false,
     onAssume,
+    onContextMenu,
 }: InboxConvItemProps) {
     const { translate: t } = useI18n();
     const avatarSrc = useAvatarSource({
@@ -136,7 +142,19 @@ export function InboxConvItem({
         .join(" ");
 
     return (
-        <li className={liClassName} data-conversation-id={conversation.id}>
+        <li
+            className={liClassName}
+            data-conversation-id={conversation.id}
+            onContextMenu={(event) => {
+                if (onContextMenu === undefined) return;
+                const handled = onContextMenu(
+                    conversation,
+                    { x: event.clientX, y: event.clientY },
+                    event.currentTarget,
+                );
+                if (handled) event.preventDefault();
+            }}
+        >
             <Link
                 to={to}
                 className="poph-conv-item__row"

@@ -242,6 +242,17 @@ describe("InternalConversationList", () => {
         ).toBeInTheDocument();
     });
 
+    it("gives internal-user avatars the members identity border treatment", async () => {
+        install();
+        build();
+
+        expect(await screen.findByText("Reception shift")).toBeInTheDocument();
+        const avatar = row("conv_g").querySelector(".poph-conv-item__avatar") as HTMLElement;
+        expect(avatar).not.toBeNull();
+        expect(avatar.classList.contains("poph-avatar--plain")).toBe(false);
+        expect(avatar.style.getPropertyValue("--pop-screen-identity")).toContain("members");
+    });
+
     it("shows the last message preview without opening the conversation", async () => {
         const fake = install();
         build();

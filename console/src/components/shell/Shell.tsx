@@ -13,7 +13,7 @@ import { consumeOrgNotice, type OrgSwitchErrorKind } from "../../session/organiz
 import { ConsoleModeProvider } from "./mode";
 import { homeCounts, useHomeData } from "./homeData";
 import { AppSidebarRail } from "./AppSidebarRail";
-import { ORG_EVENT_ASSIGNMENT_CHANGED, ORG_EVENT_MESSAGE_CREATED, ORG_EVENT_READ_UPDATED } from "../../api/events";
+import { ORG_EVENT_ASSIGNMENT_CHANGED, ORG_EVENT_CONVERSATION_UPDATED, ORG_EVENT_MESSAGE_CREATED, ORG_EVENT_READ_UPDATED } from "../../api/events";
 import {
     loadDepartmentCounts,
     loadUnreadConversationCount,
@@ -152,6 +152,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     const countsRequest = useRef(0);
     const unreadRequest = useRef(0);
     const processedEvent = useRef(0);
+    const refreshTimer = useRef<number | undefined>(undefined);
 
     const loadDepartments = useCallback(() => {
         listStructure("department", orgId)
@@ -268,15 +269,22 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
             (event) =>
                 event.kind === ORG_EVENT_MESSAGE_CREATED ||
                 event.kind === ORG_EVENT_READ_UPDATED ||
-                event.kind === ORG_EVENT_ASSIGNMENT_CHANGED,
+                event.kind === ORG_EVENT_ASSIGNMENT_CHANGED ||
+                event.kind === ORG_EVENT_CONVERSATION_UPDATED,
         );
         if (!relevant) return;
-        const timer = globalThis.setTimeout(() => {
+        if (refreshTimer.current !== undefined) globalThis.clearTimeout(refreshTimer.current);
+        refreshTimer.current = globalThis.setTimeout(() => {
             refreshDepartmentCounts();
             refreshUnreadConversations();
         }, 200);
-        return () => globalThis.clearTimeout(timer);
     }, [eventsSnapshot, refreshDepartmentCounts, refreshUnreadConversations]);
+    useEffect(
+        () => () => {
+            if (refreshTimer.current !== undefined) globalThis.clearTimeout(refreshTimer.current);
+        },
+        [],
+    );
 
     const sidebarDepartments = useMemo<ShellNavDepartment[]>(() => {
         const names = new Map(

@@ -95,6 +95,14 @@
     box-shadow: var(--pop-shadow-floating);
 }
 
+.poph-quick-reactions--portal {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 60;
+    max-width: calc(100vw - 16px);
+}
+
 .poph-conv-msg--in .poph-quick-reactions {
     left: 0;
 }

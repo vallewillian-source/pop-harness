@@ -13,10 +13,18 @@ import {
     SofaFilterToggle,
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
-import { takeoverConversation } from "../../api/conversation";
+import {
+    assignConversation,
+    closeConversation,
+    handbackConversation,
+    reopenConversation,
+    takeoverConversation,
+} from "../../api/conversation";
+import type { InboxConversation } from "../../api/inbox";
 import { useAffordance } from "../../assistant";
 import {
     ORG_EVENT_ASSIGNMENT_CHANGED,
+    ORG_EVENT_CONVERSATION_UPDATED,
     ORG_EVENT_MESSAGE_CREATED,
     ORG_EVENT_READ_UPDATED,
     parseAvatarEvent,
@@ -25,6 +33,10 @@ import {
 import { useOrgEvents } from "../../hooks/useOrgEvents";
 import { useI18n } from "../../i18n";
 import { useSession } from "../../session/Session";
+import { ConversationAssignDialog } from "../../components/inbox/ConversationAssignDialog";
+import { ConversationContextMenu } from "../../components/inbox/ConversationContextMenu";
+import { conversationMenuActions, type ConversationMenuActionId } from "../../components/inbox/conversationMenu";
+import { conversationAbilities } from "../../components/inbox/conversationData";
 import { InboxConvItem } from "../../components/inbox/InboxConvItem";
 import { InboxFilterDrawer } from "../../components/inbox/InboxFilterDrawer";
 import { InboxListHeader } from "../../components/inbox/InboxListHeader";
@@ -117,6 +129,15 @@ function ExternalInboxList() {
     const [assumingId, setAssumingId] = useState<string | null>(null);
     const [actionError, setActionError] = useState<string | null>(null);
     const [cursorId, setCursorId] = useState<string | null>(null);
+    const [menuTarget, setMenuTarget] = useState<{
+        conversation: InboxConversation;
+        x: number;
+        y: number;
+        element: HTMLElement;
+    } | null>(null);
+    const [assignTarget, setAssignTarget] = useState<InboxConversation | null>(null);
+    const [assignBusy, setAssignBusy] = useState(false);
+    const [assignError, setAssignError] = useState<string | null>(null);
     const list = useInboxConversations(orgId, filters);
     const conversationMatch = useMatch("/orgs/:orgId/inbox/:conversationId");
     const matchedId = conversationMatch?.params.conversationId ?? null;
@@ -126,8 +147,11 @@ function ExternalInboxList() {
         loadUnread: false,
     });
     const processedEvent = useRef(0);
+    const refreshTimer = useRef<number | undefined>(undefined);
     const refreshList = list.refresh;
     const applyListAvatar = list.applyAvatar;
+    const applyListEvent = list.applyEvent;
+    const eventActorId = session?.user?.id ?? null;
     useEffect(() => {
         const fresh = feed.events.filter((event) => event.id > processedEvent.current);
         if (fresh.length === 0) return;
@@ -137,17 +161,25 @@ function ExternalInboxList() {
             if (avatar !== null) {
                 applyListAvatar(avatar.conversationId, avatar.kind, avatar.version);
             }
+            applyListEvent(event, eventActorId);
         }
         const relevant = fresh.some(
             (event) =>
                 event.kind === ORG_EVENT_MESSAGE_CREATED ||
                 event.kind === ORG_EVENT_READ_UPDATED ||
-                event.kind === ORG_EVENT_ASSIGNMENT_CHANGED,
+                event.kind === ORG_EVENT_ASSIGNMENT_CHANGED ||
+                event.kind === ORG_EVENT_CONVERSATION_UPDATED,
         );
         if (!relevant) return;
-        const timer = globalThis.setTimeout(() => refreshList(), 200);
-        return () => globalThis.clearTimeout(timer);
-    }, [feed.events, refreshList, applyListAvatar]);
+        if (refreshTimer.current !== undefined) globalThis.clearTimeout(refreshTimer.current);
+        refreshTimer.current = globalThis.setTimeout(() => refreshList(), 200);
+    }, [feed.events, refreshList, applyListAvatar, applyListEvent, eventActorId]);
+    useEffect(
+        () => () => {
+            if (refreshTimer.current !== undefined) globalThis.clearTimeout(refreshTimer.current);
+        },
+        [],
+    );
 
     const actorId = session?.user?.id ?? null;
     const actorName = session?.user?.display_name ?? "";
@@ -272,6 +304,70 @@ function ExternalInboxList() {
             }
         },
         [list, orgId, t],
+    );
+
+    const abilities = conversationAbilities(session?.role ?? null, canWrite);
+
+    const openConversationMenu = useCallback(
+        (
+            conversation: InboxConversation,
+            point: { x: number; y: number },
+            element: HTMLElement,
+        ): boolean => {
+            const available = conversationMenuActions(conversation, abilities, actorId);
+            if (available.length === 0) return false;
+            setMenuTarget({ conversation, x: point.x, y: point.y, element });
+            return true;
+        },
+        [abilities, actorId],
+    );
+
+    const runMenuAction = useCallback(
+        async (id: ConversationMenuActionId, conversation: InboxConversation) => {
+            if (id === "assign") {
+                setAssignError(null);
+                setAssignTarget(conversation);
+                return;
+            }
+            if (id === "takeover") {
+                await assume(conversation.id);
+                return;
+            }
+            setActionError(null);
+            try {
+                if (id === "handback") {
+                    await handbackConversation(orgId, conversation.id);
+                } else if (id === "unassign") {
+                    await assignConversation(orgId, conversation.id, null);
+                } else if (id === "close") {
+                    await closeConversation(orgId, conversation.id, conversation.version);
+                } else if (id === "reopen") {
+                    await reopenConversation(orgId, conversation.id, conversation.version);
+                }
+                list.reload();
+            } catch {
+                setActionError(t("conversation.actionFailed"));
+            }
+        },
+        [assume, list, orgId, t],
+    );
+
+    const submitAssign = useCallback(
+        async (actor: string | null) => {
+            if (assignTarget === null) return;
+            setAssignBusy(true);
+            setAssignError(null);
+            try {
+                await assignConversation(orgId, assignTarget.id, actor);
+                setAssignTarget(null);
+                list.reload();
+            } catch {
+                setAssignError(t("conversation.actionFailed"));
+            } finally {
+                setAssignBusy(false);
+            }
+        },
+        [assignTarget, list, orgId, t],
     );
 
     const moveCursor = (delta: number) => {
@@ -544,6 +640,7 @@ function ExternalInboxList() {
                             ? (item) => void assume(item.id)
                             : undefined
                     }
+                    onContextMenu={openConversationMenu}
                 />
             ))}
         </ul>
@@ -767,6 +864,39 @@ function ExternalInboxList() {
                     statusOptions={statusOptions}
                     onChange={update}
                     onClear={clearPopoverFilters}
+                />
+            )}
+
+            <ConversationContextMenu
+                open={menuTarget !== null}
+                x={menuTarget?.x ?? 0}
+                y={menuTarget?.y ?? 0}
+                label={t("inbox.contextActions")}
+                actions={
+                    menuTarget === null
+                        ? []
+                        : conversationMenuActions(menuTarget.conversation, abilities, actorId)
+                }
+                returnFocusTo={menuTarget?.element ?? null}
+                onAction={(id) => {
+                    if (menuTarget !== null) void runMenuAction(id, menuTarget.conversation);
+                }}
+                onClose={() => setMenuTarget(null)}
+            />
+
+            {assignTarget !== null && (
+                <ConversationAssignDialog
+                    open
+                    onOpenChange={(open) => {
+                        if (!open) setAssignTarget(null);
+                    }}
+                    orgId={orgId}
+                    conversation={assignTarget}
+                    abilities={abilities}
+                    actorId={actorId}
+                    busy={assignBusy}
+                    error={assignError}
+                    onAssign={(actor) => void submitAssign(actor)}
                 />
             )}
         </section>
