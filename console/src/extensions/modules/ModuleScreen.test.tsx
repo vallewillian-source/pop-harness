@@ -8,7 +8,12 @@ import { FakeServer } from "../../testing/server";
 import { DEFAULT_UI_CONFIG, type UiConfig, type UiModuleConfig } from "../../ui/config";
 import { ThemeProvider } from "../../ui/theme";
 import { UiConfigProvider } from "../../ui/UiConfigProvider";
-import { ModuleError, type LoadedModule, type ModuleHost } from "./contract";
+import {
+    ModuleError,
+    type LoadedModule,
+    type ModuleAssistantAskFn,
+    type ModuleHost,
+} from "./contract";
 import { ModuleProvider } from "./ModuleProvider";
 import { ModuleScreen, moduleNavigateTarget, modulePathBelowRoute } from "./ModuleScreen";
 
@@ -122,12 +127,13 @@ function renderScreen(
     loader: (entry: string, assetsPrefix: string) => Promise<LoadedModule>,
     config: UiConfig = CONFIG,
     entryPath = `/orgs/${ORG}/samples/deep/item?view=full`,
+    assistantAsk?: ModuleAssistantAskFn,
 ) {
     return render(
         <UiConfigProvider initialConfig={config}>
             <ThemeProvider>
                 <MemoryRouter initialEntries={[entryPath]}>
-                    <ModuleProvider orgId={ORG} moduleLoader={loader}>
+                    <ModuleProvider orgId={ORG} moduleLoader={loader} assistantAsk={assistantAsk}>
                         <Routes>
                             <Route
                                 path="/orgs/:orgId/samples/*"
@@ -340,5 +346,61 @@ describe("ModuleScreen lifecycle", () => {
         expect(() => host.navigate("https://evil.example/x")).toThrowError(
             new ModuleError("path_denied"),
         );
+    });
+
+    it("omits the assistant channel when the shell provides none", async () => {
+        const captured: Captured = { hosts: [], unmounts: 0 };
+        const loader = vi.fn(async () => recordingModule(captured));
+        baseServer().install();
+        renderScreen(loader);
+        await waitFor(() => expect(captured.hosts.length).toBeGreaterThan(0));
+        const host = captured.hosts[0] as ModuleHost;
+        expect(host.assistant).toBeUndefined();
+        expect(Object.keys(host)).not.toContain("assistant");
+    });
+
+    it("answers a module question through the assistant channel", async () => {
+        const captured: Captured = { hosts: [], unmounts: 0 };
+        const loader = vi.fn(async () => recordingModule(captured));
+        const assistantAsk = vi.fn(async (_prompt: string, _signal?: AbortSignal) => {
+            return "the answer";
+        });
+        baseServer().install();
+        renderScreen(loader, CONFIG, `/orgs/${ORG}/samples/deep/item?view=full`, assistantAsk);
+        await waitFor(() => expect(captured.hosts.length).toBeGreaterThan(0));
+        const host = captured.hosts[0] as ModuleHost;
+        expect(Object.keys(host).sort()).toEqual([
+            "assistant",
+            "locale",
+            "navigate",
+            "openCase",
+            "orgId",
+            "path",
+            "request",
+            "search",
+            "theme",
+        ]);
+        await expect(host.assistant?.ask("the question")).resolves.toEqual({
+            status: "ok",
+            text: "the answer",
+        });
+        expect(assistantAsk.mock.calls[0]?.[0]).toBe("the question");
+        expect(JSON.stringify(host)).not.toContain(SECRET_TOKEN);
+    });
+
+    it("resolves a typed unavailable result when the assistant channel fails", async () => {
+        const captured: Captured = { hosts: [], unmounts: 0 };
+        const loader = vi.fn(async () => recordingModule(captured));
+        const assistantAsk = vi.fn(async (_prompt: string, _signal?: AbortSignal) => {
+            throw new Error("boom");
+        });
+        baseServer().install();
+        renderScreen(loader, CONFIG, `/orgs/${ORG}/samples/deep/item?view=full`, assistantAsk);
+        await waitFor(() => expect(captured.hosts.length).toBeGreaterThan(0));
+        const host = captured.hosts[0] as ModuleHost;
+        await expect(host.assistant?.ask("the question")).resolves.toEqual({
+            status: "unavailable",
+            reason: "assistant_error",
+        });
     });
 });

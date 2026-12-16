@@ -46,6 +46,24 @@ export type ModuleResponse = {
 
 export type ModuleRequestFn = (request: ModuleRequest) => Promise<ModuleResponse>;
 
+export type ModuleAssistantAskResult =
+    | { readonly status: "ok"; readonly text: string }
+    | { readonly status: "unavailable"; readonly reason: string };
+
+export type ModuleAssistantAskOptions = {
+    readonly signal?: AbortSignal;
+    readonly timeoutMs?: number;
+};
+
+export type ModuleAssistantAskFn = (prompt: string, signal?: AbortSignal) => Promise<string>;
+
+export type ModuleAssistant = {
+    ask(
+        prompt: string,
+        options?: ModuleAssistantAskOptions,
+    ): Promise<ModuleAssistantAskResult>;
+};
+
 export type ModuleHost = {
     readonly orgId: string;
     readonly locale: ModuleLocale;
@@ -55,6 +73,7 @@ export type ModuleHost = {
     navigate(to: string): void;
     readonly request: ModuleRequestFn;
     openCase(caseId: string): Promise<void>;
+    readonly assistant?: ModuleAssistant;
 };
 
 export type ModuleHandle = {

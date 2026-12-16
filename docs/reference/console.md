@@ -987,6 +987,26 @@ protected directory UI, deep link and drawer slot out.
 keys are mirrored by the catalog parity test, and the shared `translate("directory….key")` path works like
 the other domains.
 
+## Generic module host
+
+The generic module host under `console/src/extensions/modules/` mounts an externally built
+module bundle with `mount(element, host)`. The host carries the organization id, locale, theme,
+the below-route path and search string, `navigate`, a prefix-bound `request` and `openCase`,
+and it never exposes the session bearer to the module. The contract stays at ABI 1.
+
+**Assistant channel.** A host may carry the optional `assistant` member:
+`assistant.ask(prompt, options?)` sends one text question to the Console assistant and settles
+with a typed result — `{ status: "ok", text }` for a reply, or
+`{ status: "unavailable", reason }` when no reply is available. `ask` never rejects and never
+waits without a bound: a missing assistant port, an empty question, an aborted signal, an
+expired timeout and an assistant failure all settle as `unavailable` with a machine-readable
+`reason` (`assistant_unavailable`, `invalid_prompt`, `invalid_timeout`, `aborted`, `timeout`,
+`assistant_error`). Callers pass `options.signal` to cancel and `options.timeoutMs` to bound
+the wait; the default bound is 120 seconds. A module detects support by checking
+`host.assistant` and disables the related ability when the member is absent. The Console shell
+supplies the concrete assistant port; the module host wiring only forwards it, and the member
+stays absent until a port is supplied.
+
 ## POP Flow extension
 
 POP Flow is a separately built React module served from `/_pop-flow/`; the Console never bundles it. The

@@ -16,6 +16,7 @@ import { useUiConfig, useUiConfigReady } from "../../ui/UiConfigProvider";
 import { loadModuleCapabilities } from "./capabilities";
 import {
     ModuleError,
+    type ModuleAssistantAskFn,
     type ModuleCapabilities,
     type ModuleDiscoveryStatus,
     type ModuleLoader,
@@ -44,6 +45,7 @@ export type ModuleContextValue = {
     request(moduleId: string, request: ModuleRequest): Promise<ModuleResponse>;
     readonly moduleLoader: ModuleLoader;
     openCase(caseId: string): Promise<void>;
+    readonly assistantAsk: ModuleAssistantAskFn | undefined;
 };
 
 const defaultModuleLoader: ModuleLoader = (entry, assetsPrefix) =>
@@ -64,6 +66,7 @@ const EmptyContext: ModuleContextValue = {
     },
     moduleLoader: defaultModuleLoader,
     openCase: unavailableOpenCase,
+    assistantAsk: undefined,
 };
 
 const ModuleContext = createContext<ModuleContextValue>(EmptyContext);
@@ -89,11 +92,13 @@ export function ModuleProvider({
     orgId,
     moduleLoader = defaultModuleLoader,
     openCase = unavailableOpenCase,
+    assistantAsk,
     children,
 }: {
     orgId: string;
     moduleLoader?: ModuleLoader;
     openCase?: (caseId: string) => Promise<void>;
+    assistantAsk?: ModuleAssistantAskFn;
     children: ReactNode;
 }) {
     const config = useUiConfig();
@@ -275,8 +280,9 @@ export function ModuleProvider({
             request,
             moduleLoader,
             openCase,
+            assistantAsk,
         }),
-        [discoveries, enabled, moduleLoader, openCase, orgId, refresh, request],
+        [assistantAsk, discoveries, enabled, moduleLoader, openCase, orgId, refresh, request],
     );
 
     return <ModuleContext.Provider value={value}>{children}</ModuleContext.Provider>;
