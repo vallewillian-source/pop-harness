@@ -43,3 +43,14 @@
 .poph-popflow > .poph-page-header {
     padding: var(--poph-page-top) var(--poph-page-x) 0;
 }
+
+.popflow-bot-pane {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.popflow-bot-pane > .poph-assistant {
+    flex: 1 1 auto;
+    min-height: 0;
+}

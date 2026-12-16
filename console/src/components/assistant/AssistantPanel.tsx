@@ -87,6 +87,8 @@ export type AssistantPanelProps = {
     pause?: PauseController;
     onClose?: () => void;
     onNavigate?: (route: string) => void;
+    pendingPrompt?: { readonly id: string; readonly text: string } | null;
+    onPromptConsumed?: (id: string) => void;
 };
 
 type ReauthState = {
@@ -136,6 +138,8 @@ function AssistantPanelView({
     variant = "shell",
     onClose,
     onNavigate,
+    pendingPrompt,
+    onPromptConsumed,
 }: AssistantPanelProps) {
     const { session, level: sessionLevel } = useSession();
     const { translate: t } = useI18n();
@@ -174,6 +178,7 @@ function AssistantPanelView({
     const streamingRef = useRef(false);
     const pausedRef = useRef(pause.paused);
     const messagesRef = useRef(messages);
+    const consumedPrompts = useRef<Set<string>>(new Set());
 
     useEffect(() => {
         pausedRef.current = pause.paused;
@@ -560,6 +565,16 @@ function AssistantPanelView({
             t,
         ],
     );
+
+    useEffect(() => {
+        if (pendingPrompt === null || pendingPrompt === undefined) return;
+        if (pendingPrompt.text.trim() === "") return;
+        if (consumedPrompts.current.has(pendingPrompt.id)) return;
+        if (loading || disabled || streaming || sendingRef.current) return;
+        consumedPrompts.current.add(pendingPrompt.id);
+        void send(pendingPrompt.text);
+        onPromptConsumed?.(pendingPrompt.id);
+    }, [disabled, loading, onPromptConsumed, pendingPrompt, send, streaming]);
 
     const approve = useCallback(
         async (ids: string[], authTime?: number | null): Promise<boolean> => {

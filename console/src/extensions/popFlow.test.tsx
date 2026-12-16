@@ -1,5 +1,5 @@
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setToken } from "../api/client";
@@ -12,7 +12,7 @@ import { setLocale } from "../i18n";
 import { ThemeProvider } from "../ui/theme";
 import { DEFAULT_UI_CONFIG, type UiConfig } from "../ui/config";
 import { UiConfigProvider } from "../ui/UiConfigProvider";
-import { FakeServer } from "../testing/server";
+import { FakeServer, textStream } from "../testing/server";
 import {
     createExtensionRegistry,
     type ExtensionRegistry,
@@ -259,6 +259,69 @@ function fakeModule() {
         unmount,
         host: () => host,
         element: () => element,
+    };
+}
+
+const ASSISTANT_THREAD = {
+    id: "thr_1",
+    title: "Flow questions",
+    status: "open",
+    conversation_id: null,
+    created_at: 1_700_000_000_000,
+    updated_at: 1_700_000_100_000,
+    version: 1,
+};
+
+function sse(event: string, data: unknown): string {
+    return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+}
+
+function assistantServer(): FakeServer {
+    return defaultServer()
+        .respond("GET", "/assistant/threads?limit=50", {
+            status: 200,
+            body: { items: [ASSISTANT_THREAD], next_cursor: null },
+        })
+        .respond("GET", `/assistant/threads/${ASSISTANT_THREAD.id}/tray`, {
+            status: 200,
+            body: { items: [], next_cursor: null },
+        });
+}
+
+function streamReply(text: string) {
+    return () => ({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        stream: textStream([
+            sse("message.start", {
+                thread_id: ASSISTANT_THREAD.id,
+                turn_id: "turn_1",
+                message_id: "msg_1",
+            }) +
+                sse("message.text", { delta: text }) +
+                sse("message.end", { turn_id: "turn_1", state: "done", reason: null }),
+        ]),
+    });
+}
+
+function botModule() {
+    const update = vi.fn<(nextHost: PopFlowHost) => void>();
+    const unmount = vi.fn<() => void>();
+    const listener = vi.fn<() => void>();
+    let host: PopFlowHost | null = null;
+    const loader = vi.fn(async (): Promise<LoadedPopFlowModule> => ({
+        mount(_element: HTMLElement, nextHost: PopFlowHost) {
+            host = nextHost;
+            nextHost.botSlot?.onOpenRequested?.(listener);
+            return { update, unmount } satisfies PopFlowModuleHandle;
+        },
+    }));
+    return {
+        loader,
+        update,
+        unmount,
+        host: () => host,
+        listener,
     };
 }
 
@@ -741,8 +804,9 @@ describe("POP Flow lazy load and host ABI", () => {
         });
         expect(host?.request).toEqual(expect.any(Function));
 
-        const release = host?.botSlot?.claim();
         expect(close).toHaveBeenCalledTimes(1);
+        const release = host?.botSlot?.claim();
+        expect(close).toHaveBeenCalledTimes(2);
         release?.();
         expect(show).toHaveBeenCalledTimes(1);
 
@@ -1642,5 +1706,95 @@ describe("POP Flow status fallback", () => {
         ).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
         expect(screen.queryByRole("link", { name: "POP Flow" })).toBeNull();
+    });
+});
+
+describe("POP Flow bot slot", () => {
+    it("closes the shell dock and notifies open listeners while on the editor route", async () => {
+        const server = defaultServer().install();
+        const module = botModule();
+        const close = vi.fn();
+        const show = vi.fn();
+        const view = renderRoute(server, module.loader, `/orgs/${ORG}/flows/draft_1`, {
+            open: false,
+            close,
+            show,
+        });
+
+        await waitFor(() => {
+            expect(module.host()).not.toBeNull();
+        });
+        expect(close).not.toHaveBeenCalled();
+        expect(module.listener).not.toHaveBeenCalled();
+
+        view.rerender(
+            routeTree(module.loader, `/orgs/${ORG}/flows/draft_1`, { open: true, close, show }),
+        );
+
+        await waitFor(() => {
+            expect(close).toHaveBeenCalledTimes(1);
+        });
+        expect(module.listener).toHaveBeenCalledTimes(1);
+        view.unmount();
+    });
+
+    it("leaves the shell dock alone on the catalogue route", async () => {
+        const server = defaultServer().install();
+        const module = botModule();
+        const close = vi.fn();
+        const view = renderRoute(server, module.loader, `/orgs/${ORG}/flows`, {
+            open: true,
+            close,
+            show: vi.fn(),
+        });
+
+        await waitFor(() => {
+            expect(module.host()).not.toBeNull();
+        });
+        expect(close).not.toHaveBeenCalled();
+        expect(module.listener).not.toHaveBeenCalled();
+        view.unmount();
+    });
+
+    it("portals the assistant panel into the attached container and sends a queued prompt", async () => {
+        const server = assistantServer()
+            .respond(
+                "POST",
+                `/assistant/threads/${ASSISTANT_THREAD.id}/messages`,
+                streamReply("Flow described."),
+            )
+            .install();
+        const module = botModule();
+        renderRoute(server, module.loader, `/orgs/${ORG}/flows/draft_1`);
+
+        await waitFor(() => {
+            expect(module.host()).not.toBeNull();
+        });
+        const container = document.createElement("div");
+        document.body.appendChild(container);
+        act(() => {
+            module.host()?.botSlot?.attach?.(container);
+        });
+        expect(await within(container).findByRole("textbox")).toBeInTheDocument();
+        expect(container.querySelector(".poph-assistant--inbox")).not.toBeNull();
+
+        act(() => {
+            module.host()?.botSlot?.sendPrompt?.("Describe this flow");
+        });
+        expect(await within(container).findByText("Flow described.")).toBeInTheDocument();
+        const calls = server.callsFor(
+            "POST",
+            `/assistant/threads/${ASSISTANT_THREAD.id}/messages`,
+        );
+        expect(calls).toHaveLength(1);
+        expect((calls[0]?.body as { text?: string }).text).toContain("Describe this flow");
+
+        act(() => {
+            module.host()?.botSlot?.attach?.(null);
+        });
+        await waitFor(() => {
+            expect(within(container).queryByRole("textbox")).toBeNull();
+        });
+        container.remove();
     });
 });
