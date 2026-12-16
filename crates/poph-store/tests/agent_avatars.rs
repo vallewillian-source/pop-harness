@@ -158,30 +158,46 @@ fn migration_39_to_40_adds_nullable_avatar_columns_and_preserves_rows() {
     assert_eq!(report.applied[0].version, 40);
     assert_eq!(report.applied[0].name, "0040_agent_avatars");
 
-    let row: (
-        Option<String>,
-        Option<String>,
-        Option<i64>,
-        Option<String>,
-        Option<String>,
-    ) = conn
+    let avatar_sha: Option<String> = conn
         .query_row(
-            "SELECT avatar_sha256, avatar_mime, avatar_size_bytes, avatar_version,
-                    avatar_border_color
-               FROM agents WHERE id = 'agent-old'",
+            "SELECT avatar_sha256 FROM agents WHERE id = 'agent-old'",
             [],
-            |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                ))
-            },
+            |row| row.get(0),
         )
         .expect("old agent row");
-    assert_eq!(row, (None, None, None, None, None));
+    let avatar_mime: Option<String> = conn
+        .query_row(
+            "SELECT avatar_mime FROM agents WHERE id = 'agent-old'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("old agent row");
+    let avatar_size: Option<i64> = conn
+        .query_row(
+            "SELECT avatar_size_bytes FROM agents WHERE id = 'agent-old'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("old agent row");
+    let avatar_version: Option<String> = conn
+        .query_row(
+            "SELECT avatar_version FROM agents WHERE id = 'agent-old'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("old agent row");
+    let avatar_border: Option<String> = conn
+        .query_row(
+            "SELECT avatar_border_color FROM agents WHERE id = 'agent-old'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("old agent row");
+    assert_eq!(avatar_sha, None);
+    assert_eq!(avatar_mime, None);
+    assert_eq!(avatar_size, None);
+    assert_eq!(avatar_version, None);
+    assert_eq!(avatar_border, None);
     let total: i64 = conn
         .query_row("SELECT count(*) FROM agents", [], |row| row.get(0))
         .expect("count");

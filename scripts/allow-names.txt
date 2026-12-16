@@ -319,6 +319,11 @@ name	author_name	published column: author_name
 name	authoring	published route: authoring
 name	automatic_message	published toml key: automatic_message
 name	avatar	published route: avatar
+name	avatar_border_color	published column: avatar_border_color
+name	avatar_mime	published column: avatar_mime
+name	avatar_sha256	published column: avatar_sha256
+name	avatar_size_bytes	published column: avatar_size_bytes
+name	avatar_version	published column: avatar_version
 name	avatars	published cli command: avatars
 name	avg_messages_per_conversation	published json field: avg_messages_per_conversation
 name	avg_resolution_ms	published json field: avg_resolution_ms
@@ -759,6 +764,7 @@ name	ix_agent_flows_flow	published index: ix_agent_flows_flow
 name	ix_agent_instructions_org	published index: ix_agent_instructions_org
 name	ix_agent_knowledge_groups_org	published index: ix_agent_knowledge_groups_org
 name	ix_agent_product_categories_org	published index: ix_agent_product_categories_org
+name	ix_agents_avatar_sha256	published index: ix_agents_avatar_sha256
 name	ix_agents_status	published index: ix_agents_status
 name	ix_assistant_threads_owner	published index: ix_assistant_threads_owner
 name	ix_assistant_tray_items_owner	published index: ix_assistant_tray_items_owner

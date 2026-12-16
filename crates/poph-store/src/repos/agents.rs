@@ -400,9 +400,9 @@ impl Agents<'_> {
                 None
             };
             let border_event = if border_set {
-                current.as_ref().and_then(|(_, avatar_version, old_border)| {
-                    if old_border.as_deref() != border_value.as_deref() {
-                        Some((avatar_version.clone(), border_value.clone()))
+                current.as_ref().and_then(|state| {
+                    if state.border_color.as_deref() != border_value.as_deref() {
+                        Some((state.version.clone(), border_value.clone()))
                     } else {
                         None
                     }
@@ -531,11 +531,11 @@ impl Agents<'_> {
             } else {
                 current
                     .as_ref()
-                    .and_then(|(_, _, border)| border.clone())
+                    .and_then(|state| state.border_color.clone())
             };
-            let changed = current.as_ref().is_some_and(|(sha, _, old_border)| {
-                sha.as_deref() != Some(metadata.sha256.as_str())
-                    || old_border != &effective_border
+            let changed = current.as_ref().is_some_and(|state| {
+                state.sha256.as_deref() != Some(metadata.sha256.as_str())
+                    || state.border_color != effective_border
             });
             let effect = conn
                 .execute(
@@ -828,16 +828,28 @@ fn validate_border_color(
     Ok(value.clone())
 }
 
+struct AvatarState {
+    sha256: Option<String>,
+    version: Option<String>,
+    border_color: Option<String>,
+}
+
 fn current_avatar(
     conn: &rusqlite::Connection,
     org: &str,
     id: &str,
-) -> TransitionOutcome<Option<(Option<String>, Option<String>, Option<String>)>> {
+) -> TransitionOutcome<Option<AvatarState>> {
     conn.query_row(
         "SELECT avatar_sha256, avatar_version, avatar_border_color FROM agents
           WHERE id = ?1 AND org_id = ?2",
         params![id, org],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        |row| {
+            Ok(AvatarState {
+                sha256: row.get(0)?,
+                version: row.get(1)?,
+                border_color: row.get(2)?,
+            })
+        },
     )
     .optional()
     .map_err(StoreError::from)
