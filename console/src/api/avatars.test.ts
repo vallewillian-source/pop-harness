@@ -480,6 +480,8 @@ describe("avatar fetching", () => {
     });
 
     it("treats a missing Cache-Control as immediately expired without tight loops", async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(1_700_000_000_000);
         const server = new FakeServer()
             .respond("GET", "/avatar", avatarResponse({ maxAge: null, etag: '"v1"' }))
             .install();
