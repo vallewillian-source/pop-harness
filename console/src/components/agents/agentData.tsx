@@ -152,6 +152,11 @@ export function useAgentWorkspaceData(orgId: string, agentId: string): AgentWork
 
     const reload = useCallback(() => setTick((value) => value + 1), []);
 
+    const replaceAgent = useCallback((next: Agent) => {
+        setAgent(next);
+        setAgents((current) => current.map((item) => (item.id === next.id ? next : item)));
+    }, []);
+
     const refreshFiles = useCallback(async () => {
         const items = await listFiles(orgId, agentId).catch(() => [] as LibraryFile[]);
         setFiles(items);
@@ -186,7 +191,7 @@ export function useAgentWorkspaceData(orgId: string, agentId: string): AgentWork
             loading,
             error,
             reload,
-            replaceAgent: setAgent,
+            replaceAgent,
             replaceInstructions: setInstructions,
             replaceIntegrations: setIntegrations,
             replaceGroups: setGroups,
@@ -211,6 +216,7 @@ export function useAgentWorkspaceData(orgId: string, agentId: string): AgentWork
             loading,
             error,
             reload,
+            replaceAgent,
             refreshFiles,
             refreshGroups,
             refreshTests,

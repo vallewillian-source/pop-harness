@@ -6,9 +6,9 @@ import {
     IconCopy,
     IconMoreHorizontal,
     IconPause,
+    IconPencil,
     IconPlay,
     IconTrash,
-    SofaAvatar,
     SofaButton,
     SofaConfirmDialog,
     SofaIconButton,
@@ -18,8 +18,11 @@ import {
 } from "@sofacoding/sofa-ui";
 import { deleteAgent, updateAgent } from "../../api/agents";
 import { useI18n } from "../../i18n";
+import { useSession } from "../../session/Session";
 import { PageHeader } from "../../ui/PageHeader";
 import { useConsoleMode } from "../shell/mode";
+import { AgentAvatar } from "./AgentAvatar";
+import { AgentAvatarModal } from "./AgentAvatarModal";
 import { agentChannel, channelLabel, useAgentWorkspace } from "./agentData";
 import {
     AGENT_TABS,
@@ -60,6 +63,8 @@ export function AgentHeader() {
     const [busy, setBusy] = useState(false);
     const [actionError, setActionError] = useState("");
     const [copied, setCopied] = useState(false);
+    const [avatarOpen, setAvatarOpen] = useState(false);
+    const { canWrite } = useSession();
 
     if (agent === null) return null;
 
@@ -149,12 +154,42 @@ export function AgentHeader() {
             <PageHeader
                 className="poph-ag"
                 leading={
-                    <SofaAvatar
-                        className="poph-ag__avatar"
-                        name={agent.name.trim().split(/\s+/)[0] ?? agent.name}
-                        size={32}
-                        identity="agents"
-                    />
+                    canWrite ? (
+                        <button
+                            type="button"
+                            className="poph-ag__avatar-trigger"
+                            aria-label={translate("agentAvatar.editTrigger", { name: agent.name })}
+                            onClick={() => setAvatarOpen(true)}
+                        >
+                            <span className="poph-ag__avatar-wrap">
+                                <AgentAvatar
+                                    className="poph-ag__avatar"
+                                    name={agent.name.trim().split(/\s+/)[0] ?? agent.name}
+                                    size={36}
+                                    orgId={orgId}
+                                    agentId={agent.id}
+                                    avatarVersion={agent.avatar_version}
+                                    borderColor={agent.avatar_border_color}
+                                />
+                                <span className="poph-ag__avatar-scrim" aria-hidden="true">
+                                    <IconPencil size={14} aria-hidden="true" />
+                                </span>
+                                <span className="poph-ag__avatar-badge" aria-hidden="true">
+                                    <IconPencil size={10} aria-hidden="true" />
+                                </span>
+                            </span>
+                        </button>
+                    ) : (
+                        <AgentAvatar
+                            className="poph-ag__avatar"
+                            name={agent.name.trim().split(/\s+/)[0] ?? agent.name}
+                            size={36}
+                            orgId={orgId}
+                            agentId={agent.id}
+                            avatarVersion={agent.avatar_version}
+                            borderColor={agent.avatar_border_color}
+                        />
+                    )
                 }
                 title={agent.name}
                 titleAddon={switcher}
@@ -274,6 +309,15 @@ export function AgentHeader() {
                 onConfirm={() => void remove()}
                 loading={deleting}
             />
+            {canWrite && (
+                <AgentAvatarModal
+                    open={avatarOpen}
+                    orgId={orgId}
+                    agent={agent}
+                    onClose={() => setAvatarOpen(false)}
+                    onSaved={replaceAgent}
+                />
+            )}
         </>
     );
 }
