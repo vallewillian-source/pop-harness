@@ -43,6 +43,7 @@ pub struct ConversationPath {
 #[derive(Default)]
 struct Complements {
     agents: HashMap<AgentId, String>,
+    agent_summaries: HashMap<AgentId, poph_store::AgentSummary>,
     room: HashMap<ConversationId, String>,
     assignments: HashMap<ConversationId, ConversationAssignment>,
     last_messages: HashMap<ConversationId, ConversationLastMessage>,
@@ -194,7 +195,11 @@ fn complements_of(
     let mut agent_ids: Vec<AgentId> = conversations.iter().map(|c| c.agent_id).collect();
     agent_ids.sort();
     agent_ids.dedup();
-    let agents = e.store.agents().names(org, &agent_ids)?;
+    let agent_summaries = e.store.agents().summaries(org, &agent_ids)?;
+    let agents: HashMap<AgentId, String> = agent_summaries
+        .values()
+        .map(|summary| (summary.id, summary.name.clone()))
+        .collect();
     let ids: Vec<ConversationId> = conversations.iter().map(|c| c.id).collect();
     let (assignments, last_messages) = e
         .store
@@ -217,6 +222,7 @@ fn complements_of(
     let actor_names = display_names(e, org, &preview_author_ids)?;
     Ok(Complements {
         agents,
+        agent_summaries,
         room,
         assignments,
         last_messages,
@@ -433,6 +439,7 @@ fn conversation_json(c: &poph_store::Conversation, complements: &Complements) ->
             &complements.actor_names,
         )
     });
+    let agent_summary = complements.agent_summaries.get(&c.agent_id);
     let avatar_versions = complements.avatars.get(&c.id);
     let avatar_version = avatar_versions.and_then(|versions| versions.contact.as_deref());
     let account_avatar_version = avatar_versions.and_then(|versions| versions.account.as_deref());
@@ -446,6 +453,8 @@ fn conversation_json(c: &poph_store::Conversation, complements: &Complements) ->
       "last_read_message_id": read.last_read_message_id.map(|id| id.to_string()),
       "client_name": c.customer_name.as_deref().filter(|name| !name.trim().is_empty()),
       "agent_name": complements.agents.get(&c.agent_id),
+      "agent_avatar_version": agent_summary.and_then(|summary| summary.avatar_version.as_deref()),
+      "agent_avatar_border_color": agent_summary.and_then(|summary| summary.avatar_border_color.as_deref()),
       "assignee_id": assignee_id,
       "assigned_at": assigned_at,
       "matrix_room_id": complements.room.get(&c.id),

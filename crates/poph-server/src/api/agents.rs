@@ -11,7 +11,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
 };
 use poph_store::{Agent, AgentChange, NewAgent};
-use poph_types::{AgentId, DepartmentId, OrgId, ProductCategoryId};
+use poph_types::{AgentAvatarColor, AgentId, DepartmentId, OrgId, ProductCategoryId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use utoipa::ToSchema;
@@ -47,9 +47,10 @@ pub struct AgentData {
     jev_json: Option<String>,
     status: Option<String>,
     product_category_ids: Option<Vec<String>>,
+    avatar_border_color: Option<String>,
 }
 
-fn agent_json(a: &Agent) -> Value {
+pub(super) fn agent_json(a: &Agent) -> Value {
     json!({"id":a.id.to_string(),"org_id":a.org_id.to_string(),"name":a.name,"slug":a.slug,
         "description":a.description,"status":a.status.as_text(),"opens_turn":a.can_open_turn(),
         "kind":a.kind,"agent_type":a.agent_type,"category":a.category,"default_department_id":a.default_department.map(|v|v.to_string()),
@@ -59,6 +60,7 @@ fn agent_json(a: &Agent) -> Value {
         "max_tool_rounds":a.max_tool_rounds,
         "max_tool_calls_per_message":a.max_tools_per_message,"rag_top_k":a.rag_top_k,
         "rag_min_score":a.rag_cutoff,"jev":serde_json::from_str::<Value>(&a.jev_json).unwrap_or(json!({})),
+        "avatar_version":a.avatar_version,"avatar_border_color":a.avatar_border_color,
         "version":a.version,"created_at":a.created_at,"updated_at":a.updated_at})
 }
 fn slug(name: &str) -> String {
@@ -160,6 +162,7 @@ pub async fn create(
         || d.jev_json.is_some()
         || d.status.is_some()
         || d.product_category_ids.is_some()
+        || d.avatar_border_color.is_some()
     {
         return Err(ApiError::invalid(
             "change fields are not accepted at creation",
@@ -280,6 +283,26 @@ pub async fn update(
                 .collect::<Result<Vec<_>, _>>()
         })
         .transpose()?;
+    let avatar_border_color = match d.avatar_border_color.as_deref() {
+        None => None,
+        Some("") => Some(None),
+        Some(text) => {
+            AgentAvatarColor::from_text(text).map_err(|_| {
+                ApiError::validation(
+                    "avatar_border_color",
+                    format!(
+                        "unknown value `{text}`; accepted: {}",
+                        AgentAvatarColor::ALL
+                            .iter()
+                            .map(|color| color.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                )
+            })?;
+            Some(Some(text.to_owned()))
+        }
+    };
     let m = AgentChange {
         name: d.name,
         description: d.description,
@@ -297,7 +320,7 @@ pub async fn update(
         rag_top_k: d.rag_top_k,
         rag_cutoff: d.rag_min_score,
         jev_json: d.jev_json,
-        avatar_border_color: None,
+        avatar_border_color,
     };
     let has = m.name.is_some()
         || m.description.is_some()
@@ -314,6 +337,7 @@ pub async fn update(
         || m.max_tools_per_message.is_some()
         || m.rag_top_k.is_some()
         || m.rag_cutoff.is_some()
+        || m.avatar_border_color.is_some()
         || m.jev_json.is_some();
     if !has && categories.is_none() {
         return Err(ApiError::invalid("nothing to change"));
@@ -353,7 +377,14 @@ pub async fn delete(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let id = parse_path_id::<AgentId>(&c.agent_id)?;
+    let agent = e.store.agents().get(org, id)?;
     e.store.agents().delete(org, id)?;
+    if let Some(sha) = agent.avatar_sha256.as_deref()
+        && matches!(e.store.agents().count_avatar_refs(org, sha), Ok(0))
+        && let Err(error) = e.media().delete_agent_avatar(org, sha).await
+    {
+        tracing::warn!(org = %org, agent = %id, outcome = "avatar_cleanup_failed", reason = %error, "agent avatar object could not be deleted");
+    }
     super::audit::register(&e, &ident, Some(org), "delete", "agent", id.to_string())?;
     Ok(Json(json!({"removed":true,"agent_id":id.to_string()})))
 }

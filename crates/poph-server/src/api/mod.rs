@@ -1,5 +1,6 @@
 mod actor_offboarding;
 mod adapter_chat;
+mod agent_avatars;
 mod agent_flows;
 mod agents;
 mod analytics;
@@ -93,6 +94,15 @@ pub fn router(state: ServerState) -> Router {
             get(agents::show)
                 .patch(agents::update)
                 .delete(agents::delete),
+        )
+        .route(
+            "/admin/v1/orgs/{org_id}/agents/{agent_id}/avatar",
+            get(agent_avatars::show)
+                .put(agent_avatars::upload)
+                .delete(agent_avatars::remove)
+                .layer(axum::extract::DefaultBodyLimit::max(
+                    agent_avatars::BODY_LIMIT,
+                )),
         )
         .route(
             "/admin/v1/orgs/{org_id}/agents/{agent_id}/flows",
@@ -551,6 +561,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         knowledge::list_items, knowledge::show_item, knowledge::create_item, knowledge::update_item, knowledge::delete_item,
         knowledge::list, knowledge::show, knowledge::create, knowledge::update, knowledge::delete,
         agents::list, agents::show, agents::create, agents::update, agents::delete,
+        agent_avatars::show, agent_avatars::upload, agent_avatars::remove,
         agent_flows::list, agent_flows::replace,
         instructions::list, instructions::show, instructions::create, instructions::update, instructions::delete,
         orgs::list,
@@ -688,6 +699,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         knowledge::ItemData,
         knowledge::Data,
         agents::AgentData,
+        agent_avatars::AgentAvatarUploadData,
         instructions::Data,
         crate::error::ErrorResponse,
         orgs::OrgJson,

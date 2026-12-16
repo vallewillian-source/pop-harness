@@ -79,7 +79,12 @@
           "version": 2,
           "created_at": 1700000000000,
           "updated_at": 1700000000000,
-          "kind": "customer"
+          "kind": "customer",
+          "avatar_sha256": null,
+          "avatar_mime": null,
+          "avatar_size_bytes": null,
+          "avatar_version": null,
+          "avatar_border_color": null
         }
       ],
       "departments": [
