@@ -374,9 +374,6 @@ export function GlobalSearch({ orgs, orgId, variant = "topbar" }: GlobalSearchPr
                                     }}
                                     onKeyDown={onPalettePress}
                                 />
-                                <kbd className="poph-cmdpal__shortcut" aria-hidden="true">
-                                    {textShortcut()}
-                                </kbd>
                             </div>
                             {showList && (
                                 <div
