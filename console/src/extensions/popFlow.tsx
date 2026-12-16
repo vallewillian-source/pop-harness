@@ -21,6 +21,9 @@ import { useTheme } from "../ui/theme";
 import { useUiConfig, useUiConfigReady } from "../ui/UiConfigProvider";
 import { PageHeader } from "../ui/PageHeader";
 import type { ExtensionRegistryBuilder } from "./registry";
+import { useModules } from "./modules/ModuleProvider";
+import { createModuleAssistant } from "./modules/assistant";
+import type { ModuleAssistant } from "./modules/contract";
 import "../styles/pop-flow.css";
 
 export const FLOW_MODULE_ABI = 1;
@@ -117,6 +120,7 @@ export type PopFlowHost = {
     readonly request: PopFlowRequestFn;
     readonly botSlot?: PopFlowBotSlot;
     readonly focusMode?: PopFlowFocusMode;
+    readonly assistant?: ModuleAssistant;
     requestAccess?(): void;
 };
 
@@ -974,6 +978,14 @@ export function PopFlowScreen() {
     const dock = useAssistantDockOptional();
     const claimFocus = useFocusModeClaim();
     const popFlow = usePopFlow();
+    const moduleHost = useModules();
+    const assistant = useMemo(
+        () =>
+            moduleHost.assistantAsk === undefined
+                ? undefined
+                : createModuleAssistant(moduleHost.assistantAsk),
+        [moduleHost.assistantAsk],
+    );
     const [loadError, setLoadError] = useState(false);
     const [loadAttempt, setLoadAttempt] = useState(0);
     const [mounted, setMounted] = useState(false);
@@ -1038,8 +1050,10 @@ export function PopFlowScreen() {
             request: popFlow.request,
             botSlot,
             focusMode,
+            ...(assistant === undefined ? {} : { assistant }),
         }),
         [
+            assistant,
             botSlot,
             focusMode,
             hostOrg,

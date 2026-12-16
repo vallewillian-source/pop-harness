@@ -43,6 +43,7 @@ import { FocusModeProvider } from "./focusMode";
 import { PopFlowProvider } from "../../extensions/popFlow";
 import { ModuleProvider } from "../../extensions/modules/ModuleProvider";
 import { createOpenCase } from "../../extensions/modules/openCase";
+import { createAssistantAsk } from "../../extensions/modules/assistantAsk";
 import "../../styles/app-shell.css";
 import "../../styles/app-topbar.css";
 
@@ -114,6 +115,7 @@ function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
 function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     const navigate = useNavigate();
     const openCase = useMemo(() => createOpenCase(orgId, navigate), [navigate, orgId]);
+    const assistantAsk = useMemo(() => createAssistantAsk(orgId), [orgId]);
     const { session } = useSession();
     const { data } = useHomeData(orgId);
     const events = useOrgEvents(orgId, {
@@ -334,7 +336,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     };
 
     return (
-        <ModuleProvider orgId={orgId} openCase={openCase}>
+        <ModuleProvider orgId={orgId} openCase={openCase} assistantAsk={assistantAsk}>
         <PopFlowProvider orgId={orgId}>
             <AffordanceProvider registry={assistantRegistry} pause={assistantPause}>
                 <AssistantDockContext.Provider value={assistantDock}>

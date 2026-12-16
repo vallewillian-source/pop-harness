@@ -1015,7 +1015,10 @@ expired timeout and an assistant failure all settle as `unavailable` with a mach
 `assistant_error`). Callers pass `options.signal` to cancel and `options.timeoutMs` to bound
 the wait; the default bound is 120 seconds. A module detects support by checking
 `host.assistant` and disables the related ability when the member is absent. The Console shell
-supplies the concrete assistant port; the module host wiring only forwards it, and the member
+supplies the concrete assistant port, backed by the same assistant API the panel uses: each
+question opens a short-lived thread in the shell organization, streams one turn, answers any
+interface request as unavailable because the port is text-only, and removes the thread when the
+turn settles. The module host wiring only forwards it, and the member
 stays absent until a port is supplied.
 
 ## POP Flow extension
@@ -1034,7 +1037,8 @@ tenant capability are compatible. The module bundle is imported only when the ro
 
 **Host ABI.** `mount(element, host)` returns `{ update(nextHost), unmount() }`. The host gives the module the
 active POP Auth tenant as `orgId`, plus locale, theme, route, capability, navigation, the shared assistant slot,
-one request callback and the optional focus mode. Navigation stays on the Harness organization route
+one request callback, the optional focus mode and, when the shell supplies a port, the assistant
+member described above. Navigation stays on the Harness organization route
 `/orgs/:orgId/flows` and `/orgs/:orgId/flows/:draftId?…`, while every module request uses the tenant. The
 editor query carries the legacy `panel` and `block` names beside the spec names `view`, `node`, `problems`,
 `test`, `describe` and `generated`. The host parses both shapes into the matching route fields and hands them

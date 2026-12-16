@@ -17,6 +17,8 @@ import {
     createExtensionRegistry,
     type ExtensionRegistry,
 } from "./registry";
+import { ModuleProvider } from "./modules/ModuleProvider";
+import type { ModuleAssistantAskFn } from "./modules/contract";
 import {
     loadPopFlowCapabilities,
     loadPopFlowModule,
@@ -208,6 +210,35 @@ function renderRoute(
     dock: AssistantDock | null = null,
 ) {
     return render(routeTree(moduleLoader, path, dock));
+}
+
+function renderRouteWithAssistant(
+    moduleLoader: (entry: string) => Promise<LoadedPopFlowModule>,
+    path: string,
+    assistantAsk: ModuleAssistantAskFn,
+) {
+    return render(
+        <UiConfigProvider initialConfig={CONFIG}>
+            <ThemeProvider>
+                <MemoryRouter initialEntries={[path]}>
+                    <ModuleProvider orgId={ORG} assistantAsk={assistantAsk}>
+                        <PopFlowProvider orgId={ORG} moduleLoader={moduleLoader}>
+                            <Routes>
+                                <Route
+                                    path={popFlowPath(ORG, { name: "catalogue" })}
+                                    element={<PopFlowScreen />}
+                                />
+                                <Route
+                                    path={popFlowPath(ORG, { name: "editor", draftId: "draft_1" })}
+                                    element={<PopFlowScreen />}
+                                />
+                            </Routes>
+                        </PopFlowProvider>
+                    </ModuleProvider>
+                </MemoryRouter>
+            </ThemeProvider>
+        </UiConfigProvider>,
+    );
 }
 
 function fakeModule() {
@@ -821,6 +852,99 @@ describe("POP Flow lazy load and host ABI", () => {
         const other = server.callsFor("GET", `/v1/pop-flow/orgs/${OTHER_TENANT}/capabilities`);
         expect(other[0]?.headers["authorization"]).toBe(`Bearer ${flowToken(OTHER_TENANT)}`);
         expect(server.callsFor("GET", `/v1/pop-flow/orgs/${TENANT}/capabilities`)).toHaveLength(1);
+    });
+});
+
+describe("host assistant forwarding", () => {
+    it("omits the assistant member when the shell supplies no port", async () => {
+        const server = defaultServer().install();
+        const module = fakeModule();
+        renderRoute(server, module.loader, popFlowPath(ORG, { name: "editor", draftId: "draft_1" }));
+
+        await waitFor(() => {
+            expect(module.host()).not.toBeNull();
+        });
+        const host = module.host();
+        expect(host?.assistant).toBeUndefined();
+        expect(Object.keys(host ?? {}).sort()).toEqual([
+            "botSlot",
+            "capabilities",
+            "focusMode",
+            "locale",
+            "navigate",
+            "orgId",
+            "request",
+            "route",
+            "theme",
+        ]);
+    });
+
+    it("forwards the shell port as the assistant member and round-trips a question", async () => {
+        defaultServer().install();
+        const module = fakeModule();
+        const assistantAsk = vi.fn(async (_prompt: string, _signal?: AbortSignal) => {
+            return "the answer";
+        });
+        renderRouteWithAssistant(module.loader, popFlowPath(ORG, { name: "editor", draftId: "draft_1" }), assistantAsk);
+
+        await waitFor(() => {
+            expect(module.host()).not.toBeNull();
+        });
+        const host = module.host();
+        expect(Object.keys(host ?? {})).toContain("assistant");
+        await expect(host?.assistant?.ask("the question")).resolves.toEqual({
+            status: "ok",
+            text: "the answer",
+        });
+        expect(assistantAsk).toHaveBeenCalledTimes(1);
+        expect(assistantAsk.mock.calls[0]?.[0]).toBe("the question");
+        expect(assistantAsk.mock.calls[0]?.[1]).toBeInstanceOf(AbortSignal);
+    });
+
+    it("settles as typed unavailable when the forwarded port fails", async () => {
+        defaultServer().install();
+        const module = fakeModule();
+        const assistantAsk = vi.fn(async () => {
+            throw new Error("boom");
+        });
+        renderRouteWithAssistant(module.loader, popFlowPath(ORG, { name: "editor", draftId: "draft_1" }), assistantAsk);
+
+        await waitFor(() => {
+            expect(module.host()).not.toBeNull();
+        });
+        await expect(module.host()?.assistant?.ask("the question")).resolves.toEqual({
+            status: "unavailable",
+            reason: "assistant_error",
+        });
+    });
+
+    it("propagates a caller abort to the forwarded port signal", async () => {
+        defaultServer().install();
+        const module = fakeModule();
+        let seenSignal: AbortSignal | undefined;
+        const assistantAsk = vi.fn(
+            (_prompt: string, signal?: AbortSignal) =>
+                new Promise<string>((_resolve, reject) => {
+                    seenSignal = signal;
+                    signal?.addEventListener(
+                        "abort",
+                        () => reject(new DOMException("aborted", "AbortError")),
+                        { once: true },
+                    );
+                }),
+        );
+        renderRouteWithAssistant(module.loader, popFlowPath(ORG, { name: "editor", draftId: "draft_1" }), assistantAsk);
+
+        await waitFor(() => {
+            expect(module.host()).not.toBeNull();
+        });
+        const controller = new AbortController();
+        const pending = module.host()?.assistant?.ask("the question", {
+            signal: controller.signal,
+        });
+        controller.abort();
+        await expect(pending).resolves.toEqual({ status: "unavailable", reason: "aborted" });
+        expect(seenSignal?.aborted).toBe(true);
     });
 });
 

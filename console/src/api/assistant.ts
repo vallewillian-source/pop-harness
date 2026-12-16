@@ -106,11 +106,16 @@ export async function listThreads(org: string): Promise<AssistantThreadList> {
     return request<AssistantThreadList>(`${assistantPath(org)}/threads?limit=${THREAD_LIMIT}`);
 }
 
-export async function createThread(org: string, title?: string): Promise<AssistantThread> {
+export async function createThread(
+    org: string,
+    title?: string,
+    signal?: AbortSignal,
+): Promise<AssistantThread> {
     const body = title === undefined ? {} : { title: title };
     return request<AssistantThread>(`${assistantPath(org)}/threads`, {
         method: "POST",
         body: JSON.stringify(body),
+        signal,
     });
 }
 
@@ -139,8 +144,12 @@ export async function archiveThread(
     });
 }
 
-export async function deleteThread(org: string, threadId: string): Promise<void> {
-    await request<unknown>(threadPath(org, threadId), { method: "DELETE" });
+export async function deleteThread(
+    org: string,
+    threadId: string,
+    signal?: AbortSignal,
+): Promise<void> {
+    await request<unknown>(threadPath(org, threadId), { method: "DELETE", signal });
 }
 
 export async function listTray(org: string, threadId: string): Promise<AssistantTrayList> {
@@ -344,10 +353,12 @@ export async function sendUiResults(
     org: string,
     turnId: string,
     result: AssistantUiResult,
+    signal?: AbortSignal,
 ): Promise<void> {
     await request<unknown>(`${turnPath(org, turnId)}/ui-results`, {
         method: "POST",
         body: JSON.stringify(result),
+        signal,
     });
 }
 
