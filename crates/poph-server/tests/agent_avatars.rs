@@ -1103,3 +1103,40 @@ async fn conversations_carry_the_agent_avatar_fields_in_batch() {
     );
     assert_eq!(body["agent_avatar_border_color"].as_str(), Some("rose"));
 }
+
+#[tokio::test]
+async fn avatar_put_and_delete_are_audited() {
+    let scenario = Scenario::new("audit");
+    let org = scenario.org("org-audit", TENANT_A);
+    let agent = scenario.agent(&org, "agent-audit", "Audit Agent");
+    let token = scenario.token(org.id, "audit");
+    let (base, _off) = serve(scenario.state.clone()).await;
+
+    let (status, body) = put_avatar(&base, org.id, agent.id, &token, PNG, Some("teal"), None).await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{body}");
+    let (status, body) = delete_avatar(&base, org.id, agent.id, &token, None).await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{body}");
+
+    let records = scenario
+        .store
+        .audit()
+        .list(org.id, poph_store::Page::default())
+        .expect("audit records");
+    let updates: Vec<_> = records
+        .iter()
+        .filter(|record| {
+            record.entity == "agent"
+                && record.action == "update"
+                && record.entity_id.as_deref() == Some(agent.id.to_string().as_str())
+        })
+        .collect();
+    assert_eq!(
+        updates.len(),
+        2,
+        "one audit record per avatar write: {records:?}"
+    );
+    for record in &updates {
+        assert_eq!(record.actor_kind, "admin_token");
+        assert!(!format!("{record:?}").contains(&token));
+    }
+}

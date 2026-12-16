@@ -978,6 +978,8 @@ fn agent_json(agent: &Agent) -> Value {
         "rag_top_k": agent.rag_top_k,
         "rag_min_score": agent.rag_cutoff,
         "jev": serde_json::from_str::<Value>(&agent.jev_json).unwrap_or_else(|_| json!({})),
+        "avatar_version": agent.avatar_version,
+        "avatar_border_color": agent.avatar_border_color,
         "version": agent.version,
         "created_at": agent.created_at,
         "updated_at": agent.updated_at,
