@@ -95,6 +95,7 @@ MANUAL_ENTRIES = (
     ("term", "ana", "person's name in test fixtures, spelled the same in both languages"),
     ("name", "de", "serde's `de` module in use paths and bindings, not the Portuguese preposition"),
     ("path", "scripts/avatars-sim.py", "'sim' in the file name abbreviates simulation, not the Portuguese word for yes"),
+    ("path", "scripts/agent-avatars-sim.py", "'sim' in the file name abbreviates simulation, not the Portuguese word for yes"),
     ("path", "scripts/media-sim.py", "'sim' in the file name abbreviates simulation, not the Portuguese word for yes"),
     ("path", "scripts/reactions-sim.py", "'sim' in the file name abbreviates simulation, not the Portuguese word for yes"),
     ("path", "tests/flows/examples/schedule_visit.star", "published flow language example, frozen byte by byte"),

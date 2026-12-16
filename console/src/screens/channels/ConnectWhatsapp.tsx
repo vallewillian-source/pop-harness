@@ -8,7 +8,6 @@ import {
     IconPhone,
     IconRefresh,
     IconSend,
-    SofaAvatar,
     SofaBanner,
     SofaButton,
     SofaCard,
@@ -42,6 +41,7 @@ import { useConsoleMode } from "../../components/shell/mode";
 import { invalidateHomeData } from "../../components/shell/homeData";
 import { useI18n } from "../../i18n";
 import type { Agent } from "../../api/agents";
+import { AgentAvatar } from "../../components/agents/AgentAvatar";
 import "../../styles/channels.css";
 
 const STEP_QUERY = "passo";
@@ -906,7 +906,14 @@ function ChooseStep({
                             >
                                 {active && <span className="poph-ch-wiz__radio-dot" />}
                             </span>
-                            <SofaAvatar name={agent.name} size={40} />
+                            <AgentAvatar
+                                name={agent.name}
+                                size={40}
+                                orgId={agent.org_id}
+                                agentId={agent.id}
+                                avatarVersion={agent.avatar_version}
+                                borderColor={agent.avatar_border_color}
+                            />
                             <span className="poph-ch-wiz__agent-text">
                                 <span className="poph-ch-wiz__agent-name">{agent.name}</span>
                                 <span className="poph-ch-wiz__agent-meta">
@@ -1253,7 +1260,14 @@ function ChooseSummary({ agent, department }: { agent: Agent | null; department:
             {agent !== null && (
                 <>
                     <div className="poph-ch-wiz__summary-agent">
-                        <SofaAvatar name={agent.name} size={40} />
+                        <AgentAvatar
+                            name={agent.name}
+                            size={40}
+                            orgId={agent.org_id}
+                            agentId={agent.id}
+                            avatarVersion={agent.avatar_version}
+                            borderColor={agent.avatar_border_color}
+                        />
                         <div>
                             <p className="poph-ch-wiz__summary-name">{agent.name}</p>
                             <p className="poph-ch-wiz__summary-meta">
@@ -1299,7 +1313,14 @@ function DeviceSummary({
             <p className="poph-ch-wiz__eyebrow">{t("whatsapp.chosenAssistant")}</p>
             {agent !== null && (
                 <div className="poph-ch-wiz__summary-agent">
-                    <SofaAvatar name={agent.name} size={40} />
+                    <AgentAvatar
+                        name={agent.name}
+                        size={40}
+                        orgId={agent.org_id}
+                        agentId={agent.id}
+                        avatarVersion={agent.avatar_version}
+                        borderColor={agent.avatar_border_color}
+                    />
                     <div>
                         <p className="poph-ch-wiz__summary-name">{agent.name}</p>
                         <p className="poph-ch-wiz__summary-meta">

@@ -747,8 +747,8 @@ a.poph-hm-metric--attention:hover {
 .poph-hm-agent .poph-hm-agent__avatar.sofa-avatar {
     width: 36px;
     height: 36px;
-    padding: 0;
-    border: 0;
+    padding: 2px;
+    border: 2px solid var(--pop-screen-identity, var(--pop-identity-agents));
     border-radius: var(--poph-hm-avatar-radius);
     background: var(--pop-surface-card-control, var(--poph-surface-hover));
 }

@@ -13,15 +13,19 @@ import {
     type ConversationAttachment,
 } from "../../api/conversation";
 import {
+    ORG_EVENT_AGENT_AVATAR,
     ORG_EVENT_CONVERSATION_AVATAR,
     ORG_EVENT_READ_UPDATED,
+    parseAgentAvatarEvent,
     parseAvatarEvent,
     parseReactionEvent,
 } from "../../api/events";
+import { invalidateAgentAvatar } from "../../api/agentAvatars";
 import { uploadConversationFile } from "../../api/conversationFiles";
 import { isGroupPeer, normalizeAvatarVersion } from "../../api/avatars";
 import {
     markConversationRead,
+    patchConversationAgentAvatar,
     patchConversationAvatar,
     type InboxConversation,
 } from "../../api/inbox";
@@ -192,6 +196,25 @@ export function ConversationView() {
         actorId: actorId,
         loadUnread: false,
         onEvent: (event) => {
+            if (event.kind === ORG_EVENT_AGENT_AVATAR) {
+                const ref = parseAgentAvatarEvent(event);
+                if (ref !== null) {
+                    invalidateAgentAvatar(orgId, ref.agentId);
+                    const current = liveConversation.current;
+                    if (current !== null && ref.agentId === current.agent_id) {
+                        const patched = patchConversationAgentAvatar(
+                            current,
+                            ref.avatarVersion,
+                            ref.avatarBorderColor,
+                        );
+                        if (patched !== current) {
+                            liveConversation.current = patched;
+                            detail.apply(patched);
+                        }
+                    }
+                }
+                return;
+            }
             if (event.conversationId !== conversationId) return;
             if (event.kind === ORG_EVENT_READ_UPDATED) return;
             if (event.kind === ORG_EVENT_CONVERSATION_AVATAR) {
@@ -437,6 +460,10 @@ export function ConversationView() {
                 agentName={agentName}
                 actorName={actorName}
                 departmentName={departmentName}
+                orgId={orgId}
+                agentId={conversation.agent_id}
+                agentAvatarVersion={conversation.agent_avatar_version}
+                agentAvatarBorderColor={conversation.agent_avatar_border_color}
                 abilities={abilities}
                 busy={busy === "takeover" || busy === "handback" || busy === "reopen"}
                 onTakeover={() =>
@@ -476,6 +503,11 @@ export function ConversationView() {
                     account: groupConversation
                         ? null
                         : normalizeAvatarVersion(conversation.account_avatar_version),
+                }}
+                agentAvatar={{
+                    agentId: conversation.agent_id,
+                    avatarVersion: conversation.agent_avatar_version ?? null,
+                    borderColor: conversation.agent_avatar_border_color ?? null,
                 }}
                 streaming={
                     streamingActive

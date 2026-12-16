@@ -53,6 +53,8 @@ export type InboxConversation = {
     last_read_message_id?: string | null;
     avatar_version?: string | null;
     account_avatar_version?: string | null;
+    agent_avatar_version?: string | null;
+    agent_avatar_border_color?: string | null;
 };
 
 export type ConversationAvatarKind = "contact" | "account";
@@ -79,6 +81,42 @@ export function patchConversationAvatars(
     const next = items.map((item) => {
         if (item.id !== conversationId) return item;
         const patched = patchConversationAvatar(item, kind, version);
+        if (patched !== item) changed = true;
+        return patched;
+    });
+    return changed ? next : items;
+}
+
+export function patchConversationAgentAvatar(
+    conversation: InboxConversation,
+    version: string | null,
+    borderColor: string | null,
+): InboxConversation {
+    const nextVersion = version === null || version === "" ? null : version;
+    const nextColor = borderColor === null || borderColor === "" ? null : borderColor;
+    if (
+        (conversation.agent_avatar_version ?? null) === nextVersion &&
+        (conversation.agent_avatar_border_color ?? null) === nextColor
+    ) {
+        return conversation;
+    }
+    return {
+        ...conversation,
+        agent_avatar_version: nextVersion,
+        agent_avatar_border_color: nextColor,
+    };
+}
+
+export function patchAgentAvatars(
+    items: InboxConversation[],
+    agentId: string,
+    version: string | null,
+    borderColor: string | null,
+): InboxConversation[] {
+    let changed = false;
+    const next = items.map((item) => {
+        if (item.agent_id !== agentId) return item;
+        const patched = patchConversationAgentAvatar(item, version, borderColor);
         if (patched !== item) changed = true;
         return patched;
     });

@@ -6,7 +6,6 @@ import {
     IconPlay,
     IconSliders,
     IconTrash,
-    SofaAvatar,
     SofaButton,
     SofaEmptyState,
     SofaIconButton,
@@ -16,6 +15,7 @@ import {
     SofaTypeChip,
 } from "@sofacoding/sofa-ui";
 import type { Agent } from "../../../api/agents";
+import { AgentAvatar } from "../AgentAvatar";
 import { useI18n } from "../../../i18n";
 import {
     knowledgeText,
@@ -146,10 +146,14 @@ export function AgentsTable({
                                         to={agentPath(orgId, agent.id, "instructions")}
                                         onClick={(event) => event.stopPropagation()}
                                     >
-                                        <SofaAvatar
+                                        <AgentAvatar
                                             className="poph-al-avatar"
                                             name={agent.name.trim().split(/\s+/)[0] ?? agent.name}
                                             size={36}
+                                            orgId={orgId}
+                                            agentId={agent.id}
+                                            avatarVersion={agent.avatar_version}
+                                            borderColor={agent.avatar_border_color}
                                         />
                                         <span className="poph-al-agent__texts">
                                             <span className="poph-al-agent__name" title={agent.name}>

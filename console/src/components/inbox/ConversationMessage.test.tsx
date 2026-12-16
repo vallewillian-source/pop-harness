@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { clearAgentAvatarCache } from "../../api/agentAvatars";
 import { clearAvatarCache } from "../../api/avatars";
+import {
+    patchAgentAvatars,
+    patchConversationAgentAvatar,
+    type InboxConversation,
+} from "../../api/inbox";
 import { setToken } from "../../api/client";
 import type { ConversationMessage as Message } from "../../api/conversation";
 import { clearAttachmentSources } from "../../hooks/useAttachmentSource";
@@ -46,6 +52,7 @@ beforeEach(() => {
         value: revokeObjectURL,
     });
     clearAvatarCache();
+    clearAgentAvatarCache();
     clearAttachmentSources();
     setToken("poph_test_token");
 });
@@ -53,6 +60,7 @@ beforeEach(() => {
 afterEach(() => {
     document.body.style.overflow = "";
     clearAvatarCache();
+    clearAgentAvatarCache();
     clearAttachmentSources();
     setToken(null);
     vi.unstubAllGlobals();
@@ -76,6 +84,9 @@ type BuildOptions = {
     channel?: string | null;
     avatarVersions?: { contact: string | null; account: string | null };
     actorName?: string;
+    agentId?: string;
+    agentAvatarVersion?: string | null;
+    agentAvatarBorderColor?: string | null;
 };
 
 function buildMessage(overrides: Partial<Message> = {}, options: BuildOptions = {}) {
@@ -90,6 +101,9 @@ function buildMessage(overrides: Partial<Message> = {}, options: BuildOptions = 
                 actorName={options.actorName ?? "Marina Souza"}
                 channel={options.channel}
                 avatarVersions={options.avatarVersions}
+                agentId={options.agentId}
+                agentAvatarVersion={options.agentAvatarVersion}
+                agentAvatarBorderColor={options.agentAvatarBorderColor}
             />
         </ul>
     );
@@ -749,7 +763,7 @@ describe("conversation message avatars", () => {
         expect(incoming.style.getPropertyValue("--pop-screen-identity")).toBe("");
         expect(incoming.classList.contains("poph-avatar--plain")).toBe(true);
         const rings: Record<string, string> = {
-            msg_agent: "var(--pop-identity-agents)",
+            msg_agent: "var(--poph-agent-ring-blue)",
             msg_human: "var(--pop-identity-members)",
             msg_system: "var(--pop-identity-members)",
         };
@@ -898,5 +912,180 @@ describe("conversation message avatars", () => {
         );
         expect(container.querySelectorAll(".poph-conv-msg__avatar img")).toHaveLength(0);
         expect(server.callsFor("GET", "/avatar")).toHaveLength(0);
+    });
+});
+
+describe("agent avatar on conversation messages", () => {
+    function agentServer() {
+        return new FakeServer()
+            .respond("GET", "/agents/agent_1/avatar", {
+                status: 200,
+                text: "agent-image-bytes",
+                headers: {
+                    "content-type": "image/png",
+                    "cache-control": "private, max-age=60",
+                    etag: '"agent-v1"',
+                },
+            })
+            .install();
+    }
+
+    it("shows the custom agent photo with the chosen ring on agent messages", async () => {
+        const server = agentServer();
+        const { container } = build(
+            {
+                id: "msg_agent_photo",
+                direction: "out",
+                role: "assistant",
+                origin: "agent",
+                text: "Here is the answer.",
+            },
+            {
+                agentId: "agent_1",
+                agentAvatarVersion: "ver_1",
+                agentAvatarBorderColor: "teal",
+            },
+        );
+
+        await waitFor(() => {
+            expect(container.querySelector(".poph-conv-msg__avatar img")).not.toBeNull();
+        });
+        const avatar = container.querySelector(".poph-conv-msg__avatar") as HTMLElement;
+        expect(avatar.querySelector("img")?.getAttribute("src")).toMatch(/^blob:/);
+        expect(avatar.style.getPropertyValue("--pop-screen-identity")).toBe(
+            "var(--poph-agent-ring-teal)",
+        );
+        expect(avatar.classList.contains("poph-avatar--plain")).toBe(false);
+        const calls = server.callsFor("GET", "/agents/agent_1/avatar");
+        expect(calls).toHaveLength(1);
+        expect(calls[0]?.url).toContain("/agents/agent_1/avatar?v=ver_1");
+    });
+
+    it("keeps the members ring and no fetch on human messages even with agent props", async () => {
+        const server = agentServer();
+        const { container } = build(
+            {
+                id: "msg_human_ring",
+                direction: "out",
+                role: "assistant",
+                origin: "human",
+                author_name: "Leo Mendes",
+            },
+            {
+                agentId: "agent_1",
+                agentAvatarVersion: "ver_1",
+                agentAvatarBorderColor: "teal",
+            },
+        );
+
+        const avatar = container.querySelector(".poph-conv-msg__avatar") as HTMLElement;
+        expect(avatar.querySelector("img")).toBeNull();
+        expect(avatar.style.getPropertyValue("--pop-screen-identity")).toBe(
+            "var(--pop-identity-members)",
+        );
+        expect(avatar.classList.contains("poph-avatar--plain")).toBe(false);
+        expect(server.callsFor("GET", "/agents/agent_1/avatar")).toHaveLength(0);
+        await waitFor(() => {
+            expect(server.callsFor("GET", "/agents/agent_1/avatar")).toHaveLength(0);
+        });
+    });
+
+    it("shows the custom agent photo with the chosen ring while streaming", async () => {
+        const server = agentServer();
+        const { container } = render(
+            <ul>
+                <StreamingMessage
+                    agentName="Bia"
+                    tools={[]}
+                    orgId="org_1"
+                    agentId="agent_1"
+                    agentAvatarVersion="ver_1"
+                    agentAvatarBorderColor="amber"
+                />
+            </ul>,
+        );
+
+        await waitFor(() => {
+            expect(container.querySelector(".poph-conv-msg__avatar img")).not.toBeNull();
+        });
+        const avatar = container.querySelector(".poph-conv-msg__avatar") as HTMLElement;
+        expect(avatar.querySelector("img")?.getAttribute("src")).toMatch(/^blob:/);
+        expect(avatar.style.getPropertyValue("--pop-screen-identity")).toBe(
+            "var(--poph-agent-ring-amber)",
+        );
+        expect(server.callsFor("GET", "/agents/agent_1/avatar")).toHaveLength(1);
+    });
+
+    it("falls back to initials with the default blue ring while streaming without a photo", () => {
+        const { container } = render(
+            <ul>
+                <StreamingMessage agentName="Bia" tools={[]} />
+            </ul>,
+        );
+        const avatar = container.querySelector(".poph-conv-msg__avatar") as HTMLElement;
+        expect(avatar.querySelector("img")).toBeNull();
+        expect(avatar.querySelector(".sofa-avatar__initials")).not.toBeNull();
+        expect(avatar.style.getPropertyValue("--pop-screen-identity")).toBe(
+            "var(--poph-agent-ring-blue)",
+        );
+    });
+});
+
+describe("agent avatar conversation patching", () => {
+    function inboxConversation(overrides: Partial<InboxConversation> = {}): InboxConversation {
+        return {
+            id: "conv_1",
+            org_id: "org_1",
+            agent_id: "agent_1",
+            channel: "site",
+            status: "open",
+            external_peer: null,
+            summary: null,
+            target_department_id: null,
+            assignee_id: null,
+            version: 1,
+            created_at: 1_700_000_000_000,
+            updated_at: 1_700_000_000_000,
+            last_message_at: null,
+            ...overrides,
+        };
+    }
+
+    it("patches only the conversations of the matching agent", () => {
+        const mine = inboxConversation({ id: "conv_mine" });
+        const other = inboxConversation({ id: "conv_other", agent_id: "agent_2" });
+        const items = [mine, other];
+
+        const patched = patchAgentAvatars(items, "agent_1", "ver_9", "rose");
+
+        expect(patched).not.toBe(items);
+        expect(patched[0]).not.toBe(mine);
+        expect(patched[0]?.agent_avatar_version).toBe("ver_9");
+        expect(patched[0]?.agent_avatar_border_color).toBe("rose");
+        expect(patched[1]).toBe(other);
+    });
+
+    it("keeps the same references when nothing changes or no conversation matches", () => {
+        const current = inboxConversation({
+            agent_avatar_version: "ver_9",
+            agent_avatar_border_color: "rose",
+        });
+        const items = [current];
+
+        expect(patchAgentAvatars(items, "agent_1", "ver_9", "rose")).toBe(items);
+        expect(patchAgentAvatars(items, "agent_missing", "ver_1", "blue")).toBe(items);
+        expect(patchConversationAgentAvatar(current, "ver_9", "rose")).toBe(current);
+    });
+
+    it("clears the version and color when the agent photo is removed", () => {
+        const current = inboxConversation({
+            agent_avatar_version: "ver_9",
+            agent_avatar_border_color: "rose",
+        });
+
+        const cleared = patchConversationAgentAvatar(current, null, "amber");
+
+        expect(cleared.agent_avatar_version).toBeNull();
+        expect(cleared.agent_avatar_border_color).toBe("amber");
     });
 });
