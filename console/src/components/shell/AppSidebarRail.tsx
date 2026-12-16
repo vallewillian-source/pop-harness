@@ -29,6 +29,7 @@ import { OrgSwitchError, type OrgSwitchErrorKind } from "../../session/organizat
 import { useGuardChanges } from "../GuardChanges";
 import { useUiConfig } from "../../ui/UiConfigProvider";
 import { usePopFlow } from "../../extensions/popFlow";
+import { useModules } from "../../extensions/modules/ModuleProvider";
 import { useFocusModeOptional } from "./focusMode";
 import { GlobalSearch } from "./GlobalSearch";
 import { IconBotOutline, IconChevronsUpDown } from "./icons";
@@ -39,6 +40,7 @@ import {
     allowedShellNav,
     departmentNavItems,
     isShellNavActive,
+    moduleNavItems,
     POP_FLOW_NAV_ITEM,
     SHELL_NAV,
     SHELL_NAV_ADVANCED,
@@ -422,7 +424,7 @@ export function AppSidebarRail({
     search,
     onOrgSwitchError,
 }: AppSidebarRailProps) {
-    const { translate } = useI18n();
+    const { translate, locale } = useI18n();
     const { advanced } = useConsoleMode();
     const {
         session,
@@ -438,6 +440,7 @@ export function AppSidebarRail({
     const navigate = useNavigate();
     const ui = useUiConfig();
     const popFlow = usePopFlow();
+    const modules = useModules();
     const focusMode = useFocusModeOptional();
     const [rail, setRail] = useState<RailState>(initialRailState);
     const [focusSearch, setFocusSearch] = useState(false);
@@ -457,7 +460,8 @@ export function AppSidebarRail({
         ),
     )
         .filter((item) => !operatorView || item.section !== 3)
-        .concat(popFlow.available ? [POP_FLOW_NAV_ITEM] : []);
+        .concat(popFlow.available ? [POP_FLOW_NAV_ITEM] : [])
+        .concat(moduleNavItems(ui.modules, modules.discoveries, locale));
     const assistant = navigation.find((item) => item.toggle === "assistant");
     const assistantLabel =
         assistant?.label ??

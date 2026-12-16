@@ -39,6 +39,7 @@ const state = vi.hoisted(() => ({
     switching: false,
     switchOrganization: async (): Promise<void> => undefined,
     onOrgSwitchError: (_kind: string): void => undefined,
+    moduleDiscoveries: {} as Record<string, { status: string }>,
 }));
 
 vi.mock("../../session/Session", () => ({
@@ -49,6 +50,23 @@ vi.mock("../../session/Session", () => ({
         memberships: state.memberships,
         switching: state.switching,
         switchOrganization: state.switchOrganization,
+    }),
+}));
+
+vi.mock("../../extensions/modules/ModuleProvider", () => ({
+    useModules: () => ({
+        orgId: "org_1",
+        enabled: Object.keys(state.moduleDiscoveries).length > 0,
+        discoveries: state.moduleDiscoveries,
+        getDiscovery: (moduleId: string) => state.moduleDiscoveries[moduleId] ?? null,
+        refresh: () => undefined,
+        request: async () => {
+            throw new Error("disabled");
+        },
+        moduleLoader: async () => {
+            throw new Error("disabled");
+        },
+        openCase: async () => undefined,
     }),
 }));
 
@@ -148,6 +166,7 @@ beforeEach(() => {
     state.switching = false;
     state.switchOrganization = vi.fn(async () => undefined);
     state.onOrgSwitchError = vi.fn();
+    state.moduleDiscoveries = {};
 });
 
 afterEach(() => {
@@ -1087,5 +1106,99 @@ describe("organization selector for account sessions", () => {
             screen.queryByRole("button", { name: "Switch company: Clinica Aurora" }),
         ).toBeNull();
         expect(document.querySelector(".poph-navrail__brand-image")).not.toBeNull();
+    });
+});
+
+describe("AppSidebarRail configured modules", () => {
+    const MODULE: UiConfig["modules"][number] = {
+        id: "sample-mod",
+        route: "samples",
+        label: { "en-US": "Samples" },
+        icon: "grid",
+        assets: "/_sample-mod/",
+        api: "/v1/sample-mod/",
+        credential: "session",
+    };
+
+    function moduleConfig(): UiConfig {
+        return { ...DEFAULT_UI_CONFIG, modules: [MODULE] };
+    }
+
+    it("renders a ready module after the built-in items", () => {
+        state.moduleDiscoveries = { "sample-mod": { status: "ready" } };
+        build(moduleConfig());
+
+        const link = screen.getByRole("link", { name: "Samples" });
+        expect(link).toHaveAttribute("href", "/orgs/org_1/samples");
+        expect(labels()).toEqual([
+            "Home",
+            "Customer service",
+            "Internal chats",
+            "Assistants",
+            "Knowledge base",
+            "Channels",
+            "Samples",
+            "Catalog",
+            "Company",
+            "Help",
+        ]);
+    });
+
+    it("marks the ready module active on its route and below it", () => {
+        state.moduleDiscoveries = { "sample-mod": { status: "ready" } };
+        build(
+            moduleConfig(),
+            0,
+            () => undefined,
+            [],
+            "/orgs/org_1/samples/deep/item",
+        );
+
+        expect(screen.getByRole("link", { name: "Samples" })).toHaveAttribute(
+            "aria-current",
+            "page",
+        );
+        expect(screen.getByRole("link", { name: "Home" })).not.toHaveAttribute(
+            "aria-current",
+        );
+    });
+
+    it.each(["probing", "unavailable", "denied", "disabled"])(
+        "hides the module item while its discovery is %s",
+        (status) => {
+            state.moduleDiscoveries = { "sample-mod": { status } };
+            build(moduleConfig());
+
+            expect(screen.queryByRole("link", { name: "Samples" })).not.toBeInTheDocument();
+            expect(labels()).not.toContain("Samples");
+        },
+    );
+
+    it("keeps the ready module in the collapsed rail", () => {
+        window.localStorage.setItem("poph-console.rail", "collapsed");
+        state.moduleDiscoveries = { "sample-mod": { status: "ready" } };
+        build(moduleConfig());
+
+        expect(nav()).toHaveClass("poph-navrail--collapsed");
+        expect(screen.getByRole("link", { name: "Samples" })).toBeInTheDocument();
+        expect(labels()).toContain("Samples");
+    });
+
+    it("renders no module item when no module is configured", () => {
+        state.moduleDiscoveries = { "sample-mod": { status: "ready" } };
+        build();
+
+        expect(screen.queryByRole("link", { name: "Samples" })).not.toBeInTheDocument();
+        expect(labels()).toEqual([
+            "Home",
+            "Customer service",
+            "Internal chats",
+            "Assistants",
+            "Knowledge base",
+            "Channels",
+            "Catalog",
+            "Company",
+            "Help",
+        ]);
     });
 });

@@ -98,6 +98,7 @@ export const UI_MODULE_RESERVED_ROUTES: readonly string[] = [
     "diagnostico",
     "matrix",
     "agents",
+    "flows",
 ];
 
 export const UI_MODULE_RESERVED_API_SEGMENTS: readonly string[] = [

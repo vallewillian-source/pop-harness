@@ -111,6 +111,17 @@ The Console is dressed by the `[ui]` block of `poph.toml`. The keys, defaults an
  `PUT` and `PATCH`.
  Manifest, MIME, ABI, capability and mount failures render a contained state inside the Console shell; the assistant
  panel is closed while an editor panel claims the contextual slot and restored when it releases it.
+- **Configured UI modules.** Each `[[ui.modules]]` entry (see [`configuration.md`](configuration.md#console-customization-ui))
+  adds a `/orgs/:orgId/<route>` route to the shell and, once discovery is ready for the active
+  organization, a rail item after the built-in items. Discovery follows the module-host contract in
+  [`../guides/console-modules.md`](../guides/console-modules.md): manifest under the configured assets
+  prefix, capabilities under the configured api prefix with the session bearer (the module never
+  receives the token), one session refresh and re-probe on an organization mismatch, then the mount.
+  The rail item appears only for a ready module whose capability is `enabled`; a direct URL to a
+  module that is not ready renders the contained host state (loading, unavailable, denied, disabled
+  or mount error, with a retry where one applies) from the generic `navigation.module*` strings in
+  both locales. With no module configured, the Console performs no module request and the rail and
+  routes are unchanged.
 - **Product text.** `product_name`, `help.text` and the link labels are product text: they are rendered verbatim and
  stay out of the Console translation catalogue, so switching language does not translate them.
 - **Default language.** The Console resolves its language once at boot from the stored explicit choice, then from

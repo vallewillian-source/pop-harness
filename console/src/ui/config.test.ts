@@ -189,6 +189,12 @@ describe("parseUiConfig", () => {
                 api: "/v1/reserved-module/",
             }),
             validModule({
+                id: "flows-module",
+                route: "flows",
+                assets: "/_flows-module/",
+                api: "/v1/flows-module/",
+            }),
+            validModule({
                 id: "label-module",
                 route: "labelled",
                 label: { "pt-BR": "Exemplo" },

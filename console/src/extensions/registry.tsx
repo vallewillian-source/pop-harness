@@ -1,13 +1,18 @@
 import {
     createContext,
+    createElement,
     Fragment,
     useContext,
     useMemo,
     type ReactNode,
 } from "react";
 import { Navigate, Route, useParams } from "react-router-dom";
+import { useI18n } from "../i18n";
 import { useSession } from "../session/Session";
+import type { UiModuleConfig } from "../ui/config";
 import { useUiConfig, useUiConfigReady } from "../ui/UiConfigProvider";
+import { ModuleScreen } from "./modules/ModuleScreen";
+import "../styles/modules.css";
 
 export type ExtensionRole = "admin" | "write";
 
@@ -21,6 +26,7 @@ export type ExtensionRoute = {
     element: ReactNode;
     access?: ExtensionAccess;
     public?: boolean;
+    keepActive?: boolean;
 };
 
 export type ExtensionCompanyTab = {
@@ -150,7 +156,9 @@ export function ExtensionProvider({
         if (popAuth && humanSession) return registry;
         return {
             ...EMPTY_EXTENSION_REGISTRY,
-            routes: registry.routes.filter((route) => route.public === true),
+            routes: registry.routes.filter(
+                (route) => route.public === true || route.keepActive === true,
+            ),
         };
     }, [humanSession, popAuth, ready, registry]);
     return (
@@ -266,4 +274,41 @@ export function ExtensionTeamSlots() {
             ))}
         </>
     );
+}
+
+export function ModuleRouteScreen({ moduleId }: { moduleId: string }) {
+    const { translate } = useI18n();
+    return (
+        <ModuleScreen
+            moduleId={moduleId}
+            messages={{
+                loading: translate("navigation.moduleLoading"),
+                unavailable: translate("navigation.moduleUnavailable"),
+                denied: translate("navigation.moduleDenied"),
+                disabled: translate("navigation.moduleDisabled"),
+                mountError: translate("navigation.moduleMountError"),
+                retry: translate("navigation.moduleRetry"),
+            }}
+        />
+    );
+}
+
+export function registerUiModuleExtensions(
+    builder: ExtensionRegistryBuilder,
+    modules: readonly UiModuleConfig[],
+): ExtensionRegistryBuilder {
+    const seen = new Set<string>();
+    for (const module of modules) {
+        const base = `/orgs/:orgId/${module.route}`;
+        for (const path of [base, `${base}/*`]) {
+            if (seen.has(path)) continue;
+            seen.add(path);
+            builder.route({
+                path,
+                element: createElement(ModuleRouteScreen, { moduleId: module.id }),
+                keepActive: true,
+            });
+        }
+    }
+    return builder;
 }

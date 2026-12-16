@@ -1,12 +1,68 @@
 import type { ComponentType } from "react";
 import {
+    IconAlertCircle,
+    IconAlertTriangle,
+    IconArrowLeft,
+    IconArrowRight,
     IconBarChart,
+    IconBell,
+    IconBot,
     IconBuilding,
+    IconCalendar,
+    IconCheck,
+    IconCheckCircle,
+    IconChevronDown,
+    IconChevronLeft,
+    IconChevronRight,
+    IconChevronUp,
+    IconClock,
+    IconClose,
+    IconCopy,
+    IconDatabase,
+    IconDownload,
+    IconExternalLink,
+    IconEye,
+    IconEyeOff,
+    IconFile,
+    IconFilter,
+    IconFolder,
+    IconGear,
+    IconGrid,
+    IconInfo,
+    IconKey,
+    IconLink,
+    IconList,
+    IconLock,
+    IconLogOut,
+    IconMail,
+    IconMapPin,
+    IconMessage,
+    IconMinus,
+    IconMoreHorizontal,
+    IconPause,
+    IconPencil,
+    IconPhone,
+    IconPlay,
+    IconPlus,
+    IconRefresh,
+    IconSearch,
+    IconSend,
+    IconShield,
+    IconSliders,
+    IconSortAsc,
+    IconSortDesc,
+    IconStar,
+    IconTag,
+    IconTrash,
+    IconUpload,
+    IconUser,
     IconUsers,
     IconWorkflow,
+    IconXCircle,
     type SofaIconProps,
 } from "@sofacoding/sofa-ui";
 import type { TranslationKey } from "../../i18n/catalog";
+import type { UiModuleConfig } from "../../ui/config";
 import {
     IconBookOpen,
     IconBotOutline,
@@ -33,7 +89,8 @@ export type ShellNavId =
     | "help"
     | "diagnostics"
     | "flows"
-    | `department:${string}`;
+    | `department:${string}`
+    | `module:${string}`;
 
 export type ShellNavCounter = "inbox" | "agents" | "knowledge" | "channels";
 
@@ -126,7 +183,7 @@ export function departmentNavItems(
         }));
 }
 
-export type ShellRouteId = Exclude<ShellNavId, `department:${string}`>;
+export type ShellRouteId = Exclude<ShellNavId, `department:${string}` | `module:${string}`>;
 
 export function allowedShellNav(
     items: readonly ShellNavItem[],
@@ -302,6 +359,88 @@ export const POP_FLOW_NAV_ITEM: ShellNavItem = {
     route: (orgId) => shellRoute("flows", orgId),
     section: 1,
 };
+
+const MODULE_ICONS: Readonly<Record<string, ComponentType<SofaIconProps>>> = {
+    "alert-circle": IconAlertCircle,
+    "alert-triangle": IconAlertTriangle,
+    "arrow-left": IconArrowLeft,
+    "arrow-right": IconArrowRight,
+    "bar-chart": IconBarChart,
+    bell: IconBell,
+    bot: IconBot,
+    building: IconBuilding,
+    calendar: IconCalendar,
+    check: IconCheck,
+    "check-circle": IconCheckCircle,
+    "chevron-down": IconChevronDown,
+    "chevron-left": IconChevronLeft,
+    "chevron-right": IconChevronRight,
+    "chevron-up": IconChevronUp,
+    clock: IconClock,
+    close: IconClose,
+    copy: IconCopy,
+    database: IconDatabase,
+    download: IconDownload,
+    "external-link": IconExternalLink,
+    eye: IconEye,
+    "eye-off": IconEyeOff,
+    file: IconFile,
+    filter: IconFilter,
+    folder: IconFolder,
+    gear: IconGear,
+    grid: IconGrid,
+    info: IconInfo,
+    key: IconKey,
+    link: IconLink,
+    list: IconList,
+    lock: IconLock,
+    "log-out": IconLogOut,
+    mail: IconMail,
+    "map-pin": IconMapPin,
+    message: IconMessage,
+    minus: IconMinus,
+    "more-horizontal": IconMoreHorizontal,
+    pause: IconPause,
+    pencil: IconPencil,
+    phone: IconPhone,
+    play: IconPlay,
+    plus: IconPlus,
+    refresh: IconRefresh,
+    search: IconSearch,
+    send: IconSend,
+    shield: IconShield,
+    sliders: IconSliders,
+    "sort-asc": IconSortAsc,
+    "sort-desc": IconSortDesc,
+    star: IconStar,
+    tag: IconTag,
+    trash: IconTrash,
+    upload: IconUpload,
+    user: IconUser,
+    users: IconUsers,
+    workflow: IconWorkflow,
+    "x-circle": IconXCircle,
+};
+
+export function moduleNavItems(
+    modules: readonly UiModuleConfig[],
+    discoveries: Readonly<Record<string, { readonly status: string }>>,
+    locale: string,
+): ShellNavItem[] {
+    const items: ShellNavItem[] = [];
+    for (const module of modules) {
+        if (discoveries[module.id]?.status !== "ready") continue;
+        const label = module.label[locale] ?? module.label["en-US"] ?? module.id;
+        items.push({
+            id: `module:${module.id}`,
+            label,
+            icon: MODULE_ICONS[module.icon] ?? IconGrid,
+            route: (orgId) => `/orgs/${encodeURIComponent(orgId)}/${module.route}`,
+            section: 1,
+        });
+    }
+    return items;
+}
 
 export function isShellNavActive(
     item: ShellNavItem,

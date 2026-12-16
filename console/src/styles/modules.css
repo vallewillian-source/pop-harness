@@ -1,0 +1,45 @@
+.poph-module {
+    box-sizing: border-box;
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    width: 100%;
+    min-width: 0;
+    min-height: 100%;
+    color: var(--poph-text-primary);
+}
+
+.poph-module__mount {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+}
+
+.poph-module__loading {
+    margin: 0;
+    padding: var(--poph-page-top) var(--poph-page-x);
+    color: var(--poph-text-muted);
+}
+
+.poph-module__state {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+    max-width: 560px;
+    margin: 0 auto;
+    padding: var(--poph-section-gap) var(--poph-page-x);
+}
+
+.poph-module__message {
+    margin: 0;
+    color: var(--poph-text-secondary);
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.poph-module > .poph-page-header {
+    padding: var(--poph-page-top) var(--poph-page-x) 0;
+}
