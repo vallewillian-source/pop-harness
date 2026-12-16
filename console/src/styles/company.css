@@ -409,6 +409,15 @@
     background: var(--pop-surface-card-control, var(--poph-surface-raised));
 }
 
+.poph-co-access-card--clickable {
+    cursor: pointer;
+}
+
+.poph-co-access-card--clickable:focus-visible {
+    outline: 2px solid var(--poph-accent-ink);
+    outline-offset: 1px;
+}
+
 .poph-co-access-card__top {
     display: flex;
     align-items: flex-start;
@@ -898,4 +907,20 @@
 
 .poph-co-dir-table .sofa-table__table {
     min-width: 760px;
+}
+
+.poph-co-dir-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.poph-co-dir-section__title {
+    margin: 0;
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
+    font-size: 10px;
+    font-weight: var(--poph-weight-bold);
+    line-height: 14px;
+    letter-spacing: 0.55px;
+    text-transform: uppercase;
 }

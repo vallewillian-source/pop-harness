@@ -210,6 +210,20 @@ export async function updateDirectoryRoles(
     return response.member;
 }
 
+export async function replaceDepartmentMembers(
+    org: string,
+    departmentId: string,
+    actorIds: readonly string[],
+): Promise<DepartmentMembership> {
+    return request<DepartmentMembership>(
+        `/admin/v1/orgs/${encodeURIComponent(org)}/departments/${encodeURIComponent(departmentId)}/members`,
+        {
+            method: "PUT",
+            body: JSON.stringify({ actor_ids: [...actorIds] }),
+        },
+    );
+}
+
 export async function removeDirectoryMember(
     userId: string,
 ): Promise<DirectoryRemoval> {

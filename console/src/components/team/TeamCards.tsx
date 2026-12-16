@@ -47,7 +47,15 @@ export function TeamCards({
                     <article
                         key={department.id}
                         className="poph-team-card"
+                        tabIndex={0}
                         onClick={() => onOpen(row)}
+                        onKeyDown={(event) => {
+                            if (event.target !== event.currentTarget) return;
+                            if (event.key === "Enter" || event.key === " ") {
+                                event.preventDefault();
+                                onOpen(row);
+                            }
+                        }}
                     >
                         <div className="poph-team-card__top">
                             <div className="poph-team-card__identity">

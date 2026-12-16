@@ -435,7 +435,7 @@ describe("department people picker", () => {
 
         expect(await screen.findByText("Ana Souza")).toBeInTheDocument();
         expect(
-            screen.getByRole("button", { name: "Convidar para o setor" }),
+            screen.getByRole("button", { name: "Convidar para o departamento" }),
         ).toBeInTheDocument();
         expect(
             screen.queryByText("Invite to department"),
