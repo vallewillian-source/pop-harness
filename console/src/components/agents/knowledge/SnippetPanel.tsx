@@ -15,6 +15,7 @@ import {
 import type { KnowledgeGroup, KnowledgeItem } from "../../../api/knowledge";
 import { useI18n } from "../../../i18n";
 import { useConsoleMode } from "../../shell/mode";
+import { KnowledgeItemIcon } from "../../knowledge/KnowledgeItemIcon";
 
 export type SnippetPanelProps = {
     group: KnowledgeGroup | null;
@@ -154,7 +155,10 @@ export function SnippetPanel({
                                         })}
                                         onClick={() => onEdit(item)}
                                     >
-                                        {item.title}
+                                        <KnowledgeItemIcon item={item} />
+                                        <span className="poph-knw__snippet-open-text">
+                                            {item.title}
+                                        </span>
                                     </button>
                                 </h3>
                                 {item.tags.map((tag) => (

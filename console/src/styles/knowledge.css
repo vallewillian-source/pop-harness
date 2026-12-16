@@ -108,11 +108,22 @@
     border-radius: 2px;
 }
 
-.poph-knowledge__name-static {
-    color: var(--pop-text-primary);
-    font-size: 13px;
-    font-weight: var(--pop-font-weight-semibold, 600);
+.poph-knowledge__item-open {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+}
+
+.poph-knowledge__item-title {
+    min-width: 0;
     overflow-wrap: anywhere;
+}
+
+.poph-knowledge-kind {
+    display: inline-flex;
+    flex: none;
+    color: var(--pop-text-muted);
 }
 
 .poph-knowledge__sub {

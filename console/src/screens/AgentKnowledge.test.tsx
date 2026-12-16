@@ -469,6 +469,25 @@ describe("AssistantKnowledge", () => {
         expect(screen.getByDisplayValue("The deadline changed: 10 business days.")).toBeInTheDocument();
     });
 
+    it("opens the entry editor from the entry title and returns to the list on cancel", async () => {
+        const user = userEvent.setup();
+        serverWith(scenarioDefault());
+        const view = build();
+
+        const title = await screen.findByRole("button", { name: "Delivery deadline" });
+        expect(view.container.querySelector('[data-knowledge-kind="snippet"]')).not.toBeNull();
+
+        await user.click(title);
+        await waitForModalFocus();
+        expect(screen.getByDisplayValue("Delivery deadline")).toBeInTheDocument();
+
+        await user.click(screen.getByRole("button", { name: "Cancel" }));
+        await waitFor(() =>
+            expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+        );
+        expect(screen.getByRole("button", { name: "Delivery deadline" })).toBeInTheDocument();
+    });
+
     it("deletes the entry only after confirmation by title", async () => {
         const user = userEvent.setup();
         const server = serverWith(scenarioDefault());

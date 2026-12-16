@@ -6,6 +6,7 @@ import {
     agentInitials,
     agentShortName,
     filterRows,
+    knowledgeItemKind,
     libraryStats,
     pendingAgentIds,
     rowWarning,
@@ -152,6 +153,41 @@ describe("libraryData filters", () => {
             snippetFilter: "saturday",
         });
         expect(filtered.map((entry) => entry.id)).toEqual(["item-1"]);
+    });
+});
+
+describe("knowledgeItemKind", () => {
+    const kind = (title: string, content = "Plain text content.") =>
+        knowledgeItemKind({ title, content });
+
+    it("reads the kind from a known title extension, ignoring case", () => {
+        expect(kind("Price list.pdf")).toBe("pdf");
+        expect(kind("Guide.PDF")).toBe("pdf");
+        expect(kind("notes.md")).toBe("markdown");
+        expect(kind("readme.txt")).toBe("text");
+        expect(kind("photo.png")).toBe("image");
+        expect(kind("scan.jpeg")).toBe("image");
+        expect(kind("budget.xlsx")).toBe("sheet");
+        expect(kind("data.csv")).toBe("sheet");
+        expect(kind("contract.docx")).toBe("document");
+        expect(kind("slides.pptx")).toBe("document");
+    });
+
+    it("reads a link title as a link", () => {
+        expect(kind("https://example.com/help")).toBe("link");
+        expect(kind("www.example.com/help")).toBe("link");
+    });
+
+    it("reads a markdown heading in the content as markdown", () => {
+        expect(kind("Opening hours", "# Hours\nMonday to Friday.")).toBe("markdown");
+        expect(kind("Opening hours", "\n\n## Hours\nMonday to Friday.")).toBe("markdown");
+    });
+
+    it("falls back to the generic snippet kind without a known signal", () => {
+        expect(kind("Opening hours")).toBe("snippet");
+        expect(kind("archive.zip")).toBe("snippet");
+        expect(kind("Prices 2024. Final version")).toBe("snippet");
+        expect(kind("Draft.")).toBe("snippet");
     });
 });
 
