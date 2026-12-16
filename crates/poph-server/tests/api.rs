@@ -3553,6 +3553,9 @@ async fn org_isolation_covers_all_published_operations() {
         ("patch", "/admin/v1/orgs/{org_id}/agents/{agent_id}"),
         ("get", "/admin/v1/orgs/{org_id}/agents/{agent_id}/flows"),
         ("put", "/admin/v1/orgs/{org_id}/agents/{agent_id}/flows"),
+        ("get", "/admin/v1/orgs/{org_id}/agents/{agent_id}/avatar"),
+        ("put", "/admin/v1/orgs/{org_id}/agents/{agent_id}/avatar"),
+        ("delete", "/admin/v1/orgs/{org_id}/agents/{agent_id}/avatar"),
         ("get", "/admin/v1/orgs/{org_id}/agents/{agent_id}/files"),
         ("post", "/admin/v1/orgs/{org_id}/agents/{agent_id}/files"),
         (
