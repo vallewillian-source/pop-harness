@@ -3,10 +3,12 @@ import { ApiError, setToken } from "./client";
 import {
     BASE_RETRY_MS,
     MAX_RETRY_MS,
+    ORG_EVENT_AGENT_AVATAR,
     ORG_EVENT_CONVERSATION_AVATAR,
     ORG_EVENT_MESSAGE_REACTIONS,
     backoffDelay,
     eventsPath,
+    parseAgentAvatarEvent,
     parseAvatarEvent,
     parseOrgEventFrame,
     parseReactionEvent,
@@ -244,6 +246,71 @@ describe("conversation.avatar events", () => {
             parseAvatarEvent({ ...base, data: { payload: { kind: "contact", version: 4 } } }),
         ).toBeNull();
         expect(parseAvatarEvent({ ...base, data: { payload: { kind: "contact" } } })).toBeNull();
+    });
+});
+
+describe("agent.avatar events", () => {
+    const frame = [
+        "id: 21",
+        "event: agent.avatar",
+        'data: {"seq":21,"org_id":"org_1","kind":"agent.avatar","payload":{"agent_id":"ag_1","avatar_version":"abc123","avatar_border_color":"teal"},"created_at":1760000000000}',
+    ].join("\n");
+
+    it("carries the agent id, avatar version and border color from the nested payload", () => {
+        expect(ORG_EVENT_AGENT_AVATAR).toBe("agent.avatar");
+        const event = parseOrgEventFrame(frame);
+        expect(event?.kind).toBe(ORG_EVENT_AGENT_AVATAR);
+        expect(event?.conversationId).toBeNull();
+        expect(parseAgentAvatarEvent(event!)).toEqual({
+            agentId: "ag_1",
+            avatarVersion: "abc123",
+            avatarBorderColor: "teal",
+        });
+    });
+
+    it("parses null version and color as absent and accepts flat payloads", () => {
+        expect(
+            parseAgentAvatarEvent({
+                id: 22,
+                kind: ORG_EVENT_AGENT_AVATAR,
+                conversationId: null,
+                data: { agent_id: "ag_2", avatar_version: null, avatar_border_color: null },
+            }),
+        ).toEqual({ agentId: "ag_2", avatarVersion: null, avatarBorderColor: null });
+        expect(
+            parseAgentAvatarEvent({
+                id: 23,
+                kind: ORG_EVENT_AGENT_AVATAR,
+                conversationId: null,
+                data: { agent_id: "ag_3" },
+            }),
+        ).toEqual({ agentId: "ag_3", avatarVersion: null, avatarBorderColor: null });
+    });
+
+    it("refuses other kinds and malformed references", () => {
+        const base: OrgEvent = {
+            id: 1,
+            kind: ORG_EVENT_AGENT_AVATAR,
+            conversationId: null,
+            data: { agent_id: "ag_1", avatar_version: "v1", avatar_border_color: "blue" },
+        };
+        expect(parseAgentAvatarEvent({ ...base, kind: "conversation.avatar" })).toBeNull();
+        expect(parseAgentAvatarEvent({ ...base, data: { avatar_version: "v1" } })).toBeNull();
+        expect(
+            parseAgentAvatarEvent({ ...base, data: { agent_id: "", avatar_version: "v1" } }),
+        ).toBeNull();
+        expect(
+            parseAgentAvatarEvent({ ...base, data: { agent_id: "ag_1", avatar_version: 4 } }),
+        ).toBeNull();
+        expect(
+            parseAgentAvatarEvent({ ...base, data: { agent_id: "ag_1", avatar_version: "" } }),
+        ).toBeNull();
+        expect(
+            parseAgentAvatarEvent({
+                ...base,
+                data: { agent_id: "ag_1", avatar_version: "v1", avatar_border_color: 4 },
+            }),
+        ).toBeNull();
     });
 });
 

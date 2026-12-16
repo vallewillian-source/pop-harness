@@ -16,10 +16,98 @@
 }
 
 .poph-ag .poph-ag__avatar.sofa-avatar {
-    padding: 3px;
-    border: 1px solid var(--pop-identity-agents);
+    padding: var(--pop-identity-ring-offset, 2px);
+    border: var(--pop-identity-ring-width, 2px) solid
+        var(--pop-screen-identity, var(--pop-identity-agents));
     border-radius: 9px;
     background: var(--poph-bg);
+}
+
+.poph-ag__avatar-trigger {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    margin: -2px;
+    padding: 2px;
+    border: 0;
+    border-radius: 11px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+}
+
+.poph-ag__avatar-trigger:focus-visible {
+    outline: none;
+    box-shadow: var(--pop-focus-ring);
+}
+
+.poph-ag__avatar-wrap {
+    position: relative;
+    display: inline-grid;
+}
+
+.poph-ag__avatar-scrim {
+    position: absolute;
+    inset: calc(
+        var(--pop-identity-ring-width, 2px) + var(--pop-identity-ring-offset, 2px)
+    );
+    display: grid;
+    place-items: center;
+    border-radius: 5px;
+    background: var(--poph-avatar-scrim);
+    color: var(--poph-avatar-scrim-ink);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 160ms ease-out;
+}
+
+.poph-ag__avatar-scrim svg {
+    transform: scale(0.92);
+    transition: transform 160ms ease-out;
+}
+
+.poph-ag__avatar-trigger:hover .poph-ag__avatar-scrim,
+.poph-ag__avatar-trigger:focus-visible .poph-ag__avatar-scrim {
+    opacity: 1;
+}
+
+.poph-ag__avatar-trigger:hover .poph-ag__avatar-scrim svg,
+.poph-ag__avatar-trigger:focus-visible .poph-ag__avatar-scrim svg {
+    transform: scale(1);
+}
+
+.poph-ag__avatar-badge {
+    position: absolute;
+    right: -3px;
+    bottom: -3px;
+    display: none;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    border: 1px solid var(--poph-line-strong);
+    border-radius: 5px;
+    background: var(--poph-surface-raised);
+    color: var(--poph-text-primary);
+    pointer-events: none;
+}
+
+@media (hover: none), (pointer: coarse) {
+    .poph-ag__avatar-badge {
+        display: grid;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .poph-ag__avatar-scrim,
+    .poph-ag__avatar-scrim svg {
+        transition: none;
+    }
+
+    .poph-ag__avatar-scrim svg {
+        transform: none;
+    }
 }
 
 .poph-ag__avatar .sofa-avatar__inner {

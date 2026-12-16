@@ -6,6 +6,7 @@ export const ORG_EVENT_ASSIGNMENT_CHANGED = "assignment.changed";
 export const ORG_EVENT_READ_UPDATED = "read.updated";
 export const ORG_EVENT_MESSAGE_REACTIONS = "message.reactions";
 export const ORG_EVENT_CONVERSATION_AVATAR = "conversation.avatar";
+export const ORG_EVENT_AGENT_AVATAR = "agent.avatar";
 
 export type ReactionEventRef = {
     conversationId: string;
@@ -33,6 +34,39 @@ export function parseAvatarEvent(event: OrgEvent): AvatarEventRef | null {
     }
     if (typeof rawVersion !== "string" || rawVersion === "") return null;
     return { conversationId, kind, version: rawVersion };
+}
+
+export type AgentAvatarEventRef = {
+    agentId: string;
+    avatarVersion: string | null;
+    avatarBorderColor: string | null;
+};
+
+export function parseAgentAvatarEvent(event: OrgEvent): AgentAvatarEventRef | null {
+    if (event.kind !== ORG_EVENT_AGENT_AVATAR) return null;
+    const rawPayload = event.data["payload"];
+    const payload = isPlainObject(rawPayload) ? rawPayload : event.data;
+    const agentId = payload["agent_id"];
+    if (typeof agentId !== "string" || agentId === "") return null;
+    const rawVersion = payload["avatar_version"];
+    let avatarVersion: string | null;
+    if (rawVersion === null || rawVersion === undefined) {
+        avatarVersion = null;
+    } else if (typeof rawVersion === "string" && rawVersion !== "") {
+        avatarVersion = rawVersion;
+    } else {
+        return null;
+    }
+    const rawColor = payload["avatar_border_color"];
+    let avatarBorderColor: string | null;
+    if (rawColor === null || rawColor === undefined) {
+        avatarBorderColor = null;
+    } else if (typeof rawColor === "string" && rawColor !== "") {
+        avatarBorderColor = rawColor;
+    } else {
+        return null;
+    }
+    return { agentId, avatarVersion, avatarBorderColor };
 }
 
 export function parseReactionEvent(event: OrgEvent): ReactionEventRef | null {

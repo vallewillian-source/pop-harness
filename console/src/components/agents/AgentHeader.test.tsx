@@ -143,6 +143,44 @@ describe("assistant header", () => {
         expect(await screen.findByRole("menuitem", { name: "Leo" })).toBeInTheDocument();
     });
 
+    it("opens the avatar editor from the avatar trigger for a writer", async () => {
+        const bia = agent("ag_1", "Bia");
+        const view = renderHeader(workspace(bia, [bia], []));
+
+        const trigger = screen.getByRole("button", { name: "Edit avatar for Bia" });
+        expect(trigger).toHaveClass("poph-ag__avatar-trigger");
+        expect(trigger.querySelector(".poph-ag__avatar-scrim")).not.toBeNull();
+        expect(trigger.querySelector(".poph-ag__avatar-badge")).not.toBeNull();
+        expect(trigger.querySelector(".sofa-avatar")).not.toBeNull();
+
+        await userEvent.click(trigger);
+        expect(await screen.findByRole("dialog")).toBeInTheDocument();
+        expect(screen.getByText("Edit assistant avatar")).toBeInTheDocument();
+        view.unmount();
+    });
+
+    it("shows no edit trigger to a read-only user", () => {
+        window.sessionStorage.setItem(
+            SESSION_KEY,
+            JSON.stringify({
+                token: "poph_readonly",
+                scope: "org",
+                orgs: [{ id: ORG, name: "Example Org" }],
+                kind: "human",
+                role: "viewer",
+                level: "read",
+                user: null,
+            }),
+        );
+        const bia = agent("ag_1", "Bia");
+        const view = renderHeader(workspace(bia, [bia], []));
+
+        expect(screen.queryByRole("button", { name: "Edit avatar for Bia" })).toBeNull();
+        expect(view.container.querySelector(".poph-ag__avatar-trigger")).toBeNull();
+        expect(view.container.querySelector(".poph-ag__avatar.sofa-avatar")).not.toBeNull();
+        expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
     it("names a paused assistant's state without a channel when it has none", () => {
         const leo = agent("ag_2", "Leo", "inactive");
         const view = renderHeader(workspace(leo, [leo], []));

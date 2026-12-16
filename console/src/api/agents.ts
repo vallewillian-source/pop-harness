@@ -1,5 +1,5 @@
 
-import { request } from "./client";
+import { ApiError, request, requestFlow } from "./client";
 
 export const LIMIT_AGENTS = 200;
 
@@ -26,6 +26,8 @@ export type Agent = {
     rag_min_score?: number;
     product_category_ids?: string[];
     jev?: Record<string, unknown>;
+    avatar_version?: string | null;
+    avatar_border_color?: string | null;
     version: number;
     created_at: number;
     updated_at: number;
@@ -59,6 +61,7 @@ export type AgentChange = {
     provider?: string;
     model?: string;
     product_category_ids?: string[];
+    avatar_border_color?: string | null;
 };
 
 export async function createAgent(org: string, input: AgentCreate): Promise<Agent> {
@@ -104,6 +107,53 @@ export async function deleteAgent(org: string, id: string, force = true): Promis
         `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(id)}${query}`,
         { method: "DELETE" },
     );
+}
+
+export function agentAvatarPath(org: string, id: string): string {
+    return `/admin/v1/orgs/${encodeURIComponent(org)}/agents/${encodeURIComponent(id)}/avatar`;
+}
+
+export type UploadAgentAvatarOptions = {
+    borderColor?: string | null;
+    version?: number;
+};
+
+export async function uploadAgentAvatar(
+    org: string,
+    id: string,
+    file: File,
+    options: UploadAgentAvatarOptions = {},
+): Promise<Agent> {
+    const form = new FormData();
+    form.append("file", file, file.name);
+    if (options.borderColor !== undefined) {
+        form.append("border_color", options.borderColor ?? "");
+    }
+    const headers = new Headers();
+    if (options.version !== undefined) {
+        headers.set("if-match", String(options.version));
+    }
+    const response = await requestFlow(agentAvatarPath(org, id), {
+        method: "PUT",
+        headers,
+        body: form,
+    });
+    const text = await response.text();
+    if (text.trim() === "") {
+        throw new ApiError(0, "network", "the avatar upload answered without an agent");
+    }
+    return JSON.parse(text) as Agent;
+}
+
+export async function deleteAgentAvatar(
+    org: string,
+    id: string,
+    version?: number,
+): Promise<Agent> {
+    return request<Agent>(agentAvatarPath(org, id), {
+        method: "DELETE",
+        headers: version === undefined ? {} : { "if-match": String(version) },
+    });
 }
 
 export async function getAgent(org: string, id: string): Promise<Agent> {

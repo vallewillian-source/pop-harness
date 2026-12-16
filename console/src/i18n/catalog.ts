@@ -35,6 +35,7 @@ import { whatsapp as ptBRWhatsapp } from "./pt-BR/whatsapp";
 import { element as ptBRElement } from "./pt-BR/element";
 import { helpCenter as ptBRHelpCenter } from "./pt-BR/helpCenter";
 import { agentHeader as ptBRAgentHeader } from "./pt-BR/agentHeader";
+import { agentAvatar as ptBRAgentAvatar } from "./pt-BR/agentAvatar";
 import { agentTabs as ptBRAgentTabs } from "./pt-BR/agentTabs";
 import { assistantsScreen as ptBRAssistantsScreen } from "./pt-BR/assistantsScreen";
 import { agentWizard as ptBRAgentWizard } from "./pt-BR/agentWizard";
@@ -83,6 +84,7 @@ import { whatsapp as enUSWhatsapp } from "./en-US/whatsapp";
 import { element as enUSElement } from "./en-US/element";
 import { helpCenter as enUSHelpCenter } from "./en-US/helpCenter";
 import { agentHeader as enUSAgentHeader } from "./en-US/agentHeader";
+import { agentAvatar as enUSAgentAvatar } from "./en-US/agentAvatar";
 import { agentTabs as enUSAgentTabs } from "./en-US/agentTabs";
 import { assistantsScreen as enUSAssistantsScreen } from "./en-US/assistantsScreen";
 import { agentWizard as enUSAgentWizard } from "./en-US/agentWizard";
@@ -130,6 +132,7 @@ export const ptBR = {
     element: ptBRElement,
     helpCenter: ptBRHelpCenter,
     agentHeader: ptBRAgentHeader,
+    agentAvatar: ptBRAgentAvatar,
     agentTabs: ptBRAgentTabs,
     assistantsScreen: ptBRAssistantsScreen,
     agentWizard: ptBRAgentWizard,
@@ -181,6 +184,7 @@ export const enUS = {
     element: enUSElement,
     helpCenter: enUSHelpCenter,
     agentHeader: enUSAgentHeader,
+    agentAvatar: enUSAgentAvatar,
     agentTabs: enUSAgentTabs,
     assistantsScreen: enUSAssistantsScreen,
     agentWizard: enUSAgentWizard,
