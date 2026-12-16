@@ -144,6 +144,11 @@ describe("department people picker", () => {
         const anaRow = screen.getByRole("radio", { name: /Ana Souza/ }).closest("li");
         expect(anaRow).not.toBeNull();
         expect(anaRow?.querySelector(".sofa-avatar")).not.toBeNull();
+        expect(
+            (
+                anaRow?.querySelector(".sofa-avatar") as HTMLElement
+            ).style.getPropertyValue("--pop-screen-identity"),
+        ).toBe("var(--pop-identity-members)");
         expect(fake.callsFor("GET", "/v1/directory/team")).toHaveLength(1);
         expect(fake.callsFor("GET", "/v1/directory/members")).toHaveLength(0);
     });

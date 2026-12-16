@@ -27,6 +27,7 @@ import {
     type SofaTagTier,
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../../api/client";
+import { DepartmentAvatar } from "../../../components/departments/DepartmentAvatar";
 import { useLocale } from "../../../i18n";
 import type { Locale } from "../../../i18n/types";
 import { directoryCompany as enUS } from "../../../i18n/en-US/directoryCompany";
@@ -168,11 +169,6 @@ function roleTier(role: string): SofaTagTier {
     if (role === "owner" || role === "admin") return "strong";
     if (role === "manager" || role === "operator") return "default";
     return "quiet";
-}
-
-function departmentInitial(name: string): string {
-    const clean = name.trim();
-    return clean === "" ? "?" : clean.charAt(0).toUpperCase();
 }
 
 function invitationExpired(invitation: DirectoryInvitation): boolean {
@@ -931,12 +927,11 @@ export function UsersTab() {
                         className="poph-co-dir-department"
                         title={department.name}
                     >
-                        <span
-                            className="poph-co-dir-department__initial"
-                            aria-hidden="true"
-                        >
-                            {departmentInitial(department.name)}
-                        </span>
+                        <DepartmentAvatar
+                            id={department.id}
+                            name={department.name}
+                            size={14}
+                        />
                         {department.name}
                     </span>
                 ))}

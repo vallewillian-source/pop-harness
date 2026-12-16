@@ -446,6 +446,16 @@ describe("Home setup stages", () => {
         expect(screen.queryByText(/active conversations/)).toBeNull();
     });
 
+    it("shows the create assistant card with exactly one assistant in the live stage", async () => {
+        store.data = dataWith(1);
+
+        renderHome();
+
+        expect(await screen.findByRole("heading", { name: "Bia" })).toBeVisible();
+        expect(screen.getByText("Add assistant")).toBeVisible();
+        expect(screen.getByRole("button", { name: /Create assistant/ })).toBeVisible();
+    });
+
     it("uses the latest test updated_at when the conversation has no message", async () => {
         const data = dataWith(1);
         data.tests = {
@@ -573,6 +583,7 @@ describe("Home setup stages", () => {
         expect(await screen.findByRole("heading", { name: "Bia" })).toBeVisible();
         expect(screen.getByRole("heading", { name: "Leo" })).toBeVisible();
         expect(screen.queryByRole("heading", { name: "Ana" })).toBeNull();
+        expect(screen.queryByText("Add assistant")).toBeNull();
 
         await user.click(screen.getAllByRole("button", { name: /^Test on / })[0]!);
         expect(await screen.findByText("Test chat page")).toBeVisible();

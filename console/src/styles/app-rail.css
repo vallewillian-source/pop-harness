@@ -403,31 +403,9 @@
 }
 
 .poph-navrail__seal--department {
-    background: var(--poph-surface-hover);
-    color: var(--pop-on-identity);
-    font-size: 10.5px;
-    font-weight: var(--poph-weight-bold);
-    line-height: 1;
-}
-
-.poph-navrail__seal--tone-0 {
-    background: var(--pop-identity-teal);
-}
-
-.poph-navrail__seal--tone-1 {
-    background: var(--pop-identity-agents);
-}
-
-.poph-navrail__seal--tone-2 {
-    background: var(--pop-identity-members);
-}
-
-.poph-navrail__seal--tone-3 {
-    background: var(--pop-identity-clients);
-}
-
-.poph-navrail__item--active .poph-navrail__seal--department {
-    color: var(--pop-on-identity);
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
 }
 
 .poph-navrail__text {
@@ -578,6 +556,9 @@
 }
 
 .poph-navrail--collapsed .poph-navrail__seal--department {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
     font-size: 12px;
 }
 

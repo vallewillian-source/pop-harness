@@ -701,6 +701,7 @@ function ExternalInboxList() {
                         ? (department?.name ?? "?").trim().charAt(0).toUpperCase()
                         : undefined
                 }
+                sealId={departmentActive ? department?.id : undefined}
                 back={
                     departmentActive
                         ? {

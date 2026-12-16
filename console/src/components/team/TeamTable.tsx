@@ -1,6 +1,5 @@
 import { createColumnHelper } from "@tanstack/react-table";
 import {
-    IconBuilding,
     IconCopy,
     IconMoreHorizontal,
     IconPencil,
@@ -13,6 +12,7 @@ import {
     SofaTable,
 } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
+import { DepartmentAvatar } from "../departments/DepartmentAvatar";
 import { IconArchive } from "../shell/icons";
 import { TeamAgentChips } from "./TeamAgentChips";
 import {
@@ -56,9 +56,11 @@ export function TeamTable({
                 const row = info.row.original;
                 return (
                     <div className="poph-team-cell">
-                        <span className="poph-team-icon" aria-hidden="true">
-                            <IconBuilding size={16} />
-                        </span>
+                        <DepartmentAvatar
+                            id={row.department.id}
+                            name={row.department.name}
+                            size={30}
+                        />
                         <span className="poph-team-cell__texts">
                             <span className="poph-team-cell__title">
                                 {row.department.name}

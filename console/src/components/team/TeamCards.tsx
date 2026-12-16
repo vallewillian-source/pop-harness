@@ -1,5 +1,4 @@
 import {
-    IconBuilding,
     IconCopy,
     IconMoreHorizontal,
     IconPencil,
@@ -10,6 +9,7 @@ import {
     SofaStatusIndicator,
 } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
+import { DepartmentAvatar } from "../departments/DepartmentAvatar";
 import { IconArchive } from "../shell/icons";
 import { TeamAgentChips } from "./TeamAgentChips";
 import {
@@ -59,9 +59,11 @@ export function TeamCards({
                     >
                         <div className="poph-team-card__top">
                             <div className="poph-team-card__identity">
-                                <span className="poph-team-icon" aria-hidden="true">
-                                    <IconBuilding size={16} />
-                                </span>
+                                <DepartmentAvatar
+                                    id={department.id}
+                                    name={department.name}
+                                    size={30}
+                                />
                                 <div className="poph-team-card__texts">
                                     <h2 className="poph-team-card__title">
                                         {department.name}

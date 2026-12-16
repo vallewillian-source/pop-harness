@@ -61,6 +61,7 @@ import {
     IconXCircle,
     type SofaIconProps,
 } from "@sofacoding/sofa-ui";
+import { departmentInitial, departmentTone } from "../departments/DepartmentAvatar";
 import type { TranslationKey } from "../../i18n/catalog";
 import type { UiModuleConfig } from "../../ui/config";
 import {
@@ -131,21 +132,6 @@ export type ShellNavDepartment = {
     activity?: boolean;
     inviteId?: string;
 };
-
-const DEPARTMENT_TONES = 4;
-
-function departmentTone(id: string): number {
-    let hash = 0;
-    for (let index = 0; index < id.length; index += 1) {
-        hash = (hash * 31 + id.charCodeAt(index)) | 0;
-    }
-    return Math.abs(hash) % DEPARTMENT_TONES;
-}
-
-function departmentInitial(name: string): string {
-    const trimmed = name.trim();
-    return trimmed === "" ? "" : trimmed.charAt(0).toUpperCase();
-}
 
 function hasDepartmentSignal(department: ShellNavDepartment): boolean {
     return (
