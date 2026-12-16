@@ -495,6 +495,9 @@ Columns:
 | Agents | GET | `/admin/v1/orgs/{org_id}/agents/{agent_id}` | yes | n/a | n/a | yes |
 | Agents | PATCH | `/admin/v1/orgs/{org_id}/agents/{agent_id}` | yes | yes | yes | yes |
 | Agents | DELETE | `/admin/v1/orgs/{org_id}/agents/{agent_id}` | yes | n/a | yes | yes |
+| Agents | GET | `/admin/v1/orgs/{org_id}/agents/{agent_id}/avatar` | exception: the CLI has no agent avatar command | n/a | n/a | yes |
+| Agents | PUT | `/admin/v1/orgs/{org_id}/agents/{agent_id}/avatar` | exception: the CLI has no agent avatar command | n/a | yes | yes |
+| Agents | DELETE | `/admin/v1/orgs/{org_id}/agents/{agent_id}/avatar` | exception: the CLI has no agent avatar command | n/a | yes | yes |
 | Agent flows | GET | `/admin/v1/orgs/{org_id}/agents/{agent_id}/flows` | exception: CLI comes in FX-31 | n/a | n/a | yes |
 | Agent flows | PUT | `/admin/v1/orgs/{org_id}/agents/{agent_id}/flows` | exception: CLI comes in FX-31 | yes | yes | yes |
 | Instructions | GET | `/admin/v1/orgs/{org_id}/agents/{agent_id}/instructions` | yes | n/a | n/a | yes |
