@@ -67,7 +67,6 @@ import {
     IconBookOpen,
     IconBotOutline,
     IconChat,
-    IconCircleHelp,
     IconGlobe,
     IconHome,
     IconLayoutGrid,
@@ -323,14 +322,6 @@ export const SHELL_NAV: readonly ShellNavItem[] = [
         section: 3,
     },
     {
-        id: "help",
-        labelKey: "shell.navHelp",
-        seal: "ajuda",
-        icon: IconCircleHelp,
-        route: (orgId) => shellRoute("help", orgId),
-        section: 3,
-    },
-    {
         id: "assistant",
         labelKey: "shell.navAssistant",
         icon: IconBotOutline,
@@ -436,7 +427,7 @@ export function moduleNavItems(
             label,
             icon: MODULE_ICONS[module.icon] ?? IconGrid,
             route: (orgId) => `/orgs/${encodeURIComponent(orgId)}/${module.route}`,
-            section: 1,
+            section: module.section === "management" ? 3 : 1,
         });
     }
     return items;

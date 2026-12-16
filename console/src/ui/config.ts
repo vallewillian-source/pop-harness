@@ -18,6 +18,7 @@ export type UiModuleConfig = {
     assets: string;
     api: string;
     credential: "session";
+    section?: "management";
 };
 
 export const UI_MODULE_ICONS: readonly string[] = [
@@ -286,6 +287,10 @@ function readModule(
     if (credential !== undefined && credential !== "session") {
         return { reason: "credential only accepts session" };
     }
+    const section = entry["section"];
+    if (section !== undefined && section !== "management") {
+        return { reason: "section only accepts management" };
+    }
     if (
         seen.assets.some(
             (other) => assets === other || assets.startsWith(other) || other.startsWith(assets),
@@ -305,7 +310,16 @@ function readModule(
     seen.assets.push(assets);
     seen.apis.push(api);
     return {
-        module: { id, route, label, icon, assets, api, credential: "session" },
+        module: {
+            id,
+            route,
+            label,
+            icon,
+            assets,
+            api,
+            credential: "session",
+            ...(section === "management" ? { section } : {}),
+        },
     };
 }
 

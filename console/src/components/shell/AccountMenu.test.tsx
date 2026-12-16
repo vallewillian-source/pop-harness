@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { THEME_STORAGE_KEY, ThemeProvider } from "../../ui/theme";
 import { AccountMenu } from "./AccountMenu";
 import { ConsoleModeProvider } from "./mode";
@@ -46,6 +46,37 @@ afterEach(() => {
     window.localStorage.removeItem(THEME_STORAGE_KEY);
     document.documentElement.removeAttribute("data-theme");
     document.documentElement.style.colorScheme = "";
+});
+
+function LocationProbe() {
+    const location = useLocation();
+    return <output data-testid="location">{location.pathname}</output>;
+}
+
+describe("account menu help", () => {
+    it("navigates to the help screen from the organisation menu", () => {
+        const onOpenShortcuts = vi.fn();
+        render(
+            <MemoryRouter initialEntries={["/orgs/org_1/inicio"]}>
+                <ThemeProvider>
+                    <ConsoleModeProvider>
+                        <AccountMenu
+                            orgId="org_1"
+                            orgName="Old Market"
+                            onOpenShortcuts={onOpenShortcuts}
+                        />
+                        <LocationProbe />
+                    </ConsoleModeProvider>
+                </ThemeProvider>
+            </MemoryRouter>,
+        );
+        openMenu();
+
+        fireEvent.click(screen.getByRole("menuitem", { name: "Help" }));
+
+        expect(screen.getByTestId("location")).toHaveTextContent("/orgs/org_1/ajuda");
+        expect(onOpenShortcuts).not.toHaveBeenCalled();
+    });
 });
 
 describe("account menu theme switch", () => {

@@ -183,6 +183,7 @@ describe("AppSidebarRail panel", () => {
         expect(screen.getByText("POP Harness")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Collapse panel" })).toBeInTheDocument();
         expect(screen.getByText("MANAGEMENT")).toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: "Help" })).not.toBeInTheDocument();
         expect(labels()).toEqual([
             "Home",
             "Customer service",
@@ -192,7 +193,6 @@ describe("AppSidebarRail panel", () => {
             "Channels",
             "Catalog",
             "Company",
-            "Help",
         ]);
         expect(screen.getByRole("button", { name: translate("shell.navAssistant") })).toHaveClass(
             "poph-navrail__bot",
@@ -1140,7 +1140,31 @@ describe("AppSidebarRail configured modules", () => {
             "Samples",
             "Catalog",
             "Company",
-            "Help",
+        ]);
+    });
+
+    it("renders a ready management module inside the management group", () => {
+        state.moduleDiscoveries = { "sample-mod": { status: "ready" } };
+        build({
+            ...moduleConfig(),
+            modules: [{ ...MODULE, section: "management" }],
+        });
+
+        expect(screen.getByText("MANAGEMENT")).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Samples" })).toHaveAttribute(
+            "href",
+            "/orgs/org_1/samples",
+        );
+        expect(labels()).toEqual([
+            "Home",
+            "Customer service",
+            "Internal chats",
+            "Assistants",
+            "Knowledge base",
+            "Channels",
+            "Catalog",
+            "Company",
+            "Samples",
         ]);
     });
 
@@ -1198,7 +1222,6 @@ describe("AppSidebarRail configured modules", () => {
             "Channels",
             "Catalog",
             "Company",
-            "Help",
         ]);
     });
 });

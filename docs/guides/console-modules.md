@@ -22,6 +22,7 @@ icon = "grid"
 assets = "/_example-module/"
 api = "/v1/example-module/"
 credential = "session"
+section = "management"
 
 [ui.modules.label]
 "en-US" = "Example"
@@ -38,6 +39,9 @@ credential = "session"
   front of the Console.
 - `credential = "session"` is the only accepted value: host requests carry the Console session bearer,
   and the module itself never receives it.
+- `section` is optional: `section = "management"` places the rail item in the Management group, after
+  the built-in management items. Omitted, the item keeps the default placement after the built-in
+  items of the first rail group. Any other value fails configuration validation at startup.
 
 With no module configured, the rail and the routes are exactly as before: no discovery request runs
 and no extra route exists.
@@ -112,10 +116,12 @@ other HTTP or network failures (the HTTP status rides along when there is one).
 
 ## 5. What the person sees
 
-- **Rail item.** A module appears in the rail, after the built-in items, only while discovery is
+- **Rail item.** A module appears in the rail only while discovery is
   `ready`: manifest and capabilities agree, the ABI matches and the capability status is `enabled`
-  for the route organization. The item follows the rail's active state on the module route, its
-  collapsed form (icon with the localized tooltip) and the mobile navigation, like every other item.
+  for the route organization. By default it sits after the built-in items; with
+  `section = "management"` it sits in the Management group instead. The item follows the rail's
+  active state on the module route, its collapsed form (icon with the localized tooltip) and the
+  mobile navigation, like every other item.
 - **Direct URL.** Opening `/orgs/:orgId/<route>` without a ready module shows a contained state
   inside the shell instead of a blank screen or a redirect: loading while discovery runs,
   unavailable when the manifest or service cannot be reached, denied when the capability belongs to

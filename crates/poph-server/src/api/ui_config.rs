@@ -79,6 +79,9 @@ pub struct UiModuleJson {
     pub api: String,
     #[doc = " Credential kind of the module; only `session` is accepted."]
     pub credential: String,
+    #[doc = " Rail section key of the module; `management` places the item in the Management group, omitted keeps the default placement."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
 }
 
 impl From<&UiConfig> for UiConfigJson {
@@ -159,6 +162,7 @@ impl From<&UiModuleConfig> for UiModuleJson {
             assets: config.assets.clone(),
             api: config.api.clone(),
             credential: config.credential.clone(),
+            section: config.section.clone(),
         }
     }
 }
@@ -272,19 +276,23 @@ mod tests {
             }],
             pop_flow: true,
             default_locale: "pt-BR".to_owned(),
-            modules: vec![UiModuleConfig::new(
-                "example-module",
-                "example",
-                [
-                    ("en-US".to_owned(), "Example".to_owned()),
-                    ("pt-BR".to_owned(), "Exemplo".to_owned()),
-                ]
-                .into_iter()
-                .collect(),
-                "grid",
-                "/_example-module/",
-                "/v1/example-module/",
-            )],
+            modules: vec![{
+                let mut module = UiModuleConfig::new(
+                    "example-module",
+                    "example",
+                    [
+                        ("en-US".to_owned(), "Example".to_owned()),
+                        ("pt-BR".to_owned(), "Exemplo".to_owned()),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    "grid",
+                    "/_example-module/",
+                    "/v1/example-module/",
+                );
+                module.section = Some("management".to_owned());
+                module
+            }],
         };
         let body = UiConfigJson::from(&config);
         assert_eq!(body.product_name, "POP Atende");
@@ -320,6 +328,7 @@ mod tests {
                 assets: "/_example-module/".to_owned(),
                 api: "/v1/example-module/".to_owned(),
                 credential: "session".to_owned(),
+                section: Some("management".to_owned()),
             }]
         );
     }
@@ -327,6 +336,27 @@ mod tests {
     #[test]
     fn an_unset_default_locale_is_published_empty() {
         assert_eq!(UiConfigJson::from(&UiConfig::default()).default_locale, "");
+    }
+
+    #[test]
+    fn a_module_without_a_section_omits_the_field() {
+        let config = UiConfig {
+            modules: vec![UiModuleConfig::new(
+                "example-module",
+                "example",
+                [("en-US".to_owned(), "Example".to_owned())]
+                    .into_iter()
+                    .collect(),
+                "grid",
+                "/_example-module/",
+                "/v1/example-module/",
+            )],
+            ..UiConfig::default()
+        };
+        let body = UiConfigJson::from(&config);
+        assert_eq!(body.modules[0].section, None);
+        let text = serde_json::to_string(&body).expect("json");
+        assert!(!text.contains("\"section\""), "body: {text}");
     }
 
     #[test]

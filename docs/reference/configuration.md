@@ -311,12 +311,15 @@ them when it loads. The effect of each key on the screen is in [`console.md`](co
   (one slug segment under `/orgs/:orgId/`), `label` (a table by locale; `en-US` is required, `pt-BR` is also
   accepted, and each value holds from 1 to 80 characters), `icon` (a SofaUI icon name in kebab case without
   the `Icon` prefix, such as `grid` or `bar-chart`), `assets` (a `/_<slug>/` prefix), `api` (a
-  `/v1/<slug>/` prefix) and `credential` (only `session` is accepted; omitted, it defaults to `session`).
+  `/v1/<slug>/` prefix), `credential` (only `session` is accepted; omitted, it defaults to `session`) and
+  the optional `section` (only `management` is accepted; it places the rail item in the Management group,
+  and when omitted the item keeps its default placement after the built-in items).
   Startup validation refuses duplicate module ids or routes, a route that is a built-in Console segment
   (any segment the built-in screens already serve under `/orgs/:orgId/`), a prefix that overlaps a
   Harness-owned one (`/v1/orgs`, `/v1/auth`, `/v1/internal`, `/v1/ui`, `/admin`, `/v1/pop-flow` or
   `/_pop-flow/`), prefixes that overlap between entries, a label without `en-US`, a bad slug, an icon that
-  is not a SofaUI icon name and any credential other than `session`. The resolved entries are published by
+  is not a SofaUI icon name, any credential other than `session` and any section other than `management`.
+  The resolved entries are published by
   `GET /admin/v1/ui-config` as `modules`; with none configured, that response and the serialized
   configuration are exactly as before. The Console parses the same rules and drops an invalid entry with a
   console warning, keeping the valid ones.

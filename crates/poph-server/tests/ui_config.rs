@@ -200,19 +200,23 @@ async fn route_publishes_the_configured_values() {
             }],
             pop_flow: true,
             default_locale: "pt-BR".to_owned(),
-            modules: vec![UiModuleConfig::new(
-                "example-module",
-                "example",
-                [
-                    ("en-US".to_owned(), "Example".to_owned()),
-                    ("pt-BR".to_owned(), "Exemplo".to_owned()),
-                ]
-                .into_iter()
-                .collect(),
-                "grid",
-                "/_example-module/",
-                "/v1/example-module/",
-            )],
+            modules: vec![{
+                let mut module = UiModuleConfig::new(
+                    "example-module",
+                    "example",
+                    [
+                        ("en-US".to_owned(), "Example".to_owned()),
+                        ("pt-BR".to_owned(), "Exemplo".to_owned()),
+                    ]
+                    .into_iter()
+                    .collect(),
+                    "grid",
+                    "/_example-module/",
+                    "/v1/example-module/",
+                );
+                module.section = Some("management".to_owned());
+                module
+            }],
         };
     })
     .await;
@@ -252,7 +256,8 @@ async fn route_publishes_the_configured_values() {
                 "icon": "grid",
                 "assets": "/_example-module/",
                 "api": "/v1/example-module/",
-                "credential": "session"
+                "credential": "session",
+                "section": "management"
             }]
         })
     );
@@ -339,6 +344,7 @@ async fn openapi_publishes_the_route_and_its_schema() {
         "assets",
         "api",
         "credential",
+        "section",
     ] {
         assert!(
             module_schema["properties"][field].is_object(),
