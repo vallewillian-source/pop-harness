@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { clearAvatarCache } from "../../api/avatars";
@@ -233,6 +233,37 @@ describe("InboxConvItem", () => {
 
         expect(assume).toHaveBeenCalledTimes(1);
         expect(assume.mock.calls[0]?.[0]).toMatchObject({ id: "conv_1" });
+    });
+
+    it("reports a right-click with its point and suppresses the native menu only when handled", () => {
+        const onContextMenu = vi.fn(() => true);
+        const { container } = render(
+            <MemoryRouter>
+                <ul>
+                    <InboxConvItem
+                        conversation={conversation()}
+                        actorId={ACTOR}
+                        actorName="Marina Souza"
+                        now={NOW}
+                        onContextMenu={onContextMenu}
+                    />
+                </ul>
+            </MemoryRouter>,
+        );
+        const row = container.querySelector(".poph-conv-item") as HTMLElement;
+        const handled = fireEvent.contextMenu(row, { clientX: 140, clientY: 220 });
+        expect(handled).toBe(false);
+        expect(onContextMenu).toHaveBeenCalledTimes(1);
+        const call = onContextMenu.mock.calls[0] as unknown[];
+        expect(call[0]).toMatchObject({ id: "conv_1" });
+        expect(call[1]).toEqual({ x: 140, y: 220 });
+        expect(call[2]).toBe(row);
+    });
+
+    it("leaves the native menu alone when no context menu handler is given", () => {
+        const { container } = renderItem(conversation());
+        const row = container.querySelector(".poph-conv-item") as HTMLElement;
+        expect(fireEvent.contextMenu(row, { clientX: 10, clientY: 10 })).toBe(true);
     });
 });
 

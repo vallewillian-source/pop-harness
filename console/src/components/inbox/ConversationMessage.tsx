@@ -489,6 +489,8 @@ export function ConversationMessage({
                         onChoose={choose}
                         onMore={() => setLayer("picker")}
                         onClose={() => closeLayer("trigger")}
+                        anchorRef={triggerRef}
+                        align={side === "in" ? "start" : "end"}
                     />
                 )}
                 {groups.length > 0 && (

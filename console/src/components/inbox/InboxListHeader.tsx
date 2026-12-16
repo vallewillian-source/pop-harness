@@ -1,11 +1,11 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import {
+    IconClose,
     IconSliders,
     SofaButton,
     SofaIconButton,
     SofaSearchField,
     SofaStatusIndicator,
-    SofaToggleChip,
 } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
 
@@ -187,15 +187,17 @@ export function InboxListHeader<Id extends string>({
             {activeFilters.length > 0 && (
                 <div className="poph-inbox-filters">
                     {activeFilters.map((filter) => (
-                        <SofaToggleChip
-                            key={filter.id}
-                            active
-                            aria-label={`${filter.label} — ${t("inbox.clearFilterShort")}`}
-                            onClick={filter.remove}
-                        >
-                            {filter.label}
-                            <span aria-hidden="true"> ×</span>
-                        </SofaToggleChip>
+                        <span className="poph-inbox-filterchip" key={filter.id}>
+                            <span className="poph-inbox-filterchip__label">{filter.label}</span>
+                            <button
+                                type="button"
+                                className="poph-inbox-filterchip__remove"
+                                aria-label={t("inbox.removeFilter", { label: filter.label })}
+                                onClick={filter.remove}
+                            >
+                                <IconClose size={12} aria-hidden="true" />
+                            </button>
+                        </span>
                     ))}
                     <button
                         type="button"
