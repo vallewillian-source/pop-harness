@@ -584,10 +584,16 @@ pub async fn delete(
 ) -> Result<StatusCode, ApiError> {
     let id = parse_path_id::<OrgId>(&path.org_id)?;
     identity.require_global()?;
+    let avatar_hashes = state.store.agents().list_avatar_hashes_for_org(id)?;
     if deletion.force.unwrap_or(false) {
         state.store.orgs().delete_forced(id)?;
     } else {
         state.store.orgs().delete(id)?;
+    }
+    for sha in &avatar_hashes {
+        if let Err(error) = state.media().delete_agent_avatar(id, sha).await {
+            tracing::warn!(org = %id, outcome = "avatar_cleanup_failed", reason = %error, "org agent avatar object could not be deleted");
+        }
     }
     super::audit::register(
         &state,

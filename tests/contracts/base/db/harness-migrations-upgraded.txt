@@ -36,3 +36,4 @@
 37|0037_message_reactions
 38|0038_contact_avatars
 39|0039_attachment_storage
+40|0040_agent_avatars

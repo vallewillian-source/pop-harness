@@ -27,6 +27,8 @@
         "rag_top_k": 4,
         "rag_min_score": 0.0,
         "jev": {},
+        "avatar_version": null,
+        "avatar_border_color": null,
         "version": 2,
         "created_at": 1700000000000,
         "updated_at": 1700000000000

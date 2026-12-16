@@ -250,11 +250,15 @@ name	agent_knowledge_groups	published table: agent_knowledge_groups
 name	agent_name	published json field: agent_name
 name	agent_product_categories	published table: agent_product_categories
 name	agent_type	published column: agent_type
+name	AgentAvatarUploadData	published openapi schema: AgentAvatarUploadData
 name	AgentData	published openapi schema: AgentData
 name	AgentFlowsData	published openapi schema: AgentFlowsData
 name	AgentJson	published openapi schema: AgentJson
 name	agents	published table: agents
 name	agents_active_count	published json field: agents_active_count
+name	agents_avatar_remove	published operation id: agents_avatar_remove
+name	agents_avatar_show	published operation id: agents_avatar_show
+name	agents_avatar_upload	published operation id: agents_avatar_upload
 name	agents_create	published operation id: agents_create
 name	agents_delete	published operation id: agents_delete
 name	agents_list	published operation id: agents_list
@@ -336,6 +340,7 @@ name	base_digest	published json field: base_digest
 name	blob_path	published column: blob_path
 name	blobs	published backup: blobs
 name	bool	flow language word, frozen by P6
+name	border_color	published json field: border_color
 name	bucket	published column: bucket
 name	by_agent	published json field: by_agent
 name	by_channel	published json field: by_channel

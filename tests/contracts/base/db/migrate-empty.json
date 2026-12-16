@@ -152,11 +152,15 @@
       {
         "nome": "0039_attachment_storage",
         "versao": 39
+      },
+      {
+        "nome": "0040_agent_avatars",
+        "versao": 40
       }
     ],
     "banco": "harness.db",
     "caminho": "data/harness.db",
-    "version_after": 39,
+    "version_after": 40,
     "version_before": 0
   },
   "ja_estava_em_dia": false,

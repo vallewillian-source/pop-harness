@@ -435,6 +435,34 @@ mod tests {
             required_level("POST", "/admin/v1/cluster/reload"),
             AuthLevel::Platform
         );
+        assert_eq!(
+            required_level(
+                "GET",
+                "/admin/v1/orgs/abc/agents/019c2f4e-0000-7000-8000-000000000002/avatar"
+            ),
+            AuthLevel::Read
+        );
+        assert_eq!(
+            required_level(
+                "PUT",
+                "/admin/v1/orgs/abc/agents/019c2f4e-0000-7000-8000-000000000002/avatar"
+            ),
+            AuthLevel::Write
+        );
+        assert_eq!(
+            required_level(
+                "DELETE",
+                "/admin/v1/orgs/abc/agents/019c2f4e-0000-7000-8000-000000000002/avatar"
+            ),
+            AuthLevel::Write
+        );
+        assert_eq!(
+            required_level(
+                "PATCH",
+                "/admin/v1/orgs/abc/agents/019c2f4e-0000-7000-8000-000000000002"
+            ),
+            AuthLevel::Write
+        );
     }
 
     #[test]
@@ -631,6 +659,22 @@ mod tests {
             (
                 "GET",
                 flow_path("/agents/019c2f4e-0000-7000-8000-000000000002"),
+            ),
+            (
+                "PATCH",
+                flow_path("/agents/019c2f4e-0000-7000-8000-000000000002"),
+            ),
+            (
+                "GET",
+                flow_path("/agents/019c2f4e-0000-7000-8000-000000000002/avatar"),
+            ),
+            (
+                "PUT",
+                flow_path("/agents/019c2f4e-0000-7000-8000-000000000002/avatar"),
+            ),
+            (
+                "DELETE",
+                flow_path("/agents/019c2f4e-0000-7000-8000-000000000002/avatar"),
             ),
             (
                 "POST",
