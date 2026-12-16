@@ -171,6 +171,8 @@ fn sanitize_png(bytes: &[u8]) -> Result<Vec<u8>, AvatarImageError> {
     Ok(sanitized)
 }
 
+const SOS_MARKER: u8 = 0xD_A;
+
 fn sanitize_jpeg(bytes: &[u8]) -> Result<Vec<u8>, AvatarImageError> {
     if bytes.len() < 4 || !bytes.starts_with(&[0xFF, 0xD8]) {
         return Err(AvatarImageError::Truncated);
@@ -222,7 +224,7 @@ fn sanitize_jpeg(bytes: &[u8]) -> Result<Vec<u8>, AvatarImageError> {
                     sanitized.extend_from_slice(&bytes[segment_start..end]);
                 }
                 pos = end;
-                if marker == 0xDA {
+                if marker == SOS_MARKER {
                     pos = copy_scan_data(bytes, &mut sanitized, pos)?;
                 }
             }
