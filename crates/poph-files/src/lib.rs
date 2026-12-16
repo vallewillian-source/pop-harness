@@ -1,3 +1,4 @@
+pub mod agent_avatar;
 pub mod avatar;
 pub mod blob;
 pub mod config;

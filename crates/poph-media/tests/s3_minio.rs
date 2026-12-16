@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures::StreamExt;
-use poph_media::{MediaError, MediaStore, S3Client, object_key};
+use poph_media::{MediaError, MediaStore, S3Client, agent_avatar_key, object_key};
 use poph_types::config::{MediaBackend, MediaConfig, MediaS3Config};
 use poph_types::{OrgId, Secret};
 use sha2::{Digest, Sha256};
@@ -464,4 +464,118 @@ async fn endpoint_down_is_unavailable_within_the_timeout() {
         "{result:?}"
     );
     assert!(!store.available());
+}
+
+#[tokio::test]
+async fn agent_avatar_round_trip_stays_under_the_org_agent_prefix() {
+    let Some(env) = load_env() else {
+        return;
+    };
+    let client = client(&env);
+    let prefix = fresh_prefix("avatar-store");
+    let org = OrgId::generate();
+    let bytes = generated_bytes(4096, 41);
+    let digest = sha256_hex(&bytes);
+    let store = store(&env, &prefix);
+    store
+        .put_agent_avatar(org, &digest, "image/webp", &bytes)
+        .await
+        .expect("put agent avatar");
+    let key = agent_avatar_key(&prefix, org, &digest);
+    let info = client.head_object(&key).await.expect("head agent avatar");
+    assert_eq!(info.size, bytes.len() as u64);
+    assert_eq!(info.content_type.as_deref(), Some("image/webp"));
+    assert_eq!(
+        client
+            .get_object(&key, 1_048_576)
+            .await
+            .expect("raw get agent avatar"),
+        bytes
+    );
+    assert_eq!(
+        store
+            .get_agent_avatar(org, &digest, 1_048_576)
+            .await
+            .expect("store get agent avatar"),
+        bytes
+    );
+    assert!(
+        store
+            .exists_agent_avatar(org, &digest)
+            .await
+            .expect("agent avatar exists")
+    );
+    store
+        .put(org, &digest, "image/gif", &bytes)
+        .await
+        .expect("put attachment with the same hash");
+    let avatars = store
+        .list_agent_avatars(org)
+        .await
+        .expect("list agent avatars");
+    assert_eq!(avatars.len(), 1);
+    assert_eq!(avatars[0].key, key);
+    assert_eq!(avatars[0].hash, digest);
+    assert!(avatars[0].key.contains("/agent-avatars/"));
+    let attachments = store.list(org).await.expect("list attachments");
+    assert_eq!(attachments.len(), 1);
+    assert_eq!(attachments[0].key, object_key(&prefix, org, &digest));
+    assert!(attachments[0].key.contains("/attachments/"));
+    store
+        .delete_agent_avatar(org, &digest)
+        .await
+        .expect("delete agent avatar");
+    assert!(
+        !store
+            .exists_agent_avatar(org, &digest)
+            .await
+            .expect("agent avatar gone")
+    );
+    assert!(matches!(
+        client.head_object(&key).await,
+        Err(MediaError::NotFound)
+    ));
+    assert!(
+        store
+            .exists(org, &digest)
+            .await
+            .expect("attachment with the same hash survives")
+    );
+    cleanup(&client, &prefix).await;
+}
+
+#[tokio::test]
+async fn agent_avatar_invalid_hash_never_reaches_the_endpoint() {
+    let config = MediaS3Config {
+        endpoint: "http://127.0.0.1:1".to_owned(),
+        prefix: "down/".to_owned(),
+        path_style: true,
+        ..MediaS3Config::default()
+    };
+    let store = MediaStore::s3(
+        &config,
+        "local-access",
+        Secret::new("local-secret-value".to_owned()),
+        None,
+    )
+    .expect("store");
+    let org = OrgId::generate();
+    for sha in ["../escape", "not-a-hash", ""] {
+        assert!(matches!(
+            store.put_agent_avatar(org, sha, "image/png", b"x").await,
+            Err(MediaError::InvalidKey)
+        ));
+        assert!(matches!(
+            store.get_agent_avatar(org, sha, 10).await,
+            Err(MediaError::InvalidKey)
+        ));
+        assert!(matches!(
+            store.exists_agent_avatar(org, sha).await,
+            Err(MediaError::InvalidKey)
+        ));
+        assert!(matches!(
+            store.delete_agent_avatar(org, sha).await,
+            Err(MediaError::InvalidKey)
+        ));
+    }
 }
