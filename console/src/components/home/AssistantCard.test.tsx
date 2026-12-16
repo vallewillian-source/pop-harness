@@ -1,8 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { clearAgentAvatarCache } from "../../api/agentAvatars";
 import type { Agent } from "../../api/agents";
+import { setToken } from "../../api/client";
+import { FakeServer } from "../../testing/server";
 import type { Integration } from "../../api/integrations";
 import type { TestConversation } from "../../api/testChat";
 import { setLocale } from "../../i18n";
@@ -111,12 +114,35 @@ function renderCard(options: CardOptions = {}) {
     );
 }
 
+const createObjectURL = vi.fn();
+const revokeObjectURL = vi.fn();
+let objectUrlSequence = 0;
+
 beforeEach(() => {
     setLocale("en-US");
+    objectUrlSequence = 0;
+    createObjectURL.mockReset();
+    createObjectURL.mockImplementation(() => `blob:agent-${++objectUrlSequence}`);
+    revokeObjectURL.mockReset();
+    Object.defineProperty(URL, "createObjectURL", {
+        configurable: true,
+        writable: true,
+        value: createObjectURL,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+        configurable: true,
+        writable: true,
+        value: revokeObjectURL,
+    });
+    clearAgentAvatarCache();
+    setToken("poph_test_token");
 });
 
 afterEach(() => {
     setLocale("en-US");
+    clearAgentAvatarCache();
+    setToken(null);
+    vi.unstubAllGlobals();
 });
 
 describe("AssistantCard", () => {
@@ -280,5 +306,43 @@ describe("AssistantCard", () => {
         expect(
             third.container.querySelector('.poph-hm-agent__meta [class*="sofa-skeleton"]'),
         ).not.toBeNull();
+    });
+
+    it("shows the custom assistant photo with the chosen ring", async () => {
+        new FakeServer()
+            .respond("GET", "/agents/ag_1/avatar", {
+                status: 200,
+                text: "agent-image-bytes",
+                headers: {
+                    "content-type": "image/png",
+                    "cache-control": "private, max-age=60",
+                    etag: '"ver_1"',
+                },
+            })
+            .install();
+        const { container } = renderCard({
+            agent: agent({ avatar_version: "ver_1", avatar_border_color: "rose" }),
+        });
+
+        await waitFor(() => {
+            expect(container.querySelector(".poph-hm-agent__avatar img")).not.toBeNull();
+        });
+        const avatar = container.querySelector(".poph-hm-agent__avatar") as HTMLElement;
+        expect(avatar.querySelector("img")?.getAttribute("src")).toMatch(/^blob:/);
+        expect(avatar.style.getPropertyValue("--pop-screen-identity")).toBe(
+            "var(--poph-agent-ring-rose)",
+        );
+    });
+
+    it("falls back to initials with the default blue ring without a photo", () => {
+        const server = new FakeServer().install();
+        const { container } = renderCard();
+
+        const avatar = container.querySelector(".poph-hm-agent__avatar") as HTMLElement;
+        expect(avatar.querySelector("img")).toBeNull();
+        expect(avatar.style.getPropertyValue("--pop-screen-identity")).toBe(
+            "var(--poph-agent-ring-blue)",
+        );
+        expect(server.calls).toHaveLength(0);
     });
 });

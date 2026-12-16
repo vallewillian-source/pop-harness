@@ -3,6 +3,7 @@ import type { Department } from "../../api/structure";
 import { listStructure } from "../../api/structure";
 import {
     listConversations,
+    patchAgentAvatars,
     patchConversationAvatars,
     type ConversationAvatarKind,
     type InboxConversation,
@@ -265,6 +266,7 @@ export type UseInboxConversations = InboxListState & {
         kind: ConversationAvatarKind,
         version: string | null,
     ) => void;
+    applyAgentAvatar: (agentId: string, version: string | null, borderColor: string | null) => void;
 };
 
 export function useInboxConversations(
@@ -373,6 +375,17 @@ export function useInboxConversations(
         [],
     );
 
+    const applyAgentAvatar = useCallback(
+        (agentId: string, version: string | null, borderColor: string | null) => {
+            setState((previous) => {
+                const items = patchAgentAvatars(previous.items, agentId, version, borderColor);
+                if (items === previous.items) return previous;
+                return { ...previous, items };
+            });
+        },
+        [],
+    );
+
     return {
         items: state.items,
         counts: state.counts,
@@ -384,6 +397,7 @@ export function useInboxConversations(
         refresh,
         loadMore,
         applyAvatar,
+        applyAgentAvatar,
     };
 }
 

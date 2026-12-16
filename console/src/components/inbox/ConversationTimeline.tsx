@@ -36,6 +36,11 @@ export type ConversationTimelineProps = {
     viewerId: string | null;
     channel: string | null;
     avatarVersions?: MessageAvatarVersions;
+    agentAvatar?: {
+        agentId: string;
+        avatarVersion: string | null;
+        borderColor: string | null;
+    };
     streaming: { agentName: string; tools: string[] } | null;
     names: { client: string; agent: string; actor: string };
     reactions?: TimelineReactionControls;
@@ -56,6 +61,7 @@ export function ConversationTimeline({
     viewerId,
     channel,
     avatarVersions,
+    agentAvatar,
     streaming,
     names,
     reactions,
@@ -164,6 +170,9 @@ export function ConversationTimeline({
                                 actorName={names.actor}
                                 channel={channel}
                                 avatarVersions={avatarVersions}
+                                agentId={agentAvatar?.agentId}
+                                agentAvatarVersion={agentAvatar?.avatarVersion}
+                                agentAvatarBorderColor={agentAvatar?.borderColor}
                                 reactions={
                                     reactions === undefined
                                         ? undefined
@@ -179,7 +188,14 @@ export function ConversationTimeline({
                     </Fragment>
                 ))}
                 {streaming !== null && (
-                    <StreamingMessage agentName={streaming.agentName} tools={streaming.tools} />
+                    <StreamingMessage
+                        agentName={streaming.agentName}
+                        tools={streaming.tools}
+                        orgId={orgId}
+                        agentId={agentAvatar?.agentId}
+                        agentAvatarVersion={agentAvatar?.avatarVersion}
+                        agentAvatarBorderColor={agentAvatar?.borderColor}
+                    />
                 )}
             </ol>
             {hasMore && (

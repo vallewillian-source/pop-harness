@@ -364,3 +364,82 @@ describe("inbox right panel", () => {
         });
     });
 });
+
+describe("inbox right panel agent avatar", () => {
+    const createObjectURL = vi.fn();
+    const revokeObjectURL = vi.fn();
+    let objectUrlSequence = 0;
+
+    beforeEach(() => {
+        objectUrlSequence = 0;
+        createObjectURL.mockReset();
+        createObjectURL.mockImplementation(() => `blob:agent-${++objectUrlSequence}`);
+        revokeObjectURL.mockReset();
+        Object.defineProperty(URL, "createObjectURL", {
+            configurable: true,
+            writable: true,
+            value: createObjectURL,
+        });
+        Object.defineProperty(URL, "revokeObjectURL", {
+            configurable: true,
+            writable: true,
+            value: revokeObjectURL,
+        });
+    });
+
+    function ownerAvatar(container: HTMLElement): HTMLElement {
+        return container.querySelector(".poph-inbox-panel__owner .sofa-avatar") as HTMLElement;
+    }
+
+    it("shows the custom agent photo with the chosen ring when the AI owns the conversation", async () => {
+        const server = install();
+        server.respond("GET", "/agents/agent_1/avatar", {
+            status: 200,
+            text: "agent-image-bytes",
+            headers: {
+                "content-type": "image/png",
+                "cache-control": "private, max-age=60",
+                etag: '"ver_1"',
+            },
+        });
+        const { view } = renderPanel({
+            conversation: conversation({
+                agent_avatar_version: "ver_1",
+                agent_avatar_border_color: "teal",
+            }),
+        });
+
+        await waitFor(() => {
+            expect(ownerAvatar(view.container).querySelector("img")).not.toBeNull();
+        });
+        const avatar = ownerAvatar(view.container);
+        expect(avatar.querySelector("img")?.getAttribute("src")).toMatch(/^blob:/);
+        expect(avatar.style.getPropertyValue("--pop-screen-identity")).toBe(
+            "var(--poph-agent-ring-teal)",
+        );
+    });
+
+    it("keeps the purple members ring for the human owner even with agent fields present", () => {
+        const server = install();
+        server.respond("GET", "/agents/agent_1/avatar", {
+            status: 200,
+            text: "agent-image-bytes",
+            headers: { "cache-control": "private, max-age=60" },
+        });
+        const { view } = renderPanel({
+            owner: "human",
+            conversation: conversation({
+                assignee_id: "actor_1",
+                agent_avatar_version: "ver_1",
+                agent_avatar_border_color: "teal",
+            }),
+        });
+
+        const avatar = ownerAvatar(view.container);
+        expect(avatar.querySelector("img")).toBeNull();
+        expect(avatar.style.getPropertyValue("--pop-screen-identity")).toBe(
+            "var(--pop-identity-members)",
+        );
+        expect(server.callsFor("GET", "/agents/agent_1/avatar")).toHaveLength(0);
+    });
+});

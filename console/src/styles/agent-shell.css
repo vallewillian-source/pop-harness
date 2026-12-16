@@ -292,10 +292,6 @@
 }
 
 @media (max-width: 600px) {
-    .poph-ag .poph-page-header__leading {
-        display: none;
-    }
-
     .poph-ag .poph-page-header__heading {
         flex-wrap: wrap;
         row-gap: 0;

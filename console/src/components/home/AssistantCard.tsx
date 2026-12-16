@@ -7,13 +7,13 @@ import {
     IconMessage,
     IconPhone,
     IconPlay,
-    SofaAvatar,
     SofaCard,
     SofaSkeleton,
 } from "@sofacoding/sofa-ui";
 import type { Agent } from "../../api/agents";
 import { useI18n } from "../../i18n";
 import type { TranslationKey } from "../../i18n/catalog";
+import { AgentAvatar } from "../agents/AgentAvatar";
 import { IconGlobe } from "../shell/icons";
 import { shortAgo } from "./homeTime";
 import type {
@@ -104,10 +104,14 @@ export function AssistantCard({
             className={`poph-hm-agent poph-hm-agent--${health.kind}`}
         >
             <div className="poph-hm-agent__head">
-                <SofaAvatar
+                <AgentAvatar
                     className="poph-hm-agent__avatar"
                     name={agent.name.split(" ")[0] ?? agent.name}
                     size={36}
+                    orgId={orgId}
+                    agentId={agent.id}
+                    avatarVersion={agent.avatar_version}
+                    borderColor={agent.avatar_border_color}
                 />
                 <div className="poph-hm-agent__identity">
                     <h3 className="poph-hm-agent__name">

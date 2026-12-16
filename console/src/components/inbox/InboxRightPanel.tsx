@@ -18,6 +18,7 @@ import type { InboxConversation } from "../../api/inbox";
 import type { Department } from "../../api/structure";
 import { useI18n } from "../../i18n";
 import { useInboxPanelOptional, type InboxPanelTab } from "../../screens/inbox/InboxWorkspace";
+import { AgentAvatar } from "../agents/AgentAvatar";
 import { AssistantPanel, type AssistantPanelProps } from "../assistant";
 import { ownerKind, sameActor } from "./inboxData";
 import {
@@ -309,11 +310,22 @@ export function InboxRightPanel({
                         </h3>
                         <div className="poph-inbox-panel__owner" data-kind={kind}>
                             {ownerInfo.avatar !== null ? (
-                                <SofaAvatar
-                                    name={ownerInfo.avatar.name}
-                                    size={32}
-                                    identity={ownerInfo.avatar.identity}
-                                />
+                                kind === "ai" ? (
+                                    <AgentAvatar
+                                        name={ownerInfo.avatar.name}
+                                        size={32}
+                                        orgId={orgId}
+                                        agentId={conversation.agent_id}
+                                        avatarVersion={conversation.agent_avatar_version}
+                                        borderColor={conversation.agent_avatar_border_color}
+                                    />
+                                ) : (
+                                    <SofaAvatar
+                                        name={ownerInfo.avatar.name}
+                                        size={32}
+                                        identity="members"
+                                    />
+                                )
                             ) : (
                                 <span
                                     className={`poph-inbox-panel__owner-icon poph-inbox-panel__owner-icon--${ownerInfo.tone}`}

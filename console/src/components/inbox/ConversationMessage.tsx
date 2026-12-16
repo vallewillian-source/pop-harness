@@ -13,6 +13,7 @@ import { useAttachmentSource } from "../../hooks/useAttachmentSource";
 import { useAvatarSource } from "../../hooks/useAvatarSource";
 import { formatTime } from "../../i18n/format";
 import { useI18n } from "../../i18n";
+import { AgentAvatar } from "../agents/AgentAvatar";
 import { EmojiPicker } from "../emoji/EmojiPicker";
 import { closeActiveImagePreview, ImagePreviewDialog } from "./ImagePreviewDialog";
 import {
@@ -259,6 +260,9 @@ function MessageHead({
     orgId,
     conversationId,
     photo,
+    agentId,
+    agentAvatarVersion,
+    agentAvatarBorderColor,
 }: {
     side: MessageSide;
     name: string;
@@ -266,6 +270,9 @@ function MessageHead({
     orgId?: string;
     conversationId?: string;
     photo?: MessageHeadPhoto | null;
+    agentId?: string;
+    agentAvatarVersion?: string | null;
+    agentAvatarBorderColor?: string | null;
 }) {
     const { translate: t } = useI18n();
     const avatarSrc = useAvatarSource({
@@ -277,16 +284,28 @@ function MessageHead({
     const plain = side === "in";
     return (
         <div className="poph-conv-msg__head">
-            <SofaAvatar
-                key={avatarSrc ?? "initials"}
-                className={
-                    plain ? "poph-conv-msg__avatar poph-avatar--plain" : "poph-conv-msg__avatar"
-                }
-                name={name === "" ? "?" : name}
-                src={avatarSrc}
-                size={24}
-                identity={plain ? undefined : IDENTITY[side]}
-            />
+            {side === "agent" ? (
+                <AgentAvatar
+                    className="poph-conv-msg__avatar"
+                    name={name === "" ? "?" : name}
+                    size={24}
+                    orgId={orgId ?? ""}
+                    agentId={agentId ?? ""}
+                    avatarVersion={agentAvatarVersion}
+                    borderColor={agentAvatarBorderColor}
+                />
+            ) : (
+                <SofaAvatar
+                    key={avatarSrc ?? "initials"}
+                    className={
+                        plain ? "poph-conv-msg__avatar poph-avatar--plain" : "poph-conv-msg__avatar"
+                    }
+                    name={name === "" ? "?" : name}
+                    src={avatarSrc}
+                    size={24}
+                    identity={plain ? undefined : IDENTITY[side]}
+                />
+            )}
             <span className="poph-conv-msg__author">{name === "" ? "—" : name}</span>
             <span className={`poph-conv-msg__tag poph-conv-msg__tag--${side}`}>
                 {t(authorTagKey(side))}
@@ -307,6 +326,9 @@ export type ConversationMessageProps = {
     actorName: string;
     channel?: string | null;
     avatarVersions?: MessageAvatarVersions;
+    agentId?: string;
+    agentAvatarVersion?: string | null;
+    agentAvatarBorderColor?: string | null;
     reactions?: MessageReactionControls;
 };
 
@@ -319,6 +341,9 @@ export function ConversationMessage({
     actorName,
     channel = null,
     avatarVersions,
+    agentId,
+    agentAvatarVersion,
+    agentAvatarBorderColor,
     reactions,
 }: ConversationMessageProps) {
     const { translate: t } = useI18n();
@@ -429,6 +454,9 @@ export function ConversationMessage({
                             orgId={orgId}
                             conversationId={conversationId}
                             photo={headPhoto}
+                            agentId={agentId}
+                            agentAvatarVersion={agentAvatarVersion}
+                            agentAvatarBorderColor={agentAvatarBorderColor}
                         />
                         {text !== "" && (
                             <div className="poph-conv-msg__text">
@@ -538,14 +566,33 @@ export function SystemEvent({ message }: SystemEventProps) {
 export type StreamingMessageProps = {
     agentName: string;
     tools: string[];
+    orgId?: string;
+    agentId?: string;
+    agentAvatarVersion?: string | null;
+    agentAvatarBorderColor?: string | null;
 };
 
-export function StreamingMessage({ agentName, tools }: StreamingMessageProps) {
+export function StreamingMessage({
+    agentName,
+    tools,
+    orgId,
+    agentId,
+    agentAvatarVersion,
+    agentAvatarBorderColor,
+}: StreamingMessageProps) {
     const { translate: t } = useI18n();
     return (
         <li className="poph-conv-msg poph-conv-msg--agent poph-conv-msg--streaming">
             <article className="poph-conv-msg__card" aria-busy="true">
-                <MessageHead side="agent" name={agentName} at={Date.now()} />
+                <MessageHead
+                    side="agent"
+                    name={agentName}
+                    at={Date.now()}
+                    orgId={orgId}
+                    agentId={agentId}
+                    agentAvatarVersion={agentAvatarVersion}
+                    agentAvatarBorderColor={agentAvatarBorderColor}
+                />
                 {tools.map((tool, index) => (
                     <p className="poph-conv-msg__event" key={`${tool}-${index}`}>
                         {t("conversation.toolRunning", { name: tool })}

@@ -6,6 +6,7 @@ import {
     type SofaStatusTone,
 } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
+import { AgentAvatar } from "../agents/AgentAvatar";
 import type { ConversationAbilities } from "./conversationData";
 
 export type ConversationOwner = "human" | "ai" | "queue" | "closed";
@@ -19,6 +20,10 @@ export type ConversationControlStripProps = {
     busy: boolean;
     onTakeover: () => void;
     onHandback: () => void;
+    orgId?: string;
+    agentId?: string;
+    agentAvatarVersion?: string | null;
+    agentAvatarBorderColor?: string | null;
 };
 
 type OwnerVisual = {
@@ -39,6 +44,10 @@ export function ConversationControlStrip({
     busy,
     onTakeover,
     onHandback,
+    orgId = "",
+    agentId = "",
+    agentAvatarVersion,
+    agentAvatarBorderColor,
 }: ConversationControlStripProps) {
     const { translate: t } = useI18n();
     const agent = agentName.trim() === "" ? t("inbox.ownerAiTag") : agentName.trim();
@@ -127,14 +136,25 @@ export function ConversationControlStrip({
     return (
         <div className={`poph-conv-strip poph-conv-strip--${owner}`} role="status">
             <SofaStatusDot tone={visual.tone} />
-            {owner !== "closed" && (
-                <SofaAvatar
-                    className="poph-conv-strip__avatar"
-                    name={visual.avatarName}
-                    size={28}
-                    identity={visual.identity}
-                />
-            )}
+            {owner !== "closed" &&
+                (owner === "ai" || owner === "queue" ? (
+                    <AgentAvatar
+                        className="poph-conv-strip__avatar"
+                        name={visual.avatarName}
+                        size={28}
+                        orgId={orgId}
+                        agentId={agentId}
+                        avatarVersion={agentAvatarVersion}
+                        borderColor={agentAvatarBorderColor}
+                    />
+                ) : (
+                    <SofaAvatar
+                        className="poph-conv-strip__avatar"
+                        name={visual.avatarName}
+                        size={28}
+                        identity="members"
+                    />
+                ))}
             <p className="poph-conv-strip__text">
                 <strong>{visual.title}</strong>
                 {visual.body !== "" && <>{" · "}{visual.body}</>}

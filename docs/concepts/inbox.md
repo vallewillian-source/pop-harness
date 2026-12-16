@@ -532,14 +532,22 @@ has an integration and a non-empty peer. The scope and limits are in the
 [`configuration.md`](../reference/configuration.md#contact-avatars).
 
 - **Where it shows.** External faces are plain: the photo or the initials only, with no colored identity
-  ring. Assistants and internal users keep their colored identity rings (`agents` blue, `members` purple).
+  ring. Internal users keep their colored identity ring (`members` purple), and assistants keep a colored
+  ring drawn from their configured border color: each assistant can upload a custom photo and pick one of
+  eight border colors (blue by default), and the custom photo inside the chosen ring shows everywhere the
+  assistant appears — the control strip, the assistant's own messages and streaming reply, and the right
+  panel owner card — while the initials stay inside the same ring when no photo is uploaded. An
+  `agent.avatar` event patches the open conversation and invalidates the cached photo for that assistant,
+  so a change made elsewhere appears in place without a reload; conversations of other assistants are
+  untouched. The browser only ever loads the photo through the authenticated API as a `blob:` URL.
   - Conversation list row (32 px) and conversation header (36 px desktop, 32 px phone): the contact's picture
     as a plain avatar with no ring; for a group conversation, the group picture, also plain. Site customers are
     plain in both places too.
   - Message head (24 px): `in` messages are plain — a 1:1 WhatsApp conversation uses the contact picture without
     a ring, and site or group-participant messages keep their initials without a ring and never fetch a photo.
-    `origin = device` messages use the connected account picture and keep the `members` ring; agent, operator
-    and system messages keep their initials and colored rings.
+    `origin = device` messages use the connected account picture and keep the `members` ring; operator
+    and system messages keep their initials and colored rings, and agent messages show the assistant's
+    custom photo (or initials) inside its configured border-color ring.
   - Reaction sheet: external reactors (`contact` and group `participant`) are plain, with initials only; the
     connected account (`account`) keeps the `members` ring.
   - Internal chats, the control strip, the right panel, the mobile bar and every other internal or assistant
