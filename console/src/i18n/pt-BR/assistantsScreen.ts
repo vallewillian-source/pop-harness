@@ -23,7 +23,7 @@ export const assistantsScreen = {
     columnChannel: "Onde atende",
     columnStatus: "Situação",
     columnKnowledge: "Conhecimento",
-    columnDepartment: "Setor padrão",
+    columnDepartment: "Departamento padrão",
     columnVersion: "Versão",
     columnUpdated: "Última alteração",
     columnActions: "Ações",

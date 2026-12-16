@@ -95,7 +95,7 @@ export const assistant = {
     botTab: "POP Bot",
     detailsContact: "Contato",
     detailsChannel: "Canal",
-    detailsDepartment: "Setor",
+    detailsDepartment: "Departamento",
     detailsStatus: "Situação",
     detailsAssignee: "Responsável",
     detailsStarted: "Início",

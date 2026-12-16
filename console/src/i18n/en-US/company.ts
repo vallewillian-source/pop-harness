@@ -1,10 +1,10 @@
 export const company = {
-    description: "Data, artificial intelligence, access and backup for this company.",
+    description: "Data, AI models, access keys and backup for this company.",
     dismiss: "Dismiss notice",
     tabsLabel: "Company sections",
     tabData: "Data",
-    tabAi: "Artificial intelligence",
-    tabAccess: "Access",
+    tabAi: "AI Models",
+    tabAccess: "Access Keys",
     tabBackup: "Backup",
     loading: "Loading company",
     loadErrorTitle: "Could not load the company",

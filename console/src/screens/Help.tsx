@@ -1,20 +1,28 @@
+import type { ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { IconChevronRight, IconMessage, SofaButton, SofaCard } from "@sofacoding/sofa-ui";
 import { useAffordance } from "../assistant";
 import { useConsoleMode } from "../components/shell/mode";
 import { shellRoute } from "../components/shell/nav";
-import { IconBookOpen, IconCircleHelp } from "../components/shell/icons";
+import {
+    IconBookOpen,
+    IconBotOutline,
+    IconInbox,
+    IconLayoutGrid,
+    IconMessagesSquare,
+} from "../components/shell/icons";
 import { useI18n } from "../i18n";
 import type { TranslationKey } from "../i18n/catalog";
 import { PageHeader } from "../ui/PageHeader";
 import { useUiConfig } from "../ui/UiConfigProvider";
-import "../styles/interim.css";
+import "../styles/help.css";
 
 const GLOSSARY: readonly { term: TranslationKey; body: TranslationKey }[] = [
     { term: "helpCenter.glossaryCompanyTerm", body: "helpCenter.glossaryCompanyBody" },
     { term: "helpCenter.glossaryAssistantTerm", body: "helpCenter.glossaryAssistantBody" },
     { term: "helpCenter.glossaryChannelTerm", body: "helpCenter.glossaryChannelBody" },
     { term: "helpCenter.glossaryKnowledgeTerm", body: "helpCenter.glossaryKnowledgeBody" },
+    { term: "helpCenter.glossaryDepartmentTerm", body: "helpCenter.glossaryDepartmentBody" },
     { term: "helpCenter.glossaryTestTerm", body: "helpCenter.glossaryTestBody" },
 ];
 
@@ -28,6 +36,75 @@ export function Help() {
     const ui = useUiConfig();
     const base = `/orgs/${encodeURIComponent(orgId)}`;
     const helpText = ui.help.text.trim() === "" ? t("helpCenter.supportAction") : ui.help.text;
+
+    const topics: { icon: ReactNode; title: TranslationKey; body: TranslationKey; route: string }[] = [
+        {
+            icon: <IconBotOutline size={18} />,
+            title: "helpCenter.topicAssistantsTitle",
+            body: "helpCenter.topicAssistantsBody",
+            route: shellRoute("assistants", orgId),
+        },
+        {
+            icon: <IconBookOpen size={18} />,
+            title: "helpCenter.topicKnowledgeTitle",
+            body: "helpCenter.topicKnowledgeBody",
+            route: shellRoute("knowledge", orgId),
+        },
+        {
+            icon: <IconMessage size={18} />,
+            title: "helpCenter.topicChannelsTitle",
+            body: "helpCenter.topicChannelsBody",
+            route: shellRoute("channels", orgId),
+        },
+        {
+            icon: <IconLayoutGrid size={18} />,
+            title: "helpCenter.topicCatalogTitle",
+            body: "helpCenter.topicCatalogBody",
+            route: shellRoute("catalog", orgId),
+        },
+        {
+            icon: <IconInbox size={18} />,
+            title: "helpCenter.topicInboxTitle",
+            body: "helpCenter.topicInboxBody",
+            route: shellRoute("inbox", orgId),
+        },
+        {
+            icon: <IconMessagesSquare size={18} />,
+            title: "helpCenter.topicTeamTitle",
+            body: "helpCenter.topicTeamBody",
+            route: shellRoute("departments", orgId),
+        },
+    ];
+
+    const steps: { title: TranslationKey; body: TranslationKey; route: string }[] = [
+        {
+            title: "helpCenter.stepCreateTitle",
+            body: "helpCenter.stepCreateBody",
+            route: `${base}/agents/new`,
+        },
+        {
+            title: "helpCenter.stepTeachTitle",
+            body: "helpCenter.stepTeachBody",
+            route: shellRoute("knowledge", orgId),
+        },
+        {
+            title: "helpCenter.stepConnectTitle",
+            body: "helpCenter.stepConnectBody",
+            route: `${base}/channels/whatsapp/connect`,
+        },
+        {
+            title: "helpCenter.stepTestTitle",
+            body: "helpCenter.stepTestBody",
+            route: shellRoute("assistants", orgId),
+        },
+    ];
+
+    const companyLinks: { label: TranslationKey; route: string }[] = [
+        { label: "company.tabData", route: `${base}/empresa/dados` },
+        { label: "company.tabAi", route: `${base}/empresa/ia` },
+        { label: "company.tabAccess", route: `${base}/empresa/acesso` },
+        { label: "company.tabBackup", route: `${base}/empresa/backup` },
+    ];
 
     const shortcuts: { label: TranslationKey; keys: string[] }[] = [
         { label: "helpCenter.shortcutSearch", keys: [t("shell.searchShortcut")] },
@@ -101,91 +178,117 @@ export function Help() {
     });
 
     return (
-        <div className="poph-interim">
+        <div className="poph-help">
             <PageHeader title={t("shell.navHelp")} />
 
-            <div className="poph-interim__body">
-                <div className="poph-interim__strip">
-                    <SofaCard
-                        interactive
-                        padding="none"
-                        className="poph-interim__shortcut"
-                        onClick={() => navigate(`${base}/agents`)}
-                    >
-                        <span className="poph-interim__shortcut-inner">
-                            <span className="poph-interim__shortcut-icon">
-                                <IconBookOpen size={16} />
-                            </span>
-                            <span className="poph-interim__shortcut-text">
-                                <span className="poph-interim__shortcut-title">
-                                    {t("home.helpTeachTitle")}
-                                </span>
-                                <span className="poph-interim__shortcut-body">
-                                    {t("home.helpTeachBody")}
-                                </span>
-                            </span>
-                            <span className="poph-interim__shortcut-chevron">
-                                <IconChevronRight size={11} />
-                            </span>
-                        </span>
-                    </SofaCard>
-                    <SofaCard
-                        interactive
-                        padding="none"
-                        className="poph-interim__shortcut"
-                        onClick={() => navigate(`${base}/channels`)}
-                    >
-                        <span className="poph-interim__shortcut-inner">
-                            <span className="poph-interim__shortcut-icon">
-                                <IconMessage size={16} />
-                            </span>
-                            <span className="poph-interim__shortcut-text">
-                                <span className="poph-interim__shortcut-title">
-                                    {t("home.helpWhatsappTitle")}
-                                </span>
-                                <span className="poph-interim__shortcut-body">
-                                    {t("home.helpWhatsappBody")}
-                                </span>
-                            </span>
-                            <span className="poph-interim__shortcut-chevron">
-                                <IconChevronRight size={11} />
-                            </span>
-                        </span>
-                    </SofaCard>
-                    <SofaCard
-                        interactive
-                        padding="none"
-                        className="poph-interim__shortcut"
-                        onClick={scrollToGlossary}
-                    >
-                        <span className="poph-interim__shortcut-inner">
-                            <span className="poph-interim__shortcut-icon">
-                                <IconCircleHelp size={16} />
-                            </span>
-                            <span className="poph-interim__shortcut-text">
-                                <span className="poph-interim__shortcut-title">
-                                    {t("home.helpGlossaryTitle")}
-                                </span>
-                                <span className="poph-interim__shortcut-body">
-                                    {t("home.helpGlossaryBody")}
-                                </span>
-                            </span>
-                            <span className="poph-interim__shortcut-chevron">
-                                <IconChevronRight size={11} />
-                            </span>
-                        </span>
-                    </SofaCard>
-                </div>
+            <div className="poph-help__body">
+                <p className="poph-help__intro">{t("helpCenter.introBody")}</p>
 
-                <section className="poph-interim__section" id={GLOSSARY_ANCHOR}>
-                    <div className="poph-interim__section-head">
-                        <h2 className="poph-interim__section-title">{t("helpCenter.glossaryTitle")}</h2>
+                <section className="poph-help__section" aria-labelledby="poph-help-topics-title">
+                    <div className="poph-help__section-head">
+                        <h2 className="poph-help__section-title" id="poph-help-topics-title">
+                            {t("helpCenter.topicsTitle")}
+                        </h2>
                     </div>
-                    <div className="poph-interim__grid poph-interim__grid--three">
+                    <div className="poph-help__topics">
+                        {topics.map((topic) => (
+                            <SofaCard
+                                key={topic.route}
+                                interactive
+                                padding="none"
+                                className="poph-help__topic"
+                                onClick={() => navigate(topic.route)}
+                            >
+                                <span className="poph-help__topic-inner">
+                                    <span className="poph-help__topic-icon">{topic.icon}</span>
+                                    <span className="poph-help__topic-text">
+                                        <span className="poph-help__topic-title">{t(topic.title)}</span>
+                                        <span className="poph-help__topic-body">{t(topic.body)}</span>
+                                    </span>
+                                    <span className="poph-help__topic-chevron">
+                                        <IconChevronRight size={11} />
+                                    </span>
+                                </span>
+                            </SofaCard>
+                        ))}
+                    </div>
+                </section>
+
+                <section className="poph-help__section" aria-labelledby="poph-help-steps-title">
+                    <div className="poph-help__section-head">
+                        <h2 className="poph-help__section-title" id="poph-help-steps-title">
+                            {t("helpCenter.stepsTitle")}
+                        </h2>
+                    </div>
+                    <ol className="poph-help__steps">
+                        {steps.map((step, index) => (
+                            <li key={step.title} className="poph-help__step-item">
+                                <SofaCard
+                                    interactive
+                                    padding="none"
+                                    className="poph-help__step"
+                                    onClick={() => navigate(step.route)}
+                                >
+                                    <span className="poph-help__step-inner">
+                                        <span className="poph-help__step-seal" aria-hidden="true">
+                                            {String(index + 1).padStart(2, "0")}
+                                        </span>
+                                        <span className="poph-help__step-text">
+                                            <span className="poph-help__step-title">{t(step.title)}</span>
+                                            <span className="poph-help__step-body">{t(step.body)}</span>
+                                        </span>
+                                        <span className="poph-help__topic-chevron">
+                                            <IconChevronRight size={11} />
+                                        </span>
+                                    </span>
+                                </SofaCard>
+                            </li>
+                        ))}
+                    </ol>
+                </section>
+
+                <section className="poph-help__section" aria-labelledby="poph-help-company-title">
+                    <div className="poph-help__section-head">
+                        <h2 className="poph-help__section-title" id="poph-help-company-title">
+                            {t("helpCenter.companySectionTitle")}
+                        </h2>
+                    </div>
+                    <SofaCard padding="md" className="poph-help__company-card">
+                        <p className="poph-help__company-body">{t("helpCenter.companySectionBody")}</p>
+                        <ul className="poph-help__company-links">
+                            {companyLinks.map((link) => (
+                                <li key={link.route}>
+                                    <button
+                                        type="button"
+                                        className="poph-help__company-link"
+                                        onClick={() => navigate(link.route)}
+                                    >
+                                        <span>{t(link.label)}</span>
+                                        <span className="poph-help__topic-chevron">
+                                            <IconChevronRight size={11} />
+                                        </span>
+                                    </button>
+                                </li>
+                            ))}
+                        </ul>
+                    </SofaCard>
+                </section>
+
+                <section
+                    className="poph-help__section"
+                    id={GLOSSARY_ANCHOR}
+                    aria-labelledby="poph-help-glossary-title"
+                >
+                    <div className="poph-help__section-head">
+                        <h2 className="poph-help__section-title" id="poph-help-glossary-title">
+                            {t("helpCenter.glossaryTitle")}
+                        </h2>
+                    </div>
+                    <div className="poph-help__glossary-grid">
                         {GLOSSARY.map((entry) => (
-                            <SofaCard key={entry.term} padding="md">
-                                <h3 className="poph-interim__term-title">{t(entry.term)}</h3>
-                                <p className="poph-interim__term-body">{t(entry.body)}</p>
+                            <SofaCard key={entry.term} padding="md" className="poph-help__term-card">
+                                <h3 className="poph-help__term-title">{t(entry.term)}</h3>
+                                <p className="poph-help__term-body">{t(entry.body)}</p>
                             </SofaCard>
                         ))}
                     </div>
@@ -193,20 +296,18 @@ export function Help() {
 
                 <div
                     className={
-                        advanced
-                            ? "poph-interim__split"
-                            : "poph-interim__split poph-interim__split--single"
+                        advanced ? "poph-help__split" : "poph-help__split poph-help__split--single"
                     }
                 >
                     <SofaCard padding="md">
-                        <h2 className="poph-interim__card-heading">{t("helpCenter.shortcutsTitle")}</h2>
-                        <ul className="poph-interim__shortcuts">
+                        <h2 className="poph-help__card-heading">{t("helpCenter.shortcutsTitle")}</h2>
+                        <ul className="poph-help__shortcuts">
                             {shortcuts.map((entry) => (
-                                <li className="poph-interim__shortcut-line" key={entry.label}>
-                                    <span className="poph-interim__shortcut-label">{t(entry.label)}</span>
-                                    <span className="poph-interim__keys">
+                                <li className="poph-help__shortcut-line" key={entry.label}>
+                                    <span className="poph-help__shortcut-label">{t(entry.label)}</span>
+                                    <span className="poph-help__keys">
                                         {entry.keys.map((key) => (
-                                            <kbd className="poph-interim__key" key={key}>
+                                            <kbd className="poph-help__key" key={key}>
                                                 {key}
                                             </kbd>
                                         ))}
@@ -218,20 +319,20 @@ export function Help() {
 
                     {advanced && (
                         <SofaCard padding="md">
-                            <div className="poph-interim__support-inner">
-                                <h2 className="poph-interim__card-heading">{t("helpCenter.supportTitle")}</h2>
-                                <p className="poph-interim__support-body">{t("helpCenter.supportBody")}</p>
+                            <div className="poph-help__support-inner">
+                                <h2 className="poph-help__card-heading">{t("helpCenter.supportTitle")}</h2>
+                                <p className="poph-help__support-body">{t("helpCenter.supportBody")}</p>
                                 {ui.help.url === "" ? (
                                     <SofaButton
                                         variant="secondary"
-                                        className="poph-interim__button"
+                                        className="poph-help__button"
                                         onClick={() => navigate(shellRoute("diagnostics", orgId))}
                                     >
                                         {t("helpCenter.supportAction")}
                                     </SofaButton>
                                 ) : (
                                     <a
-                                        className="poph-interim__button poph-interim__button--link"
+                                        className="poph-help__button poph-help__button--link"
                                         href={ui.help.url}
                                         target="_blank"
                                         rel="noopener noreferrer"
@@ -247,3 +348,4 @@ export function Help() {
         </div>
     );
 }
+

@@ -81,7 +81,7 @@ export const companies = {
     deleteResource: "nome da empresa",
     deleteConfirm: "Excluir empresa",
     deleteConsequence:
-        "Serão apagados assistentes, setores, catálogo, conhecimento, conversas e chaves de acesso desta empresa.",
+        "Serão apagados assistentes, departamentos, catálogo, conhecimento, conversas e chaves de acesso desta empresa.",
     deleteForce: "Apagar também todo o conteúdo desta empresa",
     deleteForceHint:
         "Sem esta confirmação, a API recusa a exclusão de uma empresa que ainda tem conteúdo.",
