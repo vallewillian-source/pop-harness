@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { DEFAULT_UI_CONFIG, type UiConfig } from "../ui/config";
+import { DEFAULT_UI_CONFIG, type UiConfig, type UiModuleConfig } from "../ui/config";
 import { UiConfigProvider, useUiConfigReady } from "../ui/UiConfigProvider";
 import {
     createExtensionRegistry,
     ExtensionProvider,
     ExtensionTeamDepartmentProvider,
     ExtensionTeamSlots,
+    registerUiModuleExtensions,
     useExtensionTeamDepartment,
     useExtensions,
     type ExtensionRegistry,
@@ -234,6 +235,25 @@ describe("extension activation", () => {
         );
 
         expect(await screen.findByText("ready:1:0:0")).toBeInTheDocument();
+    });
+
+    it("keeps only the module routes active when pop_auth is off", async () => {
+        const module: UiModuleConfig = {
+            id: "sample-mod",
+            route: "samples",
+            label: { "en-US": "Samples" },
+            icon: "grid",
+            assets: "/_sample-mod/",
+            api: "/v1/sample-mod/",
+            credential: "session",
+        };
+        const registry = registerUiModuleExtensions(createExtensionRegistry(), [module])
+            .route({ path: "/probe", element: null })
+            .build();
+
+        renderProvider(registry, { ...DEFAULT_UI_CONFIG, pop_auth: false });
+
+        expect(await screen.findByText("ready:2:0:0")).toBeInTheDocument();
     });
 
     it("keeps the public route active when pop_auth is off", async () => {

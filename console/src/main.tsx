@@ -13,7 +13,11 @@ import { I18nProvider, useLocale } from "./i18n";
 import { SessionProvider, useSession } from "./session/Session";
 import { ThemeProvider } from "./ui/theme";
 import { UiConfigProvider, useUiConfig, useUiConfigReady } from "./ui/UiConfigProvider";
-import { createExtensionRegistry, ExtensionProvider } from "./extensions/registry";
+import {
+    createExtensionRegistry,
+    ExtensionProvider,
+    registerUiModuleExtensions,
+} from "./extensions/registry";
 import { registerDirectoryExtension } from "./extensions/directory";
 import { registerPopFlowExtension } from "./extensions/popFlow";
 
@@ -25,8 +29,9 @@ function ConsoleExtensions({ children }: { children: ReactNode }) {
     const registry = useMemo(() => {
         const builder = registerDirectoryExtension(createExtensionRegistry(), locale);
         if (ready && config.pop_flow) registerPopFlowExtension(builder);
+        if (ready) registerUiModuleExtensions(builder, config.modules);
         return builder.build();
-    }, [config.pop_flow, locale, ready]);
+    }, [config.modules, config.pop_flow, locale, ready]);
     return (
         <ExtensionProvider
             registry={registry}

@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { IconUsers } from "@sofacoding/sofa-ui";
+import { IconCalendar, IconGrid, IconUsers } from "@sofacoding/sofa-ui";
+import type { UiModuleConfig } from "../../ui/config";
 import {
     allowedShellNav,
     departmentNavItems,
     isShellNavActive,
+    moduleNavItems,
     POP_FLOW_NAV_ITEM,
     shellRoute,
     SHELL_NAV,
@@ -77,6 +79,98 @@ describe("shell navigation", () => {
         expect(isShellNavActive(DIAGNOSTICS, "/orgs/org_1/diagnostico", "org_1")).toBe(true);
         expect(isShellNavActive(DIAGNOSTICS, "/orgs/org_1/operacao", "org_1")).toBe(true);
         expect(isShellNavActive(DIAGNOSTICS, "/orgs/org_1/agents", "org_1")).toBe(false);
+    });
+
+    it("builds a rail item only for a ready configured module", () => {
+        const modules: UiModuleConfig[] = [
+            {
+                id: "sample-mod",
+                route: "samples",
+                label: { "en-US": "Samples", "pt-BR": "Amostras" },
+                icon: "calendar",
+                assets: "/_sample-mod/",
+                api: "/v1/sample-mod/",
+                credential: "session",
+            },
+            {
+                id: "probing-mod",
+                route: "probing",
+                label: { "en-US": "Probing" },
+                icon: "grid",
+                assets: "/_probing-mod/",
+                api: "/v1/probing-mod/",
+                credential: "session",
+            },
+            {
+                id: "down-mod",
+                route: "down",
+                label: { "en-US": "Down" },
+                icon: "grid",
+                assets: "/_down-mod/",
+                api: "/v1/down-mod/",
+                credential: "session",
+            },
+        ];
+        const discoveries = {
+            "sample-mod": { status: "ready" },
+            "probing-mod": { status: "probing" },
+            "down-mod": { status: "unavailable" },
+        };
+
+        const items = moduleNavItems(modules, discoveries, "en-US");
+
+        expect(items).toHaveLength(1);
+        expect(items[0]?.id).toBe("module:sample-mod");
+        expect(items[0]?.label).toBe("Samples");
+        expect(items[0]?.icon).toBe(IconCalendar);
+        expect(items[0]?.section).toBe(1);
+        expect(items[0]?.route("org_1")).toBe("/orgs/org_1/samples");
+        expect(moduleNavItems(modules, discoveries, "pt-BR")[0]?.label).toBe("Amostras");
+        expect(moduleNavItems([], discoveries, "en-US")).toEqual([]);
+        expect(moduleNavItems(modules, {}, "en-US")).toEqual([]);
+    });
+
+    it("falls back to the en-US label and the grid icon for a ready module", () => {
+        const modules: UiModuleConfig[] = [
+            {
+                id: "sample-mod",
+                route: "samples",
+                label: { "en-US": "Samples" },
+                icon: "unknown-icon",
+                assets: "/_sample-mod/",
+                api: "/v1/sample-mod/",
+                credential: "session",
+            },
+        ];
+
+        const items = moduleNavItems(modules, { "sample-mod": { status: "ready" } }, "pt-BR");
+
+        expect(items[0]?.label).toBe("Samples");
+        expect(items[0]?.icon).toBe(IconGrid);
+    });
+
+    it("keeps a ready module item active on its route and below it", () => {
+        const item = moduleNavItems(
+            [
+                {
+                    id: "sample-mod",
+                    route: "samples",
+                    label: { "en-US": "Samples" },
+                    icon: "grid",
+                    assets: "/_sample-mod/",
+                    api: "/v1/sample-mod/",
+                    credential: "session",
+                },
+            ],
+            { "sample-mod": { status: "ready" } },
+            "en-US",
+        )[0];
+        expect(item).toBeDefined();
+        if (item === undefined) return;
+        expect(isShellNavActive(item, "/orgs/org_1/samples", "org_1")).toBe(true);
+        expect(isShellNavActive(item, "/orgs/org_1/samples/deep/item", "org_1")).toBe(true);
+        expect(isShellNavActive(item, "/orgs/org_1/samplesx", "org_1")).toBe(false);
+        expect(isShellNavActive(item, "/orgs/org_1/agents", "org_1")).toBe(false);
     });
 
     it("keeps the opt-in POP Flow item out of the static rail and active on its routes", () => {

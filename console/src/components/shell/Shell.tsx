@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
     IconBuilding,
     SofaBanner,
@@ -41,6 +41,8 @@ import { AssistantPanel, routeIdForPath, scopeForPath } from "../assistant/Assis
 import { AssistantDockContext, type AssistantDock } from "./assistantDock";
 import { FocusModeProvider } from "./focusMode";
 import { PopFlowProvider } from "../../extensions/popFlow";
+import { ModuleProvider } from "../../extensions/modules/ModuleProvider";
+import { createOpenCase } from "../../extensions/modules/openCase";
 import "../../styles/app-shell.css";
 import "../../styles/app-topbar.css";
 
@@ -110,6 +112,8 @@ function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
 }
 
 function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
+    const navigate = useNavigate();
+    const openCase = useMemo(() => createOpenCase(orgId, navigate), [navigate, orgId]);
     const { session } = useSession();
     const { data } = useHomeData(orgId);
     const events = useOrgEvents(orgId, {
@@ -330,6 +334,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     };
 
     return (
+        <ModuleProvider orgId={orgId} openCase={openCase}>
         <PopFlowProvider orgId={orgId}>
             <AffordanceProvider registry={assistantRegistry} pause={assistantPause}>
                 <AssistantDockContext.Provider value={assistantDock}>
@@ -435,6 +440,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
             />
         </AffordanceProvider>
         </PopFlowProvider>
+        </ModuleProvider>
     );
 }
 

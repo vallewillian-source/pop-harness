@@ -13,3 +13,5 @@ external systems.
   to the queues.
 - [Matrix local environment](matrix-local-environment.md) — an isolated development Synapse loading two
   Application Services at once.
+- [Console UI modules](console-modules.md) — configuring an external module for the Console shell: the
+  manifest, capabilities, mount contract and host states.
