@@ -255,6 +255,11 @@
     cursor: pointer;
 }
 
+.poph-team-card:focus-visible {
+    outline: 2px solid var(--poph-accent-ink);
+    outline-offset: 1px;
+}
+
 .poph-team-card__top {
     display: flex;
     align-items: flex-start;

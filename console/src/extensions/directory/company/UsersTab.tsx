@@ -11,7 +11,6 @@ import {
     SofaButton,
     SofaCheckbox,
     SofaCountChip,
-    SofaDrawer,
     SofaEmptyState,
     SofaErrorState,
     SofaField,
@@ -36,6 +35,7 @@ import type { DirectoryCompanyKey } from "../../../i18n/en-US/directoryCompany";
 import { useSession } from "../../../session/Session";
 import {
     DIRECTORY_ROLES,
+    actorIdForMember,
     getDepartmentDirectory,
     getDirectory,
     getDirectoryCleanup,
@@ -45,6 +45,7 @@ import {
     isDirectoryRole,
     joinDirectoryPeople,
     removeDirectoryMember,
+    replaceDepartmentMembers,
     updateDirectoryRoles,
     type DepartmentDirectory,
     type DirectoryInvitation,
@@ -148,8 +149,19 @@ function rolesForOrganization(
     return organization?.roles ?? [];
 }
 
-function roleLabel(role: string): string {
-    return isDirectoryRole(role) ? role.toUpperCase() : role;
+const ROLE_LABEL_KEYS: Record<DirectoryRole, DirectoryCompanyKey> = {
+    viewer: "roleViewer",
+    operator: "roleOperator",
+    manager: "roleManager",
+    admin: "roleAdmin",
+    owner: "roleOwner",
+};
+
+function sameSelection(left: readonly string[], right: readonly string[]): boolean {
+    if (left.length !== right.length) return false;
+    const sortedLeft = [...left].sort();
+    const sortedRight = [...right].sort();
+    return sortedLeft.every((value, index) => value === sortedRight[index]);
 }
 
 function roleTier(role: string): SofaTagTier {
@@ -239,6 +251,10 @@ export function UsersTab() {
     const { orgId = "" } = useParams();
     const { session } = useSession();
     const t = useDirectoryText();
+
+    function roleLabel(role: string): string {
+        return isDirectoryRole(role) ? t(ROLE_LABEL_KEYS[role]) : role;
+    }
     const mobile = useIsMobile();
 
     const user = (session?.user ?? null) as SessionUser | null;
@@ -332,6 +348,13 @@ export function UsersTab() {
 
     const [editing, setEditing] = useState<DirectoryPerson | null>(null);
     const [selectedRoles, setSelectedRoles] = useState<DirectoryRole[]>([]);
+    const [selectedDepartmentIds, setSelectedDepartmentIds] = useState<string[]>(
+        [],
+    );
+    const [editorBaseline, setEditorBaseline] = useState<{
+        roles: DirectoryRole[];
+        departmentIds: string[];
+    } | null>(null);
     const [rolesError, setRolesError] = useState<string | null>(null);
     const [rolesStale, setRolesStale] = useState(false);
     const [savingRoles, setSavingRoles] = useState(false);
@@ -460,6 +483,11 @@ export function UsersTab() {
     function openEditor(person: DirectoryPerson) {
         setEditing(person);
         setSelectedRoles(person.member.roles.filter(isDirectoryRole));
+        setSelectedDepartmentIds(person.departments.map((department) => department.id));
+        setEditorBaseline({
+            roles: person.member.roles.filter(isDirectoryRole),
+            departmentIds: person.departments.map((department) => department.id),
+        });
         setRolesError(null);
         setRolesStale(false);
     }
@@ -467,6 +495,7 @@ export function UsersTab() {
     function closeEditor() {
         if (savingRoles) return;
         setEditing(null);
+        setEditorBaseline(null);
         setRolesError(null);
         setRolesStale(false);
     }
@@ -515,37 +544,112 @@ export function UsersTab() {
         );
     }
 
-    async function saveRoles() {
-        if (editing === null || savingRoles) return;
-        if (editRoleReason("viewer") !== undefined) return;
-        if (selectedRoles.length === 0) {
-            setRolesError(t("editorNoRoles"));
+    function toggleDepartment(departmentId: string, checked: boolean) {
+        setSelectedDepartmentIds((current) =>
+            checked
+                ? [...current, departmentId]
+                : current.filter((candidate) => candidate !== departmentId),
+        );
+    }
+
+    async function resyncEditor(memberId: string): Promise<void> {
+        const [freshSnapshot, freshDirectory] = await Promise.all([
+            getDirectory(),
+            getDepartmentDirectory(orgId),
+        ]);
+        setSnapshot(freshSnapshot);
+        setDirectory(freshDirectory);
+        setPartialFailure(false);
+        const person = joinDirectoryPeople(freshSnapshot, freshDirectory).find(
+            (candidate) => candidate.member.id === memberId,
+        );
+        if (person === undefined) {
+            setEditing(null);
             return;
+        }
+        setEditing(person);
+        setSelectedRoles(person.member.roles.filter(isDirectoryRole));
+        setSelectedDepartmentIds(person.departments.map((department) => department.id));
+        setEditorBaseline({
+            roles: person.member.roles.filter(isDirectoryRole),
+            departmentIds: person.departments.map((department) => department.id),
+        });
+    }
+
+    async function saveEditor() {
+        if (editing === null || savingRoles) return;
+        const originalRoles =
+            editorBaseline?.roles ??
+            editing.member.roles.filter(isDirectoryRole);
+        const rolesChanged = !sameSelection(selectedRoles, originalRoles);
+        const originalDepartmentIds =
+            editorBaseline?.departmentIds ??
+            editing.departments.map((department) => department.id);
+        const departmentsChanged = !sameSelection(
+            selectedDepartmentIds,
+            originalDepartmentIds,
+        );
+        if (!rolesChanged && !departmentsChanged) return;
+        if (rolesChanged) {
+            if (editing.member.id === viewerId) {
+                setRolesError(t("editorSelf"));
+                return;
+            }
+            if (!canManage(editing.member)) {
+                const target = highestDirectoryRole(editing.member.roles);
+                setRolesError(
+                    t("editorAuthority", {
+                        role: roleLabel(target ?? "admin"),
+                    }),
+                );
+                return;
+            }
+            if (selectedRoles.length === 0) {
+                setRolesError(t("editorNoRoles"));
+                return;
+            }
         }
         setSavingRoles(true);
         setRolesError(null);
         setRolesStale(false);
+        let rolesSaved = false;
         try {
-            const updated = await updateDirectoryRoles(
-                editing.member.id,
-                selectedRoles,
-                editing.member.version,
-            );
-            setSnapshot((current) =>
-                current === null
-                    ? current
-                    : {
-                          ...current,
-                          members: current.members.map((member) =>
-                              member.id === updated.id ? updated : member,
-                          ),
-                      },
-            );
+            if (rolesChanged) {
+                await updateDirectoryRoles(
+                    editing.member.id,
+                    selectedRoles,
+                    editing.member.version,
+                );
+                rolesSaved = true;
+            }
+            if (departmentsChanged && directory !== null) {
+                const actorId = actorIdForMember(editing.member.id);
+                const originalSet = new Set(originalDepartmentIds);
+                const selectedSet = new Set(selectedDepartmentIds);
+                for (const department of directory.departments) {
+                    if (originalSet.has(department.id) === selectedSet.has(department.id)) {
+                        continue;
+                    }
+                    const current =
+                        directory.memberships.find(
+                            (group) => group.department_id === department.id,
+                        )?.actor_ids ?? [];
+                    const next = selectedSet.has(department.id)
+                        ? current.includes(actorId)
+                            ? [...current]
+                            : [...current, actorId]
+                        : current.filter((candidate) => candidate !== actorId);
+                    await replaceDepartmentMembers(orgId, department.id, next);
+                }
+            }
+            const savedName = editing.member.name;
             setEditing(null);
-            setNotice(t("editorSaved", { name: updated.name }));
+            setEditorBaseline(null);
+            setNotice(t("editorSaved", { name: savedName }));
+            await load(true);
         } catch (failure) {
             const code = errorCode(failure);
-            if (code === "stale_version") {
+            if (!rolesSaved && code === "stale_version") {
                 setRolesStale(true);
                 try {
                     const fresh = await getDirectory();
@@ -559,21 +663,36 @@ export function UsersTab() {
                     } else {
                         setEditing({ member, departments: editing.departments });
                         setSelectedRoles(member.roles.filter(isDirectoryRole));
+                        setSelectedDepartmentIds(
+                            editing.departments.map((department) => department.id),
+                        );
                         setRolesError(t("editorStale"));
                     }
                 } catch {
                     setRolesError(t("editorFailed"));
                 }
-            } else if (code === "last_owner") {
+            } else if (!rolesSaved && code === "last_owner") {
                 setRolesError(t("editorLastOwner"));
-            } else if (code === "self_change") {
+            } else if (!rolesSaved && code === "self_change") {
                 setRolesError(t("editorSelf"));
-            } else if (code === "role_not_grantable") {
+            } else if (!rolesSaved && code === "role_not_grantable") {
                 const target = highestDirectoryRole(editing.member.roles);
                 setRolesError(
                     t("editorAuthority", {
                         role: roleLabel(target ?? selectedRoles[0] ?? "admin"),
                     }),
+                );
+            } else if (rolesSaved || departmentsChanged) {
+                await resyncEditor(editing.member.id).catch(() => undefined);
+                const detail = errorText(failure, "");
+                setRolesError(
+                    rolesSaved
+                        ? detail === ""
+                            ? t("editorRolesSavedDepartmentsFailed")
+                            : `${t("editorRolesSavedDepartmentsFailed")} ${detail}`
+                        : detail === ""
+                          ? t("editorDepartmentsFailed")
+                          : detail,
                 );
             } else {
                 setRolesError(errorText(failure, t("editorFailed")));
@@ -707,12 +826,30 @@ export function UsersTab() {
     const editorSelf = editorTarget !== null && editorTarget.id === viewerId;
     const editorCanManage =
         editorTarget !== null && canManage(editorTarget);
+    const editorRolesChanged =
+        editorTarget !== null &&
+        !sameSelection(
+            selectedRoles,
+            editorBaseline?.roles ??
+                editorTarget.roles.filter(isDirectoryRole),
+        );
+    const editorDepartmentsChanged =
+        editing !== null &&
+        !sameSelection(
+            selectedDepartmentIds,
+            editorBaseline?.departmentIds ??
+                editing.departments.map((department) => department.id),
+        );
     const editorCanSave =
         editorTarget !== null &&
-        !editorSelf &&
-        editorCanManage &&
-        selectedRoles.length > 0 &&
-        !savingRoles;
+        !savingRoles &&
+        (editorRolesChanged || editorDepartmentsChanged) &&
+        (!editorRolesChanged ||
+            (!editorSelf && editorCanManage && selectedRoles.length > 0));
+    const canEditDepartments =
+        actorHighest === "owner" ||
+        actorHighest === "admin" ||
+        actorHighest === "manager";
     const editorRemovalReason =
         editing === null ? null : removalReason(editing);
     const typedRemoval =
@@ -722,7 +859,10 @@ export function UsersTab() {
     const personActions = (person: DirectoryPerson) => {
         const reason = removalReason(person);
         return (
-            <div className="poph-co-dir-actions">
+            <div
+                className="poph-co-dir-actions"
+                onClick={(event) => event.stopPropagation()}
+            >
                 <SofaButton
                     variant="subtle"
                     size="sm"
@@ -753,6 +893,7 @@ export function UsersTab() {
             <SofaAvatar
                 name={person.member.name || person.member.email}
                 size={34}
+                identity="members"
             />
             <span className="poph-co-dir-person__text">
                 <span className="poph-co-table__label">
@@ -945,7 +1086,16 @@ export function UsersTab() {
                             {people.map((person) => (
                                 <article
                                     key={person.member.id}
-                                    className="poph-co-access-card"
+                                    className="poph-co-access-card poph-co-access-card--clickable"
+                                    tabIndex={0}
+                                    onClick={() => openEditor(person)}
+                                    onKeyDown={(event) => {
+                                        if (event.target !== event.currentTarget) return;
+                                        if (event.key === "Enter" || event.key === " ") {
+                                            event.preventDefault();
+                                            openEditor(person);
+                                        }
+                                    }}
                                 >
                                     <div className="poph-co-access-card__top">
                                         {personCell(person)}
@@ -1005,6 +1155,7 @@ export function UsersTab() {
                         ]}
                         data={people}
                         getRowId={(person) => person.member.id}
+                        onRowClick={(person) => openEditor(person)}
                         empty={
                             <SofaEmptyState
                                 icon={<IconUsers size={22} aria-hidden="true" />}
@@ -1299,7 +1450,7 @@ export function UsersTab() {
                 </div>
             </SofaModal>
 
-            <SofaDrawer
+            <SofaModal
                 open={editing !== null}
                 onOpenChange={(open) => {
                     if (!open) closeEditor();
@@ -1359,7 +1510,7 @@ export function UsersTab() {
                                 variant="primary"
                                 loading={savingRoles}
                                 disabled={!editorCanSave}
-                                onClick={() => void saveRoles()}
+                                onClick={() => void saveEditor()}
                             >
                                 {t("editorSave")}
                             </SofaButton>
@@ -1373,21 +1524,89 @@ export function UsersTab() {
                             {rolesError}
                         </SofaBanner>
                     )}
-                    {editorTarget !== null &&
-                        DIRECTORY_ROLES.map((role) => (
-                            <SofaCheckbox
-                                key={role}
-                                label={roleLabel(role)}
-                                description={editRoleReason(role)}
-                                checked={selectedRoles.includes(role)}
-                                disabled={editRoleReason(role) !== undefined}
-                                onChange={(event) =>
-                                    toggleRole(role, event.target.checked)
-                                }
-                            />
-                        ))}
+                    {editorTarget !== null && (
+                        <>
+                            <section
+                                className="poph-co-dir-section"
+                                aria-label={t("editorIdentity")}
+                            >
+                                <h3 className="poph-co-dir-section__title">
+                                    {t("editorIdentity")}
+                                </h3>
+                                <dl className="poph-co-dir-impact">
+                                    <div>
+                                        <dt>{t("identityName")}</dt>
+                                        <dd>{editorTarget.name}</dd>
+                                    </div>
+                                    <div>
+                                        <dt>{t("inviteEmailLabel")}</dt>
+                                        <dd>{editorTarget.email}</dd>
+                                    </div>
+                                    <div>
+                                        <dt>{t("identityStatus")}</dt>
+                                        <dd>{editorTarget.status}</dd>
+                                    </div>
+                                </dl>
+                                <p className="poph-co-muted">
+                                    {t("identityManagedNote")}
+                                </p>
+                            </section>
+                            <section
+                                className="poph-co-dir-section"
+                                aria-label={t("columnRoles")}
+                            >
+                                <h3 className="poph-co-dir-section__title">
+                                    {t("columnRoles")}
+                                </h3>
+                                {DIRECTORY_ROLES.map((role) => (
+                                    <SofaCheckbox
+                                        key={role}
+                                        label={roleLabel(role)}
+                                        description={editRoleReason(role)}
+                                        checked={selectedRoles.includes(role)}
+                                        disabled={editRoleReason(role) !== undefined}
+                                        onChange={(event) =>
+                                            toggleRole(role, event.target.checked)
+                                        }
+                                    />
+                                ))}
+                            </section>
+                            <section
+                                className="poph-co-dir-section"
+                                aria-label={t("columnDepartments")}
+                            >
+                                <h3 className="poph-co-dir-section__title">
+                                    {t("columnDepartments")}
+                                </h3>
+                                {directory === null ? (
+                                    <p className="poph-co-muted">
+                                        {t("departmentsUnavailable")}
+                                    </p>
+                                ) : (
+                                    directory.departments.map((department) => (
+                                        <SofaCheckbox
+                                            key={department.id}
+                                            label={department.name}
+                                            checked={selectedDepartmentIds.includes(
+                                                department.id,
+                                            )}
+                                            disabled={
+                                                !canEditDepartments || savingRoles
+                                            }
+                                            onChange={(event) =>
+                                                toggleDepartment(
+                                                    department.id,
+                                                    event.target.checked,
+                                                )
+                                            }
+                                        />
+                                    ))
+                                )}
+                            </section>
+                        </>
+                    )}
                 </div>
-            </SofaDrawer>
+            </SofaModal>
 
             <SofaModal
                 open={removal !== null}

@@ -269,7 +269,8 @@ describe("UsersTab people and invitations", () => {
         mount();
         await waitForPeople();
 
-        expect(within(rowFor("bob@example.com")).getByText("OPERATOR")).toBeInTheDocument();
+        expect(within(rowFor("bob@example.com")).getByText("Operator")).toBeInTheDocument();
+        expect(within(rowFor("bob@example.com")).queryByText("OPERATOR")).toBeNull();
         expect(within(rowFor("bob@example.com")).getByText("Alpha")).toBeInTheDocument();
         expect(within(rowFor("bob@example.com")).getByText("Beta")).toBeInTheDocument();
         expect(within(rowFor("carol@example.com")).getByText("No department")).toBeInTheDocument();
@@ -347,7 +348,7 @@ describe("UsersTab invitations", () => {
         const adminSelect = await screen.findByLabelText("Role");
         expect(
             within(adminSelect).getAllByRole("option").map((option) => option.textContent),
-        ).toEqual(["VIEWER", "OPERATOR", "MANAGER"]);
+        ).toEqual(["Viewer", "Operator", "Manager"]);
 
         cleanup();
         setSession(["owner"]);
@@ -358,7 +359,7 @@ describe("UsersTab invitations", () => {
         const ownerSelect = await screen.findByLabelText("Role");
         expect(
             within(ownerSelect).getAllByRole("option").map((option) => option.textContent),
-        ).toEqual(["VIEWER", "OPERATOR", "MANAGER", "ADMIN", "OWNER"]);
+        ).toEqual(["Viewer", "Operator", "Manager", "Admin", "Owner"]);
     });
 
     it("blocks an e-mail that already belongs to a member and one with a pending invitation", async () => {
@@ -523,10 +524,10 @@ describe("UsersTab role editor", () => {
         mount();
         await waitForPeople();
         const ownerRow = rowFor("alice@example.com");
-        await user.click(within(ownerRow).getByRole("button", { name: "Edit roles" }));
+        await user.click(within(ownerRow).getByRole("button", { name: "Edit" }));
 
         const drawer = await screen.findByRole("dialog");
-        for (const role of ["VIEWER", "OPERATOR", "MANAGER", "ADMIN", "OWNER"]) {
+        for (const role of ["Viewer", "Operator", "Manager", "Admin", "Owner"]) {
             expect(
                 within(drawer).getByRole("checkbox", { name: new RegExp(role) }),
             ).toBeDisabled();
@@ -541,7 +542,7 @@ describe("UsersTab role editor", () => {
             within(drawer).getByRole("button", { name: "Remove" }),
         ).toBeDisabled();
         expect(
-            within(drawer).getByRole("button", { name: "Save roles" }),
+            within(drawer).getByRole("button", { name: "Save changes" }),
         ).toBeDisabled();
     });
 
@@ -555,22 +556,22 @@ describe("UsersTab role editor", () => {
         await waitForPeople();
         await user.click(
             within(rowFor("bob@example.com")).getByRole("button", {
-                name: "Edit roles",
+                name: "Edit",
             }),
         );
 
         const drawer = await screen.findByRole("dialog");
         expect(
-            within(drawer).getByRole("checkbox", { name: /ADMIN/ }),
+            within(drawer).getByRole("checkbox", { name: /Admin/ }),
         ).toBeDisabled();
         expect(
-            within(drawer).getByRole("checkbox", { name: /OWNER/ }),
+            within(drawer).getByRole("checkbox", { name: /Owner/ }),
         ).toBeDisabled();
         expect(
-            within(drawer).getByRole("checkbox", { name: /MANAGER/ }),
+            within(drawer).getByRole("checkbox", { name: /Manager/ }),
         ).toBeEnabled();
         expect(
-            within(drawer).getByText("ADMIN is above your authority."),
+            within(drawer).getByText("Admin is above your authority."),
         ).toBeInTheDocument();
     });
 
@@ -616,16 +617,16 @@ describe("UsersTab role editor", () => {
         await waitForPeople();
         await user.click(
             within(rowFor("bob@example.com")).getByRole("button", {
-                name: "Edit roles",
+                name: "Edit",
             }),
         );
 
         const drawer = await screen.findByRole("dialog");
         await user.click(
-            within(drawer).getByRole("checkbox", { name: /MANAGER/ }),
+            within(drawer).getByRole("checkbox", { name: /Manager/ }),
         );
         await user.click(
-            within(drawer).getByRole("button", { name: "Save roles" }),
+            within(drawer).getByRole("button", { name: "Save changes" }),
         );
 
         expect(
@@ -634,18 +635,18 @@ describe("UsersTab role editor", () => {
             ),
         ).toBeInTheDocument();
         expect(
-            within(drawer).getByRole("checkbox", { name: /MANAGER/ }),
+            within(drawer).getByRole("checkbox", { name: /Manager/ }),
         ).toBeChecked();
 
         await user.click(
             within(screen.getByRole("dialog")).getByRole("button", {
-                name: "Save roles",
+                name: "Save changes",
             }),
         );
 
         await waitFor(() => {
             expect(
-                screen.getByText("Roles of Bob updated."),
+                screen.getByText("Changes saved for Bob."),
             ).toBeInTheDocument();
         });
         expect(puts).toBe(2);
@@ -762,6 +763,236 @@ describe("UsersTab removal and cleanup", () => {
         });
         expect(attempts).toBe(2);
         expect(server.callsFor("DELETE", "/v1/directory/members/usr_bob")).toHaveLength(2);
+    });
+});
+
+describe("UsersTab person editor modal", () => {
+    it("opens on row click with read-only identity, roles and departments; cancel writes nothing", async () => {
+        const world = baseWorld();
+        const server = serve(world);
+        const user = userEvent.setup();
+
+        mount();
+        await waitForPeople();
+        await user.click(rowFor("bob@example.com"));
+
+        const dialog = await screen.findByRole("dialog");
+        expect(within(dialog).getByText("Edit person")).toBeInTheDocument();
+        expect(within(dialog).getByText("Identity details")).toBeInTheDocument();
+        expect(within(dialog).getByText("Bob")).toBeInTheDocument();
+        expect(within(dialog).getByText("bob@example.com")).toBeInTheDocument();
+        expect(within(dialog).getByText("active")).toBeInTheDocument();
+        expect(
+            within(dialog).getByText(
+                "Name, e-mail and status are managed by the identity service and cannot be changed here.",
+            ),
+        ).toBeInTheDocument();
+        expect(
+            within(dialog).getByRole("checkbox", { name: /Operator/ }),
+        ).toBeChecked();
+        expect(
+            within(dialog).getByRole("checkbox", { name: "Alpha" }),
+        ).toBeChecked();
+        expect(
+            within(dialog).getByRole("checkbox", { name: "Beta" }),
+        ).toBeChecked();
+        expect(
+            within(dialog).getByRole("button", { name: "Save changes" }),
+        ).toBeDisabled();
+
+        await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+        await waitFor(() => {
+            expect(screen.queryByRole("dialog")).toBeNull();
+        });
+        expect(server.callsFor("PUT", "/v1/directory/members/usr_bob/roles")).toHaveLength(0);
+        expect(
+            server.callsFor(
+                "PUT",
+                `/admin/v1/orgs/${ORG}/departments/dep_beta/members`,
+            ),
+        ).toHaveLength(0);
+    });
+
+    it("saves a departments-only change through the harness endpoint without touching roles", async () => {
+        const world = baseWorld();
+        const server = serve(world);
+        server.respond("PUT", `/admin/v1/orgs/${ORG}/departments/dep_beta/members`, {
+            status: 200,
+            body: {
+                department_id: "dep_beta",
+                actor_ids: ["user:usr_owner"],
+                actors: [{ actor_id: "user:usr_owner", display_name: "Alice" }],
+            },
+        });
+        const user = userEvent.setup();
+
+        mount();
+        await waitForPeople();
+        await user.click(rowFor("bob@example.com"));
+        const dialog = await screen.findByRole("dialog");
+        await user.click(within(dialog).getByRole("checkbox", { name: "Beta" }));
+        await user.click(
+            within(dialog).getByRole("button", { name: "Save changes" }),
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText("Changes saved for Bob.")).toBeInTheDocument();
+        });
+        expect(server.callsFor("PUT", "/v1/directory/members/usr_bob/roles")).toHaveLength(0);
+        const put = server.callsFor(
+            "PUT",
+            `/admin/v1/orgs/${ORG}/departments/dep_beta/members`,
+        )[0];
+        expect(put?.body).toEqual({ actor_ids: [] });
+    });
+
+    it("saves roles and departments together, roles first", async () => {
+        const world = baseWorld();
+        const server = serve(world);
+        server.respond("PUT", "/v1/directory/members/usr_bob/roles", (call) => {
+            const body = call.body as { roles: string[]; version: string };
+            const updated = member(
+                "usr_bob",
+                "Bob",
+                "bob@example.com",
+                body.roles,
+                "v2",
+            );
+            world.snapshot = {
+                ...world.snapshot,
+                members: world.snapshot.members.map((entry) =>
+                    entry.id === "usr_bob" ? updated : entry,
+                ),
+            };
+            return { status: 200, body: { member: updated } };
+        });
+        server.respond("PUT", `/admin/v1/orgs/${ORG}/departments/dep_alpha/members`, {
+            status: 200,
+            body: {
+                department_id: "dep_alpha",
+                actor_ids: ["user:usr_owner"],
+                actors: [{ actor_id: "user:usr_owner", display_name: "Alice" }],
+            },
+        });
+        const user = userEvent.setup();
+
+        mount();
+        await waitForPeople();
+        await user.click(rowFor("bob@example.com"));
+        const dialog = await screen.findByRole("dialog");
+        await user.click(within(dialog).getByRole("checkbox", { name: /Manager/ }));
+        await user.click(within(dialog).getByRole("checkbox", { name: "Alpha" }));
+        await user.click(
+            within(dialog).getByRole("button", { name: "Save changes" }),
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText("Changes saved for Bob.")).toBeInTheDocument();
+        });
+        const rolesPut = server.callsFor("PUT", "/v1/directory/members/usr_bob/roles")[0];
+        expect(rolesPut?.body).toEqual({
+            roles: ["operator", "manager"],
+            version: "2026-01-01T00:00:00Z",
+        });
+        const deptPut = server.callsFor(
+            "PUT",
+            `/admin/v1/orgs/${ORG}/departments/dep_alpha/members`,
+        )[0];
+        expect(deptPut?.body).toEqual({ actor_ids: ["user:usr_owner"] });
+        const methods = server.calls
+            .filter((call) => call.method === "PUT")
+            .map((call) => call.url);
+        expect(methods[0]).toContain("/v1/directory/members/usr_bob/roles");
+        expect(methods[1]).toContain("/departments/dep_alpha/members");
+    });
+
+    it("surfaces a department permission denial in the modal and resyncs the selection", async () => {
+        const world = baseWorld();
+        const server = serve(world);
+        server.respond(
+            "PUT",
+            `/admin/v1/orgs/${ORG}/departments/dep_beta/members`,
+            apiError(
+                403,
+                "forbidden",
+                "only a manager changes the composition of a department",
+            ),
+        );
+        const user = userEvent.setup();
+
+        mount();
+        await waitForPeople();
+        await user.click(rowFor("bob@example.com"));
+        const dialog = await screen.findByRole("dialog");
+        await user.click(within(dialog).getByRole("checkbox", { name: "Beta" }));
+        await user.click(
+            within(dialog).getByRole("button", { name: "Save changes" }),
+        );
+
+        expect(
+            await within(dialog).findByText(
+                "only a manager changes the composition of a department",
+            ),
+        ).toBeInTheDocument();
+        expect(screen.getByRole("dialog")).toBeInTheDocument();
+        expect(
+            within(screen.getByRole("dialog")).getByRole("checkbox", {
+                name: "Beta",
+            }),
+        ).toBeChecked();
+        expect(server.callsFor("PUT", "/v1/directory/members/usr_bob/roles")).toHaveLength(0);
+    });
+
+    it("shows the last-owner protection when the identity service refuses the role change", async () => {
+        const world = baseWorld();
+        const server = serve(world);
+        server.respond(
+            "PUT",
+            "/v1/directory/members/usr_bob/roles",
+            apiError(409, "last_owner", "the company needs at least one owner"),
+        );
+        const user = userEvent.setup();
+
+        mount();
+        await waitForPeople();
+        await user.click(rowFor("bob@example.com"));
+        const dialog = await screen.findByRole("dialog");
+        await user.click(within(dialog).getByRole("checkbox", { name: /Manager/ }));
+        await user.click(
+            within(dialog).getByRole("button", { name: "Save changes" }),
+        );
+
+        expect(
+            await within(dialog).findByText(
+                "The company needs at least one owner.",
+            ),
+        ).toBeInTheDocument();
+        expect(screen.getByRole("dialog")).toBeInTheDocument();
+    });
+
+    it("falls back to the raw code for a role outside the catalogue", async () => {
+        const dave = member("usr_dave", "Dave", "dave@example.com", ["auditor"]);
+        const world = baseWorld({
+            snapshot: {
+                organization_id: ORG,
+                members: [OWNER, dave],
+                invitations: [],
+            },
+            memberPages: pages([group("dep_alpha", ["user:usr_owner"])]),
+        });
+        serve(world);
+        const user = userEvent.setup();
+
+        mount();
+        await waitForPeople();
+        expect(within(rowFor("dave@example.com")).getByText("auditor")).toBeInTheDocument();
+
+        await user.click(rowFor("dave@example.com"));
+        const dialog = await screen.findByRole("dialog");
+        expect(
+            within(dialog).getByRole("checkbox", { name: /Viewer/ }),
+        ).toBeInTheDocument();
+        expect(within(dialog).queryByText("AUDITOR")).toBeNull();
     });
 });
 
