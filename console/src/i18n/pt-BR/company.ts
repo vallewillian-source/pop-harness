@@ -1,10 +1,10 @@
 export const company = {
-    description: "Dados, inteligência artificial, acesso e backup desta empresa.",
+    description: "Dados, modelos de IA, chaves de acesso e backup desta empresa.",
     dismiss: "Fechar aviso",
     tabsLabel: "Seções da empresa",
     tabData: "Dados",
-    tabAi: "Inteligência artificial",
-    tabAccess: "Acesso",
+    tabAi: "Modelos de IA",
+    tabAccess: "Chaves de Acesso",
     tabBackup: "Backup",
     loading: "Carregando empresa",
     loadErrorTitle: "Não consegui carregar a empresa",
@@ -68,7 +68,7 @@ export const company = {
     deleteResourceLabel: "nome da empresa",
     deleteConfirm: "Excluir empresa",
     deleteConsequence:
-        "Serão apagados assistentes, setores, catálogo, conhecimento, conversas e chaves de acesso desta empresa.",
+        "Serão apagados assistentes, departamentos, catálogo, conhecimento, conversas e chaves de acesso desta empresa.",
     deleteForceLabel: "Apagar também todo o conteúdo desta empresa",
     deleteForceHint:
         "Sem esta confirmação, a API recusa a exclusão de uma empresa que ainda tem conteúdo.",

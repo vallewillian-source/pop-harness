@@ -73,6 +73,19 @@ describe("Help support card", () => {
     });
 });
 
+describe("Help sections", () => {
+    it("shows topics, first steps, company links and the Department glossary term", () => {
+        build(DEFAULT_UI_CONFIG);
+
+        expect(screen.getByRole("heading", { name: "Where to start" })).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "First steps" })).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Manage the company" })).toBeInTheDocument();
+        expect(screen.getByRole("heading", { level: 3, name: "Department" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "AI Models" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Access Keys" })).toBeInTheDocument();
+    });
+});
+
 describe("Help header", () => {
     it("has the side menu name as its only h1 and no eyebrow or description", () => {
         const view = build(DEFAULT_UI_CONFIG);

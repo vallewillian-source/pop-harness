@@ -1034,7 +1034,7 @@ describe("CompanyHeader extension tabs", () => {
         },
     ];
 
-    it("puts the extension tab right after Access and keeps the existing order", () => {
+    it("puts the extension tab right after Access Keys and keeps the existing order", () => {
         render(
             <CompanyHeader
                 org={org}
@@ -1048,8 +1048,8 @@ describe("CompanyHeader extension tabs", () => {
 
         expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
             "Data",
-            "Artificial intelligence",
-            "Access",
+            "AI Models",
+            "Access Keys",
             "Users",
             "Backup",
         ]);
@@ -1069,7 +1069,7 @@ describe("CompanyHeader extension tabs", () => {
 
         expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
             "Data",
-            "Artificial intelligence",
+            "AI Models",
         ]);
     });
 });

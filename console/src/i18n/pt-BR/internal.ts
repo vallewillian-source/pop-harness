@@ -84,7 +84,7 @@ export const internal = {
     emptyDescription: "Suas conversas com colegas, diretas ou em grupo, aparecem aqui.",
     emptyHintsTitle: "Tipos de conversa",
     emptyHintDirectDescription: "Só você e um colega.",
-    emptyHintGroupDescription: "Várias pessoas, como um setor inteiro.",
+    emptyHintGroupDescription: "Várias pessoas, como um departamento inteiro.",
     systemAddedParticipant: "{actor} adicionou {member} ao grupo",
     systemRemovedParticipant: "{actor} removeu {member} do grupo",
     systemLeftGroup: "{member} saiu do grupo",
