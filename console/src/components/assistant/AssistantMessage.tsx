@@ -3,6 +3,7 @@ import { IconCheck, IconCopy, IconWorkflow, SofaIcon } from "@sofacoding/sofa-ui
 import { useI18n } from "../../i18n";
 import type { AssistantResource } from "../../api/assistant";
 import { AssistantResourceCard } from "./AssistantResourceCard";
+import { AssistantMarkdown } from "./AssistantMarkdown";
 
 export type AssistantActivityStep = {
     type: string;
@@ -103,7 +104,11 @@ export function AssistantMessage({
                 <strong>{t("assistant.headerTitle")}</strong>
                 <span className="poph-assistant__message-meta">{formatTime(message.createdAt)}</span>
             </header>
-            {message.text !== "" && <div className="poph-assistant__answer">{message.text}</div>}
+            {message.text !== "" && (
+                <div className="poph-assistant__answer">
+                    <AssistantMarkdown text={message.text} />
+                </div>
+            )}
             {message.pending === true && message.text === "" && (
                 <span className="poph-assistant__typing" aria-label={t("assistant.headerTitle")}>
                     <i />
