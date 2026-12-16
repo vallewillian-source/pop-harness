@@ -4,14 +4,23 @@ import {
     useCallback,
     useContext,
     useEffect,
+    useLayoutEffect,
     useMemo,
     useRef,
     useState,
     type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { SofaButton } from "@sofacoding/sofa-ui";
 import { getToken } from "../api/client";
+import {
+    AffordanceRegistry,
+    PauseController,
+    useAffordanceRegistry,
+    useAssistantPaused,
+} from "../assistant";
+import { AssistantPanel } from "../components/assistant/AssistantPanel";
 import { useAssistantDockOptional } from "../components/shell/assistantDock";
 import { useFocusModeClaim } from "../components/shell/focusMode";
 import { useI18n } from "../i18n";
@@ -104,6 +113,9 @@ export type PopFlowRequestFn = (request: PopFlowRequest) => Promise<PopFlowRespo
 
 export type PopFlowBotSlot = {
     claim(): () => void;
+    attach?(container: HTMLElement | null): void;
+    onOpenRequested?(listener: () => void): () => void;
+    sendPrompt?(text: string): void;
 };
 
 export type PopFlowFocusMode = {
@@ -955,6 +967,68 @@ function FlowFallback({
     );
 }
 
+function newPromptId(counter: { current: number }): string {
+    const cryptoObject = globalThis.crypto;
+    if (cryptoObject !== undefined && typeof cryptoObject.randomUUID === "function") {
+        try {
+            return cryptoObject.randomUUID();
+        } catch {
+            counter.current += 1;
+            return `prompt-${counter.current}`;
+        }
+    }
+    counter.current += 1;
+    return `prompt-${counter.current}`;
+}
+
+function PopFlowBotPanel({
+    orgId,
+    draftId,
+    pendingPrompt,
+    onPromptConsumed,
+}: {
+    orgId: string;
+    draftId: string;
+    pendingPrompt: { readonly id: string; readonly text: string } | null;
+    onPromptConsumed: (id: string) => void;
+}) {
+    const fallback = useRef<{ registry: AffordanceRegistry; pause: PauseController } | null>(null);
+    if (fallback.current === null) {
+        fallback.current = {
+            registry: new AffordanceRegistry(),
+            pause: new PauseController(),
+        };
+    }
+    let registry = fallback.current.registry;
+    let shellPaused = false;
+    try {
+        registry = useAffordanceRegistry();
+    } catch {
+        registry = fallback.current.registry;
+    }
+    try {
+        shellPaused = useAssistantPaused().paused;
+    } catch {
+        shellPaused = false;
+    }
+    const pause = useMemo(() => new PauseController(), []);
+    useEffect(() => {
+        pause.set(shellPaused);
+    }, [pause, shellPaused]);
+    return (
+        <AssistantPanel
+            orgId={orgId}
+            routeId="flows.editor"
+            scope={`flow:${draftId}`}
+            variant="inbox"
+            registry={registry}
+            pause={pause}
+            pendingPrompt={pendingPrompt}
+            onPromptConsumed={onPromptConsumed}
+        />
+    );
+}
+
 export function registerPopFlowExtension(
     builder: ExtensionRegistryBuilder,
 ): ExtensionRegistryBuilder {
@@ -989,6 +1063,13 @@ export function PopFlowScreen() {
     const [loadError, setLoadError] = useState(false);
     const [loadAttempt, setLoadAttempt] = useState(0);
     const [mounted, setMounted] = useState(false);
+    const [botTarget, setBotTarget] = useState<HTMLElement | null>(null);
+    const [pendingPrompt, setPendingPrompt] = useState<{
+        readonly id: string;
+        readonly text: string;
+    } | null>(null);
+    const openListeners = useRef<Set<() => void>>(new Set());
+    const promptCounter = useRef(0);
     const mountElement = useRef<HTMLDivElement>(null);
     const handle = useRef<PopFlowModuleHandle | null>(null);
     const focusReleases = useRef<Set<() => void>>(new Set());
@@ -1011,6 +1092,18 @@ export function PopFlowScreen() {
                     released = true;
                     if (reopen) current.show();
                 };
+            },
+            attach(container) {
+                setBotTarget(container);
+            },
+            onOpenRequested(listener) {
+                openListeners.current.add(listener);
+                return () => {
+                    openListeners.current.delete(listener);
+                };
+            },
+            sendPrompt(text) {
+                setPendingPrompt({ id: newPromptId(promptCounter), text });
             },
         }),
         [],
@@ -1068,6 +1161,30 @@ export function PopFlowScreen() {
     );
     const hostRef = useRef(host);
     hostRef.current = host;
+
+    const isEditor = route.name === "editor";
+    const editorDraftId = route.name === "editor" ? route.draftId : null;
+    const dockOpen = dock?.open ?? false;
+    const closeDock = dock?.close;
+    useLayoutEffect(() => {
+        if (!isEditor || !dockOpen || closeDock === undefined) return;
+        closeDock();
+        for (const listener of Array.from(openListeners.current)) listener();
+    }, [closeDock, dockOpen, isEditor]);
+
+    useEffect(() => {
+        if (route.name === "editor") return;
+        setBotTarget(null);
+        setPendingPrompt(null);
+    }, [route.name]);
+
+    useEffect(
+        () => () => {
+            setBotTarget(null);
+            setPendingPrompt(null);
+        },
+        [],
+    );
 
     useEffect(() => {
         handle.current?.update(host);
@@ -1147,15 +1264,32 @@ export function PopFlowScreen() {
         );
     }
     return (
-        <section className="poph-popflow" aria-busy={!mounted}>
-            {!mounted && (
-                <p className="poph-popflow__loading">{translate("navigation.popFlowLoading")}</p>
-            )}
-            <div
-                ref={mountElement}
-                className="poph-popflow__mount"
-                data-pop-flow-host={hostOrg}
-            />
-        </section>
+        <>
+            <section className="poph-popflow" aria-busy={!mounted}>
+                {!mounted && (
+                    <p className="poph-popflow__loading">
+                        {translate("navigation.popFlowLoading")}
+                    </p>
+                )}
+                <div
+                    ref={mountElement}
+                    className="poph-popflow__mount"
+                    data-pop-flow-host={hostOrg}
+                />
+            </section>
+            {botTarget !== null &&
+                editorDraftId !== null &&
+                createPortal(
+                    <PopFlowBotPanel
+                        orgId={orgId}
+                        draftId={editorDraftId}
+                        pendingPrompt={pendingPrompt}
+                        onPromptConsumed={(id) =>
+                            setPendingPrompt((current) => (current?.id === id ? null : current))
+                        }
+                    />,
+                    botTarget,
+                )}
+        </>
     );
 }

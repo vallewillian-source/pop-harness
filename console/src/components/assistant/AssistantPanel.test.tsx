@@ -535,4 +535,119 @@ describe("AssistantPanel", () => {
         expect(await screen.findByRole("button", { name: "Revisar instruções" })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Criar pergunta de teste" })).toBeInTheDocument();
     });
+
+    it("sends a pending prompt automatically once and reports it consumed", async () => {
+        const server = baseServer().respond(
+            "POST",
+            `/assistant/threads/${THREAD.id}/messages`,
+            () => ({
+                status: 200,
+                headers: { "content-type": "text/event-stream" },
+                stream: textStream([
+                    frame("message.start", {
+                        thread_id: THREAD.id,
+                        turn_id: "turn_1",
+                        message_id: "msg_1",
+                    }) +
+                        frame("message.text", { delta: "The flow handles reception." }) +
+                        frame("message.end", {
+                            turn_id: "turn_1",
+                            state: "done",
+                            reason: null,
+                        }),
+                ]),
+            }),
+        );
+        server.install();
+        const onPromptConsumed = vi.fn();
+        const view = render(
+            <AssistantPanel
+                orgId={ORG}
+                routeId="flows.editor"
+                variant="inbox"
+                pendingPrompt={{ id: "prompt-1", text: "Describe this flow" }}
+                onPromptConsumed={onPromptConsumed}
+            />,
+        );
+
+        expect(await screen.findByText("The flow handles reception.")).toBeInTheDocument();
+        expect(onPromptConsumed).toHaveBeenCalledTimes(1);
+        expect(onPromptConsumed).toHaveBeenCalledWith("prompt-1");
+        expect(view.container.querySelector(".poph-assistant--inbox")).not.toBeNull();
+        const calls = server.callsFor("POST", `/assistant/threads/${THREAD.id}/messages`);
+        expect(calls).toHaveLength(1);
+        expect((calls[0]?.body as { text?: string }).text).toContain("Describe this flow");
+
+        view.rerender(
+            <AssistantPanel
+                orgId={ORG}
+                routeId="flows.editor"
+                variant="inbox"
+                pendingPrompt={{ id: "prompt-1", text: "Describe this flow" }}
+                onPromptConsumed={onPromptConsumed}
+            />,
+        );
+        await new Promise((resolve) => setTimeout(resolve, 50));
+
+        expect(server.callsFor("POST", `/assistant/threads/${THREAD.id}/messages`)).toHaveLength(1);
+        expect(onPromptConsumed).toHaveBeenCalledTimes(1);
+    });
+
+    it("sends a second pending prompt under a new id", async () => {
+        let replies = 0;
+        const server = baseServer().respond(
+            "POST",
+            `/assistant/threads/${THREAD.id}/messages`,
+            () => {
+                replies += 1;
+                return {
+                    status: 200,
+                    headers: { "content-type": "text/event-stream" },
+                    stream: textStream([
+                        frame("message.start", {
+                            thread_id: THREAD.id,
+                            turn_id: `turn_${replies}`,
+                            message_id: `msg_${replies}`,
+                        }) +
+                            frame("message.text", {
+                                delta: replies === 1 ? "First reply." : "Second reply.",
+                            }) +
+                            frame("message.end", {
+                                turn_id: `turn_${replies}`,
+                                state: "done",
+                                reason: null,
+                            }),
+                    ]),
+                };
+            },
+        );
+        server.install();
+        const onPromptConsumed = vi.fn();
+        const view = render(
+            <AssistantPanel
+                orgId={ORG}
+                routeId="flows.editor"
+                variant="inbox"
+                pendingPrompt={{ id: "prompt-1", text: "First request" }}
+                onPromptConsumed={onPromptConsumed}
+            />,
+        );
+        expect(await screen.findByText("First reply.")).toBeInTheDocument();
+
+        view.rerender(
+            <AssistantPanel
+                orgId={ORG}
+                routeId="flows.editor"
+                variant="inbox"
+                pendingPrompt={{ id: "prompt-2", text: "Second request" }}
+                onPromptConsumed={onPromptConsumed}
+            />,
+        );
+
+        expect(await screen.findByText("Second reply.")).toBeInTheDocument();
+        expect(server.callsFor("POST", `/assistant/threads/${THREAD.id}/messages`)).toHaveLength(2);
+        expect(onPromptConsumed).toHaveBeenCalledTimes(2);
+        expect(onPromptConsumed).toHaveBeenNthCalledWith(1, "prompt-1");
+        expect(onPromptConsumed).toHaveBeenNthCalledWith(2, "prompt-2");
+    });
 });
