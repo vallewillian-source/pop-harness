@@ -3960,6 +3960,12 @@ export interface components {
             pop_auth: boolean;
             /** @description `[ui].pop_flow`: the Console mounts the opt-in POP Flow extension. */
             pop_flow: boolean;
+            /** @description `[ui].pop_flow_label`: display label of the POP Flow item by locale, omitted keeps the Console default label. */
+            pop_flow_label?: {
+                [key: string]: string;
+            } | null;
+            /** @description `[ui].pop_flow_section`: rail section key of the POP Flow item; `management` places the item in the Management group, omitted keeps the default placement. */
+            pop_flow_section?: string | null;
             /** @description Product name shown by the Console. */
             product_name: string;
             /** @description Query parameter that carries the Console return address. */

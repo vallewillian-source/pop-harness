@@ -42,7 +42,7 @@ import {
     departmentNavItems,
     isShellNavActive,
     moduleNavItems,
-    POP_FLOW_NAV_ITEM,
+    popFlowNavItem,
     SHELL_NAV,
     SHELL_NAV_ADVANCED,
     shellRoute,
@@ -458,7 +458,7 @@ export function AppSidebarRail({
         ),
     )
         .filter((item) => !operatorView || item.section !== 3)
-        .concat(popFlow.available ? [POP_FLOW_NAV_ITEM] : [])
+        .concat(popFlow.available ? [popFlowNavItem(ui, locale)] : [])
         .concat(moduleNavItems(ui.modules, modules.discoveries, locale));
     const assistant = navigation.find((item) => item.toggle === "assistant");
     const assistantLabel =

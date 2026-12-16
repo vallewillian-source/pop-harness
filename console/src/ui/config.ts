@@ -127,6 +127,8 @@ export type UiConfig = {
     auth_mode: AuthMode;
     pop_auth: boolean;
     pop_flow: boolean;
+    pop_flow_section?: "management";
+    pop_flow_label?: Record<string, string>;
     default_locale: string;
     max_file_bytes: number;
     modules: UiModuleConfig[];
@@ -184,6 +186,22 @@ function readAuthMode(value: unknown): AuthMode {
 
 function readFlag(value: unknown): boolean {
     return value === true;
+}
+
+function readPopFlowSection(value: unknown): "management" | undefined {
+    return value === "management" ? "management" : undefined;
+}
+
+function readPopFlowLabel(value: unknown): Record<string, string> | undefined {
+    if (!isRecord(value)) return undefined;
+    const label: Record<string, string> = {};
+    for (const [locale, text] of Object.entries(value)) {
+        if (locale !== "en-US" && locale !== "pt-BR") return undefined;
+        if (typeof text !== "string") return undefined;
+        if (text.trim() === "" || [...text].length > 80) return undefined;
+        label[locale] = text;
+    }
+    return label;
 }
 
 function readDefaultLocale(value: unknown): string {
@@ -377,6 +395,8 @@ export function parseUiConfig(value: unknown): UiConfig {
         auth_mode: readAuthMode(value["auth_mode"]),
         pop_auth: readFlag(value["pop_auth"]),
         pop_flow: readFlag(value["pop_flow"]),
+        pop_flow_section: readPopFlowSection(value["pop_flow_section"]),
+        pop_flow_label: readPopFlowLabel(value["pop_flow_label"]),
         default_locale: readDefaultLocale(value["default_locale"]),
         max_file_bytes: readMaxFileBytes(value["max_file_bytes"]),
         modules: readModules(value["modules"]),

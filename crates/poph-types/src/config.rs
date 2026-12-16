@@ -456,6 +456,10 @@ pub struct UiConfig {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<UiLinkConfig>,
     pub pop_flow: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pop_flow_section: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pop_flow_label: Option<BTreeMap<String, String>>,
     pub default_locale: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub modules: Vec<UiModuleConfig>,
@@ -474,6 +478,8 @@ impl Default for UiConfig {
             theme: BTreeMap::new(),
             links: Vec::new(),
             pop_flow: false,
+            pop_flow_section: None,
+            pop_flow_label: None,
             default_locale: String::new(),
             modules: Vec::new(),
         }
@@ -1766,6 +1772,35 @@ fn validate_ui(ui: &UiConfig) -> DomainResult<()> {
             "ui.default_locale",
             "inform an empty value, `pt-BR` or `en-US`",
         ));
+    }
+    if let Some(section) = &ui.pop_flow_section
+        && !UI_MODULE_SECTIONS.contains(&section.as_str())
+    {
+        return Err(invalid(
+            "ui.pop_flow_section",
+            format!(
+                "`ui.pop_flow_section` `{section}` is not a rail section; use one of: {}, or omit it for the default placement",
+                UI_MODULE_SECTIONS.join(", ")
+            ),
+        ));
+    }
+    if let Some(label) = &ui.pop_flow_label {
+        for (locale, text) in label {
+            if !matches!(locale.as_str(), "en-US" | "pt-BR") {
+                return Err(invalid(
+                    "ui.pop_flow_label",
+                    format!(
+                        "`ui.pop_flow_label` locale `{locale}` is not supported; use `en-US` or `pt-BR`"
+                    ),
+                ));
+            }
+            if text.trim().is_empty() || text.chars().count() > 80 {
+                return Err(invalid(
+                    "ui.pop_flow_label",
+                    format!("`ui.pop_flow_label.{locale}` must have from 1 to 80 characters"),
+                ));
+            }
+        }
     }
     validate_ui_modules(&ui.modules)?;
     Ok(())
@@ -3437,6 +3472,98 @@ mod tests {
             serde_json::from_str(r#"{"ui": {"pop_flow": false}}"#).expect("ui");
         assert!(!cfg.ui.pop_flow);
         assert_eq!(cfg.validate(), Ok(()));
+    }
+
+    #[test]
+    fn ui_pop_flow_overrides_are_absent_by_default() {
+        let cfg = HarnessConfig::default();
+        assert_eq!(cfg.ui.pop_flow_section, None);
+        assert_eq!(cfg.ui.pop_flow_label, None);
+        assert_eq!(cfg.validate(), Ok(()));
+        let json = serde_json::to_string(&cfg.ui).expect("serialize");
+        assert!(!json.contains("pop_flow_section"), "json: {json}");
+        assert!(!json.contains("pop_flow_label"), "json: {json}");
+    }
+
+    #[test]
+    fn ui_pop_flow_overrides_accept_the_management_section_and_a_label_map() {
+        let cfg: HarnessConfig = serde_json::from_str(
+            r#"{"ui": {"pop_flow": true, "pop_flow_section": "management", "pop_flow_label": {"en-US": "Example Flows", "pt-BR": "Exemplo"}}}"#,
+        )
+        .expect("ui");
+        assert_eq!(cfg.ui.pop_flow_section, Some("management".to_owned()));
+        assert_eq!(
+            cfg.ui
+                .pop_flow_label
+                .as_ref()
+                .and_then(|label| label.get("en-US")),
+            Some(&"Example Flows".to_owned())
+        );
+        assert_eq!(cfg.validate(), Ok(()));
+        let json = serde_json::to_string(&cfg).expect("serialize");
+        assert!(
+            json.contains("\"pop_flow_section\":\"management\""),
+            "json: {json}"
+        );
+        assert!(json.contains("\"pop_flow_label\""), "json: {json}");
+        let back: HarnessConfig = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back, cfg);
+        assert_eq!(back.validate(), Ok(()));
+    }
+
+    #[test]
+    fn ui_pop_flow_label_accepts_a_single_locale_and_an_empty_map() {
+        for label_json in [
+            r#"{"pt-BR": "Exemplo"}"#,
+            r#"{"en-US": "Example Flows"}"#,
+            "{}",
+        ] {
+            let text = format!(r#"{{"ui": {{"pop_flow_label": {label_json}}}}}"#);
+            let cfg: HarnessConfig = serde_json::from_str(&text).expect("ui");
+            assert_eq!(cfg.validate(), Ok(()), "{label_json}");
+        }
+    }
+
+    #[test]
+    fn ui_pop_flow_section_rejects_unknown_values() {
+        for section in ["", "top", "Management", "departments"] {
+            let mut cfg = HarnessConfig::default();
+            cfg.ui.pop_flow = true;
+            cfg.ui.pop_flow_section = Some(section.to_owned());
+            let (field, reason) = ui_error(&cfg);
+            assert_eq!(field, "ui.pop_flow_section", "{section}");
+            assert!(reason.contains("section"), "{section}: {reason}");
+            assert!(reason.contains("management"), "{section}: {reason}");
+        }
+    }
+
+    #[test]
+    fn ui_pop_flow_label_rejects_bad_entries() {
+        let mut cfg = HarnessConfig::default();
+        cfg.ui.pop_flow_label = Some(
+            [("fr-FR".to_owned(), "Exemple".to_owned())]
+                .into_iter()
+                .collect(),
+        );
+        let (field, reason) = ui_error(&cfg);
+        assert_eq!(field, "ui.pop_flow_label");
+        assert!(reason.contains("fr-FR"), "{reason}");
+
+        for text in ["", "   "] {
+            let mut cfg = HarnessConfig::default();
+            cfg.ui.pop_flow_label = Some(
+                [("en-US".to_owned(), text.to_owned())]
+                    .into_iter()
+                    .collect(),
+            );
+            let (field, reason) = ui_error(&cfg);
+            assert_eq!(field, "ui.pop_flow_label", "{text:?}");
+            assert!(reason.contains("en-US"), "{reason}");
+        }
+
+        let mut cfg = HarnessConfig::default();
+        cfg.ui.pop_flow_label = Some([("en-US".to_owned(), "x".repeat(81))].into_iter().collect());
+        assert_eq!(ui_error(&cfg).0, "ui.pop_flow_label");
     }
 
     #[test]
