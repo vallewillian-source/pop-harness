@@ -775,6 +775,9 @@ fn cases() -> Vec<IsolationCase> {
         isolation_case("delete", AG, Empty),
         isolation_case("get", AGF, Empty),
         isolation_case("put", AGF, Json(r#"{"flow_ids":[]}"#)),
+        isolation_case("get", &format!("{AG}/avatar"), Empty),
+        isolation_case("put", &format!("{AG}/avatar"), Multipart),
+        isolation_case("delete", &format!("{AG}/avatar"), Empty),
         isolation_case("get", &format!("{AG}/instructions"), Empty),
         isolation_case(
             "post",
@@ -1468,6 +1471,9 @@ fn expected_control(method: &str, model: &str) -> Option<u16> {
         return Some(404);
     }
     if model.ends_with("/conversations/{conversation_id}/avatar") {
+        return Some(404);
+    }
+    if model.ends_with("/agents/{agent_id}/avatar") {
         return Some(404);
     }
     if model.ends_with("/conversations/{conversation_id}/reactions") {
