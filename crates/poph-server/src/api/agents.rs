@@ -297,6 +297,7 @@ pub async fn update(
         rag_top_k: d.rag_top_k,
         rag_cutoff: d.rag_min_score,
         jev_json: d.jev_json,
+        avatar_border_color: None,
     };
     let has = m.name.is_some()
         || m.description.is_some()

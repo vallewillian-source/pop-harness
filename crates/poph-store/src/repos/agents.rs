@@ -1,12 +1,13 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use poph_types::{AgentId, OrgId, ProductCategoryId};
+use poph_types::{AgentAvatarColor, AgentId, DomainError, OrgId, ProductCategoryId};
 use rusqlite::{OptionalExtension, Row, named_params, params};
 
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
-use crate::model::{Agent, AgentChange, NewAgent, Page, Status};
+use crate::model::{Agent, AgentAvatarMetadata, AgentChange, AgentSummary, NewAgent, Page, Status};
+use crate::repos::org_events::{EVENT_AGENT_AVATAR, write as write_org_event};
 use crate::repos::{
     belongs, column_id, column_status, column_u32, column_u64, conflict_or_missing, id_optional,
 };
@@ -43,6 +44,10 @@ const FIELDS_AGENT: &[(&str, &str)] = &[
     ("max_tool_calls_per_message", "max_tool_calls"),
     ("rag_top_k", "rag_top_k"),
     ("rag_min_score", "rag_min_score"),
+    ("avatar_mime", "avatar_mime"),
+    ("avatar_size_bytes", "avatar_size_bytes"),
+    ("avatar_version", "avatar_version"),
+    ("avatar_border_color", "avatar_border_color"),
 ];
 
 const COLUMNS: &str = "id, org_id, name, slug, description, status, kind, agent_type, category,
@@ -50,7 +55,8 @@ const COLUMNS: &str = "id, org_id, name, slug, description, status, kind, agent_
     provider, model, temperature, max_output_tokens,
     max_context_messages, max_context_tokens,
     max_tool_rounds, max_tool_calls_per_message,
-    rag_top_k, rag_min_score, jev_json, version, created_at, updated_at";
+    rag_top_k, rag_min_score, jev_json, version, created_at, updated_at,
+    avatar_sha256, avatar_mime, avatar_size_bytes, avatar_version, avatar_border_color";
 
 pub const SLUG_RESERVED_AGENT: &str = "internal-chat";
 
@@ -372,6 +378,9 @@ impl Agents<'_> {
         let status = change.status.map(Status::as_text);
         let handoff_active = change.handoff_active.map(i64::from);
         let expected_i64 = expected as i64;
+        let border_change = validate_border_color(&change.avatar_border_color)?;
+        let border_set = border_change.is_some();
+        let border_value = border_change.flatten();
         let effect = self.0.write(move |conn| {
             for department in [change.default_department, change.handoff_department]
                 .into_iter()
@@ -385,7 +394,23 @@ impl Agents<'_> {
                     &department.to_string(),
                 )?;
             }
-            conn.execute(
+            let current = if border_set {
+                current_avatar(conn, &text_org, &text_id)?
+            } else {
+                None
+            };
+            let border_event = if border_set {
+                current.as_ref().and_then(|(_, avatar_version, old_border)| {
+                    if old_border.as_deref() != border_value.as_deref() {
+                        Some((avatar_version.clone(), border_value.clone()))
+                    } else {
+                        None
+                    }
+                })
+            } else {
+                None
+            };
+            let effect = conn.execute(
                 "UPDATE agents SET
                     name = COALESCE(:name, name),
                     description = COALESCE(:description, description),
@@ -403,6 +428,7 @@ impl Agents<'_> {
                     rag_top_k = COALESCE(:top_k, rag_top_k),
                     rag_min_score = COALESCE(:cutoff, rag_min_score),
                     jev_json = COALESCE(:jev, jev_json),
+                    avatar_border_color = CASE WHEN :border_set = 1 THEN :border ELSE avatar_border_color END,
                     version = version + 1,
                     updated_at = :now
                   WHERE id = :id AND org_id = :org AND version = :expected",
@@ -423,18 +449,263 @@ impl Agents<'_> {
                     ":top_k": change.rag_top_k.map(i64::from),
                     ":cutoff": change.rag_cutoff,
                     ":jev": change.jev_json,
+                    ":border_set": i64::from(border_set),
+                    ":border": border_value,
                     ":now": now,
                     ":id": text_id,
                     ":org": text_org,
                     ":expected": expected_i64,
                 },
             )
-            .map_err(|error| StoreError::from_write_with("slug", FIELDS_AGENT, error))
+            .map_err(|error| StoreError::from_write_with("slug", FIELDS_AGENT, error))?;
+            if effect == 0 {
+                return Ok(0);
+            }
+            if let Some((avatar_version, border_color)) = border_event {
+                publish_avatar(
+                    conn,
+                    &text_org,
+                    &text_id,
+                    avatar_version.as_deref(),
+                    border_color.as_deref(),
+                    now,
+                )?;
+            }
+            Ok(effect)
         })?;
         if effect == 0 {
             return Err(self.conflict(org, id, expected));
         }
         self.get(org, id)
+    }
+
+    pub fn set_avatar(
+        &self,
+        org: OrgId,
+        id: AgentId,
+        expected: u64,
+        metadata: AgentAvatarMetadata,
+        border_color: Option<Option<String>>,
+    ) -> TransitionOutcome<Agent> {
+        if !matches!(
+            metadata.mime.as_str(),
+            "image/png" | "image/jpeg" | "image/webp"
+        ) {
+            return Err(validation(
+                "avatar_mime",
+                format!(
+                    "unknown value `{}`; accepted: image/png, image/jpeg, image/webp",
+                    metadata.mime
+                ),
+            ));
+        }
+        if metadata.size_bytes == 0 {
+            return Err(validation(
+                "avatar_size_bytes",
+                "must be greater than zero".to_owned(),
+            ));
+        }
+        if metadata.sha256.is_empty() {
+            return Err(validation(
+                "avatar_sha256",
+                "required field, it cannot be empty".to_owned(),
+            ));
+        }
+        if metadata.version.is_empty() {
+            return Err(validation(
+                "avatar_version",
+                "required field, it cannot be empty".to_owned(),
+            ));
+        }
+        let border_change = validate_border_color(&border_color)?;
+        let border_set = border_change.is_some();
+        let border_value = border_change.flatten();
+        let now = self.0.now();
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        let expected_i64 = expected as i64;
+        self.0.write(move |conn| {
+            let current = current_avatar(conn, &text_org, &text_id)?;
+            let effective_border = if border_set {
+                border_value.clone()
+            } else {
+                current
+                    .as_ref()
+                    .and_then(|(_, _, border)| border.clone())
+            };
+            let changed = current.as_ref().is_some_and(|(sha, _, old_border)| {
+                sha.as_deref() != Some(metadata.sha256.as_str())
+                    || old_border != &effective_border
+            });
+            let effect = conn
+                .execute(
+                    "UPDATE agents SET
+                        avatar_sha256 = :sha,
+                        avatar_mime = :mime,
+                        avatar_size_bytes = :size,
+                        avatar_version = :version,
+                        avatar_border_color = CASE WHEN :border_set = 1 THEN :border ELSE avatar_border_color END,
+                        version = version + 1,
+                        updated_at = :now
+                      WHERE id = :id AND org_id = :org AND version = :expected",
+                    named_params! {
+                        ":sha": metadata.sha256,
+                        ":mime": metadata.mime,
+                        ":size": i64::try_from(metadata.size_bytes).unwrap_or(i64::MAX),
+                        ":version": metadata.version,
+                        ":border_set": i64::from(border_set),
+                        ":border": border_value,
+                        ":now": now,
+                        ":id": text_id,
+                        ":org": text_org,
+                        ":expected": expected_i64,
+                    },
+                )
+                .map_err(|error| {
+                    StoreError::from_write_with("avatar_sha256", FIELDS_AGENT, error)
+                })?;
+            if effect == 0 {
+                return Err(conflict_or_missing(
+                    conn, "agents", "agent", &text_id, &text_org, expected,
+                ));
+            }
+            if changed {
+                publish_avatar(
+                    conn,
+                    &text_org,
+                    &text_id,
+                    Some(&metadata.version),
+                    effective_border.as_deref(),
+                    now,
+                )?;
+            }
+            Ok(())
+        })?;
+        self.get(org, id)
+    }
+
+    pub fn clear_avatar(&self, org: OrgId, id: AgentId, expected: u64) -> TransitionOutcome<Agent> {
+        let now = self.0.now();
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        let expected_i64 = expected as i64;
+        self.0.write(move |conn| {
+            let current: Option<(i64, Option<String>, Option<String>)> = conn
+                .query_row(
+                    "SELECT version, avatar_sha256, avatar_border_color FROM agents
+                      WHERE id = ?1 AND org_id = ?2",
+                    params![text_id, text_org],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .optional()
+                .map_err(StoreError::from)?;
+            let Some((current_version, sha, border_color)) = current else {
+                return Err(conflict_or_missing(
+                    conn, "agents", "agent", &text_id, &text_org, expected,
+                ));
+            };
+            if current_version != expected_i64 {
+                return Err(conflict_or_missing(
+                    conn, "agents", "agent", &text_id, &text_org, expected,
+                ));
+            }
+            if sha.is_none() {
+                return Ok(());
+            }
+            let effect = conn
+                .execute(
+                    "UPDATE agents SET
+                        avatar_sha256 = NULL,
+                        avatar_mime = NULL,
+                        avatar_size_bytes = NULL,
+                        avatar_version = NULL,
+                        version = version + 1,
+                        updated_at = ?1
+                      WHERE id = ?2 AND org_id = ?3 AND version = ?4",
+                    params![now, text_id, text_org, expected_i64],
+                )
+                .map_err(StoreError::from)?;
+            if effect == 0 {
+                return Err(conflict_or_missing(
+                    conn, "agents", "agent", &text_id, &text_org, expected,
+                ));
+            }
+            publish_avatar(
+                conn,
+                &text_org,
+                &text_id,
+                None,
+                border_color.as_deref(),
+                now,
+            )
+        })?;
+        self.get(org, id)
+    }
+
+    pub fn count_avatar_refs(&self, org: OrgId, sha256: &str) -> TransitionOutcome<u64> {
+        let text_org = org.to_string();
+        let sha = sha256.to_owned();
+        self.0.read(move |conn| {
+            let total: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM agents
+                      WHERE org_id = ?1 AND avatar_sha256 = ?2",
+                    params![text_org, sha],
+                    |row| row.get(0),
+                )
+                .map_err(StoreError::from)?;
+            Ok(total.max(0) as u64)
+        })
+    }
+
+    pub fn list_avatar_hashes_for_org(&self, org: OrgId) -> TransitionOutcome<Vec<String>> {
+        let text_org = org.to_string();
+        self.0.read(move |conn| {
+            let mut statement = conn.prepare(
+                "SELECT DISTINCT avatar_sha256 FROM agents
+                  WHERE org_id = ?1 AND avatar_sha256 IS NOT NULL
+                  ORDER BY avatar_sha256",
+            )?;
+            let rows = statement.query_map(params![text_org], |row| row.get::<_, String>(0))?;
+            let mut hashes = Vec::new();
+            for row in rows {
+                hashes.push(row?);
+            }
+            Ok(hashes)
+        })
+    }
+
+    pub fn summaries(
+        &self,
+        org: OrgId,
+        ids: &[AgentId],
+    ) -> TransitionOutcome<HashMap<AgentId, AgentSummary>> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let text_org = org.to_string();
+        let list = serde_json::to_string(&ids.iter().map(ToString::to_string).collect::<Vec<_>>())
+            .unwrap_or_else(|_| "[]".to_owned());
+        self.0.read(move |conn| {
+            let mut statement = conn.prepare(
+                "SELECT id, name, avatar_version, avatar_border_color FROM agents
+                  WHERE org_id = ?1 AND id IN (SELECT value FROM json_each(?2))",
+            )?;
+            let rows = statement.query_map(params![text_org, list], |row| {
+                Ok(AgentSummary {
+                    id: column_id(row, 0)?,
+                    name: row.get(1)?,
+                    avatar_version: row.get(2)?,
+                    avatar_border_color: row.get(3)?,
+                })
+            })?;
+            let mut summaries = HashMap::new();
+            for row in rows {
+                let summary = row?;
+                summaries.insert(summary.id, summary);
+            }
+            Ok(summaries)
+        })
     }
 
     pub fn delete(&self, org: OrgId, id: AgentId) -> TransitionOutcome<()> {
@@ -544,6 +815,58 @@ fn not_found(id: AgentId) -> StoreError {
     })
 }
 
+fn validation(field: &'static str, reason: String) -> StoreError {
+    StoreError::Domain(DomainError::Validation { field, reason })
+}
+
+fn validate_border_color(
+    value: &Option<Option<String>>,
+) -> TransitionOutcome<Option<Option<String>>> {
+    if let Some(Some(color)) = value {
+        AgentAvatarColor::from_text(color).map_err(StoreError::from)?;
+    }
+    Ok(value.clone())
+}
+
+fn current_avatar(
+    conn: &rusqlite::Connection,
+    org: &str,
+    id: &str,
+) -> TransitionOutcome<Option<(Option<String>, Option<String>, Option<String>)>> {
+    conn.query_row(
+        "SELECT avatar_sha256, avatar_version, avatar_border_color FROM agents
+          WHERE id = ?1 AND org_id = ?2",
+        params![id, org],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )
+    .optional()
+    .map_err(StoreError::from)
+}
+
+fn publish_avatar(
+    conn: &rusqlite::Connection,
+    org: &str,
+    agent_id: &str,
+    avatar_version: Option<&str>,
+    border_color: Option<&str>,
+    now: i64,
+) -> TransitionOutcome<()> {
+    let payload = serde_json::json!({
+        "agent_id": agent_id,
+        "avatar_version": avatar_version,
+        "avatar_border_color": border_color,
+    });
+    write_org_event(
+        conn,
+        org,
+        None,
+        EVENT_AGENT_AVATAR,
+        &payload.to_string(),
+        now,
+    )
+    .map(|_| ())
+}
+
 fn row(row: &Row<'_>) -> rusqlite::Result<Agent> {
     Ok(Agent {
         id: column_id(row, 0)?,
@@ -572,5 +895,12 @@ fn row(row: &Row<'_>) -> rusqlite::Result<Agent> {
         version: column_u64(row, 23)?,
         created_at: row.get(24)?,
         updated_at: row.get(25)?,
+        avatar_sha256: row.get(26)?,
+        avatar_mime: row.get(27)?,
+        avatar_size_bytes: row
+            .get::<_, Option<i64>>(28)?
+            .map(|value| value.max(0) as u64),
+        avatar_version: row.get(29)?,
+        avatar_border_color: row.get(30)?,
     })
 }
