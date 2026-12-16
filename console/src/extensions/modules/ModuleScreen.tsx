@@ -5,6 +5,7 @@ import { useI18n } from "../../i18n";
 import { useTheme } from "../../ui/theme";
 import { useUiConfig } from "../../ui/UiConfigProvider";
 import { PageHeader } from "../../ui/PageHeader";
+import { createModuleAssistant } from "./assistant";
 import {
     ModuleError,
     type ModuleHandle,
@@ -122,6 +123,14 @@ export function ModuleScreen({
     const title =
         moduleConfig?.label[locale] ?? moduleConfig?.label["en-US"] ?? moduleId;
 
+    const assistant = useMemo(
+        () =>
+            hostContext.assistantAsk === undefined
+                ? undefined
+                : createModuleAssistant(hostContext.assistantAsk),
+        [hostContext.assistantAsk],
+    );
+
     const host = useMemo<ModuleHost>(() => {
         const request = (next: ModuleRequest): Promise<ModuleResponse> =>
             hostContext.request(moduleId, next);
@@ -140,8 +149,10 @@ export function ModuleScreen({
             },
             request,
             openCase: (caseId: string) => hostContext.openCase(caseId),
+            ...(assistant === undefined ? {} : { assistant }),
         };
     }, [
+        assistant,
         hostContext,
         locale,
         location.pathname,
