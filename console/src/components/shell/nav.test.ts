@@ -130,6 +130,46 @@ describe("shell navigation", () => {
         expect(moduleNavItems(modules, {}, "en-US")).toEqual([]);
     });
 
+    it("places a management module in the management section and keeps the default placement otherwise", () => {
+        const base = {
+            route: "samples",
+            label: { "en-US": "Samples" },
+            icon: "grid",
+            assets: "/_sample-mod/",
+            api: "/v1/sample-mod/",
+            credential: "session" as const,
+        };
+        const discoveries = {
+            "sample-mod": { status: "ready" },
+            "managed-mod": { status: "ready" },
+        };
+
+        const plain = moduleNavItems(
+            [{ ...base, id: "sample-mod" }],
+            discoveries,
+            "en-US",
+        );
+        expect(plain[0]?.section).toBe(1);
+
+        const managed = moduleNavItems(
+            [
+                {
+                    ...base,
+                    id: "managed-mod",
+                    route: "managed",
+                    assets: "/_managed-mod/",
+                    api: "/v1/managed-mod/",
+                    section: "management" as const,
+                },
+            ],
+            discoveries,
+            "en-US",
+        );
+        expect(managed[0]?.id).toBe("module:managed-mod");
+        expect(managed[0]?.section).toBe(3);
+        expect(managed[0]?.route("org_1")).toBe("/orgs/org_1/managed");
+    });
+
     it("falls back to the en-US label and the grid icon for a ready module", () => {
         const modules: UiModuleConfig[] = [
             {
@@ -226,7 +266,6 @@ describe("shell navigation panel groups", () => {
             "departments",
             "users",
             "company",
-            "help",
             "assistant",
         ]);
         expect(SHELL_NAV.filter((item) => item.section === 3).map((item) => item.id)).toEqual([
@@ -234,8 +273,8 @@ describe("shell navigation panel groups", () => {
             "departments",
             "users",
             "company",
-            "help",
         ]);
+        expect(SHELL_NAV.some((item) => item.id === "help")).toBe(false);
         expect(SHELL_NAV[SHELL_NAV.length - 1]?.toggle).toBe("assistant");
     });
 
@@ -254,7 +293,6 @@ describe("shell navigation panel groups", () => {
             "catalogo",
             "membros",
             "empresa",
-            "ajuda",
         ]);
         expect(SHELL_NAV_ADVANCED[0]?.seal).toBe("diagnostico");
         expect(SHELL_NAV.find((item) => item.id === "assistant")?.seal).toBeUndefined();

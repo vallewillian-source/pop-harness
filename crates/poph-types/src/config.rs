@@ -580,6 +580,8 @@ pub const UI_MODULE_RESERVED_ROUTES: [&str; 15] = [
     "agents",
 ];
 
+pub const UI_MODULE_SECTIONS: [&str; 1] = ["management"];
+
 pub const UI_MODULE_RESERVED_API_SEGMENTS: [&str; 5] =
     ["orgs", "auth", "internal", "ui", "pop-flow"];
 
@@ -600,6 +602,8 @@ pub struct UiModuleConfig {
     pub api: String,
     #[serde(default = "default_ui_module_credential")]
     pub credential: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
 }
 
 impl UiModuleConfig {
@@ -619,6 +623,7 @@ impl UiModuleConfig {
             assets: assets.into(),
             api: api.into(),
             credential: default_ui_module_credential(),
+            section: None,
         }
     }
 }
@@ -1900,6 +1905,17 @@ fn validate_ui_modules(modules: &[UiModuleConfig]) -> DomainResult<()> {
             return Err(invalid(
                 "ui.modules",
                 format!("`{at}.credential` only accepts `session`; inform `session`"),
+            ));
+        }
+        if let Some(section) = &module.section
+            && !UI_MODULE_SECTIONS.contains(&section.as_str())
+        {
+            return Err(invalid(
+                "ui.modules",
+                format!(
+                    "`{at}.section` `{section}` is not a rail section; use one of: {}, or omit it for the default placement",
+                    UI_MODULE_SECTIONS.join(", ")
+                ),
             ));
         }
         for (other_index, other) in modules.iter().enumerate().take(index) {
@@ -3516,7 +3532,62 @@ mod tests {
         )
         .expect("ui");
         assert_eq!(cfg.ui.modules[0].credential, "session");
+        assert_eq!(cfg.ui.modules[0].section, None);
         assert_eq!(cfg.validate(), Ok(()));
+    }
+
+    #[test]
+    fn ui_module_accepts_the_management_section_and_round_trips() {
+        let mut module = ui_module(
+            "example-module",
+            "example",
+            "/_example-module/",
+            "/v1/example-module/",
+        );
+        module.section = Some("management".to_owned());
+        let cfg = config_with_ui_module(module.clone());
+        assert_eq!(cfg.validate(), Ok(()));
+        let json = serde_json::to_string(&cfg).expect("serialize");
+        assert!(json.contains("\"section\":\"management\""), "json: {json}");
+        let back: HarnessConfig = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back.ui.modules, vec![module]);
+        assert_eq!(back.validate(), Ok(()));
+
+        let parsed: HarnessConfig = serde_json::from_str(
+            r#"{"ui": {"modules": [{"id": "example-module", "route": "example", "label": {"en-US": "Example"}, "icon": "grid", "assets": "/_example-module/", "api": "/v1/example-module/", "section": "management"}]}}"#,
+        )
+        .expect("ui");
+        assert_eq!(parsed.ui.modules[0].section, Some("management".to_owned()));
+        assert_eq!(parsed.validate(), Ok(()));
+    }
+
+    #[test]
+    fn ui_module_without_a_section_serializes_without_the_field() {
+        let module = ui_module(
+            "example-module",
+            "example",
+            "/_example-module/",
+            "/v1/example-module/",
+        );
+        let json = serde_json::to_string(&module).expect("serialize");
+        assert!(!json.contains("section"), "json: {json}");
+    }
+
+    #[test]
+    fn ui_module_rejects_an_unknown_section() {
+        for section in ["", "top", "Management", "departments"] {
+            let mut module = ui_module(
+                "example-module",
+                "example",
+                "/_example-module/",
+                "/v1/example-module/",
+            );
+            module.section = Some(section.to_owned());
+            let (field, reason) = ui_error(&config_with_ui_module(module));
+            assert_eq!(field, "ui.modules", "{section}");
+            assert!(reason.contains("section"), "{section}: {reason}");
+            assert!(reason.contains("management"), "{section}: {reason}");
+        }
     }
 
     #[test]

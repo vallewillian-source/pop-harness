@@ -113,7 +113,8 @@ The Console is dressed by the `[ui]` block of `poph.toml`. The keys, defaults an
  panel is closed while an editor panel claims the contextual slot and restored when it releases it.
 - **Configured UI modules.** Each `[[ui.modules]]` entry (see [`configuration.md`](configuration.md#console-customization-ui))
   adds a `/orgs/:orgId/<route>` route to the shell and, once discovery is ready for the active
-  organization, a rail item after the built-in items. Discovery follows the module-host contract in
+  organization, a rail item after the built-in items — or inside the Management group when the entry sets
+  `section = "management"`. Discovery follows the module-host contract in
   [`../guides/console-modules.md`](../guides/console-modules.md): manifest under the configured assets
   prefix, capabilities under the configured api prefix with the session bearer (the module never
   receives the token), one session refresh and re-probe on an organization mismatch, then the mount.

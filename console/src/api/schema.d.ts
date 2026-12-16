@@ -4003,6 +4003,8 @@ export interface components {
             };
             /** @description One path segment under `/orgs/:orgId/`. */
             route: string;
+            /** @description Rail section key of the module; `management` places the item in the Management group, omitted keeps the default placement. */
+            section?: string | null;
         };
         /** @description Category change body. */
         UpdateCategory: {

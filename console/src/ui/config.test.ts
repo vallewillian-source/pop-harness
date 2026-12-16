@@ -33,6 +33,7 @@ const FULL: UiConfig = {
             assets: "/_example-module/",
             api: "/v1/example-module/",
             credential: "session",
+            section: "management",
         },
     ],
 };
@@ -239,6 +240,20 @@ describe("parseUiConfig", () => {
                 assets: "/_example-module/",
                 api: "/v1/overlap-module/",
             }),
+            validModule({
+                id: "section-module",
+                route: "sectioned",
+                section: "top",
+                assets: "/_section-module/",
+                api: "/v1/section-module/",
+            }),
+            validModule({
+                id: "managed-module",
+                route: "managed",
+                section: "management",
+                assets: "/_managed-module/",
+                api: "/v1/managed-module/",
+            }),
             "not a module",
         ];
 
@@ -254,8 +269,18 @@ describe("parseUiConfig", () => {
                 api: "/v1/example-module/",
                 credential: "session",
             },
+            {
+                id: "managed-module",
+                route: "managed",
+                label: { "en-US": "Example", "pt-BR": "Exemplo" },
+                icon: "grid",
+                assets: "/_managed-module/",
+                api: "/v1/managed-module/",
+                credential: "session",
+                section: "management",
+            },
         ]);
-        expect(warn).toHaveBeenCalledTimes(entries.length - 1);
+        expect(warn).toHaveBeenCalledTimes(entries.length - 2);
         const messages = warn.mock.calls.map((call) => String(call[0]));
         expect(messages.some((message) => message.includes("duplicate id"))).toBe(true);
         expect(messages.some((message) => message.includes("duplicate route"))).toBe(true);
@@ -266,6 +291,7 @@ describe("parseUiConfig", () => {
         expect(messages.some((message) => message.includes("overlaps a Harness-owned prefix"))).toBe(true);
         expect(messages.some((message) => message.includes("/_<slug>/"))).toBe(true);
         expect(messages.some((message) => message.includes("credential"))).toBe(true);
+        expect(messages.some((message) => message.includes("section"))).toBe(true);
         expect(messages.some((message) => message.includes("overlaps another module"))).toBe(true);
         expect(messages.some((message) => message.includes("not an object"))).toBe(true);
     });

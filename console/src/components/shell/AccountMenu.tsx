@@ -17,6 +17,7 @@ import { useSession } from "../../session/Session";
 import { useTheme } from "../../ui/theme";
 import { IconCircleHelp, IconMoon, IconSun } from "./icons";
 import { useConsoleMode } from "./mode";
+import { shellRoute } from "./nav";
 
 export type AccountMenuProps = {
     orgId: string;
@@ -118,12 +119,23 @@ export function AccountMenu({
                   },
               ]
             : []),
-        {
-            id: "help",
-            label: translate("shell.accountHelp"),
-            icon: <IconCircleHelp size={14} />,
-            onSelect: onOpenShortcuts,
-        },
+        ...(orgId !== ""
+            ? [
+                  {
+                      id: "help",
+                      label: translate("shell.navHelp"),
+                      icon: <IconCircleHelp size={14} />,
+                      onSelect: () => navigate(shellRoute("help", orgId)),
+                  },
+              ]
+            : [
+                  {
+                      id: "help",
+                      label: translate("shell.accountHelp"),
+                      icon: <IconCircleHelp size={14} />,
+                      onSelect: onOpenShortcuts,
+                  },
+              ]),
         {
             id: "sign-out",
             label: translate("shell.accountSignOut"),
