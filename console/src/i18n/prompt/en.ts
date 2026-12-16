@@ -22,7 +22,7 @@ export const enPromptText: PromptText = {
     fallbackSayDontKnow:
         "If you do not know, say that you do not know and record the question.",
     fallbackTransfer:
-        "Let the system decide the routing; you only welcome the customer.",
+        "If you cannot resolve it safely, transfer the conversation to the team with the transfer tool.",
     fallbackEscalate: "Record the need for supervision in an internal comment.",
     scopeHeading: "## Scope",
     scopeDoesLabel: "**What you do:**",

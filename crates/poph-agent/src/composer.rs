@@ -205,7 +205,9 @@ fn localized_format<'a>(text: &ComposerText, format: &'a str) -> &'a str {
 fn format_contingencia(action: &str) -> &str {
     match action {
         "say_dont_know" => "If you do not know, say that you do not know and record the question.",
-        "transfer" => "Let the system decide the routing; you only welcome the customer.",
+        "transfer" => {
+            "If you cannot resolve it safely, transfer the conversation to the team with the transfer tool."
+        }
         "escalate" => "Record the need for supervision in an internal comment.",
         _ => "",
     }
