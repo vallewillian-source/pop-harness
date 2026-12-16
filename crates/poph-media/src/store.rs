@@ -1,8 +1,9 @@
 use std::fmt;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use poph_types::config::{MediaBackend, MediaConfig, MediaS3Config};
 use poph_types::metrics::{MediaMetrics, MediaOutcome, MediaStoreOperation};
@@ -141,6 +142,13 @@ impl MediaStore {
         }
     }
 
+    pub fn agent_avatar_key(&self, org: OrgId, sha: &str) -> String {
+        match &self.inner {
+            MediaStoreInner::Disk { .. } => agent_avatar_key("", org, sha),
+            MediaStoreInner::S3 { prefix, .. } => agent_avatar_key(prefix, org, sha),
+        }
+    }
+
     pub async fn refresh_availability(&self) -> Result<(), MediaError> {
         let result = match &self.inner {
             MediaStoreInner::Disk { .. } => Ok(()),
@@ -255,33 +263,137 @@ impl MediaStore {
             MediaStoreInner::Disk { .. } => Ok(Vec::new()),
             MediaStoreInner::S3 { client, prefix, .. } => {
                 let base = format!("{prefix}orgs/{org}/attachments/");
-                let mut continuation: Option<String> = None;
-                let mut objects = Vec::new();
-                loop {
-                    let ListPage {
-                        objects: page,
-                        next_continuation,
-                    } = client.list_objects(&base, continuation.as_deref()).await?;
-                    for ObjectSummary {
-                        key,
-                        size,
-                        last_modified,
-                    } in page
-                    {
-                        let hash = key.strip_prefix(&base).unwrap_or(key.as_str()).to_owned();
-                        objects.push(StoredObject {
-                            key,
-                            hash,
-                            size,
-                            last_modified,
-                        });
-                    }
-                    match next_continuation {
-                        Some(token) if !token.is_empty() => continuation = Some(token),
-                        _ => break,
-                    }
+                list_s3_prefix(client, &base).await
+            }
+        }
+    }
+
+    pub async fn put_agent_avatar(
+        &self,
+        org: OrgId,
+        sha: &str,
+        mime: &str,
+        bytes: &[u8],
+    ) -> Result<(), MediaError> {
+        let result = self.put_agent_avatar_inner(org, sha, mime, bytes).await;
+        self.finish(MediaStoreOperation::Put, &result);
+        result
+    }
+
+    async fn put_agent_avatar_inner(
+        &self,
+        org: OrgId,
+        sha: &str,
+        mime: &str,
+        bytes: &[u8],
+    ) -> Result<(), MediaError> {
+        validate_sha(sha)?;
+        match &self.inner {
+            MediaStoreInner::Disk { blob_folder, .. } => {
+                write_avatar_local(blob_folder, org, sha, bytes)
+            }
+            MediaStoreInner::S3 { client, prefix, .. } => {
+                let content_type = if mime.trim().is_empty() {
+                    "application/octet-stream"
+                } else {
+                    mime
+                };
+                client
+                    .put_object(&agent_avatar_key(prefix, org, sha), bytes, content_type)
+                    .await
+            }
+        }
+    }
+
+    pub async fn get_agent_avatar(
+        &self,
+        org: OrgId,
+        sha: &str,
+        limit: u64,
+    ) -> Result<Vec<u8>, MediaError> {
+        let result = self.get_agent_avatar_inner(org, sha, limit).await;
+        self.finish(MediaStoreOperation::Get, &result);
+        result
+    }
+
+    async fn get_agent_avatar_inner(
+        &self,
+        org: OrgId,
+        sha: &str,
+        limit: u64,
+    ) -> Result<Vec<u8>, MediaError> {
+        validate_sha(sha)?;
+        match &self.inner {
+            MediaStoreInner::Disk { blob_folder, .. } => {
+                read_avatar_local(blob_folder, org, sha, limit)
+            }
+            MediaStoreInner::S3 { client, prefix, .. } => {
+                client
+                    .get_object(&agent_avatar_key(prefix, org, sha), limit)
+                    .await
+            }
+        }
+    }
+
+    pub async fn exists_agent_avatar(&self, org: OrgId, sha: &str) -> Result<bool, MediaError> {
+        let result = self.exists_agent_avatar_inner(org, sha).await;
+        self.finish(MediaStoreOperation::HeadObject, &result);
+        result
+    }
+
+    async fn exists_agent_avatar_inner(&self, org: OrgId, sha: &str) -> Result<bool, MediaError> {
+        validate_sha(sha)?;
+        match &self.inner {
+            MediaStoreInner::Disk { blob_folder, .. } => {
+                Ok(avatar_path(blob_folder, org, sha).is_file())
+            }
+            MediaStoreInner::S3 { client, prefix, .. } => {
+                match client
+                    .head_object(&agent_avatar_key(prefix, org, sha))
+                    .await
+                {
+                    Ok(_) => Ok(true),
+                    Err(MediaError::NotFound) => Ok(false),
+                    Err(error) => Err(error),
                 }
-                Ok(objects)
+            }
+        }
+    }
+
+    pub async fn delete_agent_avatar(&self, org: OrgId, sha: &str) -> Result<(), MediaError> {
+        let result = self.delete_agent_avatar_inner(org, sha).await;
+        self.finish(MediaStoreOperation::Delete, &result);
+        result
+    }
+
+    async fn delete_agent_avatar_inner(&self, org: OrgId, sha: &str) -> Result<(), MediaError> {
+        validate_sha(sha)?;
+        match &self.inner {
+            MediaStoreInner::Disk { blob_folder, .. } => delete_avatar_local(blob_folder, org, sha),
+            MediaStoreInner::S3 { client, prefix, .. } => {
+                match client
+                    .delete_object(&agent_avatar_key(prefix, org, sha))
+                    .await
+                {
+                    Ok(()) | Err(MediaError::NotFound) => Ok(()),
+                    Err(error) => Err(error),
+                }
+            }
+        }
+    }
+
+    pub async fn list_agent_avatars(&self, org: OrgId) -> Result<Vec<StoredObject>, MediaError> {
+        let result = self.list_agent_avatars_inner(org).await;
+        self.finish(MediaStoreOperation::List, &result);
+        result
+    }
+
+    async fn list_agent_avatars_inner(&self, org: OrgId) -> Result<Vec<StoredObject>, MediaError> {
+        match &self.inner {
+            MediaStoreInner::Disk { blob_folder, .. } => list_avatar_local(blob_folder, org),
+            MediaStoreInner::S3 { client, prefix, .. } => {
+                let base = format!("{prefix}orgs/{org}/agent-avatars/");
+                list_s3_prefix(client, &base).await
             }
         }
     }
@@ -317,6 +429,40 @@ impl MediaStore {
 
 pub fn object_key(prefix: &str, org: OrgId, sha: &str) -> String {
     format!("{prefix}orgs/{org}/attachments/{sha}")
+}
+
+pub fn agent_avatar_key(prefix: &str, org: OrgId, sha: &str) -> String {
+    format!("{prefix}orgs/{org}/agent-avatars/{sha}")
+}
+
+async fn list_s3_prefix(client: &S3Client, base: &str) -> Result<Vec<StoredObject>, MediaError> {
+    let mut continuation: Option<String> = None;
+    let mut objects = Vec::new();
+    loop {
+        let ListPage {
+            objects: page,
+            next_continuation,
+        } = client.list_objects(base, continuation.as_deref()).await?;
+        for ObjectSummary {
+            key,
+            size,
+            last_modified,
+        } in page
+        {
+            let hash = key.strip_prefix(base).unwrap_or(key.as_str()).to_owned();
+            objects.push(StoredObject {
+                key,
+                hash,
+                size,
+                last_modified,
+            });
+        }
+        match next_continuation {
+            Some(token) if !token.is_empty() => continuation = Some(token),
+            _ => break,
+        }
+    }
+    Ok(objects)
 }
 
 fn required_variable<F>(lookup: &F, variable: &str) -> Result<String, MediaError>
@@ -362,6 +508,144 @@ fn read_local(
         return Err(MediaError::TooLarge);
     }
     fs::read(&path).map_err(|_| MediaError::Unavailable { code: "local_read" })
+}
+
+fn avatar_dir(blob_folder: &Path, org: OrgId) -> PathBuf {
+    blob_folder.join("agent-avatars").join(org.to_string())
+}
+
+fn avatar_path(blob_folder: &Path, org: OrgId, sha: &str) -> PathBuf {
+    avatar_dir(blob_folder, org).join(sha)
+}
+
+static AVATAR_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn write_avatar_local(
+    blob_folder: &Path,
+    org: OrgId,
+    sha: &str,
+    bytes: &[u8],
+) -> Result<(), MediaError> {
+    let dir = avatar_dir(blob_folder, org);
+    ensure_avatar_dir(&dir)?;
+    let destination = dir.join(sha);
+    let sequence = AVATAR_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let temporary = dir.join(format!(".{sha}.{}.{sequence}.tmp", std::process::id()));
+    let result = write_avatar_temp(&temporary, &destination, bytes);
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result.map_err(|_| MediaError::Unavailable {
+        code: "local_write",
+    })
+}
+
+fn write_avatar_temp(temporary: &Path, destination: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(temporary)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(temporary, fs::Permissions::from_mode(0o600))?;
+    }
+    fs::rename(temporary, destination)
+}
+
+#[cfg(unix)]
+fn ensure_avatar_dir(path: &Path) -> Result<(), MediaError> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true).mode(0o700);
+    builder.create(path).map_err(|_| MediaError::Unavailable {
+        code: "local_write",
+    })?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(|_| {
+        MediaError::Unavailable {
+            code: "local_write",
+        }
+    })
+}
+
+#[cfg(not(unix))]
+fn ensure_avatar_dir(path: &Path) -> Result<(), MediaError> {
+    fs::create_dir_all(path).map_err(|_| MediaError::Unavailable {
+        code: "local_write",
+    })
+}
+
+fn read_avatar_local(
+    blob_folder: &Path,
+    org: OrgId,
+    sha: &str,
+    limit: u64,
+) -> Result<Vec<u8>, MediaError> {
+    let path = avatar_path(blob_folder, org, sha);
+    let metadata = fs::metadata(&path).map_err(|_| MediaError::NotFound)?;
+    if !metadata.is_file() {
+        return Err(MediaError::NotFound);
+    }
+    if metadata.len() > limit {
+        return Err(MediaError::TooLarge);
+    }
+    fs::read(&path).map_err(|_| MediaError::Unavailable { code: "local_read" })
+}
+
+fn delete_avatar_local(blob_folder: &Path, org: OrgId, sha: &str) -> Result<(), MediaError> {
+    match fs::remove_file(avatar_path(blob_folder, org, sha)) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err(MediaError::Unavailable {
+            code: "local_delete",
+        }),
+    }
+}
+
+fn list_avatar_local(blob_folder: &Path, org: OrgId) -> Result<Vec<StoredObject>, MediaError> {
+    let dir = avatar_dir(blob_folder, org);
+    let entries = match fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Vec::new());
+        }
+        Err(_) => {
+            return Err(MediaError::Unavailable { code: "local_read" });
+        }
+    };
+    let mut objects = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|_| MediaError::Unavailable { code: "local_read" })?;
+        let name = entry.file_name();
+        let Some(hash) = name
+            .to_str()
+            .filter(|candidate| validate_sha(candidate).is_ok())
+        else {
+            continue;
+        };
+        let metadata = entry
+            .metadata()
+            .map_err(|_| MediaError::Unavailable { code: "local_read" })?;
+        if !metadata.is_file() {
+            continue;
+        }
+        objects.push(StoredObject {
+            key: agent_avatar_key("", org, hash),
+            hash: hash.to_owned(),
+            size: Some(metadata.len()),
+            last_modified: None,
+        });
+    }
+    objects.sort_by(|left, right| left.hash.cmp(&right.hash));
+    Ok(objects)
 }
 
 #[cfg(test)]
@@ -757,5 +1041,271 @@ mod tests {
         assert!(text.contains("poph_media_pending_uploads 0"));
         metrics.media.set_pending_uploads(3);
         assert!(registry.render().contains("poph_media_pending_uploads 3"));
+    }
+
+    const SHA_C: &str = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+
+    #[test]
+    fn agent_avatar_key_layout_is_disjoint_from_attachments() {
+        let org: OrgId = "0199a11d-2000-7000-8000-000000000001".parse().expect("org");
+        assert_eq!(
+            agent_avatar_key("", org, SHA_A),
+            format!("orgs/{org}/agent-avatars/{SHA_A}")
+        );
+        assert_eq!(
+            agent_avatar_key("sim-1/", org, SHA_A),
+            format!("sim-1/orgs/{org}/agent-avatars/{SHA_A}")
+        );
+        assert_ne!(agent_avatar_key("", org, SHA_A), object_key("", org, SHA_A));
+        let disk = MediaStore::disk("/tmp/blobs");
+        assert_eq!(
+            disk.agent_avatar_key(org, SHA_B),
+            format!("orgs/{org}/agent-avatars/{SHA_B}")
+        );
+        let s3 = MediaStore::s3(
+            &s3_config("http://127.0.0.1:9000", "sim-2/").s3.expect("s3"),
+            "test-access",
+            Secret::new("test-secret-value".to_owned()),
+            None,
+        )
+        .expect("store");
+        assert_eq!(
+            s3.agent_avatar_key(org, SHA_B),
+            format!("sim-2/orgs/{org}/agent-avatars/{SHA_B}")
+        );
+        assert!(s3.agent_avatar_key(org, SHA_B).contains("/agent-avatars/"));
+        assert!(!s3.agent_avatar_key(org, SHA_B).contains("/attachments/"));
+    }
+
+    #[test]
+    fn disk_agent_avatar_round_trip_with_private_modes() {
+        let folder = tempfile::tempdir().expect("temp dir");
+        let org = OrgId::generate();
+        let store = MediaStore::disk(folder.path());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        runtime.block_on(async {
+            assert_eq!(
+                store
+                    .list_agent_avatars(org)
+                    .await
+                    .expect("empty avatar list"),
+                Vec::new()
+            );
+            store
+                .put_agent_avatar(org, SHA_A, "image/png", b"avatar-bytes")
+                .await
+                .expect("put avatar");
+            store
+                .put_agent_avatar(org, SHA_A, "image/png", b"avatar-bytes")
+                .await
+                .expect("repeat put avatar");
+            let path = folder
+                .path()
+                .join("agent-avatars")
+                .join(org.to_string())
+                .join(SHA_A);
+            assert!(path.is_file(), "{path:?}");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                assert_eq!(
+                    fs::metadata(&path)
+                        .expect("file metadata")
+                        .permissions()
+                        .mode()
+                        & 0o777,
+                    0o600
+                );
+                let org_dir = path.parent().expect("org dir");
+                assert_eq!(
+                    fs::metadata(org_dir)
+                        .expect("org dir metadata")
+                        .permissions()
+                        .mode()
+                        & 0o777,
+                    0o700
+                );
+                let parent = org_dir.parent().expect("avatars dir");
+                assert_eq!(
+                    fs::metadata(parent)
+                        .expect("avatars dir metadata")
+                        .permissions()
+                        .mode()
+                        & 0o777,
+                    0o700
+                );
+            }
+            assert!(
+                store
+                    .exists_agent_avatar(org, SHA_A)
+                    .await
+                    .expect("avatar exists")
+            );
+            assert_eq!(
+                store
+                    .get_agent_avatar(org, SHA_A, 1024)
+                    .await
+                    .expect("read avatar"),
+                b"avatar-bytes"
+            );
+            assert!(matches!(
+                store.get_agent_avatar(org, SHA_A, 4).await,
+                Err(MediaError::TooLarge)
+            ));
+            store
+                .put_agent_avatar(org, SHA_A, "image/png", b"newer-bytes")
+                .await
+                .expect("overwrite avatar");
+            assert_eq!(
+                store
+                    .get_agent_avatar(org, SHA_A, 1024)
+                    .await
+                    .expect("read overwritten avatar"),
+                b"newer-bytes"
+            );
+            let listed = store.list_agent_avatars(org).await.expect("list avatars");
+            assert_eq!(listed.len(), 1);
+            assert_eq!(listed[0].hash, SHA_A);
+            assert_eq!(listed[0].key, agent_avatar_key("", org, SHA_A));
+            assert_eq!(listed[0].size, Some(11));
+            assert_eq!(listed[0].last_modified, None);
+            store
+                .delete_agent_avatar(org, SHA_A)
+                .await
+                .expect("delete avatar");
+            assert!(!path.exists());
+            assert!(
+                !store
+                    .exists_agent_avatar(org, SHA_A)
+                    .await
+                    .expect("avatar gone")
+            );
+            store
+                .delete_agent_avatar(org, SHA_A)
+                .await
+                .expect("delete avatar is idempotent");
+            assert_eq!(
+                store
+                    .list_agent_avatars(org)
+                    .await
+                    .expect("avatar list after delete"),
+                Vec::new()
+            );
+            assert!(matches!(
+                store.get_agent_avatar(org, SHA_A, 10).await,
+                Err(MediaError::NotFound)
+            ));
+        });
+    }
+
+    #[test]
+    fn disk_agent_avatar_listing_ignores_attachments_and_stray_files() {
+        let folder = tempfile::tempdir().expect("temp dir");
+        let org = OrgId::generate();
+        let blobs = folder.path();
+        let org_folder = blobs.join(org.to_string());
+        fs::create_dir_all(&org_folder).expect("org folder");
+        fs::write(org_folder.join(SHA_A), b"attachment-bytes").expect("attachment blob");
+        let store = MediaStore::disk(blobs);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        runtime.block_on(async {
+            store
+                .put_agent_avatar(org, SHA_B, "image/jpeg", b"avatar-bytes")
+                .await
+                .expect("put avatar");
+            let dir = blobs.join("agent-avatars").join(org.to_string());
+            fs::write(dir.join(format!(".{SHA_B}.1.1.tmp")), b"partial").expect("stray temp");
+            fs::write(dir.join("notes.txt"), b"notes").expect("stray file");
+            fs::create_dir(dir.join(SHA_C)).expect("stray directory");
+            let listed = store.list_agent_avatars(org).await.expect("list avatars");
+            assert_eq!(listed.len(), 1);
+            assert_eq!(listed[0].hash, SHA_B);
+            drop(store);
+            let store = MediaStore::disk(blobs);
+            assert_eq!(
+                store.get(org, SHA_A, 1024).await.expect("attachment read"),
+                b"attachment-bytes"
+            );
+            assert_eq!(store.list(org).await.expect("attachment list"), Vec::new());
+        });
+    }
+
+    #[test]
+    fn agent_avatar_operations_refuse_invalid_hashes_before_touching_storage() {
+        let folder = tempfile::tempdir().expect("temp dir");
+        let org = OrgId::generate();
+        let disk = MediaStore::disk(folder.path());
+        let s3 = MediaStore::s3(
+            &s3_config("http://127.0.0.1:1", "down/").s3.expect("s3"),
+            "test-access",
+            Secret::new("test-secret-value".to_owned()),
+            None,
+        )
+        .expect("store");
+        let invalid = [
+            String::new(),
+            "abc".to_owned(),
+            "../escape".to_owned(),
+            "a/b".to_owned(),
+            "..".to_owned(),
+            SHA_A.to_uppercase(),
+            "a".repeat(63),
+            "a".repeat(65),
+            "g".repeat(64),
+            ".hidden".to_owned(),
+            "a\\b".to_owned(),
+        ];
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        runtime.block_on(async {
+            for sha in &invalid {
+                assert!(matches!(
+                    disk.put_agent_avatar(org, sha, "image/png", b"x").await,
+                    Err(MediaError::InvalidKey)
+                ));
+                assert!(matches!(
+                    disk.get_agent_avatar(org, sha, 10).await,
+                    Err(MediaError::InvalidKey)
+                ));
+                assert!(matches!(
+                    disk.exists_agent_avatar(org, sha).await,
+                    Err(MediaError::InvalidKey)
+                ));
+                assert!(matches!(
+                    disk.delete_agent_avatar(org, sha).await,
+                    Err(MediaError::InvalidKey)
+                ));
+                assert!(matches!(
+                    s3.put_agent_avatar(org, sha, "image/png", b"x").await,
+                    Err(MediaError::InvalidKey)
+                ));
+                assert!(matches!(
+                    s3.get_agent_avatar(org, sha, 10).await,
+                    Err(MediaError::InvalidKey)
+                ));
+                assert!(matches!(
+                    s3.exists_agent_avatar(org, sha).await,
+                    Err(MediaError::InvalidKey)
+                ));
+                assert!(matches!(
+                    s3.delete_agent_avatar(org, sha).await,
+                    Err(MediaError::InvalidKey)
+                ));
+            }
+            assert_eq!(
+                disk.list_agent_avatars(org)
+                    .await
+                    .expect("nothing was written"),
+                Vec::new()
+            );
+        });
     }
 }
