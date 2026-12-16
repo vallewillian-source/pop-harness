@@ -89,18 +89,9 @@
 }
 
 .poph-inbox-head__seal {
-    display: inline-grid;
-    flex: none;
-    place-items: center;
     width: 20px;
     height: 20px;
     border-radius: var(--pop-radius-tag);
-    background: var(--pop-accent-soft);
-    color: var(--poph-accent-ink);
-    font-family: var(--pop-font-sans);
-    font-size: 10px;
-    font-weight: var(--poph-weight-bold);
-    line-height: 1;
 }
 
 .poph-inbox-head__title {

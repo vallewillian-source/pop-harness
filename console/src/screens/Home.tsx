@@ -400,7 +400,9 @@ export function Home() {
                                             />
                                         );
                                     })}
-                                    {tone === "attention" && <AssistantAddCard orgId={orgId} />}
+                                    {(tone === "attention" || data.agents.length === 1) && (
+                                        <AssistantAddCard orgId={orgId} />
+                                    )}
                                 </div>
                             )}
                         </section>

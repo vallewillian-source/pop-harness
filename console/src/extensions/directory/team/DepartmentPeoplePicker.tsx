@@ -401,6 +401,7 @@ export function DepartmentPeoplePicker() {
                                                         <SofaAvatar
                                                             name={person.name}
                                                             size={28}
+                                                            identity="members"
                                                         />
                                                         <span className="poph-team-picker__texts">
                                                             <span className="poph-team-picker__name">

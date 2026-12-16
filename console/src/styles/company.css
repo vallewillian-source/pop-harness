@@ -837,20 +837,6 @@
     text-overflow: ellipsis;
 }
 
-.poph-co-dir-department__initial {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex: none;
-    width: 14px;
-    height: 14px;
-    border-radius: 4px;
-    background: var(--pop-surface-card-control, var(--poph-surface-hover));
-    color: var(--poph-text-secondary);
-    font-size: 8.5px;
-    font-weight: var(--poph-weight-bold);
-}
-
 .poph-co-dir-actions {
     display: flex;
     flex-wrap: wrap;

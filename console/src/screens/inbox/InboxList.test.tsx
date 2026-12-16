@@ -554,11 +554,17 @@ describe("Inbox list", () => {
     it("shows the department name as the panel title when entered with the department parameter", async () => {
         const user = userEvent.setup();
         const server = installPage();
-        build("/orgs/org_1/inbox?department=dep_1");
+        const view = build("/orgs/org_1/inbox?department=dep_1");
 
         expect(
             await screen.findByRole("heading", { level: 1, name: "Reception" }),
         ).toBeInTheDocument();
+        expect(
+            view.container.querySelector(".poph-department-avatar--tone-1"),
+        ).not.toBeNull();
+        expect(
+            view.container.querySelector(".poph-department-avatar")?.textContent,
+        ).toBe("R");
         await waitFor(() => {
             expect(
                 server

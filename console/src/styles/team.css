@@ -114,18 +114,6 @@
     min-width: 0;
 }
 
-.poph-team-icon {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
-    background: var(--pop-surface-card-tile, var(--poph-surface-hover));
-    color: var(--pop-text-muted-card, var(--poph-text-muted));
-}
-
 .poph-team-cell__texts {
     display: flex;
     flex-direction: column;

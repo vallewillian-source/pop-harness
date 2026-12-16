@@ -31,6 +31,7 @@ import { useUiConfig } from "../../ui/UiConfigProvider";
 import { usePopFlow } from "../../extensions/popFlow";
 import { useModules } from "../../extensions/modules/ModuleProvider";
 import { useFocusModeOptional } from "./focusMode";
+import { DepartmentAvatar } from "../departments/DepartmentAvatar";
 import { GlobalSearch } from "./GlobalSearch";
 import { IconBotOutline, IconChevronsUpDown } from "./icons";
 import { SidebarAccount } from "./SidebarAccount";
@@ -213,16 +214,15 @@ function RailItem({
     const LineIcon =
         (item.labelKey === undefined ? undefined : RAIL_ICONS[item.labelKey]) ?? item.icon;
 
-    const seal = (
-        <span
-            className={
-                department
-                    ? `poph-navrail__seal poph-navrail__seal--department poph-navrail__seal--tone-${item.tone ?? 0}`
-                    : "poph-navrail__seal"
-            }
-            aria-hidden="true"
-        >
-            {department ? (item.seal ?? "") : <LineIcon size={13} />}
+    const seal = department ? (
+        <DepartmentAvatar
+            id={item.departmentId ?? ""}
+            name={label}
+            className="poph-navrail__seal--department"
+        />
+    ) : (
+        <span className="poph-navrail__seal" aria-hidden="true">
+            <LineIcon size={13} />
         </span>
     );
 

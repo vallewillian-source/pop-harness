@@ -723,11 +723,11 @@ a.poph-hm-metric--attention:hover {
     height: 178px;
     padding: 18px 20px;
     border: 1px solid transparent;
-    transition: border-color 0.12s ease, background-color 0.12s ease;
+    transition: background-color 0.12s ease;
 }
 
 .poph-hm-agent:hover {
-    border-color: var(--poph-line-strong);
+    background: var(--pop-surface-hover, var(--poph-surface-hover));
 }
 
 .poph-hm-agent > .sofa-card__body {
@@ -747,21 +747,22 @@ a.poph-hm-metric--attention:hover {
 .poph-hm-agent .poph-hm-agent__avatar.sofa-avatar {
     width: 36px;
     height: 36px;
-    padding: 2px;
-    border: 2px solid var(--pop-screen-identity, var(--pop-identity-agents));
-    border-radius: var(--poph-hm-avatar-radius);
-    background: var(--pop-surface-card-control, var(--poph-surface-hover));
+    padding: var(--pop-identity-ring-offset, 2px);
+    border: var(--pop-identity-ring-width, 2px) solid
+        var(--pop-screen-identity, var(--pop-identity-agents));
+    border-radius: 9px;
+    background: var(--poph-bg);
 }
 
 .poph-hm-agent .poph-hm-agent__avatar .sofa-avatar__inner {
-    border-radius: var(--poph-hm-avatar-radius);
+    border-radius: 5px;
     background: var(--pop-surface-card-control, var(--poph-surface-hover));
 }
 
 .poph-hm-agent .poph-hm-agent__avatar .sofa-avatar__initials {
     color: var(--poph-text-secondary);
-    font-size: 13px !important;
-    font-weight: var(--poph-weight-semibold);
+    font-size: var(--pop-font-size-body-sm);
+    font-weight: var(--poph-weight-bold);
 }
 
 .poph-hm-agent__identity {

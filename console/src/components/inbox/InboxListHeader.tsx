@@ -8,6 +8,7 @@ import {
     SofaStatusIndicator,
 } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
+import { DepartmentAvatar } from "../departments/DepartmentAvatar";
 
 export type InboxListTab<Id extends string> = {
     id: Id;
@@ -26,6 +27,7 @@ export type InboxActiveFilter = {
 export type InboxListHeaderProps<Id extends string> = {
     title: string;
     seal?: string;
+    sealId?: string;
     back?: { label: string; onClick: () => void };
     live: boolean;
     action?: ReactNode;
@@ -50,6 +52,7 @@ export type InboxListHeaderProps<Id extends string> = {
 export function InboxListHeader<Id extends string>({
     title,
     seal,
+    sealId,
     back,
     live,
     action,
@@ -109,9 +112,11 @@ export function InboxListHeader<Id extends string>({
             <div className="poph-inbox-head__top">
                 <div className="poph-inbox-head__titleline">
                     {seal !== undefined && (
-                        <span className="poph-inbox-head__seal" aria-hidden="true">
-                            {seal}
-                        </span>
+                        <DepartmentAvatar
+                            id={sealId ?? ""}
+                            name={seal}
+                            className="poph-inbox-head__seal"
+                        />
                     )}
                     <h1 className="poph-inbox-head__title">{title}</h1>
                     <span

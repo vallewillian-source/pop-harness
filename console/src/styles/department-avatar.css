@@ -1,0 +1,30 @@
+.poph-department-avatar {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    overflow: hidden;
+    border-radius: 6px;
+    background: var(--pop-identity-teal);
+    color: var(--pop-on-identity);
+    font-size: 10.5px;
+    font-weight: var(--poph-weight-bold);
+    line-height: 1;
+}
+
+.poph-department-avatar--tone-0 {
+    background: var(--pop-identity-teal);
+}
+
+.poph-department-avatar--tone-1 {
+    background: var(--pop-identity-agents);
+}
+
+.poph-department-avatar--tone-2 {
+    background: var(--pop-identity-members);
+}
+
+.poph-department-avatar--tone-3 {
+    background: var(--pop-identity-clients);
+}
