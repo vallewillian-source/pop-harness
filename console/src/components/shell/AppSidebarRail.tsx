@@ -443,8 +443,6 @@ export function AppSidebarRail({
     const modules = useModules();
     const focusMode = useFocusModeOptional();
     const [rail, setRail] = useState<RailState>(initialRailState);
-    const [focusSearch, setFocusSearch] = useState(false);
-    const searchHost = useRef<HTMLDivElement>(null);
     const focused = focusMode?.active === true;
     const focusedRef = useRef(focused);
     focusedRef.current = focused;
@@ -503,13 +501,6 @@ export function AppSidebarRail({
     }
 
     useEffect(() => {
-        if (!focusSearch || collapsed) return;
-        const input = searchHost.current?.querySelector("input");
-        input?.focus();
-        setFocusSearch(false);
-    }, [focusSearch, collapsed]);
-
-    useEffect(() => {
         const onPress = (event: KeyboardEvent) => {
             if (focusedRef.current) return;
             if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey) return;
@@ -532,15 +523,6 @@ export function AppSidebarRail({
             persistRailState(next);
             return next;
         });
-    }
-
-    function openSearch() {
-        if (focused) return;
-        if (collapsed) {
-            persistRailState("expanded");
-            setRail("expanded");
-        }
-        setFocusSearch(true);
     }
 
     const humanOrgItems = sortedMemberships.map((membership) => ({
@@ -590,6 +572,10 @@ export function AppSidebarRail({
         </>
     );
 
+    const searchField = search ?? (
+        <GlobalSearch orgs={session?.orgs ?? []} orgId={orgId} variant="panel" />
+    );
+
     const head = collapsed ? (
         <div className="poph-navrail__head">
             {humanMenu ? (
@@ -627,15 +613,18 @@ export function AppSidebarRail({
             >
                 <IconPanelLeft size={16} />
             </button>
-            <button
-                type="button"
-                className="poph-navrail__search-button"
-                aria-label={translate("shell.searchLabel")}
-                disabled={focused}
-                onClick={openSearch}
-            >
-                <IconSearch size={16} />
-            </button>
+            {focused ? (
+                <button
+                    type="button"
+                    className="poph-navrail__search-button"
+                    aria-label={translate("shell.searchLabel")}
+                    disabled={focused}
+                >
+                    <IconSearch size={16} />
+                </button>
+            ) : (
+                <div className="poph-navrail__search">{searchField}</div>
+            )}
             <div className="poph-navrail__head-divider" aria-hidden="true" />
         </div>
     ) : (
@@ -695,15 +684,7 @@ export function AppSidebarRail({
             >
                 <IconPanelLeft size={16} />
             </SofaIconButton>
-            <div className="poph-navrail__search" ref={searchHost}>
-                {search ?? (
-                    <GlobalSearch
-                        orgs={session?.orgs ?? []}
-                        orgId={orgId}
-                        variant="panel"
-                    />
-                )}
-            </div>
+            <div className="poph-navrail__search">{searchField}</div>
         </div>
     );
 
