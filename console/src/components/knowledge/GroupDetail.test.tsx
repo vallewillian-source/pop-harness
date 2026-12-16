@@ -132,6 +132,55 @@ describe("GroupDetail", () => {
         expect(handlers.deleteSnippet).toHaveBeenCalledWith("item-1");
     });
 
+    it("opens the editor from the snippet title button, by click and by keyboard", async () => {
+        const handlers = actions();
+        render(
+            <MemoryRouter>
+                <GroupDetail
+                    orgId={ORG}
+                    row={row([snippet("item-1", "Opening hours", 0)])}
+                    filters={EMPTY_FILTERS}
+                    advanced={false}
+                    actions={handlers}
+                    onSnippetFilter={() => undefined}
+                    onClearSnippetFilter={() => undefined}
+                />
+            </MemoryRouter>,
+        );
+
+        const open = screen.getByRole("button", { name: "Opening hours" });
+        await userEvent.click(open);
+        expect(handlers.editSnippet).toHaveBeenCalledWith("item-1");
+
+        open.focus();
+        await userEvent.keyboard("{Enter}");
+        expect(handlers.editSnippet).toHaveBeenCalledTimes(2);
+    });
+
+    it("shows a kind icon per snippet with the generic icon as fallback", () => {
+        const { container } = render(
+            <MemoryRouter>
+                <GroupDetail
+                    orgId={ORG}
+                    row={row([
+                        snippet("item-1", "Price list.pdf", 0),
+                        snippet("item-2", "photo.png", 1),
+                        snippet("item-3", "Opening hours", 2),
+                    ])}
+                    filters={EMPTY_FILTERS}
+                    advanced={false}
+                    actions={actions()}
+                    onSnippetFilter={() => undefined}
+                    onClearSnippetFilter={() => undefined}
+                />
+            </MemoryRouter>,
+        );
+
+        expect(container.querySelector('[data-knowledge-kind="pdf"]')).not.toBeNull();
+        expect(container.querySelector('[data-knowledge-kind="image"]')).not.toBeNull();
+        expect(container.querySelector('[data-knowledge-kind="snippet"]')).not.toBeNull();
+    });
+
     it("explains an empty group and offers the first snippet", async () => {
         const handlers = actions();
         render(

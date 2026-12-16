@@ -172,6 +172,64 @@ export function agentInitials(name: string): string {
     return `${first}${last}`.toLocaleUpperCase();
 }
 
+export type KnowledgeItemKind =
+    | "link"
+    | "image"
+    | "markdown"
+    | "text"
+    | "pdf"
+    | "sheet"
+    | "document"
+    | "snippet";
+
+const KIND_BY_EXTENSION: Record<string, KnowledgeItemKind> = {
+    md: "markdown",
+    markdown: "markdown",
+    txt: "text",
+    text: "text",
+    pdf: "pdf",
+    png: "image",
+    jpg: "image",
+    jpeg: "image",
+    gif: "image",
+    webp: "image",
+    svg: "image",
+    avif: "image",
+    bmp: "image",
+    ico: "image",
+    csv: "sheet",
+    xls: "sheet",
+    xlsx: "sheet",
+    ods: "sheet",
+    doc: "document",
+    docx: "document",
+    odt: "document",
+    rtf: "document",
+    ppt: "document",
+    pptx: "document",
+    pages: "document",
+    key: "document",
+};
+
+export function knowledgeItemKind(
+    item: Pick<KnowledgeItem, "title" | "content">,
+): KnowledgeItemKind {
+    const title = item.title.trim();
+    if (/^(https?:\/\/|www\.)/i.test(title)) return "link";
+    const dot = title.lastIndexOf(".");
+    if (dot > 0) {
+        const extension = title.slice(dot + 1).toLocaleLowerCase();
+        const kind = KIND_BY_EXTENSION[extension];
+        if (kind !== undefined) return kind;
+    }
+    const firstLine = item.content
+        .split("\n")
+        .map((line) => line.trim())
+        .find((line) => line !== "");
+    if (firstLine !== undefined && /^#{1,6}\s/.test(firstLine)) return "markdown";
+    return "snippet";
+}
+
 export type KnowledgeLibraryState = {
     rows: KnowledgeRow[];
     agents: Agent[];

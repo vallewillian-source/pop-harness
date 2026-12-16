@@ -41,6 +41,7 @@ import { DialogExclusion } from "../components/DialogExclusion";
 import { useGuardChanges } from "../components/GuardChanges";
 import { ModalGroup } from "../components/ModalGroup";
 import { ModalItem } from "../components/ModalItem";
+import { KnowledgeItemIcon } from "../components/knowledge/KnowledgeItemIcon";
 import { translate, useI18n } from "../i18n";
 import type { TranslationKey } from "../i18n/catalog";
 import "../styles/knowledge.css";
@@ -790,9 +791,18 @@ export function AgentKnowledge() {
                                     }
                                 >
                                     <div role="cell" className="poph-knowledge__identity">
-                                        <span className="poph-knowledge__name-static">
-                                            {excerpt.title}
-                                        </span>
+                                        <button
+                                            type="button"
+                                            className="poph-knowledge__name poph-knowledge__item-open"
+                                            onClick={() =>
+                                                setModalItem({ opened: true, item: excerpt })
+                                            }
+                                        >
+                                            <KnowledgeItemIcon item={excerpt} />
+                                            <span className="poph-knowledge__item-title">
+                                                {excerpt.title}
+                                            </span>
+                                        </button>
                                         <span className="poph-knowledge__sub">
                                             {excerpt.content.length > 160
                                                 ? `${excerpt.content.slice(0, 160)}…`

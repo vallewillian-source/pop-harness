@@ -304,12 +304,13 @@
 }
 
 .poph-knw__snippet-open {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 6px;
     max-width: 100%;
+    min-width: 0;
     overflow: hidden;
     padding: 0;
-    text-overflow: ellipsis;
-    white-space: nowrap;
     border: 0;
     background: none;
     color: inherit;
@@ -328,6 +329,19 @@
 
 .poph-knw__snippet-open:focus-visible {
     outline: none;
+}
+
+.poph-knw__snippet-open-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.poph-knowledge-kind {
+    display: inline-flex;
+    flex: none;
+    color: var(--poph-text-muted);
 }
 
 .poph-knw__snippet-top {

@@ -20,6 +20,7 @@ import { useI18n } from "../../i18n";
 import { IconArchive } from "../shell/icons";
 import { relativeTime } from "../agents/knowledge/format";
 import { AgentChips } from "./AgentChips";
+import { KnowledgeItemIcon } from "./KnowledgeItemIcon";
 import {
     shortId,
     visibleSnippets,
@@ -274,7 +275,18 @@ export function GroupDetail({
                                         })}
                                     </span>
                                 )}
-                                <h3 className="poph-klib-item__title">{item.title}</h3>
+                                <h3 className="poph-klib-item__title">
+                                    <button
+                                        type="button"
+                                        className="poph-klib-item__open"
+                                        onClick={() => actions.editSnippet(item.id)}
+                                    >
+                                        <KnowledgeItemIcon item={item} />
+                                        <span className="poph-klib-item__open-text">
+                                            {item.title}
+                                        </span>
+                                    </button>
+                                </h3>
                                 {item.status !== "active" && (
                                     <SofaTag tier="quiet">
                                         {item.status === "archived"

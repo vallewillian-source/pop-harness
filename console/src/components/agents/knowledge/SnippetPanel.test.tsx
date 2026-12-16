@@ -30,12 +30,12 @@ const ITEM: KnowledgeItem = {
     updated_at: 1,
 };
 
-function renderPanel(onEdit = vi.fn(), onDelete = vi.fn()) {
-    render(
+function renderPanel(onEdit = vi.fn(), onDelete = vi.fn(), item: KnowledgeItem = ITEM) {
+    const view = render(
         <ConsoleModeProvider>
             <SnippetPanel
                 group={GROUP}
-                items={[ITEM]}
+                items={[item]}
                 loading={false}
                 error={null}
                 filter=""
@@ -51,7 +51,7 @@ function renderPanel(onEdit = vi.fn(), onDelete = vi.fn()) {
             />
         </ConsoleModeProvider>,
     );
-    return { onEdit, onDelete };
+    return { onEdit, onDelete, container: view.container };
 }
 
 describe("snippet cards", () => {
@@ -67,6 +67,18 @@ describe("snippet cards", () => {
 
         await userEvent.click(open);
         expect(onEdit).toHaveBeenCalledWith(ITEM);
+    });
+
+    it("show the kind icon of the snippet inside the opening button", () => {
+        const { container } = renderPanel(
+            vi.fn(),
+            vi.fn(),
+            { ...ITEM, title: "Price list.pdf" },
+        );
+
+        const kind = container.querySelector('[data-knowledge-kind="pdf"]');
+        expect(kind).not.toBeNull();
+        expect(kind?.closest(".poph-knw__snippet-open")).not.toBeNull();
     });
 
     it("keep delete as its own action that does not open the editor", async () => {
