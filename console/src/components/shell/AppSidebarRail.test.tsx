@@ -432,17 +432,34 @@ describe("AppSidebarRail panel", () => {
         expect(within(palette).getByRole("combobox")).toHaveFocus();
     });
 
-    it("expands from the collapsed search button and focuses the palette field", async () => {
+    it("opens search from the collapsed search field without expanding the panel", async () => {
         build();
         const user = userEvent.setup();
         await user.click(screen.getByRole("button", { name: "Collapse panel" }));
+        expect(nav()).toHaveClass("poph-navrail--collapsed");
 
         await user.click(
-            screen.getByRole("button", { name: "Search organizations, screens, and commands" }),
+            screen.getByRole("combobox", {
+                name: "Search organizations, screens, and commands",
+            }),
         );
-        expect(nav()).not.toHaveClass("poph-navrail--collapsed");
         const palette = await screen.findByRole("dialog");
         expect(within(palette).getByRole("combobox")).toHaveFocus();
+        expect(nav()).toHaveClass("poph-navrail--collapsed");
+        expect(window.localStorage.getItem("poph-console.rail")).toBe("collapsed");
+    });
+
+    it("opens search with Ctrl K while collapsed without expanding the panel", async () => {
+        window.localStorage.setItem("poph-console.rail", "collapsed");
+        build();
+        expect(nav()).toHaveClass("poph-navrail--collapsed");
+
+        fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+
+        const palette = await screen.findByRole("dialog");
+        expect(within(palette).getByRole("combobox")).toHaveFocus();
+        expect(nav()).toHaveClass("poph-navrail--collapsed");
+        expect(window.localStorage.getItem("poph-console.rail")).toBe("collapsed");
     });
 
     it("calls the assistant toggle without changing the page", async () => {
