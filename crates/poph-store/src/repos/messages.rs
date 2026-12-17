@@ -69,6 +69,7 @@ impl Messages<'_> {
                 turn_id,
             } = fresh;
             let conversation = conversation_id.to_string();
+            let turn_text = turn_id.map(|turn| turn.to_string());
             let inseriu = conn
                 .execute(
                     "INSERT OR IGNORE INTO messages
@@ -84,7 +85,7 @@ impl Messages<'_> {
                         &text,
                         &attachments_json,
                         external_id.as_deref(),
-                        turn_id.map(|turn| turn.to_string()),
+                        turn_text.as_deref(),
                         now,
                         origin.as_text(),
                         author_name.as_deref()
@@ -111,6 +112,20 @@ impl Messages<'_> {
                 });
             }
 
+            reopen_for_message(
+                conn,
+                &ReopenWrite {
+                    org: &text_org,
+                    conversation: &conversation,
+                    direction,
+                    role,
+                    origin,
+                    turn_id: turn_text.as_deref(),
+                    message_id: &id.to_string(),
+                    now,
+                },
+            )?;
+
             Ok(Message {
                 id,
                 org_id: org,
@@ -134,6 +149,26 @@ impl Messages<'_> {
         fresh: NewMessage,
         attachments: &[NewChannelAttachment],
     ) -> TransitionOutcome<Message> {
+        Ok(self
+            .write_with_attachments_inner(org, fresh, attachments)?
+            .0)
+    }
+
+    pub fn write_with_attachments_reopened(
+        &self,
+        org: OrgId,
+        fresh: NewMessage,
+        attachments: &[NewChannelAttachment],
+    ) -> TransitionOutcome<(Message, bool)> {
+        self.write_with_attachments_inner(org, fresh, attachments)
+    }
+
+    fn write_with_attachments_inner(
+        &self,
+        org: OrgId,
+        fresh: NewMessage,
+        attachments: &[NewChannelAttachment],
+    ) -> TransitionOutcome<(Message, bool)> {
         let now = self.0.now();
         let id = MessageId::generate();
         let text_org = org.to_string();
@@ -151,6 +186,7 @@ impl Messages<'_> {
                 turn_id,
             } = fresh;
             let conversation = conversation_id.to_string();
+            let turn_text = turn_id.map(|turn| turn.to_string());
             let inseriu = conn
                 .execute(
                     "INSERT OR IGNORE INTO messages
@@ -166,7 +202,7 @@ impl Messages<'_> {
                         &text,
                         &attachments_json,
                         external_id.as_deref(),
-                        turn_id.map(|turn| turn.to_string()),
+                        turn_text.as_deref(),
                         now,
                         origin.as_text(),
                         author_name.as_deref()
@@ -185,7 +221,7 @@ impl Messages<'_> {
                     )
                     .optional()
                     .map_err(StoreError::from)?;
-                return existing.ok_or_else(|| {
+                return existing.map(|message| (message, false)).ok_or_else(|| {
                     StoreError::Internal(
                         "the message insert was ignored, but the original was not found".to_owned(),
                     )
@@ -236,20 +272,37 @@ impl Messages<'_> {
             )
             .map_err(StoreError::from)?;
 
-            Ok(Message {
-                id,
-                org_id: org,
-                conversation_id,
-                direction,
-                role,
-                origin,
-                author_name,
-                text,
-                attachments_json,
-                external_id,
-                turn_id,
-                created_at: now,
-            })
+            let reopened = reopen_for_message(
+                conn,
+                &ReopenWrite {
+                    org: &text_org,
+                    conversation: &conversation,
+                    direction,
+                    role,
+                    origin,
+                    turn_id: turn_text.as_deref(),
+                    message_id: &id.to_string(),
+                    now,
+                },
+            )?;
+
+            Ok((
+                Message {
+                    id,
+                    org_id: org,
+                    conversation_id,
+                    direction,
+                    role,
+                    origin,
+                    author_name,
+                    text,
+                    attachments_json,
+                    external_id,
+                    turn_id,
+                    created_at: now,
+                },
+                reopened,
+            ))
         })
     }
 
@@ -290,27 +343,44 @@ impl Messages<'_> {
             }
             let conversation = conversation_id.to_string();
             let text_turn = output_turn.to_string();
-            conn.execute(
-                "INSERT OR IGNORE INTO messages
-                    (id, org_id, conversation_id, direction, role, text, attachments_json,
-                     external_id, turn_id, created_at, origin, author_name)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
-                params![
-                    id.to_string(),
-                    &text_org,
-                    &conversation,
-                    direction.as_text(),
-                    role.as_text(),
-                    &text,
-                    &attachments_json,
-                    external_id.as_deref(),
-                    turn_id.map(|turn| turn.to_string()),
-                    now,
-                    origin.as_text(),
-                    author_name.as_deref()
-                ],
-            )
-            .map_err(StoreError::from)?;
+            let message_inserted = conn
+                .execute(
+                    "INSERT OR IGNORE INTO messages
+                        (id, org_id, conversation_id, direction, role, text, attachments_json,
+                         external_id, turn_id, created_at, origin, author_name)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                    params![
+                        id.to_string(),
+                        &text_org,
+                        &conversation,
+                        direction.as_text(),
+                        role.as_text(),
+                        &text,
+                        &attachments_json,
+                        external_id.as_deref(),
+                        turn_id.map(|turn| turn.to_string()),
+                        now,
+                        origin.as_text(),
+                        author_name.as_deref()
+                    ],
+                )
+                .map_err(StoreError::from)?;
+
+            if message_inserted == 1 {
+                reopen_for_message(
+                    conn,
+                    &ReopenWrite {
+                        org: &text_org,
+                        conversation: &conversation,
+                        direction,
+                        role,
+                        origin,
+                        turn_id: Some(&text_turn),
+                        message_id: &id.to_string(),
+                        now,
+                    },
+                )?;
+            }
 
             let inseriu = conn
                 .execute(
@@ -1399,6 +1469,103 @@ fn attachment_row(row: &Row<'_>) -> rusqlite::Result<AttachmentRecord> {
         extracted_text: row.get(8)?,
         stored_at: row.get(9)?,
     })
+}
+
+pub(crate) struct ReopenWrite<'a> {
+    pub org: &'a str,
+    pub conversation: &'a str,
+    pub direction: Direction,
+    pub role: Role,
+    pub origin: Origin,
+    pub turn_id: Option<&'a str>,
+    pub message_id: &'a str,
+    pub now: i64,
+}
+
+pub(crate) fn reopen_for_message(
+    conn: &rusqlite::Connection,
+    write: &ReopenWrite<'_>,
+) -> TransitionOutcome<bool> {
+    let outcome = match (write.direction, write.role, write.origin) {
+        (Direction::Inbound, Role::User, _) => reopen_conversation_conn(
+            conn,
+            write.org,
+            write.conversation,
+            ReopenSource::Customer {
+                message_id: Some(write.message_id),
+            },
+            write.now,
+            true,
+        )?,
+        (Direction::Outbound, Role::Assistant, Origin::Agent) => {
+            let agent: Option<String> = conn
+                .query_row(
+                    "SELECT agent_id FROM conversations WHERE org_id = ?1 AND id = ?2",
+                    params![write.org, write.conversation],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(StoreError::from)?;
+            let Some(agent) = agent else {
+                return Ok(false);
+            };
+            let same_turn_close = match write.turn_id {
+                Some(turn) => {
+                    closed_by_same_turn(conn, write.org, write.conversation, &agent, turn)?
+                }
+                None => false,
+            };
+            if same_turn_close {
+                return Ok(false);
+            }
+            reopen_conversation_conn(
+                conn,
+                write.org,
+                write.conversation,
+                ReopenSource::Agent {
+                    agent: &agent,
+                    turn_id: write.turn_id,
+                    message_id: Some(write.message_id),
+                },
+                write.now,
+                true,
+            )?
+        }
+        _ => return Ok(false),
+    };
+    Ok(matches!(outcome, ReopenOutcome::Reopened { .. }))
+}
+
+fn closed_by_same_turn(
+    conn: &rusqlite::Connection,
+    org: &str,
+    conversation: &str,
+    agent: &str,
+    turn_id: &str,
+) -> TransitionOutcome<bool> {
+    let started_at: Option<i64> = conn
+        .query_row(
+            "SELECT started_at FROM turns
+              WHERE org_id = ?1 AND conversation_id = ?2 AND id = ?3",
+            params![org, conversation, turn_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    let Some(started_at) = started_at else {
+        return Ok(false);
+    };
+    let closes: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM audit_log
+              WHERE org_id = ?1 AND entity = 'conversation' AND entity_id = ?2
+                AND action = 'close' AND actor_kind = 'system' AND actor_id = ?3
+                AND created_at >= ?4",
+            params![org, conversation, agent, started_at],
+            |row| row.get(0),
+        )
+        .map_err(StoreError::from)?;
+    Ok(closes > 0)
 }
 
 fn attach_turn_refs(

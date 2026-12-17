@@ -315,9 +315,18 @@ the key, the base and the agent catalog of the configured instances are checked 
 The message stays recorded and the queue item is completed **without a reply**, with the reason on the turn
 (state `skipped`). It is not marked as a failure. Cases:
 
-- conversation transferred to a human, or closed (until someone reopens it);
+- conversation transferred to a human, or closed and not reopened by the write that carries this message (below);
 - agent inactive or archived;
 - WhatsApp integration inactive or archived, or no longer exists.
+
+A message written to a closed conversation on an eligible channel (`whatsapp`, `site`, `test`) reopens it in the
+same transaction as the message (`docs/reference/data.md`, "A `closed` conversation reopens on a new message"): a customer message (`in`/`user`)
+reopens it as `open` for the agent, so the turn runs normally; an agent reply (`out`/`assistant`/`agent`) also
+reopens it as `open` when someone else closed the conversation during the turn. The exception is the closing tool:
+when the same turn closed the conversation (`atendimento_encerrar`, recorded as a `system` close by the
+conversation's agent at or after the turn's start), the final reply is still recorded and sent, but the conversation
+stays `closed`. Tool, system and summary messages never reopen, and neither do `internal` or `assistant`
+conversations.
 
 ### Without the model key
 
