@@ -249,7 +249,8 @@ the webhook).
 
 The events are written in the same transaction as the change that publishes them, by
 `crates/poph-store/src/repos/org_events.rs`: `message.created` (a stored message),
-`conversation.updated` (status, assignee, department or participants) and `assignment.changed` (takeover,
+`conversation.updated` (status, assignee, department or participants; every close through the shared close
+path publishes it, manual and agent closes included) and `assignment.changed` (takeover,
 handback or assign); `read.updated` is written together with the read marker. The payloads are in
 [`inbox.md`](../concepts/inbox.md) §7. The feed is per org and append-only; the cursor is the `seq`.
 
@@ -439,6 +440,34 @@ the same write, the `active` flow execution of the Case becomes `abandoned` with
 execution) and `case_closed`, in that order. The writer savepoint is the guarantee: a failure injected in the
 middle does not leave a closed conversation with an open Case (test
 `failure_midway_through_closing_leaves_no_closed_conversation_with_open_case`).
+
+`close_audited`, `close_by_agent` and the automatic inactivity close share one internal close path
+(`close_conversation_conn` in `crates/poph-store/src/repos/conversations.rs`): the status and version update, the
+Case close with the `closed_by` of the source (`admin`, `agent` or `system`), the `audit_log` row and the
+`conversation.updated` event, all in the same transaction. The manual and agent closes keep their signatures,
+their errors (already closed or `Ok(false)`) and their audit rows; the only new behaviour is the event, which
+they did not publish before. `change_status(Closed)` keeps its current behaviour.
+
+**Automatic close by customer inactivity** (`Store::auto_close()`, `candidates` and `close_inactive` in
+`crates/poph-store/src/repos/auto_close.rs`; the schedule and the configuration live in the server and in
+`poph-types`, not here). Given a cutoff, a channel list and a limit, a conversation is eligible when all of the
+following hold: its status is `open` or `transferred`; its channel is in the list and not in the fixed excluded
+set (`internal`, `assistant`, `test`, `site`), which the query forces out even when the caller passes those
+channels; it has at least one customer message (`direction = 'in'` and `role = 'user'`) and the newest of those
+is older than the cutoff; at least one outgoing message exists at or after that newest customer message (the
+customer is not waiting for a first reply); no outgoing `human` or `device` message exists at or after the
+cutoff and `assigned_at` is null or older than the cutoff (no recent human activity); and no `running` turn and
+no `pending` or `sending` outbox item exists for the conversation. Candidates come oldest customer message
+first. There is no migration: the selection runs on the existing indexes (`ix_conversations_status` and
+`ix_messages_conversation`), proven by the `EXPLAIN QUERY PLAN` test in `crates/poph-store/tests/auto_close.rs`.
+
+`close_inactive` re-evaluates the same predicate inside the single write transaction, so a customer message
+stored after the selection still prevents the close; an already closed conversation returns `false` with no
+duplicate audit or event. A successful close writes the Case with `closed_by = 'system'` and
+`closed_reason = 'closed automatically after customer inactivity'` (`REASON_CLOSING_INACTIVITY`), an
+`audit_log` row with `actor_kind = 'system'`, `actor_id = 'auto_close'`, `action = 'close'` and a detail with
+`reason`, `inactivity_minutes` and `last_customer_message_at`, and exactly one `conversation.updated` with
+`status = 'closed'`. It creates no outbox item and no message.
 
 **A `closed` conversation does not reopen** (PRD L13): `reopen_audited` and `change_status(Open)` return
 `ConversationClosed` (409 `conversation_closed`). A `transferred` conversation keeps reopening and its Case stays
@@ -679,6 +708,7 @@ ones:
 | `agents()` | `create`, `get`, `by_slug`, `version`, `list`, `names`, `count_active_by_org`, `get_for_turn`, `list_active` (D-05), `update`, `delete`, `define_categories`, `categories` |
 | `instructions()` | `get`, `version`, `save` (`expected = 0` creates), `list`, `delete` |
 | `conversations()` | `create`, `get`, `list`, `list_filter`, `list_recents`, `list_by_agent_channel`, `change_status` (reopen/transfer/close), `touch`, `define_summary`, `agent`, `changed_since`, `set_customer_name`, `reopen_audited`, `close_audited`, `close_by_agent`, `transfer`, `transfer_audited`, `assignments`, `assign_audited`, `takeover_audited`, `handback_audited`, `mark_read`, `identifier_client`, `normalise_name_client`, `listing_plan` |
+| `auto_close()` | `candidates` (eligible by cutoff, channels and limit, oldest customer message first), `close_inactive` (re-evaluates the predicate in the write; `closed_by = 'system'`) |
 | `messages()` | `write` (idempotent by the external id), `write_with_attachments`, `write_with_output`, `list`, `last_set`, `get`, `had_messages_before`, `last_rowid`, `count_rows`, `since`, `authors`, `register_response_human` (MX-04: message, output, transition and audit in a single write), `register_response_human_message` (the Inbox human message, idempotent by `client_message_id`), `attachment_of_conversation`. It does not move the conversation marker |
 | `org_events()` | `record`, `list_since`, `list_visible_since` (cursor by `seq`, filtered by the actor visibility) |
 | `internal_chat()` | `create`, `get`, `list_for`, `conversation_for`, `messages`, `post`, `add_participants`, `leave`, `remove_participant` |

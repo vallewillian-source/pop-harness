@@ -11,6 +11,7 @@ mod adapter_chat;
 mod agents;
 mod analytics;
 mod assistant;
+mod auto_close;
 mod avatars;
 mod boxes;
 mod cart;
@@ -55,6 +56,7 @@ pub use adapter_chat::{
 pub use agents::{Agents, SLUG_RESERVED_AGENT, agents_by_provider_at};
 pub use analytics::{Analytics, NodeCount, OperationalSummary};
 pub use assistant::Assistant;
+pub use auto_close::{AutoClose, AutoCloseCandidate, REASON_CLOSING_INACTIVITY};
 pub use avatars::{
     AVATAR_CLOCK_SKEW_MS, AVATAR_EVENT_LIMIT, AVATAR_EVENT_WINDOW_MS, AVATAR_FAILURE_BACKOFF_MS,
     AVATAR_LEASE_MS, AVATAR_ORPHAN_GRACE_MS, AVATAR_SWEEP_EXPIRED_MS, AvatarAges, AvatarChange,

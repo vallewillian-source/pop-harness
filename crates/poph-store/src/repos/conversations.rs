@@ -844,75 +844,20 @@ impl Conversations<'_> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let now = self.0.now();
-        let audit_id = poph_types::AuditId::generate().to_string();
-        let expected_i64 = i64::try_from(expected).unwrap_or(i64::MAX);
-        let closed = ConversationStatus::Closed.as_text();
         let metrics = self.0.execution_metrics();
         self.0.write(move |conn| {
-            let current: Option<(i64, String)> = conn
-                .query_row(
-                    "SELECT version, status FROM conversations WHERE org_id = ?1 AND id = ?2",
-                    params![text_org, text_id],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )
-                .optional()
-                .map_err(StoreError::from)?;
-            let Some((version_current, situation)) = current else {
-                return super::require::<()>(None, "conversation", &text_id);
-            };
-            if version_current != expected_i64 {
-                return Err(StoreError::Domain(
-                    poph_types::DomainError::VersionConflict {
-                        entity: "conversation",
-                        id: text_id.clone(),
-                        expected,
-                        current: u64::try_from(version_current).unwrap_or(0),
-                    },
-                ));
-            }
-            if situation == closed {
-                return Err(StoreError::Domain(poph_types::DomainError::Conflict {
-                    entity: "conversation",
-                    id: text_id.clone(),
-                    reason: "the conversation is already closed".to_owned(),
-                }));
-            }
-            let changed = conn
-                .execute(
-                    "UPDATE conversations
-                        SET status = 'closed', version = version + 1, updated_at = ?3
-                      WHERE org_id = ?1 AND id = ?2 AND version = ?4",
-                    params![text_org, text_id, now, expected_i64],
-                )
-                .map_err(StoreError::from)?;
-            if changed == 0 {
-                return Err(conflict_or_missing(
-                    conn,
-                    "conversations",
-                    "conversation",
-                    &text_id,
-                    &text_org,
-                    expected,
-                ));
-            }
-            conn.execute(
-                "INSERT INTO audit_log
-                    (id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json,
-                     created_at)
-                 VALUES (?1, ?2, 'admin_token', ?3, 'close', 'conversation', ?4, '{}', ?5)",
-                params![audit_id, text_org, actor, text_id, now],
-            )
-            .map_err(StoreError::from)?;
-            super::cases::close_case_for_conversation(
+            close_conversation_conn(
                 conn,
                 &text_org,
                 &text_id,
-                poph_types::ClosedBy::Admin,
-                REASON_CLOSING_ADMIN,
+                CloseSource::Admin {
+                    actor: &actor,
+                    expected,
+                },
                 now,
                 metrics.as_ref(),
-            )?;
-            Ok(())
+            )
+            .map(|_| ())
         })?;
         self.get(org, id)
     }
@@ -934,31 +879,19 @@ impl Conversations<'_> {
         let text_id = id.to_string();
         let text_agent = agent.to_string();
         let now = self.0.now();
-        let audit_id = poph_types::AuditId::generate().to_string();
         let metrics = self.0.execution_metrics();
         self.0.write(move |conn| {
-            let situation: Option<String> = conn.query_row(
-                "SELECT status FROM conversations WHERE org_id=?1 AND id=?2 AND agent_id=?3",
-                params![text_org, text_id, text_agent], |row| row.get(0),
-            ).optional()?;
-            let Some(situation) = situation else {
-                return super::require::<bool>(None, "conversation", &text_id);
-            };
-            if situation == "closed" { return Ok(false); }
-            conn.execute(
-                "UPDATE conversations SET status='closed', version=version+1, updated_at=?3 WHERE org_id=?1 AND id=?2",
-                params![text_org, text_id, now],
-            )?;
-            super::cases::close_case_for_conversation(
-                conn, &text_org, &text_id, poph_types::ClosedBy::Agent, &reason, now,
+            close_conversation_conn(
+                conn,
+                &text_org,
+                &text_id,
+                CloseSource::Agent {
+                    agent: &text_agent,
+                    reason: &reason,
+                },
+                now,
                 metrics.as_ref(),
-            )?;
-            let detail = serde_json::json!({"reason": reason, "actor": "agent"}).to_string();
-            conn.execute(
-                "INSERT INTO audit_log (id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json, created_at) VALUES (?1, ?2, 'system', ?3, 'close', 'conversation', ?4, ?5, ?6)",
-                params![audit_id, text_org, text_agent, text_id, detail, now],
-            )?;
-            Ok(true)
+            )
         })
     }
 
@@ -1847,4 +1780,157 @@ fn row(row: &Row<'_>) -> rusqlite::Result<Conversation> {
         last_message_at: row.get(12)?,
         customer_name: row.get(13)?,
     })
+}
+
+pub(crate) enum CloseSource<'a> {
+    Admin {
+        actor: &'a str,
+        expected: u64,
+    },
+    Agent {
+        agent: &'a str,
+        reason: &'a str,
+    },
+    Inactivity {
+        inactivity_minutes: u32,
+        last_customer_at: i64,
+    },
+}
+
+pub(crate) fn close_conversation_conn(
+    conn: &rusqlite::Connection,
+    org: &str,
+    id: &str,
+    source: CloseSource<'_>,
+    now: i64,
+    metrics: Option<&crate::metrics::ExecutionMetrics>,
+) -> TransitionOutcome<bool> {
+    let closed = ConversationStatus::Closed.as_text();
+    let (by, reason, actor_kind, actor_id, detail): (
+        poph_types::ClosedBy,
+        String,
+        &'static str,
+        String,
+        String,
+    ) = match &source {
+        CloseSource::Admin { actor, expected } => {
+            let current: Option<(i64, String)> = conn
+                .query_row(
+                    "SELECT version, status FROM conversations WHERE org_id = ?1 AND id = ?2",
+                    params![org, id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()
+                .map_err(StoreError::from)?;
+            let Some((version_current, situation)) = current else {
+                return super::require::<bool>(None, "conversation", id);
+            };
+            let expected_i64 = i64::try_from(*expected).unwrap_or(i64::MAX);
+            if version_current != expected_i64 {
+                return Err(StoreError::Domain(
+                    poph_types::DomainError::VersionConflict {
+                        entity: "conversation",
+                        id: id.to_owned(),
+                        expected: *expected,
+                        current: u64::try_from(version_current).unwrap_or(0),
+                    },
+                ));
+            }
+            if situation == closed {
+                return Err(StoreError::Domain(poph_types::DomainError::Conflict {
+                    entity: "conversation",
+                    id: id.to_owned(),
+                    reason: "the conversation is already closed".to_owned(),
+                }));
+            }
+            let changed = conn
+                .execute(
+                    "UPDATE conversations
+                        SET status = 'closed', version = version + 1, updated_at = ?3
+                      WHERE org_id = ?1 AND id = ?2 AND version = ?4",
+                    params![org, id, now, expected_i64],
+                )
+                .map_err(StoreError::from)?;
+            if changed == 0 {
+                return Err(conflict_or_missing(
+                    conn,
+                    "conversations",
+                    "conversation",
+                    id,
+                    org,
+                    *expected,
+                ));
+            }
+            (
+                poph_types::ClosedBy::Admin,
+                REASON_CLOSING_ADMIN.to_owned(),
+                "admin_token",
+                (*actor).to_owned(),
+                "{}".to_owned(),
+            )
+        }
+        CloseSource::Agent { agent, reason } => {
+            let situation: Option<String> = conn
+                .query_row(
+                    "SELECT status FROM conversations WHERE org_id = ?1 AND id = ?2 AND agent_id = ?3",
+                    params![org, id, agent],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            let Some(situation) = situation else {
+                return super::require::<bool>(None, "conversation", id);
+            };
+            if situation == closed {
+                return Ok(false);
+            }
+            conn.execute(
+                "UPDATE conversations SET status = 'closed', version = version + 1, updated_at = ?3 WHERE org_id = ?1 AND id = ?2",
+                params![org, id, now],
+            )?;
+            let detail = serde_json::json!({"reason": reason, "actor": "agent"}).to_string();
+            (
+                poph_types::ClosedBy::Agent,
+                (*reason).to_owned(),
+                "system",
+                (*agent).to_owned(),
+                detail,
+            )
+        }
+        CloseSource::Inactivity {
+            inactivity_minutes,
+            last_customer_at,
+        } => {
+            let changed = conn.execute(
+                "UPDATE conversations SET status = 'closed', version = version + 1, updated_at = ?3 WHERE org_id = ?1 AND id = ?2 AND status IN ('open', 'transferred')",
+                params![org, id, now],
+            )?;
+            if changed == 0 {
+                return Ok(false);
+            }
+            let detail = serde_json::json!({
+                "reason": "inactivity",
+                "inactivity_minutes": inactivity_minutes,
+                "last_customer_message_at": last_customer_at,
+            })
+            .to_string();
+            (
+                poph_types::ClosedBy::System,
+                super::auto_close::REASON_CLOSING_INACTIVITY.to_owned(),
+                "system",
+                "auto_close".to_owned(),
+                detail,
+            )
+        }
+    };
+    super::cases::close_case_for_conversation(conn, org, id, by, &reason, now, metrics)?;
+    let audit_id = poph_types::AuditId::generate().to_string();
+    conn.execute(
+        "INSERT INTO audit_log
+            (id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json, created_at)
+         VALUES (?1, ?2, ?3, ?4, 'close', 'conversation', ?5, ?6, ?7)",
+        params![audit_id, org, actor_kind, actor_id, id, detail, now],
+    )
+    .map_err(StoreError::from)?;
+    super::org_events::publish_conversation(conn, org, id, now)?;
+    Ok(true)
 }
