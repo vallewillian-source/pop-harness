@@ -363,6 +363,40 @@ describe("inbox right panel", () => {
             expect(screen.getByRole("option", { name: "user_2" })).toBeInTheDocument();
         });
     });
+
+    it("shows the contact phone formatted", () => {
+        install();
+        renderPanel();
+
+        expect(screen.getByText("+55 (11) 99999-0000")).toBeInTheDocument();
+        expect(screen.queryByText("5511999990000")).toBeNull();
+    });
+
+    it.each(["123@lid", "120363000000000000@g.us"])("keeps the peer %j as it is", (peer) => {
+        install();
+        renderPanel({ conversation: conversation({ external_peer: peer }) });
+
+        expect(screen.getByText(peer)).toBeInTheDocument();
+    });
+
+    it("copies the raw conversation id, never the formatted phone", async () => {
+        const user = userEvent.setup();
+        const writeText = vi.fn(async () => undefined);
+        Object.defineProperty(navigator, "clipboard", {
+            configurable: true,
+            value: { writeText },
+        });
+        install();
+        window.localStorage.setItem("poph-console.mode", "advanced");
+        renderPanel({ lastOutboxState: "sent" }, ConsoleModeProvider);
+
+        expect(screen.getByText("+55 (11) 99999-0000")).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Copy" }));
+
+        expect(writeText).toHaveBeenCalledTimes(1);
+        expect(writeText).toHaveBeenCalledWith(CONVERSATION);
+        expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
+    });
 });
 
 describe("inbox right panel agent avatar", () => {

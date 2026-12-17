@@ -18,6 +18,7 @@ import type { InboxConversation } from "../../api/inbox";
 import { conversationContactAvatarVersion } from "../../api/avatars";
 import { useAvatarSource } from "../../hooks/useAvatarSource";
 import { useI18n } from "../../i18n";
+import { formatPhone } from "../../i18n/format";
 import { DepartmentAvatar } from "../departments/DepartmentAvatar";
 import { conversationName } from "./inboxData";
 import type { ConversationAbilities } from "./conversationData";
@@ -86,7 +87,7 @@ export function ConversationHeader({
     const resolvedDepartmentId = departmentId ?? conversation.target_department_id ?? "";
     const showDepartment = departmentName.trim() !== "";
     const closed = conversation.status === "closed";
-    const peer = conversation.external_peer?.trim() ?? "";
+    const peer = formatPhone(conversation.external_peer);
     const subtitle = mobile
         ? [statusLabel(owner, t), departmentName.trim() === "" ? channelLabel : departmentName]
               .filter((value) => value.trim() !== "")

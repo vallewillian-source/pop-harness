@@ -212,8 +212,9 @@ describe("Channels screen empty state", () => {
 
         await screen.findByRole("heading", { level: 1, name: "Channels" });
         await waitFor(() => {
-            expect(screen.getByText("+55 11 90000-0000")).toBeInTheDocument();
+            expect(screen.getByText("+55 (11) 90000-0000")).toBeInTheDocument();
         });
+        expect(screen.queryByText("+55 11 90000-0000")).toBeNull();
         expect(screen.queryByRole("button", { name: /Connect channel/ })).toBeNull();
     });
 });

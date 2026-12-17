@@ -347,7 +347,8 @@ describe("conversation view", () => {
         ).toBeInTheDocument();
         expect(screen.getByText("WHATSAPP")).toBeInTheDocument();
         expect(screen.getByText("RECEPTION")).toBeInTheDocument();
-        expect(screen.getByText("WhatsApp · 5511999990000")).toBeInTheDocument();
+        expect(screen.getByText("WhatsApp · +55 (11) 99999-0000")).toBeInTheDocument();
+        expect(screen.queryByText(/5511999990000/)).toBeNull();
 
         expect(screen.getByText("What does the check-up cost?")).toBeInTheDocument();
         expect(screen.getByText("The check-up includes an electrocardiogram.")).toBeInTheDocument();

@@ -17,6 +17,7 @@ import { downloadAttachment, formatFileSize } from "../../api/conversationFiles"
 import type { InboxConversation } from "../../api/inbox";
 import type { Department } from "../../api/structure";
 import { useI18n } from "../../i18n";
+import { formatPhone } from "../../i18n/format";
 import { useInboxPanelOptional, type InboxPanelTab } from "../../screens/inbox/InboxWorkspace";
 import { AgentAvatar } from "../agents/AgentAvatar";
 import { AssistantPanel, type AssistantPanelProps } from "../assistant";
@@ -160,7 +161,7 @@ export function InboxRightPanel({
     const kind = ownerKind(conversation, actorId);
     const closed = owner === "closed";
     const assignee = conversation.assignee_id ?? "";
-    const peer = conversation.external_peer?.trim() ?? "";
+    const peer = formatPhone(conversation.external_peer);
 
     useEffect(() => {
         if (!abilities.canAssignOthers) {

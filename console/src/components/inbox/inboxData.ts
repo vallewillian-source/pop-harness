@@ -17,6 +17,7 @@ import {
     type OrgEvent,
 } from "../../api/events";
 import type { TranslationKey } from "../../i18n/catalog";
+import { formatPhone } from "../../i18n/format";
 import type { TranslationParams } from "../../i18n/types";
 
 export const INBOX_PAGE_LIMIT = 40;
@@ -116,8 +117,7 @@ export function ownerKind(
 export function conversationName(conversation: InboxConversation): string {
     const client = conversation.client_name?.trim() ?? "";
     if (client !== "") return client;
-    const peer = conversation.external_peer?.trim() ?? "";
-    return peer;
+    return formatPhone(conversation.external_peer);
 }
 
 export function channelKey(channel: string): TranslationKey | null {

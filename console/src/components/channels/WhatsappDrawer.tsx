@@ -21,6 +21,7 @@ import {
 } from "../../api/integrations";
 import { ApiError } from "../../api/client";
 import { useI18n } from "../../i18n";
+import { formatPhone } from "../../i18n/format";
 import type { WhatsappConnection } from "./channelData";
 
 export type WhatsappDrawerProps = {
@@ -107,7 +108,7 @@ export function WhatsappDrawer({
     if (live === null) return null;
 
     const integration = live.integration;
-    const phone = live.phone || t("whatsapp.noPhone");
+    const phone = formatPhone(live.phone) || t("whatsapp.noPhone");
     const dirty = autoAnswer !== (integration.status !== "inactive");
 
     const verify = async () => {
