@@ -469,10 +469,26 @@ duplicate audit or event. A successful close writes the Case with `closed_by = '
 `reason`, `inactivity_minutes` and `last_customer_message_at`, and exactly one `conversation.updated` with
 `status = 'closed'`. It creates no outbox item and no message.
 
-**A `closed` conversation does not reopen** (PRD L13): `reopen_audited` and `change_status(Open)` return
-`ConversationClosed` (409 `conversation_closed`). A `transferred` conversation keeps reopening and its Case stays
-open — transferring does not close the service. The next message from a customer with the conversation closed
-opens **another** conversation and **another** Case; the old Case stays closed and refuses a new event.
+**A `closed` conversation reopens on a new message** (D-36, which supersedes D-23 and L13 of D-29): there is a single
+reopen path in the store, `reopen_conversation_conn`, used by every writer that carries a message into a closed
+conversation and by the manual reopen route through `reopen_audited`. It acts only when the conversation is `closed`
+and its channel is in `AUTO_REOPEN_CHANNELS` (`whatsapp`, `site`, `test`); any other channel — `internal`,
+`assistant`, `cli` and every adapter channel — never reopens, so an internal conversation stays `closed` by design.
+The final state depends on the source: a customer message, an agent answer and a manual reopen leave the
+conversation `open` with no assignee; a human sender leaves it `transferred` with `assignee_id` set to the sender;
+a device message leaves it `transferred` with no assignee. Every reopening raises `version` by one, reopens the
+Case in the same write (`status = 'open'`, the `closed_*` fields back to `NULL`, `version + 1`, and a `case_opened`
+event with payload `{"reopened":true,"trigger":...,"message_id":...}`; a conversation without a Case, such as a
+`site` one, simply has nothing to reopen), and writes one `audit_log` row with `action = 'reopen'` carrying the
+trigger, the message id, the previous assignee and the previous closing instant. Callers that publish their own
+events pass `publish = false`; with `publish = true` the reopening writes exactly one `conversation.updated` with
+the final state and, only when the assignee changes, one `assignment.changed`. There is no migration: `case_opened`
+is already an allowed `case_events.kind` and `reopen` fits the existing `audit_log`. A reopened Case leaves the
+closed count until it is closed again (`closed_at` is cleared), and abandoned executions stay abandoned. A
+`transferred` conversation keeps reopening to `open` through `reopen_audited`, which now also publishes
+`conversation.updated`; `change_status(Open)` still refuses a closed conversation with `ConversationClosed`, and
+`reopen_audited` answers the same (409 `conversation_closed`) for a closed conversation on a channel outside the
+list, with the version conflict (412) checked first.
 
 **The repository (`Store::cases()`)** offers `create`, `get`, `by_conversation`, `list` (filters `status`,
 `agent`, `channel` and `since`, with pagination by id cursor), `events` (paginated by `seq`, which is the cursor of

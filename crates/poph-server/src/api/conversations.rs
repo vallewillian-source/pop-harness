@@ -1021,7 +1021,7 @@ pub async fn turns(
     Ok(Json(ListJson { items, next_cursor }))
 }
 
-#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/reopen", tag="conversations", operation_id="conversations_reopen", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path), ("If-Match"=String, Header)), responses((status=200, description="Conversation reopened", body=Value), (status=404, description="Conversation not found in the org", body=crate::error::ErrorResponse), (status=412, description="Outdated version", body=crate::error::ErrorResponse)))]
+#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/reopen", tag="conversations", operation_id="conversations_reopen", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path), ("If-Match"=String, Header)), responses((status=200, description="Conversation reopened", body=Value), (status=404, description="Conversation not found in the org", body=crate::error::ErrorResponse), (status=409, description="Conversation of a channel that does not reopen", body=crate::error::ErrorResponse), (status=412, description="Outdated version", body=crate::error::ErrorResponse)))]
 pub async fn reopen(
     State(e): State<ServerState>,
     ident: Identity,

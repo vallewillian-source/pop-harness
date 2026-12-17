@@ -27,6 +27,40 @@ const CHANNEL_TEST: &str = "test";
 const CHANNEL_WHATSAPP: &str = "whatsapp";
 const CHANNEL_STATE_CONNECTED: &str = "connected";
 
+pub const AUTO_REOPEN_CHANNELS: [&str; 3] = ["whatsapp", "site", "test"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReopenSource<'a> {
+    Customer {
+        message_id: Option<&'a str>,
+    },
+    Human {
+        actor: &'a str,
+        message_id: Option<&'a str>,
+    },
+    Agent {
+        agent: &'a str,
+        turn_id: Option<&'a str>,
+        message_id: Option<&'a str>,
+    },
+    Device {
+        message_id: Option<&'a str>,
+    },
+    Manual {
+        actor: &'a str,
+        expected: u64,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReopenOutcome {
+    Reopened {
+        status: ConversationStatus,
+        assignee_id: Option<String>,
+    },
+    NotReopened,
+}
+
 pub const REASON_CLOSING_ADMIN: &str = "closed by the administrator";
 
 pub const REASON_CLOSING_SITUATION: &str = "conversation closed by a status change";
@@ -409,16 +443,18 @@ impl Conversations<'_> {
         let now = self.0.now();
         let audit_id = poph_types::AuditId::generate().to_string();
         let expected_i64 = i64::try_from(expected).unwrap_or(i64::MAX);
+        let closed = ConversationStatus::Closed.as_text();
+        let transferred = ConversationStatus::Transferred.as_text();
         self.0.write(move |conn| {
-            let current: Option<i64> = conn
+            let current: Option<(i64, String, String)> = conn
                 .query_row(
-                    "SELECT version FROM conversations WHERE org_id = ?1 AND id = ?2",
+                    "SELECT version, status, channel FROM conversations WHERE org_id = ?1 AND id = ?2",
                     params![text_org, text_id],
-                    |row| row.get(0),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
                 )
                 .optional()
                 .map_err(StoreError::from)?;
-            let Some(version_current) = current else {
+            let Some((version_current, situation, channel)) = current else {
                 return super::require::<()>(None, "conversation", &text_id);
             };
             if version_current != expected_i64 {
@@ -431,11 +467,42 @@ impl Conversations<'_> {
                     },
                 ));
             }
+            if situation == closed {
+                if !AUTO_REOPEN_CHANNELS.contains(&channel.as_str()) {
+                    return Err(StoreError::Domain(
+                        poph_types::DomainError::ConversationClosed {
+                            id: text_id.clone(),
+                        },
+                    ));
+                }
+                let outcome = reopen_conversation_conn(
+                    conn,
+                    &text_org,
+                    &text_id,
+                    ReopenSource::Manual {
+                        actor: &actor,
+                        expected,
+                    },
+                    now,
+                    true,
+                )?;
+                return match outcome {
+                    ReopenOutcome::Reopened { .. } => Ok(()),
+                    ReopenOutcome::NotReopened => Err(StoreError::Domain(
+                        poph_types::DomainError::ConversationClosed {
+                            id: text_id.clone(),
+                        },
+                    )),
+                };
+            }
             let changed = conn.execute("UPDATE conversations SET status='open', version=version+1, updated_at=?3 WHERE org_id=?1 AND id=?2 AND version=?4", params![text_org, text_id, now, expected_i64])?;
             if changed == 0 {
                 return Err(conflict_or_missing(conn, "conversations", "conversation", &text_id, &text_org, expected));
             }
             conn.execute("INSERT INTO audit_log (id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json, created_at) VALUES (?1, ?2, 'admin_token', ?3, 'reopen', 'conversation', ?4, '{}', ?5)", params![audit_id, text_org, actor, text_id, now])?;
+            if situation == transferred {
+                super::org_events::publish_conversation(conn, &text_org, &text_id, now)?;
+            }
             Ok(())
         })?;
         self.get(org, id)
@@ -1792,6 +1859,185 @@ pub(crate) enum CloseSource<'a> {
         inactivity_minutes: u32,
         last_customer_at: i64,
     },
+}
+
+pub fn reopen_conversation_conn(
+    conn: &rusqlite::Connection,
+    org: &str,
+    id: &str,
+    source: ReopenSource<'_>,
+    now: i64,
+    publish: bool,
+) -> TransitionOutcome<ReopenOutcome> {
+    let (trigger, message_id, actor_kind, actor_id, final_status, final_assignee): (
+        &'static str,
+        Option<&str>,
+        &'static str,
+        String,
+        ConversationStatus,
+        Option<String>,
+    ) = match &source {
+        ReopenSource::Customer { message_id } => (
+            "customer",
+            *message_id,
+            "system",
+            "auto_reopen".to_owned(),
+            ConversationStatus::Open,
+            None,
+        ),
+        ReopenSource::Human { actor, message_id } => (
+            "human",
+            *message_id,
+            "human",
+            (*actor).to_owned(),
+            ConversationStatus::Transferred,
+            Some((*actor).to_owned()),
+        ),
+        ReopenSource::Agent {
+            agent, message_id, ..
+        } => (
+            "agent",
+            *message_id,
+            "system",
+            (*agent).to_owned(),
+            ConversationStatus::Open,
+            None,
+        ),
+        ReopenSource::Device { message_id } => (
+            "device",
+            *message_id,
+            "system",
+            "device".to_owned(),
+            ConversationStatus::Transferred,
+            None,
+        ),
+        ReopenSource::Manual { actor, .. } => (
+            "manual",
+            None,
+            "admin_token",
+            (*actor).to_owned(),
+            ConversationStatus::Open,
+            None,
+        ),
+    };
+    let final_assigned_at = match (&source, final_status) {
+        (ReopenSource::Human { .. }, ConversationStatus::Transferred) => Some(now),
+        _ => None,
+    };
+    let current: Option<(i64, String, String, Option<String>, i64)> = conn
+        .query_row(
+            "SELECT version, status, channel, assignee_id, updated_at
+               FROM conversations WHERE org_id = ?1 AND id = ?2",
+            params![org, id],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    let Some((version_current, situation, channel, previous_assignee, updated_at)) = current else {
+        return match source {
+            ReopenSource::Manual { .. } => {
+                super::require::<ReopenOutcome>(None, "conversation", id)
+            }
+            _ => Ok(ReopenOutcome::NotReopened),
+        };
+    };
+    if let ReopenSource::Manual { expected, .. } = source {
+        let expected_i64 = i64::try_from(expected).unwrap_or(i64::MAX);
+        if version_current != expected_i64 {
+            return Err(StoreError::Domain(
+                poph_types::DomainError::VersionConflict {
+                    entity: "conversation",
+                    id: id.to_owned(),
+                    expected,
+                    current: u64::try_from(version_current).unwrap_or(0),
+                },
+            ));
+        }
+    }
+    if situation != ConversationStatus::Closed.as_text() {
+        return Ok(ReopenOutcome::NotReopened);
+    }
+    if !AUTO_REOPEN_CHANNELS.contains(&channel.as_str()) {
+        return Ok(ReopenOutcome::NotReopened);
+    }
+    let previous_closed_at: Option<i64> = conn
+        .query_row(
+            "SELECT closed_at FROM cases WHERE org_id = ?1 AND conversation_id = ?2",
+            params![org, id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(StoreError::from)?
+        .flatten();
+    let previous_closed_at = previous_closed_at.unwrap_or(updated_at);
+    let changed = conn
+        .execute(
+            "UPDATE conversations
+                SET status = ?3, assignee_id = ?4, assigned_at = ?5,
+                    version = version + 1, updated_at = ?6
+              WHERE org_id = ?1 AND id = ?2 AND status = 'closed'",
+            params![
+                org,
+                id,
+                final_status.as_text(),
+                final_assignee.as_deref(),
+                final_assigned_at,
+                now
+            ],
+        )
+        .map_err(StoreError::from)?;
+    if changed == 0 {
+        return Ok(ReopenOutcome::NotReopened);
+    }
+    super::cases::reopen_case_for_conversation(conn, org, id, trigger, message_id, now)?;
+    let audit_id = poph_types::AuditId::generate().to_string();
+    let detail = serde_json::json!({
+        "trigger": trigger,
+        "message_id": message_id,
+        "previous_assignee_id": previous_assignee,
+        "previous_closed_at": previous_closed_at,
+    })
+    .to_string();
+    conn.execute(
+        "INSERT INTO audit_log
+            (id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json, created_at)
+         VALUES (?1, ?2, ?3, ?4, 'reopen', 'conversation', ?5, ?6, ?7)",
+        params![audit_id, org, actor_kind, actor_id, id, detail, now],
+    )
+    .map_err(StoreError::from)?;
+    if publish {
+        super::org_events::publish_conversation(conn, org, id, now)?;
+        if previous_assignee != final_assignee {
+            let event_detail = serde_json::json!({
+                "conversation_id": id,
+                "status": final_status.as_text(),
+                "assignee_id": final_assignee,
+                "assigned_at": final_assigned_at,
+                "actor_id": actor_id,
+            })
+            .to_string();
+            write_org_event(
+                conn,
+                org,
+                Some(id),
+                EVENT_ASSIGNMENT_CHANGED,
+                &event_detail,
+                now,
+            )?;
+        }
+    }
+    Ok(ReopenOutcome::Reopened {
+        status: final_status,
+        assignee_id: final_assignee,
+    })
 }
 
 pub(crate) fn close_conversation_conn(

@@ -12175,6 +12175,16 @@
             },
             "description": "Conversation not found in the org"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conversation of a channel that does not reopen"
+          },
           "412": {
             "content": {
               "application/json": {

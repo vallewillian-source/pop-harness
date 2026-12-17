@@ -597,6 +597,65 @@ pub(crate) fn close_case_for_conversation(
     close_case_by_id(conn, org, &case, by, reason, now, metrics)
 }
 
+pub(crate) fn reopen_case_for_conversation(
+    conn: &Connection,
+    org: &str,
+    conversation: &str,
+    trigger: &str,
+    message_id: Option<&str>,
+    now: i64,
+) -> TransitionOutcome<bool> {
+    let situation: Option<(String, String)> = conn
+        .query_row(
+            "SELECT id, status FROM cases WHERE org_id = ?1 AND conversation_id = ?2",
+            params![org, conversation],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    let Some((case, status)) = situation else {
+        return Ok(false);
+    };
+    if RecordStatus::from_text(&status).map_err(StoreError::from)? != RecordStatus::Closed {
+        return Ok(false);
+    }
+    let actor_kind = match trigger {
+        "human" => EventActor::Attendant,
+        "manual" => EventActor::Admin,
+        _ => EventActor::System,
+    };
+    let payload = serde_json::json!({
+        "reopened": true,
+        "trigger": trigger,
+        "message_id": message_id,
+    })
+    .to_string();
+    register_event_conn(
+        conn,
+        org,
+        &case,
+        &NewRecordEvent {
+            execution_id: None,
+            kind: RecordEventKind::RecordOpened,
+            actor_kind,
+            actor_ref: None,
+            payload_json: payload,
+            idempotency_key: None,
+        },
+        now,
+    )?;
+    let changed = conn
+        .execute(
+            "UPDATE cases
+                SET status = 'open', closed_at = NULL, closed_by = NULL, closed_reason = NULL,
+                    version = version + 1
+              WHERE org_id = ?1 AND id = ?2 AND status = 'closed'",
+            params![org, case],
+        )
+        .map_err(|error| StoreError::from_write("conversation", error))?;
+    Ok(changed > 0)
+}
+
 pub(crate) fn close_case_by_id(
     conn: &Connection,
     org: &str,
