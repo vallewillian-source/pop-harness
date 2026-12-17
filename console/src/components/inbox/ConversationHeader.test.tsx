@@ -303,6 +303,31 @@ describe("conversation header avatar", () => {
     });
 });
 
+describe("conversation header subtitle", () => {
+    it("shows the contact phone formatted next to the channel", () => {
+        renderHeader("ai", { external_peer: "5521973900086" });
+
+        expect(screen.getByText("WhatsApp · +55 (21) 97390-0086")).toBeInTheDocument();
+        expect(screen.queryByText(/5521973900086/)).toBeNull();
+    });
+
+    it.each(["123@lid", "120363000000000000@g.us", "11988887777"])(
+        "keeps the peer %j as it is",
+        (peer) => {
+            renderHeader("ai", { external_peer: peer });
+
+            expect(screen.getByText(`WhatsApp · ${peer}`)).toBeInTheDocument();
+        },
+    );
+
+    it("shows only the channel when there is no peer", () => {
+        renderHeader("ai", { external_peer: null });
+
+        expect(screen.getByText("WhatsApp")).toBeInTheDocument();
+        expect(screen.queryByText(/^WhatsApp ·/)).toBeNull();
+    });
+});
+
 describe("conversation header department avatar", () => {
     it("renders the filled department avatar with the tone and initial of the department", () => {
         const { container } = renderHeader(

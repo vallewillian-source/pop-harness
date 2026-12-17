@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { invalidateHomeData } from "../../components/shell/homeData";
 import { ConsoleModeProvider } from "../../components/shell/mode";
+import { setLocale } from "../../i18n";
+import { whatsapp as ptBRWhatsapp } from "../../i18n/pt-BR/whatsapp";
 import { FakeServer, type Call } from "../../testing/server";
 import { ConnectWhatsapp } from "./ConnectWhatsapp";
 
@@ -31,7 +33,7 @@ function agentFixture() {
     };
 }
 
-function integrationFixture(id: string, connectionState: string) {
+function integrationFixture(id: string, connectionState: string, phone?: string) {
     return {
         id,
         kind: "whatsapp",
@@ -39,7 +41,7 @@ function integrationFixture(id: string, connectionState: string) {
         connection_state: connectionState,
         version: 1,
         has_secret: true,
-        configuration: {},
+        configuration: phone === undefined ? {} : { phone },
     };
 }
 
@@ -295,6 +297,7 @@ describe("ConnectWhatsapp QR lifecycle", () => {
 
 describe("ConnectWhatsapp real test step (WA-07)", () => {
     const PHONE = "5511999990000";
+    const SHOWN_PHONE = "+55 (11) 99999-0000";
 
     function reachStep3(inbound: string) {
         serve({
@@ -311,12 +314,13 @@ describe("ConnectWhatsapp real test step (WA-07)", () => {
         await waitFor(() =>
             expect(screen.getByText("Send a real test message")).toBeInTheDocument(),
         );
-        expect(screen.getAllByText(new RegExp(PHONE)).length).toBeGreaterThan(0);
+        expect(screen.getAllByText(SHOWN_PHONE).length).toBeGreaterThan(1);
         expect(
             screen.getByText(
-                "Take another phone and send a message to the connected number 5511999990000. If the assistant replies, service is working.",
+                `Take another phone and send a message to the connected number ${SHOWN_PHONE}. If the assistant replies, service is working.`,
             ),
         ).toBeInTheDocument();
+        expect(screen.queryByText(/5511999990000/)).toBeNull();
         expect(screen.getByText("The assistant ignores group messages.")).toBeInTheDocument();
         expect(
             screen.getByText("Simulation — not sent to WhatsApp"),
@@ -402,6 +406,45 @@ describe("ConnectWhatsapp real test step (WA-07)", () => {
         } finally {
             vi.useRealTimers();
         }
+    });
+});
+
+describe("ConnectWhatsapp step 1 phone tag", () => {
+    const FORMATTED = "+55 (21) 97390-0086";
+
+    afterEach(() => {
+        act(() => setLocale("en-US"));
+    });
+
+    function mountStep1(integrations: ReturnType<typeof integrationFixture>[]) {
+        serve({ integrations });
+        mount(1);
+    }
+
+    it("shows the assistant's number formatted", async () => {
+        mountStep1([integrationFixture("int_tag", "connected", "5521973900086")]);
+
+        expect(await screen.findByText(`Already uses ${FORMATTED}`)).toBeInTheDocument();
+        expect(screen.queryByText(/5521973900086/)).toBeNull();
+    });
+
+    it("shows the tag in Brazilian Portuguese", async () => {
+        act(() => setLocale("pt-BR"));
+        mountStep1([integrationFixture("int_tag_pt", "connected", "5521973900086")]);
+
+        expect(
+            await screen.findByText(ptBRWhatsapp.alreadyUses.replace("{phone}", FORMATTED)),
+        ).toBeInTheDocument();
+    });
+
+    it("prefers the connected channel when the assistant has more than one", async () => {
+        mountStep1([
+            integrationFixture("int_offline_tag", "disconnected", "552132101234"),
+            integrationFixture("int_online_tag", "connected", "5521973900086"),
+        ]);
+
+        expect(await screen.findByText(`Already uses ${FORMATTED}`)).toBeInTheDocument();
+        expect(screen.queryByText(/3210-1234/)).toBeNull();
     });
 });
 

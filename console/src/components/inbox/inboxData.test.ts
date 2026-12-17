@@ -22,6 +22,7 @@ import {
     EMPTY_INBOX_FILTERS,
     applyInboxEvent,
     buildInboxQuery,
+    conversationName,
     inboxCounts,
     partitionInbox,
     useInboxConversations,
@@ -292,5 +293,41 @@ describe("applyInboxEvent unread seam", () => {
         expect(result.current.items[0]?.unread).toBe(0);
         expect(result.current.counts?.unread).toBe(0);
         expect(api.listConversations.mock.calls.length).toBe(calls);
+    });
+});
+
+describe("conversationName", () => {
+    it("shows the peer formatted when the conversation has no client name", () => {
+        expect(
+            conversationName({ ...conversation("conv_1"), external_peer: "5521973900086" }),
+        ).toBe("+55 (21) 97390-0086");
+    });
+
+    it("prefers the client name over the peer", () => {
+        expect(
+            conversationName({
+                ...conversation("conv_1"),
+                external_peer: "5521973900086",
+                client_name: "Ana Paula",
+            }),
+        ).toBe("Ana Paula");
+    });
+
+    it.each(["123@lid", "120363000000000000@g.us", "site-peer", "11988887777"])(
+        "keeps the peer %j as it is",
+        (peer) => {
+            expect(
+                conversationName({ ...conversation("conv_1"), external_peer: peer }),
+            ).toBe(peer);
+        },
+    );
+
+    it("returns an empty string without a client name or a peer", () => {
+        expect(
+            conversationName({ ...conversation("conv_1"), external_peer: null }),
+        ).toBe("");
+        expect(
+            conversationName({ ...conversation("conv_1"), external_peer: "   " }),
+        ).toBe("");
     });
 });

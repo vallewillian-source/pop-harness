@@ -18,6 +18,7 @@ import { getManifest, type Integration, type PluginManifest } from "../../api/in
 import type { MatrixState } from "../../api/matrix";
 import type { Agent } from "../../api/agents";
 import { useI18n } from "../../i18n";
+import { formatPhone } from "../../i18n/format";
 import type { SiteConnection, WhatsappConnection } from "./channelData";
 
 type Row = { integration: Integration; agent: Agent };
@@ -293,7 +294,9 @@ export function AdvancedChannels({
                     <div className="poph-ch-adv__card-top">
                         <span className="poph-ch-adv__card-title">
                             WhatsApp
-                            {whatsappChannels[0]?.phone ? ` · ${whatsappChannels[0].phone}` : ""}
+                            {whatsappChannels[0]?.phone
+                                ? ` · ${formatPhone(whatsappChannels[0].phone)}`
+                                : ""}
                         </span>
                         <SofaStatusIndicator
                             tone={

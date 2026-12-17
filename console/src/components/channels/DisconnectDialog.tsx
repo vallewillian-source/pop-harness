@@ -1,5 +1,6 @@
 import { SofaBanner, SofaConfirmDialog } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
+import { formatPhone } from "../../i18n/format";
 import type { WhatsappConnection } from "./channelData";
 
 export type DisconnectDialogProps = {
@@ -21,7 +22,7 @@ export function DisconnectDialog({
 }: DisconnectDialogProps) {
     const { translate: t } = useI18n();
     if (connection === null) return null;
-    const phone = connection.phone || t("whatsapp.noPhone");
+    const phone = formatPhone(connection.phone) || t("whatsapp.noPhone");
 
     return (
         <SofaConfirmDialog

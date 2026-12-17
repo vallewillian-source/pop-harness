@@ -17,6 +17,7 @@ import { useNavigate } from "react-router-dom";
 import type { ReactNode } from "react";
 import type { MatrixState } from "../../api/matrix";
 import { useI18n } from "../../i18n";
+import { formatPhone } from "../../i18n/format";
 import { IconGlobe } from "../shell/icons";
 import type { I18n } from "../../i18n/types";
 import type { SiteConnection, WhatsappConnection } from "./channelData";
@@ -174,7 +175,8 @@ export function EssentialChannels({
                                 >
                                     <div className="poph-ch-card__connection-info">
                                         <span className="poph-ch-card__connection-phone">
-                                            {connection.phone || t("whatsapp.noPhone")}
+                                            {formatPhone(connection.phone) ||
+                                                t("whatsapp.noPhone")}
                                         </span>
                                         <SofaStatusIndicator tone={stateTone(connection.state)}>
                                             {stateLabel(connection.state, t)}
@@ -449,13 +451,14 @@ function WhatsappDetails({
     return (
         <>
             <p className="poph-ch-card__mobile-line">
-                {connection.phone || t("whatsapp.noPhone")} · {connection.agent.name}
+                {formatPhone(connection.phone) || t("whatsapp.noPhone")} ·{" "}
+                {connection.agent.name}
             </p>
             <div className={`poph-ch-detail ${stopped ? "poph-ch-detail--danger" : ""}`}>
             <div className="poph-ch-detail__row">
                 <span className="poph-ch-detail__label">{t("channels.numberLabel")}</span>
                 <span className="poph-ch-detail__value">
-                    {connection.phone || t("whatsapp.noPhone")}
+                    {formatPhone(connection.phone) || t("whatsapp.noPhone")}
                 </span>
             </div>
             <div className="poph-ch-detail__row">

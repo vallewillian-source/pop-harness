@@ -40,6 +40,7 @@ import { useChannelsData } from "../../components/channels/channelData";
 import { useConsoleMode } from "../../components/shell/mode";
 import { invalidateHomeData } from "../../components/shell/homeData";
 import { useI18n } from "../../i18n";
+import { formatPhone } from "../../i18n/format";
 import type { Agent } from "../../api/agents";
 import { AgentAvatar } from "../../components/agents/AgentAvatar";
 import "../../styles/channels.css";
@@ -890,7 +891,8 @@ function ChooseStep({
             </div>
             <div className="poph-ch-wiz__agents">
                 {agents.map((agent) => {
-                    const connection = channels.find((item) => item.agent.id === agent.id);
+                    const own = channels.filter((item) => item.agent.id === agent.id);
+                    const connection = own.find((item) => item.connected) ?? own[0];
                     const active = agent.id === selectedId;
                     return (
                         <button
@@ -926,7 +928,7 @@ function ChooseStep({
                             {connection !== undefined ? (
                                 <SofaTag tier="quiet">
                                     {t("whatsapp.alreadyUses", {
-                                        phone: connection.phone || t("whatsapp.noPhone"),
+                                        phone: formatPhone(connection.phone) || t("whatsapp.noPhone"),
                                     })}
                                 </SofaTag>
                             ) : (
@@ -1168,7 +1170,7 @@ function TestStep({
     onSend: () => void;
 }) {
     const { translate: t } = useI18n();
-    const shownPhone = phone || t("whatsapp.noPhone");
+    const shownPhone = formatPhone(phone) || t("whatsapp.noPhone");
     return (
         <SofaCard padding="lg" className="poph-ch-wiz__card">
             <SofaBanner
@@ -1334,7 +1336,7 @@ function DeviceSummary({
             <div className="poph-ch-wiz__divider" />
             <SummaryRow
                 label={t("whatsapp.summaryDevice")}
-                value={phone || t("whatsapp.summaryPendingDevice")}
+                value={formatPhone(phone) || t("whatsapp.summaryPendingDevice")}
             />
             <SofaBanner
                 tone="info"
@@ -1359,7 +1361,10 @@ function TestSummary({
     return (
         <SofaCard padding="lg" className="poph-ch-wiz__summary">
             <p className="poph-ch-wiz__eyebrow">{t("whatsapp.ready")}</p>
-            <SummaryRow label={t("whatsapp.connectedNumber")} value={phone} />
+            <SummaryRow
+                label={t("whatsapp.connectedNumber")}
+                value={formatPhone(phone)}
+            />
             <SummaryRow
                 label={t("whatsapp.summaryAssistant")}
                 value={agent?.name ?? ""}

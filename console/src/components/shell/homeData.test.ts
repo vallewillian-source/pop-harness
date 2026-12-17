@@ -330,6 +330,21 @@ describe("homeActivities", () => {
         expect(activities.some((item) => item.kind === "channel")).toBe(false);
     });
 
+    it("shows the channel activity with the formatted number", () => {
+        const activities = homeActivities(
+            data({
+                groups: [],
+                products: [],
+                tests: {},
+                integrations: {
+                    [agent.id]: [integration({ configuration: { phone: "5521973900086" } })],
+                },
+            }),
+        );
+        const channel = activities.find((item) => item.kind === "channel");
+        expect(channel?.subject).toBe("+55 (21) 97390-0086");
+    });
+
     it("turns a transferred conversation into an activity with the department and the client", () => {
         const activities = homeActivities(
             data({
@@ -424,5 +439,14 @@ describe("integrationPhone", () => {
     it("reads the phone from the integration configuration", () => {
         expect(integrationPhone(integration({ configuration: { phone: "123" } }))).toBe("123");
         expect(integrationPhone(integration({ configuration: {} }))).toBeUndefined();
+    });
+
+    it("formats the phone for display", () => {
+        expect(
+            integrationPhone(integration({ configuration: { phone: "5521973900086" } })),
+        ).toBe("+55 (21) 97390-0086");
+        expect(
+            integrationPhone(integration({ configuration: { phone: "(11) 99999-8888" } })),
+        ).toBe("(11) 99999-8888");
     });
 });

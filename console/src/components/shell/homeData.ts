@@ -13,6 +13,7 @@ import { listStructure, type Department } from "../../api/structure";
 import { readInstructions, type Instructions } from "../../api/instructions";
 import { getCapabilities, type Capabilities } from "../../api/capabilities";
 import { request, type Org } from "../../api/client";
+import { formatPhone } from "../../i18n/format";
 
 export const HOME_ACTIVITY_LIMIT = 3;
 
@@ -250,7 +251,7 @@ export function integrationPhone(item: Integration): string | undefined {
     const config = item.configuration;
     if (!config || typeof config !== "object") return undefined;
     const value = config["phone"] ?? config["telefone"] ?? config["number"];
-    return typeof value === "string" ? value : undefined;
+    return typeof value === "string" ? formatPhone(value) : undefined;
 }
 
 const CACHE_MS = 15_000;
