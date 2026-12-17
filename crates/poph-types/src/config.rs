@@ -47,6 +47,8 @@ pub struct HarnessConfig {
     pub avatars: AvatarsConfig,
     #[serde(default)]
     pub media: MediaConfig,
+    #[serde(default)]
+    pub auto_close: AutoCloseConfig,
 }
 
 pub const AVATAR_MAX_AGE_DAYS_CAP: u32 = 20;
@@ -964,6 +966,36 @@ impl FlowsConfig {
     }
 }
 
+pub const AUTO_CLOSE_EXCLUDED_CHANNELS: [&str; 4] = ["internal", "assistant", "test", "site"];
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct AutoCloseConfig {
+    pub enabled: bool,
+    pub interval_minutes: u32,
+    pub inactivity_minutes: u32,
+    pub max_per_cycle: u32,
+    pub channels: Vec<String>,
+}
+
+impl Default for AutoCloseConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            interval_minutes: 20,
+            inactivity_minutes: 60,
+            max_per_cycle: 500,
+            channels: vec!["whatsapp".to_owned()],
+        }
+    }
+}
+
+impl AutoCloseConfig {
+    pub fn validate(&self) -> DomainResult<()> {
+        validate_auto_close(self)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
 pub struct JevGates {
     pub g1: bool,
@@ -1234,6 +1266,7 @@ impl HarnessConfig {
         validate_flows(&self.flows)?;
         validate_avatars(&self.avatars)?;
         validate_media(&self.media)?;
+        validate_auto_close(&self.auto_close)?;
         Ok(())
     }
 
@@ -2552,6 +2585,55 @@ fn validate_flows(flows: &FlowsConfig) -> DomainResult<()> {
     Ok(())
 }
 
+fn validate_auto_close(auto_close: &AutoCloseConfig) -> DomainResult<()> {
+    if !(1..=1440).contains(&auto_close.interval_minutes) {
+        return Err(invalid(
+            "auto_close.interval_minutes",
+            "outside the range 1 to 1440",
+        ));
+    }
+    if !(1..=43200).contains(&auto_close.inactivity_minutes) {
+        return Err(invalid(
+            "auto_close.inactivity_minutes",
+            "outside the range 1 to 43200",
+        ));
+    }
+    if !(1..=10000).contains(&auto_close.max_per_cycle) {
+        return Err(invalid(
+            "auto_close.max_per_cycle",
+            "outside the range 1 to 10000",
+        ));
+    }
+    if auto_close.channels.is_empty() {
+        return Err(invalid(
+            "auto_close.channels",
+            "inform at least one channel",
+        ));
+    }
+    let mut seen = BTreeSet::new();
+    for channel in &auto_close.channels {
+        if channel.trim().is_empty() || *channel != channel.to_lowercase() {
+            return Err(invalid(
+                "auto_close.channels",
+                format!("invalid channel `{channel}`: use a lowercase name"),
+            ));
+        }
+        if AUTO_CLOSE_EXCLUDED_CHANNELS.contains(&channel.as_str()) {
+            return Err(invalid(
+                "auto_close.channels",
+                format!("channel `{channel}` is always excluded from automatic close"),
+            ));
+        }
+        if !seen.insert(channel.as_str()) {
+            return Err(invalid(
+                "auto_close.channels",
+                format!("duplicate channel `{channel}`"),
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn prefix_valid(prefix: &str) -> bool {
     (1..=12).contains(&prefix.len())
         && prefix
@@ -2807,6 +2889,131 @@ mod tests {
     #[test]
     fn defaults_are_valid() {
         assert_eq!(HarnessConfig::default().validate(), Ok(()));
+    }
+
+    #[test]
+    fn auto_close_defaults_are_disabled_with_the_documented_values() {
+        let config = AutoCloseConfig::default();
+        assert!(!config.enabled);
+        assert_eq!(config.interval_minutes, 20);
+        assert_eq!(config.inactivity_minutes, 60);
+        assert_eq!(config.max_per_cycle, 500);
+        assert_eq!(config.channels, ["whatsapp"]);
+        assert_eq!(HarnessConfig::default().auto_close, config);
+        assert_eq!(config.validate(), Ok(()));
+    }
+
+    #[test]
+    fn auto_close_partial_table_keeps_the_other_defaults() {
+        let config: AutoCloseConfig = serde_json::from_value(serde_json::json!({
+            "enabled": true,
+            "interval_minutes": 45
+        }))
+        .expect("partial auto_close table");
+        assert!(config.enabled);
+        assert_eq!(config.interval_minutes, 45);
+        assert_eq!(config.inactivity_minutes, 60);
+        assert_eq!(config.max_per_cycle, 500);
+        assert_eq!(config.channels, ["whatsapp"]);
+    }
+
+    #[test]
+    fn auto_close_zero_values_are_refused_naming_the_field() {
+        let cases: [(&str, fn(&mut AutoCloseConfig)); 3] = [
+            ("auto_close.interval_minutes", |config| {
+                config.interval_minutes = 0
+            }),
+            ("auto_close.inactivity_minutes", |config| {
+                config.inactivity_minutes = 0
+            }),
+            ("auto_close.max_per_cycle", |config| {
+                config.max_per_cycle = 0
+            }),
+        ];
+        for (field, break_it) in cases {
+            let mut cfg = HarnessConfig::default();
+            break_it(&mut cfg.auto_close);
+            match cfg.validate() {
+                Err(DomainError::Validation {
+                    field: named,
+                    reason,
+                }) => {
+                    assert_eq!(named, field);
+                    assert!(reason.contains("1 to"), "{field}: {reason}");
+                }
+                other => panic!("expected a validation error for {field}, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn auto_close_out_of_range_values_are_refused_naming_the_field() {
+        let mut cfg = HarnessConfig::default();
+        cfg.auto_close.interval_minutes = 1441;
+        match cfg.validate() {
+            Err(DomainError::Validation { field, .. }) => {
+                assert_eq!(field, "auto_close.interval_minutes")
+            }
+            other => panic!("expected a validation error, got {other:?}"),
+        }
+        let mut cfg = HarnessConfig::default();
+        cfg.auto_close.inactivity_minutes = 43_201;
+        match cfg.validate() {
+            Err(DomainError::Validation { field, .. }) => {
+                assert_eq!(field, "auto_close.inactivity_minutes")
+            }
+            other => panic!("expected a validation error, got {other:?}"),
+        }
+        let mut cfg = HarnessConfig::default();
+        cfg.auto_close.max_per_cycle = 10_001;
+        match cfg.validate() {
+            Err(DomainError::Validation { field, .. }) => {
+                assert_eq!(field, "auto_close.max_per_cycle")
+            }
+            other => panic!("expected a validation error, got {other:?}"),
+        }
+        let mut cfg = HarnessConfig::default();
+        cfg.auto_close.interval_minutes = 1440;
+        cfg.auto_close.inactivity_minutes = 43_200;
+        cfg.auto_close.max_per_cycle = 10_000;
+        assert_eq!(cfg.validate(), Ok(()));
+    }
+
+    #[test]
+    fn auto_close_channels_must_be_non_empty_lowercase_unique_and_not_excluded() {
+        let refused: Vec<Vec<String>> = vec![
+            Vec::new(),
+            vec!["WhatsApp".to_owned()],
+            vec!["whatsapp".to_owned(), "whatsapp".to_owned()],
+        ];
+        for channels in refused {
+            let mut cfg = HarnessConfig::default();
+            cfg.auto_close.channels = channels;
+            match cfg.validate() {
+                Err(DomainError::Validation { field, .. }) => {
+                    assert_eq!(field, "auto_close.channels")
+                }
+                other => panic!("expected a validation error, got {other:?}"),
+            }
+        }
+        for excluded in AUTO_CLOSE_EXCLUDED_CHANNELS {
+            let mut cfg = HarnessConfig::default();
+            cfg.auto_close.channels = vec![excluded.to_owned()];
+            match cfg.validate() {
+                Err(DomainError::Validation { field, .. }) => {
+                    assert_eq!(field, "auto_close.channels")
+                }
+                other => panic!("expected a validation error for {excluded}, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn auto_close_unknown_key_is_refused() {
+        let result = serde_json::from_value::<AutoCloseConfig>(serde_json::json!({
+            "interval": 5
+        }));
+        assert!(result.is_err(), "an unknown auto_close key must be refused");
     }
 
     #[test]

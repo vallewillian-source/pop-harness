@@ -400,6 +400,27 @@ secret_key_env = "POPH_MEDIA_S3_SECRET_KEY"
   behavior, authorization, failure texts and privacy rules are in
   [`inbox.md`](../concepts/inbox.md#6-attachments) and the routes in [`api.md`](api.md#attachments).
 
+### Automatic close (`[auto_close]`)
+
+`[auto_close]` configures the automatic closing of conversations whose customer has been inactive.
+The routine runs inside the `poph serve` process, as one of its periodic tasks: there is no external
+cron and no separate service to schedule. It is disabled by default (`enabled = false`), so nothing is
+closed until an operator turns it on, in the file or through the environment.
+
+| Key | Default | Rule |
+|---|---|---|
+| `enabled` | `false` | turns the automatic close routine on or off |
+| `interval_minutes` | `20` | minutes between cycles; 1 to 1440 (`0` is refused) |
+| `inactivity_minutes` | `60` | a conversation is eligible only when the customer's last message is older than this many minutes; 1 to 43200 (`0` is refused) |
+| `max_per_cycle` | `500` | maximum conversations closed per cycle, across all organizations; 1 to 10000 |
+| `channels` | `["whatsapp"]` | conversation channels eligible for automatic close; TOML only (no environment variable) |
+
+`channels` must be non-empty, with lowercase names and no duplicates. The channels `internal`,
+`assistant`, `test` and `site` are always excluded from automatic close: putting one of them in
+`channels` is a configuration error. Every validation failure names the field (`auto_close.channels`,
+`auto_close.interval_minutes` and so on) and refuses startup, so a bad value fails the boot instead of
+being silently ignored.
+
 ### Instance capabilities
 
 `GET /admin/v1/orgs/{org_id}/capabilities` is authenticated and org-scoped like its sibling routes. It answers
@@ -475,6 +496,10 @@ An empty variable overrides nothing.
 | `POPH_FLOWS_MAX_HEAP_RULE` | `flows.max_rule_heap` |
 | `POPH_FLOWS_MAX_DECISION_JUMPS` | `flows.max_decision_jumps` |
 | `POPH_FLOWS_CACHE_REVISIONS_MB` | `flows.revision_cache_mb` |
+| `POPH_AUTO_CLOSE_ENABLED` | `auto_close.enabled` (`true` or `false`) |
+| `POPH_AUTO_CLOSE_INTERVAL_MINUTES` | `auto_close.interval_minutes` |
+| `POPH_AUTO_CLOSE_INACTIVITY_MINUTES` | `auto_close.inactivity_minutes` |
+| `POPH_AUTO_CLOSE_MAX_PER_CYCLE` | `auto_close.max_per_cycle` |
 
 `POPH_CLUSTER` is not a field of `poph.toml`: it points to the path of the `cluster.toml` for routing between
 instances (default: `cluster.toml` in the same directory as `poph.toml`). Format and rules in `docs/concepts/cluster.md`.

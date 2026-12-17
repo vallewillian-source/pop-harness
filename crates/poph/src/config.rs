@@ -126,6 +126,26 @@ const CONFIG_VARIABLES: &[(&str, &[&str], Kind)] = &[
         &["flows", "revision_cache_mb"],
         Kind::Integer,
     ),
+    (
+        "POPH_AUTO_CLOSE_ENABLED",
+        &["auto_close", "enabled"],
+        Kind::Boolean,
+    ),
+    (
+        "POPH_AUTO_CLOSE_INTERVAL_MINUTES",
+        &["auto_close", "interval_minutes"],
+        Kind::Integer,
+    ),
+    (
+        "POPH_AUTO_CLOSE_INACTIVITY_MINUTES",
+        &["auto_close", "inactivity_minutes"],
+        Kind::Integer,
+    ),
+    (
+        "POPH_AUTO_CLOSE_MAX_PER_CYCLE",
+        &["auto_close", "max_per_cycle"],
+        Kind::Integer,
+    ),
 ];
 
 #[derive(Debug, Clone)]
@@ -482,6 +502,79 @@ mod tests {
         assert!(cfg.llm.refuse_model_turn);
         let key = llm_key(&env(&[("OTHER_KEY", "test-value")]), &cfg.llm.api_key_env);
         assert!(key.is_none(), "the key comes from the configured name");
+    }
+
+    #[test]
+    fn auto_close_environment_overrides_the_file() {
+        let path = file("[auto_close]\nenabled = true\ninterval_minutes = 30\n");
+        let environment = env(&[
+            ("POPH_AUTO_CLOSE_ENABLED", "false"),
+            ("POPH_AUTO_CLOSE_INTERVAL_MINUTES", "45"),
+            ("POPH_AUTO_CLOSE_MAX_PER_CYCLE", "900"),
+        ]);
+        let cfg = load(Some(&path), &environment).expect("loads");
+        assert!(!cfg.auto_close.enabled);
+        assert_eq!(cfg.auto_close.interval_minutes, 45);
+        assert_eq!(cfg.auto_close.inactivity_minutes, 60);
+        assert_eq!(cfg.auto_close.max_per_cycle, 900);
+        assert_eq!(cfg.auto_close.channels, ["whatsapp"]);
+    }
+
+    #[test]
+    fn auto_close_empty_environment_does_not_override_the_file() {
+        let path = file("[auto_close]\ninterval_minutes = 30\n");
+        let cfg = load(
+            Some(&path),
+            &env(&[("POPH_AUTO_CLOSE_INTERVAL_MINUTES", "  ")]),
+        )
+        .expect("loads");
+        assert_eq!(cfg.auto_close.interval_minutes, 30);
+    }
+
+    #[test]
+    fn auto_close_zero_from_environment_is_refused_naming_the_field() {
+        let cases: [(&str, &str); 3] = [
+            (
+                "POPH_AUTO_CLOSE_INTERVAL_MINUTES",
+                "auto_close.interval_minutes",
+            ),
+            (
+                "POPH_AUTO_CLOSE_INACTIVITY_MINUTES",
+                "auto_close.inactivity_minutes",
+            ),
+            ("POPH_AUTO_CLOSE_MAX_PER_CYCLE", "auto_close.max_per_cycle"),
+        ];
+        for (variable, field) in cases {
+            match load(None, &env(&[(variable, "0")])) {
+                Err(ConfigError::Validation(DomainError::Validation { field: named, .. })) => {
+                    assert_eq!(named, field)
+                }
+                other => panic!("expected validation error for {variable}, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn auto_close_excluded_channel_in_file_is_refused_naming_the_field() {
+        let path = file("[auto_close]\nchannels = [\"site\"]\n");
+        match load(Some(&path), &Environment::new()) {
+            Err(ConfigError::Validation(DomainError::Validation { field, .. })) => {
+                assert_eq!(field, "auto_close.channels")
+            }
+            other => panic!("expected validation error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn auto_close_unknown_key_in_file_is_refused() {
+        let path = file("[auto_close]\ninterval = 5\n");
+        match load(Some(&path), &Environment::new()) {
+            Err(ConfigError::Key { origin, key, .. }) => {
+                assert_eq!(origin, path.display().to_string());
+                assert_eq!(key, "auto_close.interval");
+            }
+            other => panic!("expected key error, got {other:?}"),
+        }
     }
 
     #[test]
