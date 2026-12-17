@@ -9,7 +9,9 @@ use crate::model::{
     Received, ReceivedFromDevice, ReceivedWithMessage, Role,
 };
 use crate::repos::column_id;
-use crate::repos::conversations::write_name_client;
+use crate::repos::conversations::{
+    AUTO_REOPEN_CHANNELS, ReopenOutcome, ReopenSource, reopen_conversation_conn, write_name_client,
+};
 use crate::repos::messages::Messages;
 use crate::repos::org_events::{MessageEvent, publish_conversation, publish_message};
 use crate::repos::reactions::{
@@ -874,7 +876,8 @@ impl Inbox<'_> {
                 });
             }
 
-            let conversation_id = conversation_from_contact(
+            let message_id = poph_types::MessageId::generate().to_string();
+            let (conversation_id, _resolution) = conversation_from_contact(
                 conn,
                 &text_org,
                 &text_integration,
@@ -882,13 +885,14 @@ impl Inbox<'_> {
                 &channel,
                 &peer,
                 now,
+                ReopenSource::Customer {
+                    message_id: Some(&message_id),
+                },
             )?;
 
             if let Some(name) = name_client.as_deref() {
                 write_name_without_dropping(conn, &text_org, &conversation_id, name, now);
             }
-
-            let message_id = poph_types::MessageId::generate().to_string();
             conn.execute(
                 "INSERT INTO messages
                     (id, org_id, conversation_id, direction, role, text, attachments_json,
@@ -1063,10 +1067,12 @@ impl Inbox<'_> {
                     conversation: conversation_of_text(&conversation_id)?,
                     message,
                     just_transferred: false,
+                    echo: false,
                 });
             }
 
-            let conversation = conversation_from_contact(
+            let message_id = poph_types::MessageId::generate().to_string();
+            let (conversation, resolution) = conversation_from_contact(
                 conn,
                 &text_org,
                 &text_integration,
@@ -1074,9 +1080,40 @@ impl Inbox<'_> {
                 &channel,
                 &peer,
                 now,
+                ReopenSource::Device {
+                    message_id: Some(&message_id),
+                },
             )?;
-
-            let message_id = poph_types::MessageId::generate().to_string();
+            if resolution == ContactResolution::Echo {
+                tracing::debug!(
+                    target: "poph_store",
+                    org = %text_org,
+                    conversation = %conversation,
+                    "device message treated as echo of a pending sending; nothing recorded"
+                );
+                return Ok(ReceivedFromDevice {
+                    situation: Received::Duplicate,
+                    conversation: conversation_of_text(&conversation)?,
+                    message: Message {
+                        id: message_id.parse().map_err(|_| {
+                            StoreError::Internal("message recorded without a valid id".to_owned())
+                        })?,
+                        org_id: org,
+                        conversation_id: conversation_of_text(&conversation)?,
+                        direction: Direction::Outbound,
+                        role: Role::Assistant,
+                        origin: Origin::Device,
+                        author_name: None,
+                        text: text.clone(),
+                        attachments_json: "[]".to_owned(),
+                        external_id: Some(external_id.clone()),
+                        turn_id: None,
+                        created_at: now,
+                    },
+                    just_transferred: false,
+                    echo: true,
+                });
+            }
             conn.execute(
                 "INSERT INTO messages
                     (id, org_id, conversation_id, direction, role, text, attachments_json,
@@ -1115,24 +1152,35 @@ impl Inbox<'_> {
                 )?;
             }
 
-            let just_transferred = conn
-                .execute(
-                    "UPDATE conversations
-                        SET status = 'transferred', version = version + 1,
-                            last_message_at = ?3, updated_at = ?3
-                      WHERE org_id = ?1 AND id = ?2 AND status = 'open'",
-                    params![&text_org, &conversation, now],
-                )
-                .map_err(StoreError::from)?
-                > 0;
-            if !just_transferred {
+            let just_transferred = if resolution == ContactResolution::Reopened {
                 conn.execute(
                     "UPDATE conversations SET last_message_at = ?3, updated_at = ?3
                       WHERE org_id = ?1 AND id = ?2",
                     params![&text_org, &conversation, now],
                 )
                 .map_err(StoreError::from)?;
-            }
+                true
+            } else {
+                let moved = conn
+                    .execute(
+                        "UPDATE conversations
+                        SET status = 'transferred', version = version + 1,
+                            last_message_at = ?3, updated_at = ?3
+                      WHERE org_id = ?1 AND id = ?2 AND status = 'open'",
+                        params![&text_org, &conversation, now],
+                    )
+                    .map_err(StoreError::from)?
+                    > 0;
+                if !moved {
+                    conn.execute(
+                        "UPDATE conversations SET last_message_at = ?3, updated_at = ?3
+                      WHERE org_id = ?1 AND id = ?2",
+                        params![&text_org, &conversation, now],
+                    )
+                    .map_err(StoreError::from)?;
+                }
+                moved
+            };
 
             let detail = serde_json::json!({
                 "transferiu": just_transferred,
@@ -1183,6 +1231,7 @@ impl Inbox<'_> {
                 conversation: conversation_of_text(&conversation)?,
                 message,
                 just_transferred,
+                echo: false,
             })
         })
     }
@@ -1209,6 +1258,15 @@ fn message_of_turn(
     Ok((found.len() == 1).then(|| found.remove(0)))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ContactResolution {
+    Existing,
+    Reopened,
+    Created,
+    Echo,
+}
+
+#[allow(clippy::too_many_arguments)]
 fn conversation_from_contact(
     conn: &rusqlite::Connection,
     org: &str,
@@ -1217,7 +1275,8 @@ fn conversation_from_contact(
     channel: &str,
     peer: &str,
     now: i64,
-) -> TransitionOutcome<String> {
+    source: ReopenSource<'_>,
+) -> TransitionOutcome<(String, ContactResolution)> {
     let existing: Option<String> = conn
         .query_row(
             "SELECT id FROM conversations
@@ -1230,7 +1289,39 @@ fn conversation_from_contact(
         .optional()
         .map_err(StoreError::from)?;
     if let Some(id) = existing {
-        return Ok(id);
+        return Ok((id, ContactResolution::Existing));
+    }
+    let closed: Option<(String, String, String)> = conn
+        .query_row(
+            "SELECT id, agent_id, channel FROM conversations INDEXED BY ix_conversations_org_peer_id
+              WHERE org_id = ?1 AND integration_id = ?2 AND external_peer = ?3
+                AND status = 'closed'
+              ORDER BY updated_at DESC, id LIMIT 1",
+            params![org, integration, peer],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    if let Some((candidate, candidate_agent, candidate_channel)) = closed {
+        if matches!(source, ReopenSource::Device { .. })
+            && has_pending_or_sending_outbox(conn, org, &candidate)?
+        {
+            return Ok((candidate, ContactResolution::Echo));
+        }
+        if candidate_agent == agent && AUTO_REOPEN_CHANNELS.contains(&candidate_channel.as_str()) {
+            match reopen_conversation_conn(conn, org, &candidate, source, now, false)? {
+                ReopenOutcome::Reopened { .. } => {
+                    return Ok((candidate, ContactResolution::Reopened));
+                }
+                ReopenOutcome::NotReopened => {}
+            }
+        }
     }
     let id = ConversationId::generate().to_string();
     conn.execute(
@@ -1246,7 +1337,22 @@ fn conversation_from_contact(
     )
     .map_err(StoreError::from)?;
     super::cases::create_case_for_conversation(conn, org, &id, agent, channel, Some(peer), now)?;
-    Ok(id)
+    Ok((id, ContactResolution::Created))
+}
+
+fn has_pending_or_sending_outbox(
+    conn: &rusqlite::Connection,
+    org: &str,
+    conversation: &str,
+) -> TransitionOutcome<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM outbox
+                        WHERE org_id = ?1 AND conversation_id = ?2
+                          AND state IN ('pending', 'sending'))",
+        params![org, conversation],
+        |row| row.get::<_, bool>(0),
+    )
+    .map_err(StoreError::from)
 }
 
 fn conversation_of_text(value: &str) -> TransitionOutcome<ConversationId> {

@@ -746,6 +746,9 @@ fn receive_from_device(
             },
         )
         .map_err(|error| store_failure("device message", &error))?;
+    if received.echo {
+        return Ok(Json(json!({"received": true, "effect": "echo"})));
+    }
     let _ = state.avatar_sync.request(
         channel.org,
         channel.integration,

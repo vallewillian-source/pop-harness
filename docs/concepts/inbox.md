@@ -605,8 +605,10 @@ defaults, ranges, excluded channels and environment overrides are in
   incremented, the Case closed with `closed_by = 'system'` (active flow executions abandoned), a
   `system`/`auto_close` audit row and one `conversation.updated` event, so the list, the counters (`counts.mine`
   already excludes `closed`) and an open conversation in the Console reflect it at once. **No message is sent
-  to the customer**: automatic close creates no outbox item, no message and no push. `closed` is terminal and
-  does not reopen; the customer's next message opens a new conversation with a new Case.
+  to the customer**: automatic close creates no outbox item, no message and no push. `closed` is not terminal:
+  the customer's next message reopens the same conversation (and its Case) on the WhatsApp intake path — see
+  [`input-and-output.md`](input-and-output.md) §9 — and the fresh customer message keeps the next cycles from
+  closing it again.
 - **Operation.** Enable, tune or disable with `[auto_close]` in `poph.toml` or the auto-close variables
   of the `poph serve` process environment and a restart — nothing to rebuild, and no per-org
   configuration. In a container the variables go in the container environment and the cycle logs go to
