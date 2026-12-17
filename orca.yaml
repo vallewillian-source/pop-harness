@@ -1,0 +1,2 @@
+scripts:
+  archive: ./scripts/orca-archive.sh
