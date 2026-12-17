@@ -36,7 +36,8 @@ pub use integration::{
     StateEvent,
 };
 pub use metrics::{
-    AvatarMetrics, BaseMetrics, Counter, EvolutionOperationMetrics, Gauge, Histogram, Registry,
+    AutoCloseMetrics, AvatarMetrics, BaseMetrics, Counter, EvolutionOperationMetrics, Gauge,
+    Histogram, Registry,
 };
 pub use prompt_locale::PromptLocale;
 pub use secret::{Secret, Sensitive};

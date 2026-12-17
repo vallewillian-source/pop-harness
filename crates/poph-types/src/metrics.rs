@@ -309,6 +309,7 @@ pub struct BaseMetrics {
     pub avatars: AvatarMetrics,
     pub evolution_operations: EvolutionOperationMetrics,
     pub media: MediaMetrics,
+    pub auto_close: AutoCloseMetrics,
 }
 
 pub const MEDIA_STORE_OPERATIONS: [&str; 6] =
@@ -426,6 +427,37 @@ impl MediaMetrics {
 
     pub fn set_pending_uploads(&self, count: i64) {
         self.pending_uploads.set(count);
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct AutoCloseMetrics {
+    pub conversations_total: Counter,
+    pub cycles_total: Counter,
+    pub cycle_failures_total: Counter,
+    pub last_cycle_duration_seconds: Gauge,
+}
+
+impl AutoCloseMetrics {
+    pub fn register(registration: &Registry) -> DomainResult<Self> {
+        Ok(Self {
+            conversations_total: registration.counter(
+                "poph_auto_close_conversations_total",
+                "Conversations closed automatically after customer inactivity.",
+            )?,
+            cycles_total: registration.counter(
+                "poph_auto_close_cycles_total",
+                "Automatic close cycles executed.",
+            )?,
+            cycle_failures_total: registration.counter(
+                "poph_auto_close_cycle_failures_total",
+                "Automatic close cycles that ended with at least one failure.",
+            )?,
+            last_cycle_duration_seconds: registration.gauge(
+                "poph_auto_close_last_cycle_duration_seconds",
+                "Duration of the last automatic close cycle, in seconds.",
+            )?,
+        })
     }
 }
 
@@ -647,6 +679,7 @@ impl BaseMetrics {
             avatars: AvatarMetrics::register(registration)?,
             evolution_operations: EvolutionOperationMetrics::register(registration)?,
             media: MediaMetrics::register(registration)?,
+            auto_close: AutoCloseMetrics::register(registration)?,
         })
     }
 }
@@ -840,6 +873,25 @@ mod media_metrics_tests {
             text.contains("poph_media_uploads_total{source=\"reconciler\",outcome=\"ok\"} 1\n")
         );
         assert!(text.contains("poph_media_pending_uploads 7\n"));
+    }
+
+    #[test]
+    fn base_catalog_registers_auto_close_metrics() {
+        let registration = Registry::new();
+        let base = BaseMetrics::register(&registration).expect("catalogue registers");
+        base.auto_close.conversations_total.increment(3);
+        base.auto_close.cycles_total.increment(2);
+        base.auto_close.cycle_failures_total.increment(1);
+        base.auto_close.last_cycle_duration_seconds.set(4);
+        let text = registration.render();
+        assert!(text.contains("# TYPE poph_auto_close_conversations_total counter\n"));
+        assert!(text.contains("# TYPE poph_auto_close_cycles_total counter\n"));
+        assert!(text.contains("# TYPE poph_auto_close_cycle_failures_total counter\n"));
+        assert!(text.contains("# TYPE poph_auto_close_last_cycle_duration_seconds gauge\n"));
+        assert!(text.contains("poph_auto_close_conversations_total 3\n"));
+        assert!(text.contains("poph_auto_close_cycles_total 2\n"));
+        assert!(text.contains("poph_auto_close_cycle_failures_total 1\n"));
+        assert!(text.contains("poph_auto_close_last_cycle_duration_seconds 4\n"));
     }
 
     #[test]
