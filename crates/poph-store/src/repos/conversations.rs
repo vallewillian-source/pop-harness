@@ -343,7 +343,8 @@ fn counters_sql(org: String, filter: &FilterConversations, actor: &str) -> (Stri
                                   THEN 1 ELSE 0 END), 0),
                 COALESCE(SUM(CASE WHEN status = 'open' AND assignee_id IS NULL
                                   THEN 1 ELSE 0 END), 0),
-                COALESCE(SUM(CASE WHEN {unread} THEN 1 ELSE 0 END), 0)
+                COALESCE(SUM(CASE WHEN {unread} THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN status = 'closed' THEN 1 ELSE 0 END), 0)
            FROM conversations
           WHERE {}",
         conditions.join(" AND ")
@@ -356,7 +357,7 @@ fn counters_from_conn(
     sql: &str,
     values: &[ValueSql],
 ) -> TransitionOutcome<InboxCounts> {
-    let (all, queue, mine, ai, unread): (i64, i64, i64, i64, i64) = conn
+    let (all, queue, mine, ai, unread, closed): (i64, i64, i64, i64, i64, i64) = conn
         .query_row(sql, rusqlite::params_from_iter(values.iter()), |row| {
             Ok((
                 row.get(0)?,
@@ -364,6 +365,7 @@ fn counters_from_conn(
                 row.get(2)?,
                 row.get(3)?,
                 row.get(4)?,
+                row.get(5)?,
             ))
         })
         .map_err(StoreError::from)?;
@@ -374,6 +376,7 @@ fn counters_from_conn(
         mine: count(mine),
         ai: count(ai),
         unread: count(unread),
+        closed: count(closed),
     })
 }
 

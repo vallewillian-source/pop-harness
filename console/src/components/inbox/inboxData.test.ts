@@ -52,7 +52,7 @@ function page(items: InboxConversation[], unread: number): InboxPage {
     return {
         items,
         next_cursor: null,
-        counts: { all: items.length, queue: 0, mine: 0, ai: 0, unread },
+        counts: { all: items.length, queue: 0, mine: 0, ai: 0, unread, closed: 0 },
     };
 }
 
@@ -80,6 +80,16 @@ describe("mine scope and closed conversations", () => {
             assignee: "me",
             status: "closed",
         });
+    });
+
+    it("sends status=closed in the closed scope", () => {
+        expect(buildInboxQuery({ ...EMPTY_INBOX_FILTERS, scope: "closed" })).toMatchObject({
+            status: "closed",
+        });
+    });
+
+    it("counts closed conversations in the fallback counter", () => {
+        expect(inboxCounts([openMine, closedMine], "actor_1").closed).toBe(1);
     });
 
     it("counts a closed assigned conversation in neither mine nor the mine group", () => {
@@ -151,7 +161,7 @@ describe("applyInboxEvent unread seam", () => {
     function state(): InboxListState {
         return {
             items: [conversation("conv_1", 2), conversation("conv_2", 0)],
-            counts: { all: 2, queue: 0, mine: 0, ai: 2, unread: 1 },
+            counts: { all: 2, queue: 0, mine: 0, ai: 2, unread: 1, closed: 0 },
             nextCursor: null,
         };
     }

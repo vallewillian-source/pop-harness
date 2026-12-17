@@ -140,7 +140,7 @@ const PAGE = {
 
 const CLOSED_PAGE = {
     items: [CLOSED_TODAY, CLOSED_YESTERDAY],
-    counts: { all: 6, queue: 0, mine: 0, ai: 0, unread: 0 },
+    counts: { all: 6, queue: 0, mine: 0, ai: 0, unread: 0, closed: 0 },
     next_cursor: null,
 };
 
@@ -418,7 +418,7 @@ describe("Inbox list", () => {
     });
 
     it("shows the welcome state when the organization has no conversation", async () => {
-        installPage({ items: [], counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: 0 }, next_cursor: null });
+        installPage({ items: [], counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: 0, closed: 0 }, next_cursor: null });
         build();
 
         expect(
@@ -432,7 +432,7 @@ describe("Inbox list", () => {
 
     it("sends an administrator from the welcome state to the channels", async () => {
         access.canAdmin = true;
-        installPage({ items: [], counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: 0 }, next_cursor: null });
+        installPage({ items: [], counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: 0, closed: 0 }, next_cursor: null });
         build();
 
         fireEvent.click(await screen.findByRole("button", { name: "See channels" }));
@@ -467,7 +467,7 @@ describe("Inbox list", () => {
         const user = userEvent.setup();
         const server = installPage({
             items: [],
-            counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: 0 },
+            counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: 0, closed: 0 },
             next_cursor: null,
         });
         const { container } = build();
@@ -500,7 +500,7 @@ describe("Inbox list", () => {
         });
         installPage({
             items: [closedMine],
-            counts: { all: 1, queue: 0, mine: 1, ai: 0, unread: 0 },
+            counts: { all: 1, queue: 0, mine: 1, ai: 0, unread: 0, closed: 0 },
             next_cursor: null,
         });
         build();
@@ -524,7 +524,7 @@ describe("Inbox list", () => {
         });
         installPage({
             items: [ACTIVE_HUMAN, closedMine],
-            counts: { all: 2, queue: 0, mine: 1, ai: 0, unread: 0 },
+            counts: { all: 2, queue: 0, mine: 1, ai: 0, unread: 0, closed: 0 },
             next_cursor: null,
         });
         build();
@@ -594,7 +594,7 @@ describe("Inbox list", () => {
         const user = userEvent.setup();
         installPage({
             items: [],
-            counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: 0 },
+            counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: 0, closed: 0 },
             next_cursor: null,
         });
         const { container } = build();
@@ -618,7 +618,7 @@ describe("Inbox list", () => {
         const user = userEvent.setup();
         installPage({
             items: [],
-            counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: 0 },
+            counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: 0, closed: 0 },
             next_cursor: null,
         });
         const { container } = build();
@@ -637,11 +637,29 @@ describe("Inbox list", () => {
         expect(await screen.findByText("Customer conversations land here")).toBeInTheDocument();
     });
 
+    it("shows the closed empty state from the closed tab", async () => {
+        const user = userEvent.setup();
+        installPage({
+            items: [],
+            counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: 0, closed: 0 },
+            next_cursor: null,
+        });
+        build();
+
+        await screen.findByText("Customer conversations land here");
+        await user.click(screen.getByRole("tab", { name: /Closed/ }));
+
+        expect(
+            await screen.findByRole("heading", { name: "No closed conversation" }),
+        ).toBeInTheDocument();
+        expect(screen.getByText(/Nothing has been closed yet/)).toBeInTheDocument();
+    });
+
     it("shows the closed empty state with the welcome pattern and its own texts", async () => {
         const user = userEvent.setup();
         installPage({
             items: [],
-            counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: 0 },
+            counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: 0, closed: 0 },
             next_cursor: null,
         });
         const { container } = build();
@@ -747,7 +765,7 @@ describe("Inbox list", () => {
         });
         const page = {
             items: [avatarItem],
-            counts: { all: 1, queue: 0, mine: 0, ai: 1, unread: 0 },
+            counts: { all: 1, queue: 0, mine: 0, ai: 1, unread: 0, closed: 0 },
             next_cursor: null,
         };
         const server = new FakeServer()
@@ -830,7 +848,7 @@ describe("Inbox list", () => {
         });
         const page = {
             items: [siteItem],
-            counts: { all: 1, queue: 0, mine: 0, ai: 1, unread: 0 },
+            counts: { all: 1, queue: 0, mine: 0, ai: 1, unread: 0, closed: 0 },
             next_cursor: null,
         };
         const server = new FakeServer()

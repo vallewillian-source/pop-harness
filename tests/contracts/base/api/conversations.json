@@ -73,7 +73,8 @@
       "queue": 0,
       "mine": 0,
       "ai": 2,
-      "unread": 2
+      "unread": 2,
+      "closed": 0
     }
   }
 }

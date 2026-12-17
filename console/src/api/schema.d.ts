@@ -2414,6 +2414,8 @@ export interface components {
             /** Format: int64 */
             all: number;
             /** Format: int64 */
+            closed: number;
+            /** Format: int64 */
             mine: number;
             /** Format: int64 */
             queue: number;

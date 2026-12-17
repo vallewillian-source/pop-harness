@@ -299,6 +299,10 @@ fn conversations_operation_team_counts_humans_and_the_actor() {
         inbox.mine, 1,
         "the inbox counter excludes the closed conversation assigned to the actor"
     );
+    assert_eq!(
+        inbox.closed, 1,
+        "the closed counter includes the closed conversation"
+    );
 }
 
 #[test]

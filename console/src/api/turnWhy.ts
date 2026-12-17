@@ -156,14 +156,20 @@ export function readTurnRetrieved(value: unknown): TurnRetrieved {
                 "unit": text(item["unit"]) ?? "",
                 "conditions": text(item["conditions"]) ?? "",
             });
-        } else if (item.kind === "passage" || text(item["title"]) !== null) {
+        } else if (
+            item.kind === "passage" ||
+            text(item["title"]) !== null ||
+            text(item["titulo"]) !== null
+        ) {
+            const title = text(item["title"]) ?? text(item["titulo"]);
+            if (title === null) continue;
             excerpts.push({
                 item: text(item["item"]),
-                "title": text(item["title"]) ?? translate("testChat.snippetWithoutTitle"),
-                "group": text(item["group"]) ?? "",
+                title,
+                "group": text(item["group"]) ?? text(item["grupo"]) ?? "",
                 text: text(item.text) ?? "",
-                "similarity": number(item["similarity"]),
-                "relevance": number(item["relevance"]),
+                "similarity": number(item["similarity"]) ?? number(item["similaridade"]),
+                "relevance": number(item["relevance"]) ?? number(item["relevancia"]),
             });
         }
     }

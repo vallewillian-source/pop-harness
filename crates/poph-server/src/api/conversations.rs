@@ -515,6 +515,7 @@ pub struct ConversationCountsJson {
     pub mine: u64,
     pub ai: u64,
     pub unread: u64,
+    pub closed: u64,
 }
 
 impl From<poph_store::InboxCounts> for ConversationCountsJson {
@@ -525,6 +526,7 @@ impl From<poph_store::InboxCounts> for ConversationCountsJson {
             mine: counts.mine,
             ai: counts.ai,
             unread: counts.unread,
+            closed: counts.closed,
         }
     }
 }
