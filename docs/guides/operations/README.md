@@ -61,6 +61,7 @@ General rules:
 - [Runbooks 7 and 8 — Install a flow; when a flow does not start](install-a-flow.md)
 - [Runbook 9 — Build the ARM64 binary](build-arm64.md)
 - [Runbook 10 — Matrix acceptance script](matrix-acceptance.md)
+- [Runbook 11 — Automatic close of inactive conversations](auto-close.md)
 
 ---
 
