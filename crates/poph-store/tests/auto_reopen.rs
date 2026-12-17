@@ -866,11 +866,11 @@ fn publish_true_emits_one_conversation_updated_and_assignment_changed_only_on_ch
         .expect("lists the org events");
     let updated = events
         .iter()
-        .filter(|event| {
+        .rev()
+        .find(|event| {
             event.conversation_id == Some(assigned_closed.id)
                 && event.kind == "conversation.updated"
         })
-        .next_back()
         .expect("the reopening update event");
     let payload: serde_json::Value = serde_json::from_str(&updated.payload).expect("event payload");
     assert_eq!(payload["status"], "open");
