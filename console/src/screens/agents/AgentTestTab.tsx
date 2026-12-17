@@ -20,6 +20,7 @@ import {
     type TestConversation,
     type TestHistory,
     type TestMessage,
+    type TestMessageEventData,
     type TestTurn,
     type TurnEvent,
 } from "../../api/testChat";
@@ -119,6 +120,7 @@ export function AgentTestTab() {
     const [turn, setTurn] = useState<StreamingTurn | null>(null);
     const [cancelled, setCancelled] = useState(false);
     const [notice, setNotice] = useState<Notice>(null);
+    const [reopenedNotice, setReopenedNotice] = useState(false);
     const [reopening, setReopening] = useState(false);
 
     const [whyId, setWhyId] = useState<string | null>(null);
@@ -181,6 +183,7 @@ export function AgentTestTab() {
             setHistoryError(null);
             setTurn(null);
             setNotice(null);
+            setReopenedNotice(false);
             setSending(false);
             setDraft("");
             setFiles([]);
@@ -269,6 +272,11 @@ export function AgentTestTab() {
     const handleEvent = (event: TurnEvent) => {
         const data = fields(event);
         switch (event.kind) {
+            case "mensagem": {
+                const payload = data as TestMessageEventData;
+                if (payload.reopened === true) setReopenedNotice(true);
+                break;
+            }
             case "texto": {
                 const delta = text(data.delta) ?? "";
                 setTurn((current) =>
@@ -364,6 +372,7 @@ export function AgentTestTab() {
         setDraftError(null);
         setFileError(null);
         setNotice(null);
+        setReopenedNotice(false);
         setCancelled(false);
         setDraft("");
         setFiles([]);
@@ -674,6 +683,14 @@ export function AgentTestTab() {
                                 >
                                     {translate("agentTestTab.reopen")}
                                 </SofaButton>
+                            </div>
+                        )}
+
+                        {reopenedNotice && (
+                            <div className="poph-tst__reopened">
+                                <SofaBanner tone="info">
+                                    {translate("testChat.reopenedNotice")}
+                                </SofaBanner>
                             </div>
                         )}
 

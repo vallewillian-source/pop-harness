@@ -613,6 +613,9 @@ cannot read that configuration.
 - **Transferred.** A conversation with status `transferred` shows the notice "Service transferred to a person"
  ("service transferred to a person"), blocks the sending and offers "Reopen the AI service in this conversation"
  ("reopen the AI service in this conversation").
+- **Closed.** A conversation with status `closed` shows the normal composer. Sending a message reopens it and
+ the AI answers; when the first `message` event reports `reopened: true`, the screen shows the notice
+ "Conversation reopened. The AI will reply." above the log, until the next send or conversation change.
 - **Changing conversation.** Clicking another conversation in the middle of a turn aborts the turn of the previous one
  (the server cancels) and clears the draft and the attachments. Nothing of the old turn enters the new conversation:
  the answers of a turn are only applied if the conversation is still the one of the screen.
@@ -627,7 +630,7 @@ pieces waits for the blank line that closes it. `ping` and comments are ignored.
 
 | Event | What the screen does |
 | --- | --- |
-| `message` | confirms what was written (nothing more on the screen) |
+| `message` | confirms what was written; with `reopened: true` it shows the reopened notice above the log |
 | `start` | opens the turn (nothing more on the screen) |
 | `text` | adds `delta` to the agent balloon |
 | `base` | shows the number of excerpts of the base |
@@ -919,6 +922,10 @@ channels screen; the Inbox itself never reads the Matrix module.
  actor level; each action is disabled while the request runs. The composer sends
  `POST …/conversations/{id}/messages` with a `client_message_id` generated for the attempt, so a retry is
  idempotent, and the selected attachments as `attachment_ids`.
+- A `closed` conversation on an auto-reopen channel (`whatsapp`, `site`, `test`) keeps the composer enabled for an
+ actor who can reply and take over, with the button "Send and reopen": sending reopens the conversation and assigns
+ it to the sender (`reopened: true` in the response), and the screen announces "Conversation reopened and assigned
+ to you". A `viewer` and a `closed` conversation on another channel keep the locked composer.
 - `useOrgEvents` keeps the conversation current: `message.created` appends, `conversation.updated` and
  `assignment.changed` refresh the header and the controls, `read.updated` refreshes the unread counter. The hook
  reconnects with backoff and resumes from the last `seq` through `Last-Event-ID`.

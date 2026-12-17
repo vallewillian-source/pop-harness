@@ -505,7 +505,7 @@ pub async fn send_message(
     }
     let (attachments, received) = receive_files(&state, org, file).await?;
 
-    let message = state.store.messages().write_with_attachments(
+    let (message, reopened) = state.store.messages().write_with_attachments_reopened(
         org,
         NewMessage {
             conversation_id,
@@ -559,7 +559,7 @@ pub async fn send_message(
         }
     });
 
-    let first = message_event(conversation_id, message.id, &text, &received);
+    let first = message_event(conversation_id, message.id, &text, &received, reopened);
     let flow_of_event = stream::unfold(
         (rx, guard, Some(first), 0u64),
         |(mut rx, guard, initial, mut seq)| async move {
@@ -763,6 +763,7 @@ fn message_event(
     message: MessageId,
     text: &str,
     received: &[Value],
+    reopened: bool,
 ) -> Event {
     Event::default()
         .event("mensagem")
@@ -771,6 +772,7 @@ fn message_event(
             "message_id": message.to_string(),
             "text": text,
             "attachments": received,
+            "reopened": reopened,
         }))
         .unwrap_or_else(|_| Event::default().event("mensagem").data("{}"))
 }
