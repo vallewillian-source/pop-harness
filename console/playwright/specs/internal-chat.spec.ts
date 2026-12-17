@@ -169,9 +169,11 @@ test("[INT-02] live unread badge divider attachment and read receipt across two 
 
     const first = `int02 first ${suffix}`;
     const second = `int02 second ${suffix}`;
+    await expect(bobSide.page.conversationLink(alice.name)).toBeVisible({ timeout: 30_000 });
     await aliceSide.page.sendMessage(first);
     await aliceSide.page.expectMessageVisible(first);
     await bobSide.page.expectUnread(alice.name, 1);
+    await expect(bobSide.page.page.getByText(first)).toBeVisible({ timeout: 30_000 });
     await aliceSide.page.sendMessage(second);
     await aliceSide.page.expectMessageVisible(second);
     await bobSide.page.expectUnread(alice.name, 2);
