@@ -38,6 +38,9 @@ const workersFromEnv = Number.parseInt(process.env.POPH_E2E_WORKERS ?? "", 10);
 const bundled = process.env.POPH_E2E_BROWSER === "bundled";
 
 export default defineConfig({
+    globalSetup: "./global-setup.ts",
+    globalTeardown: "./global-teardown.ts",
+    timeout: 300_000,
     testDir: "specs",
     testMatch: "**/*.spec.ts",
     retries: 0,
