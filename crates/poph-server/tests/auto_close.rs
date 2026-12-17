@@ -321,7 +321,7 @@ fn cycle_closes_eligible_in_two_orgs_and_respects_max_per_cycle() {
 
     let first: AutoCloseReport = run_cycle(&c.store, &c.config.auto_close, &metrics);
     assert_eq!(first.closed, 3, "{first:?}");
-    assert_eq!(first.candidates, 3, "{first:?}");
+    assert_eq!(first.candidates, 4, "{first:?}");
     assert!(first.capped, "{first:?}");
     assert_eq!(first.failures, 0, "{first:?}");
     assert_eq!(first.orgs, 2, "{first:?}");

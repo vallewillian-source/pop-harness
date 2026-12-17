@@ -45,9 +45,14 @@ pub fn start(state: &ServerState) -> Option<JoinHandle<()>> {
             let store = Arc::clone(&state.store);
             let config = state.config.auto_close.clone();
             let metrics = state.metrics.auto_close.clone();
-            match tokio::task::spawn_blocking(move || run_cycle(&store, &config, &metrics)).await {
+            let cycle_metrics = metrics.clone();
+            match tokio::task::spawn_blocking(move || run_cycle(&store, &config, &cycle_metrics))
+                .await
+            {
                 Ok(_) => {}
                 Err(error) => {
+                    metrics.cycles_total.increment(1);
+                    metrics.cycle_failures_total.increment(1);
                     tracing::error!(
                         target: "poph_server::auto_close",
                         reason = %error,
@@ -100,10 +105,11 @@ pub fn run_cycle(
             let remaining = config
                 .max_per_cycle
                 .saturating_sub(u32::try_from(report.closed).unwrap_or(u32::MAX));
+            let limit = remaining.saturating_add(1);
             let candidates =
                 match store
                     .auto_close()
-                    .candidates(org.id, cutoff, &config.channels, remaining)
+                    .candidates(org.id, cutoff, &config.channels, limit)
                 {
                     Ok(candidates) => candidates,
                     Err(error) => {
@@ -118,7 +124,6 @@ pub fn run_cycle(
                     }
                 };
             report.candidates += candidates.len();
-            let limit_bound = candidates.len() == remaining as usize && remaining > 0;
             for candidate in candidates {
                 if report.closed >= max_per_cycle {
                     report.capped = true;
@@ -144,10 +149,6 @@ pub fn run_cycle(
                         );
                     }
                 }
-            }
-            if limit_bound && report.closed >= max_per_cycle {
-                report.capped = true;
-                break 'orgs;
             }
         }
         if page_len < ORG_PAGE_LIMIT as usize {

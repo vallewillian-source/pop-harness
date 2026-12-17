@@ -686,7 +686,7 @@ the same name again is an error. The catalog and what each metric means are in [
 The automatic close loop registers `poph_auto_close_conversations_total` (conversations it closed),
 `poph_auto_close_cycles_total` (cycles executed), `poph_auto_close_cycle_failures_total` (cycles that ended
 with at least one failure) and `poph_auto_close_last_cycle_duration_seconds` (duration of the last cycle,
-in seconds).
+in whole seconds, so a sub-second cycle reads 0; the cycle log carries `duration_ms`).
 
 ## Tests
 
