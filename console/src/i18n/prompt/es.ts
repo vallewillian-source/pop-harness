@@ -22,7 +22,7 @@ export const esPromptText: PromptText = {
     fallbackSayDontKnow:
         "Si no sabe, diga que no sabe y registre la pregunta.",
     fallbackTransfer:
-        "Deje que el sistema decida la derivación; usted solo acoge al cliente.",
+        "Si no puede resolverlo con seguridad, transfiera la conversación al equipo con la herramienta de transferencia.",
     fallbackEscalate:
         "Registre la necesidad de supervisión en un comentario interno.",
     scopeHeading: "## Alcance",
