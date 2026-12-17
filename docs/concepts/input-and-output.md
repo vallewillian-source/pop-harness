@@ -197,14 +197,38 @@ There is no simulation.
 
 ## 9. Closed conversation and the next message
 
-Closing a conversation (`POST …/conversations/{id}/close`) changes its status to `closed`. It stops receiving messages
-and stops counting as an active service. When the customer writes again, the intake only looks for `open` or
-`transferred` conversations of the same channel and contact. If it finds none, it opens a new conversation, with the
-integration's agent and an empty history. The closed conversation stays in the database, with its messages, and is
-not reopened.
+Closing a conversation (`POST …/conversations/{id}/close`) changes its status to `closed` and stops counting as an
+active service. A closed conversation is not terminal: the next eligible customer message reopens it, in the same
+write transaction as the message.
 
-Proof: `message_after_closure_opens_new_conversation` in `crates/poph-server/tests/api.rs`. The behavior already
-existed (the search in `boxes.rs` filters `status IN ('open', 'transferred')`); MX-06 only documents it and proves it.
+The intake (`conversation_from_contact` in `crates/poph-store/src/repos/boxes.rs`) resolves the contact in this
+order:
+
+1. an `open` or `transferred` conversation of the same integration and contact, reused as today;
+2. otherwise, the most recent `closed` conversation of the same integration and contact — reopened when its
+   `agent_id` is still the integration's current agent and its channel is one of `whatsapp`, `site` or `test`
+   (the allowlist in `docs/reference/data.md`). The reopening reuses the conversation id, moves the conversation to
+   `open` with no assignee, reopens its Case and writes one `reopen` audit row (`system`/`auto_reopen`) with
+   `publish = false`, so the intake still publishes exactly one `conversation.updated` at the end;
+3. otherwise, a new conversation with a new Case, as before. This covers a different current agent (the closed
+   conversation keeps its old agent and stays closed) and channels outside the allowlist.
+
+A message typed on the device (`receive_from_device`, `from_me`) reopens the closed candidate as `transferred`
+with no assignee instead, keeping the `device_takeover` audit. Its echo guard runs before the reopening: when the
+closed candidate still has an `outbox` item in `pending` or `sending`, the device message is our own sending coming
+back, so nothing is recorded, nothing is reopened or created, and the intake answers as a duplicate echo
+(`{"received": true, "effect": "echo"}`).
+
+Duplicate webhook deliveries never reopen twice: the `inbox` insert is ignored first, so a redelivery returns
+before any reopening and writes no second audit row. After a customer reopening, `last_message_at` is the new
+message time, so an auto-close cycle right after does not close the conversation again.
+
+Proof: `crates/poph-store/tests/auto_reopen_inbound.rs` (same id, most recent of two closed, changed agent,
+duplicate delivery, auto-closed conversation, existing `transferred`),
+`crates/poph-store/tests/device_message.rs` (device reopening and echo guard),
+`message_after_closure_reopens_conversation` in `crates/poph-server/tests/api.rs` and
+`closed_conversation_reopens_and_turn_replies` in `crates/poph-server/tests/turn_whatsapp.rs` (the turn runs on the
+reopened conversation instead of being skipped).
 
 ## 10. The human attendant's reply
 

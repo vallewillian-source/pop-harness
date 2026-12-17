@@ -710,6 +710,80 @@ async fn transferred_conversation_does_not_reply_and_closes_with_reason() {
 }
 
 #[tokio::test]
+async fn closed_conversation_reopens_and_turn_replies() {
+    let scenario = Scenario::new("reaberta").await;
+    let server = scenario
+        .start(vec![response(REPLY), response("the reopened reply")], true)
+        .await;
+
+    server.webhook(text_event("MSG-REOPEN-1", QUESTION)).await;
+    wait("the first reply goes out", || {
+        scenario.outputs(OutboxState::Sent) == 1
+    })
+    .await;
+
+    let conversation = scenario.conversation().expect("the conversation exists");
+    let current = scenario
+        .store
+        .conversations()
+        .get(scenario.org, conversation)
+        .expect("reads the conversation");
+    scenario
+        .store
+        .conversations()
+        .change_status(
+            scenario.org,
+            conversation,
+            current.version,
+            ConversationStatus::Closed,
+            None,
+        )
+        .expect("closes the conversation");
+
+    let (status, _) = server
+        .webhook(text_event("MSG-REOPEN-2", "are you still there?"))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    wait("the reply to the reopened conversation goes out", || {
+        scenario.outputs(OutboxState::Sent) == 2
+    })
+    .await;
+
+    assert_eq!(
+        scenario.conversation(),
+        Some(conversation),
+        "the same conversation was reused"
+    );
+    let listed = scenario
+        .store
+        .conversations()
+        .list(scenario.org, None, Page::with_limit(10))
+        .expect("lists the conversations");
+    assert_eq!(listed.len(), 1, "no new conversation was created");
+    let after = scenario
+        .store
+        .conversations()
+        .get(scenario.org, conversation)
+        .expect("reads the conversation");
+    assert_eq!(after.status, ConversationStatus::Open);
+    assert_eq!(
+        server.llm_received(),
+        2,
+        "the turn ran again after reopening"
+    );
+    assert_eq!(
+        scenario.stored_replies(),
+        vec![REPLY.to_owned(), "the reopened reply".to_owned()]
+    );
+    let turns = scenario.turns();
+    assert_eq!(turns.len(), 2);
+    assert_eq!(turns[1].state, TurnState::Completed);
+    assert_eq!(scenario.pending_inputs(), 0);
+
+    server.disable().await;
+}
+
+#[tokio::test]
 async fn device_message_is_not_answered_by_agent() {
     let scenario = Scenario::new("device").await;
     scenario

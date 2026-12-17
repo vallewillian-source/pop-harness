@@ -770,6 +770,9 @@ fn receive_from_device(
 }
 
 fn device_response(received: &ReceivedFromDevice) -> Value {
+    if received.echo {
+        return json!({"received": true, "effect": "echo"});
+    }
     json!({
         "received": true,
         "effect": "device",

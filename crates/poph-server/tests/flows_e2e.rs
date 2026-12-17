@@ -738,7 +738,7 @@ async fn jev_failure_reserve_starts_allowed_and_refuses_not_released() {
 }
 
 #[tokio::test]
-async fn agent_closing_and_next_message_open_new_case() {
+async fn agent_closing_and_next_message_reopens_case() {
     let c = Scenario::fresh("fx35-encerrar");
     c.habilitar(&["atendimento_encerrar"]);
     let integration = c
@@ -783,12 +783,16 @@ async fn agent_closing_and_next_message_open_new_case() {
         .receive_from_channel(c.org, input("fx35-2"))
         .unwrap()
         .message;
-    assert_ne!(next.conversation_id, conversation);
-    assert_ne!(c.case(next.conversation_id).id, case.id);
+    assert_eq!(
+        next.conversation_id, conversation,
+        "the next customer message reopens the same conversation"
+    );
+    assert_eq!(c.case(next.conversation_id).id, case.id);
+    assert_eq!(c.case(next.conversation_id).status, RecordStatus::Open);
     let base = api(&c).await;
     assert_eq!(
         get_api(&base, &c, &case.id.to_string()).await["status"],
-        "closed"
+        "open"
     );
 }
 

@@ -185,21 +185,25 @@ SELECT org_id, conversation_id, closed_at, closed_reason
 - **Previous binary:** without a migration, the previous binary opens the same databases. Keep the old
   binary and the database backups from the installation step, as in
   [Runbook 2 — Upgrade](upgrade.md).
-- **Undo a close:** there is none in place. A closed conversation cannot be reopened (next section);
-  undoing an unwanted close means restoring a database backup taken before it, as in
-  [Runbook 3 — Backup and restore](backup-and-restore.md). That is why the routine ships disabled and why
-  the preview exists: look before turning it on.
+- **Undo a close:** there is none in place. Undoing an unwanted close means restoring a database backup
+  taken before it, as in [Runbook 3 — Backup and restore](backup-and-restore.md). That is why the routine
+  ships disabled and why the preview exists: look before turning it on. A customer message after the close
+  reopens the conversation (next section), but that is the customer's return, not an undo.
 
-## Closed is terminal
+## Closed reopens on the next message
 
-A conversation closed by the routine cannot be reopened: the reopen route answers `409
-conversation_closed`, and an attendant message to a closed conversation is refused. This is the same rule
-as for a manual close; the routine adds no exception.
+A conversation closed by the routine is not terminal. When the customer writes again on WhatsApp, the intake
+reopens the same conversation (and its Case) instead of starting a new one, and the agent answers there; the
+fresh customer message also keeps the following cycles from closing it again right away. The same reopening
+applies to a manual close. See [`input-and-output.md` §9](../../concepts/input-and-output.md).
 
-When the customer writes again, the new message starts a **new** conversation (with a new Case); it does
-not revive the closed one. Nothing else changes: in particular, reopening a `transferred` conversation
-back to `open` does not restart the inactivity clock — only recent human activity does (see the
-eligibility rule in [`docs/reference/data.md`](../../reference/data.md)).
+Nothing else changes: in particular, reopening a `transferred` conversation back to `open` does not restart
+the inactivity clock — only recent human activity does (see the eligibility rule in
+[`docs/reference/data.md`](../../reference/data.md)).
+
+**Rollback.** There is no migration and no flag: roll back by reinstalling the previous binary (above).
+Conversations already reopened stay open and can be closed by hand; the database needs no conversion in
+either direction.
 
 ## What not to do
 

@@ -1545,6 +1545,7 @@ pub struct ReceivedFromDevice {
     pub conversation: ConversationId,
     pub message: Message,
     pub just_transferred: bool,
+    pub echo: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

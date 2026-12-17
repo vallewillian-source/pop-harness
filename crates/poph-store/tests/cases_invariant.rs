@@ -496,7 +496,7 @@ fn failure_midway_through_closing_leaves_no_closed_conversation_with_open_case()
 }
 
 #[test]
-fn message_after_closing_opens_new_conversation_and_case() {
+fn message_after_closing_reopens_conversation_and_case() {
     let scenario = Scenario::new("cycle");
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
@@ -533,9 +533,9 @@ fn message_after_closing_opens_new_conversation_and_case() {
         .receive_from_channel(org.id, entry(integration, agent.id, "MSG-2"))
         .expect("receives after the closing");
     let conversation_2 = second.message.conversation_id;
-    assert_ne!(
+    assert_eq!(
         conversation_2, conversation_1,
-        "a new message opens a new conversation"
+        "a new message reopens the same conversation"
     );
 
     let case_2 = scenario
@@ -543,18 +543,19 @@ fn message_after_closing_opens_new_conversation_and_case() {
         .cases()
         .by_conversation(org.id, conversation_2)
         .expect("query")
-        .expect("the new conversation has a case");
-    assert_ne!(case_2.id, case_1.id);
+        .expect("the reopened conversation keeps its case");
+    assert_eq!(case_2.id, case_1.id, "the same case");
     assert_eq!(case_2.status, RecordStatus::Open);
 
     let case_1_after = scenario
         .store()
         .cases()
         .get(org.id, case_1.id)
-        .expect("reads the first");
-    assert_eq!(case_1_after.status, RecordStatus::Closed);
+        .expect("reads the case");
+    assert_eq!(case_1_after.status, RecordStatus::Open);
+    assert_eq!(case_1_after.closed_at, None);
 
-    let error = scenario
+    scenario
         .store()
         .cases()
         .register_event(
@@ -569,11 +570,7 @@ fn message_after_closing_opens_new_conversation_and_case() {
                 idempotency_key: None,
             },
         )
-        .expect_err("a closed case does not receive an event");
-    assert!(matches!(
-        error,
-        poph_store::StoreError::Domain(DomainError::RecordClosed { .. })
-    ));
+        .expect("the reopened case accepts an event");
 }
 
 #[test]
@@ -1335,7 +1332,7 @@ fn closing_by_agent_is_atomic_with_audit() {
 }
 
 #[test]
-fn message_after_closing_by_agent_opens_new_case() {
+fn message_after_closing_by_agent_reopens_conversation_and_case() {
     let c = Scenario::new("fx25-cycle");
     let org = c.org("fx25-cycle");
     let agent = c.agent(&org, "fx25-cycle");
@@ -1362,16 +1359,16 @@ fn message_after_closing_by_agent_opens_new_case() {
         .receive_from_channel(org.id, entry(integration, agent.id, "FX25-2"))
         .unwrap();
     let other = second.message.conversation_id;
-    assert_ne!(conversation, other);
-    assert_ne!(
-        case.id,
-        c.store()
-            .cases()
-            .by_conversation(org.id, other)
-            .unwrap()
-            .unwrap()
-            .id
-    );
+    assert_eq!(conversation, other, "the same conversation reopened");
+    let reopened_case = c
+        .store()
+        .cases()
+        .by_conversation(org.id, other)
+        .unwrap()
+        .unwrap();
+    assert_eq!(case.id, reopened_case.id, "the same case reopened");
+    assert_eq!(reopened_case.status, RecordStatus::Open);
+    assert_eq!(reopened_case.closed_at, None);
 }
 
 #[test]

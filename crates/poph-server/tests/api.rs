@@ -5254,7 +5254,7 @@ async fn close_conversation_returns_expected_statuses_and_audits_once() {
 }
 
 #[tokio::test]
-async fn message_after_closure_opens_new_conversation() {
+async fn message_after_closure_reopens_conversation() {
     let c = Scenario::new("fechar-e-reabrir-por-mensagem").await;
     let org_a = c.create_org("Org A", "fim-a").await;
     let a = org_a["id"].as_str().unwrap();
@@ -5319,9 +5319,9 @@ async fn message_after_closure_opens_new_conversation() {
         .receive_from_channel(org, entry("MSG-2"))
         .unwrap();
     let conversation_2 = second.message.conversation_id;
-    assert_ne!(
+    assert_eq!(
         conversation_2, conversation_1,
-        "a mensagem seguinte abre conversa nova"
+        "the next message reopens the same conversation"
     );
     assert_eq!(
         c.store()
@@ -5329,7 +5329,8 @@ async fn message_after_closure_opens_new_conversation() {
             .get(org, conversation_1)
             .unwrap()
             .status,
-        poph_store::ConversationStatus::Closed
+        poph_store::ConversationStatus::Open,
+        "the closed conversation reopened"
     );
     assert_eq!(
         c.store()
