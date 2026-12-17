@@ -2316,3 +2316,144 @@ async fn a_historical_subject_name_reads_with_the_profile_name() {
 
     let _ = disable.send(());
 }
+
+#[tokio::test]
+async fn normal_routes_refuse_an_internal_conversation() {
+    let c = Scenario::new("refusals");
+    let org = c.org("a", TENANT_A);
+    let alice = c.signer.token("alice", TENANT_A, &["manager"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let created = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"title": "Shift", "participant_ids": ["user:bob"]})),
+    )
+    .await;
+    assert_eq!(
+        created.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        created.text
+    );
+    let conversation = created.json["id"]
+        .as_str()
+        .expect("conversation id")
+        .to_owned();
+    assert_eq!(
+        c.text(
+            "SELECT status FROM conversations WHERE id = ?1",
+            &conversation
+        ),
+        Some("closed".to_owned()),
+        "an internal conversation starts closed"
+    );
+    let version: i64 = {
+        let conn =
+            rusqlite::Connection::open(c.store.harness_path()).expect("opens the file to check");
+        conn.query_row(
+            "SELECT version FROM conversations WHERE id = ?1",
+            [&conversation],
+            |row| row.get(0),
+        )
+        .expect("reads the version")
+    };
+
+    let regular = format!(
+        "/admin/v1/orgs/{org}/conversations/{conversation}",
+        org = org.id
+    );
+
+    let message = request(
+        &base,
+        Method::POST,
+        &format!("{regular}/messages"),
+        &alice,
+        Some(json!({"text": "hello", "client_message_id": "client-internal"})),
+    )
+    .await;
+    assert_eq!(
+        message.status,
+        reqwest::StatusCode::CONFLICT,
+        "{}",
+        message.text
+    );
+    assert_eq!(message.json["code"], "conversation_closed");
+
+    let boundary = "internal-refusal-boundary";
+    let body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"client_message_id\"\r\n\r\nclient-file\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.png\"\r\nContent-Type: image/png\r\n\r\nPNGDATA\r\n--{boundary}--\r\n"
+    );
+    let file = Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .expect("HTTP client")
+        .post(format!("{base}{regular}/files"))
+        .bearer_auth(&alice)
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(body)
+        .send()
+        .await
+        .expect("HTTP request");
+    assert_eq!(file.status(), reqwest::StatusCode::CONFLICT);
+    let file_body: Value =
+        serde_json::from_str(&file.text().await.expect("file body")).expect("file body is JSON");
+    assert_eq!(file_body["code"], "files_not_supported");
+
+    let reopen = Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .expect("HTTP client")
+        .post(format!("{base}{regular}/reopen"))
+        .bearer_auth(&alice)
+        .header("If-Match", version.to_string())
+        .send()
+        .await
+        .expect("HTTP request");
+    assert_eq!(reopen.status(), reqwest::StatusCode::CONFLICT);
+    let reopen_body: Value = serde_json::from_str(&reopen.text().await.expect("reopen body"))
+        .expect("reopen body is JSON");
+    assert_eq!(reopen_body["code"], "conversation_closed");
+
+    assert_eq!(
+        c.count(
+            "SELECT count(*) FROM messages WHERE conversation_id = ?1",
+            &conversation
+        ),
+        0,
+        "the refused routes wrote nothing"
+    );
+    assert_eq!(
+        c.text(
+            "SELECT status FROM conversations WHERE id = ?1",
+            &conversation
+        ),
+        Some("closed".to_owned()),
+        "the internal conversation stays closed"
+    );
+
+    let sent = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "messages"),
+        &alice,
+        Some(json!({"text": "through the internal route"})),
+    )
+    .await;
+    assert_eq!(sent.status, reqwest::StatusCode::CREATED, "{}", sent.text);
+    assert_eq!(
+        c.count(
+            "SELECT count(*) FROM messages WHERE conversation_id = ?1",
+            &conversation
+        ),
+        1,
+        "the internal route still carries its own messages"
+    );
+
+    let _ = disable.send(());
+}

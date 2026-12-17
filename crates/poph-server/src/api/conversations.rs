@@ -1245,10 +1245,11 @@ pub(super) fn human_json(
         "conversation": conversation_json(&conversation, &complements),
         "transferred": human.transferred,
         "repeated": repeated,
+        "reopened": human.reopened,
     }))
 }
 
-#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages", tag="conversations", operation_id="conversations_message_human", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), request_body = BodyHumanMessage, responses((status=201, description="Human message stored and the agent paused", body=Value), (status=200, description="Identical repetition of `client_message_id`", body=Value), (status=400, description="Invalid body, empty text or malformed attachment id", body=crate::error::ErrorResponse), (status=404, description="Conversation not found in the org", body=crate::error::ErrorResponse), (status=409, description="Conversation closed (`conversation_closed`) or repeated key with another content (`idempotency_conflict`)", body=crate::error::ErrorResponse)))]
+#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages", tag="conversations", operation_id="conversations_message_human", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), request_body = BodyHumanMessage, responses((status=201, description="Human message stored and the agent paused; a closed conversation on an eligible channel reopens to the sender (`reopened: true`)", body=Value), (status=200, description="Identical repetition of `client_message_id`", body=Value), (status=400, description="Invalid body, empty text or malformed attachment id", body=crate::error::ErrorResponse), (status=404, description="Conversation not found in the org", body=crate::error::ErrorResponse), (status=409, description="Conversation closed and not reopenable (internal, assistant or a non-eligible channel) (`conversation_closed`) or repeated key with another content (`idempotency_conflict`)", body=crate::error::ErrorResponse)))]
 pub async fn post_message(
     State(e): State<ServerState>,
     ident: Identity,

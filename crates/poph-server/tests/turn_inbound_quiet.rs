@@ -307,6 +307,19 @@ async fn burst_within_quiet_groups_into_one_turn() {
         .filter(|turn| turn.state == TurnState::Completed)
         .collect();
     assert_eq!(completed.len(), 1, "one completed turn for the burst");
+    wait_until(
+        "the grouped entry was not marked as already answered",
+        || {
+            scenario
+                .turns()
+                .iter()
+                .filter(|turn| turn.state == TurnState::Skipped)
+                .count()
+                == 1
+        },
+    )
+    .await;
+    let turns = scenario.turns();
     assert_eq!(
         turns
             .iter()

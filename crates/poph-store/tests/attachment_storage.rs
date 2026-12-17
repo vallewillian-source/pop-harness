@@ -629,7 +629,7 @@ fn human_file_repeat_returns_same_message_and_conflict_on_different_content() {
 }
 
 #[test]
-fn human_file_on_closed_conversation_is_refused() {
+fn human_file_on_closed_conversation_reopens_to_sender() {
     let scenario = Scenario::new("human-closed");
     let store = scenario.store();
     let (org, conversation) = org_and_conversation(store, "human-closed");
@@ -660,14 +660,15 @@ fn human_file_on_closed_conversation_is_refused() {
             ),
         )
         .expect("calls");
-    assert_eq!(outcome, HumanMessageOutcome::ConversationClosed);
+    let human = stored_human(outcome);
+    assert!(human.reopened, "the file write reopened the conversation");
     assert_eq!(
         count(
             store,
             "SELECT count(*) FROM messages WHERE conversation_id = ?1",
             &conversation.id.to_string()
         ),
-        0
+        1
     );
     assert_eq!(
         count(
@@ -675,7 +676,7 @@ fn human_file_on_closed_conversation_is_refused() {
             "SELECT count(*) FROM attachments WHERE org_id = ?1",
             &org.id.to_string()
         ),
-        0
+        1
     );
     assert_eq!(
         count(
@@ -683,7 +684,7 @@ fn human_file_on_closed_conversation_is_refused() {
             "SELECT count(*) FROM outbox WHERE conversation_id = ?1",
             &conversation.id.to_string()
         ),
-        0
+        1
     );
     assert_eq!(
         count(
@@ -691,14 +692,14 @@ fn human_file_on_closed_conversation_is_refused() {
             "SELECT count(*) FROM audit_log WHERE action = 'human_takeover'",
             ""
         ),
-        0
+        1
     );
     let later = store
         .conversations()
         .get(org.id, conversation.id)
         .expect("conversation");
-    assert_eq!(later.status, ConversationStatus::Closed);
-    assert_eq!(later.version, 2);
+    assert_eq!(later.status, ConversationStatus::Transferred);
+    assert_eq!(later.version, 3);
 }
 
 #[test]

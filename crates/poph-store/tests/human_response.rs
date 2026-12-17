@@ -4,10 +4,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use poph_store::migrations::{HARNESS_MIGRATIONS, migrate};
 use poph_store::{
-    Conversation, ConversationStatus, HumanRecording, HumanResponse, NewAgent, NewConversation,
-    NewHumanResponse, NewOrg, Org, Origin, Store,
+    Conversation, ConversationStatus, HumanMessageOutcome, HumanRecording, HumanResponse, NewAgent,
+    NewAttachmentFile, NewConversation, NewHumanFile, NewHumanMessage, NewHumanResponse, NewOrg,
+    Org, Origin, Store,
 };
-use poph_types::{ConversationId, OrgId};
+use poph_types::{ConversationId, OrgId, RecordStatus};
 use rusqlite::{Connection, params};
 
 struct Scenario {
@@ -55,6 +56,15 @@ fn create_org(store: &Store, slug: &str) -> Org {
 }
 
 fn org_and_conversation(store: &Store, slug: &str) -> (Org, Conversation) {
+    org_and_conversation_on(store, slug, "matrix", "!room:matrix-dev.local")
+}
+
+fn org_and_conversation_on(
+    store: &Store,
+    slug: &str,
+    channel: &str,
+    peer: &str,
+) -> (Org, Conversation) {
     let org = create_org(store, slug);
     let agent = store
         .agents()
@@ -74,13 +84,46 @@ fn org_and_conversation(store: &Store, slug: &str) -> (Org, Conversation) {
             NewConversation {
                 agent_id: agent.id,
                 integration_id: None,
-                channel: "matrix".to_owned(),
-                external_peer: Some("!room:matrix-dev.local".to_owned()),
+                channel: channel.to_owned(),
+                external_peer: Some(peer.to_owned()),
                 target_department: None,
             },
         )
         .expect("creates the conversation");
     (org, conversation)
+}
+
+fn close_conversation(store: &Store, org: &Org, conversation: &Conversation) {
+    store
+        .conversations()
+        .close_audited(
+            org.id,
+            conversation.id,
+            conversation.version,
+            "token".to_owned(),
+        )
+        .expect("closes the conversation");
+}
+
+fn event_count(store: &Store, org: OrgId, conversation: ConversationId, kind: &str) -> i64 {
+    let conn = connection(store);
+    conn.query_row(
+        "SELECT count(*) FROM org_events WHERE org_id = ?1 AND conversation_id = ?2 AND kind = ?3",
+        params![org.to_string(), conversation.to_string(), kind],
+        |row| row.get(0),
+    )
+    .expect("counts the org events")
+}
+
+fn audit_count(store: &Store, org: OrgId, conversation: ConversationId, action: &str) -> i64 {
+    let conn = connection(store);
+    conn.query_row(
+        "SELECT count(*) FROM audit_log
+          WHERE org_id = ?1 AND action = ?2 AND entity = 'conversation' AND entity_id = ?3",
+        params![org.to_string(), action, conversation.to_string()],
+        |row| row.get(0),
+    )
+    .expect("counts the audit rows")
 }
 
 fn connection(store: &Store) -> Connection {
@@ -134,7 +177,9 @@ fn happy_recording_writes_message_output_passage_and_audit() {
         message,
         output,
         just_transferred,
+        reopened,
     } = *recording;
+    assert!(!reopened, "an open conversation does not reopen");
 
     assert_eq!(message.origin, Origin::Human);
     assert_eq!(message.author_name.as_deref(), Some("Ana"));
@@ -233,24 +278,46 @@ fn repeated_event_returns_duplicate_without_second_output() {
     );
 }
 
+fn write_message(
+    store: &Store,
+    org: OrgId,
+    conversation: ConversationId,
+    client_message_id: &str,
+    text: &str,
+    author: &str,
+) -> poph_store::error::TransitionOutcome<HumanMessageOutcome> {
+    let sent = format!("**[Ana]**: {text}");
+    store.messages().register_response_human_message(
+        org,
+        conversation,
+        NewHumanMessage {
+            client_message_id,
+            raw_text: text,
+            sent_text: &sent,
+            author_id: author,
+            author_name: "Ana",
+            attachment_ids: &[],
+        },
+    )
+}
+
 #[test]
 fn closed_conversation_writes_nothing() {
     let scenario = Scenario::new("closed");
     let store = scenario.store();
-    let (org, conversation) = org_and_conversation(store, "closed");
-    store
-        .conversations()
-        .change_status(
-            org.id,
-            conversation.id,
-            conversation.version,
-            ConversationStatus::Closed,
-            None,
-        )
-        .expect("closes the conversation");
+    let (org, conversation) = org_and_conversation_on(store, "closed", "internal", "user:ana");
+    close_conversation(store, &org, &conversation);
 
-    let response = write(store, org.id, conversation.id, "$event-3", "too late").expect("calls");
-    assert_eq!(response, HumanResponse::ConversationClosed);
+    let response = write_message(
+        store,
+        org.id,
+        conversation.id,
+        "client-3",
+        "too late",
+        "user:ana",
+    )
+    .expect("calls");
+    assert_eq!(response, HumanMessageOutcome::ConversationClosed);
 
     let conversation_id = conversation.id.to_string();
     assert_eq!(
@@ -276,6 +343,16 @@ fn closed_conversation_writes_nothing() {
         ),
         0
     );
+    assert_eq!(
+        audit_count(store, org.id, conversation.id, "reopen"),
+        0,
+        "an internal conversation never reopens"
+    );
+    let later = store
+        .conversations()
+        .get(org.id, conversation.id)
+        .expect("reads");
+    assert_eq!(later.status, ConversationStatus::Closed);
 }
 
 #[test]
@@ -646,4 +723,261 @@ fn closed_conversation_writes_no_file_nor_attachment() {
         count_rows(store, "SELECT count(*) FROM outbox WHERE kind = 'file'", ""),
         0
     );
+}
+
+#[test]
+fn closed_whatsapp_conversation_reopens_to_sender() {
+    let scenario = Scenario::new("reopen");
+    let store = scenario.store();
+    let (org, conversation) = org_and_conversation_on(store, "reopen", "whatsapp", "5511999999999");
+    close_conversation(store, &org, &conversation);
+    let case_before = store
+        .cases()
+        .by_conversation(org.id, conversation.id)
+        .expect("reads the case")
+        .expect("the case exists");
+    assert_eq!(case_before.status, RecordStatus::Closed);
+    let updated_before = event_count(
+        store,
+        org.id,
+        conversation.id,
+        poph_store::EVENT_CONVERSATION_UPDATED,
+    );
+    let created_before = event_count(
+        store,
+        org.id,
+        conversation.id,
+        poph_store::EVENT_MESSAGE_CREATED,
+    );
+
+    let outcome = write_message(
+        store,
+        org.id,
+        conversation.id,
+        "client-reopen",
+        "I am back",
+        "user:ana",
+    )
+    .expect("records");
+    let HumanMessageOutcome::Stored(human) = outcome else {
+        panic!("expected Stored, got {outcome:?}");
+    };
+    assert!(human.reopened, "this write reopened the conversation");
+    assert!(
+        !human.transferred,
+        "the passage to transferred is the reopen"
+    );
+    assert_eq!(human.author_id, "user:ana");
+
+    let later = store
+        .conversations()
+        .get(org.id, conversation.id)
+        .expect("reads");
+    assert_eq!(later.status, ConversationStatus::Transferred);
+    assert_eq!(later.version, 3, "close and reopen each add one version");
+    let assignment = store
+        .conversations()
+        .assignments(org.id, &[conversation.id])
+        .expect("reads the assignment")
+        .remove(&conversation.id)
+        .expect("the assignment row");
+    assert_eq!(assignment.assignee_id.as_deref(), Some("user:ana"));
+
+    let case_after = store
+        .cases()
+        .by_conversation(org.id, conversation.id)
+        .expect("reads the case")
+        .expect("the case exists");
+    assert_eq!(case_after.status, RecordStatus::Open);
+    assert_eq!(case_after.closed_at, None);
+    assert_eq!(case_after.version, case_before.version + 1);
+
+    assert_eq!(
+        count_rows(
+            store,
+            "SELECT count(*) FROM outbox WHERE conversation_id = ?1 AND state = 'pending'",
+            &conversation.id.to_string()
+        ),
+        1,
+        "the sender reply waits in the outbox"
+    );
+    assert_eq!(
+        event_count(
+            store,
+            org.id,
+            conversation.id,
+            poph_store::EVENT_CONVERSATION_UPDATED
+        ),
+        updated_before + 1,
+        "exactly one conversation.updated"
+    );
+    assert_eq!(
+        event_count(
+            store,
+            org.id,
+            conversation.id,
+            poph_store::EVENT_MESSAGE_CREATED
+        ),
+        created_before + 1,
+        "exactly one message.created"
+    );
+    let payload: String = connection(store)
+        .query_row(
+            "SELECT payload FROM org_events
+              WHERE org_id = ?1 AND conversation_id = ?2 AND kind = 'conversation.updated'
+              ORDER BY seq DESC LIMIT 1",
+            params![org.id.to_string(), conversation.id.to_string()],
+            |row| row.get(0),
+        )
+        .expect("reads the last conversation.updated payload");
+    let payload: serde_json::Value = serde_json::from_str(&payload).expect("payload is JSON");
+    assert_eq!(payload["status"], "transferred");
+    assert_eq!(payload["assignee_id"], "user:ana");
+    assert_eq!(audit_count(store, org.id, conversation.id, "reopen"), 1);
+    assert_eq!(
+        audit_count(store, org.id, conversation.id, "human_takeover"),
+        1
+    );
+}
+
+#[test]
+fn matrix_response_on_closed_conversation_stays_closed() {
+    let scenario = Scenario::new("matrix-closed");
+    let store = scenario.store();
+    let (org, conversation) =
+        org_and_conversation_on(store, "matrix-closed", "whatsapp", "5511999999999");
+    close_conversation(store, &org, &conversation);
+
+    let response =
+        write(store, org.id, conversation.id, "$event-closed", "too late").expect("calls");
+    assert_eq!(response, HumanResponse::ConversationClosed);
+    assert_eq!(
+        store
+            .messages()
+            .count_rows(org.id, conversation.id)
+            .expect("counts"),
+        0
+    );
+    assert_eq!(audit_count(store, org.id, conversation.id, "reopen"), 0);
+    let later = store
+        .conversations()
+        .get(org.id, conversation.id)
+        .expect("reads");
+    assert_eq!(later.status, ConversationStatus::Closed);
+}
+
+#[test]
+fn repeated_client_message_id_does_not_reopen_again() {
+    let scenario = Scenario::new("reopen-repeat");
+    let store = scenario.store();
+    let (org, conversation) =
+        org_and_conversation_on(store, "reopen-repeat", "whatsapp", "5511999999999");
+    close_conversation(store, &org, &conversation);
+
+    let first = write_message(
+        store,
+        org.id,
+        conversation.id,
+        "client-once",
+        "hi",
+        "user:ana",
+    )
+    .expect("records");
+    let HumanMessageOutcome::Stored(human) = first else {
+        panic!("expected Stored, got {first:?}");
+    };
+    assert!(human.reopened);
+    let version_after_first = store
+        .conversations()
+        .get(org.id, conversation.id)
+        .expect("reads")
+        .version;
+
+    let repeated = write_message(
+        store,
+        org.id,
+        conversation.id,
+        "client-once",
+        "hi",
+        "user:ana",
+    )
+    .expect("repeats");
+    let HumanMessageOutcome::Repeated(human) = repeated else {
+        panic!("expected Repeated, got {repeated:?}");
+    };
+    assert!(!human.reopened, "a repetition does not reopen");
+    assert_eq!(
+        audit_count(store, org.id, conversation.id, "reopen"),
+        1,
+        "no second reopen audit"
+    );
+    let later = store
+        .conversations()
+        .get(org.id, conversation.id)
+        .expect("reads");
+    assert_eq!(later.version, version_after_first);
+    assert_eq!(later.status, ConversationStatus::Transferred);
+}
+
+#[test]
+fn human_file_on_closed_whatsapp_conversation_reopens_to_sender() {
+    let scenario = Scenario::new("file-reopen");
+    let store = scenario.store();
+    let (org, conversation) =
+        org_and_conversation_on(store, "file-reopen", "whatsapp", "5511999999999");
+    close_conversation(store, &org, &conversation);
+
+    let outcome = store
+        .messages()
+        .record_human_file(
+            org.id,
+            conversation.id,
+            NewHumanFile {
+                client_message_id: "client-file-reopen",
+                author_id: "user:ana",
+                author_name: "Ana",
+                caption: "report",
+                file: NewAttachmentFile {
+                    name: "report.pdf",
+                    mime: "application/pdf",
+                    size_bytes: 1_024,
+                    sha256: &"b".repeat(64),
+                    blob_path: "org/sha-b",
+                    extracted_text: None,
+                    extraction_status: "skipped",
+                },
+                stored_at: None,
+            },
+        )
+        .expect("records");
+    let HumanMessageOutcome::Stored(human) = outcome else {
+        panic!("expected Stored, got {outcome:?}");
+    };
+    assert!(human.reopened, "the file write reopened the conversation");
+    let later = store
+        .conversations()
+        .get(org.id, conversation.id)
+        .expect("reads");
+    assert_eq!(later.status, ConversationStatus::Transferred);
+    let assignment = store
+        .conversations()
+        .assignments(org.id, &[conversation.id])
+        .expect("reads the assignment")
+        .remove(&conversation.id)
+        .expect("the assignment row");
+    assert_eq!(assignment.assignee_id.as_deref(), Some("user:ana"));
+    assert_eq!(
+        count_rows(
+            store,
+            "SELECT count(*) FROM outbox WHERE conversation_id = ?1 AND state = 'pending'",
+            &conversation.id.to_string()
+        ),
+        1
+    );
+    assert_eq!(
+        count_rows(store, "SELECT count(*) FROM attachments", ""),
+        1,
+        "the attachment is stored with the reopening file"
+    );
+    assert_eq!(audit_count(store, org.id, conversation.id, "reopen"), 1);
 }

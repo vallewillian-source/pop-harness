@@ -10,7 +10,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_server::ServerState;
 use poph_server::auth::{Identity, authenticate};
-use poph_store::{NewOrg, Org, Page, Store};
+use poph_store::{NewAgent, NewConversation, NewOrg, Org, Page, Store};
 use poph_types::HarnessConfig;
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig, GlobalTokenConfig};
 use rand_core::OsRng;
@@ -488,6 +488,128 @@ async fn viewer_reads_but_cannot_mutate() {
         )
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn viewer_cannot_reopen_a_closed_conversation_by_message_or_file() {
+    let scenario = Scenario::new("viewer-closed", AuthMode::External).await;
+    let org = scenario.org_a.clone();
+    let agent = scenario
+        .store
+        .agents()
+        .create(
+            org.id,
+            NewAgent {
+                name: "Bia".to_owned(),
+                slug: "bia".to_owned(),
+                ..NewAgent::default()
+            },
+        )
+        .expect("creates the agent");
+    let conversation = scenario
+        .store
+        .conversations()
+        .create(
+            org.id,
+            NewConversation {
+                agent_id: agent.id,
+                integration_id: None,
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511999999999".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("creates the conversation");
+    scenario
+        .store
+        .conversations()
+        .close_by_agent(org.id, conversation.id, agent.id, "done".to_owned())
+        .expect("closes the conversation");
+
+    let count = |sql: &str, parameter: &str| -> i64 {
+        let conn =
+            rusqlite::Connection::open(scenario.store.harness_path()).expect("opens the file");
+        conn.query_row(sql, [parameter], |row| row.get(0))
+            .expect("counts")
+    };
+    let messages_before = count(
+        "SELECT count(*) FROM messages WHERE conversation_id = ?1",
+        &conversation.id.to_string(),
+    );
+    let audit_before = count(
+        "SELECT count(*) FROM audit_log WHERE org_id = ?1",
+        &org.id.to_string(),
+    );
+    let events_before = count(
+        "SELECT count(*) FROM org_events WHERE org_id = ?1",
+        &org.id.to_string(),
+    );
+
+    let viewer = scenario.token(Some("tenant-a"), &["viewer"], &[]);
+    let base = format!(
+        "/admin/v1/orgs/{}/conversations/{}",
+        org.id, conversation.id
+    );
+
+    let (status, body) = scenario
+        .request(
+            Method::POST,
+            &format!("{base}/messages"),
+            &viewer,
+            Some(json!({"text": "I am back", "client_message_id": "viewer-reopen"})),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+
+    let boundary = "viewer-closed-boundary";
+    let payload = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"client_message_id\"\r\n\r\nviewer-file\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.png\"\r\nContent-Type: image/png\r\n\r\nPNGDATA\r\n--{boundary}--\r\n"
+    );
+    let file_response = scenario
+        .client
+        .post(scenario.url(&format!("{base}/files")))
+        .bearer_auth(&viewer)
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(payload)
+        .send()
+        .await
+        .expect("http request");
+    assert_eq!(file_response.status(), StatusCode::FORBIDDEN);
+
+    assert_eq!(
+        count(
+            "SELECT count(*) FROM messages WHERE conversation_id = ?1",
+            &conversation.id.to_string()
+        ),
+        messages_before,
+        "the viewer wrote no message"
+    );
+    assert_eq!(
+        count(
+            "SELECT count(*) FROM audit_log WHERE org_id = ?1",
+            &org.id.to_string()
+        ),
+        audit_before,
+        "the viewer wrote no audit row"
+    );
+    assert_eq!(
+        count(
+            "SELECT count(*) FROM org_events WHERE org_id = ?1",
+            &org.id.to_string()
+        ),
+        events_before,
+        "the viewer wrote no org event"
+    );
+    let later = scenario
+        .store
+        .conversations()
+        .get(org.id, conversation.id)
+        .expect("reads the conversation");
+    assert_eq!(later.status, poph_store::ConversationStatus::Closed);
 }
 
 #[tokio::test]
