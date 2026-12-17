@@ -74,6 +74,7 @@ pub struct ServerState {
     evolution_clients: Arc<Mutex<HashMap<String, EvolutionClient>>>,
     pub turn: Option<Flow>,
     pub turn_interval: Duration,
+    pub turn_inbound_quiet: Duration,
     pub manifests: Arc<ManifestCatalog>,
     pub encryption_key: Option<Arc<CipherKey>>,
     pub engine: Option<Arc<TurnEngine>>,
@@ -288,6 +289,7 @@ impl ServerState {
             evolution_clients: Arc::new(Mutex::new(HashMap::new())),
             turn: None,
             turn_interval: Duration::from_millis(1000),
+            turn_inbound_quiet: Duration::ZERO,
             manifests,
             encryption_key: CipherKey::from_environment().map(Arc::new),
             engine: None,
@@ -598,6 +600,11 @@ impl ServerState {
     pub fn with_turn(mut self, flow: Flow, interval: Duration) -> Self {
         self.turn = Some(flow);
         self.turn_interval = interval;
+        self
+    }
+
+    pub fn with_inbound_quiet(mut self, quiet: Duration) -> Self {
+        self.turn_inbound_quiet = quiet;
         self
     }
 

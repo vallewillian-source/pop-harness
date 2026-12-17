@@ -735,7 +735,11 @@ pub struct TurnConfig {
     pub dispatch_interval_ms: u64,
     pub model_failure_attempts: u32,
     pub model_failure_delay_ms: u64,
+    #[serde(default)]
+    pub inbound_quiet_ms: u64,
 }
+
+pub const INBOUND_QUIET_MAX_MS: u64 = 10_000;
 
 impl Default for TurnConfig {
     fn default() -> Self {
@@ -743,6 +747,7 @@ impl Default for TurnConfig {
             dispatch_interval_ms: 1000,
             model_failure_attempts: 3,
             model_failure_delay_ms: 30_000,
+            inbound_quiet_ms: 0,
         }
     }
 }
@@ -1529,6 +1534,12 @@ fn validate_turn(turn: &TurnConfig) -> DomainResult<()> {
         return Err(invalid(
             "turn.model_failure_delay_ms",
             "must be between 1000 and 600000 milliseconds",
+        ));
+    }
+    if turn.inbound_quiet_ms > INBOUND_QUIET_MAX_MS {
+        return Err(invalid(
+            "turn.inbound_quiet_ms",
+            "must be between 0 and 10000 milliseconds",
         ));
     }
     Ok(())
@@ -2796,6 +2807,33 @@ mod tests {
     #[test]
     fn defaults_are_valid() {
         assert_eq!(HarnessConfig::default().validate(), Ok(()));
+    }
+
+    #[test]
+    fn inbound_quiet_defaults_to_zero_and_accepts_the_range() {
+        let turn: TurnConfig = serde_json::from_value(serde_json::json!({
+            "dispatch_interval_ms": 1000
+        }))
+        .expect("turn without the quiet key");
+        assert_eq!(turn.inbound_quiet_ms, 0);
+        for value in [0, 1, 2_500, INBOUND_QUIET_MAX_MS] {
+            let mut cfg = HarnessConfig::default();
+            cfg.turn.inbound_quiet_ms = value;
+            assert_eq!(cfg.validate(), Ok(()), "inbound_quiet_ms = {value}");
+        }
+    }
+
+    #[test]
+    fn inbound_quiet_above_the_range_is_a_named_validation_error() {
+        let mut cfg = HarnessConfig::default();
+        cfg.turn.inbound_quiet_ms = INBOUND_QUIET_MAX_MS + 1;
+        match cfg.validate() {
+            Err(DomainError::Validation { field, reason }) => {
+                assert_eq!(field, "turn.inbound_quiet_ms");
+                assert!(reason.contains("10000"), "{reason}");
+            }
+            other => panic!("expected a validation error, got {other:?}"),
+        }
     }
 
     #[test]

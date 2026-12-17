@@ -1,7 +1,10 @@
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use poph_agent::entry_output::Flow;
+use poph_agent::entry_output::{Flow, InputEvent};
 use poph_agent::turn::TransportConsole;
+use poph_store::{ConversationStatus, Store};
+use poph_types::{ConversationId, InboxId, OrgId};
 use tokio::task::JoinHandle;
 
 use crate::state::ServerState;
@@ -9,9 +12,14 @@ use crate::state::ServerState;
 pub const INTERRUPTED_REASON: &str =
     "interrupted: the process crashed in the middle of the interaction; the message was kept";
 
+const INBOUND_QUIET_REASON: &str = "waiting for the inbound quiet window";
+
+const QUIET_SCAN_LIMIT: u32 = 1000;
+
 pub fn start(state: &ServerState) -> Option<JoinHandle<()>> {
     let flow = state.turn.clone()?;
     let interval: Duration = state.turn_interval;
+    let state = state.clone();
     tracing::info!(
         target: "poph_server::turno",
         interval_ms = u64::try_from(interval.as_millis()).unwrap_or(u64::MAX),
@@ -20,7 +28,7 @@ pub fn start(state: &ServerState) -> Option<JoinHandle<()>> {
     Some(tokio::spawn(async move {
         acknowledge_console_output(&flow).await;
         loop {
-            dispatch_once(&flow);
+            dispatch_once(&state);
             tokio::time::sleep(interval).await;
         }
     }))
@@ -128,7 +136,65 @@ fn known_orgs(state: &ServerState) -> Vec<poph_types::OrgId> {
     orgs
 }
 
-fn dispatch_once(flow: &Flow) {
+pub fn defer_inbound_quiet(
+    store: &Store,
+    org: OrgId,
+    quiet: Duration,
+) -> poph_store::TransitionOutcome<u32> {
+    let quiet_ms = i64::try_from(quiet.as_millis()).unwrap_or(i64::MAX);
+    if quiet_ms <= 0 {
+        return Ok(0);
+    }
+    let now = store.now();
+    let opens = store.inbox().list_opens(org, QUIET_SCAN_LIMIT)?;
+    let due: HashSet<InboxId> = store
+        .inbox()
+        .list_pending(org, QUIET_SCAN_LIMIT)?
+        .iter()
+        .map(|item| item.id)
+        .collect();
+    let mut newest: HashMap<ConversationId, i64> = HashMap::new();
+    let mut pending_by_conversation: HashMap<ConversationId, Vec<InboxId>> = HashMap::new();
+    for item in &opens {
+        let Ok(event) = InputEvent::of_json(&item.event_json) else {
+            continue;
+        };
+        let last = newest.entry(event.conversation).or_insert(item.received_at);
+        *last = (*last).max(item.received_at);
+        pending_by_conversation
+            .entry(event.conversation)
+            .or_default()
+            .push(item.id);
+    }
+    let mut deferred = 0u32;
+    for (conversation, ids) in pending_by_conversation {
+        let Some(last) = newest.get(&conversation).copied() else {
+            continue;
+        };
+        if now.saturating_sub(last) >= quiet_ms {
+            continue;
+        }
+        let due_ids: Vec<InboxId> = ids.into_iter().filter(|id| due.contains(id)).collect();
+        if due_ids.is_empty() {
+            continue;
+        }
+        match store.conversations().get(org, conversation) {
+            Ok(current) if current.status == ConversationStatus::Open => {}
+            _ => continue,
+        }
+        let until = last.saturating_add(quiet_ms);
+        store
+            .inbox()
+            .postpone(org, &due_ids, until, INBOUND_QUIET_REASON)?;
+        deferred = deferred.saturating_add(u32::try_from(due_ids.len()).unwrap_or(u32::MAX));
+    }
+    Ok(deferred)
+}
+
+pub fn dispatch_once(state: &ServerState) {
+    let Some(flow) = &state.turn else {
+        return;
+    };
     let orgs = match flow.orgs() {
         Ok(orgs) => orgs,
         Err(error) => {
@@ -141,6 +207,26 @@ fn dispatch_once(flow: &Flow) {
         }
     };
     for org in orgs {
+        if !state.turn_inbound_quiet.is_zero() {
+            match defer_inbound_quiet(&state.store, org, state.turn_inbound_quiet) {
+                Ok(0) => {}
+                Ok(deferred) => tracing::debug!(
+                    target: "poph_server::turno",
+                    org = %org,
+                    deferred,
+                    quiet_ms = u64::try_from(state.turn_inbound_quiet.as_millis())
+                        .unwrap_or(u64::MAX),
+                    "inbound entries deferred by the quiet window"
+                ),
+                Err(error) => tracing::warn!(
+                    target: "poph_server::turno",
+                    org = %org,
+                    reason = %error,
+                    "could not defer the incoming messages by the quiet window; \
+                     they dispatch on this cycle"
+                ),
+            }
+        }
         if let Err(error) = flow.dispatch(org) {
             tracing::warn!(
                 target: "poph_server::turno",

@@ -646,7 +646,7 @@ The file has sections whose rules live with their subject, not here:
 
 | Section | Rules in |
 |---|---|
-| `[turn]` (`dispatch_interval_ms`, `model_failure_attempts`, `model_failure_delay_ms`) | [`turn.md`](../concepts/turn.md) |
+| `[turn]` (`dispatch_interval_ms`, `model_failure_attempts`, `model_failure_delay_ms`, `inbound_quiet_ms`; `inbound_quiet_ms` defaults to 0 and accepts 0 to 10000: the dispatch loop waits that long after the last inbound message of a conversation before dispatching its queued entries, so a burst of quick messages is answered in one turn) | [`turn.md`](../concepts/turn.md) |
 | `[handoff]` (automatic message and the risk guidance) | [`jev.md`](../concepts/jev.md) |
 | `[admin].global_tokens` (label plus Argon2id hash; the clear value only exists in `poph token global` output) | [`api.md`](api.md) |
 | `[cluster]` (`cluster.toml`: instances, org map, fingerprint) | [`cluster.md`](../concepts/cluster.md) |

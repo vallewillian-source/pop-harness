@@ -289,6 +289,19 @@ instead of the terminal:
 4. The reply goes to the conversation as `out` and to the outgoing queue; the WhatsApp loop delivers it, resolving
    the channel from the database the same way, including channels created through the API after startup.
 
+#### Message bursts: `inbound_quiet_ms`
+
+With `[turn] inbound_quiet_ms` above 0 (default 0, accepts 0 to 10000), the dispatch loop postpones the queued
+entries of a conversation while its newest queued inbound entry is younger than the window. The postponement is
+written to the entry (`next_attempt_at` in `inbox`), so it survives a restart, and it never extends past
+`inbound_quiet_ms` after the last inbound entry: a customer who keeps typing keeps the window open, but the reply
+goes out at most that long after they stop. When the window closes, the entries are dispatched together; the
+first turn answers the unanswered tail (the grouping in section 2) and the following entries of the burst end as
+already answered, with no reply of their own. The default 0 keeps the dispatch exactly as before, and
+conversations that are transferred or closed are never postponed. The window applies only to turns dispatched
+from the incoming queue; the synchronous channels (test chat, site conversations, assistant) run their turns
+directly and are unaffected.
+
 Turn assembly (engine, model, base, products, Jev, transfer) is the same in both commands:
 `crates/poph/src/assembly.rs`. `chat` keeps its own metrics, outside `/metrics`; `serve` publishes its metrics
 on `/metrics`.
