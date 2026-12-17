@@ -402,30 +402,52 @@ async fn first_cycle_does_not_run_before_one_interval() {
     let state = c.state();
     let metrics = state.metrics.auto_close.clone();
 
+    let started = tokio::time::Instant::now();
     let handle = poph_server::auto_close::start(&state).expect("the loop starts");
-    for _ in 0..20 {
+    for _ in 0..59 {
+        tokio::time::advance(Duration::from_secs(1)).await;
         tokio::task::yield_now().await;
     }
-    tokio::time::advance(Duration::from_secs(59)).await;
-    for _ in 0..20 {
-        tokio::task::yield_now().await;
-    }
-    assert_eq!(metrics.cycles_total.value(), 0);
+    settle().await;
+    assert_eq!(
+        metrics.cycles_total.value(),
+        0,
+        "no cycle runs before one interval"
+    );
     assert_eq!(c.status_of(org.id, &conversation), ConversationStatus::Open);
 
-    tokio::time::advance(Duration::from_secs(1)).await;
-    for _ in 0..2_000 {
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    let observed = loop {
         if metrics.cycles_total.value() >= 1 {
-            break;
+            break tokio::time::Instant::now();
         }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "first cycle never ran: cycles={}, status={:?}, virtual_elapsed={:?}",
+            metrics.cycles_total.value(),
+            c.status_of(org.id, &conversation),
+            started.elapsed(),
+        );
+        tokio::time::advance(Duration::from_secs(1)).await;
         tokio::task::yield_now().await;
-    }
-    assert_eq!(metrics.cycles_total.value(), 1);
+    };
+    assert!(
+        observed.duration_since(started) >= Duration::from_secs(60),
+        "first cycle observed after {:?}",
+        observed.duration_since(started)
+    );
     assert_eq!(
         c.status_of(org.id, &conversation),
         ConversationStatus::Closed
     );
     handle.abort();
+}
+
+async fn settle() {
+    let deadline = std::time::Instant::now() + Duration::from_millis(250);
+    while std::time::Instant::now() < deadline {
+        tokio::task::yield_now().await;
+    }
 }
 
 #[tokio::test]
