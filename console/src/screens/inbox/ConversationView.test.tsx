@@ -128,6 +128,8 @@ type ServerOptions = {
     readStatus?: number;
     showStatus?: number;
     sendStatus?: number;
+    sendErrorCode?: string;
+    sendReopened?: boolean;
     events?: ReadableStream<Uint8Array>;
     avatar?: (call: Call) => {
         status: number;
@@ -150,7 +152,11 @@ function install(options: ServerOptions = {}) {
         })
         .respond("POST", `/conversations/${CONVERSATION}/messages`, (call) => {
             if (options.sendStatus !== undefined) {
-                return apiError(options.sendStatus, "conflict", "the conversation changed");
+                return apiError(
+                    options.sendStatus,
+                    options.sendErrorCode ?? "conflict",
+                    "the conversation changed",
+                );
             }
             void call;
             return {
@@ -175,6 +181,9 @@ function install(options: ServerOptions = {}) {
                     conversation: conversation(),
                     transferred: false,
                     repeated: false,
+                    ...(options.sendReopened === undefined
+                        ? {}
+                        : { reopened: options.sendReopened }),
                 },
             };
         })
@@ -416,6 +425,66 @@ describe("conversation view", () => {
                 screen.queryByText("This conversation changed. Reload to continue."),
             ).toBeNull();
         });
+    });
+
+    it("reopens a closed conversation by sending, applies the returned conversation and announces it", async () => {
+        const user = userEvent.setup();
+        const server = install({
+            conversation: conversation({ status: "closed", version: 4 }),
+            sendReopened: true,
+        });
+        build();
+
+        const field = await screen.findByRole("textbox", { name: "Message to the customer" });
+        expect(field).toBeEnabled();
+        expect(field).toHaveAttribute("placeholder", "Closed conversation — write to reopen it");
+        await user.clear(field);
+        await user.type(field, "Back again");
+        await user.click(screen.getByRole("button", { name: "Send and reopen" }));
+
+        await waitFor(() => {
+            expect(server.callsFor("POST", `/conversations/${CONVERSATION}/messages`)).toHaveLength(1);
+        });
+        expect(
+            server.callsFor("POST", `/conversations/${CONVERSATION}/messages`)[0]?.body,
+        ).toMatchObject({ text: "Back again" });
+
+        const announcement = await screen.findByText(
+            "Conversation reopened and assigned to you.",
+        );
+        expect(announcement.closest('[role="status"]')).not.toBeNull();
+
+        await waitFor(() => {
+            expect(screen.queryByRole("button", { name: "Send and reopen" })).toBeNull();
+        });
+        expect(screen.getByRole("button", { name: "Send" })).toBeInTheDocument();
+        expect(field).toBeEnabled();
+    });
+
+    it("keeps the current error when sending to a closed conversation answers 409 conversation_closed", async () => {
+        const user = userEvent.setup();
+        const server = install({
+            conversation: conversation({ status: "closed", version: 4 }),
+            sendStatus: 409,
+            sendErrorCode: "conversation_closed",
+        });
+        build();
+
+        const field = await screen.findByRole("textbox", { name: "Message to the customer" });
+        await user.clear(field);
+        await user.type(field, "Back again");
+        await user.click(screen.getByRole("button", { name: "Send and reopen" }));
+
+        expect(
+            await screen.findByText("This conversation changed. Reload to continue."),
+        ).toBeInTheDocument();
+        expect(field).toHaveValue("Back again");
+        expect(screen.getByText("Draft kept")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Send and reopen" })).toBeInTheDocument();
+        expect(
+            screen.queryByText("Conversation reopened and assigned to you."),
+        ).toBeNull();
+        expect(server.callsFor("POST", `/conversations/${CONVERSATION}/messages`)).toHaveLength(1);
     });
 
     it("takes over, hands back, assigns and closes", async () => {
@@ -861,7 +930,7 @@ describe("conversation view", () => {
         expect(server.callsFor("GET", "/conversations/conv_1/avatar")).toHaveLength(0);
     });
 
-    it("reloads the detail and disables the composer when conversation.updated closes the open conversation", async () => {
+    it("reloads the detail and enables send and reopen when conversation.updated closes the open conversation", async () => {
         const encoder = new TextEncoder();
         let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
         const stream = new ReadableStream<Uint8Array>({
@@ -895,10 +964,16 @@ describe("conversation view", () => {
             expect(detailCalls(server)).toBe(detailBefore + 1);
         });
         await waitFor(() => {
-            expect(field).toBeDisabled();
+            expect(field).toBeEnabled();
         });
-        expect(field).toHaveAttribute("placeholder", "Conversation closed — reopen to reply");
-        expect(screen.getByText("This conversation is closed. Reopen it to reply.")).toBeInTheDocument();
+        expect(field).toHaveAttribute("placeholder", "Closed conversation — write to reopen it");
+        expect(
+            screen.getByText(
+                "Sending reopens the conversation and assigns it to you. The AI does not reply while it is with you.",
+            ),
+        ).toBeInTheDocument();
+        expect(screen.queryByText("This conversation is closed. Reopen it to reply.")).toBeNull();
+        expect(screen.getByRole("button", { name: "Send and reopen" })).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
         expect(screen.getByRole("button", { name: "Reopen" })).toBeInTheDocument();
         expect(messageCalls(server)).toBeGreaterThan(messagesBefore);

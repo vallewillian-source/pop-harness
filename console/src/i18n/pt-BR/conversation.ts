@@ -33,6 +33,7 @@ export const conversation = {
     attachFile: "Anexar arquivo",
     send: "Enviar",
     sendAndTakeover: "Enviar e assumir",
+    sendAndReopen: "Enviar e reabrir",
     downloadAttachment: "Baixar",
     viewAttachment: "Visualizar",
     rightTabDetails: "Detalhes",
@@ -91,6 +92,10 @@ export const conversation = {
     actionFailed: "A ação não foi concluída. Tente de novo.",
     closedComposerHint: "Esta conversa está encerrada. Reabra para responder.",
     composerClosedPlaceholder: "Conversa encerrada — reabra para responder",
+    composerReopenPlaceholder: "Conversa encerrada — escreva para reabrir",
+    composerReopenHint:
+        "Ao enviar, a conversa é reaberta e fica com você. A IA não responde enquanto ela estiver com você.",
+    reopenedAnnouncement: "Conversa reaberta e atribuída a você.",
     conflictReloading: "Esta conversa mudou. Recarregue para continuar.",
     conflictDraftPreserved: "Rascunho preservado",
     conflictReload: "Recarregar",

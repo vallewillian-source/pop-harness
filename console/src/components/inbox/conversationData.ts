@@ -54,6 +54,23 @@ export function conversationAbilities(
     return { ...WRITER_ABILITIES, canAssignOthers: managersOthers(role) };
 }
 
+export const AUTO_REOPEN_CHANNELS = ["whatsapp", "site", "test"] as const;
+
+export function canReopenBySending(
+    status: string | null | undefined,
+    channel: string | null | undefined,
+    abilities: ConversationAbilities,
+): boolean {
+    return (
+        status === "closed" &&
+        abilities.canReply &&
+        abilities.canTakeover &&
+        channel !== null &&
+        channel !== undefined &&
+        (AUTO_REOPEN_CHANNELS as readonly string[]).includes(channel)
+    );
+}
+
 export type MessageSide = "in" | "agent" | "human" | "system";
 
 export function normalizeEmoji(emoji: string): string {

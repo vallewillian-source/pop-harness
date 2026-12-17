@@ -80,11 +80,53 @@ describe("conversation composer", () => {
     it("keeps a closed conversation read-only without a send button", () => {
         build({ closed: true });
 
-        expect(screen.getByRole("textbox", { name: "Message to the customer" })).toBeDisabled();
+        const field = screen.getByRole("textbox", { name: "Message to the customer" });
+        expect(field).toBeDisabled();
+        expect(field).toHaveAttribute("placeholder", "Conversation closed — reopen to reply");
         expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "Send and reopen" })).toBeNull();
         expect(
             screen.getByText("This conversation is closed. Reopen it to reply."),
         ).toBeInTheDocument();
+    });
+
+    it("enables field, emoji and send and reopen on a closed conversation that reopens on send", async () => {
+        const user = userEvent.setup();
+        const onSend = vi.fn(async () => true);
+        build({ closed: true, reopenOnSend: true, aiActive: false, onSend });
+
+        const field = screen.getByRole("textbox", { name: "Message to the customer" });
+        expect(field).toBeEnabled();
+        expect(field).toHaveAttribute("placeholder", "Closed conversation — write to reopen it");
+        expect(
+            screen.getByText(
+                "Sending reopens the conversation and assigns it to you. The AI does not reply while it is with you.",
+            ),
+        ).toBeInTheDocument();
+        expect(screen.queryByText("This conversation is closed. Reopen it to reply.")).toBeNull();
+        expect(screen.getByRole("button", { name: "Insert emoji" })).toBeEnabled();
+
+        const button = screen.getByRole("button", { name: "Send and reopen" });
+        expect(button).toBeDisabled();
+        await user.type(field, "Back again");
+        expect(button).toBeEnabled();
+        await user.click(button);
+        await waitFor(() => expect(onSend).toHaveBeenCalledWith("Back again"));
+    });
+
+    it("keeps a viewer read-only even when reopen on send is offered", () => {
+        build({ canReply: false, closed: true, reopenOnSend: true, aiActive: false });
+
+        expect(screen.getByRole("textbox", { name: "Message to the customer" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "Send and reopen" })).toBeDisabled();
+        expect(
+            screen.getByText("This conversation is closed. Reopen it to reply."),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByText(
+                "Sending reopens the conversation and assigns it to you. The AI does not reply while it is with you.",
+            ),
+        ).toBeNull();
     });
 
     it("keeps the draft and offers a reload on a version conflict", async () => {
@@ -457,6 +499,29 @@ describe("conversation composer files", () => {
         expect(closed.input).toBeNull();
         expect(closed.view.queryByRole("note")).toBeNull();
         closed.view.unmount();
+    });
+
+    it("enables attach on a closed WhatsApp conversation that reopens on send", () => {
+        const reopening = buildWithFiles({
+            closed: true,
+            reopenOnSend: true,
+            draftKey: "conv_closed_reopen",
+        });
+        expect(reopening.view.getByRole("button", { name: "Attach file" })).toBeEnabled();
+        expect(reopening.input).not.toBeNull();
+        reopening.view.unmount();
+
+        const site = buildWithFiles({
+            closed: true,
+            reopenOnSend: true,
+            channel: "site",
+            draftKey: "conv_closed_reopen_site",
+        });
+        expect(
+            site.view.getByRole("button", { name: "Attachments cannot be sent yet" }),
+        ).toBeDisabled();
+        expect(site.input).toBeNull();
+        site.view.unmount();
     });
 
     it("rejects an over-limit file before uploading and blocks send until removed", async () => {
