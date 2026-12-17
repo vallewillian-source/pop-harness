@@ -59,6 +59,76 @@ refuse_value() {
     fi
 }
 
+canonical_path() {
+    local path="$1"
+    case "$path" in
+        /*) ;;
+        *) path="$PWD/$path" ;;
+    esac
+    local resolved=""
+    local rest="$path"
+    local depth=0
+    local comp candidate target
+    while [[ -n "$rest" ]]; do
+        depth=$((depth + 1))
+        if [[ "$depth" -gt 80 ]]; then
+            return 1
+        fi
+        rest="${rest#/}"
+        if [[ -z "$rest" ]]; then
+            break
+        fi
+        if [[ "$rest" == */* ]]; then
+            comp="${rest%%/*}"
+            rest="${rest#*/}"
+        else
+            comp="$rest"
+            rest=""
+        fi
+        case "$comp" in
+            ""|".")
+                continue
+                ;;
+            "..")
+                resolved="${resolved%/*}"
+                continue
+                ;;
+        esac
+        candidate="$resolved/$comp"
+        if [[ -L "$candidate" ]]; then
+            target="$(readlink "$candidate")" || return 1
+            case "$target" in
+                /*) resolved="" ;;
+                *) resolved="${candidate%/*}" ;;
+            esac
+            if [[ -n "$rest" ]]; then
+                rest="$target/$rest"
+            else
+                rest="$target"
+            fi
+            continue
+        fi
+        resolved="$candidate"
+    done
+    printf '%s' "${resolved:-/}"
+}
+
+local_stack_canonical="$(canonical_path "$HOME/.cache/poph-local-stack")" || fail "cannot resolve the local stack cache path"
+
+refuse_canonical_path() {
+    local label="$1"
+    local value="$2"
+    local canonical
+    canonical="$(canonical_path "$value")" || fail "cannot resolve $label: $value"
+    refuse_value "$label" "$value"
+    case "$canonical" in
+        "$local_stack_canonical"|"$local_stack_canonical"/*)
+            fail "refusing $label under the local stack cache: $value"
+            ;;
+    esac
+    printf '%s' "$canonical"
+}
+
 require_value() {
     local label="$1"
     local value="${2:-}"
@@ -92,25 +162,24 @@ require_disk_for_build() {
 
 resolve_binary_path() {
     local value="$1"
-    local absolute="$value"
-    case "$value" in
-        /*) ;;
-        *) absolute="$PWD/$value" ;;
-    esac
-    refuse_value "binary" "$absolute"
-    if [[ ! -x "$absolute" ]]; then
-        fail "poph binary is not executable: $absolute"
+    local canonical
+    canonical="$(refuse_canonical_path "binary" "$value")"
+    if [[ ! -x "$canonical" ]]; then
+        fail "poph binary is not executable: $value"
     fi
-    printf '%s' "$absolute"
+    printf '%s' "$canonical"
 }
 
 run_build() {
     require_disk_for_build
-    local target_dir="${CARGO_TARGET_DIR:-$HOME/.cache/pa-build/$(basename "$root")}"
-    refuse_value "CARGO_TARGET_DIR" "$target_dir"
+    local target_raw="${CARGO_TARGET_DIR:-$HOME/.cache/pa-build/$(basename "$root")}"
+    local target_dir
+    target_dir="$(refuse_canonical_path "CARGO_TARGET_DIR" "$target_raw")"
+    local root_canonical
+    root_canonical="$(canonical_path "$root")" || fail "cannot resolve the worktree path: $root"
     case "$target_dir" in
-        "$root"|"$root"/*)
-            fail "CARGO_TARGET_DIR must stay outside the worktree: $target_dir"
+        "$root_canonical"|"$root_canonical"/*)
+            fail "CARGO_TARGET_DIR must stay outside the worktree: $target_raw"
             ;;
     esac
     if [[ ! -d "$console_dir/node_modules" ]]; then
@@ -143,8 +212,7 @@ run_build() {
 run_install_model() {
     local binary="$1"
     local models_dir
-    models_dir="$(models_dir_value)"
-    refuse_value "models directory" "$models_dir"
+    models_dir="$(refuse_canonical_path "models directory" "$(models_dir_value)")"
     case "$models_dir" in
         *'"'*|*'\'*)
             fail "models directory contains a quote or backslash: $models_dir"
@@ -245,10 +313,10 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ -n "$binary_value" ]]; then
-    refuse_value "--binary" "$binary_value"
+    refuse_canonical_path "--binary" "$binary_value" >/dev/null
 fi
 if [[ -n "$out_value" ]]; then
-    refuse_value "--out" "$out_value"
+    refuse_canonical_path "--out" "$out_value" >/dev/null
 fi
 if [[ -n "$spec_value" ]]; then
     refuse_value "--spec" "$spec_value"
@@ -257,16 +325,19 @@ if [[ -n "$grep_value" ]]; then
     refuse_value "--grep" "$grep_value"
 fi
 if [[ -n "${POPH_E2E_OUT:-}" ]]; then
-    refuse_value "POPH_E2E_OUT" "$POPH_E2E_OUT"
+    refuse_canonical_path "POPH_E2E_OUT" "$POPH_E2E_OUT" >/dev/null
 fi
 if [[ -n "${POPH_E2E_BINARY:-}" ]]; then
-    refuse_value "POPH_E2E_BINARY" "$POPH_E2E_BINARY"
+    refuse_canonical_path "POPH_E2E_BINARY" "$POPH_E2E_BINARY" >/dev/null
 fi
 if [[ -n "${CARGO_TARGET_DIR:-}" ]]; then
-    refuse_value "CARGO_TARGET_DIR" "$CARGO_TARGET_DIR"
+    refuse_canonical_path "CARGO_TARGET_DIR" "$CARGO_TARGET_DIR" >/dev/null
 fi
 if [[ -n "${POPH_E2E_MODELS_DIR:-}" ]]; then
-    refuse_value "POPH_E2E_MODELS_DIR" "$POPH_E2E_MODELS_DIR"
+    refuse_canonical_path "POPH_E2E_MODELS_DIR" "$POPH_E2E_MODELS_DIR" >/dev/null
+fi
+if [[ -n "${TMPDIR:-}" ]]; then
+    refuse_canonical_path "TMPDIR" "$TMPDIR" >/dev/null
 fi
 
 run_self_check() {
@@ -347,8 +418,8 @@ if [[ "$free_kb" -lt 20971520 ]]; then
 fi
 
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-out_dir="${out_value:-${POPH_E2E_OUT:-$HOME/.cache/pop-harness-console-e2e/runs/$stamp}}"
-refuse_value "--out" "$out_dir"
+out_raw="${out_value:-${POPH_E2E_OUT:-$HOME/.cache/pop-harness-console-e2e/runs/$stamp}}"
+out_dir="$(refuse_canonical_path "--out" "$out_raw")"
 mkdir -p "$out_dir" || fail "cannot create output directory: $out_dir"
 export POPH_E2E_OUT="$out_dir"
 

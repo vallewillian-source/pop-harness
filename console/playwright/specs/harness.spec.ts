@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ApiClient } from "../harness/api";
@@ -10,10 +10,11 @@ import {
     assertDataDirectoryAllowed,
     assertNotLocalStackPath,
     assertPortAllowed,
+    assertTmpdirAllowed,
     probeLocalStackHealthz,
 } from "../harness/guards";
 import { installModel, modelCacheDir, modelReady } from "../harness/model";
-import { FORBIDDEN_PORTS, getFreePort, isPortAllowed } from "../harness/ports";
+import { FORBIDDEN_PORTS, OLD_PROOF_PORTS, getFreePort, isPortAllowed } from "../harness/ports";
 import { harnessBinaryPath, startHarness, type Harness } from "../harness/poph";
 import { createAgent, createDepartment, createOrg, setDepartmentMembers } from "../harness/seed";
 import { createIdentity, type Identity } from "../stubs/identity";
@@ -121,12 +122,18 @@ test("harness guards refuse forbidden ports and the local stack path", async () 
         expect(isPortAllowed(port)).toBe(false);
         expect(() => assertPortAllowed(port)).toThrow();
     }
+    for (const port of OLD_PROOF_PORTS) {
+        expect(isPortAllowed(port)).toBe(false);
+        expect(() => assertPortAllowed(port)).toThrow();
+    }
     for (let attempt = 0; attempt < 3; attempt += 1) {
         const port = await getFreePort();
         expect(FORBIDDEN_PORTS.includes(port)).toBe(false);
     }
     expect(() => assertNotLocalStackPath(join(LOCAL_STACK_DIR, "data"))).toThrow();
     expect(() => assertDataDirectoryAllowed(join(LOCAL_STACK_DIR, "data"))).toThrow();
+    expect(() => assertDataDirectoryAllowed(tmpdir())).toThrow();
+    expect(() => assertDataDirectoryAllowed(join(tmpdir(), "arbitrary-e2e-dir"))).toThrow();
     const allowed = mkdtempSync(join(tmpdir(), "poph-e2e-guard-"));
     try {
         expect(() => assertDataDirectoryAllowed(join(allowed, "data"))).not.toThrow();
@@ -209,5 +216,126 @@ test("harness seed creates org department members and agent", async () => {
         expect(agent.default_department_id).toBe(department.id);
     } finally {
         await instance.stop();
+    }
+});
+
+async function withEnv(
+    values: Record<string, string>,
+    run: () => Promise<void>,
+): Promise<void> {
+    const saved = new Map<string, string | undefined>();
+    for (const name of Object.keys(values)) {
+        saved.set(name, process.env[name]);
+    }
+    for (const [name, value] of Object.entries(values)) {
+        process.env[name] = value;
+    }
+    try {
+        await run();
+    } finally {
+        for (const [name, value] of saved) {
+            if (value === undefined) {
+                delete process.env[name];
+            } else {
+                process.env[name] = value;
+            }
+        }
+    }
+}
+
+test("harness refuses a TMPDIR under the local stack without creating anything", async () => {
+    test.setTimeout(TEST_TIMEOUT_MS);
+    const stackTmp = join(LOCAL_STACK_DIR, "tmp");
+    const before = existsSync(stackTmp) ? readdirSync(stackTmp).sort() : [];
+    await withEnv({ TMPDIR: stackTmp }, async () => {
+        expect(() => assertTmpdirAllowed()).toThrow();
+        await expect(startInstance(null)).rejects.toThrow();
+    });
+    const after = existsSync(stackTmp) ? readdirSync(stackTmp).sort() : [];
+    expect(after).toEqual(before);
+});
+
+test("harness refuses LLM key env names colliding with managed variables", async () => {
+    test.setTimeout(TEST_TIMEOUT_MS);
+    for (const name of ["PATH", "HOME", "POPH_CONFIG", "POPH_CIPHER_KEY", "9BAD"]) {
+        await withEnv({ POPH_E2E_LLM_KEY_ENV: name }, async () => {
+            await expect(startInstance(null)).rejects.toThrow();
+        });
+    }
+});
+
+test("harness always uses disposable secrets and a sanitized model env", async () => {
+    test.setTimeout(TEST_TIMEOUT_MS);
+    const workDir = mkdtempSync(join(tmpdir(), "poph-e2e-fakebin-"));
+    const recordPrefix = join(workDir, "env-record");
+    const wrapper = join(workDir, "poph-wrapper");
+    const script = [
+        "#!/bin/sh",
+        `env > ${JSON.stringify(recordPrefix)}.$$.txt`,
+        `exec ${JSON.stringify(binary)} "$@"`,
+        "",
+    ].join("\n");
+    writeFileSync(wrapper, script, { mode: 0o755 });
+    chmodSync(wrapper, 0o755);
+    const modelsDir = mkdtempSync(join(tmpdir(), "poph-e2e-models-"));
+    for (const file of ["model_int8.onnx", "tokenizer.json"]) {
+        cpSync(join(modelCacheDir(), file), join(modelsDir, file));
+    }
+    try {
+        await withEnv(
+            {
+                POPH_CIPHER_KEY: "sentinel-cipher-real",
+                EVOLUTION_API_KEY: "sentinel-evo-real",
+                POPH_MEDIA_SIGNING_KEY: "sentinel-media-real",
+                POPH_E2E_LLM_KEY: "sentinel-llm-real",
+                POPH_CONFIG: "/sentinel/poph-config.toml",
+                POPH_DATA_DIRECTORY: "/sentinel/data",
+            },
+            async () => {
+                await installModel(wrapper, modelsDir);
+                const instance = await startHarness({
+                    binary: wrapper,
+                    llmUrl: (llm as LlmStub).url,
+                    llmModel: (llm as LlmStub).model,
+                    evolutionUrl: null,
+                    jwksFile: (identity as Identity).jwksFile,
+                    issuer: (identity as Identity).issuer,
+                    audience: (identity as Identity).audience,
+                    modelsDir,
+                    assistant: false,
+                    plugins: false,
+                    outDir,
+                });
+                try {
+                    expect(await healthStatus(instance.baseUrl)).toBe(200);
+                } finally {
+                    await instance.stop();
+                }
+            },
+        );
+        const records = readdirSync(workDir)
+            .filter((name) => name.startsWith("env-record."))
+            .map((name) => readFileSync(join(workDir, name), "utf8"));
+        expect(records.length).toBeGreaterThanOrEqual(2);
+        const combined = records.join("\n");
+        for (const sentinel of [
+            "sentinel-cipher-real",
+            "sentinel-evo-real",
+            "sentinel-media-real",
+            "sentinel-llm-real",
+            "/sentinel/poph-config.toml",
+            "/sentinel/data",
+            "POPH_CONFIG=",
+        ]) {
+            expect(combined).not.toContain(sentinel);
+        }
+        expect(/POPH_CIPHER_KEY=e2e-[0-9a-f]{48}/.test(combined)).toBe(true);
+        expect(/EVOLUTION_API_KEY=e2e-[0-9a-f]{48}/.test(combined)).toBe(true);
+        expect(/POPH_MEDIA_SIGNING_KEY=e2e-[0-9a-f]{48}/.test(combined)).toBe(true);
+        expect(/POPH_E2E_LLM_KEY=e2e-[0-9a-f]{48}/.test(combined)).toBe(true);
+        expect(records.some((record) => !record.includes("POPH_CIPHER_KEY="))).toBe(true);
+    } finally {
+        rmSync(workDir, { recursive: true, force: true });
+        rmSync(modelsDir, { recursive: true, force: true });
     }
 });

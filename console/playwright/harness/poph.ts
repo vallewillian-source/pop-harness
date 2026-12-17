@@ -12,11 +12,11 @@ import {
     statSync,
     writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { buildPophToml } from "./config";
 import {
     assertNotLocalStackPath,
+    assertTmpdirAllowed,
     probeLocalStackHealthz,
     snapshotLocalStack,
     writeIsolationReport,
@@ -49,11 +49,49 @@ export interface Harness {
 
 const DEFAULT_LLM_KEY_ENV = "POPH_E2E_LLM_KEY";
 const HEALTH_POLL_MS = 250;
-const HEALTH_TIMEOUT_MS = 90_000;
+const HEALTH_CONFIRM_MS = 100;
+const ATTEMPT_HEALTH_TIMEOUT_MS = 45_000;
+const BOOT_ATTEMPTS = 3;
 const STOP_SIGTERM_MS = 10_000;
 const STOP_SIGKILL_MS = 10_000;
 const COMMAND_TIMEOUT_MS = 120_000;
 const LOG_TAIL_CHARS = 8000;
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const MANAGED_ENV_NAMES = new Set([
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    "LANG",
+    "LC_ALL",
+    "USER",
+    "LOGNAME",
+    "POPH_CIPHER_KEY",
+    "EVOLUTION_API_KEY",
+    "POPH_MEDIA_SIGNING_KEY",
+    "POPH_MEDIA_S3_ACCESS_KEY",
+    "POPH_MEDIA_S3_SECRET_KEY",
+    "POPH_CONFIG",
+    "POPH_CLUSTER",
+    "POPH_CLUSTER_SECRET",
+    "POPH_DATA_DIRECTORY",
+    "POPH_SERVER_ADDRESS",
+    "POPH_SERVER_PORT",
+    "POPH_LOG_LEVEL",
+    "POPH_LOG_FORMAT",
+    "POPH_E2E_LLM_KEY_ENV",
+    "POPH_E2E_LLM_URL",
+    "POPH_E2E_LLM_MODEL",
+    "POPH_E2E_BINARY",
+    "POPH_E2E_OUT",
+    "POPH_E2E_KEEP",
+    "POPH_E2E_MODELS_DIR",
+    "POPH_E2E_BROWSER",
+    "POPH_E2E_WORKERS",
+    "POPH_E2E_INSTALL_MODEL",
+    "POPH_E2E_NO_BUILD",
+    "ANTIGRAVITY_API_KEY",
+    "TYPESAFE_API_KEY",
+]);
 
 export function harnessBinaryPath(): string {
     const value = (process.env.POPH_E2E_BINARY ?? "").trim();
@@ -86,16 +124,27 @@ function childEnvironment(llmKeyEnv: string): Record<string, string> {
             env[name] = value;
         }
     }
-    env.POPH_CIPHER_KEY = inheritedValue("POPH_CIPHER_KEY") ?? disposableSecret();
-    env.EVOLUTION_API_KEY = inheritedValue("EVOLUTION_API_KEY") ?? disposableSecret();
-    env.POPH_MEDIA_SIGNING_KEY =
-        inheritedValue("POPH_MEDIA_SIGNING_KEY") ?? disposableSecret();
-    env[llmKeyEnv] = inheritedValue(llmKeyEnv) ?? disposableSecret();
+    env.POPH_CIPHER_KEY = disposableSecret();
+    env.EVOLUTION_API_KEY = disposableSecret();
+    env.POPH_MEDIA_SIGNING_KEY = disposableSecret();
+    env[llmKeyEnv] = disposableSecret();
     return env;
 }
 
 function llmKeyEnvName(): string {
-    return inheritedValue("POPH_E2E_LLM_KEY_ENV") ?? DEFAULT_LLM_KEY_ENV;
+    const raw = inheritedValue("POPH_E2E_LLM_KEY_ENV") ?? DEFAULT_LLM_KEY_ENV;
+    if (!ENV_NAME.test(raw)) {
+        throw new Error(`invalid llm key env name: ${raw}`);
+    }
+    if (MANAGED_ENV_NAMES.has(raw)) {
+        throw new Error(
+            `refusing llm key env name colliding with a managed variable: ${raw}`,
+        );
+    }
+    if (raw.startsWith("POPH_") && raw !== DEFAULT_LLM_KEY_ENV) {
+        throw new Error(`refusing llm key env name under the POPH_ prefix: ${raw}`);
+    }
+    return raw;
 }
 
 function assertExecutableBinary(binary: string): string {
@@ -222,6 +271,10 @@ function waitForExit(child: ChildProcess, timeoutMs: number): Promise<boolean> {
     });
 }
 
+function childExited(child: ChildProcess): boolean {
+    return child.exitCode !== null || child.signalCode !== null;
+}
+
 export async function startHarness(options: HarnessOptions): Promise<Harness> {
     const binary = assertExecutableBinary(options.binary);
     const outDir = resolve(options.outDir);
@@ -232,14 +285,15 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
         throw new Error(`jwks file not found: ${jwksFile}`);
     }
     const pluginProgram = resolvePluginProgram(binary, options.plugins);
-    const port = await getFreePort();
-    const baseUrl = `http://127.0.0.1:${port}`;
-    const instanceRoot = mkdtempSync(join(tmpdir(), "poph-e2e-"));
+    const keyEnv = llmKeyEnvName();
+    const tmpRoot = assertTmpdirAllowed();
+    const env = childEnvironment(keyEnv);
+    let port = await getFreePort();
+    let baseUrl = `http://127.0.0.1:${port}`;
+    const instanceRoot = mkdtempSync(join(tmpRoot, "poph-e2e-"));
     const dataDir = join(instanceRoot, "data");
     const configPath = join(instanceRoot, "poph.toml");
-    const logFile = join(outDir, "harness", `poph-${port}.log`);
-    const keyEnv = llmKeyEnvName();
-    const env = childEnvironment(keyEnv);
+    let logFile = join(outDir, "harness", `poph-${port}.log`);
     let child: ChildProcess | null = null;
     let stopped = false;
     let stopPromise: Promise<void> | null = null;
@@ -272,7 +326,7 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
             return;
         }
         const current = child;
-        if (current.exitCode !== null || current.signalCode !== null) {
+        if (childExited(current)) {
             return;
         }
         killGroup(current, "SIGTERM");
@@ -293,13 +347,76 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
             stopped = true;
             try {
                 await stopChild();
-                await recordIsolation();
+                await recordIsolation().catch(() => undefined);
             } finally {
                 await cleanupInstance();
             }
         })();
         return stopPromise;
     };
+
+    function writeToml(globalHash: string, assistantInstructionsFile: string | null): void {
+        const toml = buildPophToml({
+            port,
+            baseUrl,
+            dataDir,
+            modelsDir: options.modelsDir === null ? null : resolve(options.modelsDir),
+            llmUrl: options.llmUrl,
+            llmModel: options.llmModel,
+            llmKeyEnv: keyEnv,
+            evolutionUrl: options.evolutionUrl,
+            jwksFile,
+            issuer: options.issuer,
+            audience: options.audience,
+            globalToken: { label: "e2e", hash: globalHash },
+            assistant: options.assistant,
+            assistantInstructionsFile,
+            pluginProgram,
+        });
+        writeFileSync(configPath, toml, { mode: 0o600 });
+    }
+
+    async function waitHealthy(
+        current: ChildProcess,
+        spawnFailure: { error: Error | null },
+        attemptLogFile: string,
+    ): Promise<void> {
+        const deadline = Date.now() + ATTEMPT_HEALTH_TIMEOUT_MS;
+        while (Date.now() < deadline) {
+            if (spawnFailure.error !== null) {
+                throw spawnFailure.error;
+            }
+            if (childExited(current)) {
+                throw new Error(
+                    `poph exited early with code ${current.exitCode ?? current.signalCode}; log tail: ${logTail(attemptLogFile)}`,
+                );
+            }
+            if (await probeHealthz(baseUrl)) {
+                if (spawnFailure.error !== null) {
+                    throw spawnFailure.error;
+                }
+                if (childExited(current)) {
+                    throw new Error(
+                        `poph exited before confirming health; log tail: ${logTail(attemptLogFile)}`,
+                    );
+                }
+                await delay(HEALTH_CONFIRM_MS);
+                if (spawnFailure.error !== null) {
+                    throw spawnFailure.error;
+                }
+                if (childExited(current)) {
+                    throw new Error(
+                        `poph exited before confirming health; log tail: ${logTail(attemptLogFile)}`,
+                    );
+                }
+                if (await probeHealthz(baseUrl)) {
+                    return;
+                }
+            }
+            await delay(HEALTH_POLL_MS);
+        }
+        throw new Error(`poph did not become healthy; log tail: ${logTail(attemptLogFile)}`);
+    }
 
     try {
         [before, healthBefore] = await Promise.all([
@@ -338,24 +455,7 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
                 { mode: 0o600 },
             );
         }
-        const toml = buildPophToml({
-            port,
-            baseUrl,
-            dataDir,
-            modelsDir: options.modelsDir === null ? null : resolve(options.modelsDir),
-            llmUrl: options.llmUrl,
-            llmModel: options.llmModel,
-            llmKeyEnv: keyEnv,
-            evolutionUrl: options.evolutionUrl,
-            jwksFile,
-            issuer: options.issuer,
-            audience: options.audience,
-            globalToken: { label: "e2e", hash: globalHash },
-            assistant: options.assistant,
-            assistantInstructionsFile,
-            pluginProgram,
-        });
-        writeFileSync(configPath, toml, { mode: 0o600 });
+        writeToml(globalHash, assistantInstructionsFile);
         const migrateResult = await runCommand(
             binary,
             ["--config", configPath, "migrate"],
@@ -364,39 +464,47 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
         );
         appendFileSync(logFile, migrateResult.stdout);
         appendFileSync(logFile, migrateResult.stderr);
-        const logFd = openSync(logFile, "a");
-        try {
-            child = spawn(binary, ["--config", configPath, "serve"], {
-                env,
-                cwd: instanceRoot,
-                detached: true,
-                stdio: ["ignore", logFd, logFd],
+        let lastError: unknown = null;
+        for (let attempt = 0; attempt < BOOT_ATTEMPTS; attempt += 1) {
+            if (attempt > 0) {
+                port = await getFreePort();
+                baseUrl = `http://127.0.0.1:${port}`;
+                logFile = join(outDir, "harness", `poph-${port}.log`);
+                mkdirSync(dirname(logFile), { recursive: true });
+                writeToml(globalHash, assistantInstructionsFile);
+            }
+            const spawnFailure: { error: Error | null } = { error: null };
+            const logFd = openSync(logFile, "a");
+            try {
+                child = spawn(binary, ["--config", configPath, "serve"], {
+                    env,
+                    cwd: instanceRoot,
+                    detached: true,
+                    stdio: ["ignore", logFd, logFd],
+                });
+            } finally {
+                closeSync(logFd);
+            }
+            child.once("error", (error: Error) => {
+                if (spawnFailure.error === null) {
+                    spawnFailure.error = error;
+                }
             });
-        } finally {
-            closeSync(logFd);
-        }
-        const deadline = Date.now() + HEALTH_TIMEOUT_MS;
-        while (Date.now() < deadline) {
-            if (child.exitCode !== null || child.signalCode !== null) {
-                throw new Error(
-                    `poph exited early with code ${child.exitCode ?? child.signalCode}; log tail: ${logTail(logFile)}`,
-                );
-            }
-            if (await probeHealthz(baseUrl)) {
+            try {
+                await waitHealthy(child, spawnFailure, logFile);
                 return { baseUrl, globalToken, dataDir, logFile, stop };
+            } catch (error) {
+                lastError = error;
+                await stopChild();
             }
-            await delay(HEALTH_POLL_MS);
         }
-        throw new Error(`poph did not become healthy; log tail: ${logTail(logFile)}`);
+        throw lastError instanceof Error
+            ? lastError
+            : new Error(`poph did not start after ${BOOT_ATTEMPTS} attempts`);
     } catch (error) {
         await stopChild();
-        try {
-            await recordIsolation();
-        } catch {
-            await cleanupInstance().catch(() => undefined);
-            throw error;
-        }
-        await cleanupInstance();
+        await recordIsolation().catch(() => undefined);
+        await cleanupInstance().catch(() => undefined);
         throw error;
     }
 }

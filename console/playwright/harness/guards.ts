@@ -5,6 +5,7 @@ import {
     readFileSync,
     readdirSync,
     realpathSync,
+    renameSync,
     writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -16,6 +17,9 @@ export const LOCAL_STACK_DIR = join(homedir(), ".cache", "poph-local-stack");
 export const LOCAL_STACK_HEALTHZ_URL = "http://127.0.0.1:18491/healthz";
 
 const HEALTHZ_TIMEOUT_MS = 3000;
+const MKTEMP_PREFIX = "poph-e2e-";
+
+let isolationWriteCounter = 0;
 
 export interface LocalStackEntry {
     path: string;
@@ -74,7 +78,10 @@ function canonicalize(path: string): string {
 function isPathInside(candidate: string, parent: string): boolean {
     const canonicalCandidate = canonicalize(candidate);
     const canonicalParent = canonicalize(parent);
-    return canonicalCandidate === canonicalParent || canonicalCandidate.startsWith(`${canonicalParent}${sep}`);
+    return (
+        canonicalCandidate === canonicalParent ||
+        canonicalCandidate.startsWith(`${canonicalParent}${sep}`)
+    );
 }
 
 export function assertNotLocalStackPath(path: string, label = "path"): void {
@@ -83,15 +90,38 @@ export function assertNotLocalStackPath(path: string, label = "path"): void {
     }
 }
 
+export function assertTmpdirAllowed(): string {
+    const dir = tmpdir();
+    assertNotLocalStackPath(dir, "temporary directory");
+    return dir;
+}
+
 export function assertDataDirectoryAllowed(path: string): void {
     assertNotLocalStackPath(path, "data directory");
-    if (!isPathInside(path, tmpdir())) {
+    const canonicalTmp = canonicalize(tmpdir());
+    const canonicalPath = canonicalize(path);
+    const prefix = `${canonicalTmp}${sep}`;
+    if (!canonicalPath.startsWith(prefix)) {
         throw new Error(`refusing data directory outside the temporary directory: ${path}`);
+    }
+    const firstSegment = canonicalPath.slice(prefix.length).split(sep)[0] ?? "";
+    if (!firstSegment.startsWith(MKTEMP_PREFIX)) {
+        throw new Error(
+            `refusing data directory outside a harness temporary directory: ${path}`,
+        );
     }
 }
 
 export function snapshotsEqual(left: LocalStackSnapshot, right: LocalStackSnapshot): boolean {
     return JSON.stringify(left.entries) === JSON.stringify(right.entries);
+}
+
+function errorCode(error: unknown): string | undefined {
+    if (typeof error === "object" && error !== null && "code" in error) {
+        const code = (error as { code?: unknown }).code;
+        return typeof code === "string" ? code : undefined;
+    }
+    return undefined;
 }
 
 export async function snapshotLocalStack(): Promise<LocalStackSnapshot> {
@@ -103,7 +133,15 @@ export async function snapshotLocalStack(): Promise<LocalStackSnapshot> {
     const pending: string[] = [root];
     while (pending.length > 0) {
         const current = pending.pop() as string;
-        const stat = lstatSync(current);
+        let stat: ReturnType<typeof lstatSync>;
+        try {
+            stat = lstatSync(current);
+        } catch (error) {
+            if (errorCode(error) === "ENOENT") {
+                continue;
+            }
+            throw error;
+        }
         entries.push({
             path: current,
             mtimeMs: Math.round(stat.mtimeMs),
@@ -111,7 +149,15 @@ export async function snapshotLocalStack(): Promise<LocalStackSnapshot> {
             directory: stat.isDirectory(),
         });
         if (stat.isDirectory()) {
-            const children = readdirSync(current).sort();
+            let children: string[];
+            try {
+                children = readdirSync(current).sort();
+            } catch (error) {
+                if (errorCode(error) === "ENOENT") {
+                    continue;
+                }
+                throw error;
+            }
             for (let index = children.length - 1; index >= 0; index -= 1) {
                 const child = children[index] as string;
                 pending.push(join(current, child));
@@ -183,6 +229,10 @@ export function writeIsolationReport(
         updatedAt: new Date().toISOString(),
     };
     mkdirSync(outDir, { recursive: true });
-    writeFileSync(isolationReportPath(outDir), `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600 });
+    isolationWriteCounter += 1;
+    const target = isolationReportPath(outDir);
+    const temporary = `${target}.tmp-${process.pid}-${isolationWriteCounter}`;
+    writeFileSync(temporary, `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600 });
+    renameSync(temporary, target);
     return report;
 }

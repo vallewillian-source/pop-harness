@@ -1,6 +1,7 @@
 import { createServer } from "node:net";
 
 export const FORBIDDEN_PORTS: readonly number[] = [18491, 8098, 8110];
+export const OLD_PROOF_PORTS: readonly number[] = [18795, 18796, 18797];
 
 const MIN_PORT = 1024;
 const MAX_PORT = 65535;
@@ -11,7 +12,8 @@ export function isPortAllowed(port: number): boolean {
         Number.isInteger(port) &&
         port >= MIN_PORT &&
         port <= MAX_PORT &&
-        !FORBIDDEN_PORTS.includes(port)
+        !FORBIDDEN_PORTS.includes(port) &&
+        !OLD_PROOF_PORTS.includes(port)
     );
 }
 

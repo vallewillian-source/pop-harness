@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process";
 import { accessSync, constants, existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { assertNotLocalStackPath } from "./guards";
+import { assertNotLocalStackPath, assertTmpdirAllowed } from "./guards";
 
 export const MODEL_FILES: readonly string[] = ["model_int8.onnx", "tokenizer.json"];
 
@@ -34,6 +34,17 @@ export function modelReady(dir: string = modelCacheDir()): boolean {
     return true;
 }
 
+function sanitizedEnvironment(): Record<string, string> {
+    const env: Record<string, string> = {};
+    for (const name of ["PATH", "HOME"]) {
+        const value = process.env[name];
+        if (value !== undefined && value.trim() !== "") {
+            env[name] = value;
+        }
+    }
+    return env;
+}
+
 function runFile(
     binary: string,
     args: string[],
@@ -42,7 +53,11 @@ function runFile(
         execFile(
             binary,
             args,
-            { timeout: INSTALL_TIMEOUT_MS, maxBuffer: OUTPUT_LIMIT_BYTES },
+            {
+                env: sanitizedEnvironment(),
+                timeout: INSTALL_TIMEOUT_MS,
+                maxBuffer: OUTPUT_LIMIT_BYTES,
+            },
             (error, stdout, stderr) => {
                 if (error) {
                     const tail = `${stdout}\n${stderr}`.trim().slice(-4000);
@@ -67,7 +82,8 @@ export async function installModel(
         throw new Error(`poph binary not found: ${resolvedBinary}`);
     }
     accessSync(resolvedBinary, constants.X_OK);
-    const workDir = mkdtempSync(join(tmpdir(), "poph-e2e-model-"));
+    const tmpRoot = assertTmpdirAllowed();
+    const workDir = mkdtempSync(join(tmpRoot, "poph-e2e-model-"));
     try {
         const configPath = join(workDir, "poph.toml");
         const toml = [
