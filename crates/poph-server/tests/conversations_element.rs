@@ -239,7 +239,7 @@ async fn detail_close_reopen_and_list_return_name_agent_and_ready_room() {
     assert_eq!(closed.json["matrix_room_id"], "!ana:matrix-dev.local");
     assert_eq!(closed.json["agent_name"], "Bia");
 
-    let refused = request(
+    let reopened_closed = request(
         &base,
         Method::POST,
         &format!("{path}/reopen"),
@@ -247,8 +247,17 @@ async fn detail_close_reopen_and_list_return_name_agent_and_ready_room() {
         Some("2"),
     )
     .await;
-    assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.text);
-    assert_eq!(refused.json["code"], "conversation_closed");
+    assert_eq!(
+        reopened_closed.status,
+        StatusCode::OK,
+        "{}",
+        reopened_closed.text
+    );
+    assert_eq!(reopened_closed.json["status"], "open");
+    assert_eq!(
+        reopened_closed.json["matrix_room_id"],
+        "!ana:matrix-dev.local"
+    );
 
     c.store
         .conversations()

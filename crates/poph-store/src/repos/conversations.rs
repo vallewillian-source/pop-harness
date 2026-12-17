@@ -406,17 +406,16 @@ impl Conversations<'_> {
         let now = self.0.now();
         let audit_id = poph_types::AuditId::generate().to_string();
         let expected_i64 = i64::try_from(expected).unwrap_or(i64::MAX);
-        let closed = ConversationStatus::Closed.as_text();
         self.0.write(move |conn| {
-            let current: Option<(i64, String)> = conn
+            let current: Option<i64> = conn
                 .query_row(
-                    "SELECT version, status FROM conversations WHERE org_id = ?1 AND id = ?2",
+                    "SELECT version FROM conversations WHERE org_id = ?1 AND id = ?2",
                     params![text_org, text_id],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
+                    |row| row.get(0),
                 )
                 .optional()
                 .map_err(StoreError::from)?;
-            let Some((version_current, situation)) = current else {
+            let Some(version_current) = current else {
                 return super::require::<()>(None, "conversation", &text_id);
             };
             if version_current != expected_i64 {
@@ -428,11 +427,6 @@ impl Conversations<'_> {
                         current: u64::try_from(version_current).unwrap_or(0),
                     },
                 ));
-            }
-            if situation == closed {
-                return Err(StoreError::Domain(poph_types::DomainError::ConversationClosed {
-                    id: text_id.clone(),
-                }));
             }
             let changed = conn.execute("UPDATE conversations SET status='open', version=version+1, updated_at=?3 WHERE org_id=?1 AND id=?2 AND version=?4", params![text_org, text_id, now, expected_i64])?;
             if changed == 0 {
