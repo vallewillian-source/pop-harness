@@ -121,6 +121,7 @@ function openStream(): ReadableStream<Uint8Array> {
 
 type ServerOptions = {
     conversation?: Record<string, unknown>;
+    conversationProvider?: () => Record<string, unknown>;
     messages?: Array<Record<string, unknown>>;
     turns?: Array<Record<string, unknown>>;
     unread?: number;
@@ -224,11 +225,16 @@ function install(options: ServerOptions = {}) {
             if (options.avatar !== undefined) return options.avatar(call);
             return { status: 404, body: { code: "avatar_unavailable", message: "no avatar" } };
         })
-        .respond("GET", `/conversations/${CONVERSATION}`, {
-            status: options.showStatus ?? 200,
-            body: options.showStatus === 403
-                ? apiError(403, "forbidden", "no access").body
-                : (options.conversation ?? conversation()),
+        .respond("GET", `/conversations/${CONVERSATION}`, () => {
+            if (options.showStatus === 403) {
+                return { status: 403, body: apiError(403, "forbidden", "no access").body };
+            }
+            return {
+                status: options.showStatus ?? 200,
+                body: options.conversationProvider
+                    ? options.conversationProvider()
+                    : (options.conversation ?? conversation()),
+            };
         })
         .install();
     return server;
@@ -853,5 +859,85 @@ describe("conversation view", () => {
         expect(container.querySelectorAll(".poph-conv-head__avatar img")).toHaveLength(0);
         expect(container.querySelectorAll(".poph-conv-msg__avatar img")).toHaveLength(0);
         expect(server.callsFor("GET", "/conversations/conv_1/avatar")).toHaveLength(0);
+    });
+
+    it("reloads the detail and disables the composer when conversation.updated closes the open conversation", async () => {
+        const encoder = new TextEncoder();
+        let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+        const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+                streamController = controller;
+            },
+        });
+        let detailBody = conversation();
+        const server = install({
+            conversationProvider: () => detailBody,
+            events: stream,
+        });
+        build();
+
+        const field = await screen.findByRole("textbox", { name: "Message to the customer" });
+        expect(field).toBeEnabled();
+        const detailBefore = detailCalls(server);
+        const messagesBefore = messageCalls(server);
+        expect(detailBefore).toBe(1);
+
+        detailBody = conversation({ status: "closed", version: 4 });
+        act(() => {
+            streamController?.enqueue(
+                encoder.encode(
+                    'id: 20\nevent: conversation.updated\ndata: {"seq":20,"conversation_id":"conv_1","kind":"conversation.updated","payload":{"conversation_id":"conv_1","status":"closed","assignee_id":"actor_1","target_department_id":"dep_1"}}\n\n',
+                ),
+            );
+        });
+
+        await waitFor(() => {
+            expect(detailCalls(server)).toBe(detailBefore + 1);
+        });
+        await waitFor(() => {
+            expect(field).toBeDisabled();
+        });
+        expect(field).toHaveAttribute("placeholder", "Conversation closed — reopen to reply");
+        expect(screen.getByText("This conversation is closed. Reopen it to reply.")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+        expect(screen.getByRole("button", { name: "Reopen" })).toBeInTheDocument();
+        expect(messageCalls(server)).toBeGreaterThan(messagesBefore);
+    });
+
+    it("ignores a conversation.updated event for another conversation", async () => {
+        const encoder = new TextEncoder();
+        let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+        const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+                streamController = controller;
+            },
+        });
+        const server = install({ events: stream });
+        build();
+
+        const field = await screen.findByRole("textbox", { name: "Message to the customer" });
+        expect(field).toBeEnabled();
+        const detailBefore = detailCalls(server);
+        const messagesBefore = messageCalls(server);
+
+        act(() => {
+            streamController?.enqueue(
+                encoder.encode(
+                    'id: 30\nevent: conversation.updated\ndata: {"seq":30,"conversation_id":"conv_other","kind":"conversation.updated","payload":{"conversation_id":"conv_other","status":"closed","assignee_id":"actor_1","target_department_id":"dep_1"}}\n\n',
+                ),
+            );
+            streamController?.enqueue(
+                encoder.encode(
+                    'id: 31\nevent: message.created\ndata: {"seq":31,"conversation_id":"conv_1","kind":"message.created","payload":{"conversation_id":"conv_1","id":"msg_new"}}\n\n',
+                ),
+            );
+        });
+
+        await waitFor(() => {
+            expect(messageCalls(server)).toBeGreaterThan(messagesBefore);
+        });
+        expect(detailCalls(server)).toBe(detailBefore);
+        expect(field).toBeEnabled();
+        expect(screen.queryByRole("button", { name: "Reopen" })).toBeNull();
     });
 });

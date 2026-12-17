@@ -15,6 +15,7 @@ import {
 import {
     ORG_EVENT_AGENT_AVATAR,
     ORG_EVENT_CONVERSATION_AVATAR,
+    ORG_EVENT_CONVERSATION_UPDATED,
     ORG_EVENT_READ_UPDATED,
     parseAgentAvatarEvent,
     parseAvatarEvent,
@@ -234,6 +235,9 @@ export function ConversationView() {
                     }
                 }
                 return;
+            }
+            if (event.kind === ORG_EVENT_CONVERSATION_UPDATED) {
+                detail.reload();
             }
             const reactionRef = parseReactionEvent(event);
             if (reactionRef !== null) {
