@@ -1,6 +1,10 @@
 /target/
 console/dist/
 console/node_modules/
+console/playwright/node_modules/
+console/playwright/.output/
+console/test-results/
+console/playwright-report/
 
 /data/
 *.db
