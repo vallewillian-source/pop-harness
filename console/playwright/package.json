@@ -1,0 +1,10 @@
+{
+    "name": "@vallewillian-source/pop-harness-console-playwright",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "description": "POP Harness Console Playwright test package: type definitions for the manual end-to-end suite.",
+    "devDependencies": {
+        "@types/node": "20.17.58"
+    }
+}

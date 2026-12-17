@@ -1,0 +1,327 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+console_dir="$root/console"
+tier="full"
+grep_value=""
+project_value=""
+spec_value=""
+repeat_value=""
+workers_value=""
+binary_value=""
+out_value=""
+headed=0
+build_only=0
+install_model=0
+self_check=0
+no_build=0
+
+usage() {
+    cat <<'EOF'
+console-e2e: manual Playwright runner for the Console (never part of CI)
+usage: bash scripts/console-e2e.sh [options]
+  --tier smoke|full|matrix   test tier (default full)
+  --grep <regex>             test title filter
+  --project <name>           desktop-light|desktop-dark|mobile-light|mobile-dark
+  --spec <path>              spec file filter
+  --repeat-each <n>          repeat each test n times
+  --headed                   run headed
+  --workers <n>              worker count (env POPH_E2E_WORKERS, default 3)
+  --binary <path>            poph binary path (recorded for the harness)
+  --no-build                 accepted; no build runs in this runner yet
+  --build-only               accepted flag, not wired yet
+  --install-model            recorded for the harness model step
+  --self-check               prove CI isolation and typecheck, no browser
+  --out <dir>                report directory (env POPH_E2E_OUT)
+  -h, --help                 show this help
+EOF
+}
+
+fail() {
+    printf 'console-e2e: %s\n' "$1" >&2
+    exit 1
+}
+
+die_usage() {
+    printf 'console-e2e: %s\n' "$1" >&2
+    exit 2
+}
+
+refuse_value() {
+    local label="$1"
+    local value="$2"
+    if [[ "$value" == *"poph-local-stack"* ]]; then
+        fail "refusing $label under the local stack cache: $value"
+    fi
+    if [[ "$value" =~ (^|[^0-9])(18491|8098|8110)([^0-9]|$) ]]; then
+        fail "refusing $label with a forbidden port: $value"
+    fi
+}
+
+require_value() {
+    local label="$1"
+    local value="${2:-}"
+    if [[ -z "$value" ]]; then
+        die_usage "$label needs a value"
+    fi
+}
+
+require_positive() {
+    local label="$1"
+    local value="$2"
+    if [[ ! "$value" =~ ^[0-9]*[1-9][0-9]*$ ]]; then
+        die_usage "$label needs a positive integer: $value"
+    fi
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --tier)
+            require_value "$1" "${2:-}"
+            case "$2" in
+                smoke|full|matrix) tier="$2" ;;
+                *) die_usage "unknown tier: $2" ;;
+            esac
+            shift 2
+            ;;
+        --grep)
+            require_value "$1" "${2:-}"
+            grep_value="$2"
+            shift 2
+            ;;
+        --project)
+            require_value "$1" "${2:-}"
+            case "$2" in
+                desktop-light|desktop-dark|mobile-light|mobile-dark) project_value="$2" ;;
+                *) die_usage "unknown project: $2" ;;
+            esac
+            shift 2
+            ;;
+        --spec)
+            require_value "$1" "${2:-}"
+            spec_value="$2"
+            shift 2
+            ;;
+        --repeat-each)
+            require_value "$1" "${2:-}"
+            require_positive "$1" "$2"
+            repeat_value="$2"
+            shift 2
+            ;;
+        --workers)
+            require_value "$1" "${2:-}"
+            require_positive "$1" "$2"
+            workers_value="$2"
+            shift 2
+            ;;
+        --binary)
+            require_value "$1" "${2:-}"
+            binary_value="$2"
+            shift 2
+            ;;
+        --out)
+            require_value "$1" "${2:-}"
+            out_value="$2"
+            shift 2
+            ;;
+        --headed)
+            headed=1
+            shift
+            ;;
+        --no-build)
+            no_build=1
+            shift
+            ;;
+        --build-only)
+            build_only=1
+            shift
+            ;;
+        --install-model)
+            install_model=1
+            shift
+            ;;
+        --self-check)
+            self_check=1
+            shift
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            printf 'console-e2e: unknown option: %s\n' "$1" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
+if [[ -n "$binary_value" ]]; then
+    refuse_value "--binary" "$binary_value"
+fi
+if [[ -n "$out_value" ]]; then
+    refuse_value "--out" "$out_value"
+fi
+if [[ -n "$spec_value" ]]; then
+    refuse_value "--spec" "$spec_value"
+fi
+if [[ -n "$grep_value" ]]; then
+    refuse_value "--grep" "$grep_value"
+fi
+if [[ -n "${POPH_E2E_OUT:-}" ]]; then
+    refuse_value "POPH_E2E_OUT" "$POPH_E2E_OUT"
+fi
+if [[ -n "${POPH_E2E_BINARY:-}" ]]; then
+    refuse_value "POPH_E2E_BINARY" "$POPH_E2E_BINARY"
+fi
+
+run_self_check() {
+    if [[ ! -d "$console_dir/node_modules" ]]; then
+        fail "console/node_modules is missing; run pnpm --dir console install --frozen-lockfile"
+    fi
+    if ! command -v pnpm >/dev/null 2>&1; then
+        fail "pnpm is required for the self-check"
+    fi
+    local ci_file
+    for ci_file in "$root/scripts/ci-fast.sh" "$root/scripts/ci.sh" "$root/scripts/ci-changes.sh" "$console_dir/scripts/test.sh" "$console_dir/scripts/typecheck.sh" "$console_dir/scripts/build.sh"; do
+        if [[ ! -f "$ci_file" ]]; then
+            fail "missing file needed for the self-check: $ci_file"
+        fi
+    done
+    if [[ ! -d "$root/.github" ]]; then
+        fail "missing directory needed for the self-check: $root/.github"
+    fi
+    local ci_hits
+    if command -v rg >/dev/null 2>&1; then
+        ci_hits="$(rg -n -e playwright -e console-e2e "$root/.github" "$root/scripts/ci-fast.sh" "$root/scripts/ci.sh" "$root/scripts/ci-changes.sh" "$console_dir/scripts/test.sh" "$console_dir/scripts/typecheck.sh" "$console_dir/scripts/build.sh" 2>/dev/null || true)"
+    else
+        ci_hits="$(grep -rnI -e playwright -e console-e2e "$root/.github" "$root/scripts/ci-fast.sh" "$root/scripts/ci.sh" "$root/scripts/ci-changes.sh" "$console_dir/scripts/test.sh" "$console_dir/scripts/typecheck.sh" "$console_dir/scripts/build.sh" 2>/dev/null || true)"
+    fi
+    if [[ -n "$ci_hits" ]]; then
+        printf '%s\n' "$ci_hits" >&2
+        fail "Playwright leaked into CI files"
+    fi
+    printf 'console-e2e self-check: CI grep empty\n'
+    local vitest_list
+    vitest_list="$(pnpm --dir "$console_dir" exec vitest list 2>/dev/null || true)"
+    if [[ -z "$vitest_list" ]]; then
+        fail "vitest list produced no output"
+    fi
+    local vitest_hits
+    vitest_hits="$(printf '%s\n' "$vitest_list" | grep -E '(^|/)playwright/|console/playwright' || true)"
+    if [[ -n "$vitest_hits" ]]; then
+        printf '%s\n' "$vitest_hits" >&2
+        fail "vitest list includes Playwright files"
+    fi
+    printf 'console-e2e self-check: vitest playwright entries 0\n'
+    if ! pnpm --dir "$console_dir" run e2e:typecheck; then
+        fail "e2e:typecheck failed"
+    fi
+    printf 'console-e2e self-check: OK\n'
+}
+
+if [[ "$self_check" -eq 1 ]]; then
+    run_self_check
+    exit 0
+fi
+
+if [[ "$build_only" -eq 1 ]]; then
+    fail "--build-only is not wired yet; refusing to pretend a build ran"
+fi
+
+if [[ ! -d "$console_dir/node_modules" ]]; then
+    fail "console/node_modules is missing; run pnpm --dir console install --frozen-lockfile"
+fi
+if ! command -v pnpm >/dev/null 2>&1; then
+    fail "pnpm is required"
+fi
+if [[ "${POPH_E2E_BROWSER:-}" != "bundled" ]]; then
+    if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1; then
+        fail "Chrome is missing; install Chrome or set POPH_E2E_BROWSER=bundled"
+    fi
+fi
+free_kb="$(df -P "$root" | awk 'NR==2 {print $4}')"
+if [[ ! "$free_kb" =~ ^[0-9]+$ ]]; then
+    fail "cannot read free disk space"
+fi
+if [[ "$free_kb" -lt 20971520 ]]; then
+    fail "need at least 20GB free on the repository filesystem"
+fi
+
+stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+out_dir="${out_value:-${POPH_E2E_OUT:-$HOME/.cache/pop-harness-console-e2e/runs/$stamp}}"
+refuse_value "--out" "$out_dir"
+mkdir -p "$out_dir" || fail "cannot create output directory: $out_dir"
+export POPH_E2E_OUT="$out_dir"
+
+if [[ -n "$workers_value" ]]; then
+    export POPH_E2E_WORKERS="$workers_value"
+fi
+if [[ "$no_build" -eq 1 ]]; then
+    export POPH_E2E_NO_BUILD=1
+fi
+if [[ -n "$binary_value" ]]; then
+    export POPH_E2E_BINARY="$binary_value"
+    printf 'console-e2e: binary recorded for the harness; build wiring is not part of this step\n' >&2
+fi
+if [[ "$install_model" -eq 1 ]]; then
+    export POPH_E2E_INSTALL_MODEL=1
+    printf 'console-e2e: install-model recorded for the harness; model wiring is not part of this step\n' >&2
+fi
+
+project_list=()
+case "$tier" in
+    smoke)
+        if [[ -z "$grep_value" ]]; then
+            grep_value="@smoke"
+        fi
+        if [[ -z "$project_value" ]]; then
+            project_list=("desktop-light")
+        else
+            project_list=("$project_value")
+        fi
+        ;;
+    matrix)
+        if [[ -z "$project_value" ]]; then
+            project_list=("desktop-dark" "mobile-light" "mobile-dark")
+        else
+            project_list=("$project_value")
+        fi
+        ;;
+    full)
+        if [[ -n "$project_value" ]]; then
+            project_list=("$project_value")
+        fi
+        ;;
+esac
+
+play_args=()
+if [[ ${#project_list[@]} -gt 0 ]]; then
+    for project_name in "${project_list[@]}"; do
+        play_args+=("--project" "$project_name")
+    done
+fi
+if [[ -n "$grep_value" ]]; then
+    play_args+=("--grep" "$grep_value")
+fi
+if [[ "$headed" -eq 1 ]]; then
+    play_args+=("--headed")
+fi
+if [[ -n "$repeat_value" ]]; then
+    play_args+=("--repeat-each" "$repeat_value")
+fi
+if [[ -n "$spec_value" ]]; then
+    play_args+=("$spec_value")
+fi
+
+rc=0
+if [[ ${#play_args[@]} -gt 0 ]]; then
+    pnpm --dir "$console_dir" run e2e -- "${play_args[@]}" || rc=$?
+else
+    pnpm --dir "$console_dir" run e2e || rc=$?
+fi
+printf 'console-e2e: out %s\n' "$out_dir"
+printf 'console-e2e: html report %s/playwright-report/index.html\n' "$out_dir"
+printf 'console-e2e: json report %s/results.json\n' "$out_dir"
+exit "$rc"

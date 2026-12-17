@@ -1,3 +1,8 @@
+packages:
+  - playwright
+hoistPattern:
+  - '*'
+  - '!@types/node'
 allowBuilds:
     esbuild: true
 minimumReleaseAgeExclude:
