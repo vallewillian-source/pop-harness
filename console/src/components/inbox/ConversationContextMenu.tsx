@@ -83,8 +83,14 @@ export function ConversationContextMenu({
                 window.innerHeight,
             ),
         );
-        menu.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true });
     }, [open, x, y]);
+
+    useEffect(() => {
+        if (!open || point === null) return;
+        menuRef.current
+            ?.querySelector<HTMLButtonElement>('[role="menuitem"]')
+            ?.focus({ preventScroll: true });
+    }, [open, point]);
 
     useEffect(() => {
         if (!open) return;
@@ -96,7 +102,12 @@ export function ConversationContextMenu({
         const onKeyDown = (event: KeyboardEvent | globalThis.KeyboardEvent) => {
             if (event.key === "Escape") close();
         };
-        const onContextMenu = () => close();
+        const onContextMenu = (event: globalThis.MouseEvent) => {
+            if (event.defaultPrevented) return;
+            const target = event.target as Node | null;
+            if (target !== null && menuRef.current?.contains(target)) return;
+            close();
+        };
         const onScrollOrResize = () => close();
         document.addEventListener("pointerdown", onPointerDown);
         document.addEventListener("keydown", onKeyDown);
@@ -155,6 +166,7 @@ export function ConversationContextMenu({
             role="menu"
             aria-label={label}
             style={style}
+            onContextMenu={(event) => event.preventDefault()}
         >
             {actions.map((action, index) => (
                 <button

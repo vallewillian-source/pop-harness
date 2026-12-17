@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -38,6 +39,34 @@ afterEach(() => {
     for (const element of appended.splice(0)) element.remove();
     vi.restoreAllMocks();
 });
+
+
+function RowHarness() {
+    const [open, setOpen] = useState(false);
+    return (
+        <>
+            <div
+                data-testid="conv-row"
+                onContextMenu={(event) => {
+                    event.preventDefault();
+                    setOpen(true);
+                }}
+            >
+                row
+            </div>
+            <ConversationContextMenu
+                open={open}
+                x={100}
+                y={100}
+                label="Conversation actions"
+                actions={ACTIONS}
+                returnFocusTo={null}
+                onAction={vi.fn()}
+                onClose={() => setOpen(false)}
+            />
+        </>
+    );
+}
 
 describe("ConversationContextMenu", () => {
     it("renders the menu items and focuses the first item", async () => {
@@ -84,6 +113,26 @@ describe("ConversationContextMenu", () => {
         expect(left).toBeLessThanOrEqual(390 - 8);
         expect(top).toBeGreaterThanOrEqual(8);
         expect(top).toBeLessThanOrEqual(844 - 8);
+    });
+
+    it("stays open when a handled row contextmenu fires again while open", () => {
+        render(<RowHarness />);
+        const row = screen.getByTestId("conv-row");
+        fireEvent.contextMenu(row, { clientX: 100, clientY: 100 });
+        expect(screen.getByRole("menu", { name: "Conversation actions" })).toBeInTheDocument();
+        fireEvent.contextMenu(row, { clientX: 140, clientY: 120 });
+        expect(screen.getByRole("menu", { name: "Conversation actions" })).toBeInTheDocument();
+    });
+
+    it("closes on an unhandled contextmenu outside a row", () => {
+        render(<RowHarness />);
+        fireEvent.contextMenu(screen.getByTestId("conv-row"), { clientX: 100, clientY: 100 });
+        expect(screen.getByRole("menu", { name: "Conversation actions" })).toBeInTheDocument();
+        const outside = document.createElement("div");
+        document.body.appendChild(outside);
+        appended.push(outside);
+        fireEvent.contextMenu(outside, { clientX: 300, clientY: 200 });
+        expect(screen.queryByRole("menu", { name: "Conversation actions" })).toBeNull();
     });
 
     it("renders nothing when closed or without actions", () => {
