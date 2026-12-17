@@ -8297,8 +8297,8 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
-            /** @description Conversation closed (`conversation_closed`): it does not reopen; nothing changes */
-            409: {
+            /** @description Conversation not found in the org */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

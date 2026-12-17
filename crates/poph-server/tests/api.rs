@@ -5342,7 +5342,7 @@ async fn message_after_closure_opens_new_conversation() {
 }
 
 #[tokio::test]
-async fn reopen_closed_conversation_returns_conflict() {
+async fn reopen_closed_conversation_reopens_it() {
     let c = Scenario::new("reabrir-encerrada").await;
     let org_a = c.create_org("Org A", "fim-reabrir").await;
     let a = org_a["id"].as_str().unwrap();
@@ -5399,14 +5399,15 @@ async fn reopen_closed_conversation_returns_conflict() {
             Some(closed.version),
         )
         .await;
-    assert_eq!(status, StatusCode::CONFLICT);
-    assert_eq!(body["code"], "conversation_closed");
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["status"], "open");
 
     let after = c.store().conversations().get(org, conversation.id).unwrap();
-    assert_eq!(after.status, poph_store::ConversationStatus::Closed);
+    assert_eq!(after.status, poph_store::ConversationStatus::Open);
     assert_eq!(
-        after.version, closed.version,
-        "the refusal does not change the version"
+        after.version,
+        closed.version + 1,
+        "reopening advances the version by one"
     );
     let service_case = c
         .store()

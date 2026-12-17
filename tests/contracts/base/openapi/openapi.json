@@ -12165,7 +12165,7 @@
             },
             "description": "Conversation reopened"
           },
-          "409": {
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -12173,7 +12173,7 @@
                 }
               }
             },
-            "description": "Conversation closed (`conversation_closed`): it does not reopen; nothing changes"
+            "description": "Conversation not found in the org"
           },
           "412": {
             "content": {

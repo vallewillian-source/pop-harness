@@ -306,6 +306,29 @@ fn conversations_operation_team_counts_humans_and_the_actor() {
 }
 
 #[test]
+fn conversations_operation_reopen_reopens_a_closed_conversation() {
+    let c = Scenario::new("reopen-closed");
+    let org = c.org("reopen");
+    let agent = c.agent(&org, "agent", "Agent");
+    let conv = c.conversation(&org, &agent, "5511", "whatsapp", None);
+    c.close(&org, &conv, &agent);
+    let closed = c
+        .store
+        .conversations()
+        .get(org.id, conv.id)
+        .expect("reads the closed conversation");
+    assert_eq!(closed.status.as_text(), "closed");
+
+    let reopened = c
+        .store
+        .conversations()
+        .reopen_audited(org.id, conv.id, closed.version, "user:attendant".to_owned())
+        .expect("reopens the closed conversation");
+    assert_eq!(reopened.status.as_text(), "open");
+    assert_eq!(reopened.version, closed.version + 1);
+}
+
+#[test]
 fn conversations_operation_channels_follow_the_integration_state() {
     let c = Scenario::new("channels");
     let org = c.org("a");

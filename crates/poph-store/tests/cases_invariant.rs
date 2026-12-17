@@ -577,7 +577,7 @@ fn message_after_closing_opens_new_conversation_and_case() {
 }
 
 #[test]
-fn reopening_closed_conversation_is_refused_and_transferred_keeps_reopening() {
+fn reopening_closed_conversation_reopens_and_transferred_keeps_reopening() {
     let scenario = Scenario::new("reopen");
     let org = scenario.org("a");
     let agent = scenario.agent(&org, "a");
@@ -593,42 +593,39 @@ fn reopening_closed_conversation_is_refused_and_transferred_keeps_reopening() {
             ConversationStatus::Transferred,
             None,
         )
-        .expect("transfere");
+        .expect("transfers");
     let version = scenario
         .store()
         .conversations()
         .get(org.id, transferred.id)
         .expect("conversation")
         .version;
-    let reaberta = scenario
+    let reopened_transferred = scenario
         .store()
         .conversations()
         .reopen_audited(org.id, transferred.id, version, "token".to_owned())
         .expect("a transferred conversation reopens");
-    assert_eq!(reaberta.status, ConversationStatus::Open);
+    assert_eq!(reopened_transferred.status, ConversationStatus::Open);
 
     let closed = scenario.conversation(&org, &agent);
     let after_closing = scenario.close(&org, &closed);
-    let error = scenario
+    let reopened = scenario
         .store()
         .conversations()
         .reopen_audited(org.id, closed.id, after_closing.version, "token".to_owned())
-        .expect_err("a closed conversation does not reopen");
-    assert!(
-        matches!(
-            error,
-            poph_store::StoreError::Domain(DomainError::ConversationClosed { .. })
-        ),
-        "veio {error:?}"
-    );
+        .expect("a closed conversation reopens");
+    assert_eq!(reopened.status, ConversationStatus::Open);
+    assert_eq!(reopened.version, after_closing.version + 1);
 
+    let still_closed = scenario.conversation(&org, &agent);
+    let after_closing_other = scenario.close(&org, &still_closed);
     let error = scenario
         .store()
         .conversations()
         .change_status(
             org.id,
-            closed.id,
-            after_closing.version,
+            still_closed.id,
+            after_closing_other.version,
             ConversationStatus::Open,
             None,
         )
@@ -641,14 +638,14 @@ fn reopening_closed_conversation_is_refused_and_transferred_keeps_reopening() {
     let conversation_after = scenario
         .store()
         .conversations()
-        .get(org.id, closed.id)
+        .get(org.id, still_closed.id)
         .expect("conversation");
     assert_eq!(conversation_after.status, ConversationStatus::Closed);
-    assert_eq!(conversation_after.version, after_closing.version);
+    assert_eq!(conversation_after.version, after_closing_other.version);
     let case = scenario
         .store()
         .cases()
-        .by_conversation(org.id, closed.id)
+        .by_conversation(org.id, still_closed.id)
         .expect("query")
         .expect("Case");
     assert_eq!(case.status, RecordStatus::Closed);
