@@ -602,6 +602,41 @@ fn duplicate_after_reopen_without_reclose_stays_duplicate() {
         .expect("the reopened case accepts events");
 }
 
+#[test]
+fn closed_lookup_uses_the_peer_index() {
+    let scenario = Scenario::new("plan");
+    let org = scenario.org("a");
+    let agent = scenario.agent(&org, "a");
+    let integration = scenario.integration(&org, &agent);
+    scenario.seeded_closed(&org, &agent, integration, "5521999990008");
+
+    let conn = scenario.connection();
+    let mut statement = conn
+        .prepare(
+            "EXPLAIN QUERY PLAN SELECT id, agent_id, channel FROM conversations INDEXED BY ix_conversations_org_peer_id WHERE org_id = ?1 AND integration_id = ?2 AND external_peer = ?3 AND status = 'closed' ORDER BY updated_at DESC, id LIMIT 1",
+        )
+        .expect("prepares the plan query");
+    let rows = statement
+        .query_map(
+            rusqlite::params![org.id.to_string(), integration.to_string(), "5521999990008"],
+            |row| row.get::<_, String>(3),
+        )
+        .expect("runs the plan query");
+    let mut details = Vec::new();
+    for row in rows {
+        details.push(row.expect("plan row"));
+    }
+    let plan = details.join("\n");
+    assert!(
+        plan.contains("ix_conversations_org_peer_id"),
+        "the closed lookup must use the peer index: {plan}"
+    );
+    assert!(
+        !plan.contains("ix_conversations_status"),
+        "the closed lookup must not scan by status: {plan}"
+    );
+}
+
 fn p95(mut samples: Vec<Duration>) -> Duration {
     samples.sort();
     let index = ((samples.len() as f64 * 0.95).ceil() as usize).saturating_sub(1);

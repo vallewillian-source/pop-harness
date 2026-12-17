@@ -1293,10 +1293,10 @@ fn conversation_from_contact(
     }
     let closed: Option<(String, String, String)> = conn
         .query_row(
-            "SELECT id, agent_id, channel FROM conversations
+            "SELECT id, agent_id, channel FROM conversations INDEXED BY ix_conversations_org_peer_id
               WHERE org_id = ?1 AND integration_id = ?2 AND external_peer = ?3
                 AND status = 'closed'
-              ORDER BY updated_at DESC, id DESC LIMIT 1",
+              ORDER BY updated_at DESC, id LIMIT 1",
             params![org, integration, peer],
             |row| {
                 Ok((
@@ -1308,20 +1308,19 @@ fn conversation_from_contact(
         )
         .optional()
         .map_err(StoreError::from)?;
-    if let Some((candidate, candidate_agent, candidate_channel)) = closed
-        && candidate_agent == agent
-        && AUTO_REOPEN_CHANNELS.contains(&candidate_channel.as_str())
-    {
+    if let Some((candidate, candidate_agent, candidate_channel)) = closed {
         if matches!(source, ReopenSource::Device { .. })
             && has_pending_or_sending_outbox(conn, org, &candidate)?
         {
             return Ok((candidate, ContactResolution::Echo));
         }
-        match reopen_conversation_conn(conn, org, &candidate, source, now, false)? {
-            ReopenOutcome::Reopened { .. } => {
-                return Ok((candidate, ContactResolution::Reopened));
+        if candidate_agent == agent && AUTO_REOPEN_CHANNELS.contains(&candidate_channel.as_str()) {
+            match reopen_conversation_conn(conn, org, &candidate, source, now, false)? {
+                ReopenOutcome::Reopened { .. } => {
+                    return Ok((candidate, ContactResolution::Reopened));
+                }
+                ReopenOutcome::NotReopened => {}
             }
-            ReopenOutcome::NotReopened => {}
         }
     }
     let id = ConversationId::generate().to_string();

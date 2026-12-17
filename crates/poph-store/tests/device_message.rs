@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use poph_store::{
-    ConversationStatus, NewAgent, NewChannelInboxItem, NewDeviceMessage, NewOrg, Origin, Received,
-    Store,
+    ConversationStatus, NewAgent, NewChannelInboxItem, NewConversation, NewDeviceMessage, NewOrg,
+    Origin, Received, Store,
 };
 use poph_types::{AgentId, IntegrationId, OrgId, TurnId};
 use rusqlite::Connection;
@@ -574,4 +574,161 @@ fn sent_with_external_id_recognizes_only_id_of_confirmed_send() {
             .expect("queries another id"),
         "an unknown id is not an echo"
     );
+}
+
+fn seed_closed_with_outbox(
+    store: &Store,
+    ready: &OrgReady,
+    agent: AgentId,
+    start_send: bool,
+) -> poph_types::ConversationId {
+    let conversation = store
+        .conversations()
+        .create(
+            ready.org,
+            NewConversation {
+                agent_id: agent,
+                integration_id: Some(ready.integration),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511999990000".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("creates the conversation");
+    let turn = TurnId::generate();
+    let output = store
+        .messages()
+        .write_with_output(
+            ready.org,
+            poph_store::NewMessage {
+                conversation_id: conversation.id,
+                direction: poph_store::Direction::Outbound,
+                role: poph_store::Role::Assistant,
+                origin: Origin::Agent,
+                author_name: None,
+                text: "agent reply".to_owned(),
+                attachments_json: "[]".to_owned(),
+                external_id: None,
+                turn_id: Some(turn),
+            },
+            poph_store::NewOutboxItem {
+                conversation_id: conversation.id,
+                turn_id: turn,
+                seq: 0,
+                kind: "text".to_owned(),
+                content_json: "{\"text\":\"hi\"}".to_owned(),
+            },
+        )
+        .expect("records the outbox")
+        .1;
+    if start_send {
+        store
+            .outbox()
+            .start_send(ready.org, output.id)
+            .expect("marks the sending as in progress");
+    }
+    let current = store
+        .conversations()
+        .get(ready.org, conversation.id)
+        .expect("reads the conversation");
+    store
+        .conversations()
+        .change_status(
+            ready.org,
+            conversation.id,
+            current.version,
+            ConversationStatus::Closed,
+            None,
+        )
+        .expect("closes the conversation");
+    conversation.id
+}
+
+#[test]
+fn device_message_on_closed_with_pending_outbox_is_echo_and_records_nothing() {
+    let scenario = Scenario::new("closed-echo-pending");
+    let store = scenario.store();
+    let ready = org_ready(store, "device-closed-echo-pending");
+    let conversation = seed_closed_with_outbox(store, &ready, ready.agent, false);
+
+    let messages_before = count_rows(store, "SELECT COUNT(*) FROM messages");
+    let audits_before = count_rows(store, "SELECT COUNT(*) FROM audit_log");
+
+    let received = store
+        .inbox()
+        .receive_from_device(ready.org, fresh(&ready, "MSG-AP-11", "typed on the phone"))
+        .expect("the device echo is answered");
+
+    assert_eq!(received.situation, Received::Duplicate);
+    assert!(received.echo, "a pending sending also counts as an echo");
+    assert_eq!(received.conversation, conversation);
+    assert_eq!(
+        count_rows(store, "SELECT COUNT(*) FROM messages"),
+        messages_before,
+        "nothing recorded"
+    );
+    assert_eq!(
+        count_rows(store, "SELECT COUNT(*) FROM audit_log"),
+        audits_before,
+        "no audit row"
+    );
+    let row = single_line(
+        store,
+        "SELECT status FROM conversations WHERE id = ?1",
+        &conversation.to_string(),
+    );
+    assert_eq!(row[0].as_deref(), Some("closed"), "still closed");
+}
+
+#[test]
+fn device_echo_guard_applies_before_the_agent_check() {
+    let scenario = Scenario::new("closed-echo-agent");
+    let store = scenario.store();
+    let ready = org_ready(store, "device-closed-echo-agent");
+    let other_agent = store
+        .agents()
+        .create(
+            ready.org,
+            NewAgent {
+                name: "Other".to_owned(),
+                slug: "other".to_owned(),
+                ..NewAgent::default()
+            },
+        )
+        .expect("creates the other agent")
+        .id;
+    let conversation = seed_closed_with_outbox(store, &ready, other_agent, true);
+
+    let messages_before = count_rows(store, "SELECT COUNT(*) FROM messages");
+    let audits_before = count_rows(store, "SELECT COUNT(*) FROM audit_log");
+
+    let received = store
+        .inbox()
+        .receive_from_device(ready.org, fresh(&ready, "MSG-AP-12", "typed on the phone"))
+        .expect("the device echo is answered");
+
+    assert_eq!(received.situation, Received::Duplicate);
+    assert!(received.echo, "the echo guard runs before the agent check");
+    assert_eq!(received.conversation, conversation);
+    assert_eq!(
+        count_rows(store, "SELECT COUNT(*) FROM conversations"),
+        1,
+        "no new conversation"
+    );
+    assert_eq!(
+        count_rows(store, "SELECT COUNT(*) FROM messages"),
+        messages_before,
+        "nothing recorded"
+    );
+    assert_eq!(
+        count_rows(store, "SELECT COUNT(*) FROM audit_log"),
+        audits_before,
+        "no audit row"
+    );
+    let row = single_line(
+        store,
+        "SELECT status FROM conversations WHERE id = ?1",
+        &conversation.to_string(),
+    );
+    assert_eq!(row[0].as_deref(), Some("closed"), "still closed");
 }

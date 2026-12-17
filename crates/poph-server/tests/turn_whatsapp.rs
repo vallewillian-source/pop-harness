@@ -784,6 +784,109 @@ async fn closed_conversation_reopens_and_turn_replies() {
 }
 
 #[tokio::test]
+async fn device_echo_on_closed_conversation_is_discarded_over_http() {
+    let scenario = Scenario::new("device-echo-http").await;
+    scenario
+        .store
+        .matrix()
+        .enable(scenario.org)
+        .expect("enables the Matrix module of the org");
+    let server = scenario.start(vec![response(REPLY)], false).await;
+    let conversation = scenario
+        .store
+        .conversations()
+        .create(
+            scenario.org,
+            NewConversation {
+                agent_id: scenario.agent,
+                integration_id: Some(scenario.integration),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some(PHONE.to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("creates the conversation");
+    let turn = poph_types::TurnId::generate();
+    scenario
+        .store
+        .messages()
+        .write(
+            scenario.org,
+            poph_store::NewMessage {
+                conversation_id: conversation.id,
+                direction: Direction::Outbound,
+                role: poph_store::Role::Assistant,
+                origin: Origin::Agent,
+                author_name: None,
+                text: "agent reply".to_owned(),
+                attachments_json: "[]".to_owned(),
+                external_id: None,
+                turn_id: Some(turn),
+            },
+        )
+        .expect("records the reply");
+    let current = scenario
+        .store
+        .conversations()
+        .get(scenario.org, conversation.id)
+        .expect("reads the conversation");
+    scenario
+        .store
+        .conversations()
+        .change_status(
+            scenario.org,
+            conversation.id,
+            current.version,
+            ConversationStatus::Closed,
+            None,
+        )
+        .expect("closes the conversation");
+    let now_ms = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    rusqlite::Connection::open(scenario.store.harness_path())
+        .expect("opens the database to seed")
+        .execute(
+            "INSERT INTO outbox
+                (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
+                 attempts, last_error, created_at, sent_at, message_id)
+             VALUES (?1, ?2, ?3, ?4, 0, 'text', ?5, 'sending', 1, NULL, ?6, NULL, NULL)",
+            rusqlite::params![
+                poph_types::OutboxId::generate().to_string(),
+                scenario.org.to_string(),
+                conversation.id.to_string(),
+                turn.to_string(),
+                "{\"text\":\"hi\"}",
+                now_ms,
+            ],
+        )
+        .expect("seeds the sending item");
+    let (status, body) = server
+        .webhook(device_event("MSG-ECHO-HTTP-1", "typed on the phone"))
+        .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["effect"], "echo");
+    assert_eq!(server.llm_received(), 0, "the model is not called");
+    let listed = scenario
+        .store
+        .conversations()
+        .list(scenario.org, None, Page::with_limit(10))
+        .expect("lists the conversations");
+    assert_eq!(listed.len(), 1, "no new conversation was created");
+    assert_eq!(listed[0].status, ConversationStatus::Closed);
+    let stored = scenario
+        .store
+        .messages()
+        .list(scenario.org, conversation.id, Page::with_limit(20))
+        .expect("lists the messages");
+    assert_eq!(stored.len(), 1, "the echo text is not stored");
+
+    server.disable().await;
+}
+
+#[tokio::test]
 async fn device_message_is_not_answered_by_agent() {
     let scenario = Scenario::new("device").await;
     scenario
