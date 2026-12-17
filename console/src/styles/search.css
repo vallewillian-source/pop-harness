@@ -233,8 +233,10 @@
     border-bottom: 1px solid var(--poph-line);
 }
 
-.poph-cmdpal__head:focus-within {
-    box-shadow: inset 0 0 0 2px var(--poph-accent-ink);
+.poph-cmdpal:focus-within {
+    box-shadow:
+        inset 0 0 0 2px var(--poph-accent-ink),
+        var(--pop-shadow-floating);
 }
 
 .poph-cmdpal__icon {
