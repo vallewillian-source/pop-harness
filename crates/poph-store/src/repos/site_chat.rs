@@ -5,6 +5,7 @@ use serde::Serialize;
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{Direction, Origin, Role};
+use crate::repos::messages::{ReopenWrite, reopen_for_message};
 use crate::repos::org_events::{MessageEvent, publish_conversation, publish_message};
 use crate::repos::{belongs, column_id, id_optional, require};
 
@@ -146,12 +147,15 @@ impl SiteChat<'_> {
             ).optional()? {
                 return Ok(SiteSubmission::Busy(active));
             }
-            let open = conn.query_row(
-                "SELECT status = 'open' FROM conversations
+            let status: Option<String> = conn.query_row(
+                "SELECT status FROM conversations
                  WHERE org_id = ?1 AND id = ?2 AND channel = 'site'",
-                params![org, conversation], |row| row.get::<_, bool>(0),
+                params![org, conversation], |row| row.get(0),
             ).optional()?;
-            if open != Some(true) {
+            let Some(status) = status else {
+                return require(None, "conversation", &conversation);
+            };
+            if status != "open" && status != "closed" {
                 return require(None, "conversation", &conversation);
             }
             conn.execute(
@@ -179,7 +183,26 @@ impl SiteChat<'_> {
                 },
                 now,
             )?;
-            publish_conversation(conn, &org, &conversation, now)?;
+            let reopened = if status == "closed" {
+                reopen_for_message(
+                    conn,
+                    &ReopenWrite {
+                        org: &org,
+                        conversation: &conversation,
+                        direction: Direction::Inbound,
+                        role: Role::User,
+                        origin: Origin::Agent,
+                        turn_id: None,
+                        message_id: &message.to_string(),
+                        now,
+                    },
+                )?
+            } else {
+                false
+            };
+            if !reopened {
+                publish_conversation(conn, &org, &conversation, now)?;
+            }
             Ok(SiteSubmission::Accepted(message, turn))
         })
     }
@@ -383,7 +406,22 @@ fn finish(
                 },
                 now,
             )?;
-            publish_conversation(conn, &ids.0, &ids.1, now)?;
+            let reopened = reopen_for_message(
+                conn,
+                &ReopenWrite {
+                    org: &ids.0,
+                    conversation: &ids.1,
+                    direction: Direction::Outbound,
+                    role: Role::Assistant,
+                    origin: Origin::Agent,
+                    turn_id: Some(&ids.2),
+                    message_id: &id.to_string(),
+                    now,
+                },
+            )?;
+            if !reopened {
+                publish_conversation(conn, &ids.0, &ids.1, now)?;
+            }
             (
                 "succeeded",
                 "done",
