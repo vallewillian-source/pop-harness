@@ -205,7 +205,7 @@ fn agent_and_conversation(
     agent_id: AgentId,
     conversation: ConversationId,
 ) -> Result<Conversation, ApiError> {
-    state.store.agents().get(org, agent_id)?;
+    super::integrations::reject_reserved_agent(&state.store, org, agent_id)?;
     let conversation = state.store.conversations().get(org, conversation)?;
     if conversation.agent_id != agent_id || conversation.channel != CHANNEL_OF_TEST {
         return Err(ApiError::not_found(
@@ -225,7 +225,7 @@ pub async fn create(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let agent_id = parse_path_id::<AgentId>(&c.agent_id)?;
-    state.store.agents().get(org, agent_id)?;
+    super::integrations::reject_reserved_agent(&state.store, org, agent_id)?;
 
     let conversation = state.store.conversations().create(
         org,
@@ -261,7 +261,7 @@ pub async fn list(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let agent_id = parse_path_id::<AgentId>(&c.agent_id)?;
-    state.store.agents().get(org, agent_id)?;
+    super::integrations::reject_reserved_agent(&state.store, org, agent_id)?;
     let page = q.page()?;
     let limit = page.limit.min(LIMIT_LISTING);
     let after = page

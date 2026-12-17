@@ -10,7 +10,7 @@ use axum::{
     extract::{Path, Query, State, rejection::JsonRejection},
     http::{HeaderMap, StatusCode},
 };
-use poph_store::{Agent, AgentChange, NewAgent};
+use poph_store::{Agent, AgentChange, NewAgent, RESERVED_AGENT_SLUGS};
 use poph_types::{AgentAvatarColor, AgentId, DepartmentId, OrgId, ProductCategoryId};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -95,6 +95,21 @@ fn slug(name: &str) -> String {
 }
 fn dep(s: Option<String>) -> Result<Option<DepartmentId>, ApiError> {
     s.map(|v| parse_path_id::<DepartmentId>(&v)).transpose()
+}
+
+fn refuse_reserved_slug(slug: &str) -> Result<(), ApiError> {
+    if RESERVED_AGENT_SLUGS.contains(&slug) {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation_error",
+            "field `slug` is invalid",
+        )
+        .with_details(json!({
+            "field": "slug",
+            "reason": format!("`{slug}` is reserved for an agent the Harness creates by itself"),
+        })));
+    }
+    Ok(())
 }
 
 #[utoipa::path(operation_id = "agents_list", get,path="/admin/v1/orgs/{org_id}/agents",tag="agents",params(("org_id"=String,Path),("limit"=Option<u32>,Query),("cursor"=Option<String>,Query)),security(("bearer"=[])),responses((status=200,description="Agents",body=ListJson<Value>)))]
@@ -185,6 +200,7 @@ pub async fn create(
             "use 3 to 64 characters of a-z, 0-9 and hyphen",
         ));
     }
+    refuse_reserved_slug(&s)?;
     let agent_type = d.agent_type.unwrap_or_else(|| "custom".into());
     if agent_type != "custom" && agent_type != "standard" {
         return Err(ApiError::validation("type", "use custom or standard"));
@@ -261,6 +277,9 @@ pub async fn update(
     let id = parse_path_id::<AgentId>(&c.agent_id)?;
     let version = if_match_version(&h, "agent")?;
     let Json(d) = body.map_err(|_| ApiError::invalid("invalid agent JSON body"))?;
+    if let Some(given) = d.slug.as_deref() {
+        refuse_reserved_slug(given)?;
+    }
     if d.slug.is_some() || d.agent_type.is_some() || d.category.is_some() {
         return Err(ApiError::invalid(
             "slug, type and category cannot be changed",

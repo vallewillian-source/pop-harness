@@ -2,12 +2,18 @@ use crate::{
     Store,
     error::{StoreError, TransitionOutcome},
     model::Page,
+    repos::{RESERVED_AGENT_SLUGS, column_id, ensure_no_assistant_anchor},
 };
-use poph_types::{AgentId, DomainError, IntegrationId, OrgId};
-use rusqlite::{OptionalExtension, Row, params};
+use poph_types::{AgentId, DepartmentId, DomainError, IntegrationId, OrgId};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::Value;
 
 pub const WHATSAPP_PHONE_FIELD: &str = "phone";
+
+const COLUMNS: &str = "i.id, i.agent_id, i.kind, i.status, i.connection_state, i.version, i.secrets_enc IS NOT NULL, i.config_json, a.slug NOT IN (?3, ?4), i.secrets_enc";
+const SOURCE: &str =
+    "FROM integrations i JOIN agents a ON a.org_id = i.org_id AND a.id = i.agent_id";
+const SCOPE: &str = "i.org_id = ?1 AND (?2 IS NULL OR i.agent_id = ?2)";
 
 #[derive(Debug, Default)]
 pub struct IntegrationChange<'a> {
@@ -20,10 +26,12 @@ pub struct IntegrationChange<'a> {
 
 pub struct AdminIntegration {
     pub id: String,
+    pub agent_id: AgentId,
     pub kind: String,
     pub status: String,
     pub connection_state: String,
     pub version: u64,
+    pub has_assistant: bool,
     pub has_secret: bool,
     pub configuration: Value,
     pub encrypted_secrets: Option<Vec<u8>>,
@@ -33,10 +41,12 @@ impl std::fmt::Debug for AdminIntegration {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AdminIntegration")
             .field("id", &self.id)
+            .field("agent_id", &self.agent_id)
             .field("kind", &self.kind)
             .field("status", &self.status)
             .field("connection_state", &self.connection_state)
             .field("version", &self.version)
+            .field("has_assistant", &self.has_assistant)
             .field("has_secret", &self.has_secret)
             .field("configuration", &self.configuration)
             .field(
@@ -91,20 +101,22 @@ fn whatsapp_row(r: &Row<'_>) -> rusqlite::Result<WhatsAppIntegration> {
 }
 
 fn row(r: &Row<'_>) -> rusqlite::Result<AdminIntegration> {
-    let configuration: String = r.get(6)?;
+    let configuration: String = r.get(7)?;
     Ok(AdminIntegration {
         id: r.get(0)?,
-        kind: r.get(1)?,
-        status: r.get(2)?,
-        connection_state: r.get(3)?,
-        version: r.get::<_, i64>(4)? as u64,
-        has_secret: r.get(5)?,
+        agent_id: column_id(r, 1)?,
+        kind: r.get(2)?,
+        status: r.get(3)?,
+        connection_state: r.get(4)?,
+        version: r.get::<_, i64>(5)? as u64,
+        has_assistant: r.get(8)?,
+        has_secret: r.get(6)?,
         configuration: serde_json::from_str(&configuration)
             .unwrap_or_else(|_| Value::Object(Default::default())),
-        encrypted_secrets: r.get(7)?,
+        encrypted_secrets: r.get(9)?,
     })
 }
-const COLUMNS: &str = "id, kind, status, connection_state, version, secrets_enc IS NOT NULL, config_json, secrets_enc";
+
 impl Store {
     pub fn list_integrations(
         &self,
@@ -113,21 +125,83 @@ impl Store {
         page: Page,
     ) -> TransitionOutcome<Vec<AdminIntegration>> {
         self.agents().get(org, agent)?;
+        self.list_scoped(org, Some(agent), page)
+    }
+
+    pub fn list_org_integrations(
+        &self,
+        org: OrgId,
+        page: Page,
+    ) -> TransitionOutcome<Vec<AdminIntegration>> {
+        self.list_scoped(org, None, page)
+    }
+
+    fn list_scoped(
+        &self,
+        org: OrgId,
+        agent: Option<AgentId>,
+        page: Page,
+    ) -> TransitionOutcome<Vec<AdminIntegration>> {
         self.read(|conn| {
-            let mut q = conn.prepare(&format!("SELECT {COLUMNS} FROM integrations WHERE org_id=?1 AND agent_id=?2 AND (?3 IS NULL OR id>?3) ORDER BY id LIMIT ?4"))?;
-            let rows = q.query_map(params![org.to_string(),agent.to_string(),page.after.map(|x|x.to_string()),page.limit],row)?;
+            let mut q = conn.prepare(&format!(
+                "SELECT {COLUMNS} {SOURCE} WHERE {SCOPE} AND (?5 IS NULL OR i.id > ?5) ORDER BY i.id LIMIT ?6"
+            ))?;
+            let rows = q.query_map(
+                params![
+                    org.to_string(),
+                    agent.map(|x| x.to_string()),
+                    RESERVED_AGENT_SLUGS[0],
+                    RESERVED_AGENT_SLUGS[1],
+                    page.after.map(|x| x.to_string()),
+                    page.limit
+                ],
+                row,
+            )?;
             Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
         })
     }
+
     pub fn get_integration(
         &self,
         org: OrgId,
         agent: AgentId,
         id: IntegrationId,
     ) -> TransitionOutcome<AdminIntegration> {
-        let item = self.read(|conn| Ok(conn.query_row(&format!("SELECT {COLUMNS} FROM integrations WHERE org_id=?1 AND agent_id=?2 AND id=?3"),params![org.to_string(),agent.to_string(),id.to_string()],row).optional()?))?;
+        self.get_scoped(org, Some(agent), id)
+    }
+
+    pub fn get_org_integration(
+        &self,
+        org: OrgId,
+        id: IntegrationId,
+    ) -> TransitionOutcome<AdminIntegration> {
+        self.get_scoped(org, None, id)
+    }
+
+    fn get_scoped(
+        &self,
+        org: OrgId,
+        agent: Option<AgentId>,
+        id: IntegrationId,
+    ) -> TransitionOutcome<AdminIntegration> {
+        let item = self.read(|conn| {
+            Ok(conn
+                .query_row(
+                    &format!("SELECT {COLUMNS} {SOURCE} WHERE {SCOPE} AND i.id = ?5"),
+                    params![
+                        org.to_string(),
+                        agent.map(|x| x.to_string()),
+                        RESERVED_AGENT_SLUGS[0],
+                        RESERVED_AGENT_SLUGS[1],
+                        id.to_string()
+                    ],
+                    row,
+                )
+                .optional()?)
+        })?;
         crate::readers::require(item, "integration", &id.to_string())
     }
+
     pub fn create_integration(
         &self,
         org: OrgId,
@@ -156,11 +230,49 @@ impl Store {
     ) -> TransitionOutcome<AdminIntegration> {
         self.agents().get(org, agent)?;
         let id = IntegrationId::generate();
-        let now = self.now();
-        let configuration = configuration.to_string();
-        self.write(move |conn| { conn.execute("INSERT INTO integrations (id,org_id,agent_id,kind,status,config_json,secrets_enc,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?8)",params![id.to_string(),org.to_string(),agent.to_string(),kind,status,configuration,secrets,now])?; Ok(()) })?;
+        let new = NewIntegration {
+            id: id.to_string(),
+            org: org.to_string(),
+            kind,
+            status,
+            configuration: configuration.to_string(),
+            secrets,
+            now: self.now(),
+        };
+        self.write(move |conn| insert_integration(conn, &new, &agent.to_string()))?;
         self.get_integration(org, agent, id)
     }
+
+    pub fn create_org_integration(
+        &self,
+        org: OrgId,
+        agent: Option<AgentId>,
+        kind: String,
+        status: String,
+        configuration: Value,
+        secrets: Option<Vec<u8>>,
+    ) -> TransitionOutcome<AdminIntegration> {
+        let id = IntegrationId::generate();
+        let new = NewIntegration {
+            id: id.to_string(),
+            org: org.to_string(),
+            kind,
+            status,
+            configuration: configuration.to_string(),
+            secrets,
+            now: self.now(),
+        };
+        let text_org = new.org.clone();
+        self.write(move |conn| {
+            let agent = match agent {
+                Some(agent) => unreserved_agent(conn, &text_org, &agent.to_string())?,
+                None => ensure_no_assistant_anchor(conn, &text_org, new.now)?,
+            };
+            insert_integration(conn, &new, &agent)
+        })?;
+        self.get_org_integration(org, id)
+    }
+
     pub fn update_integration(
         &self,
         org: OrgId,
@@ -168,6 +280,27 @@ impl Store {
         id: IntegrationId,
         change: IntegrationChange<'_>,
     ) -> TransitionOutcome<AdminIntegration> {
+        self.update_scoped(org, Some(agent), id, change)?;
+        self.get_integration(org, agent, id)
+    }
+
+    pub fn update_org_integration(
+        &self,
+        org: OrgId,
+        id: IntegrationId,
+        change: IntegrationChange<'_>,
+    ) -> TransitionOutcome<AdminIntegration> {
+        self.update_scoped(org, None, id, change)?;
+        self.get_org_integration(org, id)
+    }
+
+    fn update_scoped(
+        &self,
+        org: OrgId,
+        agent: Option<AgentId>,
+        id: IntegrationId,
+        change: IntegrationChange<'_>,
+    ) -> TransitionOutcome<()> {
         let now = self.now();
         let IntegrationChange {
             version,
@@ -185,28 +318,58 @@ impl Store {
             Some(Some(blob)) => (false, Some(blob.to_vec())),
         };
         self.write(move |conn| {
-            let n=conn.execute(
-                "UPDATE integrations SET status=COALESCE(?4,status), connection_state=COALESCE(?5,connection_state), config_json=COALESCE(?6,config_json), secrets_enc=CASE WHEN ?7 THEN NULL ELSE COALESCE(?8,secrets_enc) END, version=version+1, updated_at=?9 WHERE org_id=?1 AND agent_id=?2 AND id=?3 AND version=?10",
-                params![org.to_string(),agent.to_string(),id.to_string(),status,state,configuration,clear_secrets,secrets,now,version as i64],
+            let n = conn.execute(
+                "UPDATE integrations SET status=COALESCE(?4,status), connection_state=COALESCE(?5,connection_state), config_json=COALESCE(?6,config_json), secrets_enc=CASE WHEN ?7 THEN NULL ELSE COALESCE(?8,secrets_enc) END, version=version+1, updated_at=?9 WHERE org_id=?1 AND id=?3 AND version=?10 AND (?2 IS NULL OR agent_id=?2)",
+                params![org.to_string(), agent.map(|x| x.to_string()), id.to_string(), status, state, configuration, clear_secrets, secrets, now, version as i64],
             )?;
-            if n==0 {
-                let current: Option<i64>=conn.query_row("SELECT version FROM integrations WHERE org_id=?1 AND agent_id=?2 AND id=?3",params![org.to_string(),agent.to_string(),id.to_string()],|r|r.get(0)).optional()?;
-                return Err(StoreError::Domain(match current {Some(current)=>DomainError::VersionConflict{entity:"integration",id:id.to_string(),expected:version,current:current as u64},None=>DomainError::NotFound{entity:"integration",id:id.to_string()}}));
+            if n == 0 {
+                let current: Option<i64> = conn
+                    .query_row(
+                        "SELECT version FROM integrations WHERE org_id=?1 AND id=?3 AND (?2 IS NULL OR agent_id=?2)",
+                        params![org.to_string(), agent.map(|x| x.to_string()), id.to_string()],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                return Err(StoreError::Domain(match current {
+                    Some(current) => DomainError::VersionConflict {
+                        entity: "integration",
+                        id: id.to_string(),
+                        expected: version,
+                        current: current as u64,
+                    },
+                    None => DomainError::NotFound {
+                        entity: "integration",
+                        id: id.to_string(),
+                    },
+                }));
             }
             Ok(())
-        })?;
-        self.get_integration(org, agent, id)
+        })
     }
+
     pub fn delete_integration(
         &self,
         org: OrgId,
         agent: AgentId,
         id: IntegrationId,
     ) -> TransitionOutcome<()> {
+        self.delete_scoped(org, Some(agent), id)
+    }
+
+    pub fn delete_org_integration(&self, org: OrgId, id: IntegrationId) -> TransitionOutcome<()> {
+        self.delete_scoped(org, None, id)
+    }
+
+    fn delete_scoped(
+        &self,
+        org: OrgId,
+        agent: Option<AgentId>,
+        id: IntegrationId,
+    ) -> TransitionOutcome<()> {
         self.write(move |conn| {
             let n = conn.execute(
-                "DELETE FROM integrations WHERE org_id=?1 AND agent_id=?2 AND id=?3",
-                params![org.to_string(), agent.to_string(), id.to_string()],
+                "DELETE FROM integrations WHERE org_id=?1 AND id=?3 AND (?2 IS NULL OR agent_id=?2)",
+                params![org.to_string(), agent.map(|x| x.to_string()), id.to_string()],
             )?;
             if n == 0 {
                 return Err(StoreError::Domain(DomainError::NotFound {
@@ -249,13 +412,26 @@ impl Store {
         let integration_text = integration.to_string();
         let found = self.read(move |conn| {
             conn.query_row(
-                "SELECT agent_id, kind, status FROM integrations WHERE org_id = ?1 AND id = ?2",
-                params![org_text, integration_text],
+                "SELECT i.agent_id, i.kind, i.status, a.slug NOT IN (?3, ?4),
+                        CASE WHEN json_valid(i.config_json)
+                                  AND json_type(i.config_json, '$.department_id') = 'text'
+                             THEN json_extract(i.config_json, '$.department_id') END
+                 FROM integrations i
+                 JOIN agents a ON a.org_id = i.org_id AND a.id = i.agent_id
+                 WHERE i.org_id = ?1 AND i.id = ?2",
+                params![
+                    org_text,
+                    integration_text,
+                    RESERVED_AGENT_SLUGS[0],
+                    RESERVED_AGENT_SLUGS[1]
+                ],
                 |r| {
                     Ok((
                         r.get::<_, String>(0)?,
                         r.get::<_, String>(1)?,
                         r.get::<_, String>(2)?,
+                        r.get::<_, bool>(3)?,
+                        r.get::<_, Option<String>>(4)?,
                     ))
                 },
             )
@@ -264,12 +440,16 @@ impl Store {
         })?;
         match found {
             None => Ok(None),
-            Some((agent, kind, status)) => Ok(Some(crate::model::ChannelIntegration {
-                id: integration,
-                agent_id: agent.parse::<AgentId>()?,
-                kind,
-                status,
-            })),
+            Some((agent, kind, status, has_assistant, department)) => {
+                Ok(Some(crate::model::ChannelIntegration {
+                    id: integration,
+                    agent_id: agent.parse::<AgentId>()?,
+                    has_assistant,
+                    department_id: department.and_then(|text| text.parse::<DepartmentId>().ok()),
+                    kind,
+                    status,
+                }))
+            }
         }
     }
 
@@ -345,5 +525,55 @@ impl Store {
                 .map_err(StoreError::from)?;
             Ok(changed > 0)
         })
+    }
+}
+
+struct NewIntegration {
+    id: String,
+    org: String,
+    kind: String,
+    status: String,
+    configuration: String,
+    secrets: Option<Vec<u8>>,
+    now: i64,
+}
+
+fn insert_integration(
+    conn: &Connection,
+    new: &NewIntegration,
+    agent: &str,
+) -> TransitionOutcome<()> {
+    conn.execute(
+        "INSERT INTO integrations (id, org_id, agent_id, kind, status, config_json, secrets_enc, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
+        params![
+            new.id,
+            new.org,
+            agent,
+            new.kind,
+            new.status,
+            new.configuration,
+            new.secrets,
+            new.now
+        ],
+    )?;
+    Ok(())
+}
+
+fn unreserved_agent(conn: &Connection, org: &str, id: &str) -> TransitionOutcome<String> {
+    let slug: Option<String> = conn
+        .query_row(
+            "SELECT slug FROM agents WHERE org_id = ?1 AND id = ?2",
+            params![org, id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    match slug {
+        Some(slug) if !RESERVED_AGENT_SLUGS.contains(&slug.as_str()) => Ok(id.to_owned()),
+        _ => Err(StoreError::Domain(DomainError::NotFound {
+            entity: "agent",
+            id: id.to_owned(),
+        })),
     }
 }

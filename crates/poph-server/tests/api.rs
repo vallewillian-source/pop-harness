@@ -2163,6 +2163,253 @@ async fn agent_crud_enforces_scope_version_and_audit() {
 }
 
 #[tokio::test]
+async fn reserved_agent_slugs_are_refused_and_reserved_agents_are_not_reachable() {
+    let c = Scenario::new("reserved-agent-slug").await;
+    let org = c.create_org("Reserved", "org-reserved-slug").await;
+    let o = org["id"].as_str().unwrap();
+    let token = c.create_token(o, "org").await;
+    let col = format!("/admin/v1/orgs/{o}/agents");
+
+    for body in [
+        json!({"name": "Hidden one", "slug": poph_store::SLUG_NO_ASSISTANT}),
+        json!({"name": "Hidden one", "slug": poph_store::SLUG_RESERVED_AGENT}),
+        json!({"name": "No assistant"}),
+        json!({"name": "Internal chat"}),
+    ] {
+        let (status, refused) = c
+            .request(Method::POST, &col, &token, Some(body.clone()), None)
+            .await;
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{body}: {refused}"
+        );
+        assert_eq!(refused["code"], "validation_error", "{body}: {refused}");
+        assert_eq!(refused["details"]["field"], "slug", "{body}: {refused}");
+    }
+    let (_, listed) = c.request(Method::GET, &col, &token, None, None).await;
+    assert_eq!(
+        listed["items"].as_array().expect("items").len(),
+        0,
+        "no refused slug creates an agent: {listed}"
+    );
+
+    let (status, created) = c
+        .request(
+            Method::POST,
+            &col,
+            &token,
+            Some(json!({"name": "Sales agent", "slug": "sales-agent"})),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let id = created["id"].as_str().expect("agent id");
+    let item = format!("{col}/{id}");
+    for slug in poph_store::RESERVED_AGENT_SLUGS {
+        let (status, refused) = c
+            .request(
+                Method::PATCH,
+                &item,
+                &token,
+                Some(json!({"slug": slug})),
+                Some(1),
+            )
+            .await;
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{slug}: {refused}"
+        );
+        assert_eq!(refused["code"], "validation_error", "{slug}: {refused}");
+        assert_eq!(refused["details"]["field"], "slug", "{slug}: {refused}");
+    }
+    let (status, generic) = c
+        .request(
+            Method::PATCH,
+            &item,
+            &token,
+            Some(json!({"slug": "another-slug"})),
+            Some(1),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{generic}");
+    assert_eq!(generic["code"], "invalid_request", "{generic}");
+
+    let channel = c
+        .store()
+        .create_org_integration(
+            o.parse().unwrap(),
+            None,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({ "instance": "poph-reserved-anchor" }),
+            None,
+        )
+        .expect("creates the channel without an assistant");
+    let channel_id = channel.id.clone();
+    let per_agent = format!("{col}/{}", channel.agent_id);
+    for route in [
+        format!("{per_agent}/integrations"),
+        format!("{per_agent}/integrations/{channel_id}"),
+        format!("{per_agent}/integrations/{channel_id}/whatsapp/state"),
+        format!("{per_agent}/test-chat"),
+        format!("{per_agent}/instructions"),
+        format!("{per_agent}/instructions/current"),
+        format!("{per_agent}/files"),
+        format!("{per_agent}/flows"),
+        format!("{per_agent}/avatar"),
+    ] {
+        let (status, body) = c.request(Method::GET, &route, &token, None, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "GET {route}: {body}");
+        assert_eq!(body["code"], "not_found", "GET {route}: {body}");
+    }
+    let group = poph_types::KnowledgeGroupId::generate();
+    for (method, route, body, version) in [
+        (
+            Method::POST,
+            format!("{per_agent}/integrations"),
+            Some(json!({"kind": "whatsapp"})),
+            None,
+        ),
+        (
+            Method::PATCH,
+            format!("{per_agent}/integrations/{channel_id}"),
+            Some(json!({"status": "inactive"})),
+            Some(1),
+        ),
+        (
+            Method::DELETE,
+            format!("{per_agent}/integrations/{channel_id}"),
+            None,
+            None,
+        ),
+        (
+            Method::POST,
+            format!("{per_agent}/integrations/{channel_id}/whatsapp/qrcode"),
+            None,
+            Some(1),
+        ),
+        (
+            Method::POST,
+            format!("{per_agent}/integrations/{channel_id}/whatsapp/disconnect"),
+            None,
+            Some(1),
+        ),
+        (Method::POST, format!("{per_agent}/test-chat"), None, None),
+        (
+            Method::POST,
+            format!("{per_agent}/instructions"),
+            Some(json!({"markdown": "text"})),
+            None,
+        ),
+        (
+            Method::PATCH,
+            format!("{per_agent}/instructions/current"),
+            Some(json!({"markdown": "text"})),
+            Some(1),
+        ),
+        (
+            Method::DELETE,
+            format!("{per_agent}/instructions/current"),
+            None,
+            None,
+        ),
+        (
+            Method::POST,
+            format!("{per_agent}/knowledge/{group}"),
+            None,
+            None,
+        ),
+        (
+            Method::DELETE,
+            format!("{per_agent}/knowledge/{group}"),
+            None,
+            None,
+        ),
+        (
+            Method::POST,
+            format!("{per_agent}/knowledge/reindex"),
+            None,
+            None,
+        ),
+        (
+            Method::POST,
+            format!("{per_agent}/files?filename=note.txt"),
+            None,
+            None,
+        ),
+        (
+            Method::PUT,
+            format!("{per_agent}/flows"),
+            Some(json!({"flow_ids": []})),
+            Some(1),
+        ),
+        (Method::DELETE, format!("{per_agent}/avatar"), None, Some(1)),
+        (
+            Method::POST,
+            format!(
+                "{per_agent}/test-chat/{}/messages",
+                poph_types::ConversationId::generate()
+            ),
+            None,
+            None,
+        ),
+    ] {
+        let (status, refused) = c.request(method, &route, &token, body, version).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{route}: {refused}");
+        assert_eq!(refused["code"], "not_found", "{route}: {refused}");
+    }
+
+    let kept = c
+        .store()
+        .get_org_integration(o.parse().unwrap(), channel_id.parse().unwrap())
+        .expect("the channel of the anchor is still there");
+    assert_eq!(kept.status, "active");
+    assert_eq!(kept.version, 1);
+    assert!(
+        c.store()
+            .instructions()
+            .get(o.parse().unwrap(), channel.agent_id)
+            .is_err(),
+        "no instruction was written for the anchor"
+    );
+
+    let (status, shown) = c
+        .request(
+            Method::GET,
+            &format!("{col}/{id}/integrations"),
+            &token,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the regular agent keeps its routes: {shown}"
+    );
+    let (status, _) = c
+        .request(
+            Method::GET,
+            &format!("{col}/{}/integrations", poph_types::AgentId::generate()),
+            &token,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, listed) = c.request(Method::GET, &col, &token, None, None).await;
+    let slugs: Vec<&str> = listed["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|item| item["slug"].as_str().expect("slug"))
+        .collect();
+    assert_eq!(slugs, vec!["sales-agent"], "the anchor is not listed");
+}
+
+#[tokio::test]
 async fn agent_cli_api_parity() {
     let c = Scenario::new("agente-paridade").await;
     let org = c.create_org("Paridade", "org-paridade-api").await;

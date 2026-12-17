@@ -267,6 +267,25 @@ An internal conversation is a row in `conversations` with `channel = 'internal'`
 archived agent `slug = 'internal-chat'` as `agent_id` (the schema requires one). It has no integration, no Case and
 no outbox item; its messages are ordinary rows with the participant as `author_id`.
 
+A channel connected without an assistant uses the same device: its row in `integrations` and the conversations it receives
+point to a second reserved archived agent of the org, `slug = 'no-assistant'`, with `provider = 'internal'` and
+`model = 'internal'`, because `integrations.agent_id` and `conversations.agent_id` are required. The anchor is not created
+with the org: the store creates it on demand, in the same transaction as the first integration that needs it
+(`ensure_no_assistant_anchor`), and reuses it afterwards, so an org has at most one. If a regular agent already holds the
+slug, that write fails with `reserved_slug_taken` and records nothing. `RESERVED_AGENT_SLUGS` holds both anchors
+(`internal-chat` and `no-assistant`): every agent listing, search, summary and count excludes the whole list, and the
+per-agent routes answer `404` for the id of either. The anchor is a storage detail that the API does not expose: an
+integration or a conversation that points to it is answered with `agent_id: null`. The department that receives the
+conversations of the channel is kept in the integration's `config_json.department_id`; `channel_integration` reads it back
+as `department_id`, and an absent or invalid value reads as none.
+
+The integration repository reads and writes by `(org, integration)`: `list_org_integrations`, `get_org_integration`,
+`create_org_integration`, `update_org_integration` and `delete_org_integration` all filter `org_id`, so an integration is
+never reached from another org. `create_org_integration` takes the agent as optional: with one, it has to be an
+unreserved agent of the same org (`404` otherwise); without one, it resolves the anchor described above.
+`AdminIntegration.has_assistant` and `ChannelIntegration.has_assistant` tell whether the agent of the integration is a
+regular one. The routes by agent keep their contract.
+
 ### Contact avatars (migration `0038`)
 
 `0038_contact_avatars` is additive and stores the authorized contact and account picture cache:

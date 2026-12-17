@@ -376,3 +376,26 @@ and D-29 stands: one conversation has exactly one Case, created with it and clos
 
 The rule is in [`data.md`](../reference/data.md) (Cases and conversations); the writer call sites that trigger it
 (WhatsApp inbound, human write, agent write) follow in the cases of the same feature.
+
+### D-37 — A channel without an assistant uses a reserved anchor agent (17/12/2026, maintainer)
+The maintainer decided on 2026-12-17 that a channel connected without an assistant is represented by a reserved, archived
+and hidden agent per org, `slug = 'no-assistant'`, the same device the internal conversation already uses with
+`slug = 'internal-chat'`. The schema stays as it is: `integrations.agent_id`, `conversations.agent_id` and
+`cases.agent_id` keep being required, there is no migration (the Harness stays at schema 40), and a later change to a real
+`NULL` in the storage does not change the API.
+
+- **One list of reserved slugs.** `RESERVED_AGENT_SLUGS` holds `internal-chat` and `no-assistant`. Every agent listing,
+  count, search and summary excludes the whole list, so neither anchor reaches the Console, the CLI or a selector.
+- **Created on demand, in the same write.** The store creates the anchor the first time an integration without an
+  assistant is written, inside that write's transaction, and reuses it afterwards; an org has at most one. If a regular
+  agent already holds the slug, the write fails with `reserved_slug_taken` and nothing is recorded.
+- **Reserved means refused.** Creating an agent with a reserved slug answers `422` on `slug`, also when the slug is
+  derived from the name. The per-agent routes (integrations, WhatsApp, test chat, instructions, knowledge, files, flows
+  and avatar) answer `404` for the id of a reserved agent, by one shared check.
+- **The API shows `agent_id: null`.** The anchor is a storage detail: the JSON of the integration and of the conversation
+  says that there is no assistant, and the Console and the API clients never see the anchor.
+- **Read and write by org.** The integration repository gained the functions by `(org, integration)` — list, read,
+  create, update and delete — with every query filtered by `org_id`. The functions by agent keep their contract.
+
+The anchor rules and the schema are in [`data.md`](../reference/data.md); the routes at the org level and the JSON
+mapping follow in [`api.md`](../reference/api.md) with the API task of the same feature.

@@ -67,7 +67,7 @@ pub async fn list(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     identity.require_org(org)?;
     let agent_id = parse_path_id::<AgentId>(&c.agent_id)?;
-    state.store.agents().get(org, agent_id)?;
+    super::integrations::reject_reserved_agent(&state.store, org, agent_id)?;
     let page = query.page()?;
     let file = state.store.library().list(org, agent_id, page)?;
     let items: Vec<_> = file.iter().map(FileJson::from).collect();
@@ -84,6 +84,7 @@ pub async fn show(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     identity.require_org(org)?;
     let agent_id = parse_path_id::<AgentId>(&c.agent_id)?;
+    super::integrations::reject_reserved_agent(&state.store, org, agent_id)?;
     let id = parse_path_id::<FileId>(&c.file_id)?;
     let file = state.store.library().get(org, agent_id, id)?;
     Ok(Json(FileJson::from(&file)))
@@ -104,6 +105,7 @@ pub async fn content(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     identity.require_org(org)?;
     let agent_id = parse_path_id::<AgentId>(&c.agent_id)?;
+    super::integrations::reject_reserved_agent(&state.store, org, agent_id)?;
     let id = parse_path_id::<FileId>(&c.file_id)?;
     let file = state.store.library().get(org, agent_id, id)?;
     let folder = state.config.blobs();
@@ -130,6 +132,7 @@ pub async fn delete(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     identity.require_org(org)?;
     let agent_id = parse_path_id::<AgentId>(&c.agent_id)?;
+    super::integrations::reject_reserved_agent(&state.store, org, agent_id)?;
     let id = parse_path_id::<FileId>(&c.file_id)?;
     state
         .store
@@ -160,7 +163,7 @@ pub async fn create(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     identity.require_org(org)?;
     let agent_id = parse_path_id::<AgentId>(&c.agent_id)?;
-    state.store.agents().get(org, agent_id)?;
+    super::integrations::reject_reserved_agent(&state.store, org, agent_id)?;
     let Query(params) = params.map_err(|_| {
         ApiError::validation(
             "filename",

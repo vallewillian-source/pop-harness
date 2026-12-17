@@ -276,6 +276,7 @@ pub async fn show(
     let org = parse_path_id::<OrgId>(&path.org_id)?;
     ident.require_org(org)?;
     let id = parse_path_id::<AgentId>(&path.agent_id)?;
+    super::integrations::reject_reserved_agent(&state.store, org, id)?;
     let agent = state.store.agents().get(org, id)?;
     let (Some(sha), Some(mime), Some(version)) = (
         agent.avatar_sha256.clone(),
@@ -333,6 +334,7 @@ pub async fn upload(
     ident.require_org(org)?;
     let id = parse_path_id::<AgentId>(&path.agent_id)?;
     let expected_header = if_match_optional(&headers)?;
+    super::integrations::reject_reserved_agent(&state.store, org, id)?;
     let agent = state.store.agents().get(org, id)?;
     let expected = expected_header.unwrap_or(agent.version);
     let old_sha = agent.avatar_sha256.clone();
@@ -390,6 +392,7 @@ pub async fn remove(
     ident.require_org(org)?;
     let id = parse_path_id::<AgentId>(&path.agent_id)?;
     let expected_header = if_match_optional(&headers)?;
+    super::integrations::reject_reserved_agent(&state.store, org, id)?;
     let agent = state.store.agents().get(org, id)?;
     let expected = expected_header.unwrap_or(agent.version);
     let old_sha = agent.avatar_sha256.clone();

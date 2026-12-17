@@ -48,7 +48,7 @@ pub async fn list(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let agent_id = parse_path_id::<AgentId>(&c.agent_id)?;
-    e.store.agents().get(org, agent_id)?;
+    super::integrations::reject_reserved_agent(&e.store, org, agent_id)?;
     let items: Vec<Value> = e
         .store
         .flows()
@@ -81,7 +81,7 @@ pub async fn replace(
         .iter()
         .map(|text| parse_path_id::<FlowId>(text))
         .collect::<Result<Vec<FlowId>, _>>()?;
-    e.store.agents().get(org, agent_id)?;
+    super::integrations::reject_reserved_agent(&e.store, org, agent_id)?;
     let before = e.store.flows().list_from_agent(org, agent_id)?;
     e.store.flows().replace_list(org, agent_id, version, &ids)?;
     let after = e.store.flows().list_from_agent(org, agent_id)?;

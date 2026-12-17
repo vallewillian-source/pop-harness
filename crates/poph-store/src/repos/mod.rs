@@ -53,7 +53,10 @@ pub use adapter_chat::{
     AdapterTurnSubmission, LIMIT_AUTHOR_NAME, LIMIT_EXTERNAL_MESSAGE_ID, LIMIT_EXTERNAL_REF,
     LIMIT_IDEMPOTENCY_KEY, NewAdapterMessage, NewAdapterTurn, RESERVED_CHANNELS,
 };
-pub use agents::{Agents, SLUG_RESERVED_AGENT, agents_by_provider_at};
+pub(crate) use agents::ensure_no_assistant_anchor;
+pub use agents::{
+    Agents, RESERVED_AGENT_SLUGS, SLUG_NO_ASSISTANT, SLUG_RESERVED_AGENT, agents_by_provider_at,
+};
 pub use analytics::{Analytics, NodeCount, OperationalSummary};
 pub use assistant::Assistant;
 pub use auto_close::{AutoClose, AutoCloseCandidate, REASON_CLOSING_INACTIVITY};
