@@ -821,6 +821,7 @@ pub struct HumanRecording {
     pub message: Message,
     pub output: OutboxItem,
     pub just_transferred: bool,
+    pub reopened: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -847,6 +848,7 @@ pub struct HumanMessage {
     pub author_id: String,
     pub outbox: OutboxItem,
     pub transferred: bool,
+    pub reopened: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

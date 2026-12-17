@@ -1189,7 +1189,7 @@ async fn idempotent_repeat_returns_200_and_a_different_content_409() {
 }
 
 #[tokio::test]
-async fn closed_conversation_answers_409() {
+async fn closed_whatsapp_conversation_reopens_to_sender() {
     let env = Env::new("closed");
     let server = Server::start(env.state()).await;
     let alice = env.alice();
@@ -1214,11 +1214,15 @@ async fn closed_conversation_answers_409() {
         PNG,
     )
     .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
-    assert_eq!(code(&body), "conversation_closed");
-    assert_eq!(env.messages(closed), 0);
-    assert_eq!(env.outbox(closed), 0);
-    assert_eq!(env.attachments(env.org), 0);
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["reopened"], true);
+    assert_eq!(body["repeated"], false);
+    assert_eq!(body["transferred"], false);
+    assert_eq!(body["conversation"]["status"], "transferred");
+    assert_eq!(body["conversation"]["assignee_id"], "user:alice");
+    assert_eq!(env.messages(closed), 1);
+    assert_eq!(env.outbox(closed), 1);
+    assert_eq!(env.attachments(env.org), 1);
 }
 
 #[tokio::test]

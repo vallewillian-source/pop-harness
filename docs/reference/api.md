@@ -231,7 +231,7 @@ Single format across the API (PRD §8.1):
 | `forwarding_loop` | 421 | a request already forwarded would need to be forwarded again (`x-poph-hop > 1`) or the org does not live on this instance according to the map |
 | `map_divergent` | 421 | the cluster map of whoever forwarded is not the one of this instance (detail in `details.fingerprint_received` and `details.fingerprint_local`) |
 | `instance_outside` | 503 | the instance that owns the org did not answer the forwarding (detail in `details.instance` and `details.url`) |
-| `conversation_closed` | 409 | reopening a `closed` conversation: nothing changes, nothing is audited (FX-07) |
+| `conversation_closed` | 409 | conversation closed and not reopenable (`internal`, `assistant` or a non-eligible channel): nothing changes, nothing is audited |
 | `case_closed` | 409 | the Case is already closed: it opens no flow, does not act, does not abandon and does not close again |
 | `execution_active` | 409 | the Case already has an active flow execution; nothing is opened |
 | `flow_not_allowed` | 403 | flow not released to the Case's agent; no execution is opened |
@@ -815,7 +815,7 @@ The Inbox lets a person answer a conversation without Matrix. The actor is `user
 
 | Method | Route | What it does |
 | --- | --- | --- |
-| POST | `…/conversations/{conversation_id}/messages` | body `{text, client_message_id, attachment_ids?, author_name?}`; `201` stores the message and the outbox item, `200` is an identical repetition of `client_message_id`, `409` is another content for the same key (`idempotency_conflict`) or a closed conversation (`conversation_closed`) |
+| POST | `…/conversations/{conversation_id}/messages` | body `{text, client_message_id, attachment_ids?, author_name?}`; `201` stores the message and the outbox item, `200` is an identical repetition of `client_message_id`, `409` is another content for the same key (`idempotency_conflict`) or a conversation closed and not reopenable (`conversation_closed`) |
 | POST | `…/conversations/{conversation_id}/files` | `multipart/form-data` with `file` (exactly one), `client_message_id` (1 to 128 characters) and optional `caption` (up to 1024 characters); WhatsApp only; one file per message |
 
 The first human answer moves the conversation to `transferred`, assigns it to the actor and pauses the agent (a
@@ -823,7 +823,15 @@ later answer keeps an existing assignee). The outbox item carries
 `**[Name]**:` in front of the text, the same prefix the Matrix delivery path applies; the raw text stays in
 `messages.text`. The name is `author_name` when sent, otherwise the actor's display name, cut at 100 characters.
 `text` is limited to 16 KiB, `client_message_id` to 128 characters and `attachment_ids` to 10 items. The response
-brings `message`, `outbox`, `conversation`, `transferred` and `repeated`.
+brings `message`, `outbox`, `conversation`, `transferred`, `repeated` and `reopened`.
+
+A human message on a `closed` conversation whose channel is in `AUTO_REOPEN_CHANNELS` (`whatsapp`, `site`, `test`)
+reopens it in the same write: the conversation comes back `transferred` with the sender as assignee, the Case
+reopens, and the response answers `201` with `reopened: true` (`false` in every other case, including an identical
+repetition). A closed conversation on any other channel (`internal`, `assistant` or a non-eligible channel) still
+answers `409 conversation_closed` and writes nothing. The rules do not change with the caller: a viewer is refused
+with `403` before anything is written, an operator that cannot see the conversation receives `404`, and an org
+token reopens assigned to the token id.
 
 **File upload.** `POST …/conversations/{conversation_id}/files` keeps the authorization, visibility, `If-Match`,
 closed-conversation and takeover rules of `POST …/messages`, and only accepts a conversation with
@@ -832,9 +840,10 @@ against `[media] max_file_bytes` (exactly the limit passes; `limit + 1` answers 
 `details.limit_bytes`) and the content type (JPEG, PNG, WebP, GIF, PDF, DOCX, XLSX, PPTX or XLS; otherwise
 `415 file_type_not_accepted`). A missing or empty `file`, a missing or invalid `client_message_id` or a caption
 above 1024 characters is `400`; a viewer is `403`; a conversation outside the org or visibility is `404`; a closed
-conversation or an identical key with another content is `409` (`conversation_closed`, `idempotency_conflict`).
+conversation that is not reopenable or an identical key with another content is `409` (`conversation_closed`,
+`idempotency_conflict`). A closed WhatsApp conversation reopens to the sender, as in `POST …/messages`.
 The response has the same shape as `POST …/messages` with `201` (or `200` and `repeated: true` for an identical
-repetition); the stored attachment carries `stored_at`, and a `file` outbox item delivers the bytes through the
+repetition), including `reopened: true` when the upload reopened the conversation; the stored attachment carries `stored_at`, and a `file` outbox item delivers the bytes through the
 channel with the caption. When the media store is unavailable it answers `503 storage_unavailable` and records
 nothing. The bytes stay in the local copy and are also put in the bucket when `[media] backend = "s3"`.
 
@@ -852,7 +861,8 @@ Each item of `GET …/conversations` and `GET …/conversations/{conversation_id
 `null`); the fields are additive and do not change the OpenAPI schema. A legacy marker with a null id counts as
 read up to its `updated_at`.
 
-A closed conversation answers `409 conversation_closed` on the four routes. An operator that cannot see the
+A closed conversation answers `409 conversation_closed` on the four routes (a human message or file is the
+exception above: on an eligible channel it reopens instead). An operator that cannot see the
 conversation receives `404`. `GET /conversations` accepts `assignee` (actor id or `me`), `unassigned`, `department`,
 `channel`, `unread`, `queue` (`transferred`, unassigned, with a department) and `q` (client name, phone or summary),
 besides the filters of RP-02.

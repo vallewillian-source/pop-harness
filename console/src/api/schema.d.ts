@@ -7831,7 +7831,7 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
-            /** @description File stored as a human message, the attachment with `stored_at` and the `file` outbox item; the agent is paused */
+            /** @description File stored as a human message, the attachment with `stored_at` and the `file` outbox item; the agent is paused; a closed conversation on an eligible channel reopens to the sender (`reopened: true`) */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -7867,7 +7867,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Conversation closed (`conversation_closed`), channel without files (`files_not_supported`) or repeated key with another content (`idempotency_conflict`) */
+            /** @description Conversation closed and not reopenable (internal, assistant or a non-eligible channel) (`conversation_closed`), channel without files (`files_not_supported`) or repeated key with another content (`idempotency_conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7997,7 +7997,7 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
-            /** @description Human message stored and the agent paused */
+            /** @description Human message stored and the agent paused; a closed conversation on an eligible channel reopens to the sender (`reopened: true`) */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -8024,7 +8024,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Conversation closed (`conversation_closed`) or repeated key with another content (`idempotency_conflict`) */
+            /** @description Conversation closed and not reopenable (internal, assistant or a non-eligible channel) (`conversation_closed`) or repeated key with another content (`idempotency_conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;

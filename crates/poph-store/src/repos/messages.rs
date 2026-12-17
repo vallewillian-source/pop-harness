@@ -10,6 +10,7 @@ use crate::model::{
     NewOutboxItem, Origin, OutboxItem, Page, Role,
 };
 use crate::repos::boxes::{COLUMNS_OUTPUT, new_output_item, output_row};
+use crate::repos::conversations::{ReopenOutcome, ReopenSource, reopen_conversation_conn};
 use crate::repos::org_events::{
     EVENT_CONVERSATION_UPDATED, EVENT_MESSAGE_CREATED, write as write_org_event,
 };
@@ -699,6 +700,7 @@ impl Messages<'_> {
                     message: existing,
                     output: outbox,
                     just_transferred: false,
+                    reopened: false,
                 };
                 return Ok(HumanWrite::Repeated(
                     recording,
@@ -706,8 +708,29 @@ impl Messages<'_> {
                 ));
             }
             let situation = ConversationStatus::from_text(&situation)?;
+            let mut reopened = false;
             if situation == ConversationStatus::Closed {
-                return Ok(HumanWrite::ConversationClosed);
+                let Some(actor) = author_id.as_deref() else {
+                    return Ok(HumanWrite::ConversationClosed);
+                };
+                let message_id = id.to_string();
+                let outcome = reopen_conversation_conn(
+                    conn,
+                    &text_org,
+                    &text_conversation,
+                    ReopenSource::Human {
+                        actor,
+                        message_id: Some(&message_id),
+                    },
+                    now,
+                    false,
+                )?;
+                match outcome {
+                    ReopenOutcome::Reopened { .. } => reopened = true,
+                    ReopenOutcome::NotReopened => {
+                        return Ok(HumanWrite::ConversationClosed);
+                    }
+                }
             }
             let just_transferred = situation == ConversationStatus::Open;
 
@@ -850,7 +873,7 @@ impl Messages<'_> {
                     &message_payload.to_string(),
                     now,
                 )?;
-                let status = if just_transferred {
+                let status = if just_transferred || reopened {
                     ConversationStatus::Transferred.as_text()
                 } else {
                     situation.as_text()
@@ -887,6 +910,7 @@ impl Messages<'_> {
                 },
                 output,
                 just_transferred,
+                reopened,
             }))
         })
     }
@@ -1194,11 +1218,13 @@ pub const LIMIT_SINCE: u32 = 1000;
 pub type PendingAttachmentUpload = (OrgId, AttachmentId, String, String, String);
 
 fn human_message(recording: HumanRecording, author_id: String) -> HumanMessage {
+    let reopened = recording.reopened;
     HumanMessage {
         message: recording.message,
         author_id,
         outbox: recording.output,
         transferred: recording.just_transferred,
+        reopened,
     }
 }
 

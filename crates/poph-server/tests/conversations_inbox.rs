@@ -13,7 +13,7 @@ use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_server::ServerState;
 use poph_store::{
     Agent, Conversation, Direction, HumanMessageOutcome, Message, NewAgent, NewConversation,
-    NewHumanMessage, NewMessage, NewOrg, Org, Origin, Page, Role, Store,
+    NewDepartment, NewHumanMessage, NewMessage, NewOrg, Org, Origin, Page, Role, Store,
 };
 use poph_types::HarnessConfig;
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
@@ -555,7 +555,7 @@ async fn another_org_is_not_found_and_a_closed_conversation_is_refused() {
     let c = Scenario::new("refusals");
     let org = c.org("a", TENANT_A);
     let other = c.org("b", "tenant-b");
-    let (token, _) = c.token(org.id, "ana");
+    let (token, token_actor) = c.token(org.id, "ana");
     let agent = c.agent(&org, "bia");
     let agent_b = c.agent(&other, "leo");
     let target = c.conversation(&org, agent.id, "5511");
@@ -601,11 +601,6 @@ async fn another_org_is_not_found_and_a_closed_conversation_is_refused() {
 
     for (label, path, body) in [
         (
-            "closed message",
-            action_path(org.id, closed.id, "messages"),
-            Some(human_body("hi", "client-2")),
-        ),
-        (
             "closed takeover",
             action_path(org.id, closed.id, "takeover"),
             None,
@@ -626,6 +621,27 @@ async fn another_org_is_not_found_and_a_closed_conversation_is_refused() {
         assert_eq!(response.json["code"], "conversation_closed", "{label}");
     }
 
+    let reopened = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, closed.id, "messages"),
+        &token,
+        Some(human_body("hi", "client-2")),
+    )
+    .await;
+    assert_eq!(
+        reopened.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        reopened.text
+    );
+    assert_eq!(reopened.json["reopened"], true);
+    assert_eq!(reopened.json["conversation"]["status"], "transferred");
+    assert_eq!(
+        reopened.json["conversation"]["assignee_id"], token_actor,
+        "an org token reopens and takes the conversation as its own actor id"
+    );
+
     let empty_body = request(
         &base,
         Method::POST,
@@ -641,6 +657,147 @@ async fn another_org_is_not_found_and_a_closed_conversation_is_refused() {
         empty_body.text
     );
     assert_eq!(empty_body.json["code"], "validation_error");
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn closed_conversation_reopens_to_sender_and_moves_the_counts() {
+    let c = Scenario::new("reopen-counts");
+    let org = c.org("a", TENANT_A);
+    let agent = c.agent(&org, "bia");
+    let closed = c.conversation(&org, agent.id, "5511");
+    c.store
+        .conversations()
+        .close_by_agent(org.id, closed.id, agent.id, "done".to_owned())
+        .expect("closes the conversation");
+    let alice = c.signer.token("alice", TENANT_A, &["manager"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let before = request(&base, Method::GET, &inbox_path(org.id), &alice, None).await;
+    assert_eq!(before.status, reqwest::StatusCode::OK, "{}", before.text);
+    assert_eq!(before.json["counts"]["mine"], 0);
+    assert_eq!(before.json["counts"]["closed"], 1);
+
+    let sent = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, closed.id, "messages"),
+        &alice,
+        Some(human_body("I am back", "client-reopen")),
+    )
+    .await;
+    assert_eq!(sent.status, reqwest::StatusCode::CREATED, "{}", sent.text);
+    assert_eq!(sent.json["reopened"], true);
+    assert_eq!(sent.json["conversation"]["status"], "transferred");
+    assert_eq!(sent.json["conversation"]["assignee_id"], "user:alice");
+
+    let after = request(&base, Method::GET, &inbox_path(org.id), &alice, None).await;
+    assert_eq!(after.json["counts"]["mine"], 1);
+    assert_eq!(after.json["counts"]["closed"], 0);
+
+    let repeated = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, closed.id, "messages"),
+        &alice,
+        Some(human_body("I am back", "client-reopen")),
+    )
+    .await;
+    assert_eq!(
+        repeated.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        repeated.text
+    );
+    assert_eq!(repeated.json["reopened"], false);
+    assert_eq!(repeated.json["repeated"], true);
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn invisible_operator_cannot_reopen_a_closed_conversation() {
+    let c = Scenario::new("reopen-invisible");
+    let org = c.org("a", TENANT_A);
+    let agent = c.agent(&org, "bia");
+    let support = c
+        .store
+        .departments()
+        .create(
+            org.id,
+            NewDepartment {
+                name: "Support".to_owned(),
+                description: String::new(),
+            },
+        )
+        .expect("creates the support department");
+    let sales = c
+        .store
+        .departments()
+        .create(
+            org.id,
+            NewDepartment {
+                name: "Sales".to_owned(),
+                description: String::new(),
+            },
+        )
+        .expect("creates the sales department");
+    let operator_actor = "user:bob".to_owned();
+    c.store
+        .department_memberships()
+        .replace(org.id, support.id, std::slice::from_ref(&operator_actor))
+        .expect("adds the operator to support");
+    let hidden: Conversation = c
+        .store
+        .conversations()
+        .create(
+            org.id,
+            NewConversation {
+                agent_id: agent.id,
+                integration_id: None,
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511".to_owned()),
+                target_department: Some(sales.id),
+            },
+        )
+        .expect("creates the hidden conversation");
+    c.store
+        .conversations()
+        .close_by_agent(org.id, hidden.id, agent.id, "done".to_owned())
+        .expect("closes the conversation");
+    let operator = c.signer.token("bob", TENANT_A, &["operator"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let sent = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, hidden.id, "messages"),
+        &operator,
+        Some(human_body("I am back", "client-hidden")),
+    )
+    .await;
+    assert_eq!(
+        sent.status,
+        reqwest::StatusCode::NOT_FOUND,
+        "an operator outside the department cannot see the conversation: {}",
+        sent.text
+    );
+    assert_eq!(sent.json["code"], "not_found");
+    assert_eq!(
+        c.count(
+            "SELECT count(*) FROM messages WHERE conversation_id = ?1",
+            &hidden.id.to_string()
+        ),
+        0,
+        "nothing was written"
+    );
+    let later = c
+        .store
+        .conversations()
+        .get(org.id, hidden.id)
+        .expect("reads the conversation");
+    assert_eq!(later.status, poph_store::ConversationStatus::Closed);
 
     let _ = disable.send(());
 }
