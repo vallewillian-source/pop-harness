@@ -69,8 +69,8 @@ pub use cart::{CartItem, CartSummary, Carts, LIMIT_QUANTITY};
 pub use cases::{Cases, REASON_ABANDONMENT_SERVICE};
 pub use categories::Categories;
 pub use conversations::{
-    ConversationVisibility, Conversations, FilterConversations, LIMIT_NAME_CLIENT,
-    OrderConversations, normalise_name_client,
+    AUTO_REOPEN_CHANNELS, ConversationVisibility, Conversations, FilterConversations,
+    LIMIT_NAME_CLIENT, OrderConversations, normalise_name_client,
 };
 pub use department_invites::{DepartmentInvite, DepartmentInvites};
 pub use department_memberships::{DepartmentMembers, DepartmentMemberships};

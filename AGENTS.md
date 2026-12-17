@@ -149,6 +149,7 @@ check it against the table. Two rules the table makes clear:
 | Forwarding between instances | `poph-server/src/forwarding.rs` | `docs/concepts/cluster.md` (Forwarding section) |
 | History retention | `poph-retention/` | `docs/concepts/retention.md` |
 | Automatic close | `poph-server/src/auto_close.rs`, `poph-store` (`auto_close`) | `docs/concepts/inbox.md` §13 |
+| Automatic reopen | `poph-store` (`conversations`, `cases`, `boxes`, `messages`) | `docs/reference/data.md` |
 | Org backup | `poph-store/src/backup.rs`, `poph-server/src/api/backup.rs` | `docs/reference/backup-format.md` |
 | Integration plugins | `poph-plugins/`, `poph-plugin-eco/` | `docs/reference/plugin-protocol.md`, `docs/guides/channel-plugin-example.md` |
 | WhatsApp (EvolutionAPI) | `poph-evolution/`, `poph-server/src/evolution.rs` | `docs/guides/whatsapp-evolution.md` |

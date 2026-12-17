@@ -5368,10 +5368,20 @@ async fn reopen_closed_conversation_reopens_it() {
             poph_store::NewConversation {
                 agent_id: agent.id,
                 integration_id: None,
-                channel: "console".to_owned(),
+                channel: "whatsapp".to_owned(),
                 external_peer: Some("cliente-1".to_owned()),
                 target_department: None,
             },
+        )
+        .unwrap();
+    let conversation = c
+        .store()
+        .conversations()
+        .assign_audited(
+            org,
+            conversation.id,
+            Some("user:attendant".to_owned()),
+            "user:manager".to_owned(),
         )
         .unwrap();
 
@@ -5401,6 +5411,7 @@ async fn reopen_closed_conversation_reopens_it() {
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["status"], "open");
+    assert_eq!(body["assignee_id"], serde_json::Value::Null);
 
     let after = c.store().conversations().get(org, conversation.id).unwrap();
     assert_eq!(after.status, poph_store::ConversationStatus::Open);
@@ -5409,14 +5420,34 @@ async fn reopen_closed_conversation_reopens_it() {
         closed.version + 1,
         "reopening advances the version by one"
     );
+    let assignment = c
+        .store()
+        .conversations()
+        .assignments(org, &[conversation.id])
+        .unwrap()
+        .remove(&conversation.id)
+        .expect("the assignment row");
+    assert_eq!(assignment.assignee_id, None);
+    assert_eq!(assignment.assigned_at, None);
     let service_case = c
         .store()
         .cases()
         .by_conversation(org, conversation.id)
         .unwrap()
-        .expect("the conversation closed by the administrator has a closed Case");
-    assert_eq!(service_case.status, poph_types::RecordStatus::Closed);
-    assert_eq!(service_case.closed_by, Some(poph_types::ClosedBy::Admin));
+        .expect("the conversation case");
+    assert_eq!(service_case.status, poph_types::RecordStatus::Open);
+    assert_eq!(service_case.closed_at, None);
+    assert_eq!(service_case.closed_by, None);
+    let feed = c.store().org_events().list_since(org, None, 1_000).unwrap();
+    assert!(
+        feed.iter().any(|event| {
+            event.conversation_id == Some(conversation.id)
+                && event.kind == "conversation.updated"
+                && event.payload.contains("\"status\":\"open\"")
+                && event.payload.contains("\"assignee_id\":null")
+        }),
+        "the feed carries the reopening conversation.updated"
+    );
 }
 
 #[tokio::test]

@@ -351,3 +351,28 @@ colleague names without opening a conversation, and that its unread badge matche
 The contract is in [`api.md`](../reference/api.md) (Authentication and Members and internal chat) and [`inbox.md`](../concepts/inbox.md)
 §8; the schema and migration `0033` are in [`data.md`](../reference/data.md) §4; the Console behaviour is in
 [`console.md`](../reference/console.md).
+
+### D-36 — A closed conversation reopens on a new message (17/12/2026, maintainer)
+The maintainer decided on 2026-12-17 that an eligible message reaching a `closed` conversation reopens that same
+conversation, in the same write as the message, instead of opening a new conversation with a new Case. This decision
+supersedes the sentence of D-23 that says a closed conversation is not reopened (and that the customer's next message
+opens a new conversation and a new Case) and item L13 of D-29, which recorded the same rule. Everything else in D-23
+and D-29 stands: one conversation has exactly one Case, created with it and closed with it.
+
+- **One reopen path in the store.** `reopen_conversation_conn` is the only way back from `closed`: it acts only on
+  `closed` conversations whose channel is in `AUTO_REOPEN_CHANNELS` (`whatsapp`, `site`, `test`). `internal`,
+  `assistant`, `cli` and adapter channels never reopen, so the internal conversation keeps its born-closed invariant
+  and the adapter contract does not change.
+- **The Case reopens with the conversation.** The same Case returns to `open` with the `closed_*` fields cleared and a
+  `case_opened` event recording the reopening; no migration is needed. Abandoned executions stay abandoned, and the
+  Case leaves the closed count until it is closed again.
+- **The final state depends on who wrote.** A customer message, an agent answer and a manual reopen return the
+  conversation to the AI (`open`, no assignee); a human sender takes it over (`transferred`, assigned to the sender);
+  a device message leaves it `transferred` in the queue. Every reopening is audited (`action = 'reopen'`) and
+  publishes exactly one `conversation.updated`, plus `assignment.changed` when the assignee changes.
+- **Manual reopen goes through the same path.** The Reopen action reopens the Case, clears the assignee and publishes
+  the event; on a channel outside the list it answers 409 `conversation_closed` instead of reopening an internal
+  conversation. A `transferred` conversation keeps reopening to `open` and now publishes `conversation.updated` too.
+
+The rule is in [`data.md`](../reference/data.md) (Cases and conversations); the writer call sites that trigger it
+(WhatsApp inbound, human write, agent write) follow in the cases of the same feature.

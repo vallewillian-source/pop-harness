@@ -607,8 +607,28 @@ fn reopening_closed_conversation_reopens_and_transferred_keeps_reopening() {
         .expect("a transferred conversation reopens");
     assert_eq!(reopened_transferred.status, ConversationStatus::Open);
 
-    let closed = scenario.conversation(&org, &agent);
+    let closed = scenario
+        .store()
+        .conversations()
+        .create(
+            org.id,
+            NewConversation {
+                agent_id: agent.id,
+                integration_id: None,
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("client-2".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("opens the conversation");
     let after_closing = scenario.close(&org, &closed);
+    let case_closed = scenario
+        .store()
+        .cases()
+        .by_conversation(org.id, closed.id)
+        .expect("query")
+        .expect("Case");
+    assert_eq!(case_closed.status, RecordStatus::Closed);
     let reopened = scenario
         .store()
         .conversations()
@@ -616,6 +636,27 @@ fn reopening_closed_conversation_reopens_and_transferred_keeps_reopening() {
         .expect("a closed conversation reopens");
     assert_eq!(reopened.status, ConversationStatus::Open);
     assert_eq!(reopened.version, after_closing.version + 1);
+    let case_reopened = scenario
+        .store()
+        .cases()
+        .get(org.id, case_closed.id)
+        .expect("reads the case");
+    assert_eq!(case_reopened.status, RecordStatus::Open);
+    assert_eq!(case_reopened.closed_at, None);
+    assert_eq!(case_reopened.version, case_closed.version + 1);
+    let case_events = scenario
+        .store()
+        .cases()
+        .events(org.id, case_closed.id, None, 50)
+        .expect("events");
+    assert!(
+        case_events.iter().any(|event| {
+            event.kind == RecordEventKind::RecordOpened
+                && event.payload_json.contains("\"reopened\":true")
+                && event.payload_json.contains("\"trigger\":\"manual\"")
+        }),
+        "the reopening records a case_opened event"
+    );
 
     let still_closed = scenario.conversation(&org, &agent);
     let after_closing_other = scenario.close(&org, &still_closed);

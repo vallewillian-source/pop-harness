@@ -258,6 +258,35 @@ async fn detail_close_reopen_and_list_return_name_agent_and_ready_room() {
         reopened_closed.json["matrix_room_id"],
         "!ana:matrix-dev.local"
     );
+    let case_reopened = c
+        .store
+        .cases()
+        .by_conversation(org.id, conversation.id)
+        .expect("query")
+        .expect("the conversation case");
+    assert_eq!(case_reopened.status, poph_types::RecordStatus::Open);
+    assert_eq!(case_reopened.closed_at, None);
+    let assignment = c
+        .store
+        .conversations()
+        .assignments(org.id, &[conversation.id])
+        .expect("assignments")
+        .remove(&conversation.id)
+        .expect("the assignment row");
+    assert_eq!(assignment.assignee_id, None);
+    let feed = c
+        .store
+        .org_events()
+        .list_since(org.id, None, 1_000)
+        .expect("org events");
+    assert!(
+        feed.iter().any(|event| {
+            event.conversation_id == Some(conversation.id)
+                && event.kind == "conversation.updated"
+                && event.payload.contains("\"status\":\"open\"")
+        }),
+        "the feed carries the reopening conversation.updated"
+    );
 
     c.store
         .conversations()
@@ -291,6 +320,57 @@ async fn detail_close_reopen_and_list_return_name_agent_and_ready_room() {
     assert_eq!(reopened.status, StatusCode::OK, "{}", reopened.text);
     assert_eq!(reopened.json["matrix_room_id"], "!ana:matrix-dev.local");
     assert_eq!(reopened.json["client_name"], "Ana Souza");
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn reopening_an_internal_conversation_is_refused() {
+    let c = Scenario::new("internal-reopen");
+    let org = c.org("a");
+    let token = c.token(org.id, "a");
+    let participants = vec!["user:bob".to_owned()];
+    let internal = c
+        .store
+        .internal_chat()
+        .create(
+            org.id,
+            poph_store::NewInternalConversation {
+                title: None,
+                created_by: "user:alice",
+                participant_ids: &participants,
+            },
+        )
+        .expect("creates the internal conversation");
+    let version = c
+        .store
+        .conversations()
+        .get(org.id, internal.id)
+        .expect("reads the conversation")
+        .version;
+    let (base, disable) = serve(c.state()).await;
+
+    let refused = request(
+        &base,
+        Method::POST,
+        &format!(
+            "/admin/v1/orgs/{}/conversations/{}/reopen",
+            org.id, internal.id
+        ),
+        &token,
+        Some(&version.to_string()),
+    )
+    .await;
+
+    assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.text);
+    assert_eq!(refused.json["code"], "conversation_closed");
+    let after = c
+        .store
+        .conversations()
+        .get(org.id, internal.id)
+        .expect("reads the conversation");
+    assert_eq!(after.status, poph_store::ConversationStatus::Closed);
+    assert_eq!(after.version, version);
 
     let _ = disable.send(());
 }
