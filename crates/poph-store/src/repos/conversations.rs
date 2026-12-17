@@ -30,7 +30,8 @@ const CHANNEL_STATE_CONNECTED: &str = "connected";
 pub const AUTO_REOPEN_CHANNELS: [&str; 3] = ["whatsapp", "site", "test"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReopenSource<'a> {
+#[allow(dead_code)]
+pub(crate) enum ReopenSource<'a> {
     Customer {
         message_id: Option<&'a str>,
     },
@@ -53,7 +54,7 @@ pub enum ReopenSource<'a> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ReopenOutcome {
+pub(crate) enum ReopenOutcome {
     Reopened {
         status: ConversationStatus,
         assignee_id: Option<String>,
@@ -1861,7 +1862,7 @@ pub(crate) enum CloseSource<'a> {
     },
 }
 
-pub fn reopen_conversation_conn(
+pub(crate) fn reopen_conversation_conn(
     conn: &rusqlite::Connection,
     org: &str,
     id: &str,
@@ -2176,4 +2177,1260 @@ pub(crate) fn close_conversation_conn(
     .map_err(StoreError::from)?;
     super::org_events::publish_conversation(conn, org, id, now)?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod reopen_tests {
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+
+    use poph_types::{DomainError, EventActor, OrgId, RecordEventKind, RecordStatus};
+
+    use super::*;
+    use crate::model::{Agent, Case, NewAgent, NewOrg, Org};
+
+    struct Scenario {
+        folder: PathBuf,
+        store: Option<Store>,
+        now: Arc<AtomicI64>,
+    }
+
+    impl Scenario {
+        fn new(label: &str) -> Self {
+            static COUNTER: AtomicUsize = AtomicUsize::new(0);
+            let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let folder = std::env::temp_dir().join(format!(
+                "poph-reopen-unit-{label}-{}-{n}",
+                std::process::id()
+            ));
+            let _ = fs::remove_dir_all(&folder);
+            fs::create_dir_all(&folder).expect("creates the test folder");
+            let now = Arc::new(AtomicI64::new(1_700_000_000_000));
+            let tick = now.clone();
+            let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
+                .expect("opens the database")
+                .with_clock(Arc::new(move || tick.load(Ordering::SeqCst)));
+            Self {
+                folder,
+                store: Some(store),
+                now,
+            }
+        }
+
+        fn store(&self) -> &Store {
+            self.store.as_ref().expect("live store")
+        }
+
+        fn advance(&self) -> i64 {
+            self.now.fetch_add(1_000, Ordering::SeqCst) + 1_000
+        }
+
+        fn org(&self, slug: &str) -> Org {
+            self.store()
+                .orgs()
+                .create(NewOrg {
+                    name: format!("Org {slug}"),
+                    slug: slug.to_owned(),
+                    config_json: String::new(),
+                })
+                .expect("creates the org")
+        }
+
+        fn agent(&self, org: &Org, slug: &str) -> Agent {
+            self.store()
+                .agents()
+                .create(
+                    org.id,
+                    NewAgent {
+                        name: format!("Agent {slug}"),
+                        slug: slug.to_owned(),
+                        ..NewAgent::default()
+                    },
+                )
+                .expect("creates the agent")
+        }
+
+        fn conversation(&self, org: &Org, agent: &Agent, channel: &str) -> Conversation {
+            self.store()
+                .conversations()
+                .create(
+                    org.id,
+                    NewConversation {
+                        agent_id: agent.id,
+                        integration_id: None,
+                        channel: channel.to_owned(),
+                        external_peer: Some(format!("peer-{channel}")),
+                        target_department: None,
+                    },
+                )
+                .expect("creates the conversation")
+        }
+
+        fn assign(&self, org: &Org, conversation: &Conversation, assignee: &str) {
+            self.store()
+                .conversations()
+                .assign_audited(
+                    org.id,
+                    conversation.id,
+                    Some(assignee.to_owned()),
+                    "user:manager".to_owned(),
+                )
+                .expect("assigns the conversation");
+        }
+
+        fn closed(
+            &self,
+            org: &Org,
+            agent: &Agent,
+            channel: &str,
+            assignee: Option<&str>,
+        ) -> Conversation {
+            let conversation = self.conversation(org, agent, channel);
+            if let Some(assignee) = assignee {
+                self.assign(org, &conversation, assignee);
+            }
+            let current = self
+                .store()
+                .conversations()
+                .get(org.id, conversation.id)
+                .expect("reads the conversation");
+            self.advance();
+            self.store()
+                .conversations()
+                .close_audited(org.id, conversation.id, current.version, "token".to_owned())
+                .expect("closes the conversation")
+        }
+
+        fn assignment(&self, org: OrgId, id: ConversationId) -> ConversationAssignment {
+            self.store()
+                .conversations()
+                .assignments(org, &[id])
+                .expect("reads the assignment")
+                .remove(&id)
+                .expect("the conversation has an assignment row")
+        }
+
+        fn case_of(&self, org: OrgId, id: ConversationId) -> Option<Case> {
+            self.store()
+                .cases()
+                .by_conversation(org, id)
+                .expect("reads the case")
+        }
+
+        fn audit_count(&self, org: OrgId, id: ConversationId, action: &str) -> i64 {
+            let text_org = org.to_string();
+            let text_id = id.to_string();
+            let action = action.to_owned();
+            self.store()
+                .read(|conn| {
+                    conn.query_row(
+                        "SELECT COUNT(*) FROM audit_log
+                          WHERE org_id = ?1 AND action = ?2 AND entity = 'conversation' AND entity_id = ?3",
+                        params![text_org, action, text_id],
+                        |row| row.get(0),
+                    )
+                    .map_err(StoreError::from)
+                })
+                .expect("counts the audit rows")
+        }
+
+        fn org_event_count(&self, org: OrgId, id: ConversationId, kind: &str) -> i64 {
+            let text_org = org.to_string();
+            let text_id = id.to_string();
+            let kind = kind.to_owned();
+            self.store()
+                .read(|conn| {
+                    conn.query_row(
+                        "SELECT COUNT(*) FROM org_events
+                          WHERE org_id = ?1 AND conversation_id = ?2 AND kind = ?3",
+                        params![text_org, text_id, kind],
+                        |row| row.get(0),
+                    )
+                    .map_err(StoreError::from)
+                })
+                .expect("counts the org events")
+        }
+
+        fn reopen_audit(&self, org: OrgId, id: ConversationId) -> crate::model::AuditEntry {
+            let records = self
+                .store()
+                .audit()
+                .list(org, Page::default())
+                .expect("lists the audit");
+            records
+                .into_iter()
+                .find(|record| {
+                    record.action == "reopen"
+                        && record.entity_id.as_deref() == Some(id.to_string().as_str())
+                })
+                .expect("the reopening audit row")
+        }
+
+        fn reopen_customer(
+            &self,
+            org: OrgId,
+            id: ConversationId,
+            message_id: Option<&str>,
+            now: i64,
+            publish: bool,
+        ) -> TransitionOutcome<ReopenOutcome> {
+            let org_t = org.to_string();
+            let id_t = id.to_string();
+            let msg_t = message_id.map(str::to_owned);
+            self.store().write(move |conn| {
+                reopen_conversation_conn(
+                    conn,
+                    &org_t,
+                    &id_t,
+                    ReopenSource::Customer {
+                        message_id: msg_t.as_deref(),
+                    },
+                    now,
+                    publish,
+                )
+            })
+        }
+
+        fn reopen_agent(
+            &self,
+            org: OrgId,
+            id: ConversationId,
+            agent: &str,
+            message_id: Option<&str>,
+            now: i64,
+            publish: bool,
+        ) -> TransitionOutcome<ReopenOutcome> {
+            let org_t = org.to_string();
+            let id_t = id.to_string();
+            let agent_t = agent.to_owned();
+            let msg_t = message_id.map(str::to_owned);
+            self.store().write(move |conn| {
+                reopen_conversation_conn(
+                    conn,
+                    &org_t,
+                    &id_t,
+                    ReopenSource::Agent {
+                        agent: &agent_t,
+                        turn_id: Some("turn-1"),
+                        message_id: msg_t.as_deref(),
+                    },
+                    now,
+                    publish,
+                )
+            })
+        }
+
+        fn reopen_human(
+            &self,
+            org: OrgId,
+            id: ConversationId,
+            actor: &str,
+            message_id: Option<&str>,
+            now: i64,
+            publish: bool,
+        ) -> TransitionOutcome<ReopenOutcome> {
+            let org_t = org.to_string();
+            let id_t = id.to_string();
+            let actor_t = actor.to_owned();
+            let msg_t = message_id.map(str::to_owned);
+            self.store().write(move |conn| {
+                reopen_conversation_conn(
+                    conn,
+                    &org_t,
+                    &id_t,
+                    ReopenSource::Human {
+                        actor: &actor_t,
+                        message_id: msg_t.as_deref(),
+                    },
+                    now,
+                    publish,
+                )
+            })
+        }
+
+        fn reopen_device(
+            &self,
+            org: OrgId,
+            id: ConversationId,
+            message_id: Option<&str>,
+            now: i64,
+            publish: bool,
+        ) -> TransitionOutcome<ReopenOutcome> {
+            let org_t = org.to_string();
+            let id_t = id.to_string();
+            let msg_t = message_id.map(str::to_owned);
+            self.store().write(move |conn| {
+                reopen_conversation_conn(
+                    conn,
+                    &org_t,
+                    &id_t,
+                    ReopenSource::Device {
+                        message_id: msg_t.as_deref(),
+                    },
+                    now,
+                    publish,
+                )
+            })
+        }
+
+        fn reopen_manual(
+            &self,
+            org: OrgId,
+            id: ConversationId,
+            actor: &str,
+            expected: u64,
+            now: i64,
+            publish: bool,
+        ) -> TransitionOutcome<ReopenOutcome> {
+            let org_t = org.to_string();
+            let id_t = id.to_string();
+            let actor_t = actor.to_owned();
+            self.store().write(move |conn| {
+                reopen_conversation_conn(
+                    conn,
+                    &org_t,
+                    &id_t,
+                    ReopenSource::Manual {
+                        actor: &actor_t,
+                        expected,
+                    },
+                    now,
+                    publish,
+                )
+            })
+        }
+    }
+
+    impl Drop for Scenario {
+        fn drop(&mut self) {
+            let _ = self.store.take();
+            let _ = fs::remove_dir_all(&self.folder);
+        }
+    }
+
+    fn reopening_case_event(
+        scenario: &Scenario,
+        org: OrgId,
+        case_id: poph_types::RecordId,
+    ) -> crate::model::RecordEvent {
+        let events = scenario
+            .store()
+            .cases()
+            .events(org, case_id, None, 50)
+            .expect("case events");
+        events
+            .into_iter()
+            .rev()
+            .find(|event| {
+                event.kind == RecordEventKind::RecordOpened
+                    && event.payload_json.contains("\"reopened\":true")
+            })
+            .expect("the reopening case_opened event")
+    }
+
+    #[test]
+    fn customer_reopens_closed_to_open_without_assignee() {
+        let scenario = Scenario::new("customer");
+        let org = scenario.org("a");
+        let agent = scenario.agent(&org, "a");
+        let closed = scenario.closed(&org, &agent, "whatsapp", Some("user:attendant"));
+        let case_before = scenario.case_of(org.id, closed.id).expect("the case");
+
+        let outcome = scenario
+            .reopen_customer(org.id, closed.id, Some("msg-1"), scenario.advance(), true)
+            .expect("reopens for the customer");
+
+        assert_eq!(
+            outcome,
+            ReopenOutcome::Reopened {
+                status: ConversationStatus::Open,
+                assignee_id: None,
+            }
+        );
+        let reopened = scenario
+            .store()
+            .conversations()
+            .get(org.id, closed.id)
+            .expect("reads the conversation");
+        assert_eq!(reopened.status, ConversationStatus::Open);
+        assert_eq!(reopened.version, closed.version + 1);
+        let assignment = scenario.assignment(org.id, closed.id);
+        assert_eq!(assignment.assignee_id, None);
+        assert_eq!(assignment.assigned_at, None);
+        let event = reopening_case_event(&scenario, org.id, case_before.id);
+        assert_eq!(event.actor_kind, EventActor::System);
+        let payload: serde_json::Value =
+            serde_json::from_str(&event.payload_json).expect("case event payload");
+        assert_eq!(payload["trigger"], "customer");
+        assert_eq!(payload["message_id"], "msg-1");
+
+        let audit = scenario.reopen_audit(org.id, closed.id);
+        assert_eq!(audit.actor_kind, "system");
+        assert_eq!(audit.actor_id.as_deref(), Some("auto_reopen"));
+        let detail: serde_json::Value =
+            serde_json::from_str(&audit.detail_json).expect("audit detail");
+        assert_eq!(detail["trigger"], "customer");
+        assert_eq!(detail["message_id"], "msg-1");
+        assert_eq!(detail["previous_assignee_id"], "user:attendant");
+        assert_eq!(
+            detail["previous_closed_at"],
+            case_before.closed_at.expect("closed at")
+        );
+    }
+
+    #[test]
+    fn agent_reopens_closed_to_open_without_assignee() {
+        let scenario = Scenario::new("agent");
+        let org = scenario.org("a");
+        let agent = scenario.agent(&org, "a");
+        let closed = scenario.closed(&org, &agent, "whatsapp", Some("user:attendant"));
+        let case_before = scenario.case_of(org.id, closed.id).expect("the case");
+
+        let outcome = scenario
+            .reopen_agent(
+                org.id,
+                closed.id,
+                &agent.id.to_string(),
+                Some("msg-2"),
+                scenario.advance(),
+                true,
+            )
+            .expect("reopens for the agent answer");
+
+        assert_eq!(
+            outcome,
+            ReopenOutcome::Reopened {
+                status: ConversationStatus::Open,
+                assignee_id: None,
+            }
+        );
+        let reopened = scenario
+            .store()
+            .conversations()
+            .get(org.id, closed.id)
+            .expect("reads the conversation");
+        assert_eq!(reopened.status, ConversationStatus::Open);
+        assert_eq!(reopened.version, closed.version + 1);
+        let assignment = scenario.assignment(org.id, closed.id);
+        assert_eq!(assignment.assignee_id, None);
+        assert_eq!(assignment.assigned_at, None);
+        let event = reopening_case_event(&scenario, org.id, case_before.id);
+        assert_eq!(event.actor_kind, EventActor::System);
+
+        let audit = scenario.reopen_audit(org.id, closed.id);
+        assert_eq!(audit.actor_kind, "system");
+        assert_eq!(
+            audit.actor_id.as_deref(),
+            Some(agent.id.to_string().as_str())
+        );
+        let detail: serde_json::Value =
+            serde_json::from_str(&audit.detail_json).expect("audit detail");
+        assert_eq!(detail["trigger"], "agent");
+        assert_eq!(detail["message_id"], "msg-2");
+    }
+
+    #[test]
+    fn human_reopens_closed_to_transferred_with_actor() {
+        let scenario = Scenario::new("human");
+        let org = scenario.org("a");
+        let agent = scenario.agent(&org, "a");
+        let closed = scenario.closed(&org, &agent, "whatsapp", None);
+        let case_before = scenario.case_of(org.id, closed.id).expect("the case");
+        let now = scenario.advance();
+
+        let outcome = scenario
+            .reopen_human(
+                org.id,
+                closed.id,
+                "user:attendant",
+                Some("msg-3"),
+                now,
+                true,
+            )
+            .expect("reopens for the human sender");
+
+        assert_eq!(
+            outcome,
+            ReopenOutcome::Reopened {
+                status: ConversationStatus::Transferred,
+                assignee_id: Some("user:attendant".to_owned()),
+            }
+        );
+        let reopened = scenario
+            .store()
+            .conversations()
+            .get(org.id, closed.id)
+            .expect("reads the conversation");
+        assert_eq!(reopened.status, ConversationStatus::Transferred);
+        assert_eq!(reopened.version, closed.version + 1);
+        let assignment = scenario.assignment(org.id, closed.id);
+        assert_eq!(assignment.assignee_id.as_deref(), Some("user:attendant"));
+        assert_eq!(assignment.assigned_at, Some(now));
+        let event = reopening_case_event(&scenario, org.id, case_before.id);
+        assert_eq!(event.actor_kind, EventActor::Attendant);
+
+        let audit = scenario.reopen_audit(org.id, closed.id);
+        assert_eq!(audit.actor_kind, "human");
+        assert_eq!(audit.actor_id.as_deref(), Some("user:attendant"));
+        let detail: serde_json::Value =
+            serde_json::from_str(&audit.detail_json).expect("audit detail");
+        assert_eq!(detail["trigger"], "human");
+        assert_eq!(detail["message_id"], "msg-3");
+    }
+
+    #[test]
+    fn device_reopens_closed_to_transferred_without_assignee() {
+        let scenario = Scenario::new("device");
+        let org = scenario.org("a");
+        let agent = scenario.agent(&org, "a");
+        let closed = scenario.closed(&org, &agent, "whatsapp", Some("user:attendant"));
+        let case_before = scenario.case_of(org.id, closed.id).expect("the case");
+
+        let outcome = scenario
+            .reopen_device(org.id, closed.id, Some("msg-4"), scenario.advance(), true)
+            .expect("reopens for the device message");
+
+        assert_eq!(
+            outcome,
+            ReopenOutcome::Reopened {
+                status: ConversationStatus::Transferred,
+                assignee_id: None,
+            }
+        );
+        let reopened = scenario
+            .store()
+            .conversations()
+            .get(org.id, closed.id)
+            .expect("reads the conversation");
+        assert_eq!(reopened.status, ConversationStatus::Transferred);
+        assert_eq!(reopened.version, closed.version + 1);
+        let assignment = scenario.assignment(org.id, closed.id);
+        assert_eq!(assignment.assignee_id, None);
+        assert_eq!(assignment.assigned_at, None);
+        let event = reopening_case_event(&scenario, org.id, case_before.id);
+        assert_eq!(event.actor_kind, EventActor::System);
+
+        let audit = scenario.reopen_audit(org.id, closed.id);
+        assert_eq!(audit.actor_kind, "system");
+        assert_eq!(audit.actor_id.as_deref(), Some("device"));
+        let detail: serde_json::Value =
+            serde_json::from_str(&audit.detail_json).expect("audit detail");
+        assert_eq!(detail["trigger"], "device");
+        assert_eq!(detail["message_id"], "msg-4");
+    }
+
+    #[test]
+    fn manual_conn_reopens_closed_and_checks_version() {
+        let scenario = Scenario::new("manual-conn");
+        let org = scenario.org("a");
+        let agent = scenario.agent(&org, "a");
+        let closed = scenario.closed(&org, &agent, "whatsapp", Some("user:attendant"));
+        let case_before = scenario.case_of(org.id, closed.id).expect("the case");
+
+        let conflict = scenario
+            .reopen_manual(
+                org.id,
+                closed.id,
+                "token-1",
+                closed.version + 7,
+                scenario.advance(),
+                true,
+            )
+            .expect_err("an old version does not reopen at the conn level");
+        assert!(matches!(
+            conflict,
+            StoreError::Domain(DomainError::VersionConflict { .. })
+        ));
+        let untouched = scenario
+            .store()
+            .conversations()
+            .get(org.id, closed.id)
+            .expect("reads the conversation");
+        assert_eq!(untouched.status, ConversationStatus::Closed);
+        assert_eq!(untouched.version, closed.version);
+
+        let outcome = scenario
+            .reopen_manual(
+                org.id,
+                closed.id,
+                "token-1",
+                closed.version,
+                scenario.advance(),
+                true,
+            )
+            .expect("reopens manually at the conn level");
+        assert_eq!(
+            outcome,
+            ReopenOutcome::Reopened {
+                status: ConversationStatus::Open,
+                assignee_id: None,
+            }
+        );
+        let event = reopening_case_event(&scenario, org.id, case_before.id);
+        assert_eq!(event.actor_kind, EventActor::Admin);
+        let audit = scenario.reopen_audit(org.id, closed.id);
+        assert_eq!(audit.actor_kind, "admin_token");
+        assert_eq!(audit.actor_id.as_deref(), Some("token-1"));
+    }
+
+    #[test]
+    fn reopened_case_is_open_accepts_events_and_records_case_opened() {
+        let scenario = Scenario::new("case-reopened");
+        let org = scenario.org("a");
+        let agent = scenario.agent(&org, "a");
+        let closed = scenario.closed(&org, &agent, "whatsapp", None);
+        let case_before = scenario.case_of(org.id, closed.id).expect("the case");
+        assert_eq!(case_before.status, RecordStatus::Closed);
+
+        let refused_before = scenario
+            .store()
+            .cases()
+            .register_event(
+                org.id,
+                case_before.id,
+                crate::model::NewRecordEvent {
+                    execution_id: None,
+                    kind: RecordEventKind::StepEntered,
+                    actor_kind: EventActor::Agent,
+                    actor_ref: None,
+                    payload_json: "{}".to_owned(),
+                    idempotency_key: None,
+                },
+            )
+            .expect_err("a closed case refuses a new event");
+        assert!(matches!(
+            refused_before,
+            StoreError::Domain(DomainError::RecordClosed { .. })
+        ));
+
+        scenario
+            .reopen_customer(
+                org.id,
+                closed.id,
+                Some("msg-case"),
+                scenario.advance(),
+                true,
+            )
+            .expect("reopens the conversation and its case");
+
+        let case_after = scenario
+            .store()
+            .cases()
+            .get(org.id, case_before.id)
+            .expect("reads the case");
+        assert_eq!(case_after.status, RecordStatus::Open);
+        assert_eq!(case_after.closed_at, None);
+        assert_eq!(case_after.closed_by, None);
+        assert_eq!(case_after.closed_reason, None);
+        assert_eq!(case_after.version, case_before.version + 1);
+
+        let event = reopening_case_event(&scenario, org.id, case_before.id);
+        assert_eq!(event.actor_kind, EventActor::System);
+        let payload: serde_json::Value =
+            serde_json::from_str(&event.payload_json).expect("case event payload");
+        assert_eq!(payload["reopened"], true);
+        assert_eq!(payload["trigger"], "customer");
+        assert_eq!(payload["message_id"], "msg-case");
+
+        scenario
+            .store()
+            .cases()
+            .register_event(
+                org.id,
+                case_before.id,
+                crate::model::NewRecordEvent {
+                    execution_id: None,
+                    kind: RecordEventKind::StepEntered,
+                    actor_kind: EventActor::Agent,
+                    actor_ref: None,
+                    payload_json: "{}".to_owned(),
+                    idempotency_key: None,
+                },
+            )
+            .expect("the reopened case accepts a new event");
+    }
+
+    #[test]
+    fn site_conversation_without_case_reopens_without_error() {
+        let scenario = Scenario::new("site");
+        let org = scenario.org("a");
+        let agent = scenario.agent(&org, "a");
+        let (id, created) = scenario
+            .store()
+            .site_chat()
+            .create(org.id, agent.id, "visitor-1".to_owned())
+            .expect("creates the site conversation");
+        assert!(created);
+        assert!(
+            scenario.case_of(org.id, id).is_none(),
+            "a site conversation has no case"
+        );
+        let closed_at = scenario.advance();
+        let text_org = org.id.to_string();
+        let text_id = id.to_string();
+        scenario
+            .store()
+            .write(move |conn| {
+                conn.execute(
+                    "UPDATE conversations SET status = 'closed', version = version + 1, updated_at = ?3
+                      WHERE org_id = ?1 AND id = ?2",
+                    params![text_org, text_id, closed_at],
+                )?;
+                Ok(())
+            })
+            .expect("closes the site conversation");
+
+        let outcome = scenario
+            .reopen_customer(org.id, id, Some("msg-site"), scenario.advance(), true)
+            .expect("reopens without a case");
+
+        assert_eq!(
+            outcome,
+            ReopenOutcome::Reopened {
+                status: ConversationStatus::Open,
+                assignee_id: None,
+            }
+        );
+        let reopened = scenario
+            .store()
+            .conversations()
+            .get(org.id, id)
+            .expect("reads the conversation");
+        assert_eq!(reopened.status, ConversationStatus::Open);
+        assert!(scenario.case_of(org.id, id).is_none());
+        let audit = scenario.reopen_audit(org.id, id);
+        let detail: serde_json::Value =
+            serde_json::from_str(&audit.detail_json).expect("audit detail");
+        assert_eq!(detail["trigger"], "customer");
+        assert_eq!(detail["previous_closed_at"], closed_at);
+    }
+
+    #[test]
+    fn non_eligible_channels_do_not_reopen_and_leave_everything_untouched() {
+        let scenario = Scenario::new("channels");
+        let org = scenario.org("a");
+        let agent = scenario.agent(&org, "a");
+        for channel in ["internal", "assistant", "cli", "custom-adapter"] {
+            let closed = scenario.closed(&org, &agent, channel, Some("user:attendant"));
+            let case_before = scenario.case_of(org.id, closed.id).expect("the case");
+            let case_events_before = scenario
+                .store()
+                .cases()
+                .events(org.id, case_before.id, None, 50)
+                .expect("case events");
+            let audit_before = scenario.audit_count(org.id, closed.id, "close");
+            let updated_before =
+                scenario.org_event_count(org.id, closed.id, "conversation.updated");
+            let assigned_before = scenario.org_event_count(org.id, closed.id, "assignment.changed");
+
+            let outcome = scenario
+                .reopen_customer(
+                    org.id,
+                    closed.id,
+                    Some("msg-blocked"),
+                    scenario.advance(),
+                    true,
+                )
+                .expect("the blocked reopening answers");
+
+            assert_eq!(outcome, ReopenOutcome::NotReopened, "channel {channel}");
+            let after = scenario
+                .store()
+                .conversations()
+                .get(org.id, closed.id)
+                .expect("reads the conversation");
+            assert_eq!(
+                after.status,
+                ConversationStatus::Closed,
+                "channel {channel}"
+            );
+            assert_eq!(after.version, closed.version, "channel {channel}");
+            assert_eq!(after.updated_at, closed.updated_at, "channel {channel}");
+            let assignment = scenario.assignment(org.id, closed.id);
+            assert_eq!(
+                assignment.assignee_id.as_deref(),
+                Some("user:attendant"),
+                "channel {channel}"
+            );
+            let case_after = scenario
+                .store()
+                .cases()
+                .get(org.id, case_before.id)
+                .expect("reads the case");
+            assert_eq!(case_after, case_before, "channel {channel}");
+            let case_events_after = scenario
+                .store()
+                .cases()
+                .events(org.id, case_before.id, None, 50)
+                .expect("case events");
+            assert_eq!(case_events_after, case_events_before, "channel {channel}");
+            assert_eq!(
+                scenario.audit_count(org.id, closed.id, "reopen"),
+                0,
+                "channel {channel}"
+            );
+            assert_eq!(
+                scenario.audit_count(org.id, closed.id, "close"),
+                audit_before,
+                "channel {channel}"
+            );
+            assert_eq!(
+                scenario.org_event_count(org.id, closed.id, "conversation.updated"),
+                updated_before,
+                "channel {channel}"
+            );
+            assert_eq!(
+                scenario.org_event_count(org.id, closed.id, "assignment.changed"),
+                assigned_before,
+                "channel {channel}"
+            );
+        }
+    }
+
+    #[test]
+    fn open_and_transferred_are_not_reopened_by_automatic_sources() {
+        let scenario = Scenario::new("not-closed");
+        let org = scenario.org("a");
+        let agent = scenario.agent(&org, "a");
+        let agent_text = agent.id.to_string();
+
+        let open = scenario.conversation(&org, &agent, "whatsapp");
+        for outcome in [
+            scenario
+                .reopen_customer(org.id, open.id, Some("msg-open"), scenario.advance(), true)
+                .expect("answers without reopening"),
+            scenario
+                .reopen_agent(
+                    org.id,
+                    open.id,
+                    &agent_text,
+                    Some("msg-open"),
+                    scenario.advance(),
+                    true,
+                )
+                .expect("answers without reopening"),
+            scenario
+                .reopen_device(org.id, open.id, Some("msg-open"), scenario.advance(), true)
+                .expect("answers without reopening"),
+            scenario
+                .reopen_human(
+                    org.id,
+                    open.id,
+                    "user:attendant",
+                    Some("msg-open"),
+                    scenario.advance(),
+                    true,
+                )
+                .expect("answers without reopening"),
+        ] {
+            assert_eq!(outcome, ReopenOutcome::NotReopened);
+        }
+        let open_after = scenario
+            .store()
+            .conversations()
+            .get(org.id, open.id)
+            .expect("reads the conversation");
+        assert_eq!(open_after.status, ConversationStatus::Open);
+        assert_eq!(open_after.version, open.version);
+        assert_eq!(open_after.updated_at, open.updated_at);
+        assert_eq!(scenario.audit_count(org.id, open.id, "reopen"), 0);
+
+        let transferred = scenario.conversation(&org, &agent, "whatsapp");
+        let transferred = scenario
+            .store()
+            .conversations()
+            .change_status(
+                org.id,
+                transferred.id,
+                transferred.version,
+                ConversationStatus::Transferred,
+                None,
+            )
+            .expect("transfers the conversation");
+        let outcome = scenario
+            .reopen_customer(
+                org.id,
+                transferred.id,
+                Some("msg-transferred"),
+                scenario.advance(),
+                true,
+            )
+            .expect("answers without reopening");
+        assert_eq!(outcome, ReopenOutcome::NotReopened);
+        let transferred_after = scenario
+            .store()
+            .conversations()
+            .get(org.id, transferred.id)
+            .expect("reads the conversation");
+        assert_eq!(transferred_after.status, ConversationStatus::Transferred);
+        assert_eq!(transferred_after.version, transferred.version);
+        assert_eq!(transferred_after.updated_at, transferred.updated_at);
+        assert_eq!(scenario.audit_count(org.id, transferred.id, "reopen"), 0);
+    }
+
+    #[test]
+    fn second_reopen_returns_not_reopened_without_duplicate_audit_or_event() {
+        let scenario = Scenario::new("twice");
+        let org = scenario.org("a");
+        let agent = scenario.agent(&org, "a");
+        let closed = scenario.closed(&org, &agent, "whatsapp", Some("user:attendant"));
+        let case_id = scenario.case_of(org.id, closed.id).expect("the case").id;
+
+        let first = scenario
+            .reopen_customer(
+                org.id,
+                closed.id,
+                Some("msg-once"),
+                scenario.advance(),
+                true,
+            )
+            .expect("the first reopening");
+        assert!(matches!(first, ReopenOutcome::Reopened { .. }));
+        let updated_after_first =
+            scenario.org_event_count(org.id, closed.id, "conversation.updated");
+        let assigned_after_first =
+            scenario.org_event_count(org.id, closed.id, "assignment.changed");
+
+        let second = scenario
+            .reopen_customer(
+                org.id,
+                closed.id,
+                Some("msg-twice"),
+                scenario.advance(),
+                true,
+            )
+            .expect("the second call answers");
+        assert_eq!(second, ReopenOutcome::NotReopened);
+        assert_eq!(scenario.audit_count(org.id, closed.id, "reopen"), 1);
+        assert_eq!(
+            scenario.org_event_count(org.id, closed.id, "conversation.updated"),
+            updated_after_first
+        );
+        assert_eq!(
+            scenario.org_event_count(org.id, closed.id, "assignment.changed"),
+            assigned_after_first
+        );
+        let events = scenario
+            .store()
+            .cases()
+            .events(org.id, case_id, None, 50)
+            .expect("case events");
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| event.payload_json.contains("\"reopened\":true"))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn publish_true_emits_one_updated_and_assignment_changed_only_on_change() {
+        let scenario = Scenario::new("publish");
+        let org = scenario.org("a");
+        let agent = scenario.agent(&org, "a");
+
+        let assigned_closed = scenario.closed(&org, &agent, "whatsapp", Some("user:attendant"));
+        let updated_before =
+            scenario.org_event_count(org.id, assigned_closed.id, "conversation.updated");
+        let assigned_before =
+            scenario.org_event_count(org.id, assigned_closed.id, "assignment.changed");
+        scenario
+            .reopen_customer(
+                org.id,
+                assigned_closed.id,
+                Some("msg-pub-1"),
+                scenario.advance(),
+                true,
+            )
+            .expect("reopens clearing the assignee");
+        assert_eq!(
+            scenario.org_event_count(org.id, assigned_closed.id, "conversation.updated"),
+            updated_before + 1
+        );
+        assert_eq!(
+            scenario.org_event_count(org.id, assigned_closed.id, "assignment.changed"),
+            assigned_before + 1
+        );
+        let events = scenario
+            .store()
+            .org_events()
+            .list_since(org.id, None, 1_000)
+            .expect("lists the org events");
+        let updated = events
+            .iter()
+            .rev()
+            .find(|event| {
+                event.conversation_id == Some(assigned_closed.id)
+                    && event.kind == "conversation.updated"
+            })
+            .expect("the reopening update event");
+        let payload: serde_json::Value =
+            serde_json::from_str(&updated.payload).expect("event payload");
+        assert_eq!(payload["status"], "open");
+        assert_eq!(payload["assignee_id"], serde_json::Value::Null);
+
+        let unassigned_closed = scenario.closed(&org, &agent, "whatsapp", None);
+        let updated_before =
+            scenario.org_event_count(org.id, unassigned_closed.id, "conversation.updated");
+        let assigned_before =
+            scenario.org_event_count(org.id, unassigned_closed.id, "assignment.changed");
+        scenario
+            .reopen_customer(
+                org.id,
+                unassigned_closed.id,
+                Some("msg-pub-2"),
+                scenario.advance(),
+                true,
+            )
+            .expect("reopens without an assignee change");
+        assert_eq!(
+            scenario.org_event_count(org.id, unassigned_closed.id, "conversation.updated"),
+            updated_before + 1
+        );
+        assert_eq!(
+            scenario.org_event_count(org.id, unassigned_closed.id, "assignment.changed"),
+            assigned_before
+        );
+
+        let same_actor_closed = scenario.closed(&org, &agent, "whatsapp", Some("user:attendant"));
+        let assigned_before =
+            scenario.org_event_count(org.id, same_actor_closed.id, "assignment.changed");
+        scenario
+            .reopen_human(
+                org.id,
+                same_actor_closed.id,
+                "user:attendant",
+                Some("msg-pub-3"),
+                scenario.advance(),
+                true,
+            )
+            .expect("reopens to the same actor");
+        assert_eq!(
+            scenario.org_event_count(org.id, same_actor_closed.id, "assignment.changed"),
+            assigned_before
+        );
+
+        let human_closed = scenario.closed(&org, &agent, "whatsapp", None);
+        let assigned_before =
+            scenario.org_event_count(org.id, human_closed.id, "assignment.changed");
+        scenario
+            .reopen_human(
+                org.id,
+                human_closed.id,
+                "user:colleague",
+                Some("msg-pub-4"),
+                scenario.advance(),
+                true,
+            )
+            .expect("reopens assigning the sender");
+        assert_eq!(
+            scenario.org_event_count(org.id, human_closed.id, "assignment.changed"),
+            assigned_before + 1
+        );
+    }
+
+    #[test]
+    fn publish_false_emits_no_org_events_but_still_audits_and_reopens() {
+        let scenario = Scenario::new("no-publish");
+        let org = scenario.org("a");
+        let agent = scenario.agent(&org, "a");
+        let closed = scenario.closed(&org, &agent, "whatsapp", Some("user:attendant"));
+        let updated_before = scenario.org_event_count(org.id, closed.id, "conversation.updated");
+        let assigned_before = scenario.org_event_count(org.id, closed.id, "assignment.changed");
+
+        let outcome = scenario
+            .reopen_customer(
+                org.id,
+                closed.id,
+                Some("msg-quiet"),
+                scenario.advance(),
+                false,
+            )
+            .expect("reopens without publishing");
+
+        assert!(matches!(outcome, ReopenOutcome::Reopened { .. }));
+        let reopened = scenario
+            .store()
+            .conversations()
+            .get(org.id, closed.id)
+            .expect("reads the conversation");
+        assert_eq!(reopened.status, ConversationStatus::Open);
+        assert_eq!(
+            scenario.org_event_count(org.id, closed.id, "conversation.updated"),
+            updated_before
+        );
+        assert_eq!(
+            scenario.org_event_count(org.id, closed.id, "assignment.changed"),
+            assigned_before
+        );
+        assert_eq!(scenario.audit_count(org.id, closed.id, "reopen"), 1);
+    }
+
+    #[test]
+    fn injected_failure_on_case_opened_insert_rolls_back_everything() {
+        let scenario = Scenario::new("rollback");
+        let org = scenario.org("a");
+        let agent = scenario.agent(&org, "a");
+        let closed = scenario.closed(&org, &agent, "whatsapp", Some("user:attendant"));
+        let case_before = scenario.case_of(org.id, closed.id).expect("the case");
+        let events_before = scenario
+            .store()
+            .cases()
+            .events(org.id, case_before.id, None, 50)
+            .expect("case events");
+        let updated_before = scenario.org_event_count(org.id, closed.id, "conversation.updated");
+        let assigned_before = scenario.org_event_count(org.id, closed.id, "assignment.changed");
+        let audit_close_before = scenario.audit_count(org.id, closed.id, "close");
+
+        scenario
+            .store()
+            .write(|conn| {
+                conn.execute_batch(
+                    "CREATE TRIGGER injected_failure BEFORE INSERT ON case_events
+                     WHEN NEW.kind = 'case_opened'
+                     BEGIN SELECT RAISE(ABORT, 'injected failure in the test'); END;",
+                )?;
+                Ok(())
+            })
+            .expect("creates the failure trigger");
+
+        let error = scenario
+            .reopen_customer(
+                org.id,
+                closed.id,
+                Some("msg-rollback"),
+                scenario.advance(),
+                true,
+            )
+            .expect_err("the reopening fails in the middle");
+        assert!(
+            format!("{error}").contains("injected failure"),
+            "the trigger error appears: {error}"
+        );
+
+        scenario
+            .store()
+            .write(|conn| {
+                conn.execute_batch("DROP TRIGGER injected_failure;")?;
+                Ok(())
+            })
+            .expect("removes the trigger");
+
+        let after = scenario
+            .store()
+            .conversations()
+            .get(org.id, closed.id)
+            .expect("reads the conversation");
+        assert_eq!(after.status, ConversationStatus::Closed);
+        assert_eq!(after.version, closed.version);
+        assert_eq!(after.updated_at, closed.updated_at);
+        let assignment = scenario.assignment(org.id, closed.id);
+        assert_eq!(assignment.assignee_id.as_deref(), Some("user:attendant"));
+        let case_after = scenario
+            .store()
+            .cases()
+            .get(org.id, case_before.id)
+            .expect("reads the case");
+        assert_eq!(case_after, case_before);
+        assert_eq!(scenario.audit_count(org.id, closed.id, "reopen"), 0);
+        assert_eq!(
+            scenario.audit_count(org.id, closed.id, "close"),
+            audit_close_before
+        );
+        assert_eq!(
+            scenario.org_event_count(org.id, closed.id, "conversation.updated"),
+            updated_before
+        );
+        assert_eq!(
+            scenario.org_event_count(org.id, closed.id, "assignment.changed"),
+            assigned_before
+        );
+        let events_after = scenario
+            .store()
+            .cases()
+            .events(org.id, case_before.id, None, 50)
+            .expect("case events");
+        assert_eq!(events_after, events_before);
+        assert!(
+            events_after
+                .iter()
+                .all(|event| !event.payload_json.contains("\"reopened\":true"))
+        );
+    }
+
+    #[test]
+    fn reopen_is_scoped_to_the_org() {
+        let scenario = Scenario::new("org-scope");
+        let org_a = scenario.org("a");
+        let org_b = scenario.org("b");
+        let agent_a = scenario.agent(&org_a, "a");
+        let closed = scenario.closed(&org_a, &agent_a, "whatsapp", Some("user:attendant"));
+        let case_before = scenario.case_of(org_a.id, closed.id).expect("the case");
+
+        let outcome = scenario
+            .reopen_customer(
+                org_b.id,
+                closed.id,
+                Some("msg-other-org"),
+                scenario.advance(),
+                true,
+            )
+            .expect("answers without reopening in the other org");
+        assert_eq!(outcome, ReopenOutcome::NotReopened);
+
+        let after = scenario
+            .store()
+            .conversations()
+            .get(org_a.id, closed.id)
+            .expect("reads the conversation");
+        assert_eq!(after.status, ConversationStatus::Closed);
+        assert_eq!(after.version, closed.version);
+        assert_eq!(after.updated_at, closed.updated_at);
+        let case_after = scenario
+            .store()
+            .cases()
+            .get(org_a.id, case_before.id)
+            .expect("reads the case");
+        assert_eq!(case_after, case_before);
+        assert_eq!(scenario.audit_count(org_a.id, closed.id, "reopen"), 0);
+        assert_eq!(scenario.audit_count(org_b.id, closed.id, "reopen"), 0);
+
+        let outcome = scenario
+            .reopen_customer(
+                org_a.id,
+                closed.id,
+                Some("msg-own-org"),
+                scenario.advance(),
+                true,
+            )
+            .expect("reopens in the owning org");
+        assert!(matches!(outcome, ReopenOutcome::Reopened { .. }));
+    }
+
+    #[test]
+    fn automatic_reopen_of_missing_conversation_answers_not_reopened() {
+        let scenario = Scenario::new("missing");
+        let org = scenario.org("a");
+        let missing = ConversationId::generate();
+
+        let outcome = scenario
+            .reopen_customer(
+                org.id,
+                missing,
+                Some("msg-missing"),
+                scenario.advance(),
+                true,
+            )
+            .expect("answers without reopening");
+        assert_eq!(outcome, ReopenOutcome::NotReopened);
+
+        let manual = scenario.reopen_manual(org.id, missing, "token", 1, scenario.advance(), true);
+        assert!(matches!(
+            manual,
+            Err(StoreError::Domain(DomainError::NotFound { .. }))
+        ));
+    }
 }

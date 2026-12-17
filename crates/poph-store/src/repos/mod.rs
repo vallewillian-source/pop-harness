@@ -70,8 +70,7 @@ pub use cases::{Cases, REASON_ABANDONMENT_SERVICE};
 pub use categories::Categories;
 pub use conversations::{
     AUTO_REOPEN_CHANNELS, ConversationVisibility, Conversations, FilterConversations,
-    LIMIT_NAME_CLIENT, OrderConversations, ReopenOutcome, ReopenSource, normalise_name_client,
-    reopen_conversation_conn,
+    LIMIT_NAME_CLIENT, OrderConversations, normalise_name_client,
 };
 pub use department_invites::{DepartmentInvite, DepartmentInvites};
 pub use department_memberships::{DepartmentMembers, DepartmentMemberships};

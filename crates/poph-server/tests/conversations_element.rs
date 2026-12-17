@@ -326,7 +326,7 @@ async fn detail_close_reopen_and_list_return_name_agent_and_ready_room() {
 
 #[tokio::test]
 async fn reopening_an_internal_conversation_is_refused() {
-    let c = Scenario::new("interna-reabrir");
+    let c = Scenario::new("internal-reopen");
     let org = c.org("a");
     let token = c.token(org.id, "a");
     let participants = vec!["user:bob".to_owned()];
