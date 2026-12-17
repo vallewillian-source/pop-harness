@@ -431,6 +431,7 @@ export function ConversationView() {
                 conversation={conversation}
                 channelLabel={channelLabel}
                 departmentName={departmentName}
+                departmentId={departmentId}
                 owner={owner}
                 abilities={abilities}
                 busy={

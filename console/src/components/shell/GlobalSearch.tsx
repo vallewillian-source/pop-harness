@@ -5,6 +5,8 @@ import { IconSearch } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
 import { useSession } from "../../session/Session";
 import { useUiConfig } from "../../ui/UiConfigProvider";
+import { useModules } from "../../extensions/modules/ModuleProvider";
+import { usePopFlow } from "../../extensions/popFlow";
 import { useGuardChanges } from "../GuardChanges";
 import { ITEMS_COCKPIT_AGENT } from "../navigation";
 import {
@@ -17,9 +19,12 @@ import {
 } from "../search";
 import {
     allowedShellNav,
+    moduleNavItems,
+    popFlowNavItem,
     SHELL_NAV,
     SHELL_NAV_ADVANCED,
     type ShellNavId,
+    type ShellNavItem,
 } from "./nav";
 import { useConsoleMode } from "./mode";
 import { textShortcut } from "../../ui/shortcut";
@@ -81,12 +86,10 @@ function screensFor(
     admin: boolean,
     popAuth: boolean,
     translate: ReturnType<typeof useI18n>["translate"],
+    extras: readonly ShellNavItem[],
 ): ScreenSearchable[] {
-    const items = allowedShellNav(
-        advanced ? [...SHELL_NAV, ...SHELL_NAV_ADVANCED] : [...SHELL_NAV],
-        admin,
-        popAuth,
-    );
+    const base = advanced ? [...SHELL_NAV, ...SHELL_NAV_ADVANCED] : [...SHELL_NAV];
+    const items = allowedShellNav([...base, ...extras], admin, popAuth);
     const screens: ScreenSearchable[] = items
         .filter((item) => item.toggle === undefined)
         .map((item) => ({
@@ -107,12 +110,14 @@ function screensFor(
 }
 
 export function GlobalSearch({ orgs, orgId, variant = "topbar" }: GlobalSearchProps) {
-    const { translate } = useI18n();
+    const { translate, locale } = useI18n();
     const { pathname } = useLocation();
     const guard = useGuardChanges();
     const { advanced } = useConsoleMode();
     const { session, canAdmin } = useSession();
     const ui = useUiConfig();
+    const popFlow = usePopFlow();
+    const modules = useModules();
     const trigger = useRef<HTMLInputElement>(null);
     const paletteField = useRef<HTMLInputElement>(null);
     const panel = useRef<HTMLDivElement>(null);
@@ -129,6 +134,10 @@ export function GlobalSearch({ orgs, orgId, variant = "topbar" }: GlobalSearchPr
         canAdmin,
         ui.pop_auth && session?.kind === "human",
         translate,
+        [
+            ...(popFlow.available ? [popFlowNavItem(ui, locale)] : []),
+            ...moduleNavItems(ui.modules, modules.discoveries, locale),
+        ],
     );
     const options: OptionSearch[] = searchEverything(
         term,

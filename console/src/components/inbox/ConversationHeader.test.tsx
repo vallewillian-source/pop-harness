@@ -5,6 +5,7 @@ import { clearAvatarCache } from "../../api/avatars";
 import { setToken } from "../../api/client";
 import type { InboxConversation } from "../../api/inbox";
 import { FakeServer } from "../../testing/server";
+import { departmentTone } from "../departments/DepartmentAvatar";
 import type { ConversationAbilities } from "./conversationData";
 import { ConversationControlStrip } from "./ConversationControlStrip";
 import { ConversationHeader } from "./ConversationHeader";
@@ -41,7 +42,11 @@ function conversation(overrides: Partial<InboxConversation> = {}): InboxConversa
     };
 }
 
-function renderHeader(owner: "ai" | "queue" | "human" | "closed", overrides: Partial<InboxConversation> = {}) {
+function renderHeader(
+    owner: "ai" | "queue" | "human" | "closed",
+    overrides: Partial<InboxConversation> = {},
+    opts: { departmentName?: string; departmentId?: string | null } = {},
+) {
     return render(
         <MemoryRouter>
             <ConversationHeader
@@ -51,7 +56,8 @@ function renderHeader(owner: "ai" | "queue" | "human" | "closed", overrides: Par
                     ...overrides,
                 })}
                 channelLabel="WhatsApp"
-                departmentName="Reception"
+                departmentName={opts.departmentName ?? "Reception"}
+                departmentId={opts.departmentId}
                 owner={owner}
                 abilities={ABILITIES}
                 busy={false}
@@ -294,5 +300,47 @@ describe("conversation header avatar", () => {
             view.unmount();
         }
         expect(server.callsFor("GET", "/avatar")).toHaveLength(0);
+    });
+});
+
+describe("conversation header department avatar", () => {
+    it("renders the filled department avatar with the tone and initial of the department", () => {
+        const { container } = renderHeader(
+            "ai",
+            { target_department_id: "dep_sales" },
+            { departmentName: "Sales", departmentId: "dep_sales" },
+        );
+
+        const avatar = container.querySelector(".poph-department-avatar");
+        expect(avatar).not.toBeNull();
+        expect(avatar).toHaveClass(
+            `poph-department-avatar--tone-${departmentTone("dep_sales")}`,
+        );
+        expect(avatar?.textContent).toBe("S");
+        expect(screen.getByText("SALES")).toBeInTheDocument();
+    });
+
+    it("derives the filled tone from the conversation department when no id prop is given", () => {
+        const { container } = renderHeader(
+            "ai",
+            { target_department_id: "dep_1" },
+            { departmentName: "Reception" },
+        );
+
+        const avatar = container.querySelector(".poph-department-avatar");
+        expect(avatar).not.toBeNull();
+        expect(avatar).toHaveClass(
+            `poph-department-avatar--tone-${departmentTone("dep_1")}`,
+        );
+        expect(avatar?.textContent).toBe("R");
+    });
+
+    it("renders no department avatar when the conversation has no department", () => {
+        for (const departmentName of ["", "  "]) {
+            const view = renderHeader("ai", {}, { departmentName, departmentId: null });
+            expect(view.container.querySelector(".poph-department-avatar")).toBeNull();
+            expect(screen.getByRole("heading", { name: "Ana Paula" })).toBeInTheDocument();
+            view.unmount();
+        }
     });
 });
