@@ -284,7 +284,14 @@ mod tests {
         top.sort_unstable();
         assert_eq!(
             top,
-            ["capped", "config", "cutoff_ms", "orgs", "report_version", "total"]
+            [
+                "capped",
+                "config",
+                "cutoff_ms",
+                "orgs",
+                "report_version",
+                "total"
+            ]
         );
         let mut item_keys: Vec<&str> = value["orgs"][0]["items"][0]
             .as_object()

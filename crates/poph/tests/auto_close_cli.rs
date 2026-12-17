@@ -377,7 +377,14 @@ fn auto_close_preview_respects_max_per_cycle_from_the_config_file() {
     top.sort_unstable();
     assert_eq!(
         top,
-        ["capped", "config", "cutoff_ms", "orgs", "report_version", "total"]
+        [
+            "capped",
+            "config",
+            "cutoff_ms",
+            "orgs",
+            "report_version",
+            "total"
+        ]
     );
     assert_eq!(value["config"]["enabled"], false);
     assert_eq!(value["config"]["interval_minutes"], 20);
