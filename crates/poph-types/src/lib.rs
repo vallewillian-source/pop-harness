@@ -12,10 +12,11 @@ pub mod unsupported_content;
 
 pub use agent_avatar::{AgentAvatarColor, MAX_AGENT_AVATAR_BYTES, MAX_AGENT_AVATAR_DIMENSION};
 pub use config::{
-    ACCEPTED_LLM_PROVIDERS, AVATAR_ABSENT_DAYS_CAP, AVATAR_MAX_AGE_DAYS_CAP, AvatarsConfig,
-    ClusterConfig, ClusterInstance, DataConfig, EvolutionConfig, FlowsConfig, Format,
-    HandoffConfig, HarnessConfig, JevConfig, JevGates, LimitsConfig, LlmConfig, LogConfig,
-    MatrixConfig, ProviderConfig, RetentionConfig, ServerConfig, llm_provider_accepted,
+    ACCEPTED_LLM_PROVIDERS, AUTO_CLOSE_EXCLUDED_CHANNELS, AVATAR_ABSENT_DAYS_CAP,
+    AVATAR_MAX_AGE_DAYS_CAP, AutoCloseConfig, AvatarsConfig, ClusterConfig, ClusterInstance,
+    DataConfig, EvolutionConfig, FlowsConfig, Format, HandoffConfig, HarnessConfig, JevConfig,
+    JevGates, LimitsConfig, LlmConfig, LogConfig, MatrixConfig, ProviderConfig, RetentionConfig,
+    ServerConfig, llm_provider_accepted,
 };
 pub use error::{DomainError, DomainResult};
 pub use flows::{
