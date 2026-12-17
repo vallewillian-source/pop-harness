@@ -1054,6 +1054,10 @@ name	pop_flow_section	published json field: pop_flow_section
 name	poph	published binary: poph
 name	POPH_ACCEPTANCE_DIR	published environment variable: POPH_ACCEPTANCE_DIR
 name	poph_agents_loaded	published metric: poph_agents_loaded
+name	POPH_AUTO_CLOSE_ENABLED	published environment variable: POPH_AUTO_CLOSE_ENABLED
+name	POPH_AUTO_CLOSE_INACTIVITY_MINUTES	published environment variable: POPH_AUTO_CLOSE_INACTIVITY_MINUTES
+name	POPH_AUTO_CLOSE_INTERVAL_MINUTES	published environment variable: POPH_AUTO_CLOSE_INTERVAL_MINUTES
+name	POPH_AUTO_CLOSE_MAX_PER_CYCLE	published environment variable: POPH_AUTO_CLOSE_MAX_PER_CYCLE
 name	poph_avatars_cdn_downloads_total	published metric: poph_avatars_cdn_downloads_total
 name	poph_avatars_evictions_total	published metric: poph_avatars_evictions_total
 name	poph_avatars_queue_drops_total	published metric: poph_avatars_queue_drops_total

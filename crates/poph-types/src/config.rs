@@ -2919,20 +2919,17 @@ mod tests {
 
     #[test]
     fn auto_close_zero_values_are_refused_naming_the_field() {
-        let cases: [(&str, fn(&mut AutoCloseConfig)); 3] = [
-            ("auto_close.interval_minutes", |config| {
-                config.interval_minutes = 0
-            }),
-            ("auto_close.inactivity_minutes", |config| {
-                config.inactivity_minutes = 0
-            }),
-            ("auto_close.max_per_cycle", |config| {
-                config.max_per_cycle = 0
-            }),
-        ];
-        for (field, break_it) in cases {
+        for field in [
+            "auto_close.interval_minutes",
+            "auto_close.inactivity_minutes",
+            "auto_close.max_per_cycle",
+        ] {
             let mut cfg = HarnessConfig::default();
-            break_it(&mut cfg.auto_close);
+            match field {
+                "auto_close.interval_minutes" => cfg.auto_close.interval_minutes = 0,
+                "auto_close.inactivity_minutes" => cfg.auto_close.inactivity_minutes = 0,
+                _ => cfg.auto_close.max_per_cycle = 0,
+            }
             match cfg.validate() {
                 Err(DomainError::Validation {
                     field: named,
