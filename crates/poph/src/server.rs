@@ -236,9 +236,11 @@ async fn wire_turn(
     }
 
     let interval = std::time::Duration::from_millis(configuration.turn.dispatch_interval_ms);
+    let inbound_quiet = std::time::Duration::from_millis(configuration.turn.inbound_quiet_ms);
     Ok(state
         .with_engine(Arc::clone(&assembly.engine))
-        .with_turn(assembly.flow, interval))
+        .with_turn(assembly.flow, interval)
+        .with_inbound_quiet(inbound_quiet))
 }
 
 pub fn run_openapi(args: OpenapiArgs) -> ExitCode {

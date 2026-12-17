@@ -381,7 +381,10 @@ A defect in the input (HR-26b) was fixed in this delivery: the input queue store
 conversation and the message the turn reads. Now the item stores both ids, and the channel event is kept alongside, in
 `channel`.
 
-Interval setting: `[turn] dispatch_interval_ms` (default 1000).
+Interval setting: `[turn] dispatch_interval_ms` (default 1000). The related
+`[turn] inbound_quiet_ms` (default 0, up to 10000) holds a burst of quick messages until the customer stops
+typing, so the burst is answered in a single turn; see the burst paragraph in
+[`turn.md`](../concepts/turn.md), section 11.
 
 When the model fails in the middle of a turn, the customer's message is tried again up to 3 times
 (`[turn] model_failure_attempts`), with a wait of 30 s and then 120 s (`model_failure_delay_ms`). If all of them fail,

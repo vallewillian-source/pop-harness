@@ -334,6 +334,30 @@ impl Inbox<'_> {
         })
     }
 
+    pub fn postpone(
+        &self,
+        org: OrgId,
+        ids: &[InboxId],
+        next_at: i64,
+        error: &str,
+    ) -> TransitionOutcome<()> {
+        let text_org = org.to_string();
+        let texts: Vec<String> = ids.iter().map(ToString::to_string).collect();
+        let error = error.to_owned();
+        self.0.write(move |conn| {
+            for text_id in &texts {
+                conn.execute(
+                    "UPDATE inbox
+                        SET next_attempt_at = ?3, last_error = ?4
+                      WHERE org_id = ?1 AND id = ?2 AND processed_at IS NULL",
+                    params![text_org, text_id, next_at, error],
+                )
+                .map_err(StoreError::from)?;
+            }
+            Ok(())
+        })
+    }
+
     pub fn attempts(&self, org: OrgId, ids: &[InboxId]) -> TransitionOutcome<Vec<u32>> {
         let mut total = Vec::with_capacity(ids.len());
         for id in ids {

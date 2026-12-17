@@ -59,6 +59,7 @@ guidance_other_health_risk = "⚠️ If someone is at health risk right now, cal
 dispatch_interval_ms = 1000
 model_failure_attempts = 3
 model_failure_delay_ms = 30000
+inbound_quiet_ms = 0
 
 [flows]
 active = true
