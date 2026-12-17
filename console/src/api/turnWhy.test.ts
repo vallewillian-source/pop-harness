@@ -179,6 +179,49 @@ describe("readTurnRetrieved", () => {
         ]);
     });
 
+    it("reads the backend passage keys (titulo/grupo/similaridade/relevancia)", () => {
+        const retrieved = readTurnRetrieved([
+            {
+                kind: "passage",
+                item: "item-9",
+                "titulo": "Delivery deadline",
+                "grupo": "Logistics",
+                text: "We deliver within 5 business days.",
+                "similaridade": 0.77,
+                "relevancia": 0.0123,
+            },
+        ]);
+        expect(retrieved.excerpts).toEqual([
+            {
+                item: "item-9",
+                "title": "Delivery deadline",
+                "group": "Logistics",
+                text: "We deliver within 5 business days.",
+                "similarity": 0.77,
+                "relevance": 0.0123,
+            },
+        ]);
+    });
+
+    it("omits passages without any title instead of placeholder excerpts", () => {
+        const retrieved = readTurnRetrieved([
+            {
+                kind: "passage",
+                item: "item-10",
+                text: "Untitled under any key.",
+            },
+            {
+                kind: "passage",
+                item: "item-11",
+                "titulo": "Titled passage",
+                "grupo": "General",
+                text: "Identified.",
+            },
+        ]);
+        expect(retrieved.excerpts).toHaveLength(1);
+        expect(retrieved.excerpts[0]?.["title"]).toBe("Titled passage");
+    });
+
     it("with no use at all, or with an unexpected shape, returns empty lists", () => {
         expect(readTurnRetrieved([])).toEqual({ "excerpts": [], "products": [] });
         expect(readTurnRetrieved(null)).toEqual({ "excerpts": [], "products": [] });
@@ -432,12 +475,12 @@ describe("state, origin and end labels", () => {
         expect(formatMargin(0.61)).toBe("61.0%");
     });
 
-    it("the product and excerpt fallback names also change with the locale", () => {
+    it("the product fallback name changes with the locale; untitled passages are omitted", () => {
         const retrieved = readTurnRetrieved([
             { kind: "product", "product": "p1", "price_cents": null },
             { kind: "passage", item: "i1" },
         ]);
         expect(retrieved["products"][0]?.name).toBe("Product without a name");
-        expect(retrieved["excerpts"][0]?.["title"]).toBe("Snippet without a title");
+        expect(retrieved["excerpts"]).toEqual([]);
     });
 });

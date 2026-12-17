@@ -4,6 +4,7 @@ import { turnStateLabel } from "../../../api/turnWhy";
 import { formatTime } from "../../../i18n/format";
 import { useI18n } from "../../../i18n";
 import { latencyLabel, readableSize } from "./helpers";
+import { MessageText } from "../../inbox/message/MessageText";
 
 export type BubbleFile = {
     key: string;
@@ -103,7 +104,11 @@ export function AgentBubble({
     return (
         <div className="poph-tst__row poph-tst__row--agent">
             <div className="poph-tst__bubble poph-tst__bubble--agent">
-                {text !== null && text !== "" && <p className="poph-tst__text">{text}</p>}
+                {text !== null && text !== "" && (
+                    <div className="poph-tst__text">
+                        <MessageText text={text} dialect="markdown" />
+                    </div>
+                )}
                 <Files files={files} actions={actions} />
             </div>
             {hasBadges && indicators !== null && (
