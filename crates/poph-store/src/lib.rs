@@ -294,6 +294,10 @@ impl Store {
         Conversations(self)
     }
 
+    pub fn auto_close(&self) -> AutoClose<'_> {
+        AutoClose(self)
+    }
+
     pub fn cases(&self) -> Cases<'_> {
         Cases(self)
     }
