@@ -1064,3 +1064,49 @@ async fn history_carries_tool_call_record() {
         "empty list: {history}"
     );
 }
+
+#[tokio::test]
+async fn closed_test_conversation_reopens_and_reports_in_message_event() {
+    let script = || {
+        Script::Events(vec![
+            LlmEvent::Text("Answer. ".into()),
+            LlmEvent::End(FinishReason::Completed),
+        ])
+    };
+    let c = Scenario::new("reabertura", vec![script(), script()], true).await;
+    let conversation = c.create_conversation().await;
+
+    let response = c.send(&conversation, Some("first message"), &[]).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response.text().await.expect("SSE");
+    let sent = events(&body);
+    assert_eq!(sent[0].name, "mensagem", "events: {body}");
+    assert_eq!(sent[0].data["reopened"], false, "events: {body}");
+    let state = c.wait_turn_finish(&conversation).await;
+    assert_eq!(state["state"], "done", "{state}");
+
+    let id: ConversationId = conversation.parse().expect("conversation id");
+    let closed = c
+        .store
+        .conversations()
+        .close_by_agent(c.org, id, c.agent, "closed by the assistant".to_owned())
+        .expect("close");
+    assert!(closed);
+    assert_eq!(
+        c.history(&conversation).await["conversation"]["status"],
+        "closed"
+    );
+
+    let response = c.send(&conversation, Some("customer is back"), &[]).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response.text().await.expect("SSE");
+    let reopened = events(&body);
+    assert_eq!(reopened[0].name, "mensagem", "events: {body}");
+    assert_eq!(reopened[0].data["reopened"], true, "events: {body}");
+    let end = reopened.last().expect("end event");
+    assert_eq!(end.name, "fim", "events: {body}");
+    assert_eq!(end.data["state"], "done", "events: {body}");
+
+    let history = c.history(&conversation).await;
+    assert_eq!(history["conversation"]["status"], "open", "{history}");
+}

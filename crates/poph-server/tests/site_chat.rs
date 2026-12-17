@@ -1244,3 +1244,95 @@ response_fields = {{ status = "/lead/status" }}
     }
     stub_task.abort();
 }
+
+#[tokio::test]
+async fn closed_site_conversation_reopens_on_submit_and_transferred_stays_not_found() {
+    let fixture = Fixture::new();
+    let fake = Arc::new(FakeProvider::with_scripts(vec![answer("Welcome back.")]));
+    let server = fixture.start(fake.clone()).await;
+    let account = &fixture.account;
+    let created = server
+        .create(
+            account,
+            account.agent,
+            "returning visitor",
+            StatusCode::CREATED,
+        )
+        .await;
+    let conversation = created["conversation_id"]
+        .as_str()
+        .expect("conversation")
+        .to_owned();
+    let id: ConversationId = conversation.parse().expect("id");
+    let connection = rusqlite::Connection::open(fixture.config.harness_db()).expect("database");
+    connection
+        .execute(
+            "UPDATE conversations SET status = 'closed', version = version + 1 WHERE org_id = ?1 AND id = ?2",
+            rusqlite::params![account.org.to_string(), id.to_string()],
+        )
+        .expect("forces the conversation status");
+    assert_eq!(
+        fixture
+            .store
+            .conversations()
+            .get(account.org, id)
+            .expect("conversation")
+            .status,
+        ConversationStatus::Closed
+    );
+
+    let stream = server.stream(account, &conversation, 0).await;
+    let accepted = server
+        .send(
+            account,
+            &conversation,
+            "back-1",
+            "I am back",
+            StatusCode::ACCEPTED,
+        )
+        .await;
+    assert_eq!(accepted["status"], "accepted");
+    let site_events = wait_for_event(stream, "turn_end").await;
+    assert!(
+        site_events.iter().any(|event| event["type"] == "turn_end"),
+        "{site_events:?}"
+    );
+    assert_eq!(
+        fixture
+            .store
+            .conversations()
+            .get(account.org, id)
+            .expect("conversation")
+            .status,
+        ConversationStatus::Open
+    );
+
+    let other_parsed = ConversationId::generate();
+    let other_id = other_parsed.to_string();
+    connection
+        .execute(
+            "INSERT INTO conversations (id, org_id, agent_id, integration_id, channel, external_peer,
+                                        status, target_department_id, summary, version, created_at,
+                                        updated_at, last_message_at)
+             VALUES (?1, ?2, ?3, NULL, 'site', 'transferred visitor', 'transferred', NULL, NULL, 1, ?4, ?4, NULL)",
+            rusqlite::params![
+                other_id,
+                account.org.to_string(),
+                account.agent.to_string(),
+                1_700_000_000_000_i64
+            ],
+        )
+        .expect("inserts the transferred site conversation");
+    server
+        .send(account, &other_id, "t-1", "hello", StatusCode::NOT_FOUND)
+        .await;
+    assert_eq!(
+        fixture
+            .store
+            .conversations()
+            .get(account.org, other_parsed)
+            .expect("conversation")
+            .status,
+        ConversationStatus::Transferred
+    );
+}

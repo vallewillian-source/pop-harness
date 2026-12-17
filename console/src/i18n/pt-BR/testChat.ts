@@ -207,6 +207,7 @@ export const testChat = {
         "A sua mensagem ficou registrada, mas a resposta não foi gerada. Você pode enviar outra.",
     reopenedTitle: "Atendimento reaberto",
     reopenedText: "A IA volta a responder nesta conversa.",
+    reopenedNotice: "Conversa reaberta. A IA vai responder.",
     conflictTitle: "A conversa mudou em outro lugar",
     conflictText:
         "Atualizei a versão na tela. Confira a conversa e tente reabrir de novo. O que você digitou continua aqui.",

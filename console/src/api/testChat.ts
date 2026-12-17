@@ -102,6 +102,14 @@ export type TurnEvent = {
     data: unknown;
 };
 
+export type TestMessageEventData = {
+    conversation_id?: string;
+    message_id?: string;
+    text?: string;
+    attachments?: unknown;
+    reopened?: boolean;
+};
+
 export type ClientMessage = {
     text: string;
     files: File[];

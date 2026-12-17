@@ -253,7 +253,8 @@
     padding: 32px;
 }
 
-.poph-tst__transferred {
+.poph-tst__transferred,
+.poph-tst__reopened {
     display: flex;
     flex: none;
     align-items: center;
@@ -262,7 +263,8 @@
     border-bottom: 1px solid var(--poph-line);
 }
 
-.poph-tst__transferred > .sofa-banner {
+.poph-tst__transferred > .sofa-banner,
+.poph-tst__reopened > .sofa-banner {
     flex: 1 1 auto;
 }
 

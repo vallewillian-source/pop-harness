@@ -207,6 +207,7 @@ export const testChat: Record<keyof typeof ptBRTestChat, string> = {
     cancelText: "Your message was recorded, but the response was not generated. You can send another one.",
     reopenedTitle: "Service reopened",
     reopenedText: "The AI answers in this conversation again.",
+    reopenedNotice: "Conversation reopened. The AI will reply.",
     conflictTitle: "The conversation changed elsewhere",
     conflictText:
         "I refreshed the version on screen. Check the conversation and try to reopen again. What you typed is still here.",
