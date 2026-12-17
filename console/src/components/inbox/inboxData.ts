@@ -21,7 +21,7 @@ import type { TranslationParams } from "../../i18n/types";
 
 export const INBOX_PAGE_LIMIT = 40;
 
-export type InboxScope = "all" | "queue" | "mine" | "ai";
+export type InboxScope = "all" | "queue" | "mine" | "ai" | "closed";
 
 export type InboxStatus = "all" | "open" | "transferred" | "closed";
 
@@ -55,6 +55,7 @@ export function buildInboxQuery(filters: InboxFilters): InboxQuery {
         query.status = "open";
         query.unassigned = true;
     }
+    if (filters.scope === "closed") query.status = "closed";
     if (filters.status !== "all") query.status = filters.status;
     if (filters.channel !== "all") query.channel = filters.channel;
     if (filters.department !== "all") query.department = filters.department;
@@ -202,14 +203,16 @@ export function inboxCounts(
     let mine = 0;
     let ai = 0;
     let unread = 0;
+    let closed = 0;
     for (const item of items) {
         const owner = ownerKind(item, actorId);
         if (owner === "queue") queue += 1;
         if (owner === "human-you") mine += 1;
         if (owner === "ai") ai += 1;
+        if (owner === "closed") closed += 1;
         if ((item.unread ?? 0) > 0) unread += 1;
     }
-    return { all: items.length, queue, mine, ai, unread };
+    return { all: items.length, queue, mine, ai, unread, closed };
 }
 
 export function relativeStamp(

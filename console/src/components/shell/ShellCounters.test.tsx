@@ -100,7 +100,7 @@ function server(
             body: {
                 items: [],
                 next_cursor: null,
-                counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: unread() },
+                counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: unread(), closed: 0 },
             },
         }))
         .respond("GET", "/admin/v1/orgs/org_1/agents", {

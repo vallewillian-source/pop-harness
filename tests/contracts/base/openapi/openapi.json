@@ -551,6 +551,11 @@
             "minimum": 0,
             "type": "integer"
           },
+          "closed": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "mine": {
             "format": "int64",
             "minimum": 0,
@@ -572,7 +577,8 @@
           "queue",
           "mine",
           "ai",
-          "unread"
+          "unread",
+          "closed"
         ],
         "type": "object"
       },
