@@ -18,6 +18,7 @@ import type { InboxConversation } from "../../api/inbox";
 import { conversationContactAvatarVersion } from "../../api/avatars";
 import { useAvatarSource } from "../../hooks/useAvatarSource";
 import { useI18n } from "../../i18n";
+import { DepartmentAvatar } from "../departments/DepartmentAvatar";
 import { conversationName } from "./inboxData";
 import type { ConversationAbilities } from "./conversationData";
 import type { ConversationOwner } from "./ConversationControlStrip";
@@ -27,6 +28,7 @@ export type ConversationHeaderProps = {
     conversation: InboxConversation;
     channelLabel: string;
     departmentName: string;
+    departmentId?: string | null;
     owner: ConversationOwner;
     abilities: ConversationAbilities;
     busy: boolean;
@@ -59,6 +61,7 @@ export function ConversationHeader({
     conversation,
     channelLabel,
     departmentName,
+    departmentId,
     owner,
     abilities,
     busy,
@@ -80,6 +83,8 @@ export function ConversationHeader({
     });
     const orgId = conversation.org_id;
     const name = conversationName(conversation);
+    const resolvedDepartmentId = departmentId ?? conversation.target_department_id ?? "";
+    const showDepartment = departmentName.trim() !== "";
     const closed = conversation.status === "closed";
     const peer = conversation.external_peer?.trim() ?? "";
     const subtitle = mobile
@@ -175,6 +180,13 @@ export function ConversationHeader({
                 />
                 <div className="poph-conv-head__texts">
                     <div className="poph-conv-head__titleline">
+                        {showDepartment && (
+                            <DepartmentAvatar
+                                id={resolvedDepartmentId}
+                                name={departmentName}
+                                className="poph-conv-head__dept-seal"
+                            />
+                        )}
                         <h1 className="poph-conv-head__title">{name === "" ? "—" : name}</h1>
                         {!mobile && channelLabel !== "" && (
                             <SofaTag tier="quiet" className="poph-conv-head__tag">

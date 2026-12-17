@@ -51,6 +51,12 @@
     flex: none;
 }
 
+.poph-conv-head__dept-seal {
+    width: 20px;
+    height: 20px;
+    border-radius: var(--pop-radius-tag);
+}
+
 .poph-conv-head__texts {
     display: flex;
     flex-direction: column;
