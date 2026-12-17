@@ -12,6 +12,7 @@ workers_value=""
 binary_value=""
 out_value=""
 headed=0
+grep_explicit=0
 build_only=0
 install_model=0
 self_check=0
@@ -30,7 +31,7 @@ usage: bash scripts/console-e2e.sh [options]
   --workers <n>              worker count (env POPH_E2E_WORKERS, default 3)
   --binary <path>            poph binary path for the harness (also POPH_E2E_BINARY)
   --no-build                 accepted; no build runs in this runner yet
-  --build-only               build poph binaries with CARGO_TARGET_DIR and print the binary path
+  --build-only               build poph binaries with CARGO_TARGET_DIR, store shared binaries under ~/.cache/pop-harness-console-e2e/bin/<short-sha> and print the shared path
   --install-model            install the embedding model into the suite cache
   --self-check               prove CI isolation and typecheck, no browser
   --out <dir>                report directory (env POPH_E2E_OUT)
@@ -170,6 +171,41 @@ resolve_binary_path() {
     printf '%s' "$canonical"
 }
 
+store_shared_binaries() {
+    local target_dir="$1"
+    local short_sha
+    short_sha="$(git -C "$root" rev-parse --short HEAD)" || fail "cannot resolve the short HEAD sha for the shared binary directory"
+    if [[ -z "$short_sha" ]]; then
+        fail "cannot resolve the short HEAD sha for the shared binary directory"
+    fi
+    local shared_dir
+    shared_dir="$(refuse_canonical_path "shared binary directory" "$HOME/.cache/pop-harness-console-e2e/bin/$short_sha")"
+    mkdir -p "$shared_dir" || fail "cannot create the shared binary directory: $shared_dir"
+    local name
+    for name in poph poph-extractor; do
+        if [[ ! -x "$target_dir/release/$name" ]]; then
+            fail "built binary is missing for the shared store: $target_dir/release/$name"
+        fi
+        cp "$target_dir/release/$name" "$shared_dir/$name" || fail "cannot copy $name into the shared binary directory: $shared_dir"
+        chmod 755 "$shared_dir/$name" || fail "cannot mark $name executable in the shared binary directory: $shared_dir"
+    done
+    local plugin_src="$target_dir/release/plugin-eco"
+    if [[ ! -x "$plugin_src" ]]; then
+        plugin_src="$target_dir/release/poph-plugin-eco"
+    fi
+    if [[ ! -x "$plugin_src" ]]; then
+        fail "built plugin binary is missing for the shared store: $target_dir/release/plugin-eco"
+    fi
+    cp "$plugin_src" "$shared_dir/poph-plugin-eco" || fail "cannot copy poph-plugin-eco into the shared binary directory: $shared_dir"
+    cp "$plugin_src" "$shared_dir/plugin-eco" || fail "cannot copy plugin-eco into the shared binary directory: $shared_dir"
+    chmod 755 "$shared_dir/poph-plugin-eco" "$shared_dir/plugin-eco" || fail "cannot mark the plugin binary executable in the shared binary directory: $shared_dir"
+    binary_value="$shared_dir/poph"
+    printf 'console-e2e: shared binaries %s\n' "$shared_dir"
+    if command -v sha256sum >/dev/null 2>&1; then
+        printf 'console-e2e: shared poph sha256 %s\n' "$(sha256sum "$shared_dir/poph" | awk '{print $1}')"
+    fi
+}
+
 run_build() {
     require_disk_for_build
     local target_raw="${CARGO_TARGET_DIR:-$HOME/.cache/pa-build/$(basename "$root")}"
@@ -206,6 +242,7 @@ run_build() {
     if [[ ! -x "$target_dir/release/poph-extractor" ]]; then
         fail "built poph-extractor binary is missing: $target_dir/release/poph-extractor"
     fi
+    store_shared_binaries "$target_dir"
     printf 'console-e2e: binary %s\n' "$binary_value"
 }
 
@@ -243,6 +280,7 @@ while [[ $# -gt 0 ]]; do
         --grep)
             require_value "$1" "${2:-}"
             grep_value="$2"
+            grep_explicit=1
             shift 2
             ;;
         --project)
@@ -470,6 +508,11 @@ case "$tier" in
         fi
         ;;
 esac
+
+if [[ "$grep_explicit" -eq 0 && -n "${POPH_E2E_LLM_URL:-}" ]]; then
+    grep_value="@llm-agnostic"
+    printf 'console-e2e: external LLM configured; running only @llm-agnostic tests\n'
+fi
 
 play_args=()
 if [[ ${#project_list[@]} -gt 0 ]]; then
