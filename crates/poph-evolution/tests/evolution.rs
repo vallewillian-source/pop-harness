@@ -1662,6 +1662,91 @@ async fn owner_phone_matches_the_top_level_name_evolution_237_answers() {
     );
 }
 
+#[tokio::test]
+async fn owner_phone_queries_fetch_instances_with_the_encoded_instance_name() {
+    let instance = "poph loja/um?x=1&y=2";
+    let (url, received) = server(vec![ok(json!([
+        {"name": "other", "ownerJid": "5511000000000@s.whatsapp.net"},
+        {"name": instance, "ownerJid": "5511999998888@s.whatsapp.net"},
+    ]))]);
+    let client = EvolutionClient::new(
+        ConfigEvolution::new(&url, instance, Secret::new(KEY.to_owned()))
+            .expect("valid configuration")
+            .with_timeout(Duration::from_secs(5))
+            .with_retry_delay(Duration::ZERO),
+    )
+    .expect("client");
+    assert_eq!(client.owner_phone().await.as_deref(), Some("5511999998888"));
+    let requests = received.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].method(), "GET");
+    assert_eq!(
+        requests[0].path(),
+        "/instance/fetchInstances?instanceName=poph%20loja%2Fum%3Fx%3D1%26y%3D2"
+    );
+}
+
+#[tokio::test]
+async fn owner_phone_uses_an_unnamed_element_only_when_the_response_has_one_element() {
+    let (url, _) = server(vec![
+        ok(json!([
+            {"ownerJid": "5511111111111@s.whatsapp.net"},
+            {"ownerJid": "5521222222222@s.whatsapp.net"},
+        ])),
+        ok(json!([
+            {"ownerJid": "5511999998888@s.whatsapp.net"},
+        ])),
+        ok(json!([
+            {"name": "other", "ownerJid": "5511000000000@s.whatsapp.net"},
+            {"ownerJid": "5511999998888@s.whatsapp.net"},
+        ])),
+        ok(json!({"instance": {"ownerJid": "5511777777777@s.whatsapp.net"}})),
+    ]);
+    let client = client(&url);
+    assert_eq!(
+        client.owner_phone().await,
+        None,
+        "several unnamed elements must not give a phone"
+    );
+    assert_eq!(
+        client.owner_phone().await.as_deref(),
+        Some("5511999998888"),
+        "a single unnamed element is the answer"
+    );
+    assert_eq!(
+        client.owner_phone().await,
+        None,
+        "a named other instance and an unnamed element are two elements"
+    );
+    assert_eq!(
+        client.owner_phone().await.as_deref(),
+        Some("5511777777777"),
+        "a single unnamed object is the answer"
+    );
+}
+
+#[tokio::test]
+async fn owner_phone_accepts_jid_and_numeric_owner_formats() {
+    let (url, _) = server(vec![
+        ok(json!([
+            {"name": "pop-atende", "ownerJid": "5521973900086@s.whatsapp.net"},
+        ])),
+        ok(json!([
+            {"instance": {
+                "instanceName": "pop-atende",
+                "ownerJid": "5521973900086:12@s.whatsapp.net"
+            }},
+        ])),
+        ok(json!([
+            {"name": "pop-atende", "ownerJid": 5521973900086u64},
+        ])),
+    ]);
+    let client = client(&url);
+    assert_eq!(client.owner_phone().await.as_deref(), Some("5521973900086"));
+    assert_eq!(client.owner_phone().await.as_deref(), Some("5521973900086"));
+    assert_eq!(client.owner_phone().await.as_deref(), Some("5521973900086"));
+}
+
 fn reaction_fixture(name: &str) -> Value {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/reactions")
