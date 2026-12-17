@@ -103,6 +103,18 @@ function conversationPath(orgId: string, conversationId: string): string {
     return `/orgs/${encodeURIComponent(orgId)}/inbox/${encodeURIComponent(conversationId)}`;
 }
 
+function inboxScopeFromParam(value: string | null): InboxScope {
+    switch (value) {
+        case "queue":
+        case "mine":
+        case "ai":
+        case "closed":
+            return value;
+        default:
+            return "all";
+    }
+}
+
 export function InboxList() {
     const internal = useMatch("/orgs/:orgId/inbox/internal/*");
     if (internal !== null) return <InternalConversationList />;
@@ -121,9 +133,11 @@ function ExternalInboxList() {
     const departments = useInboxDepartments(orgId);
     const [searchParams, setSearchParams] = useSearchParams();
     const urlDepartment = searchParams.get("department") || "all";
+    const urlScope = inboxScopeFromParam(searchParams.get("scope"));
     const [filters, setFilters] = useState<InboxFilters>(() => ({
         ...EMPTY_INBOX_FILTERS,
         department: searchParams.get("department") || "all",
+        scope: inboxScopeFromParam(searchParams.get("scope")),
     }));
     const [filterOpen, setFilterOpen] = useState(false);
     const [assumingId, setAssumingId] = useState<string | null>(null);
@@ -225,25 +239,42 @@ function ExternalInboxList() {
     const typing = useMemo(() => streamingConversations(feed.events), [feed.events]);
     const live = feed.status === "open";
 
-    const syncDepartmentParam = (department: string) => {
-        if ((searchParams.get("department") || "all") === department) return;
+    const syncFilterParams = (change: { department?: string; scope?: InboxScope }) => {
         const next = new URLSearchParams(searchParams);
-        if (department === "all") {
-            next.delete("department");
-        } else {
-            next.set("department", department);
+        let changed = false;
+        if (change.department !== undefined) {
+            if (change.department === "all") {
+                if (next.has("department")) {
+                    next.delete("department");
+                    changed = true;
+                }
+            } else if (next.get("department") !== change.department) {
+                next.set("department", change.department);
+                changed = true;
+            }
         }
-        setSearchParams(next, { replace: true });
+        if (change.scope !== undefined) {
+            if (change.scope === "all") {
+                if (next.has("scope")) {
+                    next.delete("scope");
+                    changed = true;
+                }
+            } else if (next.get("scope") !== change.scope) {
+                next.set("scope", change.scope);
+                changed = true;
+            }
+        }
+        if (changed) setSearchParams(next, { replace: true });
     };
 
     const update = (change: Partial<InboxFilters>) => {
         setFilters((previous) => ({ ...previous, ...change }));
-        if (change.department !== undefined) syncDepartmentParam(change.department);
+        syncFilterParams({ department: change.department, scope: change.scope });
     };
 
     const clearAllFilters = () => {
         setFilters(EMPTY_INBOX_FILTERS);
-        syncDepartmentParam("all");
+        syncFilterParams({ department: "all", scope: "all" });
     };
 
     const inboxIndexMatch = useMatch("/orgs/:orgId/inbox");
@@ -258,6 +289,16 @@ function ExternalInboxList() {
                 : { ...previous, department: urlDepartment },
         );
     }, [inboxIndexMatch, urlDepartment]);
+
+    const syncedScope = useRef(urlScope);
+    useEffect(() => {
+        if (syncedScope.current === urlScope) return;
+        syncedScope.current = urlScope;
+        if (inboxIndexMatch === null) return;
+        setFilters((previous) =>
+            previous.scope === urlScope ? previous : { ...previous, scope: urlScope },
+        );
+    }, [inboxIndexMatch, urlScope]);
 
     useEffect(() => {
         if (selectedId !== null && navigable.some((item) => item.id === selectedId)) {
