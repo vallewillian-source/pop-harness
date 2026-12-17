@@ -294,7 +294,10 @@ impl EvolutionClient {
     }
 
     pub async fn owner_phone(&self) -> Option<String> {
-        let body = self.list_instances_call(Operation::OwnerPhone).await.ok()?;
+        let body = self
+            .list_instances_call(Operation::OwnerPhone, Some(&self.0.config.instance))
+            .await
+            .ok()?;
         owner_phone_in(&body, &self.0.config.instance)
     }
 
@@ -350,13 +353,25 @@ impl EvolutionClient {
     }
 
     pub async fn list_instances(&self) -> Result<Value, EvolutionError> {
-        self.list_instances_call(Operation::ListInstances).await
+        self.list_instances_call(Operation::ListInstances, None)
+            .await
     }
 
-    async fn list_instances_call(&self, operation: Operation) -> Result<Value, EvolutionError> {
+    async fn list_instances_call(
+        &self,
+        operation: Operation,
+        instance_name: Option<&str>,
+    ) -> Result<Value, EvolutionError> {
+        let path = match instance_name {
+            Some(instance) => format!(
+                "/instance/fetchInstances?instanceName={}",
+                encode_query_value(instance)
+            ),
+            None => "/instance/fetchInstances".to_owned(),
+        };
         self.request(
             reqwest::Method::GET,
-            "/instance/fetchInstances",
+            &path,
             None,
             RetryPolicy::Allowed,
             DEFAULT_BODY_CAP,
@@ -1185,12 +1200,28 @@ fn picture_failure(error: EvolutionError) -> EvolutionError {
     }
 }
 
+fn encode_query_value(value: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut encoded = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push('%');
+            encoded.push(char::from(HEX[usize::from(byte >> 4)]));
+            encoded.push(char::from(HEX[usize::from(byte & 0x0f)]));
+        }
+    }
+    encoded
+}
+
 fn owner_phone_in(body: &Value, instance: &str) -> Option<String> {
-    let elements: Vec<&Value> = match body.as_array() {
+    let list = body.as_array();
+    let single = list.is_none_or(|elements| elements.len() == 1);
+    let elements: Vec<&Value> = match list {
         Some(list) => list.iter().collect(),
         None => vec![body],
     };
-    let mut unnamed: Option<String> = None;
     for element in elements {
         let nested = element.get("instance");
         let name = nested
@@ -1220,14 +1251,11 @@ fn owner_phone_in(body: &Value, instance: &str) -> Option<String> {
                 return digits.filter(|digits| !digits.is_empty());
             }
             Some(_) => continue,
-            None => {
-                if let Some(digits) = digits.filter(|digits| !digits.is_empty()) {
-                    unnamed = Some(digits);
-                }
-            }
+            None if single => return digits.filter(|digits| !digits.is_empty()),
+            None => continue,
         }
     }
-    unnamed
+    None
 }
 
 fn is_expired_attachment(status: u16, message: &str) -> bool {
