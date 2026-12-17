@@ -4,6 +4,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
+use axum::response::IntoResponse;
 use poph_server::ServerState;
 use poph_store::Store;
 use poph_types::HarnessConfig;
@@ -2248,6 +2249,73 @@ async fn reserved_agent_slugs_are_refused_and_reserved_agents_are_not_reachable(
         )
         .expect("creates the channel without an assistant");
     let channel_id = channel.id.clone();
+    let org_id: poph_types::OrgId = o.parse().expect("org id");
+    let seeded_file = c
+        .store()
+        .library()
+        .create(
+            org_id,
+            poph_store::NewLibraryFile {
+                agent_id: channel.agent_id,
+                name: "seed.txt".to_owned(),
+                description: String::new(),
+                mime: "text/plain".to_owned(),
+                size_bytes: 5,
+                sha256: "0".repeat(64),
+                blob_path: "seed/seed.txt".to_owned(),
+            },
+        )
+        .expect("seeds a library file on the anchor");
+    let seeded_chat = c
+        .store()
+        .conversations()
+        .create(
+            org_id,
+            poph_store::NewConversation {
+                agent_id: channel.agent_id,
+                integration_id: None,
+                channel: "test".to_owned(),
+                external_peer: None,
+                target_department: None,
+            },
+        )
+        .expect("seeds a test chat on the anchor");
+    let seeded_message = c
+        .store()
+        .messages()
+        .write_with_attachments(
+            org_id,
+            poph_store::NewMessage {
+                conversation_id: seeded_chat.id,
+                direction: poph_store::Direction::Inbound,
+                role: poph_store::Role::User,
+                origin: poph_store::Origin::Agent,
+                author_name: None,
+                text: "seed".to_owned(),
+                attachments_json: "[]".to_owned(),
+                external_id: None,
+                turn_id: None,
+            },
+            &[poph_store::NewChannelAttachment {
+                name: "seed.txt".to_owned(),
+                mime: "text/plain".to_owned(),
+                size_bytes: 5,
+                sha256: "0".repeat(64),
+                blob_path: "seed/seed.txt".to_owned(),
+                extracted_text: None,
+                extraction_status: "skipped",
+                stored_at: None,
+            }],
+        )
+        .expect("seeds a message with an attachment on the anchor test chat");
+    let seeded_attachment = c
+        .store()
+        .messages()
+        .attachments(org_id, seeded_message.id)
+        .expect("reads the seeded attachment")
+        .into_iter()
+        .next()
+        .expect("the seeded message has one attachment");
     let per_agent = format!("{col}/{}", channel.agent_id);
     for route in [
         format!("{per_agent}/integrations"),
@@ -2360,6 +2428,47 @@ async fn reserved_agent_slugs_are_refused_and_reserved_agents_are_not_reachable(
         assert_eq!(status, StatusCode::NOT_FOUND, "{route}: {refused}");
         assert_eq!(refused["code"], "not_found", "{route}: {refused}");
     }
+    let anchor_not_found = format!("agent `{}` not found", channel.agent_id);
+    for route in [
+        format!("{per_agent}/files/{}", seeded_file.id),
+        format!("{per_agent}/files/{}/content", seeded_file.id),
+        format!("{per_agent}/test-chat/{}", seeded_chat.id),
+        format!(
+            "{per_agent}/test-chat/{}/messages/{}/attachments/{}/content",
+            seeded_chat.id, seeded_message.id, seeded_attachment.id
+        ),
+    ] {
+        let (status, body) = c.request(Method::GET, &route, &token, None, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "GET {route}: {body}");
+        assert_eq!(body["code"], "not_found", "GET {route}: {body}");
+        assert_eq!(
+            body["message"].as_str(),
+            Some(anchor_not_found.as_str()),
+            "GET {route}: {body}"
+        );
+    }
+    for (method, route, version) in [
+        (
+            Method::DELETE,
+            format!("{per_agent}/files/{}", seeded_file.id),
+            None,
+        ),
+        (Method::PUT, format!("{per_agent}/avatar"), None),
+        (
+            Method::POST,
+            format!("{per_agent}/test-chat/{}/reopen", seeded_chat.id),
+            Some(1),
+        ),
+    ] {
+        let (status, body) = c.request(method, &route, &token, None, version).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{route}: {body}");
+        assert_eq!(body["code"], "not_found", "{route}: {body}");
+        assert_eq!(
+            body["message"].as_str(),
+            Some(anchor_not_found.as_str()),
+            "{route}: {body}"
+        );
+    }
 
     let kept = c
         .store()
@@ -2373,6 +2482,46 @@ async fn reserved_agent_slugs_are_refused_and_reserved_agents_are_not_reachable(
             .get(o.parse().unwrap(), channel.agent_id)
             .is_err(),
         "no instruction was written for the anchor"
+    );
+    let kept_file = c
+        .store()
+        .library()
+        .get(org_id, channel.agent_id, seeded_file.id)
+        .expect("the seeded library file is still there");
+    assert_eq!(kept_file.id, seeded_file.id);
+    let kept_chat = c
+        .store()
+        .conversations()
+        .get(org_id, seeded_chat.id)
+        .expect("the seeded test chat is still there");
+    assert_eq!(kept_chat.status, seeded_chat.status);
+    assert_eq!(kept_chat.version, seeded_chat.version);
+    let kept_message = c
+        .store()
+        .messages()
+        .get(org_id, seeded_chat.id, seeded_message.id)
+        .expect("the seeded message is still there");
+    assert_eq!(kept_message.id, seeded_message.id);
+    let kept_attachment = c
+        .store()
+        .messages()
+        .attachments(org_id, seeded_message.id)
+        .expect("the seeded attachment is still there");
+    assert_eq!(kept_attachment.len(), 1);
+    assert_eq!(kept_attachment[0].id, seeded_attachment.id);
+    let kept_anchor = c
+        .store()
+        .agents()
+        .get(org_id, channel.agent_id)
+        .expect("reads the anchor");
+    assert_eq!(
+        kept_anchor.version, 1,
+        "no avatar upload changed the anchor"
+    );
+    assert!(kept_anchor.avatar_sha256.is_none(), "no avatar was stored");
+    assert!(
+        kept_anchor.avatar_version.is_none(),
+        "no avatar version was set"
     );
 
     let (status, shown) = c
@@ -2407,6 +2556,61 @@ async fn reserved_agent_slugs_are_refused_and_reserved_agents_are_not_reachable(
         .map(|item| item["slug"].as_str().expect("slug"))
         .collect();
     assert_eq!(slugs, vec!["sales-agent"], "the anchor is not listed");
+}
+
+#[tokio::test]
+async fn reserved_slug_collision_answers_409_with_its_own_code() {
+    let c = Scenario::new("reserved-slug-collision").await;
+    let org = c
+        .create_org("Reserved collision", "org-reserved-collision")
+        .await;
+    let org_id: poph_types::OrgId = org["id"].as_str().expect("org id").parse().unwrap();
+    c.store()
+        .agents()
+        .create(
+            org_id,
+            poph_store::NewAgent {
+                name: "Holder".to_owned(),
+                slug: poph_store::SLUG_NO_ASSISTANT.to_owned(),
+                ..poph_store::NewAgent::default()
+            },
+        )
+        .expect("creates a regular agent holding the reserved slug");
+    let error = c
+        .store()
+        .create_org_integration(
+            org_id,
+            None,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({}),
+            None,
+        )
+        .expect_err("the reserved slug is taken");
+    let api: poph_server::ApiError = error.into();
+    assert_eq!(api.status(), StatusCode::CONFLICT);
+    assert_eq!(api.code(), "reserved_slug_taken");
+    let response = api.into_response();
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("reads the error body");
+    let body: Value = serde_json::from_slice(&bytes).expect("error body is JSON");
+    assert_eq!(body["code"], "reserved_slug_taken");
+    assert!(
+        body["message"]
+            .as_str()
+            .is_some_and(|message| message.contains(poph_store::SLUG_NO_ASSISTANT)),
+        "the message names the slug: {body}"
+    );
+    assert_eq!(
+        c.store()
+            .agents()
+            .no_assistant_anchor(org_id)
+            .expect("reads the anchor"),
+        None,
+        "no anchor is created next to the holder"
+    );
 }
 
 #[tokio::test]

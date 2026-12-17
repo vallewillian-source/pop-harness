@@ -170,6 +170,11 @@ impl ApiError {
             } => Self::version_conflict(entity, id, *expected, *current),
             DomainError::Validation { field, reason } => Self::validation(*field, reason.clone()),
             DomainError::Conflict { reason, .. } => Self::conflict(reason.clone()),
+            DomainError::ReservedSlugTaken { .. } => Self::new(
+                StatusCode::CONFLICT,
+                "reserved_slug_taken",
+                error.to_string(),
+            ),
             DomainError::AgentInactive { id, status } => Self::conflict(format!(
                 "agent `{id}` is {status}: it does not open a new turn"
             )),

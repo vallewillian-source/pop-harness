@@ -365,13 +365,19 @@ fn a_regular_agent_holding_the_reserved_slug_blocks_the_anchor() {
     let poph_store::StoreError::Domain(domain) = &error else {
         panic!("expected a domain conflict, got {error:?}");
     };
-    let DomainError::Conflict { reason, .. } = domain else {
-        panic!("expected a conflict, got {domain:?}");
+    let DomainError::ReservedSlugTaken { slug } = domain else {
+        panic!("expected reserved_slug_taken, got {domain:?}");
     };
-    assert_eq!(domain.http_status(), 409, "a conflict answers 409");
-    assert!(
-        reason.starts_with("reserved_slug_taken"),
-        "the reason names the code: {reason}"
+    assert_eq!(slug, SLUG_NO_ASSISTANT, "the error names the slug");
+    assert_eq!(
+        domain.http_status(),
+        409,
+        "the reserved slug collision answers 409"
+    );
+    assert_eq!(
+        domain.api_code(),
+        "reserved_slug_taken",
+        "the API code is the reserved slug code"
     );
     assert_eq!(
         store

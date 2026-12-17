@@ -33,6 +33,11 @@ pub enum DomainError {
         reason: String,
     },
 
+    #[error(
+        "reserved slug `{slug}` is already taken by a regular agent; rename or delete it first"
+    )]
+    ReservedSlugTaken { slug: String },
+
     #[error("agent {id} is {status}: it does not open a new turn")]
     AgentInactive { id: String, status: String },
 
@@ -90,6 +95,7 @@ impl DomainError {
             DomainError::VersionConflict { .. } => "version_conflict",
             DomainError::Validation { .. } => "validation_error",
             DomainError::Conflict { .. } => "conflict",
+            DomainError::ReservedSlugTaken { .. } => "reserved_slug_taken",
             DomainError::AgentInactive { .. } => "conflict",
             DomainError::RecordClosed { .. } => "case_closed",
             DomainError::ExecutionAlreadyActive { .. } => "execution_active",
@@ -112,6 +118,7 @@ impl DomainError {
             DomainError::FlowNotAllowed { .. } => 403,
             DomainError::VersionConflict { .. } => 412,
             DomainError::Conflict { .. }
+            | DomainError::ReservedSlugTaken { .. }
             | DomainError::AgentInactive { .. }
             | DomainError::RecordClosed { .. }
             | DomainError::ExecutionAlreadyActive { .. }
@@ -175,6 +182,13 @@ mod tests {
                     id: "conversation-1".to_owned(),
                 },
                 "conversation_closed",
+                409,
+            ),
+            (
+                DomainError::ReservedSlugTaken {
+                    slug: "no-assistant".to_owned(),
+                },
+                "reserved_slug_taken",
                 409,
             ),
             (
@@ -333,5 +347,18 @@ mod tests {
         let text = error.to_string();
         assert!(text.contains("flow-9"), "message: {text}");
         assert!(text.contains("agent-3"), "message: {text}");
+    }
+
+    #[test]
+    fn reserved_slug_taken_names_the_slug_and_answers_409() {
+        let error = DomainError::ReservedSlugTaken {
+            slug: "no-assistant".to_owned(),
+        };
+        assert_eq!(error.api_code(), "reserved_slug_taken");
+        assert_eq!(error.http_status(), 409);
+        assert!(
+            error.to_string().contains("no-assistant"),
+            "message: {error}"
+        );
     }
 }

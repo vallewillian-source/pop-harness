@@ -388,7 +388,7 @@ and hidden agent per org, `slug = 'no-assistant'`, the same device the internal 
   count, search and summary excludes the whole list, so neither anchor reaches the Console, the CLI or a selector.
 - **Created on demand, in the same write.** The store creates the anchor the first time an integration without an
   assistant is written, inside that write's transaction, and reuses it afterwards; an org has at most one. If a regular
-  agent already holds the slug, the write fails with `reserved_slug_taken` and nothing is recorded.
+  agent already holds the slug, the write fails with `409 reserved_slug_taken` and nothing is recorded.
 - **Reserved means refused.** Creating an agent with a reserved slug answers `422` on `slug`, also when the slug is
   derived from the name. The per-agent routes (integrations, WhatsApp, test chat, instructions, knowledge, files, flows
   and avatar) answer `404` for the id of a reserved agent, by one shared check.

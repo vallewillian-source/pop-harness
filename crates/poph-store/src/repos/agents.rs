@@ -933,12 +933,8 @@ pub(crate) fn ensure_no_assistant_anchor(
 }
 
 fn reserved_slug_taken() -> StoreError {
-    StoreError::Domain(DomainError::Conflict {
-        entity: "agent",
-        id: SLUG_NO_ASSISTANT.to_owned(),
-        reason: format!(
-            "reserved_slug_taken: the reserved slug `{SLUG_NO_ASSISTANT}` belongs to a regular agent of this org; rename or delete that agent before connecting a channel without an assistant"
-        ),
+    StoreError::Domain(DomainError::ReservedSlugTaken {
+        slug: SLUG_NO_ASSISTANT.to_owned(),
     })
 }
 

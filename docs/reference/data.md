@@ -272,7 +272,7 @@ point to a second reserved archived agent of the org, `slug = 'no-assistant'`, w
 `model = 'internal'`, because `integrations.agent_id` and `conversations.agent_id` are required. The anchor is not created
 with the org: the store creates it on demand, in the same transaction as the first integration that needs it
 (`ensure_no_assistant_anchor`), and reuses it afterwards, so an org has at most one. If a regular agent already holds the
-slug, that write fails with `reserved_slug_taken` and records nothing. `RESERVED_AGENT_SLUGS` holds both anchors
+slug, that write fails with `409 reserved_slug_taken` and records nothing. `RESERVED_AGENT_SLUGS` holds both anchors
 (`internal-chat` and `no-assistant`): every agent listing, search, summary and count excludes the whole list, and the
 per-agent routes answer `404` for the id of either. The anchor is a storage detail that the API does not expose: an
 integration or a conversation that points to it is answered with `agent_id: null`. The department that receives the
