@@ -39,6 +39,7 @@ utoipa = { version = "6", features = ["macros", "axum_extras"] }
 uuid.workspace = true
 
 [dev-dependencies]
+tokio = { version = "1.54", features = ["test-util"] }
 poph-jev = { path = "../poph-jev" }
 poph-core = { path = "../poph-core" }
 rusqlite.workspace = true

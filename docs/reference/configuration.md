@@ -683,6 +683,11 @@ The file has sections whose rules live with their subject, not here:
 `poph_` and use lowercase letters, digits and `_` only, and each name is registered **once** — registering
 the same name again is an error. The catalog and what each metric means are in [`api.md`](api.md).
 
+The automatic close loop registers `poph_auto_close_conversations_total` (conversations it closed),
+`poph_auto_close_cycles_total` (cycles executed), `poph_auto_close_cycle_failures_total` (cycles that ended
+with at least one failure) and `poph_auto_close_last_cycle_duration_seconds` (duration of the last cycle,
+in seconds).
+
 ## Tests
 
 ```

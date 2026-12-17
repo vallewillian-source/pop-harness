@@ -580,3 +580,42 @@ has an integration and a non-empty peer. The scope and limits are in the
   network and CSP, controlled-time day-14/day-20 and picture swap, keyboard, layout stability and dark/light
   screenshots at 1440, 768, 390 and 320. It exits 0 only when every scenario passes and leaves `report.json` and
   SIMULATED screenshots in the output folder; no real data, number or service is touched.
+
+## 13. Automatic close
+
+The server can close the conversations whose customer went quiet, on its own periodic cycle inside
+`poph serve` (`crates/poph-server/src/auto_close.rs`). It is off by default; the `[auto_close]` keys,
+defaults, ranges, excluded channels and environment overrides are in
+[`configuration.md`](../reference/configuration.md) (Automatic close section).
+
+- **Rule.** Every `interval_minutes` (default 20) the cycle walks each org of the local database and closes
+  at most `max_per_cycle` (default 500) conversations in total, oldest customer message first; the remainder
+  waits for the next cycles. A conversation closes when its newest customer message (`in`/`user`) is older
+  than `inactivity_minutes` (default 60) and the guards hold: the customer is not waiting for a first reply
+  (an outgoing message exists at or after that newest customer message), no human or device outgoing message
+  and no assignment inside the inactivity window, no running turn and no pending or sending outbox item, and
+  the channel is configured (default `whatsapp`) and never one of `internal`, `assistant`, `test` or `site`.
+  The full predicate is in [`data.md`](../reference/data.md) (Cases and the service timeline). Each close
+  re-evaluates the predicate inside its own write transaction, so a customer message stored after the
+  selection still prevents the close. Cycles never overlap, and the first cycle runs only one full interval
+  after boot, which lets the turn loop drain a backlog left by a long stop. At shutdown the handle is aborted
+  after the HTTP server drains; because each close is atomic in the single writer, an abort between closes
+  leaves no partial state.
+- **Effects.** The close goes through the same shared path as the manual close: status `closed`, version
+  incremented, the Case closed with `closed_by = 'system'` (active flow executions abandoned), a
+  `system`/`auto_close` audit row and one `conversation.updated` event, so the list, the counters (`counts.mine`
+  already excludes `closed`) and an open conversation in the Console reflect it at once. **No message is sent
+  to the customer**: automatic close creates no outbox item, no message and no push. `closed` is terminal and
+  does not reopen; the customer's next message opens a new conversation with a new Case.
+- **Operation.** Enable, tune or disable with `[auto_close]` in `poph.toml` or the auto-close variables
+  of the `poph serve` process environment and a restart — nothing to rebuild, and no per-org
+  configuration. In a container the variables go in the container environment and the cycle logs go to
+  `docker logs`; under systemd they go in the unit environment and the logs go to `journalctl`. At boot the
+  server logs the effective interval, inactivity and channels once, or `auto close disabled`. A cycle logs at
+  `info` only when it closed something or hit a failure (`closed`, `candidates`, `orgs`, `duration_ms`,
+  `capped`); an empty cycle stays at `debug`, and a per-org failure logs a warning with the org and an error
+  code while the cycle moves on. The logs carry no message text, phone or name. Progress is on `/metrics`
+  (`poph_auto_close_conversations_total`, `poph_auto_close_cycles_total`,
+  `poph_auto_close_cycle_failures_total` for cycles that ended with at least one failure, and
+  `poph_auto_close_last_cycle_duration_seconds`). To audit past closes, query `audit_log` for
+  `actor_kind = 'system'` and `actor_id = 'auto_close'`.

@@ -2,6 +2,7 @@ mod adapter_chat;
 pub mod api;
 pub mod auth;
 pub mod auth_external;
+pub mod auto_close;
 pub mod avatar_sync;
 pub mod case_service;
 pub mod cipher;
@@ -99,6 +100,7 @@ where
     let reaction = reaction_sync::start(&state);
     let avatar = avatar_sync::start(&state);
     let media = media_sync::start(&state);
+    let auto_close = auto_close::start(&state);
     let matrix = matrix_beginning::start(&mut state);
     let result = axum::serve(listener, router(state))
         .with_graceful_shutdown(desligamento)
@@ -126,6 +128,9 @@ where
     }
     if let Some(media) = media {
         media.abort();
+    }
+    if let Some(auto_close) = auto_close {
+        auto_close.abort();
     }
     result
 }
