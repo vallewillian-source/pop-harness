@@ -22,6 +22,7 @@ export type InboxCounts = {
     mine: number;
     ai: number;
     unread: number;
+    closed: number;
 };
 
 export type InboxConversation = {

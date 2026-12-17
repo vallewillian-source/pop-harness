@@ -575,6 +575,7 @@ pub struct InboxCounts {
     pub mine: u64,
     pub ai: u64,
     pub unread: u64,
+    pub closed: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

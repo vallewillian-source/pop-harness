@@ -275,7 +275,7 @@ function ExternalInboxList() {
 
     const goChannels = () => navigate(`/orgs/${encodeURIComponent(orgId)}/channels`);
     const searchTerm = filters.search.trim();
-    const closedView = filters.status === "closed";
+    const closedView = filters.status === "closed" || filters.scope === "closed";
     const searchOrFilterEmpty =
         searchTerm !== "" ||
         filters.channel !== "all" ||
@@ -443,11 +443,18 @@ function ExternalInboxList() {
                     short: t("inbox.presetAiShort"),
                     count: counts.ai,
                 };
+            case "closed":
+                return {
+                    id,
+                    label: t("inbox.presetClosed"),
+                    short: t("inbox.presetClosedShort"),
+                    count: counts.closed,
+                };
         }
     };
     const scopeOrder: InboxScope[] = mobile
-        ? ["mine", "queue", "all", "ai"]
-        : ["all", "queue", "mine", "ai"];
+        ? ["mine", "queue", "all", "ai", "closed"]
+        : ["all", "queue", "mine", "ai", "closed"];
     const scopeTabs = scopeOrder.map(scopeTab);
 
     const channelOptions = [

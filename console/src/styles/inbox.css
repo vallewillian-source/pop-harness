@@ -222,6 +222,25 @@
     width: 100%;
 }
 
+.poph-inbox-filter__panel .sofa-filter-select {
+    min-width: 0;
+}
+
+.poph-inbox-filter__panel .sofa-filter-select__control {
+    min-width: 0;
+}
+
+.poph-inbox-filter__panel .sofa-filter-select__label {
+    flex: none;
+}
+
+.poph-inbox-filter__panel .sofa-filter-select__value {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .poph-inbox-filters {
     display: flex;
     flex-wrap: wrap;
