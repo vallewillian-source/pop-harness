@@ -1,6 +1,7 @@
 mod actor_profile;
 mod agent;
 mod assembly;
+mod auto_close;
 mod avatars;
 mod backup;
 mod case;
@@ -158,6 +159,11 @@ enum Command {
     Retention(retention::RetentionAction),
     #[command(
         subcommand,
+        about = "Automatic close of inactive conversations: `preview` shows what would close now"
+    )]
+    AutoClose(auto_close::AutoCloseAction),
+    #[command(
+        subcommand,
         about = "WhatsApp contact avatars: `purge` removes cached entries and files (dry run by default)"
     )]
     Avatars(avatars::AvatarsAction),
@@ -245,6 +251,9 @@ fn main() -> ExitCode {
         Command::Case(action) => case::run(cli.config, &environment, cli.org.as_deref(), action),
         Command::Retention(action) => {
             retention::run(cli.config, &environment, cli.org.as_deref(), action)
+        }
+        Command::AutoClose(action) => {
+            auto_close::run(cli.config, &environment, cli.org.as_deref(), action)
         }
         Command::Avatars(action) => {
             avatars::run(cli.config, &environment, cli.org.as_deref(), action)
