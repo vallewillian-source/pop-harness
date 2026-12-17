@@ -28,10 +28,10 @@ usage: bash scripts/console-e2e.sh [options]
   --repeat-each <n>          repeat each test n times
   --headed                   run headed
   --workers <n>              worker count (env POPH_E2E_WORKERS, default 3)
-  --binary <path>            poph binary path (recorded for the harness)
+  --binary <path>            poph binary path for the harness (also POPH_E2E_BINARY)
   --no-build                 accepted; no build runs in this runner yet
-  --build-only               accepted flag, not wired yet
-  --install-model            recorded for the harness model step
+  --build-only               build poph binaries with CARGO_TARGET_DIR and print the binary path
+  --install-model            install the embedding model into the suite cache
   --self-check               prove CI isolation and typecheck, no browser
   --out <dir>                report directory (env POPH_E2E_OUT)
   -h, --help                 show this help
@@ -73,6 +73,93 @@ require_positive() {
     if [[ ! "$value" =~ ^[0-9]*[1-9][0-9]*$ ]]; then
         die_usage "$label needs a positive integer: $value"
     fi
+}
+
+models_dir_value() {
+    printf '%s' "${POPH_E2E_MODELS_DIR:-$HOME/.cache/pop-harness-console-e2e/models}"
+}
+
+require_disk_for_build() {
+    local free_kb
+    free_kb="$(df -P / | awk 'NR==2 {print $4}')"
+    if [[ ! "$free_kb" =~ ^[0-9]+$ ]]; then
+        fail "cannot read free disk space on /"
+    fi
+    if [[ "$free_kb" -le 62914560 ]]; then
+        fail "need more than 60GB free on / to compile Rust (free KB: $free_kb)"
+    fi
+}
+
+resolve_binary_path() {
+    local value="$1"
+    local absolute="$value"
+    case "$value" in
+        /*) ;;
+        *) absolute="$PWD/$value" ;;
+    esac
+    refuse_value "binary" "$absolute"
+    if [[ ! -x "$absolute" ]]; then
+        fail "poph binary is not executable: $absolute"
+    fi
+    printf '%s' "$absolute"
+}
+
+run_build() {
+    require_disk_for_build
+    local target_dir="${CARGO_TARGET_DIR:-$HOME/.cache/pa-build/$(basename "$root")}"
+    refuse_value "CARGO_TARGET_DIR" "$target_dir"
+    case "$target_dir" in
+        "$root"|"$root"/*)
+            fail "CARGO_TARGET_DIR must stay outside the worktree: $target_dir"
+            ;;
+    esac
+    if [[ ! -d "$console_dir/node_modules" ]]; then
+        fail "console/node_modules is missing; run pnpm --dir console install --frozen-lockfile before --build-only"
+    fi
+    if ! command -v cargo >/dev/null 2>&1; then
+        fail "cargo is required to build"
+    fi
+    export CARGO_TARGET_DIR="$target_dir"
+    mkdir -p "$target_dir" || fail "cannot create CARGO_TARGET_DIR: $target_dir"
+    if ! bash "$console_dir/scripts/build.sh"; then
+        fail "console bundle build failed"
+    fi
+    if ! (
+        cd "$root" || exit 1
+        cargo build --release --locked -p poph -p poph-files -p poph-plugin-eco --bins
+    ); then
+        fail "cargo build failed"
+    fi
+    binary_value="$target_dir/release/poph"
+    if [[ ! -x "$binary_value" ]]; then
+        fail "built poph binary is missing: $binary_value"
+    fi
+    if [[ ! -x "$target_dir/release/poph-extractor" ]]; then
+        fail "built poph-extractor binary is missing: $target_dir/release/poph-extractor"
+    fi
+    printf 'console-e2e: binary %s\n' "$binary_value"
+}
+
+run_install_model() {
+    local binary="$1"
+    local models_dir
+    models_dir="$(models_dir_value)"
+    refuse_value "models directory" "$models_dir"
+    case "$models_dir" in
+        *'"'*|*'\'*)
+            fail "models directory contains a quote or backslash: $models_dir"
+            ;;
+    esac
+    local work_dir
+    work_dir="$(mktemp -d)" || fail "cannot create a temporary directory for model install"
+    printf '[data]\ndirectory = "%s/data"\nmodels = "%s"\n' "$work_dir" "$models_dir" >"$work_dir/poph.toml"
+    local rc=0
+    "$binary" --config "$work_dir/poph.toml" model install --json || rc=$?
+    rm -rf "$work_dir"
+    if [[ "$rc" -ne 0 ]]; then
+        fail "model install failed with exit $rc"
+    fi
+    printf 'console-e2e: models %s\n' "$models_dir"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -175,6 +262,12 @@ fi
 if [[ -n "${POPH_E2E_BINARY:-}" ]]; then
     refuse_value "POPH_E2E_BINARY" "$POPH_E2E_BINARY"
 fi
+if [[ -n "${CARGO_TARGET_DIR:-}" ]]; then
+    refuse_value "CARGO_TARGET_DIR" "$CARGO_TARGET_DIR"
+fi
+if [[ -n "${POPH_E2E_MODELS_DIR:-}" ]]; then
+    refuse_value "POPH_E2E_MODELS_DIR" "$POPH_E2E_MODELS_DIR"
+fi
 
 run_self_check() {
     if [[ ! -d "$console_dir/node_modules" ]]; then
@@ -227,7 +320,11 @@ if [[ "$self_check" -eq 1 ]]; then
 fi
 
 if [[ "$build_only" -eq 1 ]]; then
-    fail "--build-only is not wired yet; refusing to pretend a build ran"
+    run_build
+    if [[ "$install_model" -eq 1 ]]; then
+        run_install_model "$binary_value"
+    fi
+    exit 0
 fi
 
 if [[ ! -d "$console_dir/node_modules" ]]; then
@@ -261,13 +358,20 @@ fi
 if [[ "$no_build" -eq 1 ]]; then
     export POPH_E2E_NO_BUILD=1
 fi
+if [[ -z "$binary_value" && -n "${POPH_E2E_BINARY:-}" ]]; then
+    binary_value="$POPH_E2E_BINARY"
+fi
 if [[ -n "$binary_value" ]]; then
+    binary_value="$(resolve_binary_path "$binary_value")"
     export POPH_E2E_BINARY="$binary_value"
-    printf 'console-e2e: binary recorded for the harness; build wiring is not part of this step\n' >&2
+    printf 'console-e2e: binary %s\n' "$binary_value"
 fi
 if [[ "$install_model" -eq 1 ]]; then
     export POPH_E2E_INSTALL_MODEL=1
-    printf 'console-e2e: install-model recorded for the harness; model wiring is not part of this step\n' >&2
+    if [[ -z "$binary_value" ]]; then
+        fail "--install-model needs --binary <path> or POPH_E2E_BINARY (build first with --build-only)"
+    fi
+    run_install_model "$binary_value"
 fi
 
 project_list=()
@@ -317,9 +421,9 @@ fi
 
 rc=0
 if [[ ${#play_args[@]} -gt 0 ]]; then
-    pnpm --dir "$console_dir" run e2e -- "${play_args[@]}" || rc=$?
+    pnpm --dir "$console_dir" exec playwright test -c playwright/playwright.config.ts "${play_args[@]}" || rc=$?
 else
-    pnpm --dir "$console_dir" run e2e || rc=$?
+    pnpm --dir "$console_dir" exec playwright test -c playwright/playwright.config.ts || rc=$?
 fi
 printf 'console-e2e: out %s\n' "$out_dir"
 printf 'console-e2e: html report %s/playwright-report/index.html\n' "$out_dir"
