@@ -35,6 +35,7 @@ export const conversation: Record<keyof typeof ptBRConversation, string> = {
     attachFile: "Attach file",
     send: "Send",
     sendAndTakeover: "Send and take over",
+    sendAndReopen: "Send and reopen",
     downloadAttachment: "Download",
     viewAttachment: "View",
     rightTabDetails: "Details",
@@ -93,6 +94,10 @@ export const conversation: Record<keyof typeof ptBRConversation, string> = {
     actionFailed: "The action did not complete. Try again.",
     closedComposerHint: "This conversation is closed. Reopen it to reply.",
     composerClosedPlaceholder: "Conversation closed — reopen to reply",
+    composerReopenPlaceholder: "Closed conversation — write to reopen it",
+    composerReopenHint:
+        "Sending reopens the conversation and assigns it to you. The AI does not reply while it is with you.",
+    reopenedAnnouncement: "Conversation reopened and assigned to you.",
     conflictReloading: "This conversation changed. Reload to continue.",
     conflictDraftPreserved: "Draft kept",
     conflictReload: "Reload",

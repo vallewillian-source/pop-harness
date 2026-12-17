@@ -102,6 +102,7 @@ export type SentMessage = {
     conversation: InboxConversation;
     transferred: boolean;
     repeated: boolean;
+    reopened?: boolean;
 };
 
 export type SendMessageInput = {

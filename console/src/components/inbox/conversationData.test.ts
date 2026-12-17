@@ -5,8 +5,10 @@ import type {
     ConversationTurn,
 } from "../../api/conversation";
 import {
+    AUTO_REOPEN_CHANNELS,
     authorName,
     authorTagKey,
+    canReopenBySending,
     conversationAbilities,
     conversationOwner,
     isAiActive,
@@ -82,6 +84,50 @@ describe("conversation abilities", () => {
     it("lets a manager assign another attendant", () => {
         expect(conversationAbilities("manager", true).canAssignOthers).toBe(true);
         expect(conversationAbilities("owner", true).canAssignOthers).toBe(true);
+    });
+});
+
+describe("reopen by sending", () => {
+    it("mirrors the server channel list exactly", () => {
+        expect([...AUTO_REOPEN_CHANNELS]).toEqual(["whatsapp", "site", "test"]);
+    });
+
+    it("lets owner, manager and operator reopen a closed WhatsApp conversation by sending", () => {
+        for (const role of ["owner", "manager", "operator"] as const) {
+            const abilities = conversationAbilities(role, true);
+            expect(canReopenBySending("closed", "whatsapp", abilities)).toBe(true);
+            expect(canReopenBySending("closed", "site", abilities)).toBe(true);
+            expect(canReopenBySending("closed", "test", abilities)).toBe(true);
+        }
+    });
+
+    it("never lets a viewer reopen by sending", () => {
+        const abilities = conversationAbilities("viewer", false);
+        expect(canReopenBySending("closed", "whatsapp", abilities)).toBe(false);
+    });
+
+    it("requires both replying and taking over", () => {
+        const writer = conversationAbilities("operator", true);
+        expect(
+            canReopenBySending("closed", "whatsapp", { ...writer, canReply: false }),
+        ).toBe(false);
+        expect(
+            canReopenBySending("closed", "whatsapp", { ...writer, canTakeover: false }),
+        ).toBe(false);
+    });
+
+    it("refuses channels outside the list", () => {
+        const abilities = conversationAbilities("owner", true);
+        for (const channel of ["internal", "assistant", "cli", "adapter", null, undefined]) {
+            expect(canReopenBySending("closed", channel, abilities)).toBe(false);
+        }
+    });
+
+    it("only applies to a closed conversation", () => {
+        const abilities = conversationAbilities("owner", true);
+        expect(canReopenBySending("open", "whatsapp", abilities)).toBe(false);
+        expect(canReopenBySending("transferred", "whatsapp", abilities)).toBe(false);
+        expect(canReopenBySending(null, "whatsapp", abilities)).toBe(false);
     });
 });
 

@@ -54,6 +54,7 @@ import {
     useInboxDepartments,
 } from "../../components/inbox/inboxData";
 import {
+    canReopenBySending,
     conversationAbilities,
     conversationOwner,
     isAiActive,
@@ -119,6 +120,7 @@ export function ConversationView() {
     const [actionError, setActionError] = useState<string | null>(null);
     const [sending, setSending] = useState(false);
     const [sendError, setSendError] = useState<string | null>(null);
+    const [reopenedAnnouncement, setReopenedAnnouncement] = useState(false);
     const [lastOutboxState, setLastOutboxState] = useState<string | null>(null);
     const [sendConflict, setSendConflict] = useState(false);
     const pendingClientId = useRef<{ id: string; text: string } | null>(null);
@@ -160,9 +162,18 @@ export function ConversationView() {
         conversation?.status ?? "",
         conversation?.assignee_id ?? null,
     );
+    const reopenOnSend = canReopenBySending(
+        conversation?.status ?? null,
+        conversation?.channel ?? null,
+        abilities,
+    );
     const turn = useRunningTurn(orgId, conversationId, aiActive);
     const streamingActive = turn !== null && turnIsStreaming(turn, messages.messages);
     const wasStreaming = useRef(false);
+
+    useEffect(() => {
+        setReopenedAnnouncement(false);
+    }, [conversationId]);
 
     useEffect(() => {
         if (conversation === null) return;
@@ -308,6 +319,7 @@ export function ConversationView() {
         pendingClientId.current = { id: clientMessageId, text: text };
         setSending(true);
         setSendError(null);
+        setReopenedAnnouncement(false);
         setSendConflict(false);
         try {
             const sent = await sendHumanMessage(orgId, conversationId, {
@@ -319,6 +331,7 @@ export function ConversationView() {
             versionRef.current = sent.conversation.version;
             messages.append(sent.message);
             detail.apply(sent.conversation);
+            if (sent.reopened === true) setReopenedAnnouncement(true);
             setLastOutboxState(sent.outbox.state);
             refresh();
             return true;
@@ -336,6 +349,7 @@ export function ConversationView() {
 
     const uploadFile: AttachmentUploadHandler = async (request) => {
         setSendError(null);
+        setReopenedAnnouncement(false);
         try {
             const sent = await uploadConversationFile({
                 orgId,
@@ -350,6 +364,7 @@ export function ConversationView() {
             versionRef.current = sent.conversation.version;
             messages.append(sent.message);
             detail.apply(sent.conversation);
+            if (sent.reopened === true) setReopenedAnnouncement(true);
             setLastOutboxState(sent.outbox.state);
             refresh();
         } catch (failure) {
@@ -536,9 +551,14 @@ export function ConversationView() {
                 {reactions.announcement}
             </p>
 
+            <p className="poph-visually-hidden" role="status" aria-live="polite">
+                {reopenedAnnouncement ? t("conversation.reopenedAnnouncement") : ""}
+            </p>
+
             <ConversationComposer
                 canReply={abilities.canReply}
                 closed={conversation.status === "closed"}
+                reopenOnSend={reopenOnSend}
                 aiActive={aiActive}
                 actorName={actorName}
                 sending={sending}

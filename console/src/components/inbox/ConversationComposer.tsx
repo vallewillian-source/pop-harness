@@ -75,6 +75,7 @@ function usesTouchKeyboard(): boolean {
 export type ConversationComposerProps = {
     canReply: boolean;
     closed: boolean;
+    reopenOnSend?: boolean;
     aiActive: boolean;
     actorName: string;
     sending: boolean;
@@ -98,6 +99,7 @@ async function unavailableUpload(): Promise<never> {
 export function ConversationComposer({
     canReply,
     closed,
+    reopenOnSend = false,
     aiActive,
     actorName,
     sending,
@@ -128,7 +130,7 @@ export function ConversationComposer({
     const draftRef = useRef(draft);
     draftRef.current = draft;
     const composerLabel = label ?? t("conversation.composerLabel");
-    const locked = !canReply || closed || sending;
+    const locked = !canReply || (closed && !reopenOnSend) || sending;
     const text = draft.trim();
     const characters = Array.from(draft).length;
     const bytes = messageByteLength(draft);
@@ -137,10 +139,10 @@ export function ConversationComposer({
         channel === "whatsapp" && characters > WHATSAPP_CUT_CHARS && !tooLong;
     const touch = useMemo(usesTouchKeyboard, []);
     const filesEnabled = channel === "whatsapp" || channel === "internal";
-    const attachEnabled = filesEnabled && canReply && !closed;
+    const attachEnabled = filesEnabled && canReply && (!closed || reopenOnSend);
     const attachDisabledReason = !filesEnabled
         ? t("conversation.attachUnavailable")
-        : closed
+        : closed && !reopenOnSend
           ? t("conversation.closedComposerHint")
           : !canReply
             ? (readOnlyHint ?? t("conversation.readOnlyHint"))
@@ -163,9 +165,14 @@ export function ConversationComposer({
         },
     });
     const queueEmpty = queue.items.length === 0;
+    const sendLabel = reopenOnSend
+        ? t("conversation.sendAndReopen")
+        : aiActive
+          ? t("conversation.sendAndTakeover")
+          : t("conversation.send");
     const canSend =
         canReply &&
-        !closed &&
+        (!closed || reopenOnSend) &&
         !sending &&
         !queue.uploading &&
         !tooLong &&
@@ -219,24 +226,30 @@ export function ConversationComposer({
     useAffordance({
         id: "inbox.send",
         kind: "commit",
-        label: aiActive ? t("conversation.sendAndTakeover") : t("conversation.send"),
+        label: sendLabel,
         dirty: text !== "" || !queueEmpty,
         enabled: canSend,
-        summary: aiActive ? t("conversation.sendAndTakeover") : t("conversation.send"),
+        summary: sendLabel,
         commit: { risk: "R2", destructive: false },
     });
 
     const resolvedHint =
-        !queueEmpty && queue.hasFiles && !queue.hasRejected && canReply && !closed
+        !queueEmpty &&
+        queue.hasFiles &&
+        !queue.hasRejected &&
+        canReply &&
+        (!closed || reopenOnSend)
             ? t("conversation.files.captionHint")
             : hint ??
-              (closed
-                  ? t("conversation.closedComposerHint")
-                  : !canReply
-                    ? (readOnlyHint ?? t("conversation.readOnlyHint"))
-                    : aiActive
-                      ? t("conversation.composerAssumeHint")
-                      : t("conversation.composerHumanHint", { name: actorName }));
+              (reopenOnSend && canReply
+                  ? t("conversation.composerReopenHint")
+                  : closed
+                    ? t("conversation.closedComposerHint")
+                    : !canReply
+                      ? (readOnlyHint ?? t("conversation.readOnlyHint"))
+                      : aiActive
+                        ? t("conversation.composerAssumeHint")
+                        : t("conversation.composerHumanHint", { name: actorName }));
 
     const submit = async () => {
         if (!canSend) return;
@@ -342,9 +355,11 @@ export function ConversationComposer({
                     aria-label={composerLabel}
                     placeholder={
                         placeholder ??
-                        (closed
-                            ? t("conversation.composerClosedPlaceholder")
-                            : t("conversation.composerPlaceholder"))
+                        (closed && reopenOnSend
+                            ? t("conversation.composerReopenPlaceholder")
+                            : closed
+                              ? t("conversation.composerClosedPlaceholder")
+                              : t("conversation.composerPlaceholder"))
                     }
                     onChange={(event) => setDraft(event.target.value)}
                     onKeyDown={keyDown}
@@ -403,7 +418,7 @@ export function ConversationComposer({
                     >
                         <IconSmile />
                     </SofaIconButton>
-                    {!closed && (
+                    {(!closed || reopenOnSend) && (
                         <SofaButton
                             type="submit"
                             variant="primary"
@@ -412,15 +427,9 @@ export function ConversationComposer({
                             icon={<IconSend size={14} aria-hidden="true" />}
                             loading={sending || queue.uploading}
                             disabled={!canSend}
-                            aria-label={
-                                aiActive
-                                    ? t("conversation.sendAndTakeover")
-                                    : t("conversation.send")
-                            }
+                            aria-label={sendLabel}
                         >
-                            <span className="poph-conv-composer__send-label">
-                                {aiActive ? t("conversation.sendAndTakeover") : t("conversation.send")}
-                            </span>
+                            <span className="poph-conv-composer__send-label">{sendLabel}</span>
                         </SofaButton>
                     )}
                 </div>
