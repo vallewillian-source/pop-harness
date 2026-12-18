@@ -6,8 +6,15 @@ export const whatsapp = {
     stepDevice: "Conecte o aparelho",
     wizardStep: "PASSO {step} DE 3",
     stepTest: "Teste",
-    chooseTitle: "Quem vai responder nesse WhatsApp?",
-    chooseDescription: "Escolha um assistente ativo para atender as mensagens recebidas.",
+    chooseTitle: "Quem vai atender nesse WhatsApp?",
+    chooseDescription:
+        "Escolha um assistente ativo ou receba as mensagens sem resposta automática.",
+    noAssistantOption: "Nenhum assistente",
+    noAssistantOptionMeta:
+        "As mensagens chegam em Conversas, na fila do departamento. Ninguém responde automaticamente.",
+    departmentLabel: "Departamento que recebe as conversas",
+    departmentRequired: "Escolha o departamento para continuar.",
+    connectWithoutAssistant: "Conectar sem assistente",
     createAssistant: "Criar novo assistente",
     noWhatsapp: "Sem WhatsApp ainda",
     alreadyUses: "Já usa {phone}",
@@ -52,12 +59,17 @@ export const whatsapp = {
         "O assistente só responde quem mandar mensagem depois da conexão.",
     connectedTitle: "WhatsApp conectado! · {phone}",
     connectedText: "O aparelho já está pronto e vinculado ao assistente {agent}.",
+    connectedTextNoAssistant:
+        "O aparelho está conectado sem assistente: as mensagens vão para a fila de {department}.",
     testTitle: "Faça um teste rápido antes de concluir",
     testDescription:
         "Envie uma mensagem para {phone} de outro celular ou envie um teste simulado abaixo.",
     testRealTitle: "Envie um teste de verdade",
     testRealText:
         "Pegue outro celular e envie uma mensagem para o número conectado {phone}. Se o assistente responder, o atendimento está funcionando.",
+    testRealTextNoAssistant:
+        "Pegue outro celular e envie uma mensagem para {phone}. Ela aparece em Conversas, na fila de {department}, sem resposta automática.",
+    openConversations: "Abrir Conversas",
     testSimulationTitle: "Simulação — não é enviada ao WhatsApp",
     testSimulationNote:
         "Aqui você conversa só com o assistente, dentro do Console. Nada do que escrever aqui vai para o WhatsApp.",
@@ -81,8 +93,10 @@ export const whatsapp = {
     ready: "TUDO PRONTO",
     connectedNumber: "Número conectado",
     summaryAssistant: "Assistente",
+    summaryNone: "Nenhum",
     summarySituation: "Situação",
     summaryAnswering: "Respondendo normalmente",
+    summaryReceiving: "Recebendo mensagens · sem resposta automática",
     summarySector: "Departamento padrão",
     finish: "Concluir e ir para Canais",
     connectErrorTitle: "Não consegui conectar o WhatsApp",

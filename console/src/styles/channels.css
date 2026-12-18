@@ -765,6 +765,40 @@
     white-space: nowrap;
 }
 
+.poph-ch-wiz__agent-meta--wrap {
+    overflow: visible;
+    white-space: normal;
+}
+
+.poph-ch-wiz__agent-icon {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--poph-line);
+    border-radius: 50%;
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
+    color: var(--poph-text-secondary);
+}
+
+.poph-ch-wiz__department {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.poph-ch-wiz__empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+}
+
+.poph-ch-wiz__real-actions {
+    display: flex;
+}
+
 .poph-ch-wiz__qr {
     display: flex;
     gap: 24px;

@@ -8,8 +8,15 @@ export const whatsapp: Record<keyof typeof ptBR_whatsapp, string> = {
     stepDevice: "Connect the device",
     wizardStep: "STEP {step} OF 3",
     stepTest: "Test",
-    chooseTitle: "Who will answer on this WhatsApp?",
-    chooseDescription: "Choose an active assistant to handle incoming messages.",
+    chooseTitle: "Who will handle this WhatsApp?",
+    chooseDescription:
+        "Pick an active assistant or receive messages without automatic replies.",
+    noAssistantOption: "No assistant",
+    noAssistantOptionMeta:
+        "Messages arrive in Conversations, in the department queue. Nobody replies automatically.",
+    departmentLabel: "Department that receives the conversations",
+    departmentRequired: "Choose the department to continue.",
+    connectWithoutAssistant: "Connect without an assistant",
     createAssistant: "Create new assistant",
     noWhatsapp: "No WhatsApp yet",
     alreadyUses: "Already uses {phone}",
@@ -54,12 +61,17 @@ export const whatsapp: Record<keyof typeof ptBR_whatsapp, string> = {
         "The assistant only answers people who message after the connection.",
     connectedTitle: "WhatsApp connected! · {phone}",
     connectedText: "The device is ready and linked to assistant {agent}.",
+    connectedTextNoAssistant:
+        "The device is connected without an assistant: messages go to the {department} queue.",
     testTitle: "Run a quick test before finishing",
     testDescription:
         "Send a message to {phone} from another phone or send a simulated test below.",
     testRealTitle: "Send a real test message",
     testRealText:
         "Take another phone and send a message to the connected number {phone}. If the assistant replies, service is working.",
+    testRealTextNoAssistant:
+        "Use another phone and send a message to {phone}. It shows up in Conversations, in the {department} queue, with no automatic reply.",
+    openConversations: "Open Conversations",
     testSimulationTitle: "Simulation — not sent to WhatsApp",
     testSimulationNote:
         "Here you talk only to the assistant, inside the Console. Nothing you write here goes to WhatsApp.",
@@ -83,8 +95,10 @@ export const whatsapp: Record<keyof typeof ptBR_whatsapp, string> = {
     ready: "ALL SET",
     connectedNumber: "Connected number",
     summaryAssistant: "Assistant",
+    summaryNone: "None",
     summarySituation: "Status",
     summaryAnswering: "Answering normally",
+    summaryReceiving: "Receiving messages · no automatic reply",
     summarySector: "Default department",
     finish: "Finish and go to Channels",
     connectErrorTitle: "I couldn't connect WhatsApp",
