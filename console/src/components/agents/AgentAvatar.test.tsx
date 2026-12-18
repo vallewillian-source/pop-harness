@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
-import { clearAgentAvatarCache } from "../../api/agentAvatars";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { clearAgentAvatarCache, invalidateAgentAvatar } from "../../api/agentAvatars";
 import { setToken } from "../../api/client";
 import { FakeServer } from "../../testing/server";
 import { AgentAvatar } from "./AgentAvatar";
@@ -114,5 +114,56 @@ describe("AgentAvatar", () => {
         expect(ringOf(view.container)).toBe("var(--poph-agent-ring-amber)");
         expect(server.callsFor("GET", "/avatar")).toHaveLength(1);
         expect(server.callsFor("GET", "/avatar")[0]?.url).toContain("/agents/ag_1/avatar?v=v1");
+    });
+
+    it("reloads the photo when the avatar is invalidated while it is loading", async () => {
+        const pending: Array<(response: Response) => void> = [];
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(
+                () =>
+                    new Promise<Response>((resolve) => {
+                        pending.push(resolve);
+                    }),
+            ),
+        );
+        const view = render(
+            <AgentAvatar
+                name="Bia Souza"
+                orgId="org_1"
+                agentId="ag_1"
+                avatarVersion="v1"
+                borderColor="amber"
+            />,
+        );
+        await waitFor(() => expect(pending).toHaveLength(1));
+
+        act(() => {
+            invalidateAgentAvatar("org_1", "ag_1");
+        });
+        await waitFor(() => expect(pending).toHaveLength(2));
+
+        const answer = (text: string) =>
+            ({
+                status: 200,
+                ok: true,
+                headers: new Headers({
+                    "cache-control": "private, max-age=3600, immutable",
+                    etag: `"${text}"`,
+                }),
+                text: async () => text,
+                json: async () => JSON.parse(text),
+                blob: async () => new Blob([text]),
+            }) as unknown as Response;
+
+        pending[1]?.(answer("new"));
+        await waitFor(() => {
+            expect(view.container.querySelector("img")).not.toBeNull();
+        });
+        expect(view.container.querySelector("img")?.getAttribute("src")).toBe("blob:agent-1");
+
+        pending[0]?.(answer("old"));
+        await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith("blob:agent-2"));
+        expect(view.container.querySelector("img")?.getAttribute("src")).toBe("blob:agent-1");
     });
 });

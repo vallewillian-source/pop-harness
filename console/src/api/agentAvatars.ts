@@ -34,9 +34,14 @@ type QueueItem = {
     cancel: () => void;
 };
 
+type InflightEntry = {
+    promise: Promise<AgentAvatarSource | null>;
+    cancel: () => void;
+};
+
 const cache = new Map<string, CacheEntry>();
 const failures = new Map<string, number>();
-const inflight = new Map<string, Promise<AgentAvatarSource | null>>();
+const inflight = new Map<string, InflightEntry>();
 const epochs = new Map<string, number>();
 const queue: QueueItem[] = [];
 const listeners = new Set<(event: AgentAvatarCacheEvent) => void>();
@@ -154,24 +159,40 @@ function pump(): void {
     }
 }
 
-function enqueue(task: () => Promise<AgentAvatarSource | null>): Promise<AgentAvatarSource | null> {
-    return new Promise((resolve) => {
-        const start = () => {
-            activeFetches += 1;
-            task()
-                .then((value) => resolve(value))
-                .catch(() => resolve(null))
-                .finally(() => {
-                    activeFetches -= 1;
-                    pump();
-                });
+function enqueue(task: () => Promise<AgentAvatarSource | null>): InflightEntry {
+    let cancelQueued: (() => void) | null = null;
+    const promise = new Promise<AgentAvatarSource | null>((resolve) => {
+        const item: QueueItem = {
+            start: () => {
+                activeFetches += 1;
+                task()
+                    .then((value) => resolve(value))
+                    .catch(() => resolve(null))
+                    .finally(() => {
+                        activeFetches -= 1;
+                        pump();
+                    });
+            },
+            cancel: () => resolve(null),
+        };
+        cancelQueued = () => {
+            const index = queue.indexOf(item);
+            if (index < 0) return;
+            queue.splice(index, 1);
+            item.cancel();
         };
         if (activeFetches < AGENT_AVATAR_MAX_CONCURRENCY) {
-            start();
+            item.start();
         } else {
-            queue.push({ start, cancel: () => resolve(null) });
+            queue.push(item);
         }
     });
+    return {
+        promise,
+        cancel: () => {
+            cancelQueued?.();
+        },
+    };
 }
 
 async function fetchAgentAvatar(
@@ -269,17 +290,20 @@ export async function requestAgentAvatarSource(
         }
     }
     const pending = inflight.get(key);
-    if (pending !== undefined) return pending;
+    if (pending !== undefined) return pending.promise;
     const expectedGeneration = generation;
     const expectedEpoch = epochOf(key);
-    const task = enqueue(() =>
+    const started = enqueue(() =>
         fetchAgentAvatar(key, request, version, expectedGeneration, expectedEpoch, cached),
     );
-    const promise = task.finally(() => {
-        if (inflight.get(key) === promise) inflight.delete(key);
-    });
-    inflight.set(key, promise);
-    return promise;
+    const entry: InflightEntry = {
+        promise: started.promise.finally(() => {
+            if (inflight.get(key) === entry) inflight.delete(key);
+        }),
+        cancel: started.cancel,
+    };
+    inflight.set(key, entry);
+    return entry.promise;
 }
 
 export function invalidateAgentAvatar(orgId: string, agentId: string): void {
@@ -289,6 +313,11 @@ export function invalidateAgentAvatar(orgId: string, agentId: string): void {
         if (!key.startsWith(prefix)) continue;
         bumpEpoch(key);
         failures.delete(key);
+        const pending = inflight.get(key);
+        if (pending !== undefined) {
+            inflight.delete(key);
+            pending.cancel();
+        }
         const entry = cache.get(key);
         if (entry !== undefined) {
             cache.delete(key);
@@ -339,15 +368,17 @@ export function useAgentAvatarSource(
             return;
         }
         let alive = true;
+        let sequence = 0;
         const request = { orgId, agentId, version: normalized };
         const load = () => {
+            const current = ++sequence;
             const peeked = peekAgentAvatarSource(request);
             if (peeked !== null) {
                 if (alive) setUrl(peeked.url);
                 return;
             }
             void requestAgentAvatarSource(request).then((source) => {
-                if (alive) setUrl(source?.url ?? null);
+                if (alive && current === sequence) setUrl(source?.url ?? null);
             });
         };
         load();
