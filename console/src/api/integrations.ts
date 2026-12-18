@@ -7,6 +7,8 @@ import type { TranslationKey } from "../i18n/catalog";
 export type Integration = {
     id: string;
     agent_id: string | null;
+    owner_kind?: "agent" | "member" | "none";
+    owner_actor_id?: string | null;
     kind: string;
     status: string;
     connection_state: string;
@@ -136,6 +138,7 @@ export type OrgIntegrationCreate = {
     kind: string;
     status?: IntegrationStatus;
     agent_id?: string | null;
+    owner_actor_id?: string | null;
     configuration?: Record<string, unknown>;
     secrets?: Record<string, string>;
 };
@@ -154,11 +157,13 @@ function orgBase(org: string): string {
 function orgIntegrationBody(data: {
     status?: IntegrationStatus;
     agent_id?: string | null;
+    owner_actor_id?: string | null;
     configuration?: Record<string, unknown>;
     secrets?: Record<string, string>;
 }): Record<string, unknown> {
     const body: Record<string, unknown> = {};
     if (data.agent_id !== undefined) body["agent_id"] = data.agent_id;
+    if (data.owner_actor_id !== undefined) body["owner_actor_id"] = data.owner_actor_id;
     if (data.status !== undefined) body["status"] = data.status;
     if (data.configuration !== undefined) body["config_json"] = data.configuration;
     if (data.secrets !== undefined && Object.keys(data.secrets).length > 0) {
@@ -167,9 +172,14 @@ function orgIntegrationBody(data: {
     return body;
 }
 
-export async function listOrgIntegrations(org: string): Promise<Integration[]> {
+export async function listOrgIntegrations(
+    org: string,
+    options: { owner?: string } = {},
+): Promise<Integration[]> {
+    const query = new URLSearchParams({ limit: String(LIMIT_INTEGRATION_LIST) });
+    if (options.owner !== undefined) query.set("owner_actor_id", options.owner);
     const response = await request<{ items: Integration[]; next_cursor?: string | null }>(
-        `${orgBase(org)}?limit=${LIMIT_INTEGRATION_LIST}`,
+        `${orgBase(org)}?${query.toString()}`,
     );
     return response.items;
 }

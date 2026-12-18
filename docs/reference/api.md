@@ -266,10 +266,10 @@ The Console and the scripts match by `code`, never by `message`.
 | GET/PATCH/DELETE | `/admin/v1/orgs/{org_id}/products/{product_id}` | scope of the org | `PATCH` requires `If-Match`; `DELETE` of a product that is in cart items asks for `force=true` (without it: 409 with `details.cart_items` and `details.carts`, nothing deleted; with it: deletes, and the items stay in the cart with the price recorded, as "product removed from the catalogue"). A product without a cart deletes without `force` |
 | GET/POST | `/admin/v1/orgs/{org_id}/departments` | scope of the org | |
 | GET/PATCH/DELETE | `/admin/v1/orgs/{org_id}/departments/{department_id}` | scope of the org | `PATCH` requires `If-Match` |
-| GET/POST | `/admin/v1/orgs/{org_id}/integrations` | scope of the org | list (`limit`/`cursor`) and create; the integration JSON carries `agent_id` (`null` without an assistant) |
-| GET/PATCH/DELETE | `/admin/v1/orgs/{org_id}/integrations/{integration_id}` | scope of the org | `PATCH` requires `If-Match`; `agent_id` accepts an active assistant id or `null` (with `config_json.department_id` when the organization has active departments) and re-points non-closed conversations and open Cases |
+| GET/POST | `/admin/v1/orgs/{org_id}/integrations` | scope of the org | list (`limit`/`cursor`, `owner_actor_id` filter) and create (`owner_actor_id` requires the manager authority); the integration JSON carries `agent_id`, `owner_kind` and `owner_actor_id` |
+| GET/PATCH/DELETE | `/admin/v1/orgs/{org_id}/integrations/{integration_id}` | scope of the org | `PATCH` requires `If-Match`; `agent_id` accepts an active assistant id or `null` (with `config_json.department_id` when the organization has active departments) and re-points non-closed conversations and open Cases; `owner_actor_id` is refused |
 | POST/GET/POST | `…/orgs/{org_id}/integrations/{integration_id}/whatsapp/{qrcode,state,disconnect}` | scope of the org | pairing, state and disconnection; `If-Match` on both writes |
-| GET/POST | `…/agents/{agent_id}/integrations` | scope of the org | per-agent list and create; the routes are unchanged and their JSON also carries `agent_id` |
+| GET/POST | `…/agents/{agent_id}/integrations` | scope of the org | per-agent list and create; the routes are unchanged and their JSON also carries `agent_id`, `owner_kind` and `owner_actor_id` |
 | POST/GET/POST | `…/agents/{agent_id}/integrations/{integration_id}/whatsapp/{qrcode,state,disconnect}` | scope of the org | pairing, state and disconnection; `If-Match` on both writes |
 | GET | `…/agents/{agent_id}/files/{file_id}/content` | scope of the org | bytes of the library file (`Content-Type` recorded, `Content-Disposition` with the name, sha256 in `x-content-sha256`) |
 | GET | `…/agents/{agent_id}/test-chat/{conversation_id}/messages/{message_id}/attachments/{attachment_id}/content` | scope of the org | bytes of the attachment of a test chat message |
@@ -1471,11 +1471,38 @@ the same organization. A reserved, foreign or unknown agent answers `404 not_fou
 `agent_id`, which is `null` when the channel has no assistant and the assistant id otherwise; the anchor id never
 leaves the API. A WhatsApp `kind` spelling with spaces or another case is trimmed and stored as `whatsapp`.
 
-WhatsApp configuration accepts `department_id` only on a channel without an assistant; with an assistant it
-answers `422 validation_error`. The department must be an `active` department of the same organization, otherwise
-`422 validation_error`. A channel without an assistant that omits `department_id`, while the organization has at
-least one active department, answers `422 department_required` (`details.field: "department_id"`); with no active
-department it is accepted without a department. `department_id: null` is treated as absent.
+**Owner of a channel.** Every integration JSON response (org and per-agent routes) also carries `owner_kind`
+(`agent` when an assistant answers it, `member` when an internal user owns it and `none` when it has no assistant
+and no owner) and `owner_actor_id` (`user:<id>` when a member owns it, `null` otherwise); `agent_id` stays `null`
+on a member-owned channel. `POST /admin/v1/orgs/{org_id}/integrations` accepts `owner_actor_id`: omitted or `null`
+creates a channel without a member owner under the rules above; a string creates a channel owned by that internal
+user and requires the manager authority (`manager`, `admin`, `owner`, platform or org token; `operator` and
+`viewer` answer `403 forbidden`), without changing the authority of an ownerless creation. The value is trimmed
+and must have 1 to 200 characters (`422 validation_error` on `owner_actor_id`); a non-string value answers
+`422 validation_error` on `owner_actor_id`; an offboarded actor answers `409 conflict`. The Harness has no member
+directory, so any non-offboarded actor id within that format is accepted. A member-owned channel points to the
+reserved `no-assistant` anchor, resolved in the same write transaction as the `owner_actor_id`; nothing is written
+on a refusal. `owner_actor_id` is mutually exclusive with a non-null `agent_id` (`422 validation_error` on
+`owner_actor_id`) and with a `department_id` key in `config_json`, even `null` (`422 validation_error` on
+`department_id`). A member-owned channel needs no department: `department_required` does not apply to it. `PATCH`
+refuses `owner_actor_id` with `422 validation_error` on `owner_actor_id`; the per-agent create route refuses it
+with `422 validation_error` on `owner_actor_id` too.
+
+The org list accepts `owner_actor_id` as a query filter (`GET /admin/v1/orgs/{org_id}/integrations?owner_actor_id=`):
+it returns only the integrations of the organization whose `owner_actor_id` equals the trimmed value, combined
+with `limit`/`cursor` pagination. An unknown value returns an empty page; an empty value answers
+`400 validation_error` on `owner_actor_id`. Another organization's integrations are never listed, filtered or not.
+The API does not refuse a phone number already connected in another channel, whether that channel belongs to an
+assistant, to no assistant or to another member: there is no backend duplicate-number guard, and the Console
+detects the duplicate number and warns instead.
+
+WhatsApp configuration accepts `department_id` only on a channel without an assistant and without a member owner;
+with an assistant or a member owner it answers `422 validation_error` (a member-owned channel rejects the key even
+as `null`). The department must be an `active` department of the same organization, otherwise
+`422 validation_error`. A channel without an assistant and without a member owner that omits `department_id`,
+while the organization has at least one active department, answers `422 department_required`
+(`details.field: "department_id"`); with no active department it is accepted without a department.
+`department_id: null` is treated as absent.
 
 **Changing the assistant (`PATCH` of the org route).** The org `PATCH` accepts `agent_id`: omitted keeps the
 current assistant; a string attaches an `active`, non-reserved assistant of the same organization; `null` targets

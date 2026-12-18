@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use super::members::{Authority, authority_of};
 use super::{ListJson, PageQuery, if_match_version, next_cursor};
 use crate::{
     auth::Identity,
@@ -22,8 +23,8 @@ use axum::{
     http::{HeaderMap, StatusCode},
 };
 use poph_store::{
-    AdminIntegration, IntegrationAgentChange, IntegrationChange, IntegrationOwner, Page, Status,
-    StoreError,
+    AdminIntegration, IntegrationAgentChange, IntegrationChange, IntegrationOwner, LIMIT_ACTOR_ID,
+    Page, Status, StoreError,
 };
 use poph_types::{AgentId, DepartmentId, DomainError, IntegrationId, Manifest, OrgId};
 use serde::{Deserialize, Serialize};
@@ -69,6 +70,10 @@ pub struct IntegrationData {
     #[schema(value_type = Option<String>)]
     #[serde(default, deserialize_with = "present_value")]
     agent_id: Option<Value>,
+    #[doc = " Internal user (`user:<id>`) that owns the channel. Accepted only on the org `POST`: the value is trimmed and requires 1 to 200 characters, an actor that is not offboarded and the manager authority. Mutually exclusive with a non-null `agent_id` and with a `department_id` key in `config_json`. The per-agent routes and `PATCH` refuse it."]
+    #[schema(value_type = Option<String>)]
+    #[serde(default, deserialize_with = "present_value")]
+    owner_actor_id: Option<Value>,
 }
 
 fn present_value<'de, D>(deserializer: D) -> Result<Option<Value>, D::Error>
@@ -85,6 +90,10 @@ pub struct IntegrationJson {
     pub id: String,
     #[doc = " Assistant id, or `null` when the channel has no assistant."]
     pub agent_id: Option<String>,
+    #[doc = " Owner kind of the channel: `agent` when an assistant answers it, `member` when an internal user owns it and `none` when it has no assistant and no owner."]
+    pub owner_kind: String,
+    #[doc = " Internal user (`user:<id>`) that owns the channel, or `null` when no member owns it."]
+    pub owner_actor_id: Option<String>,
     #[doc = " Integration kind."]
     pub kind: String,
     #[doc = " Integration status: `active`, `inactive` or `archived`."]
@@ -148,6 +157,8 @@ pub(super) fn reject_reserved_agent(
 }
 
 fn value(v: AdminIntegration, key: Option<&CipherKey>) -> IntegrationJson {
+    let owner_kind = v.owner_kind().to_owned();
+    let owner_actor_id = v.owner_actor_id.clone();
     let filled = match (&v.encrypted_secrets, key) {
         (None, _) => Some(Vec::<String>::new()),
         (Some(_), None) => None,
@@ -159,6 +170,8 @@ fn value(v: AdminIntegration, key: Option<&CipherKey>) -> IntegrationJson {
     IntegrationJson {
         id: v.id,
         agent_id: v.has_assistant.then(|| v.agent_id.to_string()),
+        owner_kind,
+        owner_actor_id,
         kind: v.kind,
         status: v.status,
         connection_state: v.connection_state,
@@ -235,6 +248,59 @@ fn canonical_kind(kind: &str) -> String {
 
 const WHATSAPP_DEPARTMENT_FIELD: &str = "department_id";
 const WHATSAPP_PHONE_FIELD: &str = "phone";
+const OWNER_ACTOR_FIELD: &str = "owner_actor_id";
+
+fn parse_owner_value(value: Option<&Value>) -> Result<Option<String>, ApiError> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(raw)) => Ok(Some(raw.clone())),
+        Some(_) => Err(unprocessable(OWNER_ACTOR_FIELD, "must be text or null")),
+    }
+}
+
+fn reject_owner_department(configuration: Option<&Value>) -> Result<(), ApiError> {
+    if configuration
+        .and_then(Value::as_object)
+        .is_some_and(|map| map.contains_key(WHATSAPP_DEPARTMENT_FIELD))
+    {
+        return Err(unprocessable(
+            WHATSAPP_DEPARTMENT_FIELD,
+            "a channel owned by a member does not accept a department",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_owner_actor(e: &ServerState, org: OrgId, raw: &str) -> Result<String, ApiError> {
+    let clean = raw.trim();
+    if clean.is_empty() || clean.chars().count() > LIMIT_ACTOR_ID {
+        return Err(unprocessable_field(
+            OWNER_ACTOR_FIELD.to_owned(),
+            format!("provide 1 to {LIMIT_ACTOR_ID} characters"),
+        ));
+    }
+    if e.store
+        .actor_offboarding()
+        .state(org, clean)?
+        .is_some_and(|state| state.inactive_at.is_some())
+    {
+        return Err(ApiError::conflict(
+            "the actor was offboarded and waits for a new authenticated session",
+        ));
+    }
+    Ok(clean.to_owned())
+}
+
+fn owner_filter(value: Option<&str>) -> Result<Option<String>, ApiError> {
+    match value.map(str::trim) {
+        None => Ok(None),
+        Some("") => Err(ApiError::validation(
+            "owner_actor_id",
+            "provide a non-empty `owner_actor_id`",
+        )),
+        Some(text) => Ok(Some(text.to_owned())),
+    }
+}
 
 fn unprocessable(field: &'static str, reason: impl Into<String>) -> ApiError {
     let field: String = field.to_owned();
@@ -758,18 +824,31 @@ pub async fn show(
     )))
 }
 
-#[utoipa::path(operation_id = "org_integrations_list", get,path="/admin/v1/orgs/{org_id}/integrations",tag="integrations",params(("org_id"=String,Path),("limit"=Option<u32>,Query),("cursor"=Option<String>,Query)),security(("bearer"=[])),responses((status=200,description="Integrations of the organization",body=ListJson<IntegrationJson>),(status=403,description="Identity of another organization",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "org_integrations_list", get,path="/admin/v1/orgs/{org_id}/integrations",tag="integrations",params(("org_id"=String,Path),("owner_actor_id"=Option<String>,Query,description="Only integrations owned by this internal user (`user:<id>`); empty answers `400 validation_error`"),("limit"=Option<u32>,Query),("cursor"=Option<String>,Query)),security(("bearer"=[])),responses((status=200,description="Integrations of the organization",body=ListJson<IntegrationJson>),(status=400,description="Invalid `owner_actor_id` or pagination parameters",body=crate::error::ErrorResponse),(status=403,description="Identity of another organization",body=crate::error::ErrorResponse)))]
 pub async fn org_list(
     State(e): State<ServerState>,
     ident: Identity,
     Path(c): Path<OrgPathParams>,
-    query: Result<Query<PageQuery>, QueryRejection>,
+    query: Result<Query<OrgIntegrationsQuery>, QueryRejection>,
 ) -> Result<Json<ListJson<IntegrationJson>>, ApiError> {
     let org = org_id(&c.org_id, &ident)?;
     let Query(q) = query.map_err(|_| ApiError::invalid("invalid pagination parameters"))?;
-    let page = q.page()?;
-    let items = e.store.list_org_integrations(org, page, None)?;
+    let page = PageQuery {
+        limit: q.limit,
+        cursor: q.cursor,
+    }
+    .page()?;
+    let owner = owner_filter(q.owner_actor_id.as_deref())?;
+    let items = e.store.list_org_integrations(org, page, owner.as_deref())?;
     Ok(Json(page_json(&e, page, items)))
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct OrgIntegrationsQuery {
+    limit: Option<u32>,
+    cursor: Option<String>,
+    #[serde(rename = "owner_actor_id")]
+    owner_actor_id: Option<String>,
 }
 
 #[utoipa::path(operation_id = "org_integrations_show", get,path="/admin/v1/orgs/{org_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("integration_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Integration",body=IntegrationJson),(status=404,description="Integration not found in the org",body=crate::error::ErrorResponse)))]
@@ -905,6 +984,7 @@ async fn create_integration(
     ident: &Identity,
     org: OrgId,
     agent: Option<AgentId>,
+    owner: Option<String>,
     d: IntegrationData,
 ) -> Result<(StatusCode, Json<IntegrationJson>), ApiError> {
     if d.connection_state.is_some() {
@@ -912,6 +992,13 @@ async fn create_integration(
             "connection_state",
             "not allowed at creation",
         ));
+    }
+    let member_owner = match owner {
+        Some(raw) => Some(validate_owner_actor(e, org, &raw)?),
+        None => None,
+    };
+    if member_owner.is_some() {
+        reject_owner_department(d.config_json.as_ref())?;
     }
     let raw_kind = d
         .kind
@@ -926,12 +1013,12 @@ async fn create_integration(
     } else {
         None
     };
-    let department = if whatsapp {
+    let department = if whatsapp && member_owner.is_none() {
         whatsapp_department(d.config_json.as_ref())?
     } else {
         None
     };
-    if whatsapp {
+    if whatsapp && member_owner.is_none() {
         validate_department(e, org, agent.is_some(), department)?;
     }
     let (configuration, secrets) = match kind_manifest(e, &kind).await? {
@@ -965,25 +1052,40 @@ async fn create_integration(
         check_instance_name(e, org, instance, None)?;
         provision_whatsapp(e, instance).await?;
     }
-    let v = match agent {
-        Some(agent_id) => e.store.create_integration_with_config(
+    let created = match (agent, member_owner) {
+        (Some(agent_id), _) => e.store.create_integration_with_config(
             org,
             agent_id,
             kind,
             status,
             configuration,
             secrets,
-        )?,
-        None => e.store.create_org_integration(
+        ),
+        (None, Some(actor)) => e.store.create_org_integration(
+            org,
+            IntegrationOwner::Member(actor),
+            kind,
+            status,
+            configuration,
+            secrets,
+        ),
+        (None, None) => e.store.create_org_integration(
             org,
             IntegrationOwner::None,
             kind,
             status,
             configuration,
             secrets,
-        )?,
+        ),
     };
     drop(name_guard);
+    let v = match created {
+        Ok(v) => v,
+        Err(StoreError::Domain(DomainError::Validation { field, reason })) => {
+            return Err(unprocessable(field, reason));
+        }
+        Err(error) => return Err(error.into()),
+    };
     super::audit::register(e, ident, Some(org), "create", "integration", v.id.clone())?;
     Ok((
         StatusCode::CREATED,
@@ -1001,16 +1103,22 @@ pub async fn create(
     let (org, agent_id) = ids(&c.org_id, &c.agent_id, &ident)?;
     reject_reserved_agent(&e.store, org, agent_id)?;
     let Json(d) = body.map_err(|_| ApiError::invalid("invalid integration JSON body"))?;
+    if d.owner_actor_id.is_some() {
+        return Err(unprocessable(
+            OWNER_ACTOR_FIELD,
+            "create a channel owned by a member on the org route",
+        ));
+    }
     if d.agent_id.is_some() {
         return Err(unprocessable(
             "agent_id",
             "the assistant is defined by the route",
         ));
     }
-    create_integration(&e, &ident, org, Some(agent_id), d).await
+    create_integration(&e, &ident, org, Some(agent_id), None, d).await
 }
 
-#[utoipa::path(operation_id = "org_integrations_create", post,path="/admin/v1/orgs/{org_id}/integrations",tag="integrations",params(("org_id"=String,Path)),security(("bearer"=[])),request_body=IntegrationData,responses((status=201,description="Integration created; `agent_id` is `null` when the channel has no assistant",body=IntegrationJson),(status=404,description="Assistant not found in the org or reserved",body=crate::error::ErrorResponse),(status=422,description="Invalid configuration or department (`department_required`)",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "org_integrations_create", post,path="/admin/v1/orgs/{org_id}/integrations",tag="integrations",params(("org_id"=String,Path)),security(("bearer"=[])),request_body=IntegrationData,responses((status=201,description="Integration created; `agent_id` is `null` when the channel has no assistant; `owner_kind` is `agent`, `member` or `none`",body=IntegrationJson),(status=403,description="Creating a channel owned by a member requires the manager authority",body=crate::error::ErrorResponse),(status=404,description="Assistant not found in the org or reserved",body=crate::error::ErrorResponse),(status=409,description="The member owner was offboarded or an instance name conflict",body=crate::error::ErrorResponse),(status=422,description="Invalid configuration, department (`department_required`), `owner_actor_id` (format, type or mutually exclusive with `agent_id`) or a department on a member-owned channel",body=crate::error::ErrorResponse)))]
 pub async fn org_create(
     State(e): State<ServerState>,
     ident: Identity,
@@ -1019,6 +1127,14 @@ pub async fn org_create(
 ) -> Result<(StatusCode, Json<IntegrationJson>), ApiError> {
     let org = org_id(&c.org_id, &ident)?;
     let Json(d) = body.map_err(|_| ApiError::invalid("invalid integration JSON body"))?;
+    if !matches!(d.owner_actor_id, None | Some(Value::Null))
+        && authority_of(&e, &ident) != Authority::Manager
+    {
+        return Err(ApiError::forbidden(
+            "only a manager creates a channel owned by a member",
+        ));
+    }
+    let owner = parse_owner_value(d.owner_actor_id.as_ref())?;
     let agent = match d.agent_id.as_ref() {
         None | Some(Value::Null) => None,
         Some(Value::String(raw)) => {
@@ -1031,7 +1147,13 @@ pub async fn org_create(
         }
         Some(_) => return Err(unprocessable("agent_id", "must be text or null")),
     };
-    create_integration(&e, &ident, org, agent, d).await
+    if owner.is_some() && agent.is_some() {
+        return Err(unprocessable(
+            OWNER_ACTOR_FIELD,
+            "mutually exclusive with `agent_id`",
+        ));
+    }
+    create_integration(&e, &ident, org, agent, owner, d).await
 }
 
 async fn update_integration(
@@ -1045,6 +1167,12 @@ async fn update_integration(
 ) -> Result<Json<IntegrationJson>, ApiError> {
     let version = if_match_version(&h, "integration")?;
     let Json(d) = body.map_err(|_| ApiError::invalid("invalid integration JSON body"))?;
+    if d.owner_actor_id.is_some() {
+        return Err(unprocessable(
+            OWNER_ACTOR_FIELD,
+            "changing the owner of a channel is not supported",
+        ));
+    }
     let requested_agent: Option<Option<AgentId>> = match (scope, d.agent_id.as_ref()) {
         (IntegrationScope::Agent(_), Some(_)) => {
             return Err(unprocessable(
@@ -1089,6 +1217,10 @@ async fn update_integration(
             existing.version,
         ));
     }
+    let member_owned = existing.owner_actor_id.is_some();
+    if member_owned {
+        reject_owner_department(d.config_json.as_ref())?;
+    }
     let is_whatsapp = whatsapp_kind(&existing.kind);
     if is_whatsapp {
         reject_unauthorized_whatsapp_configuration(d.config_json.as_ref())?;
@@ -1100,7 +1232,7 @@ async fn update_integration(
         None
     };
     let mut department = None;
-    if is_whatsapp {
+    if is_whatsapp && !member_owned {
         if agent_changing {
             let requested = whatsapp_department(d.config_json.as_ref())?;
             validate_department(e, org, target_has_assistant, requested)?;
@@ -1362,7 +1494,7 @@ pub async fn update(
     .await
 }
 
-#[utoipa::path(operation_id = "org_integrations_update", patch,path="/admin/v1/orgs/{org_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=IntegrationData,responses((status=200,description="Integration changed; `agent_id` is `null` when the channel has no assistant. Changing `agent_id` re-points the non-closed conversations and open Cases of the integration in the same transaction",body=IntegrationJson),(status=404,description="Integration not found in the org",body=crate::error::ErrorResponse),(status=412,description="Conflict",body=crate::error::ErrorResponse),(status=422,description="Invalid configuration, department (`department_required`) or `agent_id`",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "org_integrations_update", patch,path="/admin/v1/orgs/{org_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=IntegrationData,responses((status=200,description="Integration changed; `agent_id` is `null` when the channel has no assistant. Changing `agent_id` re-points the non-closed conversations and open Cases of the integration in the same transaction",body=IntegrationJson),(status=404,description="Integration not found in the org",body=crate::error::ErrorResponse),(status=412,description="Conflict",body=crate::error::ErrorResponse),(status=422,description="Invalid configuration, department (`department_required`), `agent_id` or `owner_actor_id` (owner change is not accepted on this route)",body=crate::error::ErrorResponse)))]
 pub async fn org_update(
     State(e): State<ServerState>,
     ident: Identity,

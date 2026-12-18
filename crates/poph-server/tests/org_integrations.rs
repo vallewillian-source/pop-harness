@@ -11,6 +11,9 @@ use axum::Router;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_evolution::webhook::SECRET_HEADER;
 use poph_server::CipherKey;
 use poph_server::ServerState;
@@ -19,19 +22,84 @@ use poph_store::{
     AgentChange, ConversationStatus, DepartmentChange, IntegrationOwner, NewAgent, NewConversation,
     NewDepartment, NewOrg, Status, Store,
 };
-use poph_types::config::{EvolutionConfig, GlobalTokenConfig};
+use poph_types::config::{
+    AuthLevel, AuthMode, EvolutionConfig, ExternalAuthConfig, GlobalTokenConfig,
+};
 use poph_types::{
     AgentId, ConversationId, DeclaredPlugin, DepartmentId, HarnessConfig, IntegrationId, OrgId,
     Secret,
 };
 use rand_core::OsRng;
 use reqwest::{Client, Method};
+use ring::signature::KeyPair as _;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
 const GLOBAL_TOKEN: &str = "pophg_test-global-csa04";
 const EVO_KEY: &str = "csa04-evolution-key";
 const PERMISSIVE_KIND: &str = "permissive";
+const ISSUER: &str = "https://auth.example.test";
+const AUDIENCE: &str = "test-harness";
+const TENANT_A: &str = "tenant-org-a";
+const TENANT_B: &str = "tenant-org-b";
+const TENANT_C: &str = "tenant-org-c";
+
+struct Signer {
+    key: EncodingKey,
+    kid: String,
+    public: String,
+}
+
+impl Signer {
+    fn new(kid: &str) -> Self {
+        let random = ring::rand::SystemRandom::new();
+        let document = ring::signature::Ed25519KeyPair::generate_pkcs8(&random).expect("keypair");
+        let pair =
+            ring::signature::Ed25519KeyPair::from_pkcs8(document.as_ref()).expect("ed25519 pair");
+        Self {
+            key: EncodingKey::from_ed_der(document.as_ref()),
+            kid: kid.to_owned(),
+            public: URL_SAFE_NO_PAD.encode(pair.public_key().as_ref()),
+        }
+    }
+
+    fn jwks_document(&self) -> Vec<u8> {
+        serde_json::to_vec(&json!({
+            "keys": [{
+                "kty": "OKP",
+                "crv": "Ed25519",
+                "alg": "EdDSA",
+                "kid": self.kid,
+                "x": self.public,
+            }]
+        }))
+        .expect("jwks")
+    }
+
+    fn token(&self, subject: &str, tenant: &str, roles: &[&str]) -> String {
+        let now = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .expect("clock")
+            .as_secs() as i64;
+        let claims = json!({
+            "iss": ISSUER,
+            "aud": [AUDIENCE],
+            "sub": subject,
+            "org_id": tenant,
+            "roles": roles,
+            "scope": [],
+            "sid": "sid_01",
+            "amr": ["pwd"],
+            "jti": "jti_01",
+            "iat": now,
+            "nbf": now - 30,
+            "exp": now + 300,
+        });
+        let mut header = Header::new(Algorithm::EdDSA);
+        header.kid = Some(self.kid.clone());
+        encode(&header, &claims, &self.key).expect("token")
+    }
+}
 
 fn write_permissive_plugin(folder: &StdPath, kind: &str) -> PathBuf {
     let manifest = json!({
@@ -399,6 +467,7 @@ struct Scenario {
     config: HarnessConfig,
     evolution_url: String,
     cipher: Option<CipherKey>,
+    signer: Signer,
     evo: FakeEvolution,
     disable: Option<oneshot::Sender<()>>,
 }
@@ -486,6 +555,9 @@ impl Scenario {
             PERMISSIVE_KIND
         };
         let plugin_script = write_permissive_plugin(&folder, plugin_kind);
+        let signer = Signer::new("key-1");
+        let jwks = folder.join("jwks.json");
+        fs::write(&jwks, signer.jwks_document()).expect("jwks file");
 
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("data");
@@ -494,6 +566,21 @@ impl Scenario {
             label: "test".to_owned(),
             hash: hash_argon2(GLOBAL_TOKEN),
         }];
+        config.auth.mode = AuthMode::TokenAndExternal;
+        config.auth.external = ExternalAuthConfig {
+            issuer: ISSUER.to_owned(),
+            audience: AUDIENCE.to_owned(),
+            jwks_file: Some(jwks),
+            clock_skew_seconds: 60,
+            levels: BTreeMap::from([
+                ("viewer".to_owned(), AuthLevel::Read),
+                ("operator".to_owned(), AuthLevel::Write),
+                ("manager".to_owned(), AuthLevel::Write),
+                ("admin".to_owned(), AuthLevel::Admin),
+                ("owner".to_owned(), AuthLevel::Admin),
+            ]),
+            ..ExternalAuthConfig::default()
+        };
         config.evolution = Some(EvolutionConfig {
             url_base: url.clone(),
             webhook_base_url: webhook.then(|| "http://harness.test".to_owned()),
@@ -512,29 +599,38 @@ impl Scenario {
         let store = Arc::new(Store::open(&config).expect("opens the database"));
         let org_a = store
             .orgs()
-            .create(NewOrg {
-                name: "Org A".to_owned(),
-                slug: "org-a".to_owned(),
-                config_json: String::new(),
-            })
+            .create_with_external_tenant(
+                NewOrg {
+                    name: "Org A".to_owned(),
+                    slug: "org-a".to_owned(),
+                    config_json: String::new(),
+                },
+                Some(TENANT_A.to_owned()),
+            )
             .expect("org A")
             .id;
         let org_b = store
             .orgs()
-            .create(NewOrg {
-                name: "Org B".to_owned(),
-                slug: "org-b".to_owned(),
-                config_json: String::new(),
-            })
+            .create_with_external_tenant(
+                NewOrg {
+                    name: "Org B".to_owned(),
+                    slug: "org-b".to_owned(),
+                    config_json: String::new(),
+                },
+                Some(TENANT_B.to_owned()),
+            )
             .expect("org B")
             .id;
         let org_c = store
             .orgs()
-            .create(NewOrg {
-                name: "Org C".to_owned(),
-                slug: "org-c".to_owned(),
-                config_json: String::new(),
-            })
+            .create_with_external_tenant(
+                NewOrg {
+                    name: "Org C".to_owned(),
+                    slug: "org-c".to_owned(),
+                    config_json: String::new(),
+                },
+                Some(TENANT_C.to_owned()),
+            )
             .expect("org C")
             .id;
         let department_a = store
@@ -692,6 +788,7 @@ impl Scenario {
             config: stored_config,
             evolution_url,
             cipher,
+            signer,
             evo,
             disable: Some(disable),
         };
@@ -759,6 +856,10 @@ impl Scenario {
 
     fn org_whatsapp(&self, org: OrgId, id: IntegrationId, end: &str) -> String {
         format!("/admin/v1/orgs/{org}/integrations/{id}/whatsapp/{end}")
+    }
+
+    fn external_token(&self, tenant: &str, subject: &str, roles: &[&str]) -> String {
+        self.signer.token(subject, tenant, roles)
     }
 
     fn shared_declaration(&self) -> (IntegrationId, IntegrationId, String) {
@@ -6639,4 +6740,795 @@ async fn premature_same_name_patch_does_not_restore_released_binding() {
 #[tokio::test]
 async fn premature_omitted_name_patch_does_not_restore_released_binding() {
     assert_premature_binding_rejected("premature-omitted-name", false).await;
+}
+
+fn id_of_body(body: &Value) -> IntegrationId {
+    body["id"]
+        .as_str()
+        .expect("integration id")
+        .parse()
+        .expect("integration id")
+}
+
+fn integrations_count(c: &Scenario, org: OrgId) -> usize {
+    c.store
+        .list_org_integrations(org, poph_store::Page::with_limit(200), None)
+        .expect("lists integrations")
+        .len()
+}
+
+fn list_owner_query(org: OrgId, query: &str) -> String {
+    format!("/admin/v1/orgs/{org}/integrations?{query}")
+}
+
+#[tokio::test]
+async fn member_owned_channel_is_created_with_owner_fields_and_filtered_listing() {
+    let c = Scenario::new("owner-create").await;
+    let manager = c.external_token(TENANT_A, "mgr_alice", &["manager"]);
+    let route = c.org_integrations(c.org_a);
+    let created = c
+        .ask(
+            Method::POST,
+            &route,
+            &manager,
+            Some(json!({
+                "kind": "whatsapp",
+                "owner_actor_id": "user:alice",
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.raw);
+    assert_eq!(created.body["owner_kind"], "member");
+    assert_eq!(created.body["owner_actor_id"], "user:alice");
+    assert_eq!(created.body["agent_id"], Value::Null);
+    assert_eq!(created.body["configuration"], json!({}));
+    let alice_one = id_of_body(&created.body);
+    let stored = c
+        .store
+        .get_org_integration(c.org_a, alice_one)
+        .expect("reads the created integration");
+    assert_eq!(stored.owner_actor_id.as_deref(), Some("user:alice"));
+    assert_eq!(stored.owner_kind(), "member");
+    let channel = c
+        .store
+        .channel_integration(c.org_a, alice_one)
+        .expect("reads the channel")
+        .expect("channel exists");
+    assert_eq!(channel.owner_kind(), "member");
+    assert_eq!(channel.owner_actor_id.as_deref(), Some("user:alice"));
+    assert_eq!(channel.department_id, None);
+
+    let shown = c
+        .ask(
+            Method::GET,
+            &c.org_integration(c.org_a, alice_one),
+            &c.token_a,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(shown.status, StatusCode::OK, "{}", shown.raw);
+    assert_eq!(shown.body["owner_kind"], "member");
+    assert_eq!(shown.body["owner_actor_id"], "user:alice");
+    assert_eq!(shown.body["agent_id"], Value::Null);
+
+    let mut alice_ids = vec![alice_one];
+    for _ in 0..2 {
+        let extra = c
+            .ask(
+                Method::POST,
+                &route,
+                &manager,
+                Some(json!({ "kind": "whatsapp", "owner_actor_id": "user:alice" })),
+                None,
+            )
+            .await;
+        assert_eq!(extra.status, StatusCode::CREATED, "{}", extra.raw);
+        alice_ids.push(id_of_body(&extra.body));
+    }
+    let bob = c
+        .ask(
+            Method::POST,
+            &route,
+            &manager,
+            Some(json!({ "kind": "whatsapp", "owner_actor_id": "user:bob" })),
+            None,
+        )
+        .await;
+    assert_eq!(bob.status, StatusCode::CREATED, "{}", bob.raw);
+    let bob_id = id_of_body(&bob.body);
+    let assisted = c
+        .ask(
+            Method::POST,
+            &route,
+            &c.token_a,
+            Some(json!({ "kind": "whatsapp", "agent_id": c.agent_a.to_string() })),
+            None,
+        )
+        .await;
+    assert_eq!(assisted.status, StatusCode::CREATED, "{}", assisted.raw);
+    assert_eq!(assisted.body["owner_kind"], "agent");
+    assert_eq!(assisted.body["owner_actor_id"], Value::Null);
+    assert_eq!(assisted.body["agent_id"], c.agent_a.to_string());
+    let assisted_id = id_of_body(&assisted.body);
+    let unowned = c
+        .ask(
+            Method::POST,
+            &route,
+            &c.token_a,
+            Some(json!({
+                "kind": "whatsapp",
+                "config_json": { "department_id": c.department_a.to_string() },
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(unowned.status, StatusCode::CREATED, "{}", unowned.raw);
+    assert_eq!(unowned.body["owner_kind"], "none");
+    assert_eq!(unowned.body["owner_actor_id"], Value::Null);
+    assert_eq!(unowned.body["agent_id"], Value::Null);
+
+    let all = c
+        .ask(
+            Method::GET,
+            &list_owner_query(c.org_a, "limit=200"),
+            &c.token_a,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(all.status, StatusCode::OK, "{}", all.raw);
+    let items = all.body["items"].as_array().expect("items");
+    assert_eq!(items.len(), 6);
+    for item in items {
+        assert!(item.get("owner_kind").is_some(), "{}", all.raw);
+        assert!(item.get("owner_actor_id").is_some(), "{}", all.raw);
+        let kind = item["owner_kind"].as_str().expect("owner kind");
+        match kind {
+            "member" => assert!(item["owner_actor_id"].is_string(), "{}", all.raw),
+            "agent" | "none" => assert_eq!(item["owner_actor_id"], Value::Null),
+            other => panic!("unexpected owner kind {other}"),
+        }
+    }
+
+    let filtered = c
+        .ask(
+            Method::GET,
+            &list_owner_query(c.org_a, "owner_actor_id=user%3Aalice&limit=200"),
+            &c.token_a,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(filtered.status, StatusCode::OK, "{}", filtered.raw);
+    let filtered_items = filtered.body["items"].as_array().expect("filtered items");
+    assert_eq!(filtered_items.len(), 3, "{}", filtered.raw);
+    let mut filtered_ids: Vec<IntegrationId> = filtered_items.iter().map(id_of_body).collect();
+    filtered_ids.sort();
+    let mut expected = alice_ids.clone();
+    expected.sort();
+    assert_eq!(filtered_ids, expected);
+    for item in filtered_items {
+        assert_eq!(item["owner_kind"], "member");
+        assert_eq!(item["owner_actor_id"], "user:alice");
+        assert_eq!(item["agent_id"], Value::Null);
+    }
+    assert_eq!(filtered.body["next_cursor"], Value::Null);
+
+    let trimmed = c
+        .ask(
+            Method::GET,
+            &list_owner_query(c.org_a, "owner_actor_id=%20user%3Aalice%20&limit=200"),
+            &c.token_a,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(trimmed.status, StatusCode::OK, "{}", trimmed.raw);
+    assert_eq!(
+        trimmed.body["items"]
+            .as_array()
+            .expect("trimmed items")
+            .len(),
+        3
+    );
+
+    let bob_list = c
+        .ask(
+            Method::GET,
+            &list_owner_query(c.org_a, "owner_actor_id=user%3Abob&limit=200"),
+            &c.token_a,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(bob_list.status, StatusCode::OK, "{}", bob_list.raw);
+    let bob_items = bob_list.body["items"].as_array().expect("bob items");
+    assert_eq!(bob_items.len(), 1);
+    assert_eq!(id_of_body(&bob_items[0]), bob_id);
+
+    let unknown = c
+        .ask(
+            Method::GET,
+            &list_owner_query(c.org_a, "owner_actor_id=user%3Anobody&limit=200"),
+            &c.token_a,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(unknown.status, StatusCode::OK, "{}", unknown.raw);
+    assert!(
+        unknown.body["items"]
+            .as_array()
+            .expect("unknown items")
+            .is_empty()
+    );
+    assert_eq!(unknown.body["next_cursor"], Value::Null);
+
+    let empty = c
+        .ask(
+            Method::GET,
+            &list_owner_query(c.org_a, "owner_actor_id=&limit=200"),
+            &c.token_a,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(empty.status, StatusCode::BAD_REQUEST, "{}", empty.raw);
+    assert_eq!(code(&empty.body), "validation_error");
+    assert_eq!(empty.body["details"]["field"], "owner_actor_id");
+
+    let page_one = c
+        .ask(
+            Method::GET,
+            &list_owner_query(c.org_a, "owner_actor_id=user%3Aalice&limit=2"),
+            &c.token_a,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(page_one.status, StatusCode::OK, "{}", page_one.raw);
+    let first_items = page_one.body["items"].as_array().expect("first page");
+    assert_eq!(first_items.len(), 2);
+    let cursor = page_one.body["next_cursor"]
+        .as_str()
+        .expect("next cursor")
+        .to_owned();
+    let page_two = c
+        .ask(
+            Method::GET,
+            &list_owner_query(
+                c.org_a,
+                &format!("owner_actor_id=user%3Aalice&limit=2&cursor={cursor}"),
+            ),
+            &c.token_a,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(page_two.status, StatusCode::OK, "{}", page_two.raw);
+    let second_items = page_two.body["items"].as_array().expect("second page");
+    assert_eq!(second_items.len(), 1);
+    assert_eq!(page_two.body["next_cursor"], Value::Null);
+    let mut paged_ids: Vec<IntegrationId> = first_items
+        .iter()
+        .chain(second_items.iter())
+        .map(id_of_body)
+        .collect();
+    paged_ids.sort();
+    assert_eq!(paged_ids, expected);
+
+    let patched = c
+        .ask(
+            Method::PATCH,
+            &c.org_integration(c.org_a, alice_one),
+            &manager,
+            Some(json!({ "status": "inactive" })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(patched.status, StatusCode::OK, "{}", patched.raw);
+    assert_eq!(patched.body["status"], "inactive");
+    assert_eq!(patched.body["owner_kind"], "member");
+    assert_eq!(patched.body["owner_actor_id"], "user:alice");
+    let renamed = c
+        .ask(
+            Method::PATCH,
+            &c.org_integration(c.org_a, alice_one),
+            &manager,
+            Some(json!({ "config_json": { "evolution_instance_name": null } })),
+            Some(2),
+        )
+        .await;
+    assert_eq!(renamed.status, StatusCode::OK, "{}", renamed.raw);
+    assert_eq!(renamed.body["owner_kind"], "member");
+    assert_eq!(renamed.body["owner_actor_id"], "user:alice");
+    assert_eq!(renamed.body["version"], 3);
+    assert_eq!(renamed.body["configuration"], json!({}));
+    let department_patch = c
+        .ask(
+            Method::PATCH,
+            &c.org_integration(c.org_a, alice_one),
+            &manager,
+            Some(json!({
+                "config_json": { "department_id": c.department_a.to_string() },
+            })),
+            Some(3),
+        )
+        .await;
+    assert_eq!(
+        department_patch.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        department_patch.raw
+    );
+    assert_eq!(code(&department_patch.body), "validation_error");
+    assert_eq!(department_patch.body["details"]["field"], "department_id");
+    let unchanged_owner = c
+        .store
+        .get_org_integration(c.org_a, alice_one)
+        .expect("reads the patched integration");
+    assert_eq!(unchanged_owner.version, 3);
+    assert_eq!(
+        unchanged_owner.owner_actor_id.as_deref(),
+        Some("user:alice")
+    );
+
+    let per_agent_list = c
+        .ask(
+            Method::GET,
+            &format!(
+                "/admin/v1/orgs/{}/agents/{}/integrations?limit=200",
+                c.org_a, c.agent_a
+            ),
+            &c.token_a,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(
+        per_agent_list.status,
+        StatusCode::OK,
+        "{}",
+        per_agent_list.raw
+    );
+    let per_agent_items = per_agent_list.body["items"].as_array().expect("items");
+    assert_eq!(per_agent_items.len(), 1);
+    assert_eq!(id_of_body(&per_agent_items[0]), assisted_id);
+    assert_eq!(per_agent_items[0]["owner_kind"], "agent");
+    assert_eq!(per_agent_items[0]["owner_actor_id"], Value::Null);
+    assert_eq!(per_agent_items[0]["agent_id"], c.agent_a.to_string());
+    let per_agent_show = c
+        .ask(
+            Method::GET,
+            &format!(
+                "/admin/v1/orgs/{}/agents/{}/integrations/{assisted_id}",
+                c.org_a, c.agent_a
+            ),
+            &c.token_a,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(
+        per_agent_show.status,
+        StatusCode::OK,
+        "{}",
+        per_agent_show.raw
+    );
+    assert_eq!(per_agent_show.body["owner_kind"], "agent");
+    assert_eq!(per_agent_show.body["owner_actor_id"], Value::Null);
+    let anchor_show = c
+        .ask(
+            Method::GET,
+            &format!(
+                "/admin/v1/orgs/{}/agents/{}/integrations/{alice_one}",
+                c.org_a, c.agent_a
+            ),
+            &c.token_a,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(
+        anchor_show.status,
+        StatusCode::NOT_FOUND,
+        "{}",
+        anchor_show.raw
+    );
+
+    let foreign = c
+        .ask(
+            Method::POST,
+            &c.org_integrations(c.org_b),
+            &c.token_b,
+            Some(json!({ "kind": "whatsapp", "owner_actor_id": "user:alice" })),
+            None,
+        )
+        .await;
+    assert_eq!(foreign.status, StatusCode::CREATED, "{}", foreign.raw);
+    let foreign_id = id_of_body(&foreign.body);
+    let scoped = c
+        .ask(
+            Method::GET,
+            &list_owner_query(c.org_a, "owner_actor_id=user%3Aalice&limit=200"),
+            &c.token_a,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(scoped.status, StatusCode::OK, "{}", scoped.raw);
+    let scoped_ids: Vec<IntegrationId> = scoped.body["items"]
+        .as_array()
+        .expect("scoped items")
+        .iter()
+        .map(id_of_body)
+        .collect();
+    assert!(!scoped_ids.contains(&foreign_id));
+    assert_eq!(scoped_ids.len(), 3);
+    let foreign_manager = c.external_token(TENANT_B, "mgr_org_b", &["manager"]);
+    let cross_org = c
+        .ask(
+            Method::GET,
+            &list_owner_query(c.org_a, "owner_actor_id=user%3Aalice&limit=200"),
+            &foreign_manager,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(cross_org.status, StatusCode::FORBIDDEN, "{}", cross_org.raw);
+    assert_eq!(code(&cross_org.body), "forbidden");
+}
+
+#[tokio::test]
+async fn member_owner_create_requires_manager_and_rejects_invalid_owner_or_department() {
+    let c = Scenario::new("owner-validation").await;
+    let route = c.org_integrations(c.org_a);
+    let operator = c.external_token(TENANT_A, "oper_1", &["operator"]);
+    let viewer = c.external_token(TENANT_A, "view_1", &["viewer"]);
+    let manager = c.external_token(TENANT_A, "mgr_2", &["manager"]);
+
+    let operator_owner = c
+        .ask(
+            Method::POST,
+            &route,
+            &operator,
+            Some(json!({ "kind": "whatsapp", "owner_actor_id": "user:alice" })),
+            None,
+        )
+        .await;
+    assert_eq!(
+        operator_owner.status,
+        StatusCode::FORBIDDEN,
+        "{}",
+        operator_owner.raw
+    );
+    assert_eq!(code(&operator_owner.body), "forbidden");
+    assert_eq!(integrations_count(&c, c.org_a), 0);
+
+    let ownerless_operator = c
+        .ask(
+            Method::POST,
+            &route,
+            &operator,
+            Some(json!({
+                "kind": "whatsapp",
+                "config_json": { "department_id": c.department_a.to_string() },
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(
+        ownerless_operator.status,
+        StatusCode::CREATED,
+        "{}",
+        ownerless_operator.raw
+    );
+    assert_eq!(ownerless_operator.body["owner_kind"], "none");
+    assert_eq!(integrations_count(&c, c.org_a), 1);
+
+    let viewer_owner = c
+        .ask(
+            Method::POST,
+            &route,
+            &viewer,
+            Some(json!({ "kind": "whatsapp", "owner_actor_id": "user:alice" })),
+            None,
+        )
+        .await;
+    assert_eq!(
+        viewer_owner.status,
+        StatusCode::FORBIDDEN,
+        "{}",
+        viewer_owner.raw
+    );
+    assert_eq!(code(&viewer_owner.body), "forbidden");
+    let viewer_ownerless = c
+        .ask(
+            Method::POST,
+            &route,
+            &viewer,
+            Some(json!({ "kind": "whatsapp" })),
+            None,
+        )
+        .await;
+    assert_eq!(
+        viewer_ownerless.status,
+        StatusCode::FORBIDDEN,
+        "{}",
+        viewer_ownerless.raw
+    );
+    assert_eq!(integrations_count(&c, c.org_a), 1);
+
+    for roles in [&["admin"][..], &["owner"][..], &["manager"][..]] {
+        let token = c.external_token(TENANT_A, "privileged", roles);
+        let response = c
+            .ask(
+                Method::POST,
+                &route,
+                &token,
+                Some(json!({ "kind": "whatsapp", "owner_actor_id": "user:alice" })),
+                None,
+            )
+            .await;
+        assert_eq!(
+            response.status,
+            StatusCode::CREATED,
+            "{roles:?}: {}",
+            response.raw
+        );
+        assert_eq!(response.body["owner_kind"], "member");
+        assert_eq!(response.body["owner_actor_id"], "user:alice");
+    }
+    let org_token_owner = c
+        .ask(
+            Method::POST,
+            &route,
+            &c.token_a,
+            Some(json!({ "kind": "whatsapp", "owner_actor_id": "user:alice" })),
+            None,
+        )
+        .await;
+    assert_eq!(
+        org_token_owner.status,
+        StatusCode::CREATED,
+        "{}",
+        org_token_owner.raw
+    );
+    let baseline = integrations_count(&c, c.org_a);
+
+    let both = c
+        .ask(
+            Method::POST,
+            &route,
+            &manager,
+            Some(json!({
+                "kind": "whatsapp",
+                "agent_id": c.agent_a.to_string(),
+                "owner_actor_id": "user:alice",
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(
+        both.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        both.raw
+    );
+    assert_eq!(code(&both.body), "validation_error");
+    assert_eq!(both.body["details"]["field"], "owner_actor_id");
+    assert_eq!(integrations_count(&c, c.org_a), baseline);
+
+    for configuration in [
+        json!({ "department_id": c.department_a.to_string() }),
+        json!({ "department_id": null }),
+    ] {
+        let with_department = c
+            .ask(
+                Method::POST,
+                &route,
+                &manager,
+                Some(json!({
+                    "kind": "whatsapp",
+                    "owner_actor_id": "user:alice",
+                    "config_json": configuration,
+                })),
+                None,
+            )
+            .await;
+        assert_eq!(
+            with_department.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            with_department.raw
+        );
+        assert_eq!(code(&with_department.body), "validation_error");
+        assert_eq!(with_department.body["details"]["field"], "department_id");
+        assert_eq!(integrations_count(&c, c.org_a), baseline);
+    }
+
+    let calls_before = evolution_calls(&c);
+    for invalid in ["", "   ", &"u".repeat(201)] {
+        let response = c
+            .ask(
+                Method::POST,
+                &route,
+                &manager,
+                Some(json!({
+                    "kind": "whatsapp",
+                    "owner_actor_id": invalid,
+                    "config_json": { "evolution_instance_name": "never-created" },
+                })),
+                None,
+            )
+            .await;
+        assert_eq!(
+            response.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{invalid:?}: {}",
+            response.raw
+        );
+        assert_eq!(code(&response.body), "validation_error");
+        assert_eq!(response.body["details"]["field"], "owner_actor_id");
+        assert_eq!(integrations_count(&c, c.org_a), baseline);
+    }
+    let non_text = c
+        .ask(
+            Method::POST,
+            &route,
+            &manager,
+            Some(json!({ "kind": "whatsapp", "owner_actor_id": 42 })),
+            None,
+        )
+        .await;
+    assert_eq!(
+        non_text.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        non_text.raw
+    );
+    assert_eq!(code(&non_text.body), "validation_error");
+    assert_eq!(non_text.body["details"]["field"], "owner_actor_id");
+    assert_eq!(evolution_calls(&c), calls_before);
+
+    let trimmed = c
+        .ask(
+            Method::POST,
+            &route,
+            &manager,
+            Some(json!({ "kind": "whatsapp", "owner_actor_id": "  user:spacey  " })),
+            None,
+        )
+        .await;
+    assert_eq!(trimmed.status, StatusCode::CREATED, "{}", trimmed.raw);
+    assert_eq!(trimmed.body["owner_actor_id"], "user:spacey");
+    let longest = "u".repeat(200);
+    let longest_created = c
+        .ask(
+            Method::POST,
+            &route,
+            &manager,
+            Some(json!({ "kind": "whatsapp", "owner_actor_id": longest })),
+            None,
+        )
+        .await;
+    assert_eq!(
+        longest_created.status,
+        StatusCode::CREATED,
+        "{}",
+        longest_created.raw
+    );
+    assert_eq!(longest_created.body["owner_actor_id"], longest);
+    assert_eq!(longest_created.body["owner_kind"], "member");
+    let baseline = integrations_count(&c, c.org_a);
+
+    c.store
+        .actor_offboarding()
+        .apply(c.org_a, "evt-offboard-owner", "user:gone", 1_000)
+        .expect("offboards the actor");
+    let offboarded = c
+        .ask(
+            Method::POST,
+            &route,
+            &manager,
+            Some(json!({
+                "kind": "whatsapp",
+                "owner_actor_id": "user:gone",
+                "config_json": { "evolution_instance_name": "never-created" },
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(
+        offboarded.status,
+        StatusCode::CONFLICT,
+        "{}",
+        offboarded.raw
+    );
+    assert_eq!(code(&offboarded.body), "conflict");
+    assert_eq!(integrations_count(&c, c.org_a), baseline);
+    assert_eq!(evolution_calls(&c), calls_before);
+
+    let per_agent = c
+        .ask(
+            Method::POST,
+            &format!(
+                "/admin/v1/orgs/{}/agents/{}/integrations",
+                c.org_a, c.agent_a
+            ),
+            &manager,
+            Some(json!({ "kind": "whatsapp", "owner_actor_id": "user:alice" })),
+            None,
+        )
+        .await;
+    assert_eq!(
+        per_agent.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        per_agent.raw
+    );
+    assert_eq!(code(&per_agent.body), "validation_error");
+    assert_eq!(per_agent.body["details"]["field"], "owner_actor_id");
+
+    let target = c
+        .ask(
+            Method::POST,
+            &route,
+            &manager,
+            Some(json!({ "kind": "whatsapp", "owner_actor_id": "user:alice" })),
+            None,
+        )
+        .await;
+    assert_eq!(target.status, StatusCode::CREATED, "{}", target.raw);
+    let target_id = id_of_body(&target.body);
+    for body in [
+        json!({ "owner_actor_id": "user:bob" }),
+        json!({ "owner_actor_id": null }),
+    ] {
+        let patched = c
+            .ask(
+                Method::PATCH,
+                &c.org_integration(c.org_a, target_id),
+                &manager,
+                Some(body),
+                Some(1),
+            )
+            .await;
+        assert_eq!(
+            patched.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            patched.raw
+        );
+        assert_eq!(code(&patched.body), "validation_error");
+        assert_eq!(patched.body["details"]["field"], "owner_actor_id");
+    }
+    let per_agent_patch = c
+        .ask(
+            Method::PATCH,
+            &format!(
+                "/admin/v1/orgs/{}/agents/{}/integrations/{target_id}",
+                c.org_a, c.agent_a
+            ),
+            &manager,
+            Some(json!({ "owner_actor_id": "user:bob" })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(
+        per_agent_patch.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        per_agent_patch.raw
+    );
+    assert_eq!(code(&per_agent_patch.body), "validation_error");
+    assert_eq!(per_agent_patch.body["details"]["field"], "owner_actor_id");
+    let unchanged = c
+        .store
+        .get_org_integration(c.org_a, target_id)
+        .expect("reads the unchanged integration");
+    assert_eq!(unchanged.version, 1);
+    assert_eq!(unchanged.owner_actor_id.as_deref(), Some("user:alice"));
 }

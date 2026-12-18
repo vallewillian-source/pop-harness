@@ -1045,6 +1045,7 @@ name	output	published json field: output
 name	output_tokens	published column: output_tokens
 name	overwrite	published cli flag: overwrite
 name	owner_actor_id	published column: owner_actor_id
+name	owner_kind	published json field: owner_kind
 name	p256dh	published column: p256dh
 name	PairingData	published openapi schema: PairingData
 name	part_seq	published column: part_seq

@@ -3308,6 +3308,8 @@ export interface components {
             config_json?: unknown;
             /** @description Integration kind (`whatsapp`, ...). Required at creation and cannot be changed. */
             kind?: string | null;
+            /** @description Internal user (`user:<id>`) that owns the channel. Accepted only on the org `POST`: the value is trimmed and requires 1 to 200 characters, an actor that is not offboarded and the manager authority. Mutually exclusive with a non-null `agent_id` and with a `department_id` key in `config_json`. The per-agent routes and `PATCH` refuse it. */
+            owner_actor_id?: string | null;
             /** @description Integration secrets, by manifest field name. */
             secrets?: {
                 [key: string]: string;
@@ -3328,6 +3330,10 @@ export interface components {
             id: string;
             /** @description Integration kind. */
             kind: string;
+            /** @description Internal user (`user:<id>`) that owns the channel, or `null` when no member owns it. */
+            owner_actor_id?: string | null;
+            /** @description Owner kind of the channel: `agent` when an assistant answers it, `member` when an internal user owns it and `none` when it has no assistant and no owner. */
+            owner_kind: string;
             /** @description Names of the filled secret fields; `null` when there is a stored secret and no cipher key. */
             secrets_filled?: string[] | null;
             /** @description Integration status: `active`, `inactive` or `archived`. */
@@ -3556,6 +3562,10 @@ export interface components {
                 id: string;
                 /** @description Integration kind. */
                 kind: string;
+                /** @description Internal user (`user:<id>`) that owns the channel, or `null` when no member owns it. */
+                owner_actor_id?: string | null;
+                /** @description Owner kind of the channel: `agent` when an assistant answers it, `member` when an internal user owns it and `none` when it has no assistant and no owner. */
+                owner_kind: string;
                 /** @description Names of the filled secret fields; `null` when there is a stored secret and no cipher key. */
                 secrets_filled?: string[] | null;
                 /** @description Integration status: `active`, `inactive` or `archived`. */
@@ -10200,6 +10210,8 @@ export interface operations {
     org_integrations_list: {
         parameters: {
             query?: {
+                /** @description Only integrations owned by this internal user (`user:<id>`); empty answers `400 validation_error` */
+                owner_actor_id?: string;
                 limit?: number;
                 cursor?: string;
             };
@@ -10218,6 +10230,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ListJson_IntegrationJson"];
+                };
+            };
+            /** @description Invalid `owner_actor_id` or pagination parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Identity of another organization */
@@ -10246,13 +10267,22 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Integration created; `agent_id` is `null` when the channel has no assistant */
+            /** @description Integration created; `agent_id` is `null` when the channel has no assistant; `owner_kind` is `agent`, `member` or `none` */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["IntegrationJson"];
+                };
+            };
+            /** @description Creating a channel owned by a member requires the manager authority */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Assistant not found in the org or reserved */
@@ -10264,7 +10294,16 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Invalid configuration or department (`department_required`) */
+            /** @description The member owner was offboarded or an instance name conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid configuration, department (`department_required`), `owner_actor_id` (format, type or mutually exclusive with `agent_id`) or a department on a member-owned channel */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -10384,7 +10423,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Invalid configuration, department (`department_required`) or `agent_id` */
+            /** @description Invalid configuration, department (`department_required`), `agent_id` or `owner_actor_id` (owner change is not accepted on this route) */
             422: {
                 headers: {
                     [name: string]: unknown;
