@@ -26,7 +26,7 @@ Around the instance the suite starts:
   captures and outbound sends, and posts inbound envelopes so no real WhatsApp call is made;
 - an Ed25519 identity stub (`stubs/identity.ts`) with a per-run key pair and JWKS file; the fixture
   intercepts the Console's same-origin `/v1/auth/refresh`, `/logout`, `/switch-org` and `/reauthenticate`
-  calls per browser context so human sessions carry roles without a running `pop-auth`;
+  calls per browser context so human sessions carry roles without a running identity service;
 - a local runtime bridge (`fixtures/bridge.ts`) that exposes control routes for minting JWTs, sink
   operations and shutdown;
 - the real embedding model from the suite's private cache when present, or a model-less mode for the
