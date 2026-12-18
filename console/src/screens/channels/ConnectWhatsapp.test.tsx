@@ -36,6 +36,7 @@ function agentFixture() {
 function integrationFixture(id: string, connectionState: string, phone?: string) {
     return {
         id,
+        agent_id: AGENT,
         kind: "whatsapp",
         status: "active",
         connection_state: connectionState,
@@ -90,7 +91,7 @@ function serve({ integrations, onState, onQr }: ServeOptions) {
             status: 200,
             body: { connection_state: "disconnected", disconnected: true },
         })
-        .respond("GET", `/agents/${AGENT}/integrations?limit=`, {
+        .respond("GET", `/admin/v1/orgs/${ORG}/integrations?limit=`, {
             status: 200,
             body: { items: integrations, next_cursor: null },
         })

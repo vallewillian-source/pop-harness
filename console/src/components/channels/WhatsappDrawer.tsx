@@ -14,8 +14,8 @@ import {
 } from "@sofacoding/sofa-ui";
 import {
     getManifest,
-    readWhatsappState,
-    updateIntegration,
+    readOrgWhatsappState,
+    updateOrgIntegration,
     type Integration,
     type PluginManifest,
 } from "../../api/integrations";
@@ -118,7 +118,7 @@ export function WhatsappDrawer({
         setStateError("");
         setNotice("");
         try {
-            const state = await readWhatsappState(orgId, live.agent.id, integration.id);
+            const state = await readOrgWhatsappState(orgId, integration.id);
             const updated: WhatsappConnection = {
                 ...live,
                 state: state.connection_state,
@@ -144,9 +144,8 @@ export function WhatsappDrawer({
         setError("");
         setNotice("");
         try {
-            const updated = await updateIntegration(
+            const updated = await updateOrgIntegration(
                 orgId,
-                live.agent.id,
                 integration.id,
                 integration.version,
                 { status: autoAnswer ? "active" : "inactive" },
@@ -237,22 +236,38 @@ export function WhatsappDrawer({
 
                 <SofaField
                     label={t("whatsapp.linkedAssistant")}
-                    hint={`${t("whatsapp.linkedAssistantHint")} ${t("whatsapp.moveAssistantHint")}`}
+                    hint={
+                        live.agent === null
+                            ? live.department === null
+                                ? undefined
+                                : t("whatsapp.noAssistantLinkedHint", {
+                                      department: live.department.name,
+                                  })
+                            : `${t("whatsapp.linkedAssistantHint")} ${t("whatsapp.moveAssistantHint")}`
+                    }
                     htmlFor="poph-ch-wa-agent"
                 >
-                    {(control) => (
-                        <SofaSelect {...control} value={live.agent.id} disabled>
-                            <option value={live.agent.id}>{live.agent.name}</option>
-                        </SofaSelect>
-                    )}
+                    {(control) =>
+                        live.agent !== null ? (
+                            <SofaSelect {...control} value={live.agent.id} disabled>
+                                <option value={live.agent.id}>{live.agent.name}</option>
+                            </SofaSelect>
+                        ) : (
+                            <SofaSelect {...control} value="" disabled>
+                                <option value="">{t("whatsapp.noAssistantLinked")}</option>
+                            </SofaSelect>
+                        )
+                    }
                 </SofaField>
 
-                <SofaSwitch
-                    label={t("whatsapp.autoAnswer")}
-                    description={t("whatsapp.autoAnswerHint")}
-                    checked={autoAnswer}
-                    onChange={(event) => setAutoAnswer(event.target.checked)}
-                />
+                {live.agent !== null && (
+                    <SofaSwitch
+                        label={t("whatsapp.autoAnswer")}
+                        description={t("whatsapp.autoAnswerHint")}
+                        checked={autoAnswer}
+                        onChange={(event) => setAutoAnswer(event.target.checked)}
+                    />
+                )}
 
                 <SofaCard padding="md" className="poph-ch-drawer__device">
                     <h3 className="poph-ch-drawer__card-title">

@@ -6,14 +6,14 @@ import {
     SofaField,
     SofaTextarea,
 } from "@sofacoding/sofa-ui";
-import { updateIntegration, type Integration } from "../../api/integrations";
+import { updateOrgIntegration, type Integration } from "../../api/integrations";
 import type { Agent } from "../../api/agents";
 import { useI18n } from "../../i18n";
 
 export type SchemaDrawerProps = {
     open: boolean;
     orgId: string;
-    row: { integration: Integration; agent: Agent } | null;
+    row: { integration: Integration; agent: Agent | null } | null;
     onOpenChange: (open: boolean) => void;
     onSaved: (integration: Integration) => void;
 };
@@ -77,9 +77,8 @@ export function SchemaDrawer({
                 }
                 secretValues[key] = value;
             }
-            const updated = await updateIntegration(
+            const updated = await updateOrgIntegration(
                 orgId,
-                row.agent.id,
                 integration.id,
                 integration.version,
                 {

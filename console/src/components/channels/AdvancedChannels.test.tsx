@@ -21,10 +21,15 @@ const agent: Agent = {
     updated_at: 1,
 };
 
-function connection(id: string, phone: string): WhatsappConnection {
+function connection(
+    id: string,
+    phone: string,
+    assistant: Agent | null = agent,
+): WhatsappConnection {
     return {
         integration: {
             id,
+            agent_id: assistant === null ? null : assistant.id,
             kind: "whatsapp",
             status: "active",
             connection_state: "connected",
@@ -32,7 +37,8 @@ function connection(id: string, phone: string): WhatsappConnection {
             has_secret: true,
             configuration: { phone },
         },
-        agent,
+        agent: assistant,
+        department: null,
         phone,
         instance: `instance_${id}`,
         state: "connected",
@@ -50,7 +56,7 @@ function mount(channels: WhatsappConnection[]) {
     return render(
         <AdvancedChannels
             orgId={ORG}
-            rows={channels.map((item) => ({ integration: item.integration, agent }))}
+            rows={channels.map((item) => ({ integration: item.integration, agent: item.agent }))}
             whatsappChannels={channels}
             sites={[]}
             matrix={null}
@@ -82,5 +88,13 @@ describe("AdvancedChannels WhatsApp card", () => {
 
         expect(screen.getAllByText("int_1").length).toBeGreaterThan(0);
         expect(screen.getAllByText("whatsapp").length).toBeGreaterThan(0);
+    });
+
+    it("shows the no-assistant label in the assistant column and card", () => {
+        mount([connection("int_less", "5521973900086", null)]);
+
+        expect(screen.getByText("No assistant")).toBeInTheDocument();
+        expect(screen.getByText("No assistant · connected")).toBeInTheDocument();
+        expect(screen.queryByText("Example assistant")).toBeNull();
     });
 });

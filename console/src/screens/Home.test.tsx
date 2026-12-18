@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import type { Agent } from "../api/agents";
@@ -107,20 +107,19 @@ function dataWith(count: number): HomeData {
         products: [],
         integrations:
             count === 0
-                ? {}
-                : {
-                      ag_1: [
-                          {
-                              id: "int_1",
-                              kind: "whatsapp",
-                              status: "active",
-                              connection_state: "connected",
-                              version: 1,
-                              has_secret: true,
-                              configuration: null,
-                          },
-                      ],
-                  },
+                ? []
+                : [
+                      {
+                          id: "int_1",
+                          agent_id: "ag_1",
+                          kind: "whatsapp",
+                          status: "active",
+                          connection_state: "connected",
+                          version: 1,
+                          has_secret: true,
+                          configuration: null,
+                      },
+                  ],
         tests:
             count === 0
                 ? {}
@@ -155,30 +154,43 @@ function deployingData(): HomeData {
     return {
         ...dataWith(1),
         groups: [],
-        integrations: { ag_1: [] },
+        integrations: [],
         tests: { ag_1: [] },
     };
 }
 
 function connectedChannel(): HomeData["integrations"] {
+    return [
+        {
+            id: "int_1",
+            agent_id: "ag_1",
+            kind: "whatsapp",
+            status: "active",
+            connection_state: "connected",
+            version: 1,
+            has_secret: true,
+            configuration: null,
+        },
+    ];
+}
+
+function assistantLessChannel() {
     return {
-        ag_1: [
-            {
-                id: "int_1",
-                kind: "whatsapp",
-                status: "active",
-                connection_state: "connected",
-                version: 1,
-                has_secret: true,
-                configuration: null,
-            },
-        ],
+        id: "int_less",
+        agent_id: null,
+        kind: "whatsapp",
+        status: "active",
+        connection_state: "connected",
+        version: 1,
+        has_secret: true,
+        configuration: { phone: "5521973900086", department_id: "dep_1" },
     };
 }
 
 function channelFor(agentId: string, state = "connected") {
     return {
         id: `int_${agentId}`,
+        agent_id: agentId,
         kind: "whatsapp",
         status: "active",
         connection_state: state,
@@ -540,10 +552,10 @@ describe("Home setup stages", () => {
             agent({ id: "ag_1", name: "Bia" }),
             agent({ id: "ag_2", name: "Leo" }),
         ];
-        data.integrations = {
-            ag_1: [channelFor("ag_1", "disconnected")],
-            ag_2: [channelFor("ag_2")],
-        };
+        data.integrations = [
+            channelFor("ag_1", "disconnected"),
+            channelFor("ag_2"),
+        ];
         data.tests = { ag_1: [testFor("ag_1")], ag_2: [testFor("ag_2")] };
         store.data = data;
 
@@ -566,11 +578,11 @@ describe("Home setup stages", () => {
             agent({ id: "ag_2", name: "Leo" }),
             agent({ id: "ag_3", name: "Ana" }),
         ];
-        data.integrations = {
-            ag_1: [channelFor("ag_1")],
-            ag_2: [channelFor("ag_2")],
-            ag_3: [channelFor("ag_3")],
-        };
+        data.integrations = [
+            channelFor("ag_1"),
+            channelFor("ag_2"),
+            channelFor("ag_3"),
+        ];
         data.tests = {
             ag_1: [testFor("ag_1")],
             ag_2: [testFor("ag_2")],
@@ -587,6 +599,48 @@ describe("Home setup stages", () => {
 
         await user.click(screen.getAllByRole("button", { name: /^Test on / })[0]!);
         expect(await screen.findByText("Test chat page")).toBeVisible();
+    });
+
+    it("counts an assistant-less channel as connected in the next steps", async () => {
+        store.data = {
+            ...deployingData(),
+            integrations: [assistantLessChannel()],
+        };
+
+        renderHome();
+
+        expect(await screen.findByText("2 steps left")).toBeVisible();
+        expect(screen.getByText("Next up: Knowledge.")).toBeVisible();
+        expect(screen.getByText("3 of 5 completed")).toBeVisible();
+        const steps = document.querySelector(".poph-hm-steps");
+        expect(steps).not.toBeNull();
+        expect(
+            within(steps as HTMLElement).getByText("WhatsApp connected"),
+        ).toBeInTheDocument();
+    });
+
+    it("shows the assistant-less channel as connected with no-assistant activity and no broken avatar", async () => {
+        const data = dataWith(1);
+        data.integrations = [assistantLessChannel()];
+        store.data = data;
+
+        renderHome();
+
+        expect(await screen.findByText("Your support is live")).toBeVisible();
+        expect(
+            screen.getByText(/AI connected · WhatsApp connected · 1 assistant in operation/),
+        ).toBeVisible();
+        const panel = document.querySelector(".poph-hm-activity");
+        expect(panel).not.toBeNull();
+        expect(
+            within(panel as HTMLElement).getByText("WhatsApp connected"),
+        ).toBeInTheDocument();
+        expect(
+            within(panel as HTMLElement).getByText(
+                "+55 (21) 97390-0086 · No assistant",
+            ),
+        ).toBeInTheDocument();
+        expect(panel?.querySelector("img")).toBeNull();
     });
 });
 

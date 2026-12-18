@@ -89,6 +89,10 @@ function prepareOrgServer() {
             status: 200,
             body: { items: [], next_cursor: null },
         })
+        .respond("GET", "/admin/v1/orgs/org_1/integrations", {
+            status: 200,
+            body: { items: [], next_cursor: null },
+        })
         .respond("GET", "/admin/v1/orgs/org_1", { status: 200, body: ORG })
         .respond("GET", "/healthz", { status: 200, body: HEALTH })
         .install();

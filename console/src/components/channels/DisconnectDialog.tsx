@@ -45,7 +45,11 @@ export function DisconnectDialog({
                 )}
                 <ul className="poph-ch-disconnect__list">
                     <li>
-                        {t("whatsapp.disconnectBulletOne", { agent: connection.agent.name })}
+                        {connection.agent === null
+                            ? t("whatsapp.disconnectBulletNoAssistant")
+                            : t("whatsapp.disconnectBulletOne", {
+                                  agent: connection.agent.name,
+                              })}
                     </li>
                     <li>{t("whatsapp.disconnectBulletTwo")}</li>
                 </ul>

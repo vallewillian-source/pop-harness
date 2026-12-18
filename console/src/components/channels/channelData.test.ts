@@ -1,24 +1,100 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, renderHook } from "@testing-library/react";
+import type { Agent } from "../../api/agents";
 import type { Integration } from "../../api/integrations";
+import type { Department } from "../../api/structure";
+import type { HomeData } from "../shell/homeData";
 import {
+    integrationDepartment,
     isConnected,
     isSiteKind,
     isWhatsappKind,
     siteUrl,
+    useChannelsData,
     whatsappInstance,
     whatsappPhone,
 } from "./channelData";
 import { siteHref, snippetFor } from "./EssentialChannels";
 
+const state = vi.hoisted(() => ({ data: null as HomeData | null }));
+
+vi.mock("../shell/homeData", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("../shell/homeData")>();
+    return {
+        ...actual,
+        useHomeData: () => ({
+            data: state.data,
+            loading: false,
+            error: null,
+            updatedAt: null,
+            reload: vi.fn(),
+        }),
+    };
+});
+
+const ORG = "org_channels_data";
+
+const agent = {
+    id: "agent_1",
+    org_id: ORG,
+    name: "Example assistant",
+    slug: "example-assistant",
+    description: "",
+    status: "active",
+    default_department_id: null,
+    human_handoff_department_id: null,
+    version: 1,
+    created_at: 1,
+    updated_at: 1,
+} as Agent;
+
+const department = {
+    id: "dept_reception",
+    org_id: ORG,
+    name: "Reception",
+    description: "",
+    status: "active",
+    version: 1,
+    created_at: 1,
+    updated_at: 1,
+} as Department;
+
 function integration(overrides: Partial<Integration> = {}): Integration {
     return {
         id: "int-1",
+        agent_id: null,
         kind: "whatsapp",
         status: "active",
         connection_state: "disconnected",
         version: 1,
         has_secret: false,
         ["configuration"]: {},
+        ...overrides,
+    };
+}
+
+function homeData(overrides: Partial<HomeData> = {}): HomeData {
+    return {
+        org: {
+            id: ORG,
+            name: "Example company",
+            slug: "example-company",
+            status: "active",
+            config: {},
+            version: 1,
+            created_at: 1,
+            updated_at: 1,
+        } as HomeData["org"],
+        agents: [agent],
+        groups: [],
+        products: [],
+        integrations: [],
+        tests: {},
+        instructions: {},
+        conversations: [],
+        departments: [department],
+        capabilities: null,
+        latestRealTurnState: null,
         ...overrides,
     };
 }
@@ -72,5 +148,109 @@ describe("site embed", () => {
         expect(snippetFor("https://chat.auroraclinic.example/", "bia-attendant")).toBe(
             '<script src="https://chat.auroraclinic.example/widget.js"\n  data-assistant="bia-attendant" async></script>',
         );
+    });
+});
+
+describe("channelData organization integrations", () => {
+    afterEach(() => {
+        cleanup();
+        state.data = null;
+    });
+
+    it("resolves the department from configuration.department_id", () => {
+        expect(integrationDepartment(integration(), [department])).toBeNull();
+        expect(
+            integrationDepartment(
+                integration({ configuration: { department_id: "missing" } }),
+                [department],
+            ),
+        ).toBeNull();
+        expect(
+            integrationDepartment(
+                integration({ configuration: { department_id: department.id } }),
+                [department],
+            ),
+        ).toBe(department);
+    });
+
+    it("builds mixed assistant and assistant-less connections from the integrations list", () => {
+        state.data = homeData({
+            integrations: [
+                integration({
+                    id: "int_assisted",
+                    agent_id: agent.id,
+                    connection_state: "connected",
+                    configuration: { phone: "5521973900086" },
+                }),
+                integration({
+                    id: "int_less",
+                    agent_id: null,
+                    connection_state: "connected",
+                    configuration: {
+                        phone: "+5511999999999",
+                        department_id: department.id,
+                    },
+                }),
+                integration({
+                    id: "int_site",
+                    agent_id: null,
+                    kind: "webchat",
+                    connection_state: "connected",
+                    configuration: {
+                        public_url: "chat.example.test",
+                        department_id: department.id,
+                    },
+                }),
+            ],
+        });
+
+        const { result } = renderHook(() => useChannelsData(ORG));
+        const data = result.current;
+
+        expect(data.integrations.map((item) => item.integration.id)).toEqual([
+            "int_assisted",
+            "int_less",
+            "int_site",
+        ]);
+        expect(data.whatsappChannels).toHaveLength(2);
+        expect(data.whatsappChannels[0]).toMatchObject({
+            agent,
+            department: null,
+            phone: "5521973900086",
+            connected: true,
+        });
+        expect(data.whatsappChannels[1]?.agent).toBeNull();
+        expect(data.whatsappChannels[1]?.department).toBe(department);
+        expect(data.whatsappChannels[1]?.phone).toBe("+5511999999999");
+        expect(data.whatsappChannels[1]?.connected).toBe(true);
+        expect(data.sites).toHaveLength(1);
+        expect(data.sites[0]?.agent).toBeNull();
+        expect(data.sites[0]?.department).toBe(department);
+        expect(data.sites[0]?.url).toBe("chat.example.test");
+        expect(data.connectedCount).toBe(3);
+    });
+
+    it("lists an assistant-less channel even when the organization has no listed agents", () => {
+        state.data = homeData({
+            agents: [],
+            integrations: [
+                integration({
+                    id: "int_less",
+                    agent_id: null,
+                    connection_state: "connected",
+                    configuration: {
+                        phone: "5521973900086",
+                        department_id: department.id,
+                    },
+                }),
+            ],
+        });
+
+        const { result } = renderHook(() => useChannelsData(ORG));
+
+        expect(result.current.whatsappChannels).toHaveLength(1);
+        expect(result.current.whatsappChannels[0]?.agent).toBeNull();
+        expect(result.current.whatsappChannels[0]?.department?.name).toBe("Reception");
+        expect(result.current.connectedCount).toBe(1);
     });
 });

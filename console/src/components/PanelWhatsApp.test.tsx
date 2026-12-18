@@ -11,6 +11,7 @@ const PHONE = "5511999990000";
 function integrationFixture(): Integration {
     return {
         id: "int_panel",
+        agent_id: AGENT,
         kind: "whatsapp",
         status: "active",
         connection_state: "awaiting_scan",
