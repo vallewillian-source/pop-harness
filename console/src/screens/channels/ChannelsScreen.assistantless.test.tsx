@@ -153,11 +153,11 @@ describe("Channels screen assistant-less channel", () => {
         fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
 
         expect((await screen.findByTestId("where")).textContent).toBe(
-            `/orgs/${ORG}/channels/whatsapp/connect?agente=none&integration=int_less&passo=2`,
+            `/orgs/${ORG}/channels/whatsapp/connect?integration=int_less&passo=2`,
         );
     });
 
-    it("changes the device of an assistant-less channel through the no-assistant query", async () => {
+    it("changes the device of an assistant-less channel through the integration query", async () => {
         serve([integration("int_less", "connected")]);
         mount();
 
@@ -167,11 +167,11 @@ describe("Channels screen assistant-less channel", () => {
         fireEvent.click(within(drawer).getByRole("button", { name: "Change device (QR)" }));
 
         expect((await screen.findByTestId("where")).textContent).toBe(
-            `/orgs/${ORG}/channels/whatsapp/connect?agente=none&integration=int_less&passo=2&trocar=1`,
+            `/orgs/${ORG}/channels/whatsapp/connect?integration=int_less&passo=2&trocar=1`,
         );
     });
 
-    it("keeps the assistant query for a channel with an assistant", async () => {
+    it("reconnects a channel with an assistant through the integration query", async () => {
         serve([
             integration("int_assisted", "disconnected", {
                 agentId: AGENT,
@@ -184,7 +184,24 @@ describe("Channels screen assistant-less channel", () => {
         fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
 
         expect((await screen.findByTestId("where")).textContent).toBe(
-            `/orgs/${ORG}/channels/whatsapp/connect?agente=${AGENT}&passo=2`,
+            `/orgs/${ORG}/channels/whatsapp/connect?integration=int_assisted&passo=2`,
+        );
+    });
+
+    it("opens another number with the new-number intent", async () => {
+        serve([
+            integration("int_assisted", "connected", {
+                agentId: AGENT,
+                phone: "+5511999999999",
+            }),
+        ]);
+        mount();
+
+        expect(await screen.findByText("Example assistant")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Another number" }));
+
+        expect((await screen.findByTestId("where")).textContent).toBe(
+            `/orgs/${ORG}/channels/whatsapp/connect?novo=1`,
         );
     });
 

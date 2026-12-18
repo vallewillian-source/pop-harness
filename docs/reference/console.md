@@ -515,6 +515,38 @@ The URL carries `agente=none`, `department=<id>` and `integration=<id>` after cr
 {department_id}}`); QR generation, pairing by number, state and disconnect use the organisation-level routes. An API
 `422 department_required` appears as the step error.
 
+**Intent and integration authority.** "Connect WhatsApp" and "Another number" open the wizard with ?novo=1.
+Reconnect opens ?integration=<id>&passo=2 and change device opens ?integration=<id>&passo=2&trocar=1; `agente=` is
+only an optional preselection for step 1. Steps 2 and 3 use exactly the integration named by `integration=<id>` and
+never pick a channel by assistant. Without `integration`, step 2 always creates a new integration through the
+organisation route (`agent_id` from step 1, or `null` plus the department for "No assistant"), writes
+`integration=<id>` into the URL with `replace`, and holds a per-attempt lock so StrictMode and reload create only one.
+A freshly created integration shows its own QR even when the assistant already has a connected number, and the live
+state check that skips to step 3 applies only to an `integration=<id>` from the URL (not when trocar=1).
+
+**Step 1.** Each active assistant card shows its connected numbers formatted with `formatPhone`: "Already uses {phone}"
+for one number or "Already uses {phone} and {n} more" for several. When the selected assistant already has a connected
+number, an informational banner says "This assistant will also handle the new number." With `integration=<id>`, step 1
+shows the integration's assistant (or "No assistant") and department for reading only; changing the assistant is done
+from the number panel, not in this wizard.
+
+**Duplicate number (best-effort UI).** After the live state reports the current integration `connected` and returns a
+`phone`, the wizard compares its normalized digits with every other `connected` WhatsApp integration of the same
+organisation. On a match it stops polling, hides the QR and pairing code, and shows a danger alert (`role="alert"`)
+titled "This number is already in use" with "{phone} is already connected to {channel}. Each number can have only one
+assistant." The actions are "Disconnect this number" — deleting a session-created integration through the organisation
+`DELETE`, or calling the WhatsApp disconnect route for an existing `integration=<id>` — and "Go to Channels"; both
+return to Channels and refresh the organisation integrations. A new QR is announced through a polite live region.
+
+**Cancel, back and discard.** Cancel, step-2 Back and the header Back on a session-created integration that was never
+connected open the "Discard this connection?" confirmation; confirming calls the organisation `DELETE` (which also
+cleans the Evolution instance) and returns to Channels. A connected integration is never deleted by these paths.
+
+The duplicate check is limited to the current organisation's integration list: a number connected in another
+organisation cannot be detected without a server-side API, and this scope keeps the server unchanged (no
+`pairing_rejection`, no `409 whatsapp_number_in_use`, no unique index and no schema change). Two instances may still be
+connected briefly until the operator disconnects the new one from the alert.
+
 Step 3 for a channel without an assistant has no simulation. It shows the real test card ("Use another phone and send
 a message..."), the button "Open Conversations" linking to `/orgs/:org/inbox?department=<id>`, the summary with
 assistant "None", status "Receiving messages · no automatic reply" and the department, and the inbound-not-configured
@@ -542,7 +574,9 @@ warning when it applies.
 | Operation | Route |
 |---|---|
 | list (organisation channels) | `GET /admin/v1/orgs/{org}/integrations?limit=200` |
-| create (channel without assistant) | `POST /admin/v1/orgs/{org}/integrations` (body `{kind, status, agent_id: null, config_json: {department_id}}`) |
+| show (organisation channel) | `GET /admin/v1/orgs/{org}/integrations/{id}` |
+| create (channel) | `POST /admin/v1/orgs/{org}/integrations` (body `{kind, status, agent_id, config_json}`) |
+| delete (organisation channel) | `DELETE /admin/v1/orgs/{org}/integrations/{id}` |
 | list (agent) | `GET /admin/v1/orgs/{org}/agents/{agent}/integrations?limit=200` |
 | create (agent) | `POST /admin/v1/orgs/{org}/agents/{agent}/integrations` (body `{kind, status}`) |
 | reread (after `412`) | `GET /admin/v1/orgs/{org}/agents/{agent}/integrations/{id}` |

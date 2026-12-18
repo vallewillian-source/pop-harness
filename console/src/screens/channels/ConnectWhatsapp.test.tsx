@@ -1,9 +1,11 @@
+import { StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { invalidateHomeData } from "../../components/shell/homeData";
 import { ConsoleModeProvider } from "../../components/shell/mode";
 import { setLocale } from "../../i18n";
+import { channels as ptBRChannels } from "../../i18n/pt-BR/channels";
 import { whatsapp as ptBRWhatsapp } from "../../i18n/pt-BR/whatsapp";
 import { FakeServer, apiError, type Call } from "../../testing/server";
 import { ConnectWhatsapp } from "./ConnectWhatsapp";
@@ -86,6 +88,33 @@ function assistantlessIntegration(
 const RECEPTION = "dept_reception";
 const BILLING = "dept_billing";
 
+function channelIntegration(
+    id: string,
+    agentId: string | null,
+    connectionState: string,
+    options: {
+        phone?: string;
+        departmentId?: string;
+        version?: number;
+    } = {},
+): IntegrationFixture {
+    return {
+        id,
+        agent_id: agentId,
+        kind: "whatsapp",
+        status: "active",
+        connection_state: connectionState,
+        version: options.version ?? 1,
+        has_secret: true,
+        configuration: {
+            ...(options.phone === undefined ? {} : { phone: options.phone }),
+            ...(options.departmentId === undefined
+                ? {}
+                : { department_id: options.departmentId }),
+        },
+    };
+}
+
 function departmentFixture(id: string, name: string, status = "active") {
     return {
         id,
@@ -127,7 +156,7 @@ type ServeOptions = {
     departments?: ReturnType<typeof departmentFixture>[];
     onState?: (call: Call, count: number) => ReturnType<typeof stateBody>;
     onQr?: (call: Call, count: number) => ReturnType<typeof qrBody>;
-    onCreate?: (call: Call) => ReturnType<typeof apiError>;
+    onCreate?: (call: Call, count: number) => ReturnType<typeof apiError>;
 };
 
 function serve({
@@ -140,6 +169,7 @@ function serve({
 }: ServeOptions) {
     let stateCount = 0;
     let qrCount = 0;
+    let createdCount = 0;
     const server = new FakeServer();
     server
         .respond("GET", "/whatsapp/state", (call) => {
@@ -155,23 +185,48 @@ function serve({
             body: { connection_state: "disconnected", disconnected: true },
         })
         .respond("POST", `/admin/v1/orgs/${ORG}/integrations`, (call) => {
-            if (onCreate) return onCreate(call);
+            createdCount += 1;
+            if (onCreate) return onCreate(call, createdCount);
             const body = (call.body ?? {}) as Record<string, unknown>;
             const configuration =
                 typeof body["config_json"] === "object" && body["config_json"] !== null
                     ? (body["config_json"] as Record<string, unknown>)
                     : {};
-            return {
-                status: 201,
-                body: {
-                    ...assistantlessIntegration("int_created", "disconnected"),
-                    configuration,
-                },
+            const agentId =
+                typeof body["agent_id"] === "string" ? body["agent_id"] : null;
+            const created: IntegrationFixture = {
+                id: createdCount === 1 ? "int_created" : `int_created_${createdCount}`,
+                agent_id: agentId,
+                kind: "whatsapp",
+                status: "active",
+                connection_state: "disconnected",
+                version: 1,
+                has_secret: true,
+                configuration,
             };
+            integrations.push(created);
+            return { status: 201, body: created };
+        })
+        .respond("DELETE", `/admin/v1/orgs/${ORG}/integrations/`, (call) => {
+            const id = decodeURIComponent(call.url.split("/").pop() ?? "");
+            const index = integrations.findIndex((item) => item.id === id);
+            if (index >= 0) integrations.splice(index, 1);
+            return { status: 200, body: { deleted: true } };
         })
         .respond("GET", `/admin/v1/orgs/${ORG}/integrations?limit=`, {
             status: 200,
             body: { items: integrations, next_cursor: null },
+        })
+        .respond("GET", `/admin/v1/orgs/${ORG}/integrations/`, (call) => {
+            const id = decodeURIComponent(
+                call.url
+                    .slice(call.url.indexOf("/integrations/") + "/integrations/".length)
+                    .split("?")[0] ?? "",
+            );
+            const found = integrations.find((item) => item.id === id);
+            return found === undefined
+                ? apiError(404, "not_found", "integration not found")
+                : { status: 200, body: found };
         })
         .respond("POST", `/agents/${AGENT}/test-chat/conv_simulation/messages`, {
             status: 200,
@@ -215,8 +270,8 @@ function Where() {
     return <output data-testid="where">{`${location.pathname}${location.search}`}</output>;
 }
 
-function mountAt(search: string) {
-    render(
+function mountAt(search: string, options: { strict?: boolean } = {}) {
+    const tree = (
         <MemoryRouter
             initialEntries={[`/orgs/${ORG}/channels/whatsapp/connect${search}`]}
         >
@@ -226,12 +281,14 @@ function mountAt(search: string) {
                         path="/orgs/:orgId/channels/whatsapp/connect"
                         element={<ConnectWhatsapp />}
                     />
+                    <Route path="/orgs/:orgId/channels" element={<div />} />
                     <Route path="/orgs/:orgId/inbox" element={<div />} />
                 </Routes>
                 <Where />
             </ConsoleModeProvider>
-        </MemoryRouter>,
+        </MemoryRouter>
     );
+    render(options.strict ? <StrictMode>{tree}</StrictMode> : tree);
 }
 
 function mount(step = 2) {
@@ -257,7 +314,7 @@ describe("ConnectWhatsapp QR lifecycle", () => {
             integrations: [integrationFixture("int_stale", "connected")],
             onState: () => stateBody("disconnected"),
         });
-        mount();
+        mountAt("?integration=int_stale&passo=2");
 
         const image = await screen.findByRole("img", { name: "Scan the QR code with your phone" });
         expect(image.getAttribute("src")).toContain("qr-1");
@@ -269,23 +326,45 @@ describe("ConnectWhatsapp QR lifecycle", () => {
         expect(server.callsFor("POST", "/whatsapp/qrcode")[0]?.url).toContain("int_stale");
     });
 
-    it("uses the connected integration when the agent has more than one", async () => {
+    it("uses exactly the integration in the URL when the assistant has another connected number", async () => {
         const server = serve({
             integrations: [
-                integrationFixture("int_first", "disconnected"),
+                integrationFixture("int_target", "disconnected"),
                 integrationFixture("int_connected", "connected"),
             ],
             onState: () => stateBody("disconnected"),
         });
-        mount();
+        mountAt("?integration=int_target&passo=2");
 
         await screen.findByRole("img", { name: "Scan the QR code with your phone" });
         const stateCalls = server.callsFor("GET", "/whatsapp/state");
         expect(stateCalls.length).toBeGreaterThanOrEqual(1);
-        expect(stateCalls.every((call) => call.url.includes("int_connected"))).toBe(true);
+        expect(stateCalls.every((call) => call.url.includes("int_target"))).toBe(true);
         const qrCalls = server.callsFor("POST", "/whatsapp/qrcode");
         expect(qrCalls.length).toBeGreaterThanOrEqual(1);
-        expect(qrCalls.every((call) => call.url.includes("int_connected"))).toBe(true);
+        expect(qrCalls.every((call) => call.url.includes("int_target"))).toBe(true);
+        expect(
+            server.calls.filter(
+                (call) =>
+                    call.method === "POST" &&
+                    call.url === `/admin/v1/orgs/${ORG}/integrations`,
+            ),
+        ).toHaveLength(0);
+    });
+
+    it("does not skip to step 3 when changing device even if the integration is connected", async () => {
+        serve({
+            integrations: [integrationFixture("int_target", "connected")],
+            onState: () => stateBody("connected", { phone: "5521973900086" }),
+        });
+        mountAt("?integration=int_target&passo=2&trocar=1");
+
+        expect(await screen.findByText("Change this number's device")).toBeInTheDocument();
+        expect(
+            screen.getByRole("button", { name: "Disconnect and generate QR" }),
+        ).toBeInTheDocument();
+        expect(screen.queryByText("Send a real test message")).toBeNull();
+        expect(screen.getByTestId("where").textContent).toContain("passo=2");
     });
 
     it("reaches step 3 after one failed state poll", async () => {
@@ -298,7 +377,7 @@ describe("ConnectWhatsapp QR lifecycle", () => {
                 return stateBody("connected");
             },
         });
-        mount();
+        mountAt("?integration=int_poll&passo=2");
 
         const heading = await screen.findByText("Send a real test message", {}, {
             timeout: 15_000,
@@ -314,7 +393,7 @@ describe("ConnectWhatsapp QR lifecycle", () => {
                 integrations: [integrationFixture("int_rotate", "disconnected")],
                 onState: () => stateBody("disconnected"),
             });
-            mount();
+            mountAt("?integration=int_rotate&passo=2");
 
             const image = await screen.findByRole("img", {
                 name: "Scan the QR code with your phone",
@@ -341,7 +420,7 @@ describe("ConnectWhatsapp QR lifecycle", () => {
                 integrations: [integrationFixture("int_expire", "disconnected")],
                 onState: () => stateBody("disconnected"),
             });
-            mount();
+            mountAt("?integration=int_expire&passo=2");
 
             await screen.findByRole("img", { name: "Scan the QR code with your phone" });
 
@@ -389,7 +468,7 @@ describe("ConnectWhatsapp real test step (WA-07)", () => {
             integrations: [integrationFixture("int_real", "connected")],
             onState: () => stateBody("connected", { phone: PHONE, inbound }),
         });
-        mount();
+        mountAt("?integration=int_real&passo=2");
     }
 
     it("leads with the real test to the API phone and labels the simulation", async () => {
@@ -463,7 +542,7 @@ describe("ConnectWhatsapp real test step (WA-07)", () => {
                         pairing_code: `CODE000${count}`,
                     }),
             });
-            mount();
+            mountAt("?integration=int_pair&passo=2");
 
             await screen.findByRole("img", {
                 name: "Scan the QR code with your phone",
@@ -530,6 +609,68 @@ describe("ConnectWhatsapp step 1 phone tag", () => {
 
         expect(await screen.findByText(`Already uses ${FORMATTED}`)).toBeInTheDocument();
         expect(screen.queryByText(/3210-1234/)).toBeNull();
+    });
+
+    it("shows the connected count and shared-assistant banner for several numbers", async () => {
+        mountStep1([
+            integrationFixture("int_tag_one", "connected", "5521973900086"),
+            integrationFixture("int_tag_two", "connected", "5511999999999"),
+        ]);
+
+        expect(
+            await screen.findByText(`Already uses ${FORMATTED} and 1 more`),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText("This assistant will also handle the new number."),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/5511999999999/)).toBeNull();
+    });
+
+    it("shows the integration's assistant and department for reading only", async () => {
+        serve({
+            integrations: [
+                integrationFixture("int_read", "connected", "5521973900086"),
+            ],
+        });
+        mountAt("?integration=int_read&passo=1");
+
+        await waitFor(() => {
+            const locked = document.querySelector(".poph-ch-wiz__locked");
+            expect(locked?.textContent).toContain("Example assistant");
+        });
+        expect(screen.queryByRole("button", { name: /Create new assistant/ })).toBeNull();
+        expect(
+            document.querySelectorAll(".poph-ch-wiz__agents .poph-ch-wiz__agent"),
+        ).toHaveLength(0);
+        const next = screen.getByRole("button", { name: "Next: Connect device" });
+        expect(next).toBeEnabled();
+        fireEvent.click(next);
+        await waitFor(() =>
+            expect(screen.getByTestId("where").textContent).toContain(
+                "integration=int_read",
+            ),
+        );
+        expect(screen.getByTestId("where").textContent).toContain("passo=2");
+    });
+
+    it("shows the assistant-less integration and department for reading only", async () => {
+        serve({
+            integrations: [
+                assistantlessIntegration("int_read_less", "connected", {
+                    phone: "5521973900086",
+                    departmentId: RECEPTION,
+                }),
+            ],
+            departments: [departmentFixture(RECEPTION, "Reception")],
+        });
+        mountAt("?integration=int_read_less&passo=1");
+
+        await waitFor(() => {
+            const locked = document.querySelector(".poph-ch-wiz__locked");
+            expect(locked?.textContent).toContain("No assistant");
+            expect(locked?.textContent).toContain("Reception");
+        });
+        expect(screen.queryByRole("combobox")).toBeNull();
     });
 });
 
@@ -959,5 +1100,373 @@ describe("ConnectWhatsapp without an assistant", () => {
             agent_id: null,
             config_json: {},
         });
+    });
+});
+
+describe("ConnectWhatsapp new number flow", () => {
+    function createCalls(server: FakeServer) {
+        return server.calls.filter(
+            (call) =>
+                call.method === "POST" &&
+                call.url === `/admin/v1/orgs/${ORG}/integrations`,
+        );
+    }
+
+    it("creates a fresh integration and its own QR when the assistant already has a connected number", async () => {
+        const server = serve({
+            integrations: [
+                integrationFixture("int_existing", "connected", "5521973900086"),
+            ],
+        });
+        mountAt(`?novo=1&agente=${AGENT}`);
+
+        expect(
+            await screen.findByText("Already uses +55 (21) 97390-0086"),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText("This assistant will also handle the new number."),
+        ).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Next: Connect device" }));
+
+        await waitFor(() => expect(createCalls(server)).toHaveLength(1));
+        expect(createCalls(server)[0]?.body).toEqual({
+            kind: "whatsapp",
+            status: "active",
+            agent_id: AGENT,
+        });
+        await screen.findByRole("img", { name: "Scan the QR code with your phone" });
+
+        await waitFor(() => {
+            const where = screen.getByTestId("where").textContent ?? "";
+            expect(where).toContain("integration=int_created");
+            expect(where).toContain("passo=2");
+            expect(where).not.toContain("passo=3");
+        });
+        const qrCalls = server.callsFor("POST", "/whatsapp/qrcode");
+        expect(qrCalls.length).toBeGreaterThanOrEqual(1);
+        expect(
+            qrCalls.every(
+                (call) =>
+                    call.url ===
+                    `/admin/v1/orgs/${ORG}/integrations/int_created/whatsapp/qrcode`,
+            ),
+        ).toBe(true);
+        expect(
+            server
+                .callsFor("GET", "/whatsapp/state")
+                .every((call) => call.url.includes("int_created")),
+        ).toBe(true);
+        expect(screen.queryByText("Send a real test message")).toBeNull();
+        expect(screen.getByText(/Waiting for scan/)).toBeInTheDocument();
+    });
+
+    it("creates only once under StrictMode and resumes from the integration URL", async () => {
+        const server = serve({
+            integrations: [
+                integrationFixture("int_existing", "connected", "5521973900086"),
+            ],
+        });
+        mountAt(`?agente=${AGENT}&passo=2`, { strict: true });
+
+        await waitFor(() => expect(createCalls(server)).toHaveLength(1));
+        await screen.findByRole("img", { name: "Scan the QR code with your phone" });
+        expect(createCalls(server)).toHaveLength(1);
+        let search = "";
+        await waitFor(() => {
+            const where = screen.getByTestId("where").textContent ?? "";
+            search = where.slice(where.indexOf("?"));
+            expect(search).toContain("integration=int_created");
+        });
+
+        cleanup();
+        mountAt(search);
+        await screen.findByRole("img", { name: "Scan the QR code with your phone" });
+        expect(createCalls(server)).toHaveLength(1);
+        const qrCalls = server.callsFor("POST", "/whatsapp/qrcode");
+        expect(qrCalls.length).toBeGreaterThanOrEqual(1);
+        expect(
+            qrCalls.every((call) => call.url.includes("/integrations/int_created/")),
+        ).toBe(true);
+        expect(
+            server
+                .callsFor("GET", "/whatsapp/state")
+                .every((call) => call.url.includes("int_created")),
+        ).toBe(true);
+    });
+
+    it("shows the discard confirmation from the header back and deletes the new integration", async () => {
+        const server = serve({ integrations: [] });
+        mountAt(`?agente=${AGENT}&passo=2`);
+        await screen.findByRole("img", { name: "Scan the QR code with your phone" });
+
+        fireEvent.click(screen.getByRole("button", { name: "Back to Channels" }));
+        const dialog = await screen.findByRole("dialog", {
+            name: "Discard this connection?",
+        });
+        expect(
+            within(dialog).getByText(
+                "The number was not connected yet. The connection will be deleted.",
+            ),
+        ).toBeInTheDocument();
+        expect(
+            server.callsFor("DELETE", `/admin/v1/orgs/${ORG}/integrations/int_created`),
+        ).toHaveLength(0);
+        fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }));
+
+        await waitFor(() =>
+            expect(
+                server.callsFor(
+                    "DELETE",
+                    `/admin/v1/orgs/${ORG}/integrations/int_created`,
+                ),
+            ).toHaveLength(1),
+        );
+        await waitFor(() =>
+            expect(screen.getByTestId("where").textContent).toBe(
+                `/orgs/${ORG}/channels`,
+            ),
+        );
+    });
+
+    it("cancels the discard from step 2 back and then deletes when confirmed", async () => {
+        const server = serve({ integrations: [] });
+        mountAt(`?agente=${AGENT}&passo=2`);
+        await screen.findByRole("img", { name: "Scan the QR code with your phone" });
+
+        fireEvent.click(screen.getByRole("button", { name: "Back" }));
+        const dialog = await screen.findByRole("dialog", {
+            name: "Discard this connection?",
+        });
+        fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+        await waitFor(() =>
+            expect(screen.queryByRole("dialog", { name: "Discard this connection?" })).toBeNull(),
+        );
+        expect(
+            server.callsFor("DELETE", `/admin/v1/orgs/${ORG}/integrations/int_created`),
+        ).toHaveLength(0);
+        expect(screen.getByTestId("where").textContent).toContain("passo=2");
+
+        fireEvent.click(screen.getByRole("button", { name: "Back" }));
+        const again = await screen.findByRole("dialog", {
+            name: "Discard this connection?",
+        });
+        fireEvent.click(within(again).getByRole("button", { name: "Discard" }));
+        await waitFor(() =>
+            expect(
+                server.callsFor(
+                    "DELETE",
+                    `/admin/v1/orgs/${ORG}/integrations/int_created`,
+                ),
+            ).toHaveLength(1),
+        );
+        await waitFor(() =>
+            expect(screen.getByTestId("where").textContent).toBe(
+                `/orgs/${ORG}/channels`,
+            ),
+        );
+    });
+
+    it("never deletes a connected integration through cancel or back", async () => {
+        const server = serve({
+            integrations: [
+                integrationFixture("int_conn", "connected", "5521973900086"),
+            ],
+            onState: () => stateBody("connected", { phone: "5521973900086" }),
+        });
+        mountAt("?integration=int_conn&passo=1");
+
+        fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+        await waitFor(() =>
+            expect(screen.getByTestId("where").textContent).toBe(
+                `/orgs/${ORG}/channels`,
+            ),
+        );
+        expect(
+            server.calls.filter((call) => call.method === "DELETE"),
+        ).toHaveLength(0);
+        expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("never deletes a connected integration from the header back on step 3", async () => {
+        const server = serve({
+            integrations: [
+                integrationFixture("int_conn", "connected", "5521973900086"),
+            ],
+            onState: () => stateBody("connected", { phone: "5521973900086" }),
+        });
+        mountAt("?integration=int_conn&passo=2");
+        await screen.findByText("Send a real test message");
+
+        fireEvent.click(screen.getByRole("button", { name: "Back to Channels" }));
+        await waitFor(() =>
+            expect(screen.getByTestId("where").textContent).toBe(
+                `/orgs/${ORG}/channels`,
+            ),
+        );
+        expect(
+            server.calls.filter((call) => call.method === "DELETE"),
+        ).toHaveLength(0);
+        expect(screen.queryByRole("dialog")).toBeNull();
+    });
+});
+
+describe("ConnectWhatsapp duplicate number", () => {
+    afterEach(() => {
+        act(() => setLocale("en-US"));
+    });
+
+    it("shows the danger alert, stops polling, hides the QR and deletes the new integration", async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        try {
+            const server = serve({
+                integrations: [
+                    integrationFixture("int_holder", "connected", "+55 (21) 97390-0086"),
+                ],
+                onState: () =>
+                    stateBody("connected", {
+                        phone: "5521973900086",
+                        inbound: "ready",
+                    }),
+            });
+            mountAt(`?agente=${AGENT}&passo=2`);
+            await screen.findByRole("img", {
+                name: "Scan the QR code with your phone",
+            });
+
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(4_000);
+            });
+            await flushPromises();
+
+            const alert = await screen.findByRole("alert", {
+                name: "This number is already in use",
+            });
+            expect(
+                within(alert).getByText(
+                    "+55 (21) 97390-0086 is already connected to Example assistant. Each number can have only one assistant.",
+                ),
+            ).toBeInTheDocument();
+            expect(
+                screen.queryByRole("img", { name: "Scan the QR code with your phone" }),
+            ).toBeNull();
+            expect(screen.getByText("Go to Channels")).toBeInTheDocument();
+
+            const stateCalls = server.callsFor("GET", "/whatsapp/state").length;
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(8_000);
+            });
+            await flushPromises();
+            expect(server.callsFor("GET", "/whatsapp/state")).toHaveLength(stateCalls);
+
+            fireEvent.click(
+                screen.getByRole("button", { name: "Disconnect this number" }),
+            );
+            await waitFor(() =>
+                expect(
+                    server.callsFor(
+                        "DELETE",
+                        `/admin/v1/orgs/${ORG}/integrations/int_created`,
+                    ),
+                ).toHaveLength(1),
+            );
+            await waitFor(() =>
+                expect(screen.getByTestId("where").textContent).toBe(
+                    `/orgs/${ORG}/channels`,
+                ),
+            );
+            expect(server.callsFor("POST", "/whatsapp/disconnect")).toHaveLength(0);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("disconnects a pre-existing integration through the WhatsApp route and names a no-assistant holder in Portuguese", async () => {
+        act(() => setLocale("pt-BR"));
+        const server = serve({
+            integrations: [
+                channelIntegration("int_holder", null, "connected", {
+                    phone: "+55 (21) 97390-0086",
+                    departmentId: RECEPTION,
+                }),
+                channelIntegration("int_dup", AGENT, "disconnected", { version: 5 }),
+            ],
+            departments: [departmentFixture(RECEPTION, "Reception")],
+            onState: () => stateBody("connected", { phone: "5521973900086" }),
+        });
+        mountAt("?integration=int_dup&passo=2");
+
+        const alert = await screen.findByRole("alert", {
+            name: ptBRWhatsapp.numberInUseTitle,
+        });
+        expect(
+            within(alert).getByText(
+                ptBRWhatsapp.numberInUseSameOrg
+                    .replace("{phone}", "+55 (21) 97390-0086")
+                    .replace("{channel}", ptBRChannels.noAssistant),
+            ),
+        ).toBeInTheDocument();
+        expect(
+            within(alert).getByRole("button", {
+                name: ptBRWhatsapp.numberInUseGoToChannels,
+            }),
+        ).toBeInTheDocument();
+        expect(screen.queryByRole("img")).toBeNull();
+
+        fireEvent.click(
+            screen.getByRole("button", { name: ptBRWhatsapp.numberInUseDisconnect }),
+        );
+        await waitFor(() =>
+            expect(
+                server.callsFor(
+                    "POST",
+                    `/admin/v1/orgs/${ORG}/integrations/int_dup/whatsapp/disconnect`,
+                ),
+            ).toHaveLength(1),
+        );
+        const disconnect = server.callsFor(
+            "POST",
+            `/admin/v1/orgs/${ORG}/integrations/int_dup/whatsapp/disconnect`,
+        )[0];
+        expect(disconnect?.headers["if-match"]).toBe("5");
+        expect(
+            server.calls.filter((call) => call.method === "DELETE"),
+        ).toHaveLength(0);
+        await waitFor(() =>
+            expect(screen.getByTestId("where").textContent).toBe(
+                `/orgs/${ORG}/channels`,
+            ),
+        );
+    });
+
+    it("does not warn when the other connected channel has another number", async () => {
+        serve({
+            integrations: [
+                integrationFixture("int_holder", "connected", "5521973900086"),
+                channelIntegration("int_mine", AGENT, "disconnected"),
+            ],
+            onState: () => stateBody("connected", { phone: "5511999990000" }),
+        });
+        mountAt("?integration=int_mine&passo=2");
+
+        expect(
+            await screen.findByText("Send a real test message"),
+        ).toBeInTheDocument();
+        expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("does not warn when the channel with the same number is disconnected", async () => {
+        serve({
+            integrations: [
+                integrationFixture("int_holder", "disconnected", "5521973900086"),
+                channelIntegration("int_mine", AGENT, "disconnected"),
+            ],
+            onState: () => stateBody("connected", { phone: "5521973900086" }),
+        });
+        mountAt("?integration=int_mine&passo=2");
+
+        expect(
+            await screen.findByText("Send a real test message"),
+        ).toBeInTheDocument();
+        expect(screen.queryByRole("alert")).toBeNull();
     });
 });

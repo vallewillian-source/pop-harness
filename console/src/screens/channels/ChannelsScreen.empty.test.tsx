@@ -126,7 +126,7 @@ describe("Channels screen empty state", () => {
         fireEvent.click(within(region).getByRole("button", { name: "Connect channel" }));
 
         expect((await screen.findByTestId("where")).textContent).toBe(
-            `/orgs/${ORG}/channels/whatsapp/connect`,
+            `/orgs/${ORG}/channels/whatsapp/connect?novo=1`,
         );
     });
 
@@ -138,7 +138,9 @@ describe("Channels screen empty state", () => {
         fireEvent.click(within(region).getByRole("button", { name: /WhatsApp/ }));
 
         await waitFor(() => {
-            expect(screen.getByTestId("where").textContent).toBe(`/orgs/${ORG}/channels/whatsapp/connect`);
+            expect(screen.getByTestId("where").textContent).toBe(
+                `/orgs/${ORG}/channels/whatsapp/connect?novo=1`,
+            );
         });
     });
 
