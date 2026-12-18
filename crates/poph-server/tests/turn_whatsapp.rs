@@ -1137,8 +1137,6 @@ async fn interrupted_turn_after_crash_resumes_once_on_start() {
             scenario.org,
             poph_store::NewChannelInboxItem {
                 integration_id: scenario.integration,
-                agent_id: scenario.agent,
-                routing: poph_store::InboundRouting::Assistant,
                 channel: "whatsapp".to_owned(),
                 external_id: "MSG-QUEDA-TURNO".to_owned(),
                 peer: PHONE.to_owned(),

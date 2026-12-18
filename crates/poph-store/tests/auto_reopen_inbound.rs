@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use poph_store::{
-    Agent, Case, Conversation, ConversationStatus, NewAgent, NewChannelInboxItem, NewConversation,
-    NewOrg, Org, Received, Store,
+    Agent, Case, Conversation, ConversationStatus, IntegrationAgentChange, NewAgent,
+    NewChannelInboxItem, NewConversation, NewOrg, Org, Received, Store,
 };
 use poph_types::{ClosedBy, ConversationId, EventActor, OrgId, RecordEventKind, RecordStatus};
 use rusqlite::Connection;
@@ -95,14 +95,12 @@ impl Scenario {
     fn entry(
         &self,
         integration: poph_types::IntegrationId,
-        agent: poph_types::AgentId,
+        _agent: poph_types::AgentId,
         peer: &str,
         external_id: &str,
     ) -> NewChannelInboxItem {
         NewChannelInboxItem {
             integration_id: integration,
-            agent_id: agent,
-            routing: poph_store::InboundRouting::Assistant,
             channel: "whatsapp".to_owned(),
             external_id: external_id.to_owned(),
             peer: peer.to_owned(),
@@ -386,6 +384,24 @@ fn integration_agent_changed_creates_new_conversation() {
     let conversation_1 = first.message.conversation_id;
     scenario.close(org.id, conversation_1);
     scenario.advance();
+    scenario
+        .store()
+        .change_integration_agent(
+            org.id,
+            integration,
+            IntegrationAgentChange {
+                target: Some(second_agent.id),
+                department: None,
+                expected_version: 1,
+                require_disconnected: false,
+                status: None,
+                configuration: None,
+                secrets: None,
+                actor_kind: "admin_token",
+                actor_id: "token-1",
+            },
+        )
+        .expect("changes the integration assistant");
 
     let second = scenario.receive(org.id, integration, second_agent.id, peer, "MSG-IN-5");
 

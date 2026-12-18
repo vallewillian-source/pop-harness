@@ -12,9 +12,9 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_server::ServerState;
 use poph_store::{
-    Agent, Conversation, Direction, HumanMessageOutcome, InboundRouting, Message, NewAgent,
-    NewChannelInboxItem, NewConversation, NewDepartment, NewHumanMessage, NewMessage, NewOrg, Org,
-    Origin, Page, Role, Store,
+    Agent, Conversation, Direction, HumanMessageOutcome, Message, NewAgent, NewChannelInboxItem,
+    NewConversation, NewDepartment, NewHumanMessage, NewMessage, NewOrg, Org, Origin, Page, Role,
+    Store,
 };
 use poph_types::HarnessConfig;
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
@@ -1289,10 +1289,6 @@ async fn anchor_conversation_refuses_handback_and_works_with_a_human() {
             org.id,
             NewChannelInboxItem {
                 integration_id: integration,
-                agent_id: anchor,
-                routing: InboundRouting::NoAssistant {
-                    department: Some(department.id),
-                },
                 channel: "whatsapp".to_owned(),
                 external_id: "MSG-ANCHOR-1".to_owned(),
                 peer: "5511".to_owned(),

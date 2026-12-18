@@ -2076,6 +2076,91 @@ pub(crate) fn reopen_conversation_conn(
     })
 }
 
+pub(crate) fn repoint_conversations_for_integration_agent(
+    conn: &rusqlite::Connection,
+    org: &str,
+    integration: &str,
+    target_agent: &str,
+    to_no_assistant: bool,
+    department: Option<DepartmentId>,
+    now: i64,
+) -> TransitionOutcome<Vec<String>> {
+    let mut statement = conn.prepare(
+        "SELECT id, status, agent_id, assignee_id, assigned_at, target_department_id
+           FROM conversations
+          WHERE org_id = ?1 AND integration_id = ?2 AND status <> 'closed'
+          ORDER BY id",
+    )?;
+    let rows = statement.query_map(params![org, integration], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, Option<String>>(3)?,
+            row.get::<_, Option<i64>>(4)?,
+            row.get::<_, Option<String>>(5)?,
+        ))
+    })?;
+    let mut candidates = Vec::new();
+    for row in rows {
+        candidates.push(row?);
+    }
+    drop(statement);
+    let open = ConversationStatus::Open.as_text();
+    let transferred = ConversationStatus::Transferred.as_text();
+    let department_id = department.map(|id| id.to_string());
+    let mut changed = Vec::new();
+    for (id, status, agent_id, assignee_id, assigned_at, target_department_id) in candidates {
+        let was_open = status == open;
+        let (new_status, new_assignee, new_assigned_at, new_target_department) =
+            if to_no_assistant && was_open {
+                (transferred.to_owned(), None, None, department_id.clone())
+            } else {
+                (
+                    status.clone(),
+                    assignee_id.clone(),
+                    assigned_at,
+                    target_department_id.clone(),
+                )
+            };
+        let differs = agent_id != target_agent
+            || new_status != status
+            || new_assignee != assignee_id
+            || new_assigned_at != assigned_at
+            || new_target_department != target_department_id;
+        if !differs {
+            continue;
+        }
+        conn.execute(
+            "UPDATE conversations
+                SET agent_id = ?3, status = ?4, assignee_id = ?5, assigned_at = ?6,
+                    target_department_id = ?7, version = version + 1, updated_at = ?8
+              WHERE org_id = ?1 AND id = ?2",
+            params![
+                org,
+                id,
+                target_agent,
+                new_status,
+                new_assignee,
+                new_assigned_at,
+                new_target_department,
+                now
+            ],
+        )
+        .map_err(StoreError::from)?;
+        conn.execute(
+            "UPDATE cases
+                SET agent_id = ?3, version = version + 1
+              WHERE org_id = ?1 AND conversation_id = ?2 AND status = 'open'",
+            params![org, id, target_agent],
+        )
+        .map_err(StoreError::from)?;
+        super::org_events::publish_conversation(conn, org, &id, now)?;
+        changed.push(id);
+    }
+    Ok(changed)
+}
+
 fn agent_is_reserved(
     conn: &rusqlite::Connection,
     org: &str,

@@ -234,6 +234,26 @@ close and reopen), but `handback` and the manual reopen that would move it to `o
 the conversation as `transferred` with no assignee; the manual reopen of a closed conversation also returns
 `transferred` instead of `open`. See [`input-and-output.md`](input-and-output.md) §15.
 
+### Changing the assistant of a channel
+
+`PATCH /admin/v1/orgs/{org_id}/integrations/{integration_id}` with `agent_id` changes the assistant of a channel
+and re-points its conversations in the same transaction (the full contract is in
+[`api.md`](../reference/api.md#org-level-integrations-and-channels-without-an-assistant)):
+
+- **A→B:** non-closed conversations of the integration and their open Cases move to B; state, assignee and
+  `target_department_id` stay; each altered conversation gets `version + 1` and one `conversation.updated`.
+- **A→none:** non-closed conversations and their open Cases move to the hidden `no-assistant` anchor. Conversations
+  in `open` become `transferred` with `assignee_id = NULL`, `assigned_at = NULL` and `target_department_id` equal to
+  the channel department; `transferred` conversations keep their state, assignee and target department. Each
+  altered conversation gets `version + 1` and one `conversation.updated`.
+- **none→A:** non-closed conversations and their open Cases move to A; state, assignee and target department stay;
+  `version + 1` and one `conversation.updated` per altered conversation.
+- **Closed conversations** are not changed, and their Case stays closed with the old agent. The auto-reopen of
+  [`input-and-output.md`](input-and-output.md) §9 only reuses a closed conversation whose agent is still the
+  integration's current agent; after an assistant change, the next customer message opens a new conversation. A
+  conversation already pointing to the target assistant is not rewritten and publishes no event.
+- A turn already in progress finishes with the assistant it started with; the next turn uses the new assistant.
+
 ## 5. Read markers and unread
 
 `POST …/conversations/{id}/read` takes `{last_read_message_id}`; an empty body (or a null id) resolves

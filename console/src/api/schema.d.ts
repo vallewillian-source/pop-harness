@@ -3302,7 +3302,7 @@ export interface components {
             url: string;
         };
         IntegrationData: {
-            /** @description Assistant that answers the channel. On the org route, omit or send `null` to connect without an assistant; an agent id attaches an ordinary assistant of the organization. A channel without an assistant answers `agent_id: null`. Changing the assistant is not supported. */
+            /** @description Assistant that answers the channel. On the org route, omit it to keep the current assistant, send `null` for no assistant (with `config_json.department_id` when the organization has active departments), or an active agent id of the organization to change the assistant. A channel without an assistant answers `agent_id: null`. The per-agent route refuses `agent_id`. */
             agent_id?: string | null;
             /** @description Integration configuration. On `whatsapp`: `evolution_instance_name` and, only on a channel without an assistant, `department_id` (an active department of the organization). */
             config_json?: unknown;
@@ -10357,13 +10357,22 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Integration changed; `agent_id` stays `null` when the channel has no assistant */
+            /** @description Integration changed; `agent_id` is `null` when the channel has no assistant. Changing `agent_id` re-points the non-closed conversations and open Cases of the integration in the same transaction */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["IntegrationJson"];
+                };
+            };
+            /** @description Integration not found in the org */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Conflict */
@@ -10375,7 +10384,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Invalid configuration, department (`department_required`) or `agent_id` change attempt */
+            /** @description Invalid configuration, department (`department_required`) or `agent_id` */
             422: {
                 headers: {
                     [name: string]: unknown;

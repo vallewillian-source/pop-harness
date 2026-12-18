@@ -154,13 +154,11 @@ impl Drop for Scenario {
 
 fn entry(
     integration: poph_types::IntegrationId,
-    agent: AgentId,
+    _agent: AgentId,
     external_id: &str,
 ) -> NewChannelInboxItem {
     NewChannelInboxItem {
         integration_id: integration,
-        agent_id: agent,
-        routing: poph_store::InboundRouting::Assistant,
         channel: "whatsapp".to_owned(),
         external_id: external_id.to_owned(),
         peer: "5521999990000".to_owned(),

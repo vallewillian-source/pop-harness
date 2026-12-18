@@ -53,10 +53,10 @@ pub use adapter_chat::{
     AdapterTurnSubmission, LIMIT_AUTHOR_NAME, LIMIT_EXTERNAL_MESSAGE_ID, LIMIT_EXTERNAL_REF,
     LIMIT_IDEMPOTENCY_KEY, NewAdapterMessage, NewAdapterTurn, RESERVED_CHANNELS,
 };
-pub(crate) use agents::ensure_no_assistant_anchor;
 pub use agents::{
     Agents, RESERVED_AGENT_SLUGS, SLUG_NO_ASSISTANT, SLUG_RESERVED_AGENT, agents_by_provider_at,
 };
+pub(crate) use agents::{ensure_no_assistant_anchor, require_no_assistant_anchor_available};
 pub use analytics::{Analytics, NodeCount, OperationalSummary};
 pub use assistant::Assistant;
 pub use auto_close::{AutoClose, AutoCloseCandidate, REASON_CLOSING_INACTIVITY};
@@ -71,6 +71,7 @@ pub use boxes::{Inbox, Outbox};
 pub use cart::{CartItem, CartSummary, Carts, LIMIT_QUANTITY};
 pub use cases::{Cases, REASON_ABANDONMENT_SERVICE};
 pub use categories::Categories;
+pub(crate) use conversations::repoint_conversations_for_integration_agent;
 pub use conversations::{
     AUTO_REOPEN_CHANNELS, ConversationVisibility, Conversations, FilterConversations,
     LIMIT_NAME_CLIENT, OrderConversations, normalise_name_client,

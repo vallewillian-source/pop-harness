@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use poph_store::{
-    ConversationStatus, InboundRouting, NewAgent, NewChannelInboxItem, NewConversation,
-    NewDepartment, NewDeviceMessage, NewOrg, Origin, Received, Store,
+    ConversationStatus, NewAgent, NewChannelInboxItem, NewConversation, NewDepartment,
+    NewDeviceMessage, NewOrg, Origin, Received, Store,
 };
 use poph_types::{AgentId, IntegrationId, OrgId};
 use rusqlite::Connection;
@@ -87,8 +87,6 @@ fn org_ready(store: &Store, slug: &str) -> OrgReady {
 fn fresh(ready: &OrgReady, external_id: &str, text: &str) -> NewDeviceMessage {
     NewDeviceMessage {
         integration_id: ready.integration,
-        agent_id: ready.agent,
-        routing: poph_store::InboundRouting::Assistant,
         channel: "whatsapp".to_owned(),
         peer: "5511999990000".to_owned(),
         external_id: external_id.to_owned(),
@@ -362,8 +360,6 @@ fn device_message_on_closed_with_sending_outbox_is_echo_and_records_nothing() {
             ready.org,
             NewChannelInboxItem {
                 integration_id: ready.integration,
-                agent_id: ready.agent,
-                routing: poph_store::InboundRouting::Assistant,
                 channel: "whatsapp".to_owned(),
                 external_id: "MSG-AP-9".to_owned(),
                 peer: "5511999990000".to_owned(),
@@ -501,10 +497,6 @@ fn device_message_on_no_assistant_channel_keeps_transferred() {
             ready.org,
             NewDeviceMessage {
                 integration_id: integration,
-                agent_id: channel.agent_id,
-                routing: InboundRouting::NoAssistant {
-                    department: Some(department.id),
-                },
                 channel: "whatsapp".to_owned(),
                 peer: "5511999990000".to_owned(),
                 external_id: "MSG-AP-NO-1".to_owned(),

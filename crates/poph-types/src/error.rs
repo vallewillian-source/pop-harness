@@ -41,6 +41,11 @@ pub enum DomainError {
     #[error("agent {id} is {status}: it does not open a new turn")]
     AgentInactive { id: String, status: String },
 
+    #[error(
+        "a channel without an assistant needs a department when the organization has active departments"
+    )]
+    DepartmentRequired,
+
     #[error("case {id} is closed: a new message opens another case")]
     RecordClosed { id: String },
 
@@ -100,6 +105,7 @@ impl DomainError {
             DomainError::Conflict { .. } => "conflict",
             DomainError::ReservedSlugTaken { .. } => "reserved_slug_taken",
             DomainError::AgentInactive { .. } => "conflict",
+            DomainError::DepartmentRequired => "department_required",
             DomainError::RecordClosed { .. } => "case_closed",
             DomainError::ExecutionAlreadyActive { .. } => "execution_active",
             DomainError::FlowNotAllowed { .. } => "flow_not_allowed",
@@ -133,6 +139,7 @@ impl DomainError {
             | DomainError::FlowLimitPerAgent { .. } => 409,
             DomainError::InvalidFields { .. } | DomainError::InvalidStepFields { .. } => 400,
             DomainError::InvalidRule { .. } | DomainError::RuleLimit { .. } => 400,
+            DomainError::DepartmentRequired => 422,
         }
     }
 }
@@ -235,6 +242,7 @@ mod tests {
                 "rule_limit",
                 400,
             ),
+            (DomainError::DepartmentRequired, "department_required", 422),
         ]
     }
 

@@ -2776,7 +2776,7 @@
         "additionalProperties": false,
         "properties": {
           "agent_id": {
-            "description": "Assistant that answers the channel. On the org route, omit or send `null` to connect without an assistant; an agent id attaches an ordinary assistant of the organization. A channel without an assistant answers `agent_id: null`. Changing the assistant is not supported.",
+            "description": "Assistant that answers the channel. On the org route, omit it to keep the current assistant, send `null` for no assistant (with `config_json.department_id` when the organization has active departments), or an active agent id of the organization to change the assistant. A channel without an assistant answers `agent_id: null`. The per-agent route refuses `agent_id`.",
             "type": [
               "string",
               "null"
@@ -15395,7 +15395,17 @@
                 }
               }
             },
-            "description": "Integration changed; `agent_id` stays `null` when the channel has no assistant"
+            "description": "Integration changed; `agent_id` is `null` when the channel has no assistant. Changing `agent_id` re-points the non-closed conversations and open Cases of the integration in the same transaction"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Integration not found in the org"
           },
           "412": {
             "content": {
@@ -15415,7 +15425,7 @@
                 }
               }
             },
-            "description": "Invalid configuration, department (`department_required`) or `agent_id` change attempt"
+            "description": "Invalid configuration, department (`department_required`) or `agent_id`"
           }
         },
         "security": [

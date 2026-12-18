@@ -371,13 +371,15 @@ A WhatsApp channel can exist without an assistant (`ChannelIntegration.has_assis
 `integrations.agent_id` points to the reserved `no-assistant` anchor agent, which is archived and never opens a
 turn. The inbound path still receives real customer messages, but it never produces an automatic reply.
 
-**Routing on intake.** `NewChannelInboxItem` and `NewDeviceMessage` carry an `InboundRouting`: `Assistant` keeps
-the behavior of a channel with an assistant, while `NoAssistant { department }` marks a channel without one.
-`crates/poph-server/src/evolution.rs` builds the value from `ChannelIntegration.has_assistant` and
-`ChannelIntegration.department_id` on both `receive_inbound` and `receive_from_device`.
+**Routing on intake.** The routing is resolved inside the inbox write transaction from the current integration
+row, not from a snapshot taken before an await. `receive_from_channel` and `receive_from_device`
+(`crates/poph-store/src/repos/boxes.rs`) read `ChannelIntegration.has_assistant`,
+`ChannelIntegration.agent_id` and `ChannelIntegration.department_id` with the inbox insert, so a message that
+arrives after a channel switches to no assistant (including while media is downloading) lands as `transferred`
+under the anchor and department instead of opening or reusing a conversation for the old assistant.
 
-**New conversation.** In `conversation_from_contact` (`crates/poph-store/src/repos/boxes.rs`), a `NoAssistant`
-contact with no `open` or `transferred` conversation gets a new conversation that is:
+**New conversation.** In `conversation_from_contact` (`crates/poph-store/src/repos/boxes.rs`), a channel without an
+assistant and a contact with no `open` or `transferred` conversation gets a new conversation that is:
 
 - `status = 'transferred'`, `assignee_id = NULL`, `agent_id` = the reserved anchor;
 - `target_department_id` = the channel department when it exists in the organization and is `active`; when the
@@ -385,8 +387,8 @@ contact with no `open` or `transferred` conversation gets a new conversation tha
   never fails the delivery;
 - accompanied by an open Case whose `agent_id` is the anchor, exactly as a regular conversation.
 
-**No turn.** `receive_from_channel` writes the `inbox` row with `processed_at = now` when the routing is
-`NoAssistant`. The deduplication key `(integration_id, external_message_id)` does not change: a redelivery still
+**No turn.** `receive_from_channel` writes the `inbox` row with `processed_at = now` when the integration has no
+assistant. The deduplication key `(integration_id, external_message_id)` does not change: a redelivery still
 answers `Duplicate`. Because `list_pending` selects only `processed_at IS NULL`, the dispatcher never picks the
 item up and no turn is created. The intake still publishes `message.created` and `conversation.updated`, the same
 messages and events as a channel with an assistant.
