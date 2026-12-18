@@ -17,6 +17,7 @@ import { ORG_EVENT_ASSIGNMENT_CHANGED, ORG_EVENT_CONVERSATION_UPDATED, ORG_EVENT
 import {
     loadDepartmentCounts,
     loadUnreadConversationCount,
+    loadUnreadMineConversationCount,
     type DepartmentCount,
 } from "../../api/inbox";
 import {
@@ -33,6 +34,8 @@ import { ModeChip } from "./ModeChip";
 import { IconMenu } from "./icons";
 import { useHealth } from "../health";
 import { useOrgEvents } from "../../hooks/useOrgEvents";
+import { openConversationFromPath, useInboxAlerts } from "../../hooks/useInboxAlerts";
+import { setUnreadMineCount } from "../../ui/documentTitle";
 import { LegacyShell } from "../Shell";
 import { BrandMark } from "../../ui/BrandMark";
 import { useUiConfig } from "../../ui/UiConfigProvider";
@@ -136,6 +139,11 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     const menuButton = useRef<HTMLButtonElement>(null);
     const { translate } = useI18n();
     const { pathname } = useLocation();
+    const openConversationId = openConversationFromPath(pathname);
+    useInboxAlerts(orgId, session?.user?.id ?? null, {
+        events: events.events,
+        openConversationId,
+    });
     const [departments, setDepartments] = useState<Department[]>([]);
     const [departmentCounts, setDepartmentCounts] = useState<
         Record<string, DepartmentCount>
@@ -151,6 +159,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     const previousPath = useRef<string | null>(null);
     const countsRequest = useRef(0);
     const unreadRequest = useRef(0);
+    const unreadMineRequest = useRef(0);
     const processedEvent = useRef(0);
     const refreshTimer = useRef<number | undefined>(undefined);
 
@@ -194,6 +203,17 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
             .catch(() => undefined);
     }, [orgId]);
 
+    const refreshUnreadMineConversations = useCallback(() => {
+        const request = unreadMineRequest.current + 1;
+        unreadMineRequest.current = request;
+        loadUnreadMineConversationCount(orgId)
+            .then((count) => {
+                if (unreadMineRequest.current !== request) return;
+                setUnreadMineCount(count);
+            })
+            .catch(() => undefined);
+    }, [orgId]);
+
     const refreshDepartments = useCallback(() => {
         loadDepartments();
         refreshDepartmentCounts();
@@ -204,11 +224,19 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
         setDepartments([]);
         setDepartmentCounts({});
         setUnreadConversations(0);
+        setUnreadMineCount(0);
         setInvites([]);
         setActiveInvite(null);
         setCreatingDepartment(false);
         processedEvent.current = 0;
     }, [orgId]);
+
+    useEffect(
+        () => () => {
+            setUnreadMineCount(0);
+        },
+        [],
+    );
 
     useEffect(() => {
         setOrgFeedback(null);
@@ -248,7 +276,8 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     useEffect(() => {
         refreshDepartmentCounts();
         refreshUnreadConversations();
-    }, [refreshDepartmentCounts, refreshUnreadConversations]);
+        refreshUnreadMineConversations();
+    }, [refreshDepartmentCounts, refreshUnreadConversations, refreshUnreadMineConversations]);
 
     useEffect(() => {
         const previous = previousPath.current;
@@ -257,8 +286,15 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
         if (onInboxRoute(pathname, orgId) && !onInboxRoute(previous, orgId)) {
             refreshDepartmentCounts();
             refreshUnreadConversations();
+            refreshUnreadMineConversations();
         }
-    }, [pathname, orgId, refreshDepartmentCounts, refreshUnreadConversations]);
+    }, [
+        pathname,
+        orgId,
+        refreshDepartmentCounts,
+        refreshUnreadConversations,
+        refreshUnreadMineConversations,
+    ]);
 
     const eventsSnapshot = events.events;
     useEffect(() => {
@@ -277,8 +313,14 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
         refreshTimer.current = globalThis.setTimeout(() => {
             refreshDepartmentCounts();
             refreshUnreadConversations();
+            refreshUnreadMineConversations();
         }, 200);
-    }, [eventsSnapshot, refreshDepartmentCounts, refreshUnreadConversations]);
+    }, [
+        eventsSnapshot,
+        refreshDepartmentCounts,
+        refreshUnreadConversations,
+        refreshUnreadMineConversations,
+    ]);
     useEffect(
         () => () => {
             if (refreshTimer.current !== undefined) globalThis.clearTimeout(refreshTimer.current);

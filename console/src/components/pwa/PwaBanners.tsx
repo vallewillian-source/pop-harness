@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { SofaBanner, SofaButton } from "@sofacoding/sofa-ui";
-import { enablePush } from "../../api/push";
+import { enablePush, storePushSubscriptionId } from "../../api/push";
 import { useI18n } from "../../i18n";
 
 export const INSTALL_DISMISSED_KEY = "poph-console.pwa-install-dismissed";
@@ -120,7 +120,8 @@ export function PushBanner({ orgId }: { orgId: string }) {
     const enable = async () => {
         setBusy(true);
         try {
-            await enablePush(orgId);
+            const record = await enablePush(orgId);
+            if (record !== null) storePushSubscriptionId(orgId, record.id);
         } catch {
             return;
         } finally {

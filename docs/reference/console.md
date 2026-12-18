@@ -990,8 +990,27 @@ channels screen; the Inbox itself never reads the Matrix module.
 - `main.tsx` registers the service worker at boot. `enablePush` in `console/src/api/push.ts` reads
  `GET …/push/key`, asks the browser for the permission and sends the subscription (`endpoint`, `p256dh`, `auth`) to
  `POST …/push/subscriptions`; `enabled: false` leaves push off. `disablePush` calls
- `DELETE …/push/subscriptions/{id}` and unsubscribes the browser. The screens do not expose a push
- toggle; the helper is ready for the settings screen of a later round.
+ `DELETE …/push/subscriptions/{id}` and unsubscribes the browser.
+- **Desktop push opt-in.** The push banner appears on the mobile and on the desktop Inbox; the install banner stays
+ mobile-only. The account menu of an organization (not the global menu) carries a **Notifications** entry whose state
+ is `Enabled` (permission granted and a subscription registered for the organization), `Blocked by the browser`
+ (permission denied), `Off` (not yet enabled or permission granted without a subscription) or `Not supported by this
+ browser` (no `Notification` API or no service worker). Selecting it while off calls `enablePush` and stores the
+ subscription identifier in `sessionStorage` under `poph-console.push-subscription.<org>`; selecting it while enabled
+ calls `disablePush` with that identifier. Because the API has no route to list subscriptions, an unknown identifier
+ is recovered by registering the current browser subscription once to learn its server identifier before removing it.
+ The blocked and unsupported states are disabled with their label.
+- **Tab title count.** The document title carries a `(N) ` prefix where N is the number of unread conversations
+ assigned to the current actor that are not closed; zero keeps the unchanged title. The shell refreshes the count
+ from the same organization event feed (`message.created`, `read.updated`, `assignment.changed`,
+ `conversation.updated`), on organization switch and when entering the Inbox, and clears it when the shell leaves.
+- **Sound and chime.** An inbound `message.created` for a conversation assigned to the current actor that is not
+ closed plays a 200 ms Web Audio chime when the tab is hidden or the open conversation is a different one; with the
+ Inbox list open and no conversation selected it also chimes. The chime plays only after the first user gesture
+ unlocks audio, at most once per conversation per 10 seconds, never for the actor's own message, never for a
+ conversation unknown to the initial assigned list and live events, and never for stale replayed events. The account
+ menu's **Sound** entry toggles it; the choice lives in `localStorage` under `poph-console.inbox-sound` (`on`/`off`)
+ and defaults to on when absent. A browser without `AudioContext` stays silent without throwing.
 - The notification body is the department and the channel only; the title is "New message" or "New assignment". The
  customer name and the message text never enter the notification. Clicking it opens
  `/orgs/{org}/inbox/{conversation}`.

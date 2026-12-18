@@ -36,6 +36,37 @@ export function pushSubscriptionPath(org: string, id: string): string {
     return `${pushSubscriptionsPath(org)}/${encodeURIComponent(id)}`;
 }
 
+const PUSH_SUBSCRIPTION_STORAGE_PREFIX = "poph-console.push-subscription";
+
+function pushSubscriptionStorageKey(org: string): string {
+    return `${PUSH_SUBSCRIPTION_STORAGE_PREFIX}.${org}`;
+}
+
+export function storedPushSubscriptionId(org: string): string | null {
+    try {
+        const value = globalThis.sessionStorage?.getItem(pushSubscriptionStorageKey(org));
+        return value === null || value === undefined || value === "" ? null : value;
+    } catch {
+        return null;
+    }
+}
+
+export function storePushSubscriptionId(org: string, id: string): void {
+    try {
+        globalThis.sessionStorage?.setItem(pushSubscriptionStorageKey(org), id);
+    } catch {
+        return;
+    }
+}
+
+export function clearPushSubscriptionId(org: string): void {
+    try {
+        globalThis.sessionStorage?.removeItem(pushSubscriptionStorageKey(org));
+    } catch {
+        return;
+    }
+}
+
 export async function fetchPushKey(org: string): Promise<PushKeyStatus> {
     return request<PushKeyStatus>(pushKeyPath(org));
 }

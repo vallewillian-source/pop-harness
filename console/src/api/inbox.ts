@@ -233,3 +233,12 @@ export async function loadUnreadConversationCount(org: string): Promise<number> 
     const page = await listConversations(org, { limit: 1 });
     return page.counts?.unread ?? 0;
 }
+
+export async function loadUnreadMineConversationCount(org: string): Promise<number> {
+    const page = await listConversations(org, {
+        assignee: "me",
+        unread: true,
+        limit: LIMIT_UNREAD,
+    });
+    return page.items.length;
+}
