@@ -4,6 +4,7 @@ export const whatsapp: Record<keyof typeof ptBR_whatsapp, string> = {
     connectTitle: "Connect WhatsApp",
     connectDescription: "Connect your device in under 2 minutes, without technical terms",
     backToChannels: "Back to Channels",
+    backToTeam: "Back to Team",
     stepChoose: "Choose the assistant",
     stepDevice: "Connect the device",
     wizardStep: "STEP {step} OF 3",
@@ -11,6 +12,11 @@ export const whatsapp: Record<keyof typeof ptBR_whatsapp, string> = {
     chooseTitle: "Who will handle this WhatsApp?",
     chooseDescription:
         "Pick an active assistant or receive messages without automatic replies.",
+    teamMembers: "Team members",
+    membersSearch: "Search by name or email",
+    membersSearchClear: "Clear search",
+    membersNoResults: "No person found.",
+    memberSummary: "Conversations go to {name}'s Comigo, with no automatic reply.",
     noAssistantOption: "No assistant",
     noAssistantOptionMeta:
         "Messages arrive in Conversations, in the department queue. Nobody replies automatically.",
@@ -26,6 +32,7 @@ export const whatsapp: Record<keyof typeof ptBR_whatsapp, string> = {
     numberInUseSameOrg:
         "{phone} is already connected to {channel}. Each number can have only one assistant.",
     numberInUseOtherOrg: "{phone} is already connected to another account.",
+    conflictMember: "{name}'s WhatsApp",
     numberInUseDisconnect: "Disconnect this number",
     numberInUseGoToChannels: "Go to Channels",
     scanOtherDevice: "Scan with another device",
@@ -69,6 +76,7 @@ export const whatsapp: Record<keyof typeof ptBR_whatsapp, string> = {
     pairingHint: "Type this code on the phone if you cannot use the camera.",
     qrInfo: "We update the status automatically while you scan the code.",
     chosenAssistant: "CHOSEN ASSISTANT",
+    chosenMember: "CHOSEN PERSON",
     chosenAgentMeta: "Active · Default department: {sector}",
     oldConversationsTitle: "Old conversations are not answered",
     oldConversationsText:
@@ -77,6 +85,8 @@ export const whatsapp: Record<keyof typeof ptBR_whatsapp, string> = {
     connectedText: "The device is ready and linked to assistant {agent}.",
     connectedTextNoAssistant:
         "The device is connected without an assistant: messages go to the {department} queue.",
+    connectedTextMember:
+        "The device is connected for {name}: messages go to {name}'s Comigo, with no automatic reply.",
     testTitle: "Run a quick test before finishing",
     testDescription:
         "Send a message to {phone} from another phone or send a simulated test below.",
@@ -85,6 +95,8 @@ export const whatsapp: Record<keyof typeof ptBR_whatsapp, string> = {
         "Take another phone and send a message to the connected number {phone}. If the assistant replies, service is working.",
     testRealTextNoAssistant:
         "Use another phone and send a message to {phone}. It shows up in Conversations, in the {department} queue, with no automatic reply.",
+    testRealTextMember:
+        "Use another phone and send a message to {phone}. It shows up in {name}'s Comigo, with no automatic reply.",
     openConversations: "Open Conversations",
     testSimulationTitle: "Simulation — not sent to WhatsApp",
     testSimulationNote:
@@ -93,6 +105,8 @@ export const whatsapp: Record<keyof typeof ptBR_whatsapp, string> = {
     inboundWarningTitle: "Message receiving is not set up",
     inboundWarningText:
         "This server does not yet receive messages sent to the connected number, so they never reach the assistant. An administrator must set [evolution].webhook_base_url on the server and restart the service.",
+    inboundWarningTextMember:
+        "This server does not yet receive messages sent to the connected number, so they never reach Comigo. An administrator must set [evolution].webhook_base_url on the server and restart the service.",
     groupsIgnoredNote: "The assistant ignores group messages.",
     testReceived: "Message received and answered · {seconds} s",
     testSecondsAgo: "{count} seconds ago",
@@ -109,12 +123,14 @@ export const whatsapp: Record<keyof typeof ptBR_whatsapp, string> = {
     ready: "ALL SET",
     connectedNumber: "Connected number",
     summaryAssistant: "Assistant",
+    summaryMember: "Person",
     summaryNone: "None",
     summarySituation: "Status",
     summaryAnswering: "Answering normally",
     summaryReceiving: "Receiving messages · no automatic reply",
     summarySector: "Default department",
     finish: "Finish and go to Channels",
+    finishToTeam: "Finish and go to Team",
     connectErrorTitle: "I couldn't connect WhatsApp",
     prepareErrorTitle: "I couldn't prepare the connection",
     noAgentsTitle: "No active assistant",

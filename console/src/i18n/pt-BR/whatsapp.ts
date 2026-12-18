@@ -2,6 +2,7 @@ export const whatsapp = {
     connectTitle: "Conectar WhatsApp",
     connectDescription: "Conecte seu aparelho em menos de 2 minutos, sem termos técnicos",
     backToChannels: "Voltar para Canais",
+    backToTeam: "Voltar para Equipe",
     stepChoose: "Escolha o assistente",
     stepDevice: "Conecte o aparelho",
     wizardStep: "PASSO {step} DE 3",
@@ -9,6 +10,11 @@ export const whatsapp = {
     chooseTitle: "Quem vai atender nesse WhatsApp?",
     chooseDescription:
         "Escolha um assistente ativo ou receba as mensagens sem resposta automática.",
+    teamMembers: "Membros da equipe",
+    membersSearch: "Buscar por nome ou e-mail",
+    membersSearchClear: "Limpar busca",
+    membersNoResults: "Nenhuma pessoa encontrada.",
+    memberSummary: "As conversas vão para o Comigo de {name}, sem resposta automática.",
     noAssistantOption: "Nenhum assistente",
     noAssistantOptionMeta:
         "As mensagens chegam em Conversas, na fila do departamento. Ninguém responde automaticamente.",
@@ -24,6 +30,7 @@ export const whatsapp = {
     numberInUseSameOrg:
         "{phone} já está conectado em {channel}. Cada número pode ter só um assistente.",
     numberInUseOtherOrg: "{phone} já está conectado em outra conta.",
+    conflictMember: "WhatsApp de {name}",
     numberInUseDisconnect: "Desconectar este número",
     numberInUseGoToChannels: "Ir para Canais",
     scanOtherDevice: "Ler com outro aparelho",
@@ -67,6 +74,7 @@ export const whatsapp = {
     pairingHint: "Digite este código no celular se não puder usar a câmera.",
     qrInfo: "Atualizamos o status automaticamente enquanto você lê o código.",
     chosenAssistant: "ASSISTENTE ESCOLHIDO",
+    chosenMember: "PESSOA ESCOLHIDA",
     chosenAgentMeta: "Ativo · Departamento padrão: {sector}",
     oldConversationsTitle: "Conversas antigas não são respondidas",
     oldConversationsText:
@@ -75,6 +83,8 @@ export const whatsapp = {
     connectedText: "O aparelho já está pronto e vinculado ao assistente {agent}.",
     connectedTextNoAssistant:
         "O aparelho está conectado sem assistente: as mensagens vão para a fila de {department}.",
+    connectedTextMember:
+        "O aparelho está conectado para {name}: as mensagens vão para o Comigo de {name}, sem resposta automática.",
     testTitle: "Faça um teste rápido antes de concluir",
     testDescription:
         "Envie uma mensagem para {phone} de outro celular ou envie um teste simulado abaixo.",
@@ -83,6 +93,8 @@ export const whatsapp = {
         "Pegue outro celular e envie uma mensagem para o número conectado {phone}. Se o assistente responder, o atendimento está funcionando.",
     testRealTextNoAssistant:
         "Pegue outro celular e envie uma mensagem para {phone}. Ela aparece em Conversas, na fila de {department}, sem resposta automática.",
+    testRealTextMember:
+        "Pegue outro celular e envie uma mensagem para {phone}. Ela aparece no Comigo de {name}, sem resposta automática.",
     openConversations: "Abrir Conversas",
     testSimulationTitle: "Simulação — não é enviada ao WhatsApp",
     testSimulationNote:
@@ -91,6 +103,8 @@ export const whatsapp = {
     inboundWarningTitle: "Recebimento de mensagens não configurado",
     inboundWarningText:
         "Este servidor ainda não recebe as mensagens enviadas para o número conectado, então elas não chegam ao assistente. Um administrador precisa configurar [evolution].webhook_base_url no servidor e reiniciar o serviço.",
+    inboundWarningTextMember:
+        "Este servidor ainda não recebe as mensagens enviadas para o número conectado, então elas não chegam ao Comigo. Um administrador precisa configurar [evolution].webhook_base_url no servidor e reiniciar o serviço.",
     groupsIgnoredNote: "O assistente ignora mensagens de grupos.",
     testReceived: "Mensagem recebida e respondida · {seconds} s",
     testSecondsAgo: "há {count} segundos",
@@ -107,12 +121,14 @@ export const whatsapp = {
     ready: "TUDO PRONTO",
     connectedNumber: "Número conectado",
     summaryAssistant: "Assistente",
+    summaryMember: "Pessoa",
     summaryNone: "Nenhum",
     summarySituation: "Situação",
     summaryAnswering: "Respondendo normalmente",
     summaryReceiving: "Recebendo mensagens · sem resposta automática",
     summarySector: "Departamento padrão",
     finish: "Concluir e ir para Canais",
+    finishToTeam: "Concluir e ir para Equipe",
     connectErrorTitle: "Não consegui conectar o WhatsApp",
     prepareErrorTitle: "Não consegui preparar a conexão",
     noAgentsTitle: "Nenhum assistente ativo",

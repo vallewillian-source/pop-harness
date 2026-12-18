@@ -500,47 +500,66 @@ real schema of `poph-plugin-eco`; now it receives the real source from the serve
 
 In the integration of `kind = whatsapp`, the panel of the screen uses the three admin routes. Before, the tab declared that the API did not have them; now it operates for real.
 
-**Connect wizard without an assistant.** The Channels connect wizard (`/orgs/:org/channels/whatsapp/connect`) step 1
-("Who will handle this WhatsApp?") lists the active assistants and, last, "No assistant" with a neutral icon and no
-assistant avatar (`aria-pressed`, same radio card). Selecting it shows the department select with the organisation's
+**Connect wizard: assistants, team members and no assistant.** The Channels connect wizard
+(`/orgs/:org/channels/whatsapp/connect`) step 1 ("Who will handle this WhatsApp?") lists the active assistants, then
+a "Team members" group, and last "No assistant" with a neutral icon and no assistant avatar (`aria-pressed`, same
+radio card). The "Team members" group lists the people from `usePeople(orgId)` (`src/hooks/usePeople.ts`, the
+contributed people source with `/members` fallback): member avatar (`SofaAvatar identity="members"`), name and the
+email only when the source provides one (the directory source maps no email). An empty or failed people list hides the
+group entirely, including its header. With more than six people, a `SofaSearchField` above the group filters by name
+or email case-insensitively and accent-insensitively (`normaliseSearch`); the search resets when the step is left and
+re-entered. Selecting a person deselects the assistant or "No assistant", hides the department selector (a member-owned
+channel refuses `department_id`) and shows the summary `"Conversations go to {name}'s Comigo, with no automatic
+reply."`. The URL parameter `owner=user:<id>` is written immediately and `agente`/`department` are removed; selecting
+an assistant or "No assistant" clears `owner`. Opening the wizard with `owner=user:<id>` preselects that person when
+they are in the people list; an owner known only from an existing member-owned integration of the organisation is
+kept with the name from `personNameFallback(actorId)`; an unknown owner is ignored and removed from the URL, and the
+first active assistant is selected. Selecting "No assistant" shows the department select with the organisation's
 active departments, preselects the only one when a single active department exists, and keeps "Next: Connect device"
 disabled until a department is chosen while active departments exist. With no active department the channel is created
 without `department_id`. The default remains the first active assistant. When the organisation has no active
-assistant, the empty state ("No active assistant") keeps "Create assistant" and adds the secondary action "Connect
-without an assistant", which opens step 1 with "No assistant" selected.
+assistant and no people, the empty state ("No active assistant") keeps "Create assistant" and adds the secondary
+action "Connect without an assistant", which opens step 1 with "No assistant" selected.
 
-The URL carries `agente=none`, `department=<id>` and `integration=<id>` after creation, so reloading resumes step 2 or
-3 without creating another integration. Step 2 creates the channel through the organisation route
-(`POST /admin/v1/orgs/{org}/integrations` with `{kind: "whatsapp", status: "active", agent_id: null, config_json:
-{department_id}}`); QR generation, pairing by number, state and disconnect use the organisation-level routes. An API
-`422 department_required` appears as the step error.
+The URL carries `owner=user:<id>` (member), `agente=none`, `department=<id>` and `integration=<id>` after creation, so
+reloading resumes step 2 or 3 without creating another integration. Step 2 creates the channel through the
+organisation route: `{kind: "whatsapp", status: "active", owner_actor_id: "user:<id>", config_json: {}}` for a team
+member (no `agent_id` and no department), `{kind: "whatsapp", status: "active", agent_id: null, config_json:
+{department_id}}` for "No assistant", and `agent_id` from step 1 for an assistant; QR generation, pairing by number,
+state and disconnect use the organisation-level routes. An API `422 department_required` appears as the step error.
 
 **Intent and integration authority.** "Connect WhatsApp" and "Another number" open the wizard with ?novo=1.
-Reconnect opens ?integration=<id>&passo=2 and change device opens ?integration=<id>&passo=2&trocar=1; `agente=` is
-only an optional preselection for step 1. Steps 2 and 3 use exactly the integration named by `integration=<id>` and
-never pick a channel by assistant. Without `integration`, step 2 always creates a new integration through the
-organisation route (`agent_id` from step 1, or `null` plus the department for "No assistant"), writes
-`integration=<id>` into the URL with `replace`, and holds a per-attempt lock so StrictMode and reload create only one.
-A freshly created integration shows its own QR even when the assistant already has a connected number, and the live
-state check that skips to step 3 applies only to an `integration=<id>` from the URL (not when trocar=1).
+Reconnect opens ?integration=<id>&passo=2 and change device opens ?integration=<id>&passo=2&trocar=1; `agente=` and
+`owner=` are optional preselections for step 1. With `from=team`, finish and cancel return to `/orgs/:org/users` (the
+header and finish labels name Team); without it they return to Channels. Steps 2 and 3 use exactly the integration
+named by `integration=<id>` and never pick a channel by assistant. Without `integration`, step 2 always creates a new
+integration through the organisation route (`owner_actor_id` from step 1, `agent_id` from step 1, or `agent_id: null`
+plus the department for "No assistant"), writes `integration=<id>` into the URL with `replace`, and holds a
+per-attempt lock so StrictMode and reload create only one. A freshly created integration shows its own QR even when
+the assistant already has a connected number, and the live state check that skips to step 3 applies only to an
+`integration=<id>` from the URL (not when trocar=1).
 
 **Step 1.** Each active assistant card shows its connected numbers formatted with `formatPhone`: "Already uses {phone}"
 for one number or "Already uses {phone} and {n} more" for several. When the selected assistant already has a connected
 number, an informational banner says "This assistant will also handle the new number." With `integration=<id>`, step 1
-shows the integration's assistant (or "No assistant") and department for reading only; changing the assistant is done
-from the number panel, not in this wizard.
+shows the integration's assistant, team member or "No assistant" (and department when it exists) for reading only;
+changing the owner is done from the number panel, not in this wizard.
 
 **Duplicate number (best-effort UI).** After the live state reports the current integration `connected` and returns a
 `phone`, the wizard compares its normalized digits with every other `connected` WhatsApp integration of the same
-organisation. On a match it stops polling, hides the QR and pairing code, and shows a danger alert (`role="alert"`)
-titled "This number is already in use" with "{phone} is already connected to {channel}. Each number can have only one
-assistant." The actions are "Disconnect this number" — deleting a session-created integration through the organisation
-`DELETE`, or calling the WhatsApp disconnect route for an existing `integration=<id>` — and "Go to Channels"; both
-return to Channels and refresh the organisation integrations. A new QR is announced through a polite live region.
+organisation, including member-owned integrations. On a match it stops polling, hides the QR and pairing code, and
+shows a danger alert (`role="alert"`) titled "This number is already in use" with "{phone} is already connected to
+{channel}. Each number can have only one assistant." The channel name is the assistant name, "No assistant" for a
+channel without owner, or "{name}'s WhatsApp" (pt-BR "WhatsApp de {name}") when the holder is owned by a team member,
+with the name from `usePeople` and `personNameFallback(owner_actor_id)` as fallback. The actions are "Disconnect this
+number" — deleting a session-created integration through the organisation `DELETE`, or calling the WhatsApp disconnect
+route for an existing `integration=<id>` — and "Go to Channels"; both return to Channels and refresh the organisation
+integrations. A new QR is announced through a polite live region.
 
 **Cancel, back and discard.** Cancel, step-2 Back and the header Back on a session-created integration that was never
 connected open the "Discard this connection?" confirmation; confirming calls the organisation `DELETE` (which also
-cleans the Evolution instance) and returns to Channels. A connected integration is never deleted by these paths.
+cleans the Evolution instance) and returns to Channels or, with `from=team`, to `/orgs/:org/users`. A connected
+integration is never deleted by these paths.
 
 The duplicate check is limited to the current organisation's integration list: a number connected in another
 organisation cannot be detected without a server-side API, and this scope keeps the server unchanged (no
@@ -550,7 +569,11 @@ connected briefly until the operator disconnects the new one from the alert.
 Step 3 for a channel without an assistant has no simulation. It shows the real test card ("Use another phone and send
 a message..."), the button "Open Conversations" linking to `/orgs/:org/inbox?department=<id>`, the summary with
 assistant "None", status "Receiving messages · no automatic reply" and the department, and the inbound-not-configured
-warning when it applies.
+warning when it applies. Step 3 for a member-owned channel also shows the real test card without simulation, says the
+messages go to the member's Comigo with no automatic reply, and "Open Conversations" links to
+`/orgs/:org/inbox?scope=mine` (the owner's "Mine" scope, no department filter); the summary shows the person, status
+"Receiving messages · no automatic reply" and no department row, and the inbound-not-configured warning names the
+member's Comigo.
 
 - **Connect / generate QR** (`POST …/whatsapp/qrcode`, `If-Match` of the version read): it draws the QR from
  `qrcode.base64` (data URL) and shows the round (`qrcode.count`) and the `pairing_code` when it comes. Device already
@@ -575,7 +598,7 @@ warning when it applies.
 |---|---|
 | list (organisation channels) | `GET /admin/v1/orgs/{org}/integrations?limit=200` |
 | show (organisation channel) | `GET /admin/v1/orgs/{org}/integrations/{id}` |
-| create (channel) | `POST /admin/v1/orgs/{org}/integrations` (body `{kind, status, agent_id, config_json}`) |
+| create (channel) | `POST /admin/v1/orgs/{org}/integrations` (body `{kind, status, agent_id, owner_actor_id, config_json}`) |
 | delete (organisation channel) | `DELETE /admin/v1/orgs/{org}/integrations/{id}` |
 | list (agent) | `GET /admin/v1/orgs/{org}/agents/{agent}/integrations?limit=200` |
 | create (agent) | `POST /admin/v1/orgs/{org}/agents/{agent}/integrations` (body `{kind, status}`) |
