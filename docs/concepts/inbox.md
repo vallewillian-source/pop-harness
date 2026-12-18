@@ -234,6 +234,16 @@ close and reopen), but `handback` and the manual reopen that would move it to `o
 the conversation as `transferred` with no assignee; the manual reopen of a closed conversation also returns
 `transferred` instead of `open`. See [`input-and-output.md`](input-and-output.md) §15.
 
+A conversation of a channel owned by a member (an assistant-less channel with `integrations.owner_actor_id`)
+is created `transferred`, assigned to that member with `assigned_at` set and `target_department_id = NULL`: it
+is not in the department queue, publishes the same events and never opens a turn or an outbox item. An existing
+`open` or `transferred` conversation is reused and keeps a reassignment made by an attendant. Closing it and
+receiving the next customer or device message, or reopening it manually, returns it `transferred` assigned to
+the channel's current active owner; an internal user's reply reopens it assigned to the sender. When the owner
+was released (`owner_actor_id = NULL`) or is inactive, reopening leaves it unassigned as on an ownerless channel
+without an assistant; `handback` still answers `409 conversation_without_assistant`. See
+[`input-and-output.md`](input-and-output.md) §15.
+
 ### Changing the assistant of a channel
 
 `PATCH /admin/v1/orgs/{org_id}/integrations/{integration_id}` with `agent_id` changes the assistant of a channel

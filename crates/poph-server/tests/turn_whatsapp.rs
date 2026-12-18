@@ -1547,3 +1547,144 @@ async fn no_assistant_channel_gets_zero_model_calls_while_assistant_channel_repl
     assert_eq!(status, "transferred");
     server.disable().await;
 }
+
+struct MemberConversation {
+    id: String,
+    status: String,
+    agent_id: String,
+    assignee_id: Option<String>,
+    target_department_id: Option<String>,
+}
+
+#[tokio::test]
+async fn member_owned_channel_gets_assigned_owner_zero_model_calls_and_no_outbox() {
+    let scenario = Scenario::new("member-zero-llm").await;
+    let channel = scenario
+        .store
+        .create_org_integration(
+            scenario.org,
+            IntegrationOwner::Member("user:alice".to_owned()),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({}),
+            None,
+        )
+        .expect("creates the member-owned channel");
+    let anchor = channel.agent_id;
+    let member_integration: IntegrationId = channel.id.parse().expect("member integration id");
+    let client = EvolutionClient::new(
+        ConfigEvolution::new(
+            scenario.url_evo.clone(),
+            "member-line",
+            Secret::new(EVO_KEY.to_owned()),
+        )
+        .expect("fake Evolution configuration"),
+    )
+    .expect("fake Evolution client");
+    let member_channel = EvolutionChannel {
+        org: scenario.org,
+        instance: "member-line".to_owned(),
+        integration: member_integration,
+        secret: Some(Secret::new(SECRET.to_owned())),
+        client: Some(client),
+        attachment_limit: ATTACHMENT_CAP,
+    };
+    let server = scenario
+        .start_with_channels(
+            vec![response(REPLY)],
+            true,
+            FlowOptions::default(),
+            vec![member_channel],
+        )
+        .await;
+
+    for index in 0..3 {
+        let mut body = text_event(&format!("MSG-MEMBER-{index}"), QUESTION);
+        body["instance"] = json!("member-line");
+        let (status, value) = server.webhook_to("member-line", SECRET, body).await;
+        assert_eq!(status, StatusCode::OK, "{value}");
+        assert_eq!(value["situation"], "new");
+    }
+    assert_eq!(
+        scenario.pending_inputs(),
+        0,
+        "no inbox item is left pending"
+    );
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    assert_eq!(
+        server.llm_received(),
+        0,
+        "no model call on the member-owned channel"
+    );
+
+    let (status, _) = server
+        .webhook(text_event("MSG-MEMBER-ASSIST-REGRESSION", QUESTION))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    wait("the channel with an assistant still replies", || {
+        scenario.outputs(OutboxState::Sent) == 1
+    })
+    .await;
+    assert_eq!(
+        server.llm_received(),
+        1,
+        "only the assistant channel called the model"
+    );
+
+    let conn =
+        rusqlite::Connection::open(scenario.store.harness_path()).expect("opens the database");
+    let rows: Vec<MemberConversation> = conn
+        .prepare(
+            "SELECT id, status, agent_id, assignee_id, target_department_id
+               FROM conversations WHERE org_id = ?1 AND integration_id = ?2",
+        )
+        .expect("prepares the conversation query")
+        .query_map(
+            rusqlite::params![scenario.org.to_string(), member_integration.to_string()],
+            |row| {
+                Ok(MemberConversation {
+                    id: row.get(0)?,
+                    status: row.get(1)?,
+                    agent_id: row.get(2)?,
+                    assignee_id: row.get(3)?,
+                    target_department_id: row.get(4)?,
+                })
+            },
+        )
+        .expect("queries the member conversations")
+        .collect::<Result<Vec<_>, _>>()
+        .expect("reads the member conversations");
+    assert_eq!(rows.len(), 1, "the member contact keeps one conversation");
+    let conversation = &rows[0];
+    assert_eq!(conversation.status, "transferred");
+    assert_eq!(conversation.agent_id, anchor.to_string());
+    assert_eq!(conversation.assignee_id.as_deref(), Some("user:alice"));
+    assert_eq!(conversation.target_department_id, None);
+    let conversation_id = &conversation.id;
+    let turns: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM turns WHERE conversation_id = ?1",
+            [conversation_id],
+            |row| row.get(0),
+        )
+        .expect("counts the turns");
+    assert_eq!(turns, 0);
+    let outbox: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM outbox WHERE conversation_id = ?1",
+            [conversation_id],
+            |row| row.get(0),
+        )
+        .expect("counts the outbox");
+    assert_eq!(outbox, 0);
+    let pending: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM inbox
+              WHERE integration_id = ?1 AND processed_at IS NULL",
+            [member_integration.to_string()],
+            |row| row.get(0),
+        )
+        .expect("counts the pending inbox");
+    assert_eq!(pending, 0);
+    server.disable().await;
+}

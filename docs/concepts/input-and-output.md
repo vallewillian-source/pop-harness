@@ -224,8 +224,10 @@ before any reopening and writes no second audit row. After a customer reopening,
 message time, so an auto-close cycle right after does not close the conversation again.
 
 When the conversation's agent is a reserved anchor (a channel without an assistant, §15), the reopening follows the
-no-assistant rule instead: `Customer`, `Device` and `Manual` leave the conversation `transferred` with no assignee,
-`Human` leaves it `transferred` with the sender, and the conversation never returns to `open`.
+no-assistant rule instead: `Customer`, `Device` and `Manual` leave the conversation `transferred`, assigned to the
+channel's active owner when the channel is member-owned and otherwise with no assignee; `Human` leaves it
+`transferred` with the sender; and the conversation never returns to `open`. `assigned_at` is set whenever the
+reopened conversation keeps an assignee.
 
 Proof: `crates/poph-store/tests/auto_reopen_inbound.rs` (same id, most recent of two closed, changed agent,
 duplicate delivery, auto-closed conversation, existing `transferred`),
@@ -405,6 +407,20 @@ route (`assume_audited(false)`) are refused with `409 conversation_without_assis
 (`DomainError::ConversationWithoutAssistant`): nothing changes in the conversation row, the audit log or the
 events. Takeover, human replies and close remain available.
 
+**Channel owned by a member.** A member-owned channel is an assistant-less channel whose integration has
+`owner_actor_id` set (`ChannelIntegration.owner_kind() == "member"`, [`data.md`](../reference/data.md)). The owner
+is resolved inside the same write transaction by `conversation_from_contact` and `reopen_conversation_conn`
+(`crates/poph-store/src/repos/boxes.rs`, `crates/poph-store/src/repos/conversations.rs`), which also checks
+`actor_offboarding_state.inactive_at IS NULL`. An owner that was released (`owner_actor_id = NULL`), offboarded or
+inactive falls back to the ownerless no-assistant behaviour described above; the inbound never fails. A new
+conversation is created `transferred` with `assignee_id = owner`, `assigned_at = now`, `target_department_id = NULL`,
+the anchor agent and the anchor Case. The inbox row is stored already processed, so there is no turn, no model call
+and no outbox, and the same `message.created` and `conversation.updated` events are published. An existing `open` or
+`transferred` conversation is reused as is and keeps any reassignment. Reopening a `closed` conversation as
+`Customer`, `Device` or `Manual` assigns the channel's current active owner with `assigned_at = now`; `Human` keeps
+assigning the sender; a released or inactive owner falls back to unassigned. A message typed on the device keeps the
+owner assignee with zero turns, under the same echo guard.
+
 **Defense in the turn engine.** `TurnEngine::run` (`crates/poph-agent/src/turn/mod.rs`) checks whether the
 conversation's agent is reserved and, when it is, finishes without calling the model or the tools and without
 recording a response. The normal intake already avoids this path because the inbox item is processed on insert.
@@ -414,8 +430,12 @@ anchor never appears as an assistant with open conversations.
 
 Proof: `crates/poph-store/tests/no_assistant_inbound.rs` (queue state, department fallback, no department, reuse,
 duplicate, assistant regression, handback and reopen guards, reopen on customer message and manual reopen, close
-without Case, operation counter, queue filter), `crates/poph-store/tests/device_message.rs` (device message on a
-channel without an assistant), `crates/poph-store/tests/auto_close.rs` (a waiting customer stays),
-`crates/poph-server/tests/webhook_evolution.rs` (real webhook payload), `crates/poph-server/tests/turn_whatsapp.rs`
-(dispatcher with a counting model stub: zero calls on the assistant-less channel, the assistant channel
-still replies) and `crates/poph-server/tests/conversations_inbox.rs` (`handback` 409 and the human workflow).
+without Case, operation counter, queue filter), `crates/poph-store/tests/member_inbound.rs` (owner assignment on
+new inbound, reuse keeping a reassignment, duplicate, customer/device/manual reopen to the current owner, human
+sender reopen, released and inactive owner fallback, assistant and ownerless regression, zero turns and outbox),
+`crates/poph-store/tests/device_message.rs` (device message on a channel without an assistant),
+`crates/poph-store/tests/auto_close.rs` (a waiting customer stays),
+`crates/poph-server/tests/webhook_evolution.rs` (real webhook payload and the member-owned channel),
+`crates/poph-server/tests/turn_whatsapp.rs` (dispatcher with a counting model stub: zero calls on the
+assistant-less and member-owned channels, the assistant channel still replies) and
+`crates/poph-server/tests/conversations_inbox.rs` (`handback` 409 and the human workflow).

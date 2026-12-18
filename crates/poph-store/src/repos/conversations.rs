@@ -1887,6 +1887,16 @@ pub(crate) enum CloseSource<'a> {
     },
 }
 
+struct ReopenRow {
+    version: i64,
+    status: String,
+    channel: String,
+    assignee_id: Option<String>,
+    updated_at: i64,
+    agent_id: String,
+    integration_id: Option<String>,
+}
+
 pub(crate) fn reopen_conversation_conn(
     conn: &rusqlite::Connection,
     org: &str,
@@ -1946,26 +1956,34 @@ pub(crate) fn reopen_conversation_conn(
             None,
         ),
     };
-    let current: Option<(i64, String, String, Option<String>, i64, String)> = conn
+    let current: Option<ReopenRow> = conn
         .query_row(
-            "SELECT version, status, channel, assignee_id, updated_at, agent_id
+            "SELECT version, status, channel, assignee_id, updated_at, agent_id, integration_id
                FROM conversations WHERE org_id = ?1 AND id = ?2",
             params![org, id],
             |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                    row.get(5)?,
-                ))
+                Ok(ReopenRow {
+                    version: row.get(0)?,
+                    status: row.get(1)?,
+                    channel: row.get(2)?,
+                    assignee_id: row.get(3)?,
+                    updated_at: row.get(4)?,
+                    agent_id: row.get(5)?,
+                    integration_id: row.get(6)?,
+                })
             },
         )
         .optional()
         .map_err(StoreError::from)?;
-    let Some((version_current, situation, channel, previous_assignee, updated_at, agent_id)) =
-        current
+    let Some(ReopenRow {
+        version: version_current,
+        status: situation,
+        channel,
+        assignee_id: previous_assignee,
+        updated_at,
+        agent_id,
+        integration_id,
+    }) = current
     else {
         return match source {
             ReopenSource::Manual { .. } => {
@@ -1978,11 +1996,16 @@ pub(crate) fn reopen_conversation_conn(
         final_status = ConversationStatus::Transferred;
         final_assignee = match &source {
             ReopenSource::Human { actor, .. } => Some((*actor).to_owned()),
-            _ => None,
+            ReopenSource::Customer { .. }
+            | ReopenSource::Device { .. }
+            | ReopenSource::Manual { .. } => {
+                member_owner_of_integration(conn, org, integration_id.as_deref())?
+            }
+            ReopenSource::Agent { .. } => None,
         };
     }
-    let final_assigned_at = match (&source, final_status) {
-        (ReopenSource::Human { .. }, ConversationStatus::Transferred) => Some(now),
+    let final_assigned_at = match (final_status, final_assignee.as_deref()) {
+        (ConversationStatus::Transferred, Some(_)) => Some(now),
         _ => None,
     };
     if let ReopenSource::Manual { expected, .. } = source {
@@ -2159,6 +2182,25 @@ pub(crate) fn repoint_conversations_for_integration_agent(
         changed.push(id);
     }
     Ok(changed)
+}
+
+fn member_owner_of_integration(
+    conn: &rusqlite::Connection,
+    org: &str,
+    integration: Option<&str>,
+) -> TransitionOutcome<Option<String>> {
+    let Some(integration) = integration else {
+        return Ok(None);
+    };
+    let owner: Option<Option<String>> = conn
+        .query_row(
+            "SELECT owner_actor_id FROM integrations WHERE org_id = ?1 AND id = ?2",
+            params![org, integration],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    super::boxes::active_member_owner(conn, org, owner.flatten().as_deref())
 }
 
 fn agent_is_reserved(

@@ -1290,6 +1290,26 @@ fn inbox_integration_in(
         })
 }
 
+pub(crate) fn active_member_owner(
+    conn: &rusqlite::Connection,
+    org: &str,
+    owner_actor_id: Option<&str>,
+) -> TransitionOutcome<Option<String>> {
+    let Some(actor) = owner_actor_id else {
+        return Ok(None);
+    };
+    let inactive: Option<i64> = conn
+        .query_row(
+            "SELECT 1 FROM actor_offboarding_state
+              WHERE org_id = ?1 AND actor_id = ?2 AND inactive_at IS NOT NULL",
+            params![org, actor],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    Ok((inactive.is_none()).then(|| actor.to_owned()))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn conversation_from_contact(
     conn: &rusqlite::Connection,
@@ -1305,6 +1325,11 @@ fn conversation_from_contact(
         channel_integration.agent_id.to_string()
     } else {
         ensure_no_assistant_anchor(conn, org, now)?
+    };
+    let member_owner = if channel_integration.has_assistant {
+        None
+    } else {
+        active_member_owner(conn, org, channel_integration.owner_actor_id.as_deref())?
     };
     let existing: Option<String> = conn
         .query_row(
@@ -1364,6 +1389,16 @@ fn conversation_from_contact(
                    WHERE org_id = ?2 AND id = ?3),
                  NULL, 1, ?7, ?7, NULL)",
             params![&id, org, &agent, integration, channel, peer, now],
+        )
+        .map_err(StoreError::from)?;
+    } else if let Some(owner) = member_owner.as_deref() {
+        conn.execute(
+            "INSERT INTO conversations
+                (id, org_id, agent_id, integration_id, channel, external_peer, status,
+                 target_department_id, summary, version, created_at, updated_at,
+                 last_message_at, assignee_id, assigned_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'transferred', NULL, NULL, 1, ?7, ?7, NULL, ?8, ?7)",
+            params![&id, org, &agent, integration, channel, peer, now, owner],
         )
         .map_err(StoreError::from)?;
     } else {

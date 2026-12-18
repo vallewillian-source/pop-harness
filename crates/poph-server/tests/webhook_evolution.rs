@@ -35,6 +35,7 @@ use tracing_subscriber::fmt::MakeWriter;
 const WEBHOOK_SECRET: &str = "segredo-webhook-teste-hr26b";
 const EVOLUTION_KEY: &str = "chave-evo-teste-123";
 const PHONE: &str = "5511999990000";
+const MEMBER_ACTOR: &str = "user:alice";
 const PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
 fn hash_argon2(value: &str) -> String {
@@ -195,6 +196,7 @@ struct Scenario {
     integration: IntegrationId,
     anchor: Option<AgentId>,
     no_assistant_integration: Option<IntegrationId>,
+    member_integration: Option<IntegrationId>,
     department: Option<DepartmentId>,
     downloads: Arc<AtomicUsize>,
     download_gate: DownloadGate,
@@ -209,14 +211,18 @@ struct Response {
 
 impl Scenario {
     async fn new(label: &str) -> Self {
-        Self::build(label, false).await
+        Self::build(label, false, false).await
     }
 
     async fn new_without_assistant(label: &str) -> Self {
-        Self::build(label, true).await
+        Self::build(label, true, false).await
     }
 
-    async fn build(label: &str, with_no_assistant: bool) -> Self {
+    async fn new_with_member(label: &str) -> Self {
+        Self::build(label, false, true).await
+    }
+
+    async fn build(label: &str, with_no_assistant: bool, with_member: bool) -> Self {
         captured_logs();
         let stamp = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
@@ -262,8 +268,10 @@ impl Scenario {
             .id
             .parse()
             .expect("integration id");
-        let (anchor, no_assistant_integration, department) = if with_no_assistant {
-            let department = store
+        let (mut anchor, mut no_assistant_integration, mut department, mut member_integration) =
+            (None, None, None, None);
+        if with_no_assistant {
+            let created_department = store
                 .departments()
                 .create(
                     org,
@@ -280,16 +288,30 @@ impl Scenario {
                     IntegrationOwner::None,
                     "whatsapp".to_owned(),
                     "active".to_owned(),
-                    json!({ "department_id": department.to_string() }),
+                    json!({ "department_id": created_department.to_string() }),
                     None,
                 )
                 .expect("creates the channel without an assistant");
             let integration: IntegrationId =
                 channel.id.parse().expect("no assistant integration id");
-            (Some(channel.agent_id), Some(integration), Some(department))
-        } else {
-            (None, None, None)
-        };
+            anchor = Some(channel.agent_id);
+            no_assistant_integration = Some(integration);
+            department = Some(created_department);
+        }
+        if with_member {
+            let channel = store
+                .create_org_integration(
+                    org,
+                    IntegrationOwner::Member(MEMBER_ACTOR.to_owned()),
+                    "whatsapp".to_owned(),
+                    "active".to_owned(),
+                    json!({}),
+                    None,
+                )
+                .expect("creates the member-owned channel");
+            anchor = Some(channel.agent_id);
+            member_integration = Some(channel.id.parse().expect("member integration id"));
+        }
 
         let (url_evo, downloads, download_gate) = start_fake_evolution().await;
         let evolution_client = EvolutionClient::new(
@@ -335,6 +357,16 @@ impl Scenario {
                 attachment_limit: ATTACHMENT_CAP,
             });
         }
+        if let Some(integration) = member_integration {
+            channels.push(EvolutionChannel {
+                org,
+                instance: "member-line".to_owned(),
+                integration,
+                secret: Some(Secret::new(WEBHOOK_SECRET.to_owned())),
+                client: None,
+                attachment_limit: ATTACHMENT_CAP,
+            });
+        }
         let state = ServerState::new(Arc::clone(&store), config)
             .expect("server state")
             .with_evolution_channels(channels);
@@ -364,6 +396,7 @@ impl Scenario {
             integration,
             anchor,
             no_assistant_integration,
+            member_integration,
             department,
             downloads,
             download_gate,
@@ -3074,4 +3107,153 @@ async fn device_message_after_switch_to_none_uses_anchor_and_department() {
             .all(|item| item.agent_id != c.agent),
         "the device message is not attached to the old assistant"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn webhook_on_member_channel_assigns_owner_without_turn_or_outbox() {
+    let c = Scenario::new_with_member("member").await;
+    let integration = c.member_integration.expect("the member integration");
+    let anchor = c.anchor.expect("the anchor");
+    let mut body = text_event("MSG-MEMBER-1", "hello for the owner");
+    body["instance"] = json!("member-line");
+    body["destination"] = json!("http://harness.test/webhook/evolution/x/member-line");
+    let response = c
+        .webhook(
+            "member-line",
+            &c.org.to_string(),
+            Some(WEBHOOK_SECRET),
+            body,
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["situation"], "new");
+    no_client_data(&response);
+    assert_eq!(c.pending_count(), 0, "the inbox row is inserted processed");
+    let conversations = c.conversations();
+    assert_eq!(conversations.len(), 1);
+    let conversation = &conversations[0];
+    assert_eq!(conversation.status, ConversationStatus::Transferred);
+    assert_eq!(conversation.agent_id, anchor);
+    assert_eq!(conversation.integration_id, Some(integration));
+    assert_eq!(conversation.target_department, None);
+    assert_eq!(conversation.external_peer.as_deref(), Some(PHONE));
+    let assignment = c
+        .store
+        .conversations()
+        .assignments(c.org, &[conversation.id])
+        .expect("reads the assignment")
+        .remove(&conversation.id)
+        .expect("the conversation has an assignment row");
+    assert_eq!(assignment.assignee_id.as_deref(), Some(MEMBER_ACTOR));
+    assert!(assignment.assigned_at.is_some());
+    let inbox_entry = c.one_row(
+        "SELECT processed_at FROM inbox WHERE external_message_id = ?1",
+        "MSG-MEMBER-1",
+    );
+    assert!(
+        inbox_entry[0].is_some(),
+        "the inbox row is processed on insert"
+    );
+    assert_eq!(c.count("SELECT COUNT(*) FROM turns"), 0);
+    assert_eq!(c.count("SELECT COUNT(*) FROM outbox"), 0);
+    assert_eq!(
+        c.store
+            .messages()
+            .count_rows(c.org, conversation.id)
+            .expect("counts messages"),
+        1
+    );
+    assert_eq!(
+        c.count("SELECT COUNT(*) FROM org_events WHERE kind = 'message.created'"),
+        1
+    );
+    assert_eq!(
+        c.count("SELECT COUNT(*) FROM org_events WHERE kind = 'conversation.updated'"),
+        1
+    );
+    let case = c
+        .store
+        .cases()
+        .by_conversation(c.org, conversation.id)
+        .expect("reads the case")
+        .expect("the case is opened");
+    assert_eq!(case.agent_id, anchor);
+    assert_eq!(case.status, poph_types::RecordStatus::Open);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn device_message_on_member_channel_keeps_owner_assignee_without_turn() {
+    let c = Scenario::new_with_member("member-device").await;
+    c.enable_matrix();
+    let integration = c.member_integration.expect("the member integration");
+    let anchor = c.anchor.expect("the anchor");
+    let mut body = device_event("MSG-MEMBER-DEV-1", "typed on the phone");
+    body["instance"] = json!("member-line");
+    body["destination"] = json!("http://harness.test/webhook/evolution/x/member-line");
+    let response = c
+        .webhook(
+            "member-line",
+            &c.org.to_string(),
+            Some(WEBHOOK_SECRET),
+            body.clone(),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["effect"], "device", "{}", response.raw);
+    assert_eq!(response.body["situation"], "new", "{}", response.raw);
+    let conversation_id: ConversationId = response.body["conversation_id"]
+        .as_str()
+        .expect("conversation id")
+        .parse()
+        .expect("conversation id");
+    let conversation = c
+        .store
+        .conversations()
+        .get(c.org, conversation_id)
+        .expect("reads the conversation");
+    assert_eq!(conversation.status, ConversationStatus::Transferred);
+    assert_eq!(conversation.agent_id, anchor);
+    assert_eq!(conversation.integration_id, Some(integration));
+    assert_eq!(conversation.target_department, None);
+    let assignment = c
+        .store
+        .conversations()
+        .assignments(c.org, &[conversation_id])
+        .expect("reads the assignment")
+        .remove(&conversation_id)
+        .expect("the conversation has an assignment row");
+    assert_eq!(assignment.assignee_id.as_deref(), Some(MEMBER_ACTOR));
+    assert!(assignment.assigned_at.is_some());
+    assert_eq!(c.pending_count(), 0);
+    assert_eq!(c.count("SELECT COUNT(*) FROM turns"), 0);
+    assert_eq!(c.count("SELECT COUNT(*) FROM outbox"), 0);
+    assert_eq!(c.count("SELECT COUNT(*) FROM inbox"), 0);
+    assert_eq!(
+        c.store
+            .messages()
+            .count_rows(c.org, conversation_id)
+            .expect("counts messages"),
+        1
+    );
+
+    let repeated = c
+        .webhook(
+            "member-line",
+            &c.org.to_string(),
+            Some(WEBHOOK_SECRET),
+            body,
+        )
+        .await;
+    assert_eq!(repeated.status, StatusCode::OK, "{}", repeated.raw);
+    assert_eq!(repeated.body["situation"], "duplicate", "{}", repeated.raw);
+    assert_eq!(
+        c.store
+            .messages()
+            .count_rows(c.org, conversation_id)
+            .expect("counts messages"),
+        1
+    );
+    assert_eq!(c.conversations().len(), 1);
+    assert_eq!(c.count("SELECT COUNT(*) FROM turns"), 0);
+    assert_eq!(c.count("SELECT COUNT(*) FROM outbox"), 0);
 }
