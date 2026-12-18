@@ -1,5 +1,4 @@
-import { randomUUID } from "node:crypto";
-import { expect, test, type E2eOrg } from "../fixtures";
+import { expect, test, type E2eOrg, uniquePart } from "../fixtures";
 import { t } from "../fixtures/i18n";
 import {
     createAgent,
@@ -12,10 +11,6 @@ import {
 import { ShellPage } from "../pages/shell";
 import { InboxPage } from "../pages/inbox";
 import { TestTabPage } from "../pages/test-tab";
-
-function uniquePart(): string {
-    return randomUUID().slice(0, 8);
-}
 
 async function seedAgent(org: E2eOrg): Promise<JsonRecord> {
     const suffix = uniquePart();

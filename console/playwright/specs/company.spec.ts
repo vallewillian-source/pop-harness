@@ -1,8 +1,7 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test, type E2eHarness } from "../fixtures";
+import { expect, test, type E2eHarness, uniquePart } from "../fixtures";
 import { t } from "../fixtures/i18n";
 import type { ApiClient } from "../harness/api";
 import {
@@ -20,10 +19,6 @@ import {
     CompanyBackupPage,
     CompanyDataPage,
 } from "../pages/company";
-
-function uniquePart(): string {
-    return randomUUID().slice(0, 8);
-}
 
 interface FreshOrg {
     id: string;

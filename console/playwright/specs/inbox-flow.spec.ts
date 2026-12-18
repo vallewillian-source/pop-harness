@@ -1,7 +1,7 @@
-import { randomUUID } from "node:crypto";
-import type { Page } from "@playwright/test";
-import { expect, test, userForRole, type E2eOrg, type LlmClient } from "../fixtures";
+import { expect, test, userForRole, type E2eOrg, type LlmClient, uniquePart } from "../fixtures";
 import { t } from "../fixtures/i18n";
+import { newTestConversation, sendCustomerMessageViaApi } from "../fixtures/conversations";
+import { enabledToolsBody } from "../fixtures/agents";
 import {
     createAgent,
     createDepartment,
@@ -11,38 +11,12 @@ import {
 } from "../harness/seed";
 import { ConversationFlowPage, InboxFlowPage, TestTabFlowPage, expectBadgeAbove } from "../pages/inbox-flow";
 
-function uniquePart(): string {
-    return randomUUID().slice(0, 8);
-}
-
 interface SeededAgent {
     agent: JsonRecord;
     agentName: string;
     operatorSub: string;
     operatorName: string;
     orgToken: string;
-}
-
-const ENABLED_TOOLS = ["consultar_base", "buscar_produto", "enviar_arquivo", "transferir"];
-
-function enabledToolsBody(agentName: string): Record<string, unknown> {
-    return {
-        structured: {
-            identity: { name: agentName, role: "", company: "", company_description: "" },
-            principles: [],
-            scope: { does: "", does_not: "", handoff: { department_id: "", reasons: [] } },
-            flow_steps: [],
-            tone: {
-                language: "en",
-                style: "professional",
-                emoji_policy: "moderate",
-                format: "simple_lists",
-                extra_restrictions: "",
-            },
-            tools: ENABLED_TOOLS.map((name) => ({ name, enabled: true, when_to_use: "" })),
-            extra_instructions: "",
-        },
-    };
 }
 
 async function seedAgent(org: E2eOrg): Promise<SeededAgent> {
@@ -86,19 +60,6 @@ async function llmRequestsWith(llm: LlmClient, marker: string): Promise<number> 
     return requests.filter((request) => JSON.stringify(request.messages).includes(marker)).length;
 }
 
-async function newTestConversation(page: Page, testTab: TestTabFlowPage): Promise<string> {
-    const createdPromise = page.waitForResponse(
-        (response) =>
-            response.request().method() === "POST" &&
-            response.url().includes("/test-chat") &&
-            response.status() === 201,
-        { timeout: 30_000 },
-    );
-    await testTab.newConversation();
-    const body = (await (await createdPromise).json()) as { id: string };
-    return body.id;
-}
-
 async function assignConversation(
     org: E2eOrg,
     seeded: SeededAgent,
@@ -110,28 +71,6 @@ async function assignConversation(
         org.token,
         { actor_id: `user:${seeded.operatorSub}` },
     );
-}
-
-async function sendCustomerMessageViaApi(
-    baseUrl: string,
-    orgId: string,
-    seeded: SeededAgent,
-    conversationId: string,
-    text: string,
-): Promise<void> {
-    const form = new FormData();
-    form.set("text", text);
-    const response = await fetch(
-        `${baseUrl}/admin/v1/orgs/${orgId}/agents/${seeded.agent.id}/test-chat/${conversationId}/messages`,
-        {
-            method: "POST",
-            headers: { authorization: `Bearer ${seeded.orgToken}` },
-            body: form,
-            signal: AbortSignal.timeout(60_000),
-        },
-    );
-    const streamed = await response.text();
-    expect(response.status, streamed).toBe(200);
 }
 
 test("[INB-01] new test conversation appears live in the operator inbox and the badge rises @smoke", async ({

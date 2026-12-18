@@ -26,6 +26,10 @@ import { t } from "./i18n";
 
 export { expect };
 
+export function uniquePart(): string {
+    return randomUUID().slice(0, 8);
+}
+
 export const E2E_ROLES = ["viewer", "operator", "manager", "admin", "owner"] as const;
 
 export type E2eRole = (typeof E2E_ROLES)[number];
@@ -286,9 +290,9 @@ export const test = base.extend<E2eFixtures>({
             pending = (async () => {
                 const api = new ApiClient(harness.baseUrl);
                 const fileSlug = fileSlugOf(testInfo.file);
-                const suffix = randomUUID().slice(0, 8);
+                const suffix = uniquePart();
                 const unique = `e2e-${fileSlug}-w${testInfo.workerIndex}-${suffix}`;
-                const name = `E2E ${fileSlug} org`;
+                const name = `E2E ${fileSlug} org ${suffix}`;
                 const created = await createOrg(api, harness.globalToken, {
                     name,
                     slug: unique,

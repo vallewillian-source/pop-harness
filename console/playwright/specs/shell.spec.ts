@@ -1,6 +1,5 @@
-import { randomUUID } from "node:crypto";
 import type { Browser, BrowserContext, Page } from "@playwright/test";
-import { expect, test, userForRole, type E2eFixtures, type E2eOrg, type IdentityClient } from "../fixtures";
+import { expect, test, userForRole, type E2eFixtures, type E2eOrg, type IdentityClient, uniquePart } from "../fixtures";
 import { t, tPt, type Tx } from "../fixtures/i18n";
 import type { ApiClient } from "../harness/api";
 import {
@@ -13,10 +12,6 @@ import {
 import type { E2eOrgMembership } from "../stubs/identity";
 import { AgentPage } from "../pages/agent";
 import { ShellPage } from "../pages/shell";
-
-function uniquePart(): string {
-    return randomUUID().slice(0, 8);
-}
 
 function escapeRegExp(value: string): string {
     return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

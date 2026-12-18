@@ -1,6 +1,5 @@
-import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
-import { expect, test, type E2eOrg } from "../fixtures";
+import { expect, test, type E2eOrg, uniquePart } from "../fixtures";
 import { t } from "../fixtures/i18n";
 import {
     addSnippet,
@@ -12,10 +11,6 @@ import {
     type JsonRecord,
 } from "../harness/seed";
 import { KnowledgeLibraryPage } from "../pages/knowledge";
-
-function uniquePart(): string {
-    return randomUUID().slice(0, 8);
-}
 
 interface GroupRecord {
     id: string;

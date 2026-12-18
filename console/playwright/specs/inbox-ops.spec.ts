@@ -1,7 +1,8 @@
-import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
-import { expect, test, userForRole, type E2eOrg, type IdentityClient } from "../fixtures";
+import { expect, test, userForRole, type E2eOrg, type IdentityClient, uniquePart } from "../fixtures";
 import { t } from "../fixtures/i18n";
+import { newTestConversation, sendCustomerMessageViaApi } from "../fixtures/conversations";
+import { enabledToolsBody } from "../fixtures/agents";
 import {
     createAgent,
     createDepartment,
@@ -21,10 +22,6 @@ import {
 import { ShellPage } from "../pages/shell";
 import type { ApiClient } from "../harness/api";
 
-function uniquePart(): string {
-    return randomUUID().slice(0, 8);
-}
-
 interface SeededOps {
     agent: JsonRecord;
     agentName: string;
@@ -41,28 +38,6 @@ interface ConversationDetail {
     status: string;
     assignee_id: string | null;
     version: number;
-}
-
-const ENABLED_TOOLS = ["consultar_base", "buscar_produto", "enviar_arquivo", "transferir"];
-
-function enabledToolsBody(agentName: string): Record<string, unknown> {
-    return {
-        structured: {
-            identity: { name: agentName, role: "", company: "", company_description: "" },
-            principles: [],
-            scope: { does: "", does_not: "", handoff: { department_id: "", reasons: [] } },
-            flow_steps: [],
-            tone: {
-                language: "en",
-                style: "professional",
-                emoji_policy: "moderate",
-                format: "simple_lists",
-                extra_restrictions: "",
-            },
-            tools: ENABLED_TOOLS.map((name) => ({ name, enabled: true, when_to_use: "" })),
-            extra_instructions: "",
-        },
-    };
 }
 
 async function seedOps(org: E2eOrg): Promise<SeededOps> {
@@ -149,19 +124,6 @@ async function expectDetail(
         .toBe(`${status}|${assigneeId ?? ""}`);
 }
 
-async function newTestConversation(page: Page, testTab: TestTabOpsPage): Promise<string> {
-    const createdPromise = page.waitForResponse(
-        (response) =>
-            response.request().method() === "POST" &&
-            response.url().includes("/test-chat") &&
-            response.status() === 201,
-        { timeout: 30_000 },
-    );
-    await testTab.newConversation();
-    const body = (await (await createdPromise).json()) as { id: string };
-    return body.id;
-}
-
 async function sendCustomerStubReply(
     page: Page,
     testTab: TestTabOpsPage,
@@ -189,28 +151,6 @@ async function transferWithPreview(
     await transferViaTestTab(testTab, previewMarker);
     await sendCustomerMessageViaApi(baseUrl, orgId, seeded, conversationId, previewMarker);
     return previewMarker;
-}
-
-async function sendCustomerMessageViaApi(
-    baseUrl: string,
-    orgId: string,
-    seeded: SeededOps,
-    conversationId: string,
-    text: string,
-): Promise<void> {
-    const form = new FormData();
-    form.set("text", text);
-    const response = await fetch(
-        `${baseUrl}/admin/v1/orgs/${orgId}/agents/${seeded.agent.id}/test-chat/${conversationId}/messages`,
-        {
-            method: "POST",
-            headers: { authorization: `Bearer ${seeded.orgToken}` },
-            body: form,
-            signal: AbortSignal.timeout(60_000),
-        },
-    );
-    const streamed = await response.text();
-    expect(response.status, streamed).toBe(200);
 }
 
 async function closeViaApi(
