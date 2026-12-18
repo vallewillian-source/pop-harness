@@ -335,7 +335,6 @@ test("[ONB-07] hero dismissal persists after reload and operation counters open 
     await expect(
         page.getByRole("complementary", { name: t("inbox.workspaceListRegion") }),
     ).toBeVisible({ timeout: 30_000 });
-    test.fail();
     await expect(
         page.getByRole("tab", { name: t("inbox.presetQueueShort") }),
     ).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
