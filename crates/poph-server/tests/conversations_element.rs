@@ -498,7 +498,7 @@ async fn list_reads_names_and_rooms_in_batch_without_query_per_row() {
         "the page of 30 cost {large_reads} reads and the one of 2 cost {small_reads}: the list may not do a query per row"
     );
     assert!(
-        large_reads <= 7,
+        large_reads <= 8,
         "the whole page should cost few reads, it cost {large_reads}"
     );
 

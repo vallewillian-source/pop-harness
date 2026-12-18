@@ -491,6 +491,91 @@ async fn viewer_reads_but_cannot_mutate() {
 }
 
 #[tokio::test]
+async fn viewer_reads_org_integrations_but_cannot_write_them() {
+    let scenario = Scenario::new("viewer-integrations", AuthMode::External).await;
+    let a = scenario.org_a.id.to_string();
+    let viewer = scenario.token(Some("tenant-a"), &["viewer"], &[]);
+    let agent = scenario
+        .store
+        .agents()
+        .create(
+            scenario.org_a.id,
+            NewAgent {
+                name: "Agent".to_owned(),
+                slug: "agent".to_owned(),
+                ..NewAgent::default()
+            },
+        )
+        .expect("agent")
+        .id;
+    let integration = scenario
+        .store
+        .create_integration(
+            scenario.org_a.id,
+            agent,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+        )
+        .expect("integration")
+        .id;
+    let collection = format!("/admin/v1/orgs/{a}/integrations");
+    let item = format!("{collection}/{integration}");
+    let (status, body) = scenario
+        .request(Method::GET, &collection, &viewer, None, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["items"][0]["id"], integration);
+    assert_eq!(body["items"][0]["agent_id"], agent.to_string());
+    let (status, body) = scenario
+        .request(Method::GET, &item, &viewer, None, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["agent_id"], agent.to_string());
+    for (method, path, body, if_match) in [
+        (
+            Method::POST,
+            collection.clone(),
+            Some(json!({"kind": "whatsapp"})),
+            None,
+        ),
+        (
+            Method::PATCH,
+            item.clone(),
+            Some(json!({"status": "inactive"})),
+            Some(1),
+        ),
+        (Method::DELETE, item.clone(), None, None),
+        (
+            Method::POST,
+            format!("{item}/whatsapp/qrcode"),
+            None,
+            Some(1),
+        ),
+        (
+            Method::POST,
+            format!("{item}/whatsapp/disconnect"),
+            None,
+            Some(1),
+        ),
+    ] {
+        let (status, response) = scenario
+            .request(method.clone(), &path, &viewer, body, if_match)
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}: {response}");
+    }
+    let (status, body) = scenario
+        .request(
+            Method::GET,
+            &format!("{item}/whatsapp/state"),
+            &viewer,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+}
+
+#[tokio::test]
 async fn viewer_cannot_reopen_a_closed_conversation_by_message_or_file() {
     let scenario = Scenario::new("viewer-closed", AuthMode::External).await;
     let org = scenario.org_a.clone();

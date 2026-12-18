@@ -202,7 +202,8 @@ Single format across the API (PRD §8.1):
 | `not_found` | 404 | record that does not exist (in the org of the token) |
 | `invalid_id` | 400 | id that is not a UUID v7, or unreadable cursor |
 | `precondition_required` | 428 | `PATCH` without `If-Match` |
-| `validation_error` | 400 | field refused by the validation |
+| `validation_error` | 400 or 422 | field refused by the validation (the org-level integration routes answer `422` for their department, assistant and WhatsApp validation) |
+| `department_required` | 422 | a WhatsApp channel without an assistant omits `department_id` while the organization has at least one active department |
 | `invalid_request` | 400 | invalid JSON, body that does not match the contract |
 | `version_conflict` | 412 | `If-Match` different from the current version |
 | `reauth_required` | 403 | tray approval with a destructive item and a missing or stale JWT `auth_time`; nothing executes |
@@ -232,6 +233,7 @@ Single format across the API (PRD §8.1):
 | `map_divergent` | 421 | the cluster map of whoever forwarded is not the one of this instance (detail in `details.fingerprint_received` and `details.fingerprint_local`) |
 | `instance_outside` | 503 | the instance that owns the org did not answer the forwarding (detail in `details.instance` and `details.url`) |
 | `conversation_closed` | 409 | conversation closed and not reopenable (`internal`, `assistant` or a non-eligible channel): nothing changes, nothing is audited |
+| `conversation_without_assistant` | 409 | `handback` or a reopen to the AI of a conversation whose channel has no assistant: nothing changes |
 | `case_closed` | 409 | the Case is already closed: it opens no flow, does not act, does not abandon and does not close again |
 | `execution_active` | 409 | the Case already has an active flow execution; nothing is opened |
 | `flow_not_allowed` | 403 | flow not released to the Case's agent; no execution is opened |
@@ -264,6 +266,10 @@ The Console and the scripts match by `code`, never by `message`.
 | GET/PATCH/DELETE | `/admin/v1/orgs/{org_id}/products/{product_id}` | scope of the org | `PATCH` requires `If-Match`; `DELETE` of a product that is in cart items asks for `force=true` (without it: 409 with `details.cart_items` and `details.carts`, nothing deleted; with it: deletes, and the items stay in the cart with the price recorded, as "product removed from the catalogue"). A product without a cart deletes without `force` |
 | GET/POST | `/admin/v1/orgs/{org_id}/departments` | scope of the org | |
 | GET/PATCH/DELETE | `/admin/v1/orgs/{org_id}/departments/{department_id}` | scope of the org | `PATCH` requires `If-Match` |
+| GET/POST | `/admin/v1/orgs/{org_id}/integrations` | scope of the org | list (`limit`/`cursor`) and create; the integration JSON carries `agent_id` (`null` without an assistant) |
+| GET/PATCH/DELETE | `/admin/v1/orgs/{org_id}/integrations/{integration_id}` | scope of the org | `PATCH` requires `If-Match`; `agent_id` in `PATCH` is refused with `422 validation_error` |
+| POST/GET/POST | `…/orgs/{org_id}/integrations/{integration_id}/whatsapp/{qrcode,state,disconnect}` | scope of the org | pairing, state and disconnection; `If-Match` on both writes |
+| GET/POST | `…/agents/{agent_id}/integrations` | scope of the org | per-agent list and create; the routes are unchanged and their JSON also carries `agent_id` |
 | POST/GET/POST | `…/agents/{agent_id}/integrations/{integration_id}/whatsapp/{qrcode,state,disconnect}` | scope of the org | pairing, state and disconnection; `If-Match` on both writes |
 | GET | `…/agents/{agent_id}/files/{file_id}/content` | scope of the org | bytes of the library file (`Content-Type` recorded, `Content-Disposition` with the name, sha256 in `x-content-sha256`) |
 | GET | `…/agents/{agent_id}/test-chat/{conversation_id}/messages/{message_id}/attachments/{attachment_id}/content` | scope of the org | bytes of the attachment of a test chat message |
@@ -534,6 +540,14 @@ Columns:
 | Integrations | GET | `/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}` | exception: the CLI has no integration command | n/a | n/a | yes |
 | Integrations | PATCH | `/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}` | exception: the CLI has no integration command | yes | yes | yes |
 | Integrations | DELETE | `/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}` | exception: the CLI has no integration command | n/a | yes | yes |
+| Integrations | GET | `/admin/v1/orgs/{org_id}/integrations` | exception: the CLI has no integration command | n/a | n/a | yes |
+| Integrations | POST | `/admin/v1/orgs/{org_id}/integrations` | exception: the CLI has no integration command | n/a | yes | yes |
+| Integrations | GET | `/admin/v1/orgs/{org_id}/integrations/{integration_id}` | exception: the CLI has no integration command | n/a | n/a | yes |
+| Integrations | PATCH | `/admin/v1/orgs/{org_id}/integrations/{integration_id}` | exception: the CLI has no integration command | yes | yes | yes |
+| Integrations | DELETE | `/admin/v1/orgs/{org_id}/integrations/{integration_id}` | exception: the CLI has no integration command | n/a | yes | yes |
+| WhatsApp integrations | POST | `/admin/v1/orgs/{org_id}/integrations/{integration_id}/whatsapp/qrcode` | exception: the CLI has no integration command | yes | yes | yes |
+| WhatsApp integrations | GET | `/admin/v1/orgs/{org_id}/integrations/{integration_id}/whatsapp/state` | exception: the CLI has no integration command | n/a | n/a | yes |
+| WhatsApp integrations | POST | `/admin/v1/orgs/{org_id}/integrations/{integration_id}/whatsapp/disconnect` | exception: the CLI has no integration command | yes | yes | yes |
 | WhatsApp integrations | POST | `/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/qrcode` | exception: the CLI has no integration command | yes | yes | yes |
 | WhatsApp integrations | GET | `/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/state` | exception: the CLI has no integration command | n/a | n/a | yes |
 | WhatsApp integrations | POST | `/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/disconnect` | exception: the CLI has no integration command | yes | yes | yes |
@@ -747,7 +761,10 @@ No field that already existed changed name or type.
 | Field | Type | What it is |
 | --- | --- | --- |
 | `client_name` | text or `null` | Customer name on WhatsApp (the last `pushName` received). `null` when it has not arrived yet or arrived empty. |
-| `agent_name` | text or `null` | Name of the agent that serves the conversation. `null` only if the agent no longer exists. |
+| `agent_id` | text or `null` | Id of the agent that serves the conversation; `null` when the channel has no assistant and the org anchor is hidden. |
+| `agent_name` | text or `null` | Name of the agent that serves the conversation. `null` if the agent no longer exists or when the channel has no assistant. |
+| `agent_avatar_version` | text or `null` | Avatar version of the agent; `null` when the channel has no assistant. |
+| `agent_avatar_border_color` | text or `null` | Avatar border colour of the agent; `null` when the channel has no assistant. |
 | `matrix_room_id` | text or `null` | Id of the Matrix room of the conversation (`!…:server`). It only comes out when the room is `ready` **and** the Matrix module is on in the org. |
 
 Rules of `matrix_room_id`:
@@ -759,7 +776,7 @@ Rules of `matrix_room_id`:
 - A conversation from another org remains `404`, and its name and room do not come out in any response.
 
 Reading: the list fetches the agent names and the rooms of the whole page in single queries, and not one per
-conversation. A page of 2 conversations and one of 30 spend the same number of database reads (measured: 7 in both
+conversation. A page of 2 conversations and one of 30 spend the same number of database reads (measured: 8 in both
 cases, in `crates/poph-server/tests/conversations_element.rs`). `limit` and `cursor` stay as before.
 
 ## Conversation listing: filters and order by activity
@@ -1330,8 +1347,9 @@ that the screen does not need to guess the `kind`:
   `minLength`/`maxLength` or a field that is not in the schema → `400 validation_error`, with `details.field` in the
   path (`config_json.sender`, `secrets.token`, and nested when there is one).
 - Without a manifest (type not declared, like `whatsapp`), `config_json`/`secrets` remain refused with
-  `422 manifest_unavailable`, except in the `whatsapp` integration the field `evolution_instance_name` (1–120
-  characters), which is the only one written; an integration **without** configuration is created as before.
+  `422 manifest_unavailable`, except in the `whatsapp` integration the fields `evolution_instance_name` (1–120
+  characters) and `department_id` (only on a channel without an assistant, validated as described below), which are
+  the only ones written; an integration **without** configuration is created as before.
 - With a manifest, the creation is already validated: what the schema requires is charged at once, even if the body
   brings no configuration.
 - `config_json` in the `PATCH` **replaces** the whole configuration; in `secrets`, only the names sent change (`""`
@@ -1409,6 +1427,36 @@ Two routes for the Console to close the operation part. The **file format is the
 ```
 
 - The import is audited (`backup_import`); the export is a read and generates no record.
+
+## Org-level integrations and channels without an assistant
+
+The org-level routes `GET/POST /admin/v1/orgs/{org_id}/integrations`,
+`GET/PATCH/DELETE /admin/v1/orgs/{org_id}/integrations/{integration_id}` and
+`POST …/orgs/{org_id}/integrations/{integration_id}/whatsapp/{qrcode,state,disconnect}` reuse the per-agent
+handlers, the Evolution provisioning, the instance name and its lock. They check `require_org` first, need `Read`
+on `GET` and `Write` on writes, and the per-agent routes stay the same (they answer `404 not_found` for the reserved
+anchor id).
+
+The creation body accepts `agent_id`: omitted or `null` creates a channel without an assistant (the store resolves
+the reserved `no-assistant` anchor in the same transaction); an agent id attaches an ordinary unreserved agent of
+the same organization. A reserved, foreign or unknown agent answers `404 not_found`; a malformed id answers
+`422 validation_error` on `agent_id`. Every integration JSON response (org and per-agent routes) carries
+`agent_id`, which is `null` when the channel has no assistant and the assistant id otherwise; the anchor id never
+leaves the API.
+
+WhatsApp configuration accepts `department_id` only on a channel without an assistant; with an assistant it
+answers `422 validation_error`. The department must be an `active` department of the same organization, otherwise
+`422 validation_error`. A channel without an assistant that omits `department_id`, while the organization has at
+least one active department, answers `422 department_required` (`details.field: "department_id"`); with no active
+department it is accepted without a department. `PATCH` validates the same way and refuses `agent_id` in the body
+with `422 validation_error` (`changing the assistant is not supported`). `department_id: null` is treated as
+absent.
+
+The anchor stays hidden in the conversation JSON: for a conversation whose agent is the org anchor, `agent_id`,
+`agent_name`, `agent_avatar_version` and `agent_avatar_border_color` come out `null` in the list, the detail and
+the action responses, and `/analytics/conversations` maps the anchor's `by_agent` row to `agent_id: null` and
+`agent_name: null`. `handback` and `reopen` document `409 conversation_without_assistant` for a conversation
+without an assistant; the behavior is implemented together with the inbound routing.
 
 ## WhatsApp of the integration: pairing, state and disconnection
 

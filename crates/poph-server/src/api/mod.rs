@@ -271,6 +271,28 @@ pub fn router(state: ServerState) -> Router {
             axum::routing::post(whatsapp::disconnect),
         )
         .route(
+            "/admin/v1/orgs/{org_id}/integrations",
+            get(integrations::org_list).post(integrations::org_create),
+        )
+        .route(
+            "/admin/v1/orgs/{org_id}/integrations/{integration_id}",
+            get(integrations::org_show)
+                .patch(integrations::org_update)
+                .delete(integrations::org_delete),
+        )
+        .route(
+            "/admin/v1/orgs/{org_id}/integrations/{integration_id}/whatsapp/qrcode",
+            axum::routing::post(whatsapp::org_qrcode),
+        )
+        .route(
+            "/admin/v1/orgs/{org_id}/integrations/{integration_id}/whatsapp/state",
+            get(whatsapp::org_status),
+        )
+        .route(
+            "/admin/v1/orgs/{org_id}/integrations/{integration_id}/whatsapp/disconnect",
+            axum::routing::post(whatsapp::org_disconnect),
+        )
+        .route(
             "/admin/v1/orgs/{org_id}/backup",
             get(backup::export),
         )
@@ -553,10 +575,12 @@ pub fn document() -> utoipa::openapi::OpenApi {
     ),
     paths(
         integrations::list, integrations::show, integrations::create, integrations::update, integrations::delete,
+        integrations::org_list, integrations::org_show, integrations::org_create, integrations::org_update, integrations::org_delete,
         manifests::list, manifests::show,
         cluster::reload,
         backup::export, backup::import,
         whatsapp::qrcode, whatsapp::status, whatsapp::disconnect,
+        whatsapp::org_qrcode, whatsapp::org_status, whatsapp::org_disconnect,
         knowledge::link, knowledge::unlink, knowledge::reindex,
         knowledge::list_items, knowledge::show_item, knowledge::create_item, knowledge::update_item, knowledge::delete_item,
         knowledge::list, knowledge::show, knowledge::create, knowledge::update, knowledge::delete,
@@ -694,7 +718,9 @@ pub fn document() -> utoipa::openapi::OpenApi {
         capabilities::show,
     ),
     components(schemas(
-        integrations::Data,
+        integrations::IntegrationData,
+        integrations::IntegrationJson,
+        pagination::ListJson<integrations::IntegrationJson>,
         whatsapp::PairingData,
         knowledge::ItemData,
         knowledge::Data,
@@ -805,6 +831,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
     )),
     tags(
         (name = "orgs", description = "Orgs (tenants)"),
+        (name = "integrations", description = "Channel integrations: org-level and per-agent routes, pairing, state and disconnection"),
         (name = "tokens", description = "API access tokens"),
         (name = "categories", description = "Product categories"),
         (name = "departments", description = "Departments"),

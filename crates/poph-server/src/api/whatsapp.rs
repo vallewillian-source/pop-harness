@@ -27,6 +27,11 @@ pub struct PathParams {
     agent_id: String,
     integration_id: String,
 }
+#[derive(Deserialize)]
+pub struct OrgPathParams {
+    org_id: String,
+    integration_id: String,
+}
 
 #[doc = " Optional pairing body."]
 #[derive(Deserialize, utoipa::ToSchema, Default)]
@@ -53,13 +58,12 @@ impl Target {
     }
 }
 
-fn target(e: &ServerState, ident: &Identity, c: &PathParams) -> Result<Target, ApiError> {
-    let org: OrgId = parse_path_id(&c.org_id)?;
-    ident.require_org(org)?;
-    let agent_id: AgentId = parse_path_id(&c.agent_id)?;
-    super::integrations::reject_reserved_agent(&e.store, org, agent_id)?;
-    let id: IntegrationId = parse_path_id(&c.integration_id)?;
-    let integration = e.store.get_integration(org, agent_id, id)?;
+fn resolve_target(
+    e: &ServerState,
+    org: OrgId,
+    id: IntegrationId,
+    integration: AdminIntegration,
+) -> Result<Target, ApiError> {
     if !integration.kind.trim().eq_ignore_ascii_case("whatsapp") {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
@@ -124,6 +128,24 @@ fn target(e: &ServerState, ident: &Identity, c: &PathParams) -> Result<Target, A
         client,
         channel,
     })
+}
+
+fn target(e: &ServerState, ident: &Identity, c: &PathParams) -> Result<Target, ApiError> {
+    let org: OrgId = parse_path_id(&c.org_id)?;
+    ident.require_org(org)?;
+    let agent_id: AgentId = parse_path_id(&c.agent_id)?;
+    super::integrations::reject_reserved_agent(&e.store, org, agent_id)?;
+    let id: IntegrationId = parse_path_id(&c.integration_id)?;
+    let integration = e.store.get_integration(org, agent_id, id)?;
+    resolve_target(e, org, id, integration)
+}
+
+fn org_target(e: &ServerState, ident: &Identity, c: &OrgPathParams) -> Result<Target, ApiError> {
+    let org: OrgId = parse_path_id(&c.org_id)?;
+    ident.require_org(org)?;
+    let id: IntegrationId = parse_path_id(&c.integration_id)?;
+    let integration = e.store.get_org_integration(org, id)?;
+    resolve_target(e, org, id, integration)
 }
 
 fn inbound_state(resolver: &WhatsAppResolver, channel: &EvolutionChannel) -> &'static str {
@@ -294,15 +316,13 @@ async fn optional_state(client: &EvolutionClient) -> Option<String> {
         .map(|state| state.trim().to_ascii_lowercase())
 }
 
-#[utoipa::path(operation_id = "whatsapp_qrcode", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/qrcode",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=PairingData,responses((status=200,description="Pairing QR",body=Value),(status=412,description="Version conflict",body=crate::error::ErrorResponse)))]
-pub async fn qrcode(
-    State(e): State<ServerState>,
+async fn qrcode_for(
+    e: ServerState,
     ident: Identity,
-    Path(c): Path<PathParams>,
+    target: Target,
     h: HeaderMap,
     body: Result<Json<PairingData>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let target = target(&e, &ident, &c)?;
     check_version(&target, &h)?;
     let number = match body.ok().and_then(|Json(data)| data.number) {
         None => None,
@@ -440,13 +460,31 @@ pub async fn qrcode(
     Ok(Json(response))
 }
 
-#[utoipa::path(operation_id = "whatsapp_state", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/state",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Connection state",body=Value)))]
-pub async fn status(
+#[utoipa::path(operation_id = "whatsapp_qrcode", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/qrcode",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=PairingData,responses((status=200,description="Pairing QR",body=Value),(status=412,description="Version conflict",body=crate::error::ErrorResponse)))]
+pub async fn qrcode(
     State(e): State<ServerState>,
     ident: Identity,
     Path(c): Path<PathParams>,
+    h: HeaderMap,
+    body: Result<Json<PairingData>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let target = target(&e, &ident, &c)?;
+    qrcode_for(e, ident, target, h, body).await
+}
+
+#[utoipa::path(operation_id = "org_whatsapp_qrcode", post,path="/admin/v1/orgs/{org_id}/integrations/{integration_id}/whatsapp/qrcode",tag="integrations",params(("org_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=PairingData,responses((status=200,description="Pairing QR",body=Value),(status=412,description="Version conflict",body=crate::error::ErrorResponse),(status=409,description="Integration is not WhatsApp or the server has no Evolution runtime",body=crate::error::ErrorResponse)))]
+pub async fn org_qrcode(
+    State(e): State<ServerState>,
+    ident: Identity,
+    Path(c): Path<OrgPathParams>,
+    h: HeaderMap,
+    body: Result<Json<PairingData>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let target = org_target(&e, &ident, &c)?;
+    qrcode_for(e, ident, target, h, body).await
+}
+
+async fn status_for(e: ServerState, target: Target) -> Result<Json<Value>, ApiError> {
     let resolver = e.whatsapp_resolver();
     let inbound = inbound_state(&resolver, &target.channel);
     let raw = match target.client.connection_state().await {
@@ -478,14 +516,32 @@ pub async fn status(
     })))
 }
 
-#[utoipa::path(operation_id = "whatsapp_disconnect", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/disconnect",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),responses((status=200,description="Instance disconnected",body=Value),(status=412,description="Version conflict",body=crate::error::ErrorResponse)))]
-pub async fn disconnect(
+#[utoipa::path(operation_id = "whatsapp_state", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/state",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Connection state",body=Value)))]
+pub async fn status(
     State(e): State<ServerState>,
     ident: Identity,
     Path(c): Path<PathParams>,
-    h: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
     let target = target(&e, &ident, &c)?;
+    status_for(e, target).await
+}
+
+#[utoipa::path(operation_id = "org_whatsapp_state", get,path="/admin/v1/orgs/{org_id}/integrations/{integration_id}/whatsapp/state",tag="integrations",params(("org_id"=String,Path),("integration_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Connection state",body=Value),(status=409,description="Integration is not WhatsApp or the server has no Evolution runtime",body=crate::error::ErrorResponse)))]
+pub async fn org_status(
+    State(e): State<ServerState>,
+    ident: Identity,
+    Path(c): Path<OrgPathParams>,
+) -> Result<Json<Value>, ApiError> {
+    let target = org_target(&e, &ident, &c)?;
+    status_for(e, target).await
+}
+
+async fn disconnect_for(
+    e: ServerState,
+    ident: Identity,
+    target: Target,
+    h: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     check_version(&target, &h)?;
     let mut already = false;
     match target.client.disconnect().await {
@@ -514,4 +570,26 @@ pub async fn disconnect(
         response["already"] = json!("disconnected");
     }
     Ok(Json(response))
+}
+
+#[utoipa::path(operation_id = "whatsapp_disconnect", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/disconnect",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),responses((status=200,description="Instance disconnected",body=Value),(status=412,description="Version conflict",body=crate::error::ErrorResponse)))]
+pub async fn disconnect(
+    State(e): State<ServerState>,
+    ident: Identity,
+    Path(c): Path<PathParams>,
+    h: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let target = target(&e, &ident, &c)?;
+    disconnect_for(e, ident, target, h).await
+}
+
+#[utoipa::path(operation_id = "org_whatsapp_disconnect", post,path="/admin/v1/orgs/{org_id}/integrations/{integration_id}/whatsapp/disconnect",tag="integrations",params(("org_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),responses((status=200,description="Instance disconnected",body=Value),(status=412,description="Version conflict",body=crate::error::ErrorResponse),(status=409,description="Integration is not WhatsApp or the server has no Evolution runtime",body=crate::error::ErrorResponse)))]
+pub async fn org_disconnect(
+    State(e): State<ServerState>,
+    ident: Identity,
+    Path(c): Path<OrgPathParams>,
+    h: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let target = org_target(&e, &ident, &c)?;
+    disconnect_for(e, ident, target, h).await
 }

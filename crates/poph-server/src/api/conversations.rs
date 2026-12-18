@@ -44,6 +44,7 @@ pub struct ConversationPath {
 struct Complements {
     agents: HashMap<AgentId, String>,
     agent_summaries: HashMap<AgentId, poph_store::AgentSummary>,
+    no_assistant_anchor: Option<AgentId>,
     room: HashMap<ConversationId, String>,
     assignments: HashMap<ConversationId, ConversationAssignment>,
     last_messages: HashMap<ConversationId, ConversationLastMessage>,
@@ -195,6 +196,7 @@ fn complements_of(
     let mut agent_ids: Vec<AgentId> = conversations.iter().map(|c| c.agent_id).collect();
     agent_ids.sort();
     agent_ids.dedup();
+    let no_assistant_anchor = e.store.agents().no_assistant_anchor(org)?;
     let agent_summaries = e.store.agents().summaries(org, &agent_ids)?;
     let agents: HashMap<AgentId, String> = agent_summaries
         .values()
@@ -223,6 +225,7 @@ fn complements_of(
     Ok(Complements {
         agents,
         agent_summaries,
+        no_assistant_anchor,
         room,
         assignments,
         last_messages,
@@ -432,18 +435,21 @@ fn conversation_json(c: &poph_store::Conversation, complements: &Complements) ->
     let assignee_id = assignment.and_then(|assignment| assignment.assignee_id.clone());
     let assigned_at = assignment.and_then(|assignment| assignment.assigned_at);
     let read = complements.reads.get(&c.id).copied().unwrap_or_default();
-    let last_message = complements.last_messages.get(&c.id).map(|message| {
-        last_message_json(
-            message,
-            complements.agents.get(&c.agent_id),
-            &complements.actor_names,
-        )
-    });
-    let agent_summary = complements.agent_summaries.get(&c.agent_id);
+    let has_assistant = complements.no_assistant_anchor != Some(c.agent_id);
+    let agent_name = has_assistant
+        .then(|| complements.agents.get(&c.agent_id))
+        .flatten();
+    let last_message = complements
+        .last_messages
+        .get(&c.id)
+        .map(|message| last_message_json(message, agent_name, &complements.actor_names));
+    let agent_summary = has_assistant
+        .then(|| complements.agent_summaries.get(&c.agent_id))
+        .flatten();
     let avatar_versions = complements.avatars.get(&c.id);
     let avatar_version = avatar_versions.and_then(|versions| versions.contact.as_deref());
     let account_avatar_version = avatar_versions.and_then(|versions| versions.account.as_deref());
-    json!({"id":c.id.to_string(), "org_id":c.org_id.to_string(), "agent_id":c.agent_id.to_string(),
+    json!({"id":c.id.to_string(), "org_id":c.org_id.to_string(), "agent_id": has_assistant.then(|| c.agent_id.to_string()),
       "integration_id":c.integration_id.map(|x| x.to_string()), "channel":c.channel, "external_peer":c.external_peer,
       "status":c.status.as_text(), "target_department_id":c.target_department.map(|x| x.to_string()),
       "summary":c.summary, "version":c.version, "created_at":c.created_at, "updated_at":c.updated_at,
@@ -452,7 +458,7 @@ fn conversation_json(c: &poph_store::Conversation, complements: &Complements) ->
       "unread": read.unread,
       "last_read_message_id": read.last_read_message_id.map(|id| id.to_string()),
       "client_name": c.customer_name.as_deref().filter(|name| !name.trim().is_empty()),
-      "agent_name": complements.agents.get(&c.agent_id),
+      "agent_name": agent_name,
       "agent_avatar_version": agent_summary.and_then(|summary| summary.avatar_version.as_deref()),
       "agent_avatar_border_color": agent_summary.and_then(|summary| summary.avatar_border_color.as_deref()),
       "assignee_id": assignee_id,
@@ -1021,7 +1027,7 @@ pub async fn turns(
     Ok(Json(ListJson { items, next_cursor }))
 }
 
-#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/reopen", tag="conversations", operation_id="conversations_reopen", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path), ("If-Match"=String, Header)), responses((status=200, description="Conversation reopened", body=Value), (status=404, description="Conversation not found in the org", body=crate::error::ErrorResponse), (status=409, description="Conversation of a channel that does not reopen", body=crate::error::ErrorResponse), (status=412, description="Outdated version", body=crate::error::ErrorResponse)))]
+#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/reopen", tag="conversations", operation_id="conversations_reopen", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path), ("If-Match"=String, Header)), responses((status=200, description="Conversation reopened", body=Value), (status=404, description="Conversation not found in the org", body=crate::error::ErrorResponse), (status=409, description="Conversation of a channel that does not reopen (`conversation_closed`) or a conversation without an assistant reopened to the AI (`conversation_without_assistant`)", body=crate::error::ErrorResponse), (status=412, description="Outdated version", body=crate::error::ErrorResponse)))]
 pub async fn reopen(
     State(e): State<ServerState>,
     ident: Identity,
@@ -1366,7 +1372,7 @@ pub async fn takeover(
     Ok(Json(conversation_json(&conversation, &complements)))
 }
 
-#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/handback", tag="conversations", operation_id="conversations_handback", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), responses((status=200, description="Conversation handed back: open and without an assignee", body=Value), (status=404, description="Conversation not found in the org", body=crate::error::ErrorResponse), (status=409, description="Conversation closed (`conversation_closed`)", body=crate::error::ErrorResponse)))]
+#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/handback", tag="conversations", operation_id="conversations_handback", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), responses((status=200, description="Conversation handed back: open and without an assignee", body=Value), (status=404, description="Conversation not found in the org", body=crate::error::ErrorResponse), (status=409, description="Conversation closed (`conversation_closed`) or without an assistant (`conversation_without_assistant`)", body=crate::error::ErrorResponse)))]
 pub async fn handback(
     State(e): State<ServerState>,
     ident: Identity,

@@ -44,8 +44,8 @@ pub struct DayJson {
 }
 #[derive(Serialize, ToSchema)]
 pub struct AgentJson {
-    agent_id: String,
-    agent_name: String,
+    agent_id: Option<String>,
+    agent_name: Option<String>,
     total: i64,
     open: i64,
     transferred: i64,
@@ -87,6 +87,11 @@ pub async fn report(
     }
     state.store.orgs().get(org)?;
     let optional = |value: Option<String>| value.filter(|s| !s.is_empty());
+    let no_assistant_anchor = state
+        .store
+        .agents()
+        .no_assistant_anchor(org)?
+        .map(|id| id.to_string());
     let result = state.store.conversation_analytics().report(
         org,
         from,
@@ -119,13 +124,16 @@ pub async fn report(
         by_agent: result
             .by_agent
             .into_iter()
-            .map(|a| AgentJson {
-                agent_id: a.agent_id,
-                agent_name: a.agent_name,
-                total: a.counts.total,
-                open: a.counts.open,
-                transferred: a.counts.transferred,
-                closed: a.counts.closed,
+            .map(|a| {
+                let mapped = no_assistant_anchor.as_deref() == Some(a.agent_id.as_str());
+                AgentJson {
+                    agent_id: (!mapped).then_some(a.agent_id),
+                    agent_name: (!mapped).then_some(a.agent_name),
+                    total: a.counts.total,
+                    open: a.counts.open,
+                    transferred: a.counts.transferred,
+                    closed: a.counts.closed,
+                }
             })
             .collect(),
         by_channel: result
