@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { SofaBanner, SofaConfirmDialog, SofaErrorState } from "@sofacoding/sofa-ui";
-import { deleteAgent, updateAgent, type Agent } from "../../api/agents";
+import { deleteAgent, patchAgentsAvatars, updateAgent, type Agent } from "../../api/agents";
+import { ORG_EVENT_AGENT_AVATAR, parseAgentAvatarEvent } from "../../api/events";
+import { invalidateAgentAvatar } from "../../api/agentAvatars";
+import { useOrgEvents } from "../../hooks/useOrgEvents";
 import { useI18n } from "../../i18n";
 import { useSession } from "../../session/Session";
 import { useConsoleMode } from "../../components/shell/mode";
@@ -54,6 +57,19 @@ export function AgentsList() {
     useEffect(() => {
         setList(agents);
     }, [agents]);
+
+    useOrgEvents(orgId || null, {
+        loadUnread: false,
+        onEvent: (event) => {
+            if (event.kind !== ORG_EVENT_AGENT_AVATAR) return;
+            const ref = parseAgentAvatarEvent(event);
+            if (ref === null) return;
+            invalidateAgentAvatar(orgId, ref.agentId);
+            setList((current) =>
+                patchAgentsAvatars(current, ref.agentId, ref.avatarVersion, ref.avatarBorderColor),
+            );
+        },
+    });
 
     const linkedGroups = useMemo(() => {
         const ids = new Set(list.map((agent) => agent.id));
