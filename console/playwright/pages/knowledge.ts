@@ -240,6 +240,9 @@ export class KnowledgeLibraryPage {
         await this.addMenuItem(t("library.addUpload")).click();
         await expect(this.uploadDrawer()).toBeVisible({ timeout: 15_000 });
         await this.uploadDrawer()
+            .getByLabel(t("agentKnowledgeTab.uploadDestination"))
+            .selectOption("");
+        await this.uploadDrawer()
             .locator('input[type="file"]')
             .setInputFiles({
                 name,
@@ -258,7 +261,7 @@ export class KnowledgeLibraryPage {
     }
 
     technicalIndexTag(): Locator {
-        return this.page.getByText(t("library.technicalIndex"));
+        return this.page.getByText(t("library.technicalIndex"), { exact: true });
     }
 
     reindexAllButton(): Locator {
