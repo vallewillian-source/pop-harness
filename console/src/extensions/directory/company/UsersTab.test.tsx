@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Org } from "../../../api/client";
 import { CompanyHeader } from "../../../components/company/CompanyHeader";
+import { forceLocale } from "../../../i18n";
 import { directoryCompany as enUS } from "../../../i18n/en-US/directoryCompany";
 import { directoryCompany as ptBR } from "../../../i18n/pt-BR/directoryCompany";
 import { FakeServer, apiError } from "../../../testing/server";
@@ -199,6 +200,31 @@ function rowFor(email: string): HTMLElement {
     const row = cell.closest("tr");
     if (row === null) throw new Error(`no row for ${email}`);
     return row;
+}
+
+function stubMobileViewport(): void {
+    vi.stubGlobal(
+        "matchMedia",
+        vi.fn((query: string) => ({
+            matches: true,
+            media: query,
+            onchange: null,
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+            addListener: vi.fn(),
+            removeListener: vi.fn(),
+            dispatchEvent: vi.fn(),
+        })),
+    );
+}
+
+async function openActionsMenu(
+    name: string,
+): Promise<{ menu: HTMLElement; user: ReturnType<typeof userEvent.setup> }> {
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: `Actions for ${name}` }));
+    const menu = await screen.findByRole("menu", { name: `Actions for ${name}` });
+    return { menu, user };
 }
 
 beforeEach(() => {
@@ -671,15 +697,10 @@ describe("UsersTab removal and cleanup", () => {
                 body: { status: checks === 1 ? "pending" : "complete" },
             };
         });
-        const user = userEvent.setup();
-
         mount();
         await waitForPeople();
-        await user.click(
-            within(rowFor("bob@example.com")).getByRole("button", {
-                name: /Remove Bob/,
-            }),
-        );
+        const { menu, user } = await openActionsMenu("Bob");
+        await user.click(within(menu).getByRole("menuitem", { name: "Remove" }));
 
         const dialog = await screen.findByRole("dialog");
         const confirm = within(dialog).getByRole("button", {
@@ -730,15 +751,11 @@ describe("UsersTab removal and cleanup", () => {
             status: 200,
             body: { status: "pending" },
         });
-        const user = userEvent.setup();
 
         mount();
         await waitForPeople();
-        await user.click(
-            within(rowFor("bob@example.com")).getByRole("button", {
-                name: /Remove Bob/,
-            }),
-        );
+        const { menu, user } = await openActionsMenu("Bob");
+        await user.click(within(menu).getByRole("menuitem", { name: "Remove" }));
 
         const dialog = await screen.findByRole("dialog");
         await user.type(within(dialog).getByLabelText("Type Bob to confirm"), "Bob");
@@ -993,6 +1010,274 @@ describe("UsersTab person editor modal", () => {
             within(dialog).getByRole("checkbox", { name: /Viewer/ }),
         ).toBeInTheDocument();
         expect(within(dialog).queryByText("AUDITOR")).toBeNull();
+    });
+});
+
+describe("UsersTab person row actions", () => {
+    it("shows the Edit button and the actions menu with edit and remove items", async () => {
+        serve(baseWorld());
+        const user = userEvent.setup();
+
+        mount();
+        await waitForPeople();
+
+        const bobRow = rowFor("bob@example.com");
+        const edit = within(bobRow).getByRole("button", { name: "Edit" });
+        expect(edit).toHaveClass("sofa-button--secondary");
+        expect(edit).toHaveClass("sofa-button--sm");
+        const trigger = within(bobRow).getByRole("button", { name: "Actions for Bob" });
+        expect(within(bobRow).queryByRole("button", { name: /Remove/ })).toBeNull();
+
+        await user.click(trigger);
+        const menu = await screen.findByRole("menu", { name: "Actions for Bob" });
+        const items = within(menu).getAllByRole("menuitem");
+        expect(items).toHaveLength(2);
+        expect(items[0]).toHaveTextContent("Edit roles and departments");
+        expect(items[0]?.querySelector("svg")).not.toBeNull();
+        expect(items[1]).toHaveTextContent("Remove");
+        expect(items[1]).toHaveClass("sofa-menu__item--danger");
+        expect(items[1]?.querySelector("svg")).not.toBeNull();
+        expect(items[1]).toBeEnabled();
+
+        await user.click(items[0] as HTMLElement);
+        const dialog = await screen.findByRole("dialog");
+        expect(within(dialog).getByText("Edit person")).toBeInTheDocument();
+        expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    it("disables Remove with the existing self-removal reason", async () => {
+        serve(baseWorld());
+        const user = userEvent.setup();
+
+        mount();
+        await waitForPeople();
+        await user.click(screen.getByRole("button", { name: "Actions for Alice" }));
+        const menu = await screen.findByRole("menu", { name: "Actions for Alice" });
+        expect(
+            within(menu).getByRole("menuitem", { name: "Edit roles and departments" }),
+        ).toBeEnabled();
+        const remove = within(menu).getByRole("menuitem", { name: /Remove/ });
+        expect(remove).toBeDisabled();
+        expect(remove).toHaveTextContent("You cannot change your own roles.");
+    });
+
+    it("disables Remove with the existing authority reason", async () => {
+        setSession(["admin"]);
+        const dana = member("usr_dana", "Dana", "dana@example.com", ["admin"]);
+        serve(
+            baseWorld({
+                snapshot: {
+                    organization_id: ORG,
+                    members: [OWNER, dana],
+                    invitations: [],
+                },
+                memberPages: pages([group("dep_alpha", ["user:usr_owner"])]),
+            }),
+        );
+        const user = userEvent.setup();
+
+        mount();
+        await waitForPeople();
+        await user.click(screen.getByRole("button", { name: "Actions for Dana" }));
+        const menu = await screen.findByRole("menu", { name: "Actions for Dana" });
+        const remove = within(menu).getByRole("menuitem", { name: /Remove/ });
+        expect(remove).toBeDisabled();
+        expect(remove).toHaveTextContent("Admin is above your authority.");
+    });
+
+    it("translates the trigger and menu labels in pt-BR", async () => {
+        forceLocale("pt-BR");
+        serve(baseWorld());
+        const user = userEvent.setup();
+
+        mount();
+        await waitForPeople();
+        const actionsLabel = ptBR.personActions.replace("{name}", "Bob");
+        await user.click(screen.getByRole("button", { name: actionsLabel }));
+        const menu = await screen.findByRole("menu", { name: actionsLabel });
+        expect(
+            within(menu).getByRole("menuitem", {
+                name: ptBR.editRolesDepartments,
+            }),
+        ).toBeInTheDocument();
+        expect(
+            within(menu).getByRole("menuitem", { name: ptBR.remove }),
+        ).toBeEnabled();
+    });
+
+    it("opens the editor from the menu edit item without opening the removal flow", async () => {
+        serve(baseWorld());
+        const user = userEvent.setup();
+
+        mount();
+        await waitForPeople();
+        const { menu } = await openActionsMenu("Bob");
+        await user.click(
+            within(menu).getByRole("menuitem", { name: "Edit roles and departments" }),
+        );
+        const dialog = await screen.findByRole("dialog");
+        expect(within(dialog).getByText("Edit person")).toBeInTheDocument();
+        expect(within(dialog).getByText("Bob")).toBeInTheDocument();
+        expect(screen.queryByText("Remove Bob from the company")).toBeNull();
+    });
+});
+
+describe("UsersTab mobile person cards", () => {
+    it("keeps the card click opening the editor while the menu trigger and items do not", async () => {
+        stubMobileViewport();
+        serve(baseWorld());
+        const user = userEvent.setup();
+
+        mount();
+        await waitForPeople();
+        const card = screen.getByText("bob@example.com").closest("article");
+        expect(card).not.toBeNull();
+        const article = card as HTMLElement;
+        expect(article).toHaveClass("poph-co-access-card--clickable");
+
+        await user.click(article);
+        const editor = await screen.findByRole("dialog");
+        expect(within(editor).getByText("Edit person")).toBeInTheDocument();
+        await user.click(within(editor).getByRole("button", { name: "Cancel" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+        await user.click(
+            within(article).getByRole("button", { name: "Actions for Bob" }),
+        );
+        const menu = await screen.findByRole("menu", { name: "Actions for Bob" });
+        expect(screen.queryByRole("dialog")).toBeNull();
+
+        await user.click(
+            within(menu).getByRole("menuitem", {
+                name: "Edit roles and departments",
+            }),
+        );
+        const reopened = await screen.findByRole("dialog");
+        expect(within(reopened).getByText("Edit person")).toBeInTheDocument();
+        await user.click(within(reopened).getByRole("button", { name: "Cancel" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+        await user.click(
+            within(article).getByRole("button", { name: "Actions for Bob" }),
+        );
+        const secondMenu = await screen.findByRole("menu", { name: "Actions for Bob" });
+        await user.click(within(secondMenu).getByRole("menuitem", { name: "Remove" }));
+        const removal = await screen.findByRole("dialog");
+        expect(
+            within(removal).getByText("Remove Bob from the company"),
+        ).toBeInTheDocument();
+        expect(screen.queryByText("Edit person")).toBeNull();
+    });
+
+    it("opens the editor from the mobile Edit button", async () => {
+        stubMobileViewport();
+        serve(baseWorld());
+        const user = userEvent.setup();
+
+        mount();
+        await waitForPeople();
+        const article = screen
+            .getByText("bob@example.com")
+            .closest("article") as HTMLElement;
+        await user.click(within(article).getByRole("button", { name: "Edit" }));
+        const dialog = await screen.findByRole("dialog");
+        expect(within(dialog).getByText("Edit person")).toBeInTheDocument();
+    });
+});
+
+describe("UsersTab row action keyboard", () => {
+    it("reaches Edit and the menu trigger by Tab, opens with Enter, and closes with Escape returning focus", async () => {
+        serve(baseWorld());
+        const user = userEvent.setup();
+
+        mount();
+        await waitForPeople();
+        const bobRow = rowFor("bob@example.com");
+        const edit = within(bobRow).getByRole("button", { name: "Edit" });
+        const trigger = within(bobRow).getByRole("button", { name: "Actions for Bob" });
+
+        for (let step = 0; step < 12 && document.activeElement !== edit; step += 1) {
+            await user.tab();
+        }
+        expect(edit).toHaveFocus();
+        await user.tab();
+        expect(trigger).toHaveFocus();
+
+        await user.keyboard("{Enter}");
+        expect(
+            await screen.findByRole("menu", { name: "Actions for Bob" }),
+        ).toBeInTheDocument();
+
+        await user.keyboard("{Escape}");
+        await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+        expect(trigger).toHaveFocus();
+    });
+
+    it("opens the menu with Space on the trigger and closes it with Escape", async () => {
+        serve(baseWorld());
+        const user = userEvent.setup();
+
+        mount();
+        await waitForPeople();
+        const trigger = screen.getByRole("button", { name: "Actions for Bob" });
+        trigger.focus();
+        await user.keyboard(" ");
+        expect(
+            await screen.findByRole("menu", { name: "Actions for Bob" }),
+        ).toBeInTheDocument();
+        await user.keyboard("{Escape}");
+        await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+        expect(trigger).toHaveFocus();
+    });
+});
+
+describe("UsersTab invitation row actions", () => {
+    it("keeps a single secondary small action on pending and expired invitations", async () => {
+        serve(
+            baseWorld({
+                snapshot: {
+                    organization_id: ORG,
+                    members: [OWNER],
+                    invitations: [
+                        invitation(
+                            "inv_pending",
+                            "pending@example.com",
+                            "viewer",
+                            new Date(Date.now() + DAY).toISOString(),
+                        ),
+                        invitation(
+                            "inv_expired",
+                            "expired@example.com",
+                            "viewer",
+                            new Date(Date.now() - DAY).toISOString(),
+                            "failed",
+                            "expired",
+                        ),
+                    ],
+                },
+            }),
+        );
+
+        mount();
+        await waitForPeople();
+
+        const pendingRow = screen
+            .getByText("pending@example.com")
+            .closest("tr") as HTMLElement;
+        const pendingButtons = within(pendingRow).getAllByRole("button");
+        expect(pendingButtons).toHaveLength(1);
+        expect(pendingButtons[0]).toHaveAccessibleName("Resend");
+        expect(pendingButtons[0]).toHaveClass("sofa-button--secondary");
+        expect(pendingButtons[0]).toHaveClass("sofa-button--sm");
+
+        const expiredRow = screen
+            .getByText("expired@example.com")
+            .closest("tr") as HTMLElement;
+        const expiredButtons = within(expiredRow).getAllByRole("button");
+        expect(expiredButtons).toHaveLength(1);
+        expect(expiredButtons[0]).toHaveAccessibleName("Send new invitation");
+        expect(expiredButtons[0]).toHaveClass("sofa-button--secondary");
+        expect(expiredButtons[0]).toHaveClass("sofa-button--sm");
     });
 });
 

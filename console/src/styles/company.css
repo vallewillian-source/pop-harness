@@ -839,14 +839,35 @@
 
 .poph-co-dir-actions {
     display: flex;
-    flex-wrap: wrap;
+    align-items: center;
     justify-content: flex-end;
-    gap: 4px;
+    gap: 6px;
 }
 
 .poph-co-dir-actions .sofa-button {
     height: 28px;
     border-radius: 8px;
+}
+
+.poph-co-dir-table .sofa-icon-button {
+    opacity: 1;
+}
+
+.poph-co-dir-table .sofa-button--secondary {
+    background: var(--pop-surface-card-control, var(--pop-neutral-fill));
+}
+
+.poph-co-dir-menu .sofa-menu__item:disabled {
+    height: auto;
+    min-height: 32px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+}
+
+.poph-co-dir-menu .sofa-menu__item:disabled .sofa-menu__label {
+    overflow: visible;
+    white-space: normal;
+    text-overflow: clip;
 }
 
 .poph-co-dir-footer {
