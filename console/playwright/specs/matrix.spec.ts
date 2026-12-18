@@ -442,9 +442,18 @@ test("[SHELL-06] conversations list, open conversation and right panel sweep @ma
     await inbox.openByPreview(`Stub reply: ${seeded.marker}`);
     await sweepScreen(operatorPage, testInfo, errors, "conversation-open", conversation.historyRegion());
     if (isMobileProject(testInfo.project.name)) {
-        await operatorPage
-            .getByRole("button", { name: t("conversation.toggleRightPanel") })
-            .click();
+        const panelVisible = await conversation
+            .rightPanelRegion()
+            .isVisible()
+            .catch(() => false);
+        if (!panelVisible) {
+            await operatorPage
+                .getByRole("button", { name: t("conversation.moreActions") })
+                .click();
+            await operatorPage
+                .getByRole("menuitem", { name: t("conversation.toggleRightPanel") })
+                .click();
+        }
     }
     await sweepScreen(
         operatorPage,
@@ -510,9 +519,13 @@ test("[SHELL-06] mobile inbox flow at 390 stays operable @matrix", async (
         conversation.historyRegion(),
     );
 
-    await operatorPage
-        .getByRole("button", { name: t("conversation.backToInbox") })
-        .click();
+    if (mobile) {
+        await operatorPage
+            .getByRole("link", { name: t("conversation.backToInbox") })
+            .click();
+    } else {
+        await shell.navLink("shell.navInbox").click();
+    }
     await expect.poll(() => operatorPage.url(), { timeout: 15_000 }).toContain("/inbox");
     await expect(inbox.listRegion()).toBeVisible({ timeout: 30_000 });
     await expectNoHorizontalOverflow(operatorPage, "mobile-inbox-back");
