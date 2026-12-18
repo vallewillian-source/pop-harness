@@ -420,4 +420,6 @@ fn prepare(
 }
 
 mod admin_integrations;
-pub use admin_integrations::{AdminIntegration, IntegrationChange, WhatsAppIntegration};
+pub use admin_integrations::{
+    AdminIntegration, IntegrationAgentChange, IntegrationChange, WhatsAppIntegration,
+};

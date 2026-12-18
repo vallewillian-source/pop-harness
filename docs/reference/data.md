@@ -280,9 +280,17 @@ conversations of the channel is kept in the integration's `config_json.departmen
 as `department_id`, and an absent or invalid value reads as none.
 
 The integration repository reads and writes by `(org, integration)`: `list_org_integrations`, `get_org_integration`,
-`create_org_integration`, `update_org_integration` and `delete_org_integration` all filter `org_id`, so an integration is
-never reached from another org. `create_org_integration` takes the agent as optional: with one, it has to be an
-unreserved agent of the same org (`404` otherwise); without one, it resolves the anchor described above.
+`create_org_integration`, `update_org_integration`, `change_integration_agent` and `delete_org_integration` all filter
+`org_id`, so an integration is never reached from another org. `create_org_integration` takes the agent as optional:
+with one, it has to be an unreserved agent of the same org (`404` otherwise); without one, it resolves the anchor
+described above. `change_integration_agent` validates the target assistant or the anchor and department, merges only
+the authorized configuration overlay into the current configuration read inside the write transaction (preserving
+server keys such as `phone`, rejecting a client `phone` or an unauthorized `whatsapp` key and refusing a malformed
+configuration row), updates the integration row, re-points the non-closed conversations and their open Cases only
+when the target assistant changes and writes the audit row in the same transaction, with one `conversation.updated`
+per altered conversation. `validate_integration_agent_change` performs the same target and version checks without
+writing, so the API can reject an invalid target before any Evolution provisioning. The inbox writers resolve the
+current channel routing inside their write transactions through `channel_integration_in`.
 `AdminIntegration.has_assistant` and `ChannelIntegration.has_assistant` tell whether the agent of the integration is a
 regular one. The routes by agent keep their contract.
 

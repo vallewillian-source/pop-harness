@@ -338,8 +338,6 @@ fn test_attachment_write_publishes_same_events_as_whatsapp_inbound() {
             org.id,
             NewChannelInboxItem {
                 integration_id: integration,
-                agent_id: agent,
-                routing: poph_store::InboundRouting::Assistant,
                 channel: "whatsapp".to_owned(),
                 external_id: "w-1".to_owned(),
                 peer: "peer-w".to_owned(),
@@ -552,8 +550,6 @@ fn test_agent_reply_publishes_same_events_as_whatsapp_inbound() {
             org.id,
             NewChannelInboxItem {
                 integration_id: integration,
-                agent_id: agent,
-                routing: poph_store::InboundRouting::Assistant,
                 channel: "whatsapp".to_owned(),
                 external_id: "w-agent-1".to_owned(),
                 peer: "peer-w".to_owned(),

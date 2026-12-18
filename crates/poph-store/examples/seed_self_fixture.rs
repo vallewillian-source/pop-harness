@@ -65,7 +65,7 @@ pub fn run_with(args: &[String], paths: (PathBuf, PathBuf)) -> Result<(), String
     let nonce = safe_nonce(&nonce)?;
     let (harness, rag) = paths;
     let store = Store::open_at(&harness, &rag).map_err(store_error)?;
-    let agent = check_integration(&store, org, integration, &peer)?;
+    check_integration(&store, org, integration, &peer)?;
     if cleanup {
         let cleanup = store
             .reactions()
@@ -85,8 +85,6 @@ pub fn run_with(args: &[String], paths: (PathBuf, PathBuf)) -> Result<(), String
             org,
             NewDeviceMessage {
                 integration_id: integration,
-                agent_id: agent,
-                routing: poph_store::InboundRouting::Assistant,
                 channel: "whatsapp".to_owned(),
                 peer,
                 external_id,

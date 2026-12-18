@@ -16,11 +16,13 @@ use poph_server::CipherKey;
 use poph_server::ServerState;
 use poph_server::evolution::{EvolutionChannel, EvolutionRuntime};
 use poph_store::{
-    DepartmentChange, NewAgent, NewConversation, NewDepartment, NewOrg, Status, Store,
+    AgentChange, ConversationStatus, DepartmentChange, NewAgent, NewConversation, NewDepartment,
+    NewOrg, Status, Store,
 };
 use poph_types::config::{EvolutionConfig, GlobalTokenConfig};
 use poph_types::{
-    AgentId, DeclaredPlugin, DepartmentId, HarnessConfig, IntegrationId, OrgId, Secret,
+    AgentId, ConversationId, DeclaredPlugin, DepartmentId, HarnessConfig, IntegrationId, OrgId,
+    Secret,
 };
 use rand_core::OsRng;
 use reqwest::{Client, Method};
@@ -900,6 +902,34 @@ fn code(body: &Value) -> &str {
     body["code"].as_str().unwrap_or("")
 }
 
+fn conversation_updated_events(c: &Scenario, org: OrgId, id: ConversationId) -> usize {
+    c.store
+        .org_events()
+        .list_since(org, None, 1_000)
+        .expect("reads the org events")
+        .into_iter()
+        .filter(|event| event.conversation_id == Some(id) && event.kind == "conversation.updated")
+        .count()
+}
+
+fn agent_change_audits(c: &Scenario, org: OrgId, id: IntegrationId) -> Vec<poph_store::AuditEntry> {
+    c.store
+        .audit()
+        .list(org, poph_store::Page::with_limit(200))
+        .expect("lists the audit")
+        .into_iter()
+        .filter(|entry| {
+            entry.action == "integration_agent_changed"
+                && entry.entity == "integration"
+                && entry.entity_id.as_deref() == Some(id.to_string().as_str())
+        })
+        .collect()
+}
+
+fn audit_detail(entry: &poph_store::AuditEntry) -> Value {
+    serde_json::from_str(&entry.detail_json).expect("audit detail JSON")
+}
+
 #[tokio::test]
 async fn assistant_less_whatsapp_flow_through_org_routes() {
     let c = Scenario::new("flow").await;
@@ -1485,30 +1515,8 @@ async fn department_validation_on_create_and_patch() {
         "{}",
         agent_null.raw
     );
-    assert_eq!(code(&agent_null.body), "validation_error");
-    assert_eq!(agent_null.body["details"]["field"], "agent_id");
-    assert_eq!(
-        agent_null.body["details"]["reason"],
-        "changing the assistant is not supported"
-    );
-
-    let agent_change = c
-        .ask(
-            Method::PATCH,
-            &item_route,
-            &c.token_a,
-            Some(json!({"agent_id": c.agent_a.to_string()})),
-            Some(1),
-        )
-        .await;
-    assert_eq!(
-        agent_change.status,
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "{}",
-        agent_change.raw
-    );
-    assert_eq!(code(&agent_change.body), "validation_error");
-    assert_eq!(agent_change.body["details"]["field"], "agent_id");
+    assert_eq!(code(&agent_null.body), "department_required");
+    assert_eq!(agent_null.body["details"]["field"], "department_id");
 
     let patch_missing_department = c
         .ask(
@@ -1627,6 +1635,1118 @@ async fn department_validation_on_create_and_patch() {
         patched.body["configuration"]["department_id"],
         c.department_a.to_string()
     );
+}
+
+#[tokio::test]
+async fn org_patch_changes_assistant_and_repoints_conversations_and_cases() {
+    let c = Scenario::new("agent-change").await;
+    let second = c
+        .store
+        .agents()
+        .create(
+            c.org_a,
+            NewAgent {
+                name: "Second".to_owned(),
+                slug: "second-agent".to_owned(),
+                ..NewAgent::default()
+            },
+        )
+        .expect("second agent")
+        .id;
+    let configuration = json!({
+        "evolution_instance_name": "agent-change-line",
+        "phone": "55219990001",
+    });
+    let integration = c
+        .store
+        .create_org_integration(
+            c.org_a,
+            Some(c.agent_a),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            configuration.clone(),
+            None,
+        )
+        .expect("integration");
+    let integration_id: IntegrationId = integration.id.parse().expect("integration id");
+    let route = c.org_integration(c.org_a, integration_id);
+    let open = c
+        .store
+        .conversations()
+        .create(
+            c.org_a,
+            NewConversation {
+                agent_id: c.agent_a,
+                integration_id: Some(integration_id),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("open-peer".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("open conversation");
+    let transferred = c
+        .store
+        .conversations()
+        .create(
+            c.org_a,
+            NewConversation {
+                agent_id: c.agent_a,
+                integration_id: Some(integration_id),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("transferred-peer".to_owned()),
+                target_department: Some(c.department_a),
+            },
+        )
+        .expect("transferred conversation");
+    c.store
+        .conversations()
+        .takeover_audited(c.org_a, transferred.id, "user:handler".to_owned())
+        .expect("takeover");
+    let closed = c
+        .store
+        .conversations()
+        .create(
+            c.org_a,
+            NewConversation {
+                agent_id: c.agent_a,
+                integration_id: Some(integration_id),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("closed-peer".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("closed conversation");
+    let closed_version = c
+        .store
+        .conversations()
+        .get(c.org_a, closed.id)
+        .expect("reads closed")
+        .version;
+    c.store
+        .conversations()
+        .close_audited(c.org_a, closed.id, closed_version, "token-close".to_owned())
+        .expect("close");
+    let open_before = c
+        .store
+        .conversations()
+        .get(c.org_a, open.id)
+        .expect("open before");
+    let transferred_before = c
+        .store
+        .conversations()
+        .get(c.org_a, transferred.id)
+        .expect("transferred before");
+    let closed_before = c
+        .store
+        .conversations()
+        .get(c.org_a, closed.id)
+        .expect("closed before");
+    let transferred_assignment_before = c
+        .store
+        .conversations()
+        .assignments(c.org_a, &[transferred.id])
+        .expect("assignment")
+        .remove(&transferred.id)
+        .expect("assignment row");
+    let closed_case_before = c
+        .store
+        .cases()
+        .by_conversation(c.org_a, closed.id)
+        .expect("closed case");
+    let open_events = conversation_updated_events(&c, c.org_a, open.id);
+    let transferred_events = conversation_updated_events(&c, c.org_a, transferred.id);
+    let closed_events = conversation_updated_events(&c, c.org_a, closed.id);
+
+    let changed = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &c.token_a,
+            Some(json!({"agent_id": second.to_string()})),
+            Some(1),
+        )
+        .await;
+    assert_eq!(changed.status, StatusCode::OK, "{}", changed.raw);
+    assert_eq!(changed.body["agent_id"], second.to_string());
+    assert_eq!(changed.body["version"], 2);
+    assert_eq!(changed.body["configuration"], configuration);
+
+    let open_after = c
+        .store
+        .conversations()
+        .get(c.org_a, open.id)
+        .expect("open after");
+    assert_eq!(open_after.agent_id, second);
+    assert_eq!(open_after.status, ConversationStatus::Open);
+    assert_eq!(open_after.version, open_before.version + 1);
+    assert_eq!(
+        conversation_updated_events(&c, c.org_a, open.id),
+        open_events + 1
+    );
+    let open_case = c
+        .store
+        .cases()
+        .by_conversation(c.org_a, open.id)
+        .expect("open case")
+        .expect("open conversation has a case");
+    assert_eq!(open_case.agent_id, second);
+
+    let transferred_after = c
+        .store
+        .conversations()
+        .get(c.org_a, transferred.id)
+        .expect("transferred after");
+    assert_eq!(transferred_after.agent_id, second);
+    assert_eq!(transferred_after.status, ConversationStatus::Transferred);
+    assert_eq!(transferred_after.version, transferred_before.version + 1);
+    assert_eq!(
+        transferred_after.target_department,
+        transferred_before.target_department
+    );
+    assert_eq!(
+        c.store
+            .conversations()
+            .assignments(c.org_a, &[transferred.id])
+            .expect("assignment")
+            .remove(&transferred.id)
+            .expect("assignment row"),
+        transferred_assignment_before
+    );
+    assert_eq!(
+        conversation_updated_events(&c, c.org_a, transferred.id),
+        transferred_events + 1
+    );
+    let transferred_case = c
+        .store
+        .cases()
+        .by_conversation(c.org_a, transferred.id)
+        .expect("transferred case")
+        .expect("transferred conversation has a case");
+    assert_eq!(transferred_case.agent_id, second);
+
+    assert_eq!(
+        c.store
+            .conversations()
+            .get(c.org_a, closed.id)
+            .expect("closed after"),
+        closed_before
+    );
+    assert_eq!(
+        c.store
+            .cases()
+            .by_conversation(c.org_a, closed.id)
+            .expect("closed case after"),
+        closed_case_before
+    );
+    assert_eq!(
+        conversation_updated_events(&c, c.org_a, closed.id),
+        closed_events
+    );
+
+    let audits = agent_change_audits(&c, c.org_a, integration_id);
+    assert_eq!(audits.len(), 1);
+    let token_id = c
+        .token_a
+        .strip_prefix("poph_")
+        .and_then(|rest| rest.split_once('_'))
+        .map(|(id, _)| id)
+        .expect("token id");
+    assert_eq!(audits[0].actor_kind, "admin_token");
+    assert_eq!(audits[0].actor_id.as_deref(), Some(token_id));
+    let detail = audit_detail(&audits[0]);
+    assert_eq!(detail["previous_agent_id"], c.agent_a.to_string());
+    assert_eq!(detail["agent_id"], second.to_string());
+    assert!(detail["department_id"].is_null());
+    assert_eq!(detail["conversations_changed"], 2);
+
+    let same = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &c.token_a,
+            Some(json!({"agent_id": second.to_string()})),
+            Some(2),
+        )
+        .await;
+    assert_eq!(same.status, StatusCode::OK, "{}", same.raw);
+    assert_eq!(same.body["agent_id"], second.to_string());
+    assert_eq!(same.body["version"], 3);
+    assert_eq!(
+        conversation_updated_events(&c, c.org_a, open.id),
+        open_events + 1
+    );
+    assert_eq!(
+        conversation_updated_events(&c, c.org_a, transferred.id),
+        transferred_events + 1
+    );
+    assert_eq!(agent_change_audits(&c, c.org_a, integration_id).len(), 2);
+
+    let to_none = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &c.token_a,
+            Some(json!({
+                "agent_id": null,
+                "config_json": {"department_id": c.department_a.to_string()},
+            })),
+            Some(3),
+        )
+        .await;
+    assert_eq!(to_none.status, StatusCode::OK, "{}", to_none.raw);
+    assert!(to_none.body["agent_id"].is_null(), "{}", to_none.raw);
+    assert_eq!(to_none.body["version"], 4);
+    assert_eq!(
+        to_none.body["configuration"]["department_id"],
+        c.department_a.to_string()
+    );
+    assert_eq!(
+        to_none.body["configuration"]["evolution_instance_name"],
+        "agent-change-line"
+    );
+    assert_eq!(to_none.body["configuration"]["phone"], "55219990001");
+    let anchor = c
+        .store
+        .agents()
+        .no_assistant_anchor(c.org_a)
+        .expect("reads the anchor")
+        .expect("anchor exists");
+    let open_after_none = c
+        .store
+        .conversations()
+        .get(c.org_a, open.id)
+        .expect("open after none");
+    assert_eq!(open_after_none.agent_id, anchor);
+    assert_eq!(open_after_none.status, ConversationStatus::Transferred);
+    assert_eq!(open_after_none.target_department, Some(c.department_a));
+    assert_eq!(open_after_none.version, open_after.version + 1);
+    let open_assignment = c
+        .store
+        .conversations()
+        .assignments(c.org_a, &[open.id])
+        .expect("assignment")
+        .remove(&open.id)
+        .expect("assignment row");
+    assert_eq!(open_assignment.assignee_id, None);
+    assert_eq!(open_assignment.assigned_at, None);
+    assert_eq!(
+        conversation_updated_events(&c, c.org_a, open.id),
+        open_events + 2
+    );
+    assert_eq!(
+        c.store
+            .cases()
+            .by_conversation(c.org_a, open.id)
+            .expect("open case")
+            .expect("case")
+            .agent_id,
+        anchor
+    );
+    let transferred_after_none = c
+        .store
+        .conversations()
+        .get(c.org_a, transferred.id)
+        .expect("transferred after none");
+    assert_eq!(transferred_after_none.agent_id, anchor);
+    assert_eq!(
+        transferred_after_none.status,
+        ConversationStatus::Transferred
+    );
+    assert_eq!(
+        transferred_after_none.target_department,
+        Some(c.department_a)
+    );
+    assert_eq!(
+        transferred_after_none.version,
+        transferred_after.version + 1
+    );
+    let transferred_assignment_after = c
+        .store
+        .conversations()
+        .assignments(c.org_a, &[transferred.id])
+        .expect("assignment")
+        .remove(&transferred.id)
+        .expect("assignment row");
+    assert_eq!(
+        transferred_assignment_after.assignee_id.as_deref(),
+        Some("user:handler")
+    );
+    assert_eq!(
+        conversation_updated_events(&c, c.org_a, transferred.id),
+        transferred_events + 2
+    );
+    assert_eq!(
+        c.store
+            .cases()
+            .by_conversation(c.org_a, transferred.id)
+            .expect("transferred case")
+            .expect("case")
+            .agent_id,
+        anchor
+    );
+    assert_eq!(
+        c.store
+            .conversations()
+            .get(c.org_a, closed.id)
+            .expect("closed after none"),
+        closed_before
+    );
+    assert_eq!(
+        conversation_updated_events(&c, c.org_a, closed.id),
+        closed_events
+    );
+    let audits = agent_change_audits(&c, c.org_a, integration_id);
+    assert_eq!(audits.len(), 3);
+    assert!(audits.iter().any(|entry| {
+        let detail = audit_detail(entry);
+        detail["previous_agent_id"] == second.to_string()
+            && detail["agent_id"].is_null()
+            && detail["department_id"] == c.department_a.to_string()
+            && detail["conversations_changed"] == 2
+    }));
+
+    let back = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &c.token_a,
+            Some(json!({"agent_id": c.agent_a.to_string()})),
+            Some(4),
+        )
+        .await;
+    assert_eq!(back.status, StatusCode::OK, "{}", back.raw);
+    assert_eq!(back.body["agent_id"], c.agent_a.to_string());
+    assert_eq!(back.body["version"], 5);
+    assert_eq!(
+        back.body["configuration"]["evolution_instance_name"],
+        "agent-change-line"
+    );
+    assert_eq!(back.body["configuration"]["phone"], "55219990001");
+    assert!(
+        back.body["configuration"]
+            .as_object()
+            .expect("configuration object")
+            .get("department_id")
+            .is_none(),
+        "{}",
+        back.raw
+    );
+    let open_after_back = c
+        .store
+        .conversations()
+        .get(c.org_a, open.id)
+        .expect("open after back");
+    assert_eq!(open_after_back.agent_id, c.agent_a);
+    assert_eq!(open_after_back.status, ConversationStatus::Transferred);
+    assert_eq!(open_after_back.target_department, Some(c.department_a));
+    assert_eq!(open_after_back.version, open_after_none.version + 1);
+    assert_eq!(
+        conversation_updated_events(&c, c.org_a, open.id),
+        open_events + 3
+    );
+    let transferred_after_back = c
+        .store
+        .conversations()
+        .get(c.org_a, transferred.id)
+        .expect("transferred after back");
+    assert_eq!(transferred_after_back.agent_id, c.agent_a);
+    assert_eq!(
+        transferred_after_back.status,
+        ConversationStatus::Transferred
+    );
+    assert_eq!(
+        transferred_after_back.version,
+        transferred_after_none.version + 1
+    );
+    assert_eq!(
+        c.store
+            .conversations()
+            .assignments(c.org_a, &[transferred.id])
+            .expect("assignment")
+            .remove(&transferred.id)
+            .expect("assignment row")
+            .assignee_id
+            .as_deref(),
+        Some("user:handler")
+    );
+    assert_eq!(
+        conversation_updated_events(&c, c.org_a, transferred.id),
+        transferred_events + 3
+    );
+    assert_eq!(
+        c.store
+            .conversations()
+            .get(c.org_a, closed.id)
+            .expect("closed after back"),
+        closed_before
+    );
+    let audits = agent_change_audits(&c, c.org_a, integration_id);
+    assert_eq!(audits.len(), 4);
+    assert!(audits.iter().any(|entry| {
+        let detail = audit_detail(entry);
+        detail["previous_agent_id"].is_null()
+            && detail["agent_id"] == c.agent_a.to_string()
+            && detail["department_id"].is_null()
+            && detail["conversations_changed"] == 2
+    }));
+}
+
+#[tokio::test]
+async fn org_patch_agent_change_validation_and_isolation() {
+    let c = Scenario::new("agent-validation").await;
+    let second = c
+        .store
+        .agents()
+        .create(
+            c.org_a,
+            NewAgent {
+                name: "Second".to_owned(),
+                slug: "second-agent".to_owned(),
+                ..NewAgent::default()
+            },
+        )
+        .expect("second agent")
+        .id;
+    let inactive = c
+        .store
+        .agents()
+        .create(
+            c.org_a,
+            NewAgent {
+                name: "Inactive".to_owned(),
+                slug: "inactive-agent".to_owned(),
+                ..NewAgent::default()
+            },
+        )
+        .expect("inactive agent");
+    c.store
+        .agents()
+        .update(
+            c.org_a,
+            inactive.id,
+            inactive.version,
+            AgentChange {
+                status: Some(Status::Inactive),
+                ..AgentChange::default()
+            },
+        )
+        .expect("deactivates the agent");
+    let anchor_channel = c
+        .store
+        .create_org_integration(
+            c.org_a,
+            None,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({"department_id": c.department_a.to_string()}),
+            None,
+        )
+        .expect("anchor channel");
+    let anchor = anchor_channel.agent_id;
+    let integration = c
+        .store
+        .create_org_integration(
+            c.org_a,
+            Some(c.agent_a),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({"evolution_instance_name": "validation-line"}),
+            None,
+        )
+        .expect("integration");
+    let integration_id: IntegrationId = integration.id.parse().expect("integration id");
+    let route = c.org_integration(c.org_a, integration_id);
+    let foreign_integration = c
+        .store
+        .create_org_integration(
+            c.org_b,
+            Some(c.agent_b),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({}),
+            None,
+        )
+        .expect("foreign integration");
+    let foreign_id: IntegrationId = foreign_integration.id.parse().expect("foreign id");
+
+    let missing = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &c.token_a,
+            Some(json!({"agent_id": second.to_string()})),
+            None,
+        )
+        .await;
+    assert_eq!(
+        missing.status,
+        StatusCode::PRECONDITION_REQUIRED,
+        "{}",
+        missing.raw
+    );
+    assert_eq!(code(&missing.body), "precondition_required");
+
+    let stale = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &c.token_a,
+            Some(json!({"agent_id": second.to_string()})),
+            Some(99),
+        )
+        .await;
+    assert_eq!(
+        stale.status,
+        StatusCode::PRECONDITION_FAILED,
+        "{}",
+        stale.raw
+    );
+    assert_eq!(code(&stale.body), "version_conflict");
+    assert_eq!(stale.body["details"]["expected_version"], 99);
+    assert_eq!(stale.body["details"]["current_version"], 1);
+
+    for (label, agent_id) in [
+        ("malformed", Value::String("not-an-agent".to_owned())),
+        ("wrong type", json!(42)),
+    ] {
+        let rejected = c
+            .ask(
+                Method::PATCH,
+                &route,
+                &c.token_a,
+                Some(json!({"agent_id": agent_id})),
+                Some(1),
+            )
+            .await;
+        assert_eq!(
+            rejected.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{label}: {}",
+            rejected.raw
+        );
+        assert_eq!(code(&rejected.body), "validation_error", "{label}");
+        assert_eq!(rejected.body["details"]["field"], "agent_id", "{label}");
+    }
+
+    for (label, target) in [
+        ("inactive", inactive.id),
+        ("reserved", anchor),
+        ("foreign", c.agent_b),
+        ("unknown", AgentId::generate()),
+    ] {
+        let rejected = c
+            .ask(
+                Method::PATCH,
+                &route,
+                &c.token_a,
+                Some(json!({"agent_id": target.to_string()})),
+                Some(1),
+            )
+            .await;
+        assert_eq!(
+            rejected.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{label}: {}",
+            rejected.raw
+        );
+        assert_eq!(code(&rejected.body), "validation_error", "{label}");
+        assert_eq!(rejected.body["details"]["field"], "agent_id", "{label}");
+    }
+
+    let missing_department = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &c.token_a,
+            Some(json!({"agent_id": null})),
+            Some(1),
+        )
+        .await;
+    assert_eq!(
+        missing_department.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        missing_department.raw
+    );
+    assert_eq!(code(&missing_department.body), "department_required");
+    assert_eq!(missing_department.body["details"]["field"], "department_id");
+
+    for (label, department) in [
+        ("archived", c.archived_department_a),
+        ("foreign", c.department_b),
+    ] {
+        let rejected = c
+            .ask(
+                Method::PATCH,
+                &route,
+                &c.token_a,
+                Some(json!({
+                    "agent_id": null,
+                    "config_json": {"department_id": department.to_string()},
+                })),
+                Some(1),
+            )
+            .await;
+        assert_eq!(
+            rejected.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{label}: {}",
+            rejected.raw
+        );
+        assert_eq!(code(&rejected.body), "validation_error", "{label}");
+        assert_eq!(
+            rejected.body["details"]["field"], "department_id",
+            "{label}"
+        );
+    }
+
+    let department_with_assistant = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &c.token_a,
+            Some(json!({
+                "agent_id": second.to_string(),
+                "config_json": {"department_id": c.department_a.to_string()},
+            })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(
+        department_with_assistant.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        department_with_assistant.raw
+    );
+    assert_eq!(code(&department_with_assistant.body), "validation_error");
+    assert_eq!(
+        department_with_assistant.body["details"]["field"],
+        "department_id"
+    );
+    assert_eq!(
+        department_with_assistant.body["details"]["reason"],
+        "only a channel without an assistant accepts a department"
+    );
+
+    let untouched = c
+        .store
+        .get_org_integration(c.org_a, integration_id)
+        .expect("reads the integration");
+    assert_eq!(untouched.version, integration.version);
+    assert_eq!(untouched.agent_id, c.agent_a);
+    assert_eq!(untouched.configuration, integration.configuration);
+    assert!(agent_change_audits(&c, c.org_a, integration_id).is_empty());
+
+    let isolated = c
+        .ask(
+            Method::PATCH,
+            &c.org_integration(c.org_a, foreign_id),
+            &c.token_a,
+            Some(json!({"agent_id": second.to_string()})),
+            Some(1),
+        )
+        .await;
+    assert_eq!(isolated.status, StatusCode::NOT_FOUND, "{}", isolated.raw);
+    assert_eq!(code(&isolated.body), "not_found");
+    let foreign_after = c
+        .store
+        .get_org_integration(c.org_b, foreign_id)
+        .expect("reads the foreign integration");
+    assert_eq!(foreign_after.version, foreign_integration.version);
+    assert_eq!(foreign_after.agent_id, c.agent_b);
+
+    let per_agent = c
+        .ask(
+            Method::PATCH,
+            &format!(
+                "/admin/v1/orgs/{}/agents/{}/integrations/{}",
+                c.org_a, c.agent_a, integration_id
+            ),
+            &c.token_a,
+            Some(json!({"agent_id": second.to_string()})),
+            Some(1),
+        )
+        .await;
+    assert_eq!(
+        per_agent.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        per_agent.raw
+    );
+    assert_eq!(code(&per_agent.body), "validation_error");
+    assert_eq!(per_agent.body["details"]["field"], "agent_id");
+    assert_eq!(
+        per_agent.body["details"]["reason"],
+        "changing the assistant is not supported"
+    );
+    assert_eq!(
+        c.store
+            .get_org_integration(c.org_a, integration_id)
+            .expect("reads the integration")
+            .version,
+        1
+    );
+
+    let changed = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &c.token_a,
+            Some(json!({
+                "agent_id": null,
+                "config_json": {"department_id": c.department_a.to_string()},
+            })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(changed.status, StatusCode::OK, "{}", changed.raw);
+    assert!(changed.body["agent_id"].is_null(), "{}", changed.raw);
+    assert_eq!(changed.body["version"], 2);
+    assert_eq!(
+        changed.body["configuration"]["department_id"],
+        c.department_a.to_string()
+    );
+    assert_eq!(agent_change_audits(&c, c.org_a, integration_id).len(), 1);
+
+    let combined = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &c.token_a,
+            Some(json!({
+                "agent_id": second.to_string(),
+                "status": "inactive",
+            })),
+            Some(2),
+        )
+        .await;
+    assert_eq!(combined.status, StatusCode::OK, "{}", combined.raw);
+    assert_eq!(combined.body["agent_id"], second.to_string());
+    assert_eq!(combined.body["status"], "inactive");
+    assert_eq!(combined.body["version"], 3);
+    assert!(
+        combined.body["configuration"]
+            .as_object()
+            .expect("configuration object")
+            .get("department_id")
+            .is_none(),
+        "{}",
+        combined.raw
+    );
+    assert_eq!(agent_change_audits(&c, c.org_a, integration_id).len(), 2);
+}
+
+#[tokio::test]
+async fn org_patch_agent_change_without_active_department_accepts_null() {
+    let c = Scenario::new("agent-no-department").await;
+    let agent = c
+        .store
+        .agents()
+        .create(
+            c.org_c,
+            NewAgent {
+                name: "Org C agent".to_owned(),
+                slug: "org-c-agent".to_owned(),
+                ..NewAgent::default()
+            },
+        )
+        .expect("org C agent")
+        .id;
+    let integration = c
+        .store
+        .create_org_integration(
+            c.org_c,
+            Some(agent),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({}),
+            None,
+        )
+        .expect("integration");
+    let integration_id: IntegrationId = integration.id.parse().expect("integration id");
+    let changed = c
+        .ask(
+            Method::PATCH,
+            &c.org_integration(c.org_c, integration_id),
+            &c.token_c,
+            Some(json!({"agent_id": null})),
+            Some(1),
+        )
+        .await;
+    assert_eq!(changed.status, StatusCode::OK, "{}", changed.raw);
+    assert!(changed.body["agent_id"].is_null(), "{}", changed.raw);
+    assert_eq!(changed.body["version"], 2);
+    assert_eq!(changed.body["configuration"], json!({}));
+    assert_eq!(agent_change_audits(&c, c.org_c, integration_id).len(), 1);
+}
+
+#[tokio::test]
+async fn org_patch_agent_change_invalid_target_does_not_provision_evolution() {
+    let c = Scenario::new("agent-no-provision").await;
+    let inactive = c
+        .store
+        .agents()
+        .create(
+            c.org_a,
+            NewAgent {
+                name: "Inactive".to_owned(),
+                slug: "inactive-agent".to_owned(),
+                ..NewAgent::default()
+            },
+        )
+        .expect("inactive agent");
+    c.store
+        .agents()
+        .update(
+            c.org_a,
+            inactive.id,
+            inactive.version,
+            AgentChange {
+                status: Some(Status::Inactive),
+                ..AgentChange::default()
+            },
+        )
+        .expect("deactivates the agent");
+    let anchor_channel = c
+        .store
+        .create_org_integration(
+            c.org_a,
+            None,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({"department_id": c.department_a.to_string()}),
+            None,
+        )
+        .expect("anchor channel");
+    let anchor = anchor_channel.agent_id;
+    let configuration = json!({"evolution_instance_name": "invalid-current"});
+    let integration = c
+        .store
+        .create_org_integration(
+            c.org_a,
+            Some(c.agent_a),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            configuration.clone(),
+            None,
+        )
+        .expect("integration");
+    let integration_id: IntegrationId = integration.id.parse().expect("integration id");
+    let route = c.org_integration(c.org_a, integration_id);
+    let before = evolution_calls(&c);
+
+    for (label, target) in [
+        ("foreign", c.agent_b),
+        ("inactive", inactive.id),
+        ("reserved", anchor),
+        ("unknown", AgentId::generate()),
+    ] {
+        let rejected = c
+            .ask(
+                Method::PATCH,
+                &route,
+                &c.token_a,
+                Some(json!({
+                    "agent_id": target.to_string(),
+                    "config_json": {
+                        "evolution_instance_name": format!("invalid-next-{label}"),
+                    },
+                })),
+                Some(1),
+            )
+            .await;
+        assert_eq!(
+            rejected.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{label}: {}",
+            rejected.raw
+        );
+        assert_eq!(code(&rejected.body), "validation_error", "{label}");
+        assert_eq!(rejected.body["details"]["field"], "agent_id", "{label}");
+        assert_eq!(
+            evolution_calls(&c),
+            before,
+            "{label}: an invalid target never calls Evolution"
+        );
+    }
+
+    let missing_department = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &c.token_a,
+            Some(json!({
+                "agent_id": null,
+                "config_json": {"evolution_instance_name": "invalid-next-none"},
+            })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(
+        missing_department.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        missing_department.raw
+    );
+    assert_eq!(code(&missing_department.body), "department_required");
+    assert_eq!(evolution_calls(&c), before);
+
+    let untouched = c
+        .store
+        .get_org_integration(c.org_a, integration_id)
+        .expect("reads the integration");
+    assert_eq!(untouched.version, integration.version);
+    assert_eq!(untouched.agent_id, c.agent_a);
+    assert_eq!(untouched.configuration, configuration);
+    assert!(agent_change_audits(&c, c.org_a, integration_id).is_empty());
+}
+
+#[tokio::test]
+async fn org_patch_agent_change_validation_precedes_provisioning_without_runtime() {
+    let mut c = Scenario::new("agent-offline-validation").await;
+    let configuration = json!({"evolution_instance_name": "offline-current"});
+    let integration = c
+        .store
+        .create_org_integration(
+            c.org_a,
+            Some(c.agent_a),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            configuration.clone(),
+            None,
+        )
+        .expect("integration");
+    let integration_id: IntegrationId = integration.id.parse().expect("integration id");
+    c.restart(false).await;
+    let rejected = c
+        .ask(
+            Method::PATCH,
+            &c.org_integration(c.org_a, integration_id),
+            &c.token_a,
+            Some(json!({
+                "agent_id": c.agent_b.to_string(),
+                "config_json": {"evolution_instance_name": "offline-next"},
+            })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(
+        rejected.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        rejected.raw
+    );
+    assert_eq!(code(&rejected.body), "validation_error");
+    assert_eq!(rejected.body["details"]["field"], "agent_id");
+    let untouched = c
+        .store
+        .get_org_integration(c.org_a, integration_id)
+        .expect("reads the integration");
+    assert_eq!(untouched.version, integration.version);
+    assert_eq!(untouched.agent_id, c.agent_a);
+    assert_eq!(untouched.configuration, configuration);
+}
+
+#[tokio::test]
+async fn org_patch_rejects_client_phone_and_preserves_synced_phone() {
+    let c = Scenario::new("agent-phone").await;
+    let configuration = json!({
+        "evolution_instance_name": "phone-line",
+        "phone": "55219990000",
+    });
+    let integration = c
+        .store
+        .create_org_integration(
+            c.org_a,
+            Some(c.agent_a),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            configuration.clone(),
+            None,
+        )
+        .expect("integration");
+    let integration_id: IntegrationId = integration.id.parse().expect("integration id");
+    let route = c.org_integration(c.org_a, integration_id);
+
+    for (label, body, field) in [
+        (
+            "same assistant phone",
+            json!({
+                "agent_id": c.agent_a.to_string(),
+                "config_json": {"phone": "55110000000"},
+            }),
+            "config_json.phone",
+        ),
+        (
+            "plain phone",
+            json!({"config_json": {"phone": "55110000000"}}),
+            "config_json.phone",
+        ),
+        (
+            "unknown whatsapp key",
+            json!({
+                "agent_id": c.agent_a.to_string(),
+                "config_json": {"unexpected": 1},
+            }),
+            "config_json.unexpected",
+        ),
+    ] {
+        let rejected = c
+            .ask(Method::PATCH, &route, &c.token_a, Some(body), Some(1))
+            .await;
+        assert_eq!(
+            rejected.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{label}: {}",
+            rejected.raw
+        );
+        assert_eq!(code(&rejected.body), "validation_error", "{label}");
+        assert_eq!(rejected.body["details"]["field"], field, "{label}");
+    }
+    let untouched = c
+        .store
+        .get_org_integration(c.org_a, integration_id)
+        .expect("reads the integration");
+    assert_eq!(untouched.version, integration.version);
+    assert_eq!(untouched.configuration, configuration);
+    assert!(agent_change_audits(&c, c.org_a, integration_id).is_empty());
+
+    let synced = c
+        .store
+        .set_integration_phone_for_instance(
+            c.org_a,
+            integration_id,
+            None,
+            "phone-line",
+            "55217778888",
+        )
+        .expect("mirrors the connected number");
+    assert!(synced);
+    let changed = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &c.token_a,
+            Some(json!({
+                "agent_id": null,
+                "config_json": {"department_id": c.department_a.to_string()},
+            })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(changed.status, StatusCode::OK, "{}", changed.raw);
+    assert!(changed.body["agent_id"].is_null(), "{}", changed.raw);
+    assert_eq!(changed.body["version"], 2);
+    assert_eq!(
+        changed.body["configuration"]["evolution_instance_name"],
+        "phone-line"
+    );
+    assert_eq!(changed.body["configuration"]["phone"], "55217778888");
+    assert_eq!(
+        changed.body["configuration"]["department_id"],
+        c.department_a.to_string()
+    );
+    assert_eq!(agent_change_audits(&c, c.org_a, integration_id).len(), 1);
 }
 
 #[tokio::test]

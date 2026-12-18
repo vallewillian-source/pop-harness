@@ -178,6 +178,12 @@ impl ApiError {
             DomainError::AgentInactive { id, status } => Self::conflict(format!(
                 "agent `{id}` is {status}: it does not open a new turn"
             )),
+            DomainError::DepartmentRequired => Self::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "department_required",
+                error.to_string(),
+            )
+            .with_details(json!({ "field": "department_id" })),
             DomainError::ConversationWithoutAssistant { .. } => Self::new(
                 StatusCode::CONFLICT,
                 "conversation_without_assistant",

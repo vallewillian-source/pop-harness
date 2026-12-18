@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use poph_store::{
-    Agent, Conversation, ConversationStatus, InboundRouting, NewAgent, NewChannelInboxItem,
-    NewConversation, NewOrg, Org, REASON_CLOSING_INACTIVITY, Store, StoreError,
+    Agent, Conversation, ConversationStatus, NewAgent, NewChannelInboxItem, NewConversation,
+    NewOrg, Org, REASON_CLOSING_INACTIVITY, Store, StoreError,
 };
 use poph_types::{ConversationId, DomainError, OrgId};
 use rusqlite::{Connection, params};
@@ -1097,8 +1097,6 @@ fn no_assistant_waiting_customer_stays() {
             org.id,
             NewChannelInboxItem {
                 integration_id: integration,
-                agent_id: channel.agent_id,
-                routing: InboundRouting::NoAssistant { department: None },
                 channel: "whatsapp".to_owned(),
                 external_id: "MSG-NO-CLOSE".to_owned(),
                 peer: "5511999990000".to_owned(),

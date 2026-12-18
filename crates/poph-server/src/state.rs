@@ -99,6 +99,8 @@ pub struct ServerState {
     reaction_locks: Arc<ReactionLocks>,
     pub avatar_sync: Arc<crate::avatar_sync::AvatarSync>,
     avatar_cdn_base: Option<Arc<str>>,
+    pub(crate) instance_name_lock: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) whatsapp_mutation_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 pub const RESERVATION_TTL: Duration = Duration::from_secs(30 * 60);
@@ -306,6 +308,8 @@ impl ServerState {
                 "cluster.toml",
             )))),
             seen_nonces: Arc::new(Mutex::new(HashMap::new())),
+            instance_name_lock: Arc::new(tokio::sync::Mutex::new(())),
+            whatsapp_mutation_lock: Arc::new(tokio::sync::Mutex::new(())),
             flow_cache,
             http_effects,
             push,

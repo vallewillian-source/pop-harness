@@ -890,6 +890,25 @@ fn not_found(id: AgentId) -> StoreError {
     })
 }
 
+pub(crate) fn require_no_assistant_anchor_available(
+    conn: &rusqlite::Connection,
+    org: &str,
+) -> TransitionOutcome<()> {
+    let existing: Option<(String, bool)> = conn
+        .query_row(
+            "SELECT id, provider = ?3 AND model = ?3 AND status = ?4 FROM agents
+              WHERE org_id = ?1 AND slug = ?2",
+            params![org, SLUG_NO_ASSISTANT, ANCHOR_PROVIDER, ANCHOR_STATUS],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    match existing {
+        Some((_, true)) | None => Ok(()),
+        Some((_, false)) => Err(reserved_slug_taken()),
+    }
+}
+
 pub(crate) fn ensure_no_assistant_anchor(
     conn: &rusqlite::Connection,
     org: &str,

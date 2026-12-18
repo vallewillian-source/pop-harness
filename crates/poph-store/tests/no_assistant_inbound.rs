@@ -5,9 +5,9 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use poph_store::{
     AdminIntegration, Agent, Case, Conversation, ConversationAssignment, ConversationStatus,
-    Department, DepartmentChange, FilterConversations, InboundRouting, NewAgent,
-    NewChannelInboxItem, NewConversation, NewDepartment, NewOrg, Org, Page, Received, RecordEvent,
-    Status, Store, StoreError,
+    Department, DepartmentChange, FilterConversations, NewAgent, NewChannelInboxItem,
+    NewConversation, NewDepartment, NewOrg, Org, Page, Received, RecordEvent, Status, Store,
+    StoreError,
 };
 use poph_types::{
     AgentId, ConversationId, DepartmentId, DomainError, IntegrationId, OrgId, RecordStatus,
@@ -231,17 +231,22 @@ fn id_of(item: &AdminIntegration) -> IntegrationId {
     item.id.parse().expect("integration id")
 }
 
+#[derive(Clone, Copy)]
+#[allow(dead_code)]
+enum InboundRouting {
+    Assistant,
+    NoAssistant { department: Option<DepartmentId> },
+}
+
 fn entry(
     integration: IntegrationId,
-    agent: AgentId,
-    routing: InboundRouting,
+    _agent: AgentId,
+    _routing: InboundRouting,
     peer: &str,
     external_id: &str,
 ) -> NewChannelInboxItem {
     NewChannelInboxItem {
         integration_id: integration,
-        agent_id: agent,
-        routing,
         channel: "whatsapp".to_owned(),
         external_id: external_id.to_owned(),
         peer: peer.to_owned(),

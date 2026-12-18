@@ -19,11 +19,13 @@ use poph_server::evolution::{
     effective_instance_name, reconcile_webhooks, register_webhook,
 };
 use poph_store::{
-    FilterConversations, IntegrationChange, NewAgent, NewConversation, NewDepartment, NewOrg, Page,
-    Store,
+    ConversationStatus, FilterConversations, IntegrationChange, NewAgent, NewConversation,
+    NewDepartment, NewOrg, Page, Store,
 };
 use poph_types::config::{EvolutionConfig, EvolutionInstanceConfig};
-use poph_types::{AgentId, DepartmentId, HarnessConfig, IntegrationId, MessageId, OrgId, Secret};
+use poph_types::{
+    AgentId, ConversationId, DepartmentId, HarnessConfig, IntegrationId, MessageId, OrgId, Secret,
+};
 use rand_core::OsRng;
 use reqwest::Client;
 use serde_json::{Value, json};
@@ -78,10 +80,27 @@ fn captured_logs() -> Arc<Mutex<Vec<u8>>> {
     .clone()
 }
 
+type GateSignal = Arc<tokio::sync::Notify>;
+type DownloadGate = Arc<Mutex<Option<(String, GateSignal, GateSignal)>>>;
+
 #[derive(Clone)]
 struct FakeEvolution {
     downloads: Arc<AtomicUsize>,
     retry_calls: Arc<AtomicUsize>,
+    download_gate: DownloadGate,
+}
+
+fn take_download_gate(
+    gate: &Mutex<Option<(String, GateSignal, GateSignal)>>,
+    message_id: &str,
+) -> Option<(GateSignal, GateSignal)> {
+    let mut guard = gate.lock().expect("download gate");
+    match guard.as_ref() {
+        Some((expected, _, _)) if expected == message_id => {
+            guard.take().map(|(_, entered, release)| (entered, release))
+        }
+        _ => None,
+    }
 }
 
 fn evolution_media_failure(message: &str) -> (StatusCode, Json<Value>) {
@@ -107,8 +126,12 @@ async fn download_fake_media(
             Json(json!({"message": "unknown instance"})),
         );
     }
-    match body["message"]["key"]["id"].as_str().unwrap_or_default() {
-        "MSG-IMG-1" => (
+    let message_id = body["message"]["key"]["id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let response = match message_id.as_str() {
+        "MSG-IMG-1" | "MSG-DELAY-1" => (
             StatusCode::OK,
             Json(json!({"base64": PNG_B64, "mimetype": "image/png"})),
         ),
@@ -129,11 +152,17 @@ async fn download_fake_media(
             StatusCode::NOT_FOUND,
             Json(json!({"status": 404, "error": "Not Found", "message": "Message not found"})),
         ),
+    };
+    if let Some((entered, release)) = take_download_gate(&evo.download_gate, &message_id) {
+        entered.notify_one();
+        release.notified().await;
     }
+    response
 }
 
-async fn start_fake_evolution() -> (String, Arc<AtomicUsize>) {
+async fn start_fake_evolution() -> (String, Arc<AtomicUsize>, DownloadGate) {
     let downloads = Arc::new(AtomicUsize::new(0));
+    let download_gate: DownloadGate = Arc::new(Mutex::new(None));
     let router = Router::new()
         .route(
             "/chat/getBase64FromMediaMessage/{instance}",
@@ -142,6 +171,7 @@ async fn start_fake_evolution() -> (String, Arc<AtomicUsize>) {
         .with_state(FakeEvolution {
             downloads: Arc::clone(&downloads),
             retry_calls: Arc::new(AtomicUsize::new(0)),
+            download_gate: Arc::clone(&download_gate),
         });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -152,7 +182,7 @@ async fn start_fake_evolution() -> (String, Arc<AtomicUsize>) {
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
-    (format!("http://{address}"), downloads)
+    (format!("http://{address}"), downloads, download_gate)
 }
 
 struct Scenario {
@@ -167,6 +197,7 @@ struct Scenario {
     no_assistant_integration: Option<IntegrationId>,
     department: Option<DepartmentId>,
     downloads: Arc<AtomicUsize>,
+    download_gate: DownloadGate,
     disable: Option<oneshot::Sender<()>>,
 }
 
@@ -260,7 +291,7 @@ impl Scenario {
             (None, None, None)
         };
 
-        let (url_evo, downloads) = start_fake_evolution().await;
+        let (url_evo, downloads, download_gate) = start_fake_evolution().await;
         let evolution_client = EvolutionClient::new(
             ConfigEvolution::new(url_evo, "loja", Secret::new(EVOLUTION_KEY.to_owned()))
                 .expect("fake Evolution configuration")
@@ -335,10 +366,22 @@ impl Scenario {
             no_assistant_integration,
             department,
             downloads,
+            download_gate,
             disable: Some(disable),
         };
         scenario.wait_until_up().await;
         scenario
+    }
+
+    fn block_next_download(&self, message_id: &str) -> (GateSignal, GateSignal) {
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        *self.download_gate.lock().expect("download gate") = Some((
+            message_id.to_owned(),
+            Arc::clone(&entered),
+            Arc::clone(&release),
+        ));
+        (entered, release)
     }
 
     async fn wait_until_up(&self) {
@@ -2879,4 +2922,156 @@ async fn webhook_on_no_assistant_channel_lands_in_queue_without_turn_or_outbox()
     assert!(!closed.raw.contains(&anchor.to_string()), "{}", closed.raw);
     assert_eq!(closed.body.get("agent_id"), Some(&Value::Null));
     assert_eq!(closed.body["status"], "closed");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn assistant_switch_during_media_download_routes_inbound_to_no_assistant() {
+    let c = Scenario::new_without_assistant("media-switch").await;
+    let department = c.department.expect("department");
+    let anchor = c.anchor.expect("anchor");
+    let secret = "media-switch-token";
+    let created = c
+        .store
+        .tokens()
+        .create(Some(c.org), "media-switch", &hash_argon2(secret))
+        .expect("token");
+    let bearer = format!("poph_{}_{secret}", created.id);
+    let version = c
+        .store
+        .get_org_integration(c.org, c.integration)
+        .expect("reads the integration")
+        .version;
+    let (entered, release) = c.block_next_download("MSG-DELAY-1");
+    let client = c.client.clone();
+    let url = format!("{}/webhook/evolution/{}/loja", c.base, c.org);
+    let deliver = tokio::spawn(async move {
+        let response = client
+            .post(url)
+            .header("X-Evolution-Webhook-Secret", WEBHOOK_SECRET)
+            .json(&image_event("MSG-DELAY-1", "photo during switch"))
+            .send()
+            .await
+            .expect("webhook request");
+        let status = response.status();
+        let raw = response.text().await.unwrap_or_default();
+        (status, raw)
+    });
+    entered.notified().await;
+    let patch = c
+        .client
+        .request(
+            reqwest::Method::PATCH,
+            format!(
+                "{}/admin/v1/orgs/{}/integrations/{}",
+                c.base, c.org, c.integration
+            ),
+        )
+        .bearer_auth(&bearer)
+        .header("If-Match", version.to_string())
+        .json(&json!({
+            "agent_id": null,
+            "config_json": {"department_id": department.to_string()},
+        }))
+        .send()
+        .await
+        .expect("integration patch");
+    let patch_status = patch.status();
+    let patch_raw = patch.text().await.unwrap_or_default();
+    assert_eq!(patch_status, StatusCode::OK, "{patch_raw}");
+    release.notify_one();
+    let (status, raw) = deliver.await.expect("webhook task");
+    assert_eq!(status, StatusCode::OK, "{raw}");
+    let body: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+    assert_eq!(body["received"], true, "{raw}");
+    assert_eq!(body["situation"], "new", "{raw}");
+    let message_id = body["message_id"].as_str().expect("message id");
+    let conversation_id: ConversationId = c.one_row(
+        "SELECT conversation_id FROM messages WHERE id = ?1",
+        message_id,
+    )[0]
+    .as_deref()
+    .expect("conversation id")
+    .parse()
+    .expect("conversation id");
+    let conversation = c
+        .store
+        .conversations()
+        .get(c.org, conversation_id)
+        .expect("reads the conversation");
+    assert_eq!(conversation.agent_id, anchor);
+    assert_ne!(conversation.agent_id, c.agent);
+    assert_eq!(conversation.status, ConversationStatus::Transferred);
+    assert_eq!(conversation.target_department, Some(department));
+    assert!(
+        c.conversations()
+            .iter()
+            .all(|item| item.agent_id != c.agent),
+        "no conversation is created under the old assistant"
+    );
+    assert_eq!(c.pending_count(), 0, "assistant-less inbox is processed");
+    assert_eq!(c.downloads.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn device_message_after_switch_to_none_uses_anchor_and_department() {
+    let c = Scenario::new_without_assistant("device-switch").await;
+    c.enable_matrix();
+    let department = c.department.expect("department");
+    let anchor = c.anchor.expect("anchor");
+    let secret = "device-switch-token";
+    let created = c
+        .store
+        .tokens()
+        .create(Some(c.org), "device-switch", &hash_argon2(secret))
+        .expect("token");
+    let bearer = format!("poph_{}_{secret}", created.id);
+    let version = c
+        .store
+        .get_org_integration(c.org, c.integration)
+        .expect("reads the integration")
+        .version;
+    let patch = c
+        .client
+        .request(
+            reqwest::Method::PATCH,
+            format!(
+                "{}/admin/v1/orgs/{}/integrations/{}",
+                c.base, c.org, c.integration
+            ),
+        )
+        .bearer_auth(&bearer)
+        .header("If-Match", version.to_string())
+        .json(&json!({
+            "agent_id": null,
+            "config_json": {"department_id": department.to_string()},
+        }))
+        .send()
+        .await
+        .expect("integration patch");
+    assert_eq!(patch.status(), StatusCode::OK);
+    let response = c
+        .deliver(device_event("MSG-DEV-SWITCH", "typed after the switch"))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["effect"], "device", "{}", response.raw);
+    let conversation_id: ConversationId = response.body["conversation_id"]
+        .as_str()
+        .expect("conversation id")
+        .parse()
+        .expect("conversation id");
+    let conversation = c
+        .store
+        .conversations()
+        .get(c.org, conversation_id)
+        .expect("reads the conversation");
+    assert_eq!(conversation.agent_id, anchor);
+    assert_ne!(conversation.agent_id, c.agent);
+    assert_eq!(conversation.status, ConversationStatus::Transferred);
+    assert_eq!(conversation.target_department, Some(department));
+    assert!(
+        c.conversations()
+            .iter()
+            .all(|item| item.agent_id != c.agent),
+        "the device message is not attached to the old assistant"
+    );
 }

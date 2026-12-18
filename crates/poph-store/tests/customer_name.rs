@@ -373,14 +373,12 @@ fn create_integration(store: &Store, org: OrgId, agent: poph_types::AgentId) -> 
 
 fn entry_from_channel(
     integration: IntegrationId,
-    agent: &Agent,
+    _agent: &Agent,
     external_id: &str,
     name: Option<&str>,
 ) -> NewChannelInboxItem {
     NewChannelInboxItem {
         integration_id: integration,
-        agent_id: agent.id,
-        routing: poph_store::InboundRouting::Assistant,
         channel: "whatsapp".to_owned(),
         external_id: external_id.to_owned(),
         peer: "5511999990000".to_owned(),

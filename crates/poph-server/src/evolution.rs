@@ -13,8 +13,8 @@ use poph_evolution::webhook::{
 use poph_evolution::{ConfigEvolution, EvolutionClient, EvolutionError};
 use poph_files::{Content, FileError};
 use poph_store::{
-    InboundRouting, NewChannelAttachment, NewChannelInboxItem, NewDeviceMessage, Received,
-    ReceivedFromDevice, ReceivedWithMessage, Store, TransitionOutcome, WhatsAppIntegration,
+    NewChannelAttachment, NewChannelInboxItem, NewDeviceMessage, Received, ReceivedFromDevice,
+    ReceivedWithMessage, Store, TransitionOutcome, WhatsAppIntegration,
 };
 use poph_types::config::MEDIA_DEFAULT_MAX_FILE_BYTES;
 use poph_types::metrics::{MediaOutcome, MediaUploadSource};
@@ -783,7 +783,7 @@ async fn receive_inbound(
         return Ok(Json(inbound_response(&received)));
     }
 
-    let integration = webhook_integration(state, channel)?;
+    webhook_integration(state, channel)?;
 
     let (attachments, text) =
         download_attachments(state, channel, &inbound.attachments, &inbound.event.text).await?;
@@ -796,17 +796,8 @@ async fn receive_inbound(
         .get("push_name")
         .and_then(serde_json::Value::as_str)
         .map(str::to_owned);
-    let routing = if integration.has_assistant {
-        InboundRouting::Assistant
-    } else {
-        InboundRouting::NoAssistant {
-            department: integration.department_id,
-        }
-    };
     let new = NewChannelInboxItem {
         integration_id: channel.integration,
-        agent_id: integration.agent_id,
-        routing,
         channel: "whatsapp".to_owned(),
         external_id: event.external_id,
         peer: event.peer,
@@ -900,7 +891,7 @@ fn receive_from_device(
         return Ok(Json(json!({"received": true, "effect": "echo"})));
     }
 
-    let integration = webhook_integration(state, channel)?;
+    webhook_integration(state, channel)?;
 
     if !inbound.attachments.is_empty() {
         tracing::warn!(
@@ -910,13 +901,6 @@ fn receive_from_device(
         );
     }
 
-    let routing = if integration.has_assistant {
-        InboundRouting::Assistant
-    } else {
-        InboundRouting::NoAssistant {
-            department: integration.department_id,
-        }
-    };
     let received = state
         .store
         .inbox()
@@ -924,8 +908,6 @@ fn receive_from_device(
             channel.org,
             NewDeviceMessage {
                 integration_id: channel.integration,
-                agent_id: integration.agent_id,
-                routing,
                 channel: "whatsapp".to_owned(),
                 peer: event.peer,
                 external_id: event.external_id,

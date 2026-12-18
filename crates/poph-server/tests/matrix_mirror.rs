@@ -968,7 +968,7 @@ fn org_with_device(store: &Store) -> (OrgId, AgentId, IntegrationId) {
 fn receive_device_message(
     store: &Store,
     org: OrgId,
-    agent: AgentId,
+    _agent: AgentId,
     integration: IntegrationId,
     external_id: &str,
     text: &str,
@@ -979,8 +979,6 @@ fn receive_device_message(
             org,
             NewDeviceMessage {
                 integration_id: integration,
-                agent_id: agent,
-                routing: poph_store::InboundRouting::Assistant,
                 channel: "whatsapp".to_owned(),
                 peer: DEVICE_PEER.to_owned(),
                 external_id: external_id.to_owned(),
