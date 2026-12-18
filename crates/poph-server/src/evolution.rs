@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::Json;
@@ -13,7 +14,7 @@ use poph_evolution::{ConfigEvolution, EvolutionClient, EvolutionError};
 use poph_files::{Content, FileError};
 use poph_store::{
     InboundRouting, NewChannelAttachment, NewChannelInboxItem, NewDeviceMessage, Received,
-    ReceivedFromDevice, ReceivedWithMessage, Store, WhatsAppIntegration,
+    ReceivedFromDevice, ReceivedWithMessage, Store, TransitionOutcome, WhatsAppIntegration,
 };
 use poph_types::config::MEDIA_DEFAULT_MAX_FILE_BYTES;
 use poph_types::metrics::{MediaOutcome, MediaUploadSource};
@@ -79,6 +80,35 @@ impl std::fmt::Debug for EvolutionRuntime {
 
 pub const WHATSAPP_INSTANCE_FIELD: &str = "evolution_instance_name";
 pub const WHATSAPP_INSTANCE_MAX: usize = 120;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct InstanceOwner {
+    pub org: OrgId,
+    pub integration: IntegrationId,
+}
+
+type InstanceOwners = BTreeMap<String, Vec<InstanceOwner>>;
+
+fn add_owner(owners: &mut InstanceOwners, name: String, owner: InstanceOwner) {
+    let entry = owners.entry(name).or_default();
+    if !entry.contains(&owner) {
+        entry.push(owner);
+    }
+}
+
+fn only_owner(owners: &InstanceOwners, name: &str) -> Option<InstanceOwner> {
+    let list = owners.get(name)?;
+    (list.len() == 1).then_some(list[0])
+}
+
+fn unique_owner(
+    owners: &InstanceOwners,
+    name: &str,
+    org: OrgId,
+    integration: IntegrationId,
+) -> bool {
+    only_owner(owners, name) == Some(InstanceOwner { org, integration })
+}
 
 pub fn whatsapp_instance_name(configuration: &Value) -> Option<&str> {
     configuration
@@ -159,18 +189,51 @@ impl WhatsAppResolver {
             .find(|channel| channel.org == org && channel.integration == integration)
     }
 
-    fn whatsapp_rows(&self) -> Vec<WhatsAppIntegration> {
-        match self.store.list_whatsapp_integrations() {
-            Ok(rows) => rows,
-            Err(error) => {
-                tracing::warn!(
-                    target: "poph_server::evolution",
-                    reason = %error,
-                    "could not list WhatsApp integrations from the database"
-                );
-                Vec::new()
-            }
+    fn scan(&self) -> TransitionOutcome<(InstanceOwners, Vec<WhatsAppIntegration>)> {
+        let rows = self.store.list_whatsapp_integrations()?;
+        let mut owners: InstanceOwners = BTreeMap::new();
+        for channel in &self.declared {
+            add_owner(
+                &mut owners,
+                channel.instance.clone(),
+                InstanceOwner {
+                    org: channel.org,
+                    integration: channel.integration,
+                },
+            );
         }
+        for row in &rows {
+            let declared = self.declared_for_integration(row.org_id, row.id);
+            let name = effective_instance_name(
+                &row.config_json,
+                declared.map(|channel| channel.instance.as_str()),
+                row.id,
+            );
+            add_owner(
+                &mut owners,
+                name,
+                InstanceOwner {
+                    org: row.org_id,
+                    integration: row.id,
+                },
+            );
+        }
+        Ok((owners, rows))
+    }
+
+    pub(crate) fn instance_owners(&self, name: &str) -> TransitionOutcome<Vec<InstanceOwner>> {
+        let (mut owners, _) = self.scan()?;
+        Ok(owners.remove(name).unwrap_or_default())
+    }
+
+    pub(crate) fn owns_instance_uniquely(
+        &self,
+        name: &str,
+        org: OrgId,
+        integration: IntegrationId,
+    ) -> TransitionOutcome<bool> {
+        let (owners, _) = self.scan()?;
+        Ok(unique_owner(&owners, name, org, integration))
     }
 
     fn build_channel(
@@ -212,20 +275,53 @@ impl WhatsAppResolver {
 
     pub fn by_instance(&self, org: &str, name: &str) -> Option<EvolutionChannel> {
         let org_id: OrgId = org.parse().ok()?;
+        let (owners, rows) = match self.scan() {
+            Ok(scan) => scan,
+            Err(error) => {
+                tracing::warn!(
+                    target: "poph_server::evolution",
+                    reason = %error,
+                    "could not scan WhatsApp ownership while resolving an inbound webhook"
+                );
+                return None;
+            }
+        };
+        let owner = only_owner(&owners, name)?;
         if let Some(channel) = self
             .declared
             .iter()
             .find(|channel| channel.org == org_id && channel.instance == name)
         {
-            let archived = self.whatsapp_rows().iter().any(|row| {
-                row.org_id == org_id && row.id == channel.integration && is_archived(&row.status)
-            });
-            if archived {
+            if owner
+                != (InstanceOwner {
+                    org: org_id,
+                    integration: channel.integration,
+                })
+            {
                 return None;
+            }
+            if let Some(row) = rows
+                .iter()
+                .find(|row| row.org_id == org_id && row.id == channel.integration)
+            {
+                if is_archived(&row.status) {
+                    return None;
+                }
+                let effective = effective_instance_name(
+                    &row.config_json,
+                    Some(channel.instance.as_str()),
+                    row.id,
+                );
+                if effective != name || effective != channel.instance {
+                    return None;
+                }
             }
             return Some(channel.clone());
         }
-        for row in self.whatsapp_rows() {
+        if owner.org != org_id {
+            return None;
+        }
+        for row in &rows {
             if row.org_id != org_id || is_archived(&row.status) {
                 continue;
             }
@@ -235,8 +331,8 @@ impl WhatsAppResolver {
                 declared.map(|channel| channel.instance.as_str()),
                 row.id,
             );
-            if effective == name {
-                return Some(self.build_channel(&row, declared));
+            if effective == name && row.id == owner.integration {
+                return Some(self.build_channel(row, declared));
             }
         }
         None
@@ -247,20 +343,60 @@ impl WhatsAppResolver {
         org: OrgId,
         integration: IntegrationId,
     ) -> Option<EvolutionChannel> {
-        for row in self.whatsapp_rows() {
-            if row.org_id == org && row.id == integration {
-                if is_archived(&row.status) {
-                    return None;
-                }
-                let declared = self.declared_for_integration(org, integration);
-                return Some(self.build_channel(&row, declared));
+        match self.by_integration_checked(org, integration) {
+            Ok(channel) => channel,
+            Err(error) => {
+                tracing::warn!(
+                    target: "poph_server::evolution",
+                    reason = %error,
+                    "could not scan WhatsApp ownership while resolving an integration"
+                );
+                None
             }
         }
-        self.declared_for_integration(org, integration).cloned()
+    }
+
+    pub(crate) fn by_integration_checked(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+    ) -> TransitionOutcome<Option<EvolutionChannel>> {
+        let (owners, rows) = self.scan()?;
+        for row in &rows {
+            if row.org_id == org && row.id == integration {
+                if is_archived(&row.status) {
+                    return Ok(None);
+                }
+                let declared = self.declared_for_integration(org, integration);
+                let effective = effective_instance_name(
+                    &row.config_json,
+                    declared.map(|channel| channel.instance.as_str()),
+                    row.id,
+                );
+                if !unique_owner(&owners, &effective, org, integration) {
+                    return Ok(None);
+                }
+                return Ok(Some(self.build_channel(row, declared)));
+            }
+        }
+        Ok(self
+            .declared_for_integration(org, integration)
+            .filter(|channel| unique_owner(&owners, &channel.instance, org, integration))
+            .cloned())
     }
 
     pub fn all(&self) -> Vec<EvolutionChannel> {
-        let rows = self.whatsapp_rows();
+        let (owners, rows) = match self.scan() {
+            Ok(scan) => scan,
+            Err(error) => {
+                tracing::warn!(
+                    target: "poph_server::evolution",
+                    reason = %error,
+                    "could not scan WhatsApp ownership while listing channels"
+                );
+                return Vec::new();
+            }
+        };
         let mut channels = Vec::new();
         let mut emitted: Vec<(OrgId, IntegrationId)> = Vec::new();
         for declared in &self.declared {
@@ -284,6 +420,9 @@ impl WhatsAppResolver {
             channels.push(self.build_channel(row, None));
             emitted.push((row.org_id, row.id));
         }
+        channels.retain(|channel| {
+            unique_owner(&owners, &channel.instance, channel.org, channel.integration)
+        });
         channels
     }
 }
@@ -364,10 +503,16 @@ pub async fn sync_owner_phone(resolver: &WhatsAppResolver, channel: &EvolutionCh
     if digits.is_empty() {
         return false;
     }
-    match resolver
-        .store
-        .set_integration_phone(channel.org, channel.integration, &digits)
-    {
+    let declared = resolver
+        .declared_for_integration(channel.org, channel.integration)
+        .map(|declared| declared.instance.clone());
+    match resolver.store.set_integration_phone_for_instance(
+        channel.org,
+        channel.integration,
+        declared.as_deref(),
+        &channel.instance,
+        &digits,
+    ) {
         Ok(true) => {
             tracing::info!(
                 target: "poph_server::evolution",
@@ -524,12 +669,18 @@ pub async fn receive(
     let policy = Policy {
         accept_from_me: matrix_module_enabled(&state, &channel)?,
     };
+    let event_instance = value
+        .get("instance")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .map(str::to_owned);
     let decision = interpret(channel.integration, &value, &policy);
     match decision {
         Decision::Ignored(_) => Ok(Json(json!({"received": true, "effect": "none"}))),
         Decision::State(event) => {
-            let response = receive_state(&state, &channel, &event)?;
-            if state_label(&event) == Some("connected") {
+            let (response, accepted) =
+                receive_state(&state, &channel, &event, event_instance.as_deref())?;
+            if accepted && state_label(&event) == Some("connected") {
                 sync_owner_phone(&state.whatsapp_resolver(), &channel).await;
                 crate::reaction_sync::on_connected(&state);
             }
@@ -560,13 +711,29 @@ fn receive_state(
     state: &ServerState,
     channel: &EvolutionChannel,
     event: &StateEvent,
-) -> Result<Json<Value>, ApiError> {
+    event_instance: Option<&str>,
+) -> Result<(Json<Value>, bool), ApiError> {
     let Some(text) = state_label(event) else {
-        return Ok(Json(json!({"received": true, "effect": "none"})));
+        return Ok((Json(json!({"received": true, "effect": "none"})), false));
     };
+    if event_instance != Some(channel.instance.as_str()) {
+        return Ok((
+            Json(json!({"received": true, "effect": "integration_missing"})),
+            false,
+        ));
+    }
+    let declared = state
+        .evolution_channel_for_integration(channel.org, channel.integration)
+        .map(|declared| declared.instance.clone());
     let updated = state
         .store
-        .set_integration_connection_state(channel.org, channel.integration, text)
+        .set_integration_connection_state_for_instance(
+            channel.org,
+            channel.integration,
+            declared.as_deref(),
+            &channel.instance,
+            text,
+        )
         .map_err(|error| store_failure("integration state", &error))?;
     if !updated {
         tracing::warn!(
@@ -574,8 +741,9 @@ fn receive_state(
             instance = %channel.instance,
             "state received for an integration that does not exist in this org; nothing was created"
         );
-        return Ok(Json(
-            json!({"received": true, "effect": "integration_missing"}),
+        return Ok((
+            Json(json!({"received": true, "effect": "integration_missing"})),
+            false,
         ));
     }
     tracing::info!(
@@ -585,7 +753,7 @@ fn receive_state(
         state = text,
         "WhatsApp connection state updated"
     );
-    Ok(Json(json!({"received": true, "effect": "state"})))
+    Ok((Json(json!({"received": true, "effect": "state"})), true))
 }
 
 fn state_label(event: &StateEvent) -> Option<&'static str> {
@@ -697,7 +865,10 @@ fn webhook_integration(
         .store
         .channel_integration(channel.org, channel.integration)
         .map_err(|error| store_failure("integration", &error))?
-        .filter(|integration| integration.kind == "whatsapp" && integration.status != "archived")
+        .filter(|integration| {
+            integration.kind.trim().eq_ignore_ascii_case("whatsapp")
+                && integration.status != "archived"
+        })
         .ok_or_else(|| {
             ApiError::new(
                 StatusCode::NOT_FOUND,
@@ -1035,4 +1206,200 @@ fn unavailable() -> ApiError {
         "unavailable",
         "could not write now; Evolution must resend the delivery",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use poph_store::{NewAgent, NewOrg, Store};
+    use poph_types::AgentId;
+
+    #[test]
+    fn ownership_scan_propagates_store_failure_for_declared_owner() {
+        let folder = std::env::temp_dir().join(format!(
+            "poph-evolution-scan-{}-{}",
+            std::process::id(),
+            AgentId::generate()
+        ));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("test folder");
+        let store = Arc::new(
+            Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
+                .expect("opens the store"),
+        );
+        let org = store
+            .orgs()
+            .create(NewOrg {
+                name: "Org A".to_owned(),
+                slug: "org-a".to_owned(),
+                config_json: String::new(),
+            })
+            .expect("org A")
+            .id;
+        let agent = store
+            .agents()
+            .create(
+                org,
+                NewAgent {
+                    name: "Attendant A".to_owned(),
+                    slug: "attendant-a".to_owned(),
+                    ..NewAgent::default()
+                },
+            )
+            .expect("agent A")
+            .id;
+        let declared_id: IntegrationId = store
+            .create_integration_with_config(
+                org,
+                agent,
+                "whatsapp".to_owned(),
+                "active".to_owned(),
+                json!({}),
+                None,
+            )
+            .expect("declared integration")
+            .id
+            .parse()
+            .expect("declared id");
+        let competitor_org = store
+            .orgs()
+            .create(NewOrg {
+                name: "Org B".to_owned(),
+                slug: "org-b".to_owned(),
+                config_json: String::new(),
+            })
+            .expect("org B")
+            .id;
+        let competitor_agent = store
+            .agents()
+            .create(
+                competitor_org,
+                NewAgent {
+                    name: "Attendant B".to_owned(),
+                    slug: "attendant-b".to_owned(),
+                    ..NewAgent::default()
+                },
+            )
+            .expect("agent B")
+            .id;
+        let competitor_id: IntegrationId = store
+            .create_integration_with_config(
+                competitor_org,
+                competitor_agent,
+                "whatsapp".to_owned(),
+                "active".to_owned(),
+                json!({"evolution_instance_name": "declared-scan"}),
+                None,
+            )
+            .expect("stored competitor")
+            .id
+            .parse()
+            .expect("competitor id");
+        let unrelated_id: IntegrationId = store
+            .create_integration_with_config(
+                org,
+                agent,
+                "sms".to_owned(),
+                "active".to_owned(),
+                json!({}),
+                None,
+            )
+            .expect("unrelated integration")
+            .id
+            .parse()
+            .expect("unrelated id");
+        let connection = rusqlite::Connection::open(store.harness_path()).expect("database");
+        connection
+            .execute(
+                "UPDATE integrations SET id = 'bad-unrelated', config_json = 'not-json' WHERE id = ?1",
+                rusqlite::params![unrelated_id.to_string()],
+            )
+            .expect("corrupt unrelated row");
+        assert_eq!(
+            store
+                .list_whatsapp_integrations()
+                .expect("unrelated malformed row is filtered by kind")
+                .len(),
+            2
+        );
+        connection
+            .execute(
+                "UPDATE integrations SET id = 'bad-id' WHERE id = ?1",
+                rusqlite::params![competitor_id.to_string()],
+            )
+            .expect("corrupt competitor id");
+        assert!(
+            store.list_whatsapp_integrations().is_err(),
+            "malformed WhatsApp owner id propagates"
+        );
+        connection
+            .execute(
+                "UPDATE integrations SET id = ?1, config_json = 'not-json' WHERE id = 'bad-id'",
+                rusqlite::params![competitor_id.to_string()],
+            )
+            .expect("corrupt competitor configuration");
+        assert!(
+            store.list_whatsapp_integrations().is_err(),
+            "malformed WhatsApp configuration propagates"
+        );
+        connection
+            .execute(
+                "UPDATE integrations SET config_json = ?1 WHERE id = ?2",
+                rusqlite::params![
+                    json!({"evolution_instance_name": "declared-scan"}).to_string(),
+                    competitor_id.to_string()
+                ],
+            )
+            .expect("restore competitor configuration");
+        assert_eq!(
+            store
+                .list_whatsapp_integrations()
+                .expect("valid WhatsApp rows scan")
+                .len(),
+            2
+        );
+        connection
+            .execute(
+                "ALTER TABLE integrations RENAME TO integrations_unavailable",
+                [],
+            )
+            .expect("hide integrations table");
+        drop(connection);
+        drop(store);
+        let store = Arc::new(
+            Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
+                .expect("opens the store again"),
+        );
+        let resolver = WhatsAppResolver::new(
+            Arc::clone(&store),
+            vec![EvolutionChannel {
+                org,
+                instance: "declared-scan".to_owned(),
+                integration: declared_id,
+                secret: None,
+                client: None,
+                attachment_limit: 0,
+            }],
+            None,
+            None,
+            None,
+        );
+        assert!(resolver.instance_owners("declared-scan").is_err());
+        assert!(
+            resolver
+                .owns_instance_uniquely("declared-scan", org, declared_id)
+                .is_err()
+        );
+        assert!(
+            resolver
+                .by_instance(&org.to_string(), "declared-scan")
+                .is_none()
+        );
+        assert!(resolver.by_integration_checked(org, declared_id).is_err());
+        assert!(resolver.by_integration(org, declared_id).is_none());
+        assert!(resolver.all().is_empty());
+        drop(resolver);
+        drop(store);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
 }

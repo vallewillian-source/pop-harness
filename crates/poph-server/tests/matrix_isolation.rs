@@ -34,7 +34,8 @@ use tracing_subscriber::fmt::MakeWriter;
 
 const PREFIX: &str = "ph";
 const SERVER: &str = "matrix-dev.local";
-const INSTANCE: &str = "loja";
+const INSTANCE_A: &str = "shop-a";
+const INSTANCE_B: &str = "shop-b";
 
 const AS_TOKEN: &str = "CANARIO-AS-mx28-3c1d-TAO-SECRETO";
 const HS_TOKEN: &str = "CANARIO-HS-mx28-77a0-TAO-SECRETO";
@@ -642,6 +643,7 @@ impl Scenario {
     }
 
     fn channel(&self, org: OrgId, conversation: ConversationId) -> EvolutionChannel {
+        let instance = self.instance_for(org);
         let integration = self
             .store
             .conversations()
@@ -651,11 +653,19 @@ impl Scenario {
             .expect("the conversation has an integration");
         EvolutionChannel {
             org,
-            instance: INSTANCE.to_owned(),
+            instance: instance.to_owned(),
             integration,
             secret: Some(Secret::new(WEBHOOK_SECRET.to_owned())),
             client: None,
             attachment_limit: 0,
+        }
+    }
+
+    fn instance_for(&self, org: OrgId) -> &'static str {
+        if org == self.org_a {
+            INSTANCE_A
+        } else {
+            INSTANCE_B
         }
     }
 
@@ -834,11 +844,11 @@ async fn request_with_header(
     FakeResponse { status, json, text }
 }
 
-async fn webhook(base: &str, org: OrgId, body: Value) -> FakeResponse {
+async fn webhook(base: &str, org: OrgId, instance: &str, body: Value) -> FakeResponse {
     request_with_header(
         base,
         HttpMethod::POST,
-        &format!("/webhook/evolution/{org}/{INSTANCE}"),
+        &format!("/webhook/evolution/{org}/{instance}"),
         Some((SECRET_HEADER, WEBHOOK_SECRET)),
         Some(body),
     )
@@ -1248,9 +1258,10 @@ async fn webhook_customer_name_stays_in_its_org() {
     let received = webhook(
         &base,
         scenario.org_a,
+        scenario.instance_for(scenario.org_a),
         json!({
             "event": "messages.upsert",
-            "instance": INSTANCE,
+            "instance": scenario.instance_for(scenario.org_a),
             "apikey": EVOLUTION_KEY,
             "data": {
                 "key": { "id": "MSG-MX28-1", "remoteJid": JID, "fromMe": false },
@@ -1434,7 +1445,11 @@ async fn canary_tokens_are_absent_from_responses_logs_files_and_queue() {
         request_with_header(
             &base,
             HttpMethod::POST,
-            &format!("/webhook/evolution/{}/{INSTANCE}", scenario.org_a),
+            &format!(
+                "/webhook/evolution/{}/{}",
+                scenario.org_a,
+                scenario.instance_for(scenario.org_a)
+            ),
             Some((SECRET_HEADER, "segredo-errado")),
             Some(json!({"event": "messages.upsert"})),
         )
@@ -1444,9 +1459,10 @@ async fn canary_tokens_are_absent_from_responses_logs_files_and_queue() {
         webhook(
             &base,
             scenario.org_a,
+            scenario.instance_for(scenario.org_a),
             json!({
                 "event": "messages.upsert",
-                "instance": INSTANCE,
+                "instance": scenario.instance_for(scenario.org_a),
                 "apikey": EVOLUTION_KEY,
                 "data": {
                     "key": { "id": "MSG-MX28-CANARIO", "remoteJid": JID, "fromMe": false },

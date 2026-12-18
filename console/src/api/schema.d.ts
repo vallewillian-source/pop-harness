@@ -1684,6 +1684,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/orgs/{org_id}/integrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["org_integrations_list"];
+        put?: never;
+        post: operations["org_integrations_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/integrations/{integration_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["org_integrations_show"];
+        put?: never;
+        post?: never;
+        delete: operations["org_integrations_delete"];
+        options?: never;
+        head?: never;
+        patch: operations["org_integrations_update"];
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/integrations/{integration_id}/whatsapp/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["org_whatsapp_disconnect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/integrations/{integration_id}/whatsapp/qrcode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["org_whatsapp_qrcode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/integrations/{integration_id}/whatsapp/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["org_whatsapp_state"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/orgs/{org_id}/internal-conversations": {
         parameters: {
             query?: never;
@@ -2311,8 +2391,8 @@ export interface components {
             flow_ids: string[];
         };
         AgentJson: {
-            agent_id: string;
-            agent_name: string;
+            agent_id?: string | null;
+            agent_name?: string | null;
             /** Format: int64 */
             closed: number;
             /** Format: int64 */
@@ -3221,6 +3301,43 @@ export interface components {
             /** @description Base address declared in the map. */
             url: string;
         };
+        IntegrationData: {
+            /** @description Assistant that answers the channel. On the org route, omit or send `null` to connect without an assistant; an agent id attaches an ordinary assistant of the organization. A channel without an assistant answers `agent_id: null`. Changing the assistant is not supported. */
+            agent_id?: string | null;
+            /** @description Integration configuration. On `whatsapp`: `evolution_instance_name` and, only on a channel without an assistant, `department_id` (an active department of the organization). */
+            config_json?: unknown;
+            /** @description Integration kind (`whatsapp`, ...). Required at creation and cannot be changed. */
+            kind?: string | null;
+            /** @description Integration secrets, by manifest field name. */
+            secrets?: {
+                [key: string]: string;
+            } | null;
+            /** @description Integration status: `active`, `inactive` or `archived`. */
+            status?: string | null;
+        };
+        IntegrationJson: {
+            /** @description Assistant id, or `null` when the channel has no assistant. */
+            agent_id?: string | null;
+            /** @description Integration configuration; on a WhatsApp channel without an assistant it carries `department_id`. */
+            configuration: unknown;
+            /** @description Connection state of the channel. */
+            connection_state: string;
+            /** @description Whether a secret is stored. */
+            has_secret: boolean;
+            /** @description Integration id. */
+            id: string;
+            /** @description Integration kind. */
+            kind: string;
+            /** @description Names of the filled secret fields; `null` when there is a stored secret and no cipher key. */
+            secrets_filled?: string[] | null;
+            /** @description Integration status: `active`, `inactive` or `archived`. */
+            status: string;
+            /**
+             * Format: int64
+             * @description Optimistic concurrency version.
+             */
+            version: number;
+        };
         InternalConversationBody: {
             participant_ids?: string[];
             title?: string | null;
@@ -3417,6 +3534,35 @@ export interface components {
                 /**
                  * Format: int64
                  * @description Optimistic version of the execution row.
+                 */
+                version: number;
+            }[];
+            /** @description Cursor for the next page; `null` when this is the last one. */
+            next_cursor?: string | null;
+        };
+        /** @description Page of results. */
+        ListJson_IntegrationJson: {
+            /** @description The records of this page. */
+            items: {
+                /** @description Assistant id, or `null` when the channel has no assistant. */
+                agent_id?: string | null;
+                /** @description Integration configuration; on a WhatsApp channel without an assistant it carries `department_id`. */
+                configuration: unknown;
+                /** @description Connection state of the channel. */
+                connection_state: string;
+                /** @description Whether a secret is stored. */
+                has_secret: boolean;
+                /** @description Integration id. */
+                id: string;
+                /** @description Integration kind. */
+                kind: string;
+                /** @description Names of the filled secret fields; `null` when there is a stored secret and no cipher key. */
+                secrets_filled?: string[] | null;
+                /** @description Integration status: `active`, `inactive` or `archived`. */
+                status: string;
+                /**
+                 * Format: int64
+                 * @description Optimistic concurrency version.
                  */
                 version: number;
             }[];
@@ -5489,7 +5635,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListJson_Value"];
+                    "application/json": components["schemas"]["ListJson_IntegrationJson"];
                 };
             };
         };
@@ -5506,7 +5652,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Data"];
+                "application/json": components["schemas"]["IntegrationData"];
             };
         };
         responses: {
@@ -5516,7 +5662,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["IntegrationJson"];
                 };
             };
         };
@@ -5540,7 +5686,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["IntegrationJson"];
                 };
             };
         };
@@ -5584,7 +5730,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Data"];
+                "application/json": components["schemas"]["IntegrationData"];
             };
         };
         responses: {
@@ -5594,7 +5740,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["IntegrationJson"];
                 };
             };
             /** @description Conflict */
@@ -7935,7 +8081,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Conversation closed (`conversation_closed`) */
+            /** @description Conversation closed (`conversation_closed`) or without an assistant (`conversation_without_assistant`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8306,7 +8452,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Conversation of a channel that does not reopen */
+            /** @description Conversation of a channel that does not reopen (`conversation_closed`) or a conversation without an assistant reopened to the AI (`conversation_without_assistant`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -10042,6 +10188,317 @@ export interface operations {
             };
             /** @description Flow, run or revision does not exist, or the run belongs to another flow or org */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    org_integrations_list: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Integrations of the organization */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListJson_IntegrationJson"];
+                };
+            };
+            /** @description Identity of another organization */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    org_integrations_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntegrationData"];
+            };
+        };
+        responses: {
+            /** @description Integration created; `agent_id` is `null` when the channel has no assistant */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationJson"];
+                };
+            };
+            /** @description Assistant not found in the org or reserved */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid configuration or department (`department_required`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    org_integrations_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                integration_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Integration */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationJson"];
+                };
+            };
+            /** @description Integration not found in the org */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    org_integrations_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                integration_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Integration deleted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Integration not found in the org */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    org_integrations_update: {
+        parameters: {
+            query?: never;
+            header: {
+                "If-Match": string;
+            };
+            path: {
+                org_id: string;
+                integration_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntegrationData"];
+            };
+        };
+        responses: {
+            /** @description Integration changed; `agent_id` stays `null` when the channel has no assistant */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationJson"];
+                };
+            };
+            /** @description Conflict */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid configuration, department (`department_required`) or `agent_id` change attempt */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    org_whatsapp_disconnect: {
+        parameters: {
+            query?: never;
+            header: {
+                "If-Match": string;
+            };
+            path: {
+                org_id: string;
+                integration_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Instance disconnected */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Integration is not WhatsApp or the server has no Evolution runtime */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Version conflict */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    org_whatsapp_qrcode: {
+        parameters: {
+            query?: never;
+            header: {
+                "If-Match": string;
+            };
+            path: {
+                org_id: string;
+                integration_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PairingData"];
+            };
+        };
+        responses: {
+            /** @description Pairing QR */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Integration is not WhatsApp or the server has no Evolution runtime */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Version conflict */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    org_whatsapp_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                integration_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connection state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Integration is not WhatsApp or the server has no Evolution runtime */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

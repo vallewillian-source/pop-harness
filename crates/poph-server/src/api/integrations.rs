@@ -6,7 +6,10 @@ use crate::{
     auth::Identity,
     cipher::CipherKey,
     error::{ApiError, id_from_url as parse_path_id},
-    evolution::{WHATSAPP_INSTANCE_FIELD, WHATSAPP_INSTANCE_MAX, effective_instance_name},
+    evolution::{
+        WHATSAPP_INSTANCE_FIELD, WHATSAPP_INSTANCE_MAX, effective_instance_name,
+        whatsapp_instance_name,
+    },
     manifests::{ManifestFailure, validate_object},
     state::ServerState,
 };
@@ -18,9 +21,9 @@ use axum::{
     },
     http::{HeaderMap, StatusCode},
 };
-use poph_store::{AdminIntegration, IntegrationChange};
-use poph_types::{AgentId, IntegrationId, Manifest, OrgId};
-use serde::Deserialize;
+use poph_store::{AdminIntegration, IntegrationChange, Page, Status, StoreError};
+use poph_types::{AgentId, DepartmentId, DomainError, IntegrationId, Manifest, OrgId};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 #[derive(Deserialize)]
@@ -34,14 +37,65 @@ pub struct ItemPath {
     agent_id: String,
     integration_id: String,
 }
+#[derive(Deserialize)]
+pub struct OrgPathParams {
+    org_id: String,
+}
+#[derive(Deserialize)]
+pub struct OrgItemPath {
+    org_id: String,
+    integration_id: String,
+}
 #[derive(Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct Data {
+#[schema(as = IntegrationData)]
+pub struct IntegrationData {
+    #[doc = " Integration kind (`whatsapp`, ...). Required at creation and cannot be changed."]
     kind: Option<String>,
+    #[doc = " Integration configuration. On `whatsapp`: `evolution_instance_name` and, only on a channel without an assistant, `department_id` (an active department of the organization)."]
     config_json: Option<Value>,
+    #[doc = " Integration secrets, by manifest field name."]
     secrets: Option<BTreeMap<String, String>>,
+    #[doc = " Integration status: `active`, `inactive` or `archived`."]
     status: Option<String>,
-    connection_state: Option<String>,
+    #[schema(ignore = true)]
+    #[serde(default, deserialize_with = "present_value")]
+    #[doc = " Connection state of the channel. Not allowed at creation."]
+    connection_state: Option<Value>,
+    #[doc = " Assistant that answers the channel. On the org route, omit or send `null` to connect without an assistant; an agent id attaches an ordinary assistant of the organization. A channel without an assistant answers `agent_id: null`. Changing the assistant is not supported."]
+    #[schema(value_type = Option<String>)]
+    #[serde(default, deserialize_with = "present_value")]
+    agent_id: Option<Value>,
+}
+
+fn present_value<'de, D>(deserializer: D) -> Result<Option<Value>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Value::deserialize(deserializer).map(Some)
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = IntegrationJson)]
+pub struct IntegrationJson {
+    #[doc = " Integration id."]
+    pub id: String,
+    #[doc = " Assistant id, or `null` when the channel has no assistant."]
+    pub agent_id: Option<String>,
+    #[doc = " Integration kind."]
+    pub kind: String,
+    #[doc = " Integration status: `active`, `inactive` or `archived`."]
+    pub status: String,
+    #[doc = " Connection state of the channel."]
+    pub connection_state: String,
+    #[doc = " Optimistic concurrency version."]
+    pub version: u64,
+    #[doc = " Whether a secret is stored."]
+    pub has_secret: bool,
+    #[doc = " Integration configuration; on a WhatsApp channel without an assistant it carries `department_id`."]
+    pub configuration: Value,
+    #[doc = " Names of the filled secret fields; `null` when there is a stored secret and no cipher key."]
+    pub secrets_filled: Option<Vec<String>>,
 }
 fn validate_status(status: Option<String>) -> Result<Option<String>, ApiError> {
     if let Some(s) = &status {
@@ -55,6 +109,30 @@ fn ids(org: &str, agent_id: &str, ident: &Identity) -> Result<(OrgId, AgentId), 
     Ok((org, parse_path_id::<AgentId>(agent_id)?))
 }
 
+#[derive(Clone, Copy)]
+enum IntegrationScope {
+    Agent(AgentId),
+    Org,
+}
+
+fn org_id(raw: &str, ident: &Identity) -> Result<OrgId, ApiError> {
+    let org = parse_path_id::<OrgId>(raw)?;
+    ident.require_org(org)?;
+    Ok(org)
+}
+
+fn current_integration(
+    store: &poph_store::Store,
+    org: OrgId,
+    scope: IntegrationScope,
+    id: IntegrationId,
+) -> Result<AdminIntegration, ApiError> {
+    match scope {
+        IntegrationScope::Agent(agent) => Ok(store.get_integration(org, agent, id)?),
+        IntegrationScope::Org => Ok(store.get_org_integration(org, id)?),
+    }
+}
+
 pub(super) fn reject_reserved_agent(
     store: &poph_store::Store,
     org: OrgId,
@@ -66,7 +144,7 @@ pub(super) fn reject_reserved_agent(
     Ok(())
 }
 
-fn value(v: AdminIntegration, key: Option<&CipherKey>) -> Value {
+fn value(v: AdminIntegration, key: Option<&CipherKey>) -> IntegrationJson {
     let filled = match (&v.encrypted_secrets, key) {
         (None, _) => Some(Vec::<String>::new()),
         (Some(_), None) => None,
@@ -75,16 +153,17 @@ fn value(v: AdminIntegration, key: Option<&CipherKey>) -> Value {
             .ok()
             .map(|secrets| secrets.into_keys().collect()),
     };
-    json!({
-        "id": v.id,
-        "kind": v.kind,
-        "status": v.status,
-        "connection_state": v.connection_state,
-        "version": v.version,
-        "has_secret": v.has_secret,
-        "configuration": v.configuration,
-        "secrets_filled": filled,
-    })
+    IntegrationJson {
+        id: v.id,
+        agent_id: v.has_assistant.then(|| v.agent_id.to_string()),
+        kind: v.kind,
+        status: v.status,
+        connection_state: v.connection_state,
+        version: v.version,
+        has_secret: v.has_secret,
+        configuration: v.configuration,
+        secrets_filled: filled,
+    }
 }
 
 fn empty_object() -> Value {
@@ -136,14 +215,258 @@ fn without_manifest() -> ApiError {
     )
 }
 
+const WHATSAPP_KIND: &str = "whatsapp";
+
 fn whatsapp_kind(kind: &str) -> bool {
-    kind.trim().eq_ignore_ascii_case("whatsapp")
+    kind.trim().eq_ignore_ascii_case(WHATSAPP_KIND)
 }
 
-fn whatsapp_configuration(configuration: Option<&Value>) -> Result<Value, ApiError> {
-    match whatsapp_instance(configuration)? {
-        Some(instance) => Ok(json!({ WHATSAPP_INSTANCE_FIELD: instance })),
-        None => Ok(empty_object()),
+fn canonical_kind(kind: &str) -> String {
+    let trimmed = kind.trim();
+    if trimmed.eq_ignore_ascii_case(WHATSAPP_KIND) {
+        WHATSAPP_KIND.to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+const WHATSAPP_DEPARTMENT_FIELD: &str = "department_id";
+
+fn unprocessable(field: &'static str, reason: impl Into<String>) -> ApiError {
+    let field: String = field.to_owned();
+    ApiError::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "validation_error",
+        format!("field `{field}` is invalid"),
+    )
+    .with_details(json!({ "field": field, "reason": reason.into() }))
+}
+
+fn department_required() -> ApiError {
+    ApiError::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "department_required",
+        "a channel without an assistant needs a department when the organization has active departments",
+    )
+    .with_details(json!({ "field": WHATSAPP_DEPARTMENT_FIELD }))
+}
+
+fn whatsapp_department(configuration: Option<&Value>) -> Result<Option<DepartmentId>, ApiError> {
+    let Some(value) = configuration else {
+        return Ok(None);
+    };
+    let Some(raw) = value.get(WHATSAPP_DEPARTMENT_FIELD) else {
+        return Ok(None);
+    };
+    if raw.is_null() {
+        return Ok(None);
+    }
+    let Some(text) = raw.as_str() else {
+        return Err(unprocessable(WHATSAPP_DEPARTMENT_FIELD, "must be text"));
+    };
+    text.trim()
+        .parse::<DepartmentId>()
+        .map(Some)
+        .map_err(|_| unprocessable(WHATSAPP_DEPARTMENT_FIELD, "provide a department id"))
+}
+
+fn validate_department(
+    e: &ServerState,
+    org: OrgId,
+    has_assistant: bool,
+    department: Option<DepartmentId>,
+) -> Result<(), ApiError> {
+    if has_assistant {
+        if department.is_some() {
+            return Err(unprocessable(
+                WHATSAPP_DEPARTMENT_FIELD,
+                "only a channel without an assistant accepts a department",
+            ));
+        }
+        return Ok(());
+    }
+    match department {
+        Some(id) => {
+            let department = match e.store.departments().get(org, id) {
+                Ok(department) => department,
+                Err(StoreError::Domain(DomainError::NotFound { .. })) => {
+                    return Err(unprocessable(
+                        WHATSAPP_DEPARTMENT_FIELD,
+                        "provide an active department of the organization",
+                    ));
+                }
+                Err(error) => return Err(error.into()),
+            };
+            if department.status != Status::Active {
+                return Err(unprocessable(
+                    WHATSAPP_DEPARTMENT_FIELD,
+                    "the department is not active",
+                ));
+            }
+            Ok(())
+        }
+        None => {
+            let (_, active) =
+                e.store
+                    .departments()
+                    .list_query(org, None, Some(Status::Active), 1)?;
+            if active > 0 {
+                Err(department_required())
+            } else {
+                Ok(())
+            }
+        }
+    }
+}
+
+fn set_department(configuration: &mut Value, department: DepartmentId) {
+    if !configuration.is_object() {
+        *configuration = empty_object();
+    }
+    if let Some(map) = configuration.as_object_mut() {
+        map.insert(
+            WHATSAPP_DEPARTMENT_FIELD.to_owned(),
+            Value::String(department.to_string()),
+        );
+    }
+}
+
+fn whatsapp_configuration_for(instance: Option<&str>, department: Option<DepartmentId>) -> Value {
+    match (instance, department) {
+        (Some(instance), Some(department)) => json!({
+            WHATSAPP_INSTANCE_FIELD: instance,
+            WHATSAPP_DEPARTMENT_FIELD: department.to_string(),
+        }),
+        (Some(instance), None) => json!({ WHATSAPP_INSTANCE_FIELD: instance }),
+        (None, Some(department)) => {
+            json!({ WHATSAPP_DEPARTMENT_FIELD: department.to_string() })
+        }
+        (None, None) => empty_object(),
+    }
+}
+
+enum RequestedInstance {
+    Omitted,
+    Removed,
+    Named(String),
+}
+
+fn requested_instance_update(configuration: Option<&Value>) -> Result<RequestedInstance, ApiError> {
+    let Some(object) = configuration.and_then(Value::as_object) else {
+        return Ok(RequestedInstance::Omitted);
+    };
+    match object.get(WHATSAPP_INSTANCE_FIELD) {
+        None => Ok(RequestedInstance::Omitted),
+        Some(Value::Null) => Ok(RequestedInstance::Removed),
+        Some(_) => whatsapp_instance(configuration)?
+            .map(RequestedInstance::Named)
+            .ok_or_else(|| invalid_instance_name("must be text")),
+    }
+}
+
+fn live_instance_change_conflict() -> ApiError {
+    ApiError::conflict(
+        "disconnect the current Evolution instance before renaming or removing `evolution_instance_name`",
+    )
+    .with_details(json!({ "field": WHATSAPP_INSTANCE_FIELD }))
+}
+
+fn existing_instance_conflict() -> ApiError {
+    ApiError::conflict(
+        "the Evolution instance already exists and is connected or its state could not be verified; disconnect it before reusing the name",
+    )
+    .with_details(json!({ "field": WHATSAPP_INSTANCE_FIELD }))
+}
+
+struct WhatsappUpdateCheck<'a> {
+    org: OrgId,
+    id: IntegrationId,
+    existing: &'a AdminIntegration,
+    desired_explicit: Option<&'a str>,
+    send_configuration: bool,
+    check_prospective: bool,
+    version: u64,
+    initial_effective: Option<&'a str>,
+}
+
+fn whatsapp_update_guards(
+    e: &ServerState,
+    check: WhatsappUpdateCheck<'_>,
+) -> Result<bool, ApiError> {
+    let WhatsappUpdateCheck {
+        org,
+        id,
+        existing,
+        desired_explicit,
+        send_configuration,
+        check_prospective,
+        version,
+        initial_effective,
+    } = check;
+    if existing.version != version {
+        return Err(ApiError::version_conflict(
+            "integration",
+            &id.to_string(),
+            version,
+            existing.version,
+        ));
+    }
+    let declared = e
+        .evolution_channel_for_integration(org, id)
+        .map(|channel| channel.instance.as_str());
+    let current_name = effective_instance_name(&existing.configuration, declared, id);
+    if initial_effective.is_some_and(|initial| current_name != initial) {
+        return Err(ApiError::version_conflict(
+            "integration",
+            &id.to_string(),
+            version,
+            existing.version,
+        ));
+    }
+    if !e
+        .whatsapp_resolver()
+        .owns_instance_uniquely(&current_name, org, id)?
+    {
+        return Err(instance_name_conflict(&current_name));
+    }
+    if !send_configuration {
+        return Ok(false);
+    }
+    let fresh_old = whatsapp_instance_name(&existing.configuration);
+    let release = fresh_old.is_some() && fresh_old != desired_explicit;
+    if release
+        && !existing
+            .connection_state
+            .trim()
+            .eq_ignore_ascii_case("disconnected")
+    {
+        return Err(live_instance_change_conflict());
+    }
+    if check_prospective {
+        let prospective = desired_explicit
+            .map(str::to_owned)
+            .unwrap_or_else(|| effective_instance_name(&empty_object(), declared, id));
+        check_instance_name(e, org, &prospective, Some((org, id)))?;
+    }
+    Ok(release)
+}
+
+fn set_explicit_instance(configuration: &mut Value, instance: Option<&str>) {
+    if !configuration.is_object() {
+        *configuration = empty_object();
+    }
+    if let Some(map) = configuration.as_object_mut() {
+        match instance {
+            Some(name) => {
+                map.insert(
+                    WHATSAPP_INSTANCE_FIELD.to_owned(),
+                    Value::String(name.to_owned()),
+                );
+            }
+            None => {
+                map.remove(WHATSAPP_INSTANCE_FIELD);
+            }
+        }
     }
 }
 
@@ -192,7 +515,23 @@ fn derived_instance_name(integration: IntegrationId) -> String {
     )
 }
 
-fn instance_name_taken(name: &str, integration: IntegrationId) -> ApiError {
+fn instance_name_taken(name: &str, integration: IntegrationId, same_org: bool) -> ApiError {
+    let mut details = json!({
+        "field": WHATSAPP_INSTANCE_FIELD,
+        "instance_name": name,
+    });
+    if same_org {
+        details["integration_id"] = json!(integration.to_string());
+    }
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "instance_name_taken",
+        "the Evolution instance name is already used by another integration",
+    )
+    .with_details(details)
+}
+
+pub(super) fn instance_name_conflict(name: &str) -> ApiError {
     ApiError::new(
         StatusCode::CONFLICT,
         "instance_name_taken",
@@ -201,7 +540,6 @@ fn instance_name_taken(name: &str, integration: IntegrationId) -> ApiError {
     .with_details(json!({
         "field": WHATSAPP_INSTANCE_FIELD,
         "instance_name": name,
-        "integration_id": integration.to_string(),
     }))
 }
 
@@ -210,12 +548,23 @@ fn instance_name_lock() -> &'static tokio::sync::Mutex<()> {
     LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
 }
 
+pub(super) fn whatsapp_mutation_lock() -> &'static tokio::sync::Mutex<()> {
+    static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
 fn check_instance_name(
     e: &ServerState,
+    org: OrgId,
     name: &str,
-    owner: Option<IntegrationId>,
+    owner: Option<(OrgId, IntegrationId)>,
 ) -> Result<(), ApiError> {
-    if name.starts_with("poph-") && owner.map(derived_instance_name).as_deref() != Some(name) {
+    if name.starts_with("poph-")
+        && owner
+            .map(|(_, integration)| derived_instance_name(integration))
+            .as_deref()
+            != Some(name)
+    {
         return Err(ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "instance_name_reserved",
@@ -226,25 +575,19 @@ fn check_instance_name(
             "instance_name": name,
         })));
     }
-    for channel in e.evolution_channels.iter() {
-        if channel.instance == name && Some(channel.integration) != owner {
-            return Err(instance_name_taken(name, channel.integration));
-        }
+    let resolver = e.whatsapp_resolver();
+    let conflicts: Vec<_> = resolver
+        .instance_owners(name)?
+        .into_iter()
+        .filter(|current| owner != Some((current.org, current.integration)))
+        .collect();
+    if conflicts.is_empty() {
+        return Ok(());
     }
-    for row in e.store.list_whatsapp_integrations()? {
-        if Some(row.id) == owner {
-            continue;
-        }
-        let configured = row
-            .config_json
-            .get(WHATSAPP_INSTANCE_FIELD)
-            .and_then(Value::as_str)
-            .map(str::trim);
-        if configured == Some(name) {
-            return Err(instance_name_taken(name, row.id));
-        }
+    if conflicts.len() == 1 && conflicts[0].org == org {
+        return Err(instance_name_taken(name, conflicts[0].integration, true));
     }
-    Ok(())
+    Err(instance_name_conflict(name))
 }
 
 async fn provision_whatsapp(e: &ServerState, instance: &str) -> Result<(), ApiError> {
@@ -252,16 +595,32 @@ async fn provision_whatsapp(e: &ServerState, instance: &str) -> Result<(), ApiEr
         tracing::warn!(
             target: "poph_server::integrations",
             instance = %instance,
-            "without `[evolution].url_base`/`EVOLUTION_API_KEY`: the integration is stored without provisioning the instance (the pairing answers 409 until Evolution is configured)"
+            "without `[evolution].url_base`/`EVOLUTION_API_KEY`: refusing to bind an explicit instance name that cannot be verified or provisioned"
         );
-        return Ok(());
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "whatsapp_not_configured",
+            "this server has no Evolution environment (`[evolution].url_base` and `EVOLUTION_API_KEY`): a reusable explicit instance name cannot be verified or provisioned",
+        ));
     };
     let client = runtime
         .client(instance)
         .map_err(|error| super::whatsapp::evolution_error(error, "provision instance"))?;
     match client.create_instance().await {
         Ok(_) => Ok(()),
-        Err(error) if error.instance_already_exists() => Ok(()),
+        Err(error) if error.instance_already_exists() => {
+            let Ok(state) = client.connection_state().await else {
+                return Err(existing_instance_conflict());
+            };
+            if matches!(
+                state.trim().to_ascii_lowercase().as_str(),
+                "close" | "closed" | "disconnected"
+            ) {
+                Ok(())
+            } else {
+                Err(existing_instance_conflict())
+            }
+        }
         Err(error) => Err(super::whatsapp::evolution_error(
             error,
             "provision instance",
@@ -367,35 +726,27 @@ fn merge_secrets(
     Ok(merged)
 }
 
-#[utoipa::path(operation_id = "integrations_list", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("limit"=Option<u32>,Query),("cursor"=Option<String>,Query)),security(("bearer"=[])),responses((status=200,description="Integrations",body=ListJson<Value>)))]
+#[utoipa::path(operation_id = "integrations_list", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("limit"=Option<u32>,Query),("cursor"=Option<String>,Query)),security(("bearer"=[])),responses((status=200,description="Integrations",body=ListJson<IntegrationJson>)))]
 pub async fn list(
     State(e): State<ServerState>,
     ident: Identity,
     Path(c): Path<PathParams>,
     query: Result<Query<PageQuery>, QueryRejection>,
-) -> Result<Json<ListJson<Value>>, ApiError> {
+) -> Result<Json<ListJson<IntegrationJson>>, ApiError> {
     let (org, agent_id) = ids(&c.org_id, &c.agent_id, &ident)?;
     reject_reserved_agent(&e.store, org, agent_id)?;
     let Query(q) = query.map_err(|_| ApiError::invalid("invalid pagination parameters"))?;
     let page = q.page()?;
-    let items: Vec<_> = e
-        .store
-        .list_integrations(org, agent_id, page)?
-        .into_iter()
-        .map(|v| value(v, e.encryption_key.as_deref()))
-        .collect();
-    let next_cursor = next_cursor(&items, page.limit, |v| {
-        v["id"].as_str().unwrap_or_default().to_owned()
-    });
-    Ok(Json(ListJson { items, next_cursor }))
+    let items = e.store.list_integrations(org, agent_id, page)?;
+    Ok(Json(page_json(&e, page, items)))
 }
 
-#[utoipa::path(operation_id = "integrations_show", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Integration",body=Value)))]
+#[utoipa::path(operation_id = "integrations_show", get,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Integration",body=IntegrationJson)))]
 pub async fn show(
     State(e): State<ServerState>,
     ident: Identity,
     Path(c): Path<ItemPath>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<IntegrationJson>, ApiError> {
     let (org, agent_id) = ids(&c.org_id, &c.agent_id, &ident)?;
     reject_reserved_agent(&e.store, org, agent_id)?;
     let id = parse_path_id::<IntegrationId>(&c.integration_id)?;
@@ -405,115 +756,322 @@ pub async fn show(
     )))
 }
 
-#[utoipa::path(operation_id = "integrations_create", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),request_body=Data,responses((status=201,description="Integration created",body=Value)))]
-pub async fn create(
+#[utoipa::path(operation_id = "org_integrations_list", get,path="/admin/v1/orgs/{org_id}/integrations",tag="integrations",params(("org_id"=String,Path),("limit"=Option<u32>,Query),("cursor"=Option<String>,Query)),security(("bearer"=[])),responses((status=200,description="Integrations of the organization",body=ListJson<IntegrationJson>),(status=403,description="Identity of another organization",body=crate::error::ErrorResponse)))]
+pub async fn org_list(
     State(e): State<ServerState>,
     ident: Identity,
-    Path(c): Path<PathParams>,
-    body: Result<Json<Data>, JsonRejection>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
-    let (org, agent_id) = ids(&c.org_id, &c.agent_id, &ident)?;
-    reject_reserved_agent(&e.store, org, agent_id)?;
-    let Json(d) = body.map_err(|_| ApiError::invalid("invalid integration JSON body"))?;
+    Path(c): Path<OrgPathParams>,
+    query: Result<Query<PageQuery>, QueryRejection>,
+) -> Result<Json<ListJson<IntegrationJson>>, ApiError> {
+    let org = org_id(&c.org_id, &ident)?;
+    let Query(q) = query.map_err(|_| ApiError::invalid("invalid pagination parameters"))?;
+    let page = q.page()?;
+    let items = e.store.list_org_integrations(org, page)?;
+    Ok(Json(page_json(&e, page, items)))
+}
+
+#[utoipa::path(operation_id = "org_integrations_show", get,path="/admin/v1/orgs/{org_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("integration_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Integration",body=IntegrationJson),(status=404,description="Integration not found in the org",body=crate::error::ErrorResponse)))]
+pub async fn org_show(
+    State(e): State<ServerState>,
+    ident: Identity,
+    Path(c): Path<OrgItemPath>,
+) -> Result<Json<IntegrationJson>, ApiError> {
+    let org = org_id(&c.org_id, &ident)?;
+    let id = parse_path_id::<IntegrationId>(&c.integration_id)?;
+    Ok(Json(value(
+        e.store.get_org_integration(org, id)?,
+        e.encryption_key.as_deref(),
+    )))
+}
+
+fn page_json(
+    e: &ServerState,
+    page: Page,
+    items: Vec<AdminIntegration>,
+) -> ListJson<IntegrationJson> {
+    let items: Vec<IntegrationJson> = items
+        .into_iter()
+        .map(|item| value(item, e.encryption_key.as_deref()))
+        .collect();
+    let next_cursor = next_cursor(&items, page.limit, |item| item.id.clone());
+    ListJson { items, next_cursor }
+}
+
+fn apply_department(configuration: &mut Option<Value>, department: Option<DepartmentId>) {
+    let Some(department) = department else {
+        return;
+    };
+    match configuration {
+        Some(value) => set_department(value, department),
+        None => {
+            let mut value = empty_object();
+            set_department(&mut value, department);
+            *configuration = Some(value);
+        }
+    }
+}
+
+async fn create_integration(
+    e: &ServerState,
+    ident: &Identity,
+    org: OrgId,
+    agent: Option<AgentId>,
+    d: IntegrationData,
+) -> Result<(StatusCode, Json<IntegrationJson>), ApiError> {
     if d.connection_state.is_some() {
         return Err(ApiError::validation(
             "connection_state",
             "not allowed at creation",
         ));
     }
-    let kind = d
+    let raw_kind = d
         .kind
         .filter(|s| !s.trim().is_empty())
         .ok_or_else(|| ApiError::validation("kind", "required"))?;
+    let kind = canonical_kind(&raw_kind);
     let status = validate_status(d.status)?.unwrap_or_else(|| "active".into());
     let send = sent_configuration(&d.config_json) || sent_secrets(&d.secrets);
-    let instance = whatsapp_instance(d.config_json.as_ref())?;
-    let (configuration, secrets) = match kind_manifest(&e, &kind).await? {
+    let whatsapp = whatsapp_kind(&kind);
+    let instance = if whatsapp {
+        whatsapp_instance(d.config_json.as_ref())?
+    } else {
+        None
+    };
+    let department = if whatsapp {
+        whatsapp_department(d.config_json.as_ref())?
+    } else {
+        None
+    };
+    if whatsapp {
+        validate_department(e, org, agent.is_some(), department)?;
+    }
+    let (configuration, secrets) = match kind_manifest(e, &kind).await? {
         Some(manifest) => {
             let without_configuration = empty_object();
             let prepared = prepare(
-                &e,
+                e,
                 &manifest,
                 Some(d.config_json.as_ref().unwrap_or(&without_configuration)),
                 Some(d.secrets.clone().unwrap_or_default()),
             )?;
+            let mut configuration = prepared.configuration;
+            if whatsapp {
+                apply_department(&mut configuration, department);
+            }
             (
-                prepared.configuration.unwrap_or_else(empty_object),
+                configuration.unwrap_or_else(empty_object),
                 prepared.secrets.flatten(),
             )
         }
-        None if whatsapp_kind(&kind) && !sent_secrets(&d.secrets) => {
-            (whatsapp_configuration(d.config_json.as_ref())?, None)
-        }
+        None if whatsapp && !sent_secrets(&d.secrets) => (
+            whatsapp_configuration_for(instance.as_deref(), department),
+            None,
+        ),
         None if send => return Err(without_manifest()),
         None => (empty_object(), None),
     };
     let mut name_guard = None;
-    if whatsapp_kind(&kind)
-        && let Some(instance) = instance.as_deref()
-    {
+    if whatsapp && let Some(instance) = instance.as_deref() {
         name_guard = Some(instance_name_lock().lock().await);
-        check_instance_name(&e, instance, None)?;
-        provision_whatsapp(&e, instance).await?;
+        check_instance_name(e, org, instance, None)?;
+        provision_whatsapp(e, instance).await?;
     }
-    let v = e.store.create_integration_with_config(
-        org,
-        agent_id,
-        kind,
-        status,
-        configuration,
-        secrets,
-    )?;
+    let v = match agent {
+        Some(agent_id) => e.store.create_integration_with_config(
+            org,
+            agent_id,
+            kind,
+            status,
+            configuration,
+            secrets,
+        )?,
+        None => e
+            .store
+            .create_org_integration(org, None, kind, status, configuration, secrets)?,
+    };
     drop(name_guard);
-    super::audit::register(&e, &ident, Some(org), "create", "integration", v.id.clone())?;
+    super::audit::register(e, ident, Some(org), "create", "integration", v.id.clone())?;
     Ok((
         StatusCode::CREATED,
         Json(value(v, e.encryption_key.as_deref())),
     ))
 }
 
-#[utoipa::path(operation_id = "integrations_update", patch,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=Data,responses((status=200,description="Integration changed",body=Value),(status=412,description="Conflict",body=crate::error::ErrorResponse)))]
-pub async fn update(
+#[utoipa::path(operation_id = "integrations_create", post,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path)),security(("bearer"=[])),request_body=IntegrationData,responses((status=201,description="Integration created",body=IntegrationJson)))]
+pub async fn create(
     State(e): State<ServerState>,
     ident: Identity,
-    Path(c): Path<ItemPath>,
-    h: HeaderMap,
-    body: Result<Json<Data>, JsonRejection>,
-) -> Result<Json<Value>, ApiError> {
+    Path(c): Path<PathParams>,
+    body: Result<Json<IntegrationData>, JsonRejection>,
+) -> Result<(StatusCode, Json<IntegrationJson>), ApiError> {
     let (org, agent_id) = ids(&c.org_id, &c.agent_id, &ident)?;
     reject_reserved_agent(&e.store, org, agent_id)?;
-    let id = parse_path_id::<IntegrationId>(&c.integration_id)?;
+    let Json(d) = body.map_err(|_| ApiError::invalid("invalid integration JSON body"))?;
+    if d.agent_id.is_some() {
+        return Err(unprocessable(
+            "agent_id",
+            "the assistant is defined by the route",
+        ));
+    }
+    create_integration(&e, &ident, org, Some(agent_id), d).await
+}
+
+#[utoipa::path(operation_id = "org_integrations_create", post,path="/admin/v1/orgs/{org_id}/integrations",tag="integrations",params(("org_id"=String,Path)),security(("bearer"=[])),request_body=IntegrationData,responses((status=201,description="Integration created; `agent_id` is `null` when the channel has no assistant",body=IntegrationJson),(status=404,description="Assistant not found in the org or reserved",body=crate::error::ErrorResponse),(status=422,description="Invalid configuration or department (`department_required`)",body=crate::error::ErrorResponse)))]
+pub async fn org_create(
+    State(e): State<ServerState>,
+    ident: Identity,
+    Path(c): Path<OrgPathParams>,
+    body: Result<Json<IntegrationData>, JsonRejection>,
+) -> Result<(StatusCode, Json<IntegrationJson>), ApiError> {
+    let org = org_id(&c.org_id, &ident)?;
+    let Json(d) = body.map_err(|_| ApiError::invalid("invalid integration JSON body"))?;
+    let agent = match d.agent_id.as_ref() {
+        None | Some(Value::Null) => None,
+        Some(Value::String(raw)) => {
+            let agent: AgentId = raw
+                .trim()
+                .parse()
+                .map_err(|_| unprocessable("agent_id", "provide an agent id"))?;
+            reject_reserved_agent(&e.store, org, agent)?;
+            Some(agent)
+        }
+        Some(_) => return Err(unprocessable("agent_id", "must be text or null")),
+    };
+    create_integration(&e, &ident, org, agent, d).await
+}
+
+async fn update_integration(
+    e: &ServerState,
+    ident: &Identity,
+    org: OrgId,
+    scope: IntegrationScope,
+    id: IntegrationId,
+    h: HeaderMap,
+    body: Result<Json<IntegrationData>, JsonRejection>,
+) -> Result<Json<IntegrationJson>, ApiError> {
     let version = if_match_version(&h, "integration")?;
     let Json(d) = body.map_err(|_| ApiError::invalid("invalid integration JSON body"))?;
+    if d.agent_id.is_some() {
+        return Err(unprocessable(
+            "agent_id",
+            "changing the assistant is not supported",
+        ));
+    }
     if d.kind.is_some() {
         return Err(ApiError::validation("kind", "cannot be changed"));
     }
-    let touches_configuration = sent_configuration(&d.config_json) || sent_secrets(&d.secrets);
-    if d.status.is_none() && d.connection_state.is_none() && !touches_configuration {
+    if d.connection_state.is_some() {
+        return Err(ApiError::validation(
+            "connection_state",
+            "not allowed on update; use the WhatsApp state or disconnect route",
+        ));
+    }
+    let send_configuration = sent_configuration(&d.config_json);
+    let touches_configuration = send_configuration || sent_secrets(&d.secrets);
+    if d.status.is_none() && !touches_configuration {
         return Err(ApiError::invalid("nothing to change"));
     }
     let status = validate_status(d.status)?;
-    let instance = whatsapp_instance(d.config_json.as_ref())?;
-    let current = if touches_configuration {
-        Some(e.store.get_integration(org, agent_id, id)?)
-    } else {
-        None
-    };
-    let prepared = match current.as_ref() {
-        Some(current) => match kind_manifest(&e, &current.kind).await? {
+    let existing = current_integration(&e.store, org, scope, id)?;
+    if existing.version != version {
+        return Err(ApiError::version_conflict(
+            "integration",
+            &id.to_string(),
+            version,
+            existing.version,
+        ));
+    }
+    let is_whatsapp = whatsapp_kind(&existing.kind);
+    let old_explicit = is_whatsapp
+        .then(|| whatsapp_instance_name(&existing.configuration).map(str::to_owned))
+        .flatten();
+    let current_effective = is_whatsapp.then(|| {
+        let declared = e
+            .evolution_channel_for_integration(org, id)
+            .map(|channel| channel.instance.as_str());
+        effective_instance_name(&existing.configuration, declared, id)
+    });
+    let mut desired_explicit = old_explicit.clone();
+    let mut provision_instance = None;
+    if is_whatsapp && send_configuration {
+        match requested_instance_update(d.config_json.as_ref())? {
+            RequestedInstance::Omitted => {}
+            RequestedInstance::Removed => desired_explicit = None,
+            RequestedInstance::Named(name) => {
+                desired_explicit = Some(name.clone());
+                if current_effective.as_deref() != Some(name.as_str()) {
+                    provision_instance = Some(name);
+                }
+            }
+        }
+        if old_explicit.is_some()
+            && desired_explicit != old_explicit
+            && !existing
+                .connection_state
+                .trim()
+                .eq_ignore_ascii_case("disconnected")
+        {
+            return Err(live_instance_change_conflict());
+        }
+    }
+    let current = touches_configuration.then_some(&existing);
+    let mut department = None;
+    if is_whatsapp && touches_configuration && send_configuration {
+        let requested = whatsapp_department(d.config_json.as_ref())?;
+        validate_department(e, org, existing.has_assistant, requested)?;
+        department = requested;
+    }
+    if is_whatsapp {
+        let declared = e
+            .evolution_channel_for_integration(org, id)
+            .map(|channel| channel.instance.as_str());
+        let current_name = effective_instance_name(&existing.configuration, declared, id);
+        if !e
+            .whatsapp_resolver()
+            .owns_instance_uniquely(&current_name, org, id)?
+        {
+            return Err(instance_name_conflict(&current_name));
+        }
+        if touches_configuration && send_configuration && provision_instance.is_none() {
+            let prospective = desired_explicit
+                .clone()
+                .unwrap_or_else(|| effective_instance_name(&empty_object(), declared, id));
+            check_instance_name(e, org, &prospective, Some((org, id)))?;
+        }
+    }
+    let prepared = match current {
+        Some(current) => match kind_manifest(e, &current.kind).await? {
             Some(manifest) => {
                 let secrets = match d.secrets.clone() {
                     None => None,
-                    Some(new) => Some(merge_secrets(
-                        &e,
-                        new,
-                        current.encrypted_secrets.as_deref(),
-                    )?),
+                    Some(new) => Some(merge_secrets(e, new, current.encrypted_secrets.as_deref())?),
                 };
-                Some(prepare(&e, &manifest, d.config_json.as_ref(), secrets)?)
+                let configuration = if send_configuration {
+                    d.config_json.as_ref()
+                } else {
+                    None
+                };
+                let mut prepared = prepare(e, &manifest, configuration, secrets)?;
+                if is_whatsapp && send_configuration {
+                    apply_department(&mut prepared.configuration, department);
+                    match prepared.configuration.as_mut() {
+                        Some(configuration) => {
+                            set_explicit_instance(configuration, desired_explicit.as_deref())
+                        }
+                        None => {
+                            let mut configuration = empty_object();
+                            set_explicit_instance(&mut configuration, desired_explicit.as_deref());
+                            prepared.configuration = Some(configuration);
+                        }
+                    }
+                }
+                Some(prepared)
             }
-            None if whatsapp_kind(&current.kind) && !sent_secrets(&d.secrets) => Some(Prepared {
-                configuration: Some(whatsapp_configuration(d.config_json.as_ref())?),
+            None if is_whatsapp && !sent_secrets(&d.secrets) => Some(Prepared {
+                configuration: Some(whatsapp_configuration_for(
+                    desired_explicit.as_deref(),
+                    department,
+                )),
                 secrets: None,
             }),
             None => return Err(without_manifest()),
@@ -521,54 +1079,131 @@ pub async fn update(
         None => None,
     };
     let mut name_guard = None;
-    if let Some(instance) = instance.as_deref() {
-        if current
-            .as_ref()
-            .is_some_and(|current| whatsapp_kind(&current.kind))
-        {
-            name_guard = Some(instance_name_lock().lock().await);
-            check_instance_name(&e, instance, Some(id))?;
+    let mut state_guard = None;
+    let mut require_disconnect = false;
+    if is_whatsapp {
+        if provision_instance.is_some() {
+            let pre_guard = whatsapp_mutation_lock().lock().await;
+            let fresh = current_integration(&e.store, org, scope, id)?;
+            whatsapp_update_guards(
+                e,
+                WhatsappUpdateCheck {
+                    org,
+                    id,
+                    existing: &fresh,
+                    desired_explicit: desired_explicit.as_deref(),
+                    send_configuration,
+                    check_prospective: false,
+                    version,
+                    initial_effective: current_effective.as_deref(),
+                },
+            )?;
+            drop(pre_guard);
         }
-        provision_whatsapp(&e, instance).await?;
+        if let Some(instance) = provision_instance.as_deref() {
+            name_guard = Some(instance_name_lock().lock().await);
+            check_instance_name(e, org, instance, Some((org, id)))?;
+            provision_whatsapp(e, instance).await?;
+        }
+        state_guard = Some(whatsapp_mutation_lock().lock().await);
+        let fresh = current_integration(&e.store, org, scope, id)?;
+        require_disconnect = whatsapp_update_guards(
+            e,
+            WhatsappUpdateCheck {
+                org,
+                id,
+                existing: &fresh,
+                desired_explicit: desired_explicit.as_deref(),
+                send_configuration,
+                check_prospective: true,
+                version,
+                initial_effective: current_effective.as_deref(),
+            },
+        )?;
     }
     let (configuration, secrets) = match prepared {
         None => (None, None),
         Some(prepared) => (prepared.configuration, prepared.secrets),
     };
-    let v = e.store.update_integration(
-        org,
-        agent_id,
-        id,
-        IntegrationChange {
-            version,
-            status: status.as_deref(),
-            state: d.connection_state.as_deref(),
-            configuration: configuration.as_ref(),
-            secrets: secrets.as_ref().map(|blob| blob.as_deref()),
-        },
-    )?;
+    let change = IntegrationChange {
+        version,
+        status: status.as_deref(),
+        state: None,
+        configuration: configuration.as_ref(),
+        secrets: secrets.as_ref().map(|blob| blob.as_deref()),
+    };
+    let updated = if require_disconnect {
+        match scope {
+            IntegrationScope::Agent(agent_id) => e
+                .store
+                .update_integration_requiring_disconnect(org, agent_id, id, change),
+            IntegrationScope::Org => e
+                .store
+                .update_org_integration_requiring_disconnect(org, id, change),
+        }
+    } else {
+        match scope {
+            IntegrationScope::Agent(agent_id) => {
+                e.store.update_integration(org, agent_id, id, change)
+            }
+            IntegrationScope::Org => e.store.update_org_integration(org, id, change),
+        }
+    };
+    let v = match updated {
+        Ok(v) => v,
+        Err(StoreError::Domain(DomainError::Conflict { .. })) if require_disconnect => {
+            return Err(live_instance_change_conflict());
+        }
+        Err(error) => return Err(error.into()),
+    };
+    drop(state_guard);
     drop(name_guard);
-    super::audit::register(
-        &e,
-        &ident,
-        Some(org),
-        "update",
-        "integration",
-        id.to_string(),
-    )?;
+    super::audit::register(e, ident, Some(org), "update", "integration", id.to_string())?;
     Ok(Json(value(v, e.encryption_key.as_deref())))
 }
 
-#[utoipa::path(operation_id = "integrations_delete", delete,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Integration deleted",body=Value)))]
-pub async fn delete(
+#[utoipa::path(operation_id = "integrations_update", patch,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=IntegrationData,responses((status=200,description="Integration changed",body=IntegrationJson),(status=412,description="Conflict",body=crate::error::ErrorResponse)))]
+pub async fn update(
     State(e): State<ServerState>,
     ident: Identity,
     Path(c): Path<ItemPath>,
-) -> Result<Json<Value>, ApiError> {
+    h: HeaderMap,
+    body: Result<Json<IntegrationData>, JsonRejection>,
+) -> Result<Json<IntegrationJson>, ApiError> {
     let (org, agent_id) = ids(&c.org_id, &c.agent_id, &ident)?;
     reject_reserved_agent(&e.store, org, agent_id)?;
     let id = parse_path_id::<IntegrationId>(&c.integration_id)?;
-    let integration = e.store.get_integration(org, agent_id, id)?;
+    update_integration(
+        &e,
+        &ident,
+        org,
+        IntegrationScope::Agent(agent_id),
+        id,
+        h,
+        body,
+    )
+    .await
+}
+
+#[utoipa::path(operation_id = "org_integrations_update", patch,path="/admin/v1/orgs/{org_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=IntegrationData,responses((status=200,description="Integration changed; `agent_id` stays `null` when the channel has no assistant",body=IntegrationJson),(status=412,description="Conflict",body=crate::error::ErrorResponse),(status=422,description="Invalid configuration, department (`department_required`) or `agent_id` change attempt",body=crate::error::ErrorResponse)))]
+pub async fn org_update(
+    State(e): State<ServerState>,
+    ident: Identity,
+    Path(c): Path<OrgItemPath>,
+    h: HeaderMap,
+    body: Result<Json<IntegrationData>, JsonRejection>,
+) -> Result<Json<IntegrationJson>, ApiError> {
+    let org = org_id(&c.org_id, &ident)?;
+    let id = parse_path_id::<IntegrationId>(&c.integration_id)?;
+    update_integration(&e, &ident, org, IntegrationScope::Org, id, h, body).await
+}
+
+async fn remove_evolution(
+    e: &ServerState,
+    org: OrgId,
+    id: IntegrationId,
+    integration: &AdminIntegration,
+) -> Option<&'static str> {
     let mut evolution_outcome: Option<&str> = None;
     if whatsapp_kind(&integration.kind) {
         let declared = e.evolution_channel_for_integration(org, id).cloned();
@@ -584,9 +1219,19 @@ pub async fn delete(
         if declared_shares {
             evolution_outcome = Some("skipped_declared");
         } else {
-            let client = e
-                .whatsapp_resolver()
-                .by_integration(org, id)
+            let resolved = match e.whatsapp_resolver().by_integration_checked(org, id) {
+                Ok(channel) => channel,
+                Err(error) => {
+                    tracing::warn!(
+                        target: "poph_server::integrations",
+                        instance = %instance,
+                        reason = %error,
+                        "could not scan WhatsApp ownership while deleting the integration"
+                    );
+                    return Some("failed");
+                }
+            };
+            let client = resolved
                 .filter(|channel| channel.instance == instance)
                 .and_then(|channel| channel.client)
                 .filter(|client| client.instance() == instance)
@@ -623,18 +1268,75 @@ pub async fn delete(
             }
         }
     }
-    e.store.delete_integration(org, agent_id, id)?;
-    super::audit::register(
-        &e,
-        &ident,
-        Some(org),
-        "delete",
-        "integration",
-        id.to_string(),
-    )?;
+    evolution_outcome
+}
+
+async fn delete_integration(
+    e: &ServerState,
+    ident: &Identity,
+    org: OrgId,
+    scope: IntegrationScope,
+    id: IntegrationId,
+) -> Result<Json<Value>, ApiError> {
+    let first = current_integration(&e.store, org, scope, id)?;
+    let whatsapp = whatsapp_kind(&first.kind);
+    let _guard = if whatsapp {
+        Some(whatsapp_mutation_lock().lock().await)
+    } else {
+        None
+    };
+    let integration = if whatsapp {
+        current_integration(&e.store, org, scope, id)?
+    } else {
+        first
+    };
+    if whatsapp {
+        let declared = e
+            .evolution_channel_for_integration(org, id)
+            .map(|channel| channel.instance.as_str());
+        let instance = effective_instance_name(&integration.configuration, declared, id);
+        let declared_shares = e
+            .evolution_channels
+            .iter()
+            .any(|channel| channel.instance == instance);
+        let owners = e.whatsapp_resolver().instance_owners(&instance)?;
+        let unique = owners.len() == 1 && owners[0].org == org && owners[0].integration == id;
+        if !declared_shares && !unique {
+            return Err(instance_name_conflict(&instance));
+        }
+    }
+    let evolution_outcome = remove_evolution(e, org, id, &integration).await;
+    match scope {
+        IntegrationScope::Agent(agent_id) => e.store.delete_integration(org, agent_id, id)?,
+        IntegrationScope::Org => e.store.delete_org_integration(org, id)?,
+    }
+    super::audit::register(e, ident, Some(org), "delete", "integration", id.to_string())?;
     let mut response = json!({"deleted":true});
     if let Some(outcome) = evolution_outcome {
         response["details"] = json!({ "evolution": outcome });
     }
     Ok(Json(response))
+}
+
+#[utoipa::path(operation_id = "integrations_delete", delete,path="/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("agent_id"=String,Path),("integration_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Integration deleted",body=Value)))]
+pub async fn delete(
+    State(e): State<ServerState>,
+    ident: Identity,
+    Path(c): Path<ItemPath>,
+) -> Result<Json<Value>, ApiError> {
+    let (org, agent_id) = ids(&c.org_id, &c.agent_id, &ident)?;
+    reject_reserved_agent(&e.store, org, agent_id)?;
+    let id = parse_path_id::<IntegrationId>(&c.integration_id)?;
+    delete_integration(&e, &ident, org, IntegrationScope::Agent(agent_id), id).await
+}
+
+#[utoipa::path(operation_id = "org_integrations_delete", delete,path="/admin/v1/orgs/{org_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("integration_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Integration deleted",body=Value),(status=404,description="Integration not found in the org",body=crate::error::ErrorResponse)))]
+pub async fn org_delete(
+    State(e): State<ServerState>,
+    ident: Identity,
+    Path(c): Path<OrgItemPath>,
+) -> Result<Json<Value>, ApiError> {
+    let org = org_id(&c.org_id, &ident)?;
+    let id = parse_path_id::<IntegrationId>(&c.integration_id)?;
+    delete_integration(&e, &ident, org, IntegrationScope::Org, id).await
 }

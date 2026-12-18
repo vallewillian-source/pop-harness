@@ -1124,3 +1124,84 @@ async fn operation_snapshot_is_isolated_per_org_and_answers_404_for_an_unknown_o
 
     let _ = disable.send(());
 }
+
+#[tokio::test]
+async fn conversation_list_and_detail_hide_the_no_assistant_anchor() {
+    let c = Scenario::new("anchor-mapping");
+    let org = c.org("a", TENANT_A);
+    let agent = c.agent(&org, "attendant", "Attendant");
+    let anchor_integration = c
+        .store
+        .create_org_integration(
+            org.id,
+            None,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({}),
+            None,
+        )
+        .expect("creates the anchor integration");
+    let anchor_conversation = c.conversation(
+        &org,
+        anchor_integration.agent_id,
+        "anchor-peer",
+        "whatsapp",
+        None,
+    );
+    let assistant_conversation = c.conversation(&org, agent.id, "assistant-peer", "cli", None);
+    c.message(
+        &org,
+        &assistant_conversation,
+        "hello",
+        MessageKind::Agent,
+        None,
+    );
+    let token = c.token(org.id, "mapping");
+    let (base, disable) = serve(c.state()).await;
+
+    let list = request(&base, &list_path(org.id, ""), &token).await;
+    assert_eq!(list.status, reqwest::StatusCode::OK, "{}", list.text);
+    let anchor_item = item_of(&list, &anchor_conversation.id.to_string());
+    assert!(anchor_item["agent_id"].is_null(), "{anchor_item}");
+    assert!(anchor_item["agent_name"].is_null(), "{anchor_item}");
+    assert!(anchor_item["agent_avatar_version"].is_null());
+    assert!(anchor_item["agent_avatar_border_color"].is_null());
+    let assistant_item = item_of(&list, &assistant_conversation.id.to_string());
+    assert_eq!(assistant_item["agent_id"], agent.id.to_string());
+    assert_eq!(assistant_item["agent_name"], "Attendant");
+
+    let detail = request(
+        &base,
+        &format!(
+            "/admin/v1/orgs/{}/conversations/{}",
+            org.id, anchor_conversation.id
+        ),
+        &token,
+    )
+    .await;
+    assert_eq!(detail.status, reqwest::StatusCode::OK, "{}", detail.text);
+    assert!(detail.json["agent_id"].is_null(), "{}", detail.text);
+    assert!(detail.json["agent_name"].is_null(), "{}", detail.text);
+    assert!(detail.json["agent_avatar_version"].is_null());
+    assert!(detail.json["agent_avatar_border_color"].is_null());
+
+    let assistant_detail = request(
+        &base,
+        &format!(
+            "/admin/v1/orgs/{}/conversations/{}",
+            org.id, assistant_conversation.id
+        ),
+        &token,
+    )
+    .await;
+    assert_eq!(
+        assistant_detail.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        assistant_detail.text
+    );
+    assert_eq!(assistant_detail.json["agent_id"], agent.id.to_string());
+    assert_eq!(assistant_detail.json["agent_name"], "Attendant");
+
+    let _ = disable.send(());
+}

@@ -31,7 +31,8 @@ const HS_TOKEN: &str = "CANARIO-HS-mx18-5f3c-TAO-SECRETO";
 
 const AS_TOKEN: &str = "CANARIO-AS-mx18-91ab-TAO-SECRETO";
 
-const INSTANCE: &str = "loja";
+const INSTANCE_A: &str = "shop-a";
+const INSTANCE_B: &str = "shop-b";
 const EVO_KEY: &str = "chave-evo-mx18-teste";
 const WEBHOOK_SECRET: &str = "segredo-webhook-mx18";
 
@@ -407,10 +408,11 @@ impl Scenario {
     }
 
     fn channel(&self, org: OrgId, conversation: ConversationId, url_evo: &str) -> EvolutionChannel {
+        let instance = self.instance_for(org);
         let client = EvolutionClient::new(
             ConfigEvolution::new(
                 url_evo.to_owned(),
-                INSTANCE,
+                instance,
                 Secret::new(EVO_KEY.to_owned()),
             )
             .expect("fake Evolution configuration"),
@@ -425,11 +427,19 @@ impl Scenario {
             .expect("the conversation has an integration");
         EvolutionChannel {
             org,
-            instance: INSTANCE.to_owned(),
+            instance: instance.to_owned(),
             integration,
             secret: Some(Secret::new(WEBHOOK_SECRET.to_owned())),
             client: Some(client),
             attachment_limit: ATTACHMENT_CAP,
+        }
+    }
+
+    fn instance_for(&self, org: OrgId) -> &'static str {
+        if org == self.org {
+            INSTANCE_A
+        } else {
+            INSTANCE_B
         }
     }
 
@@ -486,6 +496,7 @@ impl Scenario {
         });
         let server = Server {
             base: format!("http://{address}"),
+            org_a: self.org,
             client: Client::builder()
                 .timeout(Duration::from_secs(20))
                 .build()
@@ -566,12 +577,21 @@ impl Drop for Scenario {
 
 struct Server {
     base: String,
+    org_a: OrgId,
     client: Client,
     delivery: Arc<AttendantResponse>,
     disable: Option<oneshot::Sender<()>>,
 }
 
 impl Server {
+    fn instance_for(&self, org: OrgId) -> &'static str {
+        if org == self.org_a {
+            INSTANCE_A
+        } else {
+            INSTANCE_B
+        }
+    }
+
     async fn wait_boot(&self) {
         let start = Instant::now();
         loop {
@@ -628,9 +648,10 @@ impl Server {
     }
 
     async fn webhook(&self, org: OrgId, body: &Value) -> (StatusHttp, Value) {
+        let instance = self.instance_for(org);
         let reply = self
             .client
-            .post(format!("{}/webhook/evolution/{org}/{INSTANCE}", self.base))
+            .post(format!("{}/webhook/evolution/{org}/{instance}", self.base))
             .header(SECRET_HEADER, WEBHOOK_SECRET)
             .json(body)
             .send()
@@ -704,7 +725,7 @@ async fn module_absent_keeps_the_whatsapp_webhook_and_answers_404_on_the_applica
             scenario.org,
             &json!({
                 "event": "connection.update",
-                "instance": INSTANCE,
+                "instance": scenario.instance_for(scenario.org),
                 "apikey": EVO_KEY,
                 "data": {"state": "open"}
             }),
@@ -781,7 +802,7 @@ async fn attendant_reply_becomes_prefixed_send_and_transfers() {
             scenario.org,
             &json!({
                 "event": "messages.upsert",
-                "instance": INSTANCE,
+                "instance": scenario.instance_for(scenario.org),
                 "apikey": EVO_KEY,
                 "destination": "http://harness.test/webhook/evolution/x/store",
                 "data": {

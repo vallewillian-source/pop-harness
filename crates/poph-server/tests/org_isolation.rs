@@ -208,6 +208,8 @@ impl TestServer {
                 "/admin/v1/orgs/{}/agents/{}/integrations/{}",
                 org.id, org.agent, org.integration
             ),
+            format!("/admin/v1/orgs/{}/integrations", org.id),
+            format!("/admin/v1/orgs/{}/integrations/{}", org.id, org.integration),
             format!("/admin/v1/orgs/{}/agents/{}/test-chat", org.id, org.agent),
             format!(
                 "/admin/v1/orgs/{}/agents/{}/test-chat/{}",
@@ -751,6 +753,9 @@ fn cases() -> Vec<IsolationCase> {
     const IG: &str = "/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}";
     const WA: &str =
         "/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp";
+    const OI: &str = "/admin/v1/orgs/{org_id}/integrations";
+    const OII: &str = "/admin/v1/orgs/{org_id}/integrations/{integration_id}";
+    const OIWA: &str = "/admin/v1/orgs/{org_id}/integrations/{integration_id}/whatsapp";
     const TC: &str = "/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat";
     const CV: &str = "/admin/v1/orgs/{org_id}/conversations/{conversation_id}";
     const MX: &str = "/admin/v1/orgs/{org_id}/matrix";
@@ -824,6 +829,14 @@ fn cases() -> Vec<IsolationCase> {
         isolation_case("post", &format!("{WA}/qrcode"), Empty),
         isolation_case("get", &format!("{WA}/state"), Empty),
         isolation_case("post", &format!("{WA}/disconnect"), Empty),
+        isolation_case("get", OI, Empty),
+        isolation_case("post", OI, Json(r#"{"kind":"sms","status":"active"}"#)),
+        isolation_case("get", OII, Empty),
+        isolation_case("patch", OII, Json(r#"{"status":"inactive"}"#)),
+        isolation_case("delete", OII, Empty),
+        isolation_case("post", &format!("{OIWA}/qrcode"), Empty),
+        isolation_case("get", &format!("{OIWA}/state"), Empty),
+        isolation_case("post", &format!("{OIWA}/disconnect"), Empty),
         isolation_case("get", "/admin/v1/orgs/{org_id}/backup", Empty),
         isolation_case(
             "post",

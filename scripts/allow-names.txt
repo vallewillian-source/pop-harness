@@ -404,7 +404,7 @@ name	concurrency	published toml key: concurrency
 name	conditions	published column: conditions
 name	config	published route: config
 name	config_json	published column: config_json
-name	configuration	published plugin protocol: configuration
+name	configuration	published json field: configuration
 name	configured	published json field: configured
 name	connected	published json field: connected
 name	connection_state	published column: connection_state
@@ -697,6 +697,7 @@ name	handoff	published json field: handoff
 name	handoff_department	published json field: handoff_department
 name	HandoffCapabilityJson	published openapi schema: HandoffCapabilityJson
 name	harness	published json field: harness
+name	has_secret	published json field: has_secret
 name	HealthJson	published openapi schema: HealthJson
 name	healthz	published route: healthz
 name	height	published column: height
@@ -732,6 +733,8 @@ name	instructions_update	published operation id: instructions_update
 name	int	flow language word, frozen by P6
 name	integration	published cli flag: integration
 name	integration_id	published column: integration_id
+name	IntegrationData	published openapi schema: IntegrationData
+name	IntegrationJson	published openapi schema: IntegrationJson
 name	integrations	published table: integrations
 name	integrations_create	published operation id: integrations_create
 name	integrations_delete	published operation id: integrations_delete
@@ -878,6 +881,7 @@ name	ListJson_FileJson	published openapi schema: ListJson_FileJson
 name	ListJson_FlowRunEffect	published openapi schema: ListJson_FlowRunEffect
 name	ListJson_FlowRunEvent	published openapi schema: ListJson_FlowRunEvent
 name	ListJson_FlowRunSummary	published openapi schema: ListJson_FlowRunSummary
+name	ListJson_IntegrationJson	published openapi schema: ListJson_IntegrationJson
 name	ListJson_OrgJson	published openapi schema: ListJson_OrgJson
 name	ListJson_TokenJson	published openapi schema: ListJson_TokenJson
 name	ListJson_Value	published openapi schema: ListJson_Value
@@ -1011,6 +1015,14 @@ name	org	published cli command: org
 name	org_capabilities	published operation id: org_capabilities
 name	org_events	published table: org_events
 name	org_id	published column: org_id
+name	org_integrations_create	published operation id: org_integrations_create
+name	org_integrations_delete	published operation id: org_integrations_delete
+name	org_integrations_list	published operation id: org_integrations_list
+name	org_integrations_show	published operation id: org_integrations_show
+name	org_integrations_update	published operation id: org_integrations_update
+name	org_whatsapp_disconnect	published operation id: org_whatsapp_disconnect
+name	org_whatsapp_qrcode	published operation id: org_whatsapp_qrcode
+name	org_whatsapp_state	published operation id: org_whatsapp_state
 name	OrgJson	published openapi schema: OrgJson
 name	orgs	published table: orgs
 name	orgs_create	published operation id: orgs_create
@@ -1305,8 +1317,9 @@ name	score	published cli flag: score
 name	ScriptData	published openapi schema: ScriptData
 name	search	published json field: search
 name	SearchCapabilityJson	published openapi schema: SearchCapabilityJson
-name	secrets	published plugin protocol: secrets
+name	secrets	published json field: secrets
 name	secrets_enc	published column: secrets_enc
+name	secrets_filled	published json field: secrets_filled
 name	section	published json field: section
 name	semantic_equality	published json field: semantic_equality
 name	sender	published plugin protocol: sender

@@ -977,3 +977,137 @@ async fn with_model_installed_imported_base_is_searchable() {
         "empty index after the import: {report}"
     );
 }
+
+#[tokio::test]
+async fn backup_preserves_channel_without_assistant_and_conversation() {
+    let source_c = Scenario::new("assistant-less-source").await;
+    let source = source_c.create_org("Source", "source-less").await;
+    let source_id = source["id"].as_str().unwrap().to_owned();
+    let source_token = source_c.create_token(&source_id, "source").await;
+    let (status, department) = source_c
+        .send(
+            Method::POST,
+            &format!("/admin/v1/orgs/{source_id}/departments"),
+            &source_token,
+            Some(json!({"name": "Support"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{department}");
+    let department_id = department["id"].as_str().unwrap().to_owned();
+    let (status, integration) = source_c
+        .send(
+            Method::POST,
+            &format!("/admin/v1/orgs/{source_id}/integrations"),
+            &source_token,
+            Some(json!({
+                "kind": "whatsapp",
+                "status": "active",
+                "agent_id": null,
+                "config_json": {"department_id": department_id},
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{integration}");
+    assert!(integration["agent_id"].is_null(), "{integration}");
+    let integration_id = integration["id"].as_str().unwrap().to_owned();
+    let source_org: poph_types::OrgId = source_id.parse().unwrap();
+    let anchor = source_c
+        .store()
+        .agents()
+        .no_assistant_anchor(source_org)
+        .expect("read anchor")
+        .expect("anchor exists");
+    let conversation = source_c
+        .store()
+        .conversations()
+        .create(
+            source_org,
+            poph_store::NewConversation {
+                agent_id: anchor,
+                integration_id: Some(integration_id.parse().unwrap()),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511999990000".to_owned()),
+                target_department: Some(department_id.parse().unwrap()),
+            },
+        )
+        .expect("anchor conversation");
+    let conversation_id = conversation.id.to_string();
+    let (status, file) = source_c
+        .download_backup(&source_id, &source_token, "?with_conversations=true")
+        .await;
+    assert_eq!(status, StatusCode::OK, "{}", file.text());
+    let document = file.json();
+    assert_eq!(
+        document["tables"]["integrations"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(
+        document["tables"]["conversations"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let bytes = file.bytes;
+    drop(source_c);
+
+    let c = Scenario::new("assistant-less-destination").await;
+    let destination = c.create_org("Destination", "destination-less").await;
+    let destination_id = destination["id"].as_str().unwrap().to_owned();
+    let destination_token = c.create_token(&destination_id, "destination").await;
+    let (status, report) = c.import(&destination_id, &destination_token, &bytes).await;
+    assert_eq!(status, StatusCode::OK, "{report}");
+
+    let (status, list) = c
+        .send(
+            Method::GET,
+            &format!("/admin/v1/orgs/{destination_id}/integrations"),
+            &destination_token,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let items = list["items"].as_array().expect("items");
+    assert_eq!(items.len(), 1, "{list}");
+    assert!(items[0]["agent_id"].is_null(), "{list}");
+    assert_eq!(items[0]["id"], integration_id);
+    assert_eq!(items[0]["configuration"]["department_id"], department_id);
+    let (status, shown) = c
+        .send(
+            Method::GET,
+            &format!("/admin/v1/orgs/{destination_id}/integrations/{integration_id}"),
+            &destination_token,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{shown}");
+    assert!(shown["agent_id"].is_null(), "{shown}");
+    let (status, detail) = c
+        .send(
+            Method::GET,
+            &format!("/admin/v1/orgs/{destination_id}/conversations/{conversation_id}"),
+            &destination_token,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert!(detail["agent_id"].is_null(), "{detail}");
+    assert!(detail["agent_name"].is_null(), "{detail}");
+    let (status, agents) = c
+        .send(
+            Method::GET,
+            &format!("/admin/v1/orgs/{destination_id}/agents"),
+            &destination_token,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{agents}");
+    assert!(
+        agents["items"]
+            .as_array()
+            .expect("agents")
+            .iter()
+            .all(|agent| agent["slug"] != "no-assistant"),
+        "{agents}"
+    );
+}

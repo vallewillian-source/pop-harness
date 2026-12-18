@@ -242,10 +242,16 @@
       "AgentJson": {
         "properties": {
           "agent_id": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "agent_name": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "closed": {
             "format": "int64",
@@ -265,8 +271,6 @@
           }
         },
         "required": [
-          "agent_id",
-          "agent_name",
           "total",
           "open",
           "transferred",
@@ -2768,6 +2772,109 @@
         ],
         "type": "object"
       },
+      "IntegrationData": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "description": "Assistant that answers the channel. On the org route, omit or send `null` to connect without an assistant; an agent id attaches an ordinary assistant of the organization. A channel without an assistant answers `agent_id: null`. Changing the assistant is not supported.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "config_json": {
+            "description": "Integration configuration. On `whatsapp`: `evolution_instance_name` and, only on a channel without an assistant, `department_id` (an active department of the organization)."
+          },
+          "kind": {
+            "description": "Integration kind (`whatsapp`, ...). Required at creation and cannot be changed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Integration secrets, by manifest field name.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "status": {
+            "description": "Integration status: `active`, `inactive` or `archived`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "IntegrationJson": {
+        "properties": {
+          "agent_id": {
+            "description": "Assistant id, or `null` when the channel has no assistant.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "configuration": {
+            "description": "Integration configuration; on a WhatsApp channel without an assistant it carries `department_id`."
+          },
+          "connection_state": {
+            "description": "Connection state of the channel.",
+            "type": "string"
+          },
+          "has_secret": {
+            "description": "Whether a secret is stored.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Integration id.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Integration kind.",
+            "type": "string"
+          },
+          "secrets_filled": {
+            "description": "Names of the filled secret fields; `null` when there is a stored secret and no cipher key.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "status": {
+            "description": "Integration status: `active`, `inactive` or `archived`.",
+            "type": "string"
+          },
+          "version": {
+            "description": "Optimistic concurrency version.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "connection_state",
+          "version",
+          "has_secret",
+          "configuration"
+        ],
+        "type": "object"
+      },
       "InternalConversationBody": {
         "properties": {
           "participant_ids": {
@@ -3319,6 +3426,86 @@
                 "status",
                 "started_at",
                 "version"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "description": "Cursor for the next page; `null` when this is the last one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ListJson_IntegrationJson": {
+        "description": "Page of results.",
+        "properties": {
+          "items": {
+            "description": "The records of this page.",
+            "items": {
+              "properties": {
+                "agent_id": {
+                  "description": "Assistant id, or `null` when the channel has no assistant.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "configuration": {
+                  "description": "Integration configuration; on a WhatsApp channel without an assistant it carries `department_id`."
+                },
+                "connection_state": {
+                  "description": "Connection state of the channel.",
+                  "type": "string"
+                },
+                "has_secret": {
+                  "description": "Whether a secret is stored.",
+                  "type": "boolean"
+                },
+                "id": {
+                  "description": "Integration id.",
+                  "type": "string"
+                },
+                "kind": {
+                  "description": "Integration kind.",
+                  "type": "string"
+                },
+                "secrets_filled": {
+                  "description": "Names of the filled secret fields; `null` when there is a stored secret and no cipher key.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "description": "Integration status: `active`, `inactive` or `archived`.",
+                  "type": "string"
+                },
+                "version": {
+                  "description": "Optimistic concurrency version.",
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "status",
+                "connection_state",
+                "version",
+                "has_secret",
+                "configuration"
               ],
               "type": "object"
             },
@@ -7423,7 +7610,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListJson_Value"
+                  "$ref": "#/components/schemas/ListJson_IntegrationJson"
                 }
               }
             },
@@ -7463,7 +7650,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Data"
+                "$ref": "#/components/schemas/IntegrationData"
               }
             }
           },
@@ -7473,7 +7660,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationJson"
+                }
               }
             },
             "description": "Integration created"
@@ -7569,7 +7758,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationJson"
+                }
               }
             },
             "description": "Integration"
@@ -7624,7 +7815,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Data"
+                "$ref": "#/components/schemas/IntegrationData"
               }
             }
           },
@@ -7634,7 +7825,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationJson"
+                }
               }
             },
             "description": "Integration changed"
@@ -11604,7 +11797,7 @@
                 }
               }
             },
-            "description": "Conversation closed (`conversation_closed`)"
+            "description": "Conversation closed (`conversation_closed`) or without an assistant (`conversation_without_assistant`)"
           }
         },
         "security": [
@@ -12183,7 +12376,7 @@
                 }
               }
             },
-            "description": "Conversation of a channel that does not reopen"
+            "description": "Conversation of a channel that does not reopen (`conversation_closed`) or a conversation without an assistant reopened to the AI (`conversation_without_assistant`)"
           },
           "412": {
             "content": {
@@ -14925,6 +15118,512 @@
         "summary": "`GET /flows/{flow_id}/runs/{run_id}`: one run of the flow with its Case, flow, exact revision, state, visited ids, bounded redacted timeline and typed effect outcomes.",
         "tags": [
           "flows"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/integrations": {
+      "get": {
+        "operationId": "org_integrations_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListJson_IntegrationJson"
+                }
+              }
+            },
+            "description": "Integrations of the organization"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Identity of another organization"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "integrations"
+        ]
+      },
+      "post": {
+        "operationId": "org_integrations_create",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntegrationData"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationJson"
+                }
+              }
+            },
+            "description": "Integration created; `agent_id` is `null` when the channel has no assistant"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Assistant not found in the org or reserved"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid configuration or department (`department_required`)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/integrations/{integration_id}": {
+      "delete": {
+        "operationId": "org_integrations_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "integration_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Integration deleted"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Integration not found in the org"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "integrations"
+        ]
+      },
+      "get": {
+        "operationId": "org_integrations_show",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "integration_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationJson"
+                }
+              }
+            },
+            "description": "Integration"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Integration not found in the org"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "integrations"
+        ]
+      },
+      "patch": {
+        "operationId": "org_integrations_update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "integration_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntegrationData"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationJson"
+                }
+              }
+            },
+            "description": "Integration changed; `agent_id` stays `null` when the channel has no assistant"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid configuration, department (`department_required`) or `agent_id` change attempt"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/integrations/{integration_id}/whatsapp/disconnect": {
+      "post": {
+        "operationId": "org_whatsapp_disconnect",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "integration_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Instance disconnected"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Integration is not WhatsApp or the server has no Evolution runtime"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Version conflict"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/integrations/{integration_id}/whatsapp/qrcode": {
+      "post": {
+        "operationId": "org_whatsapp_qrcode",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "integration_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairingData"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Pairing QR"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Integration is not WhatsApp or the server has no Evolution runtime"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Version conflict"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/integrations/{integration_id}/whatsapp/state": {
+      "get": {
+        "operationId": "org_whatsapp_state",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "integration_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Connection state"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Integration is not WhatsApp or the server has no Evolution runtime"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "integrations"
         ]
       }
     },
@@ -18035,6 +18734,10 @@
     {
       "description": "Orgs (tenants)",
       "name": "orgs"
+    },
+    {
+      "description": "Channel integrations: org-level and per-agent routes, pairing, state and disconnection",
+      "name": "integrations"
     },
     {
       "description": "API access tokens",

@@ -1793,6 +1793,23 @@ async fn all_openapi_writes_require_audit_coverage() {
             "post",
             "/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/disconnect",
         ),
+        ("post", "/admin/v1/orgs/{org_id}/integrations"),
+        (
+            "patch",
+            "/admin/v1/orgs/{org_id}/integrations/{integration_id}",
+        ),
+        (
+            "delete",
+            "/admin/v1/orgs/{org_id}/integrations/{integration_id}",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/integrations/{integration_id}/whatsapp/qrcode",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/integrations/{integration_id}/whatsapp/disconnect",
+        ),
         ("post", "/admin/v1/orgs/{org_id}/products"),
         ("patch", "/admin/v1/orgs/{org_id}/products/{product_id}"),
         ("delete", "/admin/v1/orgs/{org_id}/products/{product_id}"),
@@ -4072,6 +4089,32 @@ async fn org_isolation_covers_all_published_operations() {
         (
             "post",
             "/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}/whatsapp/disconnect",
+        ),
+        ("get", "/admin/v1/orgs/{org_id}/integrations"),
+        ("post", "/admin/v1/orgs/{org_id}/integrations"),
+        (
+            "get",
+            "/admin/v1/orgs/{org_id}/integrations/{integration_id}",
+        ),
+        (
+            "patch",
+            "/admin/v1/orgs/{org_id}/integrations/{integration_id}",
+        ),
+        (
+            "delete",
+            "/admin/v1/orgs/{org_id}/integrations/{integration_id}",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/integrations/{integration_id}/whatsapp/qrcode",
+        ),
+        (
+            "get",
+            "/admin/v1/orgs/{org_id}/integrations/{integration_id}/whatsapp/state",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/integrations/{integration_id}/whatsapp/disconnect",
         ),
         (
             "post",

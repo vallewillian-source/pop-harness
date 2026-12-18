@@ -115,7 +115,14 @@ fn list(store: &Store, org: OrgId, args: ListArgs) -> Result<ExitCode, String> {
     } else {
         cases.last().map(|case| case.id.to_string())
     };
-    let items: Vec<Value> = cases.iter().map(case_json).collect();
+    let no_assistant_anchor = store
+        .agents()
+        .no_assistant_anchor(org)
+        .map_err(|error| describe(&error))?;
+    let items: Vec<Value> = cases
+        .iter()
+        .map(|case| case_json(case, no_assistant_anchor))
+        .collect();
     if args.json {
         print_json(&json!({
             "report_version": REPORT_VERSION,

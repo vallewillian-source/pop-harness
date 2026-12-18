@@ -9,6 +9,36 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::Value;
 
 pub const WHATSAPP_PHONE_FIELD: &str = "phone";
+const WHATSAPP_KIND: &str = "whatsapp";
+const WHATSAPP_INSTANCE_FIELD: &str = "evolution_instance_name";
+
+fn effective_instance_for(
+    configuration: &Value,
+    declared: Option<&str>,
+    integration: &str,
+) -> String {
+    if let Some(name) = configuration
+        .get(WHATSAPP_INSTANCE_FIELD)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+    {
+        return name.to_owned();
+    }
+    if let Some(name) = declared.map(str::trim).filter(|name| !name.is_empty()) {
+        return name.to_owned();
+    }
+    format!("poph-{}", integration.replace('-', "").to_lowercase())
+}
+
+fn canonical_kind(kind: &str) -> String {
+    let trimmed = kind.trim();
+    if trimmed.eq_ignore_ascii_case(WHATSAPP_KIND) {
+        WHATSAPP_KIND.to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
 
 const COLUMNS: &str = "i.id, i.agent_id, i.kind, i.status, i.connection_state, i.version, i.secrets_enc IS NOT NULL, i.config_json, a.slug NOT IN (?3, ?4), i.secrets_enc";
 const SOURCE: &str =
@@ -66,53 +96,56 @@ pub struct WhatsAppIntegration {
     pub config_json: Value,
 }
 
-fn whatsapp_row(r: &Row<'_>) -> rusqlite::Result<WhatsAppIntegration> {
+fn whatsapp_row(r: &Row<'_>) -> TransitionOutcome<WhatsAppIntegration> {
     let org_id: String = r.get(0)?;
     let id: String = r.get(1)?;
     let agent_id: String = r.get(2)?;
     let status: String = r.get(3)?;
     let configuration: String = r.get(4)?;
     Ok(WhatsAppIntegration {
-        org_id: org_id.parse().map_err(|error: DomainError| {
-            rusqlite::Error::FromSqlConversionFailure(
-                0,
-                rusqlite::types::Type::Text,
-                Box::new(error),
+        org_id: org_id.parse().map_err(|_| {
+            StoreError::Internal(
+                "malformed WhatsApp integration row: invalid organization id".to_owned(),
             )
         })?,
-        id: id.parse().map_err(|error: DomainError| {
-            rusqlite::Error::FromSqlConversionFailure(
-                1,
-                rusqlite::types::Type::Text,
-                Box::new(error),
+        id: id.parse().map_err(|_| {
+            StoreError::Internal(
+                "malformed WhatsApp integration row: invalid integration id".to_owned(),
             )
         })?,
-        agent_id: agent_id.parse().map_err(|error: DomainError| {
-            rusqlite::Error::FromSqlConversionFailure(
-                2,
-                rusqlite::types::Type::Text,
-                Box::new(error),
+        agent_id: agent_id.parse().map_err(|_| {
+            StoreError::Internal(
+                "malformed WhatsApp integration row: invalid assistant id".to_owned(),
             )
         })?,
         status,
-        config_json: serde_json::from_str(&configuration)
-            .unwrap_or_else(|_| Value::Object(Default::default())),
+        config_json: serde_json::from_str(&configuration).map_err(|_| {
+            StoreError::Internal(
+                "malformed WhatsApp integration row: invalid configuration JSON".to_owned(),
+            )
+        })?,
     })
 }
 
 fn row(r: &Row<'_>) -> rusqlite::Result<AdminIntegration> {
     let configuration: String = r.get(7)?;
+    let kind: String = r.get(2)?;
     Ok(AdminIntegration {
         id: r.get(0)?,
         agent_id: column_id(r, 1)?,
-        kind: r.get(2)?,
+        kind: canonical_kind(&kind),
         status: r.get(3)?,
         connection_state: r.get(4)?,
         version: r.get::<_, i64>(5)? as u64,
         has_assistant: r.get(8)?,
         has_secret: r.get(6)?,
-        configuration: serde_json::from_str(&configuration)
-            .unwrap_or_else(|_| Value::Object(Default::default())),
+        configuration: serde_json::from_str(&configuration).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(
+                7,
+                rusqlite::types::Type::Text,
+                Box::new(error),
+            )
+        })?,
         encrypted_secrets: r.get(9)?,
     })
 }
@@ -230,6 +263,7 @@ impl Store {
     ) -> TransitionOutcome<AdminIntegration> {
         self.agents().get(org, agent)?;
         let id = IntegrationId::generate();
+        let kind = canonical_kind(&kind);
         let new = NewIntegration {
             id: id.to_string(),
             org: org.to_string(),
@@ -253,6 +287,7 @@ impl Store {
         secrets: Option<Vec<u8>>,
     ) -> TransitionOutcome<AdminIntegration> {
         let id = IntegrationId::generate();
+        let kind = canonical_kind(&kind);
         let new = NewIntegration {
             id: id.to_string(),
             org: org.to_string(),
@@ -280,7 +315,7 @@ impl Store {
         id: IntegrationId,
         change: IntegrationChange<'_>,
     ) -> TransitionOutcome<AdminIntegration> {
-        self.update_scoped(org, Some(agent), id, change)?;
+        self.update_scoped(org, Some(agent), id, change, false)?;
         self.get_integration(org, agent, id)
     }
 
@@ -290,7 +325,28 @@ impl Store {
         id: IntegrationId,
         change: IntegrationChange<'_>,
     ) -> TransitionOutcome<AdminIntegration> {
-        self.update_scoped(org, None, id, change)?;
+        self.update_scoped(org, None, id, change, false)?;
+        self.get_org_integration(org, id)
+    }
+
+    pub fn update_integration_requiring_disconnect(
+        &self,
+        org: OrgId,
+        agent: AgentId,
+        id: IntegrationId,
+        change: IntegrationChange<'_>,
+    ) -> TransitionOutcome<AdminIntegration> {
+        self.update_scoped(org, Some(agent), id, change, true)?;
+        self.get_integration(org, agent, id)
+    }
+
+    pub fn update_org_integration_requiring_disconnect(
+        &self,
+        org: OrgId,
+        id: IntegrationId,
+        change: IntegrationChange<'_>,
+    ) -> TransitionOutcome<AdminIntegration> {
+        self.update_scoped(org, None, id, change, true)?;
         self.get_org_integration(org, id)
     }
 
@@ -300,6 +356,7 @@ impl Store {
         agent: Option<AgentId>,
         id: IntegrationId,
         change: IntegrationChange<'_>,
+        require_disconnected: bool,
     ) -> TransitionOutcome<()> {
         let now = self.now();
         let IntegrationChange {
@@ -318,20 +375,36 @@ impl Store {
             Some(Some(blob)) => (false, Some(blob.to_vec())),
         };
         self.write(move |conn| {
+            let require_disconnected = i64::from(require_disconnected);
             let n = conn.execute(
-                "UPDATE integrations SET status=COALESCE(?4,status), connection_state=COALESCE(?5,connection_state), config_json=COALESCE(?6,config_json), secrets_enc=CASE WHEN ?7 THEN NULL ELSE COALESCE(?8,secrets_enc) END, version=version+1, updated_at=?9 WHERE org_id=?1 AND id=?3 AND version=?10 AND (?2 IS NULL OR agent_id=?2)",
-                params![org.to_string(), agent.map(|x| x.to_string()), id.to_string(), status, state, configuration, clear_secrets, secrets, now, version as i64],
+                "UPDATE integrations SET status=COALESCE(?4,status), connection_state=COALESCE(?5,connection_state), config_json=COALESCE(?6,config_json), secrets_enc=CASE WHEN ?7 THEN NULL ELSE COALESCE(?8,secrets_enc) END, version=version+1, updated_at=?9 WHERE org_id=?1 AND id=?3 AND version=?10 AND (?2 IS NULL OR agent_id=?2) AND (?11=0 OR connection_state='disconnected')",
+                params![org.to_string(), agent.map(|x| x.to_string()), id.to_string(), status, state, configuration, clear_secrets, secrets, now, version as i64, require_disconnected],
             )?;
             if n == 0 {
-                let current: Option<i64> = conn
+                let current: Option<(i64, String)> = conn
                     .query_row(
-                        "SELECT version FROM integrations WHERE org_id=?1 AND id=?3 AND (?2 IS NULL OR agent_id=?2)",
+                        "SELECT version, connection_state FROM integrations WHERE org_id=?1 AND id=?3 AND (?2 IS NULL OR agent_id=?2)",
                         params![org.to_string(), agent.map(|x| x.to_string()), id.to_string()],
-                        |r| r.get(0),
+                        |r| Ok((r.get(0)?, r.get(1)?)),
                     )
                     .optional()?;
                 return Err(StoreError::Domain(match current {
-                    Some(current) => DomainError::VersionConflict {
+                    Some((current, _)) if current as u64 != version => {
+                        DomainError::VersionConflict {
+                            entity: "integration",
+                            id: id.to_string(),
+                            expected: version,
+                            current: current as u64,
+                        }
+                    }
+                    Some((_, state)) if require_disconnected != 0 && state != "disconnected" => {
+                        DomainError::Conflict {
+                            entity: "integration",
+                            id: id.to_string(),
+                            reason: "the Evolution instance is still connected; disconnect it before changing or removing the explicit instance name".to_owned(),
+                        }
+                    }
+                    Some((current, _)) => DomainError::VersionConflict {
                         entity: "integration",
                         id: id.to_string(),
                         expected: version,
@@ -386,18 +459,16 @@ impl Store {
     pub fn list_whatsapp_integrations(&self) -> TransitionOutcome<Vec<WhatsAppIntegration>> {
         self.read(|conn| {
             let mut q = conn.prepare(
-                "SELECT org_id, id, agent_id, status, config_json FROM integrations WHERE kind = 'whatsapp' ORDER BY org_id, id",
+                "SELECT org_id, id, agent_id, status, config_json, kind FROM integrations ORDER BY org_id, id",
             )?;
-            let rows = q.query_map([], whatsapp_row)?;
+            let mut rows = q.query([])?;
             let mut integrations = Vec::new();
-            for row in rows {
-                match row {
-                    Ok(integration) => integrations.push(integration),
-                    Err(_) => tracing::warn!(
-                        target: "poph_store",
-                        "skipped a malformed WhatsApp integration row"
-                    ),
+            while let Some(row) = rows.next()? {
+                let kind: String = row.get(5)?;
+                if canonical_kind(&kind) != WHATSAPP_KIND {
+                    continue;
                 }
+                integrations.push(whatsapp_row(row)?);
             }
             Ok(integrations)
         })
@@ -412,7 +483,8 @@ impl Store {
         let integration_text = integration.to_string();
         let found = self.read(move |conn| {
             conn.query_row(
-                "SELECT i.agent_id, i.kind, i.status, a.slug NOT IN (?3, ?4),
+                "SELECT i.agent_id,
+                        i.kind, i.status, a.slug NOT IN (?3, ?4),
                         CASE WHEN json_valid(i.config_json)
                                   AND json_type(i.config_json, '$.department_id') = 'text'
                              THEN json_extract(i.config_json, '$.department_id') END
@@ -446,7 +518,7 @@ impl Store {
                     agent_id: agent.parse::<AgentId>()?,
                     has_assistant,
                     department_id: department.and_then(|text| text.parse::<DepartmentId>().ok()),
-                    kind,
+                    kind: canonical_kind(&kind),
                     status,
                 }))
             }
@@ -464,6 +536,55 @@ impl Store {
         let integration_text = integration.to_string();
         let state = state.to_owned();
         self.write(move |conn| {
+            let changed = conn
+                .execute(
+                    "UPDATE integrations SET connection_state = ?3, updated_at = ?4
+                      WHERE org_id = ?1 AND id = ?2",
+                    params![org_text, integration_text, state, now],
+                )
+                .map_err(StoreError::from)?;
+            Ok(changed > 0)
+        })
+    }
+
+    pub fn set_integration_connection_state_for_instance(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+        declared: Option<&str>,
+        expected_instance: &str,
+        state: &str,
+    ) -> TransitionOutcome<bool> {
+        let now = self.now();
+        let org_text = org.to_string();
+        let integration_text = integration.to_string();
+        let declared = declared
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned);
+        let expected_instance = expected_instance.to_owned();
+        let state = state.to_owned();
+        self.write(move |conn| {
+            let current: Option<String> = conn
+                .query_row(
+                    "SELECT config_json FROM integrations WHERE org_id=?1 AND id=?2",
+                    params![org_text.as_str(), integration_text.as_str()],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(current) = current else {
+                return Ok(false);
+            };
+            let configuration: Value = serde_json::from_str(&current).map_err(|_| {
+                StoreError::Internal(
+                    "malformed integration row: invalid configuration JSON".to_owned(),
+                )
+            })?;
+            if effective_instance_for(&configuration, declared.as_deref(), &integration_text)
+                != expected_instance
+            {
+                return Ok(false);
+            }
             let changed = conn
                 .execute(
                     "UPDATE integrations SET connection_state = ?3, updated_at = ?4
@@ -503,6 +624,73 @@ impl Store {
             };
             let mut configuration: Value = serde_json::from_str(&current)
                 .unwrap_or_else(|_| Value::Object(Default::default()));
+            if !configuration.is_object() {
+                configuration = Value::Object(Default::default());
+            }
+            if configuration
+                .get(WHATSAPP_PHONE_FIELD)
+                .and_then(Value::as_str)
+                == Some(phone.as_str())
+            {
+                return Ok(false);
+            }
+            if let Some(object) = configuration.as_object_mut() {
+                object.insert(WHATSAPP_PHONE_FIELD.to_owned(), Value::String(phone));
+            }
+            let changed = conn
+                .execute(
+                    "UPDATE integrations SET config_json = ?3, updated_at = ?4
+                      WHERE org_id = ?1 AND id = ?2",
+                    params![org_text, integration_text, configuration.to_string(), now],
+                )
+                .map_err(StoreError::from)?;
+            Ok(changed > 0)
+        })
+    }
+
+    pub fn set_integration_phone_for_instance(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+        declared: Option<&str>,
+        expected_instance: &str,
+        phone: &str,
+    ) -> TransitionOutcome<bool> {
+        let phone = phone.trim();
+        if phone.is_empty() {
+            return Ok(false);
+        }
+        let now = self.now();
+        let org_text = org.to_string();
+        let integration_text = integration.to_string();
+        let declared = declared
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned);
+        let expected_instance = expected_instance.to_owned();
+        let phone = phone.to_owned();
+        self.write(move |conn| {
+            let current: Option<String> = conn
+                .query_row(
+                    "SELECT config_json FROM integrations WHERE org_id = ?1 AND id = ?2",
+                    params![org_text.as_str(), integration_text.as_str()],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(StoreError::from)?;
+            let Some(current) = current else {
+                return Ok(false);
+            };
+            let mut configuration: Value = serde_json::from_str(&current).map_err(|_| {
+                StoreError::Internal(
+                    "malformed integration row: invalid configuration JSON".to_owned(),
+                )
+            })?;
+            if effective_instance_for(&configuration, declared.as_deref(), &integration_text)
+                != expected_instance
+            {
+                return Ok(false);
+            }
             if !configuration.is_object() {
                 configuration = Value::Object(Default::default());
             }
