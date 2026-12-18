@@ -182,14 +182,27 @@ export class CatalogPage {
         });
     }
 
-    async openProductActions(name: string): Promise<void> {
-        await expect(this.productActionsButton(name)).toBeVisible({ timeout: 30_000 });
-        await this.productActionsButton(name).click();
+    async openMenuWithItem(trigger: Locator, itemLabel: string): Promise<void> {
+        await expect(trigger).toBeVisible({ timeout: 30_000 });
+        await expect
+            .poll(
+                async () => {
+                    if ((await this.page.getByRole("menuitem", { name: itemLabel }).count()) === 0) {
+                        await trigger.click({ timeout: 5_000 }).catch(() => undefined);
+                    }
+                    return this.page.getByRole("menuitem", { name: itemLabel }).count();
+                },
+                { timeout: 30_000 },
+            )
+            .toBeGreaterThan(0);
     }
 
-    async openCategoryActions(name: string): Promise<void> {
-        await expect(this.categoryActionsButton(name)).toBeVisible({ timeout: 30_000 });
-        await this.categoryActionsButton(name).click();
+    async openProductActions(name: string, itemLabel: string): Promise<void> {
+        await this.openMenuWithItem(this.productActionsButton(name), itemLabel);
+    }
+
+    async openCategoryActions(name: string, itemLabel: string): Promise<void> {
+        await this.openMenuWithItem(this.categoryActionsButton(name), itemLabel);
     }
 
     deleteCategoryDialog(name: string): Locator {

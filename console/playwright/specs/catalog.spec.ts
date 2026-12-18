@@ -66,7 +66,7 @@ test("[CAT-01] deletes a category with a linked product using force confirmation
     const catalog = new CatalogPage(page, org.api.baseUrl);
     await catalog.gotoCategories(org.id);
     await expect(page.getByText(categoryName).first()).toBeVisible({ timeout: 30_000 });
-    await catalog.openCategoryActions(categoryName);
+    await catalog.openCategoryActions(categoryName, t("catalog.deleteCategory"));
     await page.getByRole("menuitem", { name: t("catalog.deleteCategory") }).click();
     const dialog = catalog.deleteCategoryDialog(categoryName);
     await expect(dialog).toBeVisible({ timeout: 15_000 });
@@ -226,7 +226,7 @@ test("[CAT-03] creates, searches, edits and deletes a product in the catalog", a
             { timeout: 30_000 },
         )
         .toBe(5000);
-    await catalog.openProductActions(productName);
+    await catalog.openProductActions(productName, t("catalog.deleteProduct"));
     await page.getByRole("menuitem", { name: t("catalog.deleteProduct") }).click();
     const dialog = catalog.deleteProductDialog(productName);
     await expect(dialog).toBeVisible({ timeout: 15_000 });
