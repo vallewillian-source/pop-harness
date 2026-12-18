@@ -555,6 +555,7 @@ impl Scenario {
                 NewChannelInboxItem {
                     integration_id: self.integration,
                     agent_id: self.agent,
+                    routing: poph_store::InboundRouting::Assistant,
                     channel: "whatsapp".to_owned(),
                     external_id: external_id.to_owned(),
                     peer: peer.to_owned(),
@@ -582,6 +583,7 @@ impl Scenario {
                 NewDeviceMessage {
                     integration_id: self.integration,
                     agent_id: self.agent,
+                    routing: poph_store::InboundRouting::Assistant,
                     channel: "whatsapp".to_owned(),
                     peer: peer.to_owned(),
                     external_id: external_id.to_owned(),

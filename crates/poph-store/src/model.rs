@@ -1522,6 +1522,7 @@ pub struct NewChannelAttachment {
 pub struct NewChannelInboxItem {
     pub integration_id: poph_types::IntegrationId,
     pub agent_id: poph_types::AgentId,
+    pub routing: InboundRouting,
     pub channel: String,
     pub external_id: String,
     pub peer: String,
@@ -1531,10 +1532,17 @@ pub struct NewChannelInboxItem {
     pub customer_name: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InboundRouting {
+    Assistant,
+    NoAssistant { department: Option<DepartmentId> },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewDeviceMessage {
     pub integration_id: poph_types::IntegrationId,
     pub agent_id: poph_types::AgentId,
+    pub routing: InboundRouting,
     pub channel: String,
     pub peer: String,
     pub external_id: String,

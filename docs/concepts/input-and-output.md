@@ -223,6 +223,10 @@ Duplicate webhook deliveries never reopen twice: the `inbox` insert is ignored f
 before any reopening and writes no second audit row. After a customer reopening, `last_message_at` is the new
 message time, so an auto-close cycle right after does not close the conversation again.
 
+When the conversation's agent is a reserved anchor (a channel without an assistant, §15), the reopening follows the
+no-assistant rule instead: `Customer`, `Device` and `Manual` leave the conversation `transferred` with no assignee,
+`Human` leaves it `transferred` with the sender, and the conversation never returns to `open`.
+
 Proof: `crates/poph-store/tests/auto_reopen_inbound.rs` (same id, most recent of two closed, changed agent,
 duplicate delivery, auto-closed conversation, existing `transferred`),
 `crates/poph-store/tests/device_message.rs` (device reopening and echo guard),
@@ -360,3 +364,56 @@ Limit: the notice goes out on behalf of the agent's ghost. If that ghost is no l
 notice for good, the failure stays as `refused`, and there is no new attempt.
 
 Proofs: `crates/poph-server/tests/matrix_failure_notice.rs` (11 tests, including the background loop).
+
+## 15. Channel without an assistant
+
+A WhatsApp channel can exist without an assistant (`ChannelIntegration.has_assistant = false`). The channel's
+`integrations.agent_id` points to the reserved `no-assistant` anchor agent, which is archived and never opens a
+turn. The inbound path still receives real customer messages, but it never produces an automatic reply.
+
+**Routing on intake.** `NewChannelInboxItem` and `NewDeviceMessage` carry an `InboundRouting`: `Assistant` keeps
+the behavior of a channel with an assistant, while `NoAssistant { department }` marks a channel without one.
+`crates/poph-server/src/evolution.rs` builds the value from `ChannelIntegration.has_assistant` and
+`ChannelIntegration.department_id` on both `receive_inbound` and `receive_from_device`.
+
+**New conversation.** In `conversation_from_contact` (`crates/poph-store/src/repos/boxes.rs`), a `NoAssistant`
+contact with no `open` or `transferred` conversation gets a new conversation that is:
+
+- `status = 'transferred'`, `assignee_id = NULL`, `agent_id` = the reserved anchor;
+- `target_department_id` = the channel department when it exists in the organization and is `active`; when the
+  department is archived, deleted or absent, the field is `NULL` and the inbound still succeeds. The department
+  never fails the delivery;
+- accompanied by an open Case whose `agent_id` is the anchor, exactly as a regular conversation.
+
+**No turn.** `receive_from_channel` writes the `inbox` row with `processed_at = now` when the routing is
+`NoAssistant`. The deduplication key `(integration_id, external_message_id)` does not change: a redelivery still
+answers `Duplicate`. Because `list_pending` selects only `processed_at IS NULL`, the dispatcher never picks the
+item up and no turn is created. The intake still publishes `message.created` and `conversation.updated`, the same
+messages and events as a channel with an assistant.
+
+**Existing conversations.** An `open` or `transferred` conversation of the same integration and contact is reused;
+the message is appended normally and a human attendant can take over, answer, transfer, close and reopen it. A
+message typed on the device (`receive_from_device`) keeps the conversation `transferred`, with the same echo guard
+and `device_takeover` audit as before.
+
+**Reopening and guards.** Closing a conversation and receiving the next customer message reopens it as
+`transferred` with no assignee and reopens its Case, without a turn. A manual reopen of a `closed` anchor
+conversation does the same. The manual reopen of an anchor conversation that is not `closed` and the `handback`
+route (`assume_audited(false)`) are refused with `409 conversation_without_assistant`
+(`DomainError::ConversationWithoutAssistant`): nothing changes in the conversation row, the audit log or the
+events. Takeover, human replies and close remain available.
+
+**Defense in the turn engine.** `TurnEngine::run` (`crates/poph-agent/src/turn/mod.rs`) checks whether the
+conversation's agent is reserved and, when it is, finishes without calling the model or the tools and without
+recording a response. The normal intake already avoids this path because the inbox item is processed on insert.
+
+**Operation counters.** The `ai.by_agent` split of the Operation snapshot excludes reserved agents, so the hidden
+anchor never appears as an assistant with open conversations.
+
+Proof: `crates/poph-store/tests/no_assistant_inbound.rs` (queue state, department fallback, no department, reuse,
+duplicate, assistant regression, handback and reopen guards, reopen on customer message and manual reopen, close
+without Case, operation counter, queue filter), `crates/poph-store/tests/device_message.rs` (device message on a
+channel without an assistant), `crates/poph-store/tests/auto_close.rs` (a waiting customer stays),
+`crates/poph-server/tests/webhook_evolution.rs` (real webhook payload), `crates/poph-server/tests/turn_whatsapp.rs`
+(dispatcher with a counting model stub: zero calls on the assistant-less channel, the assistant channel
+still replies) and `crates/poph-server/tests/conversations_inbox.rs` (`handback` 409 and the human workflow).

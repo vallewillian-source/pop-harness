@@ -86,6 +86,7 @@ pub fn run_with(args: &[String], paths: (PathBuf, PathBuf)) -> Result<(), String
             NewDeviceMessage {
                 integration_id: integration,
                 agent_id: agent,
+                routing: poph_store::InboundRouting::Assistant,
                 channel: "whatsapp".to_owned(),
                 peer,
                 external_id,

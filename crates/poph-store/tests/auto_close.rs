@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use poph_store::{
-    Agent, Conversation, ConversationStatus, NewAgent, NewConversation, NewOrg, Org,
-    REASON_CLOSING_INACTIVITY, Store, StoreError,
+    Agent, Conversation, ConversationStatus, InboundRouting, NewAgent, NewChannelInboxItem,
+    NewConversation, NewOrg, Org, REASON_CLOSING_INACTIVITY, Store, StoreError,
 };
 use poph_types::{ConversationId, DomainError, OrgId};
 use rusqlite::{Connection, params};
@@ -1071,4 +1071,52 @@ fn load_selection_and_close_within_budget() {
         close_max_ms <= 50.0,
         "close must stay within 50 ms, got {close_max_ms:.1} ms"
     );
+}
+
+#[test]
+fn no_assistant_waiting_customer_stays() {
+    let scenario = Scenario::new("no-assistant-waiting");
+    let org = scenario.org("no-assistant-waiting");
+    let channel = scenario
+        .store()
+        .create_org_integration(
+            org.id,
+            None,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            serde_json::json!({}),
+            None,
+        )
+        .expect("creates the channel without an assistant");
+    let integration: poph_types::IntegrationId = channel.id.parse().expect("integration id");
+    scenario.set_now(CUSTOMER_AT);
+    let received = scenario
+        .store()
+        .inbox()
+        .receive_from_channel(
+            org.id,
+            NewChannelInboxItem {
+                integration_id: integration,
+                agent_id: channel.agent_id,
+                routing: InboundRouting::NoAssistant { department: None },
+                channel: "whatsapp".to_owned(),
+                external_id: "MSG-NO-CLOSE".to_owned(),
+                peer: "5511999990000".to_owned(),
+                event_json: "{}".to_owned(),
+                text: "hello".to_owned(),
+                attachments: Vec::new(),
+                customer_name: None,
+            },
+        )
+        .expect("receives the customer message");
+    scenario.set_now(NOW);
+    let conversation = received.message.conversation_id;
+    assert_eq!(scenario.status_of(org.id, conversation), "transferred");
+    assert!(
+        !scenario
+            .candidates(org.id, &whatsapp_channels(), 50)
+            .contains(&conversation)
+    );
+    assert!(!scenario.close_inactive(org.id, conversation));
+    assert_eq!(scenario.status_of(org.id, conversation), "transferred");
 }

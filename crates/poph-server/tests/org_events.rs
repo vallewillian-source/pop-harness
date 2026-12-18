@@ -604,6 +604,7 @@ async fn reaction_events_follow_conversation_visibility() {
             NewChannelInboxItem {
                 integration_id: integration,
                 agent_id: agent.id,
+                routing: poph_store::InboundRouting::Assistant,
                 channel: "whatsapp".to_owned(),
                 external_id: "MSG-SSE-1".to_owned(),
                 peer: peer.to_owned(),
@@ -751,6 +752,7 @@ async fn every_inbox_writer_publishes_its_events() {
             NewChannelInboxItem {
                 integration_id: integration,
                 agent_id: agent.id,
+                routing: poph_store::InboundRouting::Assistant,
                 channel: "whatsapp".to_owned(),
                 external_id: "channel-1".to_owned(),
                 peer: "5511".to_owned(),
@@ -835,6 +837,7 @@ async fn every_inbox_writer_publishes_its_events() {
             NewDeviceMessage {
                 integration_id: integration,
                 agent_id: agent.id,
+                routing: poph_store::InboundRouting::Assistant,
                 channel: "whatsapp".to_owned(),
                 peer: "5512".to_owned(),
                 external_id: "device-1".to_owned(),

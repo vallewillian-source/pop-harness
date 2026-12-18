@@ -751,6 +751,7 @@ async fn agent_closing_and_next_message_reopens_case() {
     let input = |id: &str| poph_store::NewChannelInboxItem {
         integration_id: integration,
         agent_id: c.agent,
+        routing: poph_store::InboundRouting::Assistant,
         channel: "whatsapp".into(),
         external_id: id.into(),
         peer: "5511999990001".into(),

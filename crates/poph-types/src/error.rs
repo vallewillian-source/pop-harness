@@ -68,6 +68,9 @@ pub enum DomainError {
     #[error("conversation {id} is closed: the customer's next message opens another one")]
     ConversationClosed { id: String },
 
+    #[error("conversation {id} has no assistant: it stays in the department queue")]
+    ConversationWithoutAssistant { id: String },
+
     #[error("the stored structure of flow {flow} does not match the text: {reason}")]
     IrDivergent { flow: String, reason: String },
 
@@ -104,6 +107,7 @@ impl DomainError {
             DomainError::InvalidFields { .. } => "invalid_fields",
             DomainError::InvalidStepFields { .. } => "invalid_fields",
             DomainError::ConversationClosed { .. } => "conversation_closed",
+            DomainError::ConversationWithoutAssistant { .. } => "conversation_without_assistant",
             DomainError::IrDivergent { .. } => "ir_divergent",
             DomainError::FlowLimitPerAgent { .. } => "max_flows_per_agent",
             DomainError::InvalidRule { .. } => "invalid_rule",
@@ -124,6 +128,7 @@ impl DomainError {
             | DomainError::ExecutionAlreadyActive { .. }
             | DomainError::InvalidAction { .. }
             | DomainError::ConversationClosed { .. }
+            | DomainError::ConversationWithoutAssistant { .. }
             | DomainError::IrDivergent { .. }
             | DomainError::FlowLimitPerAgent { .. } => 409,
             DomainError::InvalidFields { .. } | DomainError::InvalidStepFields { .. } => 400,
@@ -182,6 +187,13 @@ mod tests {
                     id: "conversation-1".to_owned(),
                 },
                 "conversation_closed",
+                409,
+            ),
+            (
+                DomainError::ConversationWithoutAssistant {
+                    id: "conversation-1".to_owned(),
+                },
+                "conversation_without_assistant",
                 409,
             ),
             (
