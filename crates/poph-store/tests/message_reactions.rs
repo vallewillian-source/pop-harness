@@ -14,7 +14,7 @@ use poph_store::{
     ReactionChatScope, ReactionSource, ReactorKind, ReceivedFromDevice, Store, TimestampPrecision,
     file_version,
 };
-use poph_types::{AgentId, ConversationId, IntegrationId, MessageId, OrgId, TurnId};
+use poph_types::{AgentId, ConversationId, IntegrationId, MessageId, OrgId};
 
 #[path = "../examples/seed_self_fixture.rs"]
 mod seed;
@@ -152,6 +152,7 @@ fn device(store: &Store, ready: &Ready, peer: &str, external_id: &str) -> Receiv
             NewDeviceMessage {
                 integration_id: ready.integration,
                 agent_id: ready.agent,
+                routing: poph_store::InboundRouting::Assistant,
                 channel: "whatsapp".to_owned(),
                 peer: peer.to_owned(),
                 external_id: external_id.to_owned(),
@@ -193,6 +194,7 @@ fn channel(
             NewChannelInboxItem {
                 integration_id: ready.integration,
                 agent_id: ready.agent,
+                routing: poph_store::InboundRouting::Assistant,
                 channel: "whatsapp".to_owned(),
                 external_id: external_id.to_owned(),
                 peer: peer.to_owned(),
@@ -946,6 +948,7 @@ fn device_with(
             NewDeviceMessage {
                 integration_id: integration,
                 agent_id: agent,
+                routing: poph_store::InboundRouting::Assistant,
                 channel: "whatsapp".to_owned(),
                 peer: peer.to_owned(),
                 external_id: external_id.to_owned(),
@@ -2324,6 +2327,7 @@ fn refs_are_recorded_on_every_path_that_knows_a_whatsapp_id() {
             NewChannelInboxItem {
                 integration_id: ready.integration,
                 agent_id: ready.agent,
+                routing: poph_store::InboundRouting::Assistant,
                 channel: "cli".to_owned(),
                 external_id: "MSG-SITE".to_owned(),
                 peer: "site-peer".to_owned(),
@@ -2367,7 +2371,11 @@ fn refs_are_recorded_on_every_path_that_knows_a_whatsapp_id() {
     drop(conn);
 
     let chat = conversation(store, &ready, "5511888880000");
-    let turn = TurnId::generate();
+    let turn = store
+        .turns()
+        .start(ready.org, chat.id, None)
+        .expect("starts the turn")
+        .id;
     let (_, file_item) = store
         .outbox()
         .enqueue(
@@ -2916,7 +2924,11 @@ fn target_for_returns_the_first_ref_on_every_path_and_none_without_one() {
     assert!(target.from_me);
 
     let chat = conversation(store, &ready, "5511888880000");
-    let turn = TurnId::generate();
+    let turn = store
+        .turns()
+        .start(ready.org, chat.id, None)
+        .expect("starts the turn")
+        .id;
     let (reply, reply_item) = store
         .messages()
         .write_with_output(

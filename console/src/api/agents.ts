@@ -33,6 +33,42 @@ export type Agent = {
     updated_at: number;
 };
 
+export function patchAgentAvatar(
+    agent: Agent,
+    version: string | null,
+    borderColor: string | null,
+): Agent {
+    const nextVersion = version === null || version === "" ? null : version;
+    const nextColor = borderColor === null || borderColor === "" ? null : borderColor;
+    if (
+        (agent.avatar_version ?? null) === nextVersion &&
+        (agent.avatar_border_color ?? null) === nextColor
+    ) {
+        return agent;
+    }
+    return {
+        ...agent,
+        avatar_version: nextVersion,
+        avatar_border_color: nextColor,
+    };
+}
+
+export function patchAgentsAvatars(
+    agents: Agent[],
+    agentId: string,
+    version: string | null,
+    borderColor: string | null,
+): Agent[] {
+    let changed = false;
+    const next = agents.map((agent) => {
+        if (agent.id !== agentId) return agent;
+        const patched = patchAgentAvatar(agent, version, borderColor);
+        if (patched !== agent) changed = true;
+        return patched;
+    });
+    return changed ? next : agents;
+}
+
 export async function listAgents(org: string): Promise<Agent[]> {
     const response = await request<{ items: Agent[]; next_cursor?: string | null }>(
         `/admin/v1/orgs/${encodeURIComponent(org)}/agents?limit=${LIMIT_AGENTS}`,

@@ -3,11 +3,12 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use poph_store::{
-    ConversationStatus, NewAgent, NewChannelInboxItem, NewConversation, NewDeviceMessage, NewOrg,
-    Origin, Received, Store,
+    ConversationStatus, InboundRouting, NewAgent, NewChannelInboxItem, NewConversation,
+    NewDepartment, NewDeviceMessage, NewOrg, Origin, Received, Store,
 };
-use poph_types::{AgentId, IntegrationId, OrgId, TurnId};
+use poph_types::{AgentId, IntegrationId, OrgId};
 use rusqlite::Connection;
+use serde_json::json;
 
 struct Scenario {
     folder: PathBuf,
@@ -87,6 +88,7 @@ fn fresh(ready: &OrgReady, external_id: &str, text: &str) -> NewDeviceMessage {
     NewDeviceMessage {
         integration_id: ready.integration,
         agent_id: ready.agent,
+        routing: poph_store::InboundRouting::Assistant,
         channel: "whatsapp".to_owned(),
         peer: "5511999990000".to_owned(),
         external_id: external_id.to_owned(),
@@ -361,6 +363,7 @@ fn device_message_on_closed_with_sending_outbox_is_echo_and_records_nothing() {
             NewChannelInboxItem {
                 integration_id: ready.integration,
                 agent_id: ready.agent,
+                routing: poph_store::InboundRouting::Assistant,
                 channel: "whatsapp".to_owned(),
                 external_id: "MSG-AP-9".to_owned(),
                 peer: "5511999990000".to_owned(),
@@ -372,7 +375,11 @@ fn device_message_on_closed_with_sending_outbox_is_echo_and_records_nothing() {
         )
         .expect("customer message");
     let conversation = first.message.conversation_id;
-    let turn = TurnId::generate();
+    let turn = store
+        .turns()
+        .start(ready.org, conversation, Some(ready.agent))
+        .expect("starts the turn")
+        .id;
     let output = store
         .messages()
         .write_with_output(
@@ -462,6 +469,78 @@ fn device_message_on_closed_with_sending_outbox_is_echo_and_records_nothing() {
 }
 
 #[test]
+fn device_message_on_no_assistant_channel_keeps_transferred() {
+    let scenario = Scenario::new("no-assistant");
+    let store = scenario.store();
+    let ready = org_ready(store, "device-no-assistant");
+    let department = store
+        .departments()
+        .create(
+            ready.org,
+            NewDepartment {
+                name: "Support".to_owned(),
+                description: String::new(),
+            },
+        )
+        .expect("creates the department");
+    let channel = store
+        .create_org_integration(
+            ready.org,
+            None,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({ "department_id": department.id.to_string() }),
+            None,
+        )
+        .expect("creates the channel without an assistant");
+    let integration: IntegrationId = channel.id.parse().expect("integration id");
+
+    let received = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            NewDeviceMessage {
+                integration_id: integration,
+                agent_id: channel.agent_id,
+                routing: InboundRouting::NoAssistant {
+                    department: Some(department.id),
+                },
+                channel: "whatsapp".to_owned(),
+                peer: "5511999990000".to_owned(),
+                external_id: "MSG-AP-NO-1".to_owned(),
+                text: "typed on the phone".to_owned(),
+            },
+        )
+        .expect("records the device message");
+
+    assert_eq!(received.situation, Received::New);
+    assert_eq!(received.message.direction.as_text(), "out");
+    assert_eq!(received.message.origin, Origin::Device);
+    let conversation = store
+        .conversations()
+        .get(ready.org, received.conversation)
+        .expect("reads the conversation");
+    assert_eq!(conversation.status, ConversationStatus::Transferred);
+    assert_eq!(conversation.agent_id, channel.agent_id);
+    assert_eq!(conversation.target_department, Some(department.id));
+    let assignment = store
+        .conversations()
+        .assignments(ready.org, &[received.conversation])
+        .expect("reads the assignment")
+        .remove(&received.conversation)
+        .expect("the conversation has an assignment row");
+    assert_eq!(assignment.assignee_id, None);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM inbox"), 0);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM outbox"), 0);
+    let case = store
+        .cases()
+        .by_conversation(ready.org, received.conversation)
+        .expect("reads the case")
+        .expect("the case is opened");
+    assert_eq!(case.agent_id, channel.agent_id);
+}
+
+#[test]
 fn failure_in_audit_leaves_nothing_stored() {
     let scenario = Scenario::new("failure");
     let store = scenario.store();
@@ -513,7 +592,11 @@ fn sent_with_external_id_recognizes_only_id_of_confirmed_send() {
         )
         .expect("device message");
 
-    let turn = TurnId::generate();
+    let turn = store
+        .turns()
+        .start(ready.org, received.conversation, Some(ready.agent))
+        .expect("starts the turn")
+        .id;
     let output = store
         .messages()
         .write_with_output(
@@ -595,7 +678,11 @@ fn seed_closed_with_outbox(
             },
         )
         .expect("creates the conversation");
-    let turn = TurnId::generate();
+    let turn = store
+        .turns()
+        .start(ready.org, conversation.id, Some(agent))
+        .expect("starts the turn")
+        .id;
     let output = store
         .messages()
         .write_with_output(

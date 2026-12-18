@@ -796,6 +796,12 @@ impl TurnEngine {
                 "the site conversation requires its own execution".to_owned(),
             ));
         }
+        if self.store.agents().is_reserved(org, agent_id)? {
+            let reason = format!(
+                "reserved agent ({agent_id}): a channel without an assistant does not open a turn"
+            );
+            return self.finish_skipped(org, conversation_id, Some(agent_id), reason, started_at);
+        }
         if self
             .cancellation
             .as_ref()

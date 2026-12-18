@@ -178,6 +178,11 @@ impl ApiError {
             DomainError::AgentInactive { id, status } => Self::conflict(format!(
                 "agent `{id}` is {status}: it does not open a new turn"
             )),
+            DomainError::ConversationWithoutAssistant { .. } => Self::new(
+                StatusCode::CONFLICT,
+                "conversation_without_assistant",
+                error.to_string(),
+            ),
             other => Self::from_domain_code(other),
         }
     }

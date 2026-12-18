@@ -1,14 +1,15 @@
-use poph_types::{AuditId, ConversationId, InboxId, IntegrationId, OrgId, OutboxId, TurnId};
+use poph_types::{
+    AuditId, ConversationId, DepartmentId, InboxId, IntegrationId, OrgId, OutboxId, TurnId,
+};
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{
-    AttachmentRecord, Direction, InboxItem, Message, NewChannelInboxItem, NewDeviceMessage,
-    NewInboxItem, NewInboxItemWithMessage, NewOutboxItem, Origin, OutboxItem, OutboxState,
-    Received, ReceivedFromDevice, ReceivedWithMessage, Role,
+    AttachmentRecord, Direction, InboundRouting, InboxItem, Message, NewChannelInboxItem,
+    NewDeviceMessage, NewInboxItem, NewInboxItemWithMessage, NewOutboxItem, Origin, OutboxItem,
+    OutboxState, Received, ReceivedFromDevice, ReceivedWithMessage, Role,
 };
-use crate::repos::column_id;
 use crate::repos::conversations::{
     AUTO_REOPEN_CHANNELS, ReopenOutcome, ReopenSource, reopen_conversation_conn, write_name_client,
 };
@@ -17,6 +18,7 @@ use crate::repos::org_events::{MessageEvent, publish_conversation, publish_messa
 use crate::repos::reactions::{
     NewChannelRef, channel_event_meta, conversation_chat, latest_chat_jid, write_channel_ref,
 };
+use crate::repos::{column_id, ensure_no_assistant_anchor};
 use poph_types::MessageId;
 
 const COLUMNS_ENTRY: &str = "id, org_id, integration_id, external_message_id, payload_json,
@@ -825,6 +827,7 @@ impl Inbox<'_> {
         let NewChannelInboxItem {
             integration_id,
             agent_id,
+            routing,
             channel,
             external_id,
             peer,
@@ -834,20 +837,25 @@ impl Inbox<'_> {
             customer_name: name_client,
         } = fresh;
         let text_integration = integration_id.to_string();
+        let processed_at = match routing {
+            InboundRouting::Assistant => None,
+            InboundRouting::NoAssistant { .. } => Some(now),
+        };
         self.0.write(move |conn| {
             let inseriu = conn
                 .execute(
                     "INSERT OR IGNORE INTO inbox
                         (id, org_id, integration_id, external_message_id, payload_json,
                          received_at, processed_at, attempts, last_error)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, 0, NULL)",
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, NULL)",
                     params![
                         id_entry.to_string(),
                         &text_org,
                         &text_integration,
                         &external_id,
                         &event_json,
-                        now
+                        now,
+                        processed_at
                     ],
                 )
                 .map_err(StoreError::from)?;
@@ -882,6 +890,7 @@ impl Inbox<'_> {
                 &text_org,
                 &text_integration,
                 &agent_id.to_string(),
+                routing,
                 &channel,
                 &peer,
                 now,
@@ -1012,7 +1021,7 @@ impl Inbox<'_> {
                     external_id,
                     event_json,
                     received_at: now,
-                    processed_at: None,
+                    processed_at,
                     attempts: 0,
                     last_error: None,
                 },
@@ -1030,6 +1039,7 @@ impl Inbox<'_> {
         let NewDeviceMessage {
             integration_id,
             agent_id,
+            routing,
             channel,
             peer,
             external_id,
@@ -1077,6 +1087,7 @@ impl Inbox<'_> {
                 &text_org,
                 &text_integration,
                 &text_agent,
+                routing,
                 &channel,
                 &peer,
                 now,
@@ -1272,11 +1283,16 @@ fn conversation_from_contact(
     org: &str,
     integration: &str,
     agent: &str,
+    routing: InboundRouting,
     channel: &str,
     peer: &str,
     now: i64,
     source: ReopenSource<'_>,
 ) -> TransitionOutcome<(String, ContactResolution)> {
+    let agent = match routing {
+        InboundRouting::Assistant => agent.to_owned(),
+        InboundRouting::NoAssistant { .. } => ensure_no_assistant_anchor(conn, org, now)?,
+    };
     let existing: Option<String> = conn
         .query_row(
             "SELECT id FROM conversations
@@ -1324,20 +1340,64 @@ fn conversation_from_contact(
         }
     }
     let id = ConversationId::generate().to_string();
-    conn.execute(
-        "INSERT INTO conversations
-            (id, org_id, agent_id, integration_id, channel, external_peer, status,
-             target_department_id, summary, version, created_at, updated_at,
-             last_message_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'open',
-             (SELECT default_department_id FROM agents
-               WHERE org_id = ?2 AND id = ?3),
-             NULL, 1, ?7, ?7, NULL)",
-        params![&id, org, agent, integration, channel, peer, now],
-    )
-    .map_err(StoreError::from)?;
-    super::cases::create_case_for_conversation(conn, org, &id, agent, channel, Some(peer), now)?;
+    match routing {
+        InboundRouting::Assistant => {
+            conn.execute(
+                "INSERT INTO conversations
+                    (id, org_id, agent_id, integration_id, channel, external_peer, status,
+                     target_department_id, summary, version, created_at, updated_at,
+                     last_message_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'open',
+                     (SELECT default_department_id FROM agents
+                       WHERE org_id = ?2 AND id = ?3),
+                     NULL, 1, ?7, ?7, NULL)",
+                params![&id, org, &agent, integration, channel, peer, now],
+            )
+            .map_err(StoreError::from)?;
+        }
+        InboundRouting::NoAssistant { department } => {
+            let target_department = active_department(conn, org, department)?;
+            conn.execute(
+                "INSERT INTO conversations
+                    (id, org_id, agent_id, integration_id, channel, external_peer, status,
+                     target_department_id, summary, version, created_at, updated_at,
+                     last_message_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'transferred', ?7, NULL, 1, ?8, ?8, NULL)",
+                params![
+                    &id,
+                    org,
+                    &agent,
+                    integration,
+                    channel,
+                    peer,
+                    target_department.map(|id| id.to_string()),
+                    now
+                ],
+            )
+            .map_err(StoreError::from)?;
+        }
+    }
+    super::cases::create_case_for_conversation(conn, org, &id, &agent, channel, Some(peer), now)?;
     Ok((id, ContactResolution::Created))
+}
+
+fn active_department(
+    conn: &rusqlite::Connection,
+    org: &str,
+    department: Option<DepartmentId>,
+) -> TransitionOutcome<Option<DepartmentId>> {
+    let Some(department) = department else {
+        return Ok(None);
+    };
+    let active: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM departments
+                            WHERE org_id = ?1 AND id = ?2 AND status = 'active')",
+            params![org, department.to_string()],
+            |row| row.get(0),
+        )
+        .map_err(StoreError::from)?;
+    Ok(active.then_some(department))
 }
 
 fn has_pending_or_sending_outbox(

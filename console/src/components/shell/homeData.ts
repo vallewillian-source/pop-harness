@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getOrg } from "../../api/orgs";
-import { listAgents, type Agent } from "../../api/agents";
+import { listAgents, patchAgentsAvatars, type Agent } from "../../api/agents";
+import { ORG_EVENT_AGENT_AVATAR, parseAgentAvatarEvent } from "../../api/events";
+import { invalidateAgentAvatar } from "../../api/agentAvatars";
+import { useOrgEvents } from "../../hooks/useOrgEvents";
 import { listGroups, type KnowledgeGroup } from "../../api/knowledge";
 import { listProducts, type Product } from "../../api/products";
 import { listIntegrations, type Integration } from "../../api/integrations";
@@ -257,6 +260,7 @@ export function integrationPhone(item: Integration): string | undefined {
 const CACHE_MS = 15_000;
 const values = new Map<string, { data: HomeData; at: number }>();
 const pending = new Map<string, Promise<HomeData>>();
+const subscribers = new Set<(orgId: string) => void>();
 
 type ConversationTurnListItem = {
     state: string;
@@ -351,6 +355,21 @@ export function homeData(orgId: string): Promise<HomeData> {
     return request;
 }
 
+export function patchHomeAgentAvatar(
+    orgId: string,
+    agentId: string,
+    version: string | null,
+    borderColor: string | null,
+): boolean {
+    const cached = values.get(orgId);
+    if (cached === undefined) return false;
+    const agents = patchAgentsAvatars(cached.data.agents, agentId, version, borderColor);
+    if (agents === cached.data.agents) return false;
+    values.set(orgId, { data: { ...cached.data, agents }, at: cached.at });
+    for (const listener of [...subscribers]) listener(orgId);
+    return true;
+}
+
 export function invalidateHomeData(orgId?: string): void {
     if (orgId) {
         values.delete(orgId);
@@ -411,6 +430,30 @@ export function useHomeData(orgId: string): UseHomeData {
             current = false;
         };
     }, [orgId, tick]);
+
+    useEffect(() => {
+        if (!orgId) return;
+        const listener = (changedOrgId: string) => {
+            if (changedOrgId !== orgId) return;
+            const cached = values.get(orgId);
+            if (cached !== undefined) setData(cached.data);
+        };
+        subscribers.add(listener);
+        return () => {
+            subscribers.delete(listener);
+        };
+    }, [orgId]);
+
+    useOrgEvents(orgId || null, {
+        loadUnread: false,
+        onEvent: (event) => {
+            if (event.kind !== ORG_EVENT_AGENT_AVATAR) return;
+            const ref = parseAgentAvatarEvent(event);
+            if (ref === null) return;
+            invalidateAgentAvatar(orgId, ref.agentId);
+            patchHomeAgentAvatar(orgId, ref.agentId, ref.avatarVersion, ref.avatarBorderColor);
+        },
+    });
 
     const reload = useCallback(() => {
         invalidateHomeData(orgId);

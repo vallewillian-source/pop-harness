@@ -5776,6 +5776,7 @@ async fn message_after_closure_reopens_conversation() {
     let entry = |external_id: &str| poph_store::NewChannelInboxItem {
         integration_id: integration,
         agent_id: agent.id,
+        routing: poph_store::InboundRouting::Assistant,
         channel: "whatsapp".to_owned(),
         external_id: external_id.to_owned(),
         peer: "5521999990000".to_owned(),

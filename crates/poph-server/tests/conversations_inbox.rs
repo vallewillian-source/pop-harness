@@ -12,12 +12,13 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_server::ServerState;
 use poph_store::{
-    Agent, Conversation, Direction, HumanMessageOutcome, Message, NewAgent, NewConversation,
-    NewDepartment, NewHumanMessage, NewMessage, NewOrg, Org, Origin, Page, Role, Store,
+    Agent, Conversation, Direction, HumanMessageOutcome, InboundRouting, Message, NewAgent,
+    NewChannelInboxItem, NewConversation, NewDepartment, NewHumanMessage, NewMessage, NewOrg, Org,
+    Origin, Page, Role, Store,
 };
 use poph_types::HarnessConfig;
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
-use poph_types::{AgentId, OrgId};
+use poph_types::{AgentId, IntegrationId, OrgId};
 use rand_core::OsRng;
 use reqwest::{Client, Method};
 use ring::signature::KeyPair as _;
@@ -297,6 +298,32 @@ async fn request(
     let mut call = client
         .request(method, format!("{base}{path}"))
         .bearer_auth(token);
+    if let Some(payload) = body {
+        call = call.json(&payload);
+    }
+    let response = call.send().await.expect("HTTP request");
+    let status = response.status();
+    let text = response.text().await.unwrap_or_default();
+    let json = serde_json::from_str(&text).unwrap_or(Value::Null);
+    Response { status, json, text }
+}
+
+async fn request_versioned(
+    base: &str,
+    method: Method,
+    path: &str,
+    token: &str,
+    version: u64,
+    body: Option<Value>,
+) -> Response {
+    let client = Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .expect("HTTP client");
+    let mut call = client
+        .request(method, format!("{base}{path}"))
+        .bearer_auth(token)
+        .header("If-Match", version.to_string());
     if let Some(payload) = body {
         call = call.json(&payload);
     }
@@ -1222,6 +1249,188 @@ async fn historical_human_message_reads_with_the_profile_name() {
         Some("usr_local_owner".to_owned()),
         "the stored row is not rewritten on read"
     );
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn anchor_conversation_refuses_handback_and_works_with_a_human() {
+    let c = Scenario::new("anchor-handback");
+    let org = c.org("a", TENANT_A);
+    let (token, actor) = c.token(org.id, "ana");
+    let department = c
+        .store
+        .departments()
+        .create(
+            org.id,
+            NewDepartment {
+                name: "Support".to_owned(),
+                description: String::new(),
+            },
+        )
+        .expect("creates the department");
+    let channel = c
+        .store
+        .create_org_integration(
+            org.id,
+            None,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({ "department_id": department.id.to_string() }),
+            None,
+        )
+        .expect("creates the channel without an assistant");
+    let anchor = channel.agent_id;
+    let integration: IntegrationId = channel.id.parse().expect("integration id");
+    let received = c
+        .store
+        .inbox()
+        .receive_from_channel(
+            org.id,
+            NewChannelInboxItem {
+                integration_id: integration,
+                agent_id: anchor,
+                routing: InboundRouting::NoAssistant {
+                    department: Some(department.id),
+                },
+                channel: "whatsapp".to_owned(),
+                external_id: "MSG-ANCHOR-1".to_owned(),
+                peer: "5511".to_owned(),
+                event_json: "{}".to_owned(),
+                text: "hello".to_owned(),
+                attachments: Vec::new(),
+                customer_name: None,
+            },
+        )
+        .expect("receives the customer message");
+    let conversation = received.message.conversation_id;
+    assert_eq!(
+        c.store
+            .conversations()
+            .get(org.id, conversation)
+            .expect("reads the conversation")
+            .agent_id,
+        anchor
+    );
+    let (base, disable) = serve(c.state()).await;
+
+    let refused = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, conversation, "handback"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(
+        refused.status,
+        reqwest::StatusCode::CONFLICT,
+        "{}",
+        refused.text
+    );
+    assert_eq!(refused.json["code"], "conversation_without_assistant");
+    assert_eq!(
+        c.count(
+            "SELECT count(*) FROM audit_log WHERE action = 'handback' AND entity_id = ?1",
+            &conversation.to_string()
+        ),
+        0
+    );
+
+    let taken = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, conversation, "takeover"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(taken.status, reqwest::StatusCode::OK, "{}", taken.text);
+    assert_eq!(taken.json["status"], "transferred");
+    assert_eq!(taken.json["assignee_id"], actor);
+    let before = c
+        .store
+        .conversations()
+        .get(org.id, conversation)
+        .expect("reads the conversation");
+
+    let refused_after_takeover = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, conversation, "handback"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(
+        refused_after_takeover.status,
+        reqwest::StatusCode::CONFLICT,
+        "{}",
+        refused_after_takeover.text
+    );
+    assert_eq!(
+        refused_after_takeover.json["code"],
+        "conversation_without_assistant"
+    );
+    assert_eq!(
+        c.store
+            .conversations()
+            .get(org.id, conversation)
+            .expect("reads the conversation"),
+        before
+    );
+
+    let sent = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, conversation, "messages"),
+        &token,
+        Some(human_body("hello from Ana", "client-anchor-1")),
+    )
+    .await;
+    assert_eq!(sent.status, reqwest::StatusCode::CREATED, "{}", sent.text);
+    assert_eq!(sent.json["conversation"]["status"], "transferred");
+    assert_eq!(sent.json["conversation"]["assignee_id"], actor);
+
+    let current = c
+        .store
+        .conversations()
+        .get(org.id, conversation)
+        .expect("reads the conversation");
+    let closed = request_versioned(
+        &base,
+        Method::POST,
+        &action_path(org.id, conversation, "close"),
+        &token,
+        current.version,
+        None,
+    )
+    .await;
+    assert_eq!(closed.status, reqwest::StatusCode::OK, "{}", closed.text);
+    assert_eq!(closed.json["status"], "closed");
+
+    let closed_row = c
+        .store
+        .conversations()
+        .get(org.id, conversation)
+        .expect("reads the closed conversation");
+    let reopened = request_versioned(
+        &base,
+        Method::POST,
+        &action_path(org.id, conversation, "reopen"),
+        &token,
+        closed_row.version,
+        None,
+    )
+    .await;
+    assert_eq!(
+        reopened.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        reopened.text
+    );
+    assert_eq!(reopened.json["status"], "transferred");
+    assert_eq!(reopened.json["assignee_id"], Value::Null);
 
     let _ = disable.send(());
 }

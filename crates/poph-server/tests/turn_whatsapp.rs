@@ -22,8 +22,8 @@ use poph_server::ServerState;
 use poph_server::cipher::CipherKey;
 use poph_server::evolution::{EvolutionChannel, EvolutionRuntime};
 use poph_store::{
-    ConversationStatus, Direction, NewAgent, NewConversation, NewOrg, NewOutboxItem, Origin,
-    OutboxState, Page, Store, TurnState,
+    ConversationStatus, Direction, NewAgent, NewConversation, NewDepartment, NewOrg, NewOutboxItem,
+    Origin, OutboxState, Page, Store, TurnState,
 };
 use poph_types::{AgentId, ConversationId, HarnessConfig, IntegrationId, OrgId, Registry, Secret};
 use reqwest::Client;
@@ -300,9 +300,22 @@ impl Scenario {
         enable_turn: bool,
         options: FlowOptions,
     ) -> Server {
+        self.start_with_channels(scripts, enable_turn, options, Vec::new())
+            .await
+    }
+
+    async fn start_with_channels(
+        &self,
+        scripts: Vec<Script>,
+        enable_turn: bool,
+        options: FlowOptions,
+        extra_channels: Vec<EvolutionChannel>,
+    ) -> Server {
+        let mut channels = vec![self.channel()];
+        channels.extend(extra_channels);
         let state = ServerState::new(Arc::clone(&self.store), HarnessConfig::default())
             .expect("server state")
-            .with_evolution_channels(vec![self.channel()]);
+            .with_evolution_channels(channels);
         let (state, llm) = if enable_turn {
             let (flow, llm) = self.flow(&state.registry, scripts, options);
             (state.with_turn(flow, Duration::from_millis(20)), Some(llm))
@@ -1125,6 +1138,7 @@ async fn interrupted_turn_after_crash_resumes_once_on_start() {
             poph_store::NewChannelInboxItem {
                 integration_id: scenario.integration,
                 agent_id: scenario.agent,
+                routing: poph_store::InboundRouting::Assistant,
                 channel: "whatsapp".to_owned(),
                 external_id: "MSG-QUEDA-TURNO".to_owned(),
                 peer: PHONE.to_owned(),
@@ -1396,5 +1410,142 @@ async fn database_channel_without_declared_instance_replies_through_evolution() 
     assert_eq!(turns[0].state, TurnState::Completed);
     assert_eq!(scenario.stored_replies(), vec![REPLY.to_owned()]);
 
+    server.disable().await;
+}
+
+#[tokio::test]
+async fn no_assistant_channel_gets_zero_model_calls_while_assistant_channel_replies() {
+    let scenario = Scenario::new("no-assistant-zero-llm").await;
+    let department = scenario
+        .store
+        .departments()
+        .create(
+            scenario.org,
+            NewDepartment {
+                name: "Support".to_owned(),
+                description: String::new(),
+            },
+        )
+        .expect("creates the department");
+    let channel = scenario
+        .store
+        .create_org_integration(
+            scenario.org,
+            None,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({ "department_id": department.id.to_string() }),
+            None,
+        )
+        .expect("creates the channel without an assistant");
+    let no_assistant_integration: IntegrationId =
+        channel.id.parse().expect("no assistant integration id");
+    let client = EvolutionClient::new(
+        ConfigEvolution::new(
+            scenario.url_evo.clone(),
+            "without-assistant",
+            Secret::new(EVO_KEY.to_owned()),
+        )
+        .expect("fake Evolution configuration"),
+    )
+    .expect("fake Evolution client");
+    let no_assistant_channel = EvolutionChannel {
+        org: scenario.org,
+        instance: "without-assistant".to_owned(),
+        integration: no_assistant_integration,
+        secret: Some(Secret::new(SECRET.to_owned())),
+        client: Some(client),
+        attachment_limit: ATTACHMENT_CAP,
+    };
+    let server = scenario
+        .start_with_channels(
+            vec![response(REPLY)],
+            true,
+            FlowOptions::default(),
+            vec![no_assistant_channel],
+        )
+        .await;
+
+    for index in 0..3 {
+        let mut body = text_event(&format!("MSG-NO-ASSIST-{index}"), QUESTION);
+        body["instance"] = json!("without-assistant");
+        let (status, value) = server.webhook_to("without-assistant", SECRET, body).await;
+        assert_eq!(status, StatusCode::OK, "{value}");
+        assert_eq!(value["situation"], "new");
+    }
+    assert_eq!(
+        scenario.pending_inputs(),
+        0,
+        "no inbox item is left pending"
+    );
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    assert_eq!(
+        server.llm_received(),
+        0,
+        "no model call on the no-assistant channel"
+    );
+
+    let (status, _) = server
+        .webhook(text_event("MSG-ASSIST-REGRESSION", QUESTION))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    wait("the channel with an assistant still replies", || {
+        scenario.outputs(OutboxState::Sent) == 1
+    })
+    .await;
+    assert_eq!(
+        server.llm_received(),
+        1,
+        "only the assistant channel called the model"
+    );
+    let sends = scenario.evo.sends();
+    assert_eq!(sends.len(), 1);
+    assert!(sends[0].body.to_string().contains(REPLY));
+
+    let conn =
+        rusqlite::Connection::open(scenario.store.harness_path()).expect("opens the database");
+    let conversation_id: String = conn
+        .query_row(
+            "SELECT id FROM conversations WHERE org_id = ?1 AND integration_id = ?2",
+            rusqlite::params![
+                scenario.org.to_string(),
+                no_assistant_integration.to_string()
+            ],
+            |row| row.get(0),
+        )
+        .expect("the no-assistant conversation");
+    let turns: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM turns WHERE conversation_id = ?1",
+            [&conversation_id],
+            |row| row.get(0),
+        )
+        .expect("counts the turns");
+    assert_eq!(turns, 0);
+    let outbox: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM outbox WHERE conversation_id = ?1",
+            [&conversation_id],
+            |row| row.get(0),
+        )
+        .expect("counts the outbox");
+    assert_eq!(outbox, 0);
+    let inbox_pending: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM inbox
+              WHERE integration_id = ?1 AND processed_at IS NULL",
+            [no_assistant_integration.to_string()],
+            |row| row.get(0),
+        )
+        .expect("counts the pending inbox");
+    assert_eq!(inbox_pending, 0);
+    let status: String = conn
+        .query_row(
+            "SELECT status FROM conversations WHERE id = ?1",
+            [&conversation_id],
+            |row| row.get(0),
+        )
+        .expect("reads the status");
+    assert_eq!(status, "transferred");
     server.disable().await;
 }

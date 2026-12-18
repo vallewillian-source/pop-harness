@@ -15,7 +15,9 @@ use crate::repos::org_events::{
     EVENT_ASSIGNMENT_CHANGED, EVENT_CONVERSATION_UPDATED, EVENT_READ_UPDATED,
     write as write_org_event,
 };
-use crate::repos::{belongs, column_id, column_u64, conflict_or_missing, id_optional};
+use crate::repos::{
+    RESERVED_AGENT_SLUGS, belongs, column_id, column_u64, conflict_or_missing, id_optional,
+};
 
 const COLUMNS: &str = "id, org_id, agent_id, integration_id, channel, external_peer, status,
     target_department_id, summary, version, created_at, updated_at, last_message_at, client_name";
@@ -447,15 +449,16 @@ impl Conversations<'_> {
         let closed = ConversationStatus::Closed.as_text();
         let transferred = ConversationStatus::Transferred.as_text();
         self.0.write(move |conn| {
-            let current: Option<(i64, String, String)> = conn
+            let current: Option<(i64, String, String, String)> = conn
                 .query_row(
-                    "SELECT version, status, channel FROM conversations WHERE org_id = ?1 AND id = ?2",
+                    "SELECT version, status, channel, agent_id
+                       FROM conversations WHERE org_id = ?1 AND id = ?2",
                     params![text_org, text_id],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
                 )
                 .optional()
                 .map_err(StoreError::from)?;
-            let Some((version_current, situation, channel)) = current else {
+            let Some((version_current, situation, channel, agent_id)) = current else {
                 return super::require::<()>(None, "conversation", &text_id);
             };
             if version_current != expected_i64 {
@@ -495,6 +498,13 @@ impl Conversations<'_> {
                         },
                     )),
                 };
+            }
+            if agent_is_reserved(conn, &text_org, &agent_id)? {
+                return Err(StoreError::Domain(
+                    poph_types::DomainError::ConversationWithoutAssistant {
+                        id: text_id.clone(),
+                    },
+                ));
             }
             let changed = conn.execute("UPDATE conversations SET status='open', version=version+1, updated_at=?3 WHERE org_id=?1 AND id=?2 AND version=?4", params![text_org, text_id, now, expected_i64])?;
             if changed == 0 {
@@ -558,20 +568,27 @@ impl Conversations<'_> {
         })
         .to_string();
         self.0.write(move |conn| {
-            let situation: Option<String> = conn
+            let situation: Option<(String, String)> = conn
                 .query_row(
-                    "SELECT status FROM conversations WHERE org_id = ?1 AND id = ?2",
+                    "SELECT status, agent_id FROM conversations WHERE org_id = ?1 AND id = ?2",
                     params![text_org, text_id],
-                    |row| row.get(0),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .optional()
                 .map_err(StoreError::from)?;
-            let Some(situation) = situation else {
+            let Some((situation, agent_id)) = situation else {
                 return super::require::<()>(None, "conversation", &text_id);
             };
             if situation == closed {
                 return Err(StoreError::Domain(
                     poph_types::DomainError::ConversationClosed {
+                        id: text_id.clone(),
+                    },
+                ));
+            }
+            if !assume && agent_is_reserved(conn, &text_org, &agent_id)? {
+                return Err(StoreError::Domain(
+                    poph_types::DomainError::ConversationWithoutAssistant {
                         id: text_id.clone(),
                     },
                 ));
@@ -1449,13 +1466,19 @@ impl Conversations<'_> {
                      SELECT agent_id, COUNT(*) AS total
                        FROM conversations
                       WHERE {where_clause} AND status = 'open' AND assignee_id IS NULL
+                        AND agent_id NOT IN (
+                            SELECT id FROM agents
+                             WHERE org_id = ?1 AND slug IN (?{}, ?{})
+                        )
                       GROUP BY agent_id
                       ORDER BY total DESC, agent_id ASC
                       LIMIT ?{}
                     ) q
                LEFT JOIN agents a ON a.org_id = ?1 AND a.id = q.agent_id
               ORDER BY q.total DESC, q.agent_id ASC",
-            base_values.len() + 1
+            base_values.len() + 1,
+            base_values.len() + 2,
+            base_values.len() + 3
         );
         let channel_sql = "SELECT kind, status, connection_state
                              FROM integrations
@@ -1503,6 +1526,8 @@ impl Conversations<'_> {
             };
 
             let mut by_agent_values = base_values.clone();
+            by_agent_values.push(ValueSql::Text(RESERVED_AGENT_SLUGS[0].to_owned()));
+            by_agent_values.push(ValueSql::Text(RESERVED_AGENT_SLUGS[1].to_owned()));
             by_agent_values.push(ValueSql::Integer(OPERATION_AGENTS_LIMIT));
             let mut statement = conn.prepare(&by_agent_sql)?;
             let rows =
@@ -1870,7 +1895,7 @@ pub(crate) fn reopen_conversation_conn(
     now: i64,
     publish: bool,
 ) -> TransitionOutcome<ReopenOutcome> {
-    let (trigger, message_id, actor_kind, actor_id, final_status, final_assignee): (
+    let (trigger, message_id, actor_kind, actor_id, mut final_status, mut final_assignee): (
         &'static str,
         Option<&str>,
         &'static str,
@@ -1921,13 +1946,9 @@ pub(crate) fn reopen_conversation_conn(
             None,
         ),
     };
-    let final_assigned_at = match (&source, final_status) {
-        (ReopenSource::Human { .. }, ConversationStatus::Transferred) => Some(now),
-        _ => None,
-    };
-    let current: Option<(i64, String, String, Option<String>, i64)> = conn
+    let current: Option<(i64, String, String, Option<String>, i64, String)> = conn
         .query_row(
-            "SELECT version, status, channel, assignee_id, updated_at
+            "SELECT version, status, channel, assignee_id, updated_at, agent_id
                FROM conversations WHERE org_id = ?1 AND id = ?2",
             params![org, id],
             |row| {
@@ -1937,18 +1958,32 @@ pub(crate) fn reopen_conversation_conn(
                     row.get(2)?,
                     row.get(3)?,
                     row.get(4)?,
+                    row.get(5)?,
                 ))
             },
         )
         .optional()
         .map_err(StoreError::from)?;
-    let Some((version_current, situation, channel, previous_assignee, updated_at)) = current else {
+    let Some((version_current, situation, channel, previous_assignee, updated_at, agent_id)) =
+        current
+    else {
         return match source {
             ReopenSource::Manual { .. } => {
                 super::require::<ReopenOutcome>(None, "conversation", id)
             }
             _ => Ok(ReopenOutcome::NotReopened),
         };
+    };
+    if agent_is_reserved(conn, org, &agent_id)? {
+        final_status = ConversationStatus::Transferred;
+        final_assignee = match &source {
+            ReopenSource::Human { actor, .. } => Some((*actor).to_owned()),
+            _ => None,
+        };
+    }
+    let final_assigned_at = match (&source, final_status) {
+        (ReopenSource::Human { .. }, ConversationStatus::Transferred) => Some(now),
+        _ => None,
     };
     if let ReopenSource::Manual { expected, .. } = source {
         let expected_i64 = i64::try_from(expected).unwrap_or(i64::MAX);
@@ -2039,6 +2074,25 @@ pub(crate) fn reopen_conversation_conn(
         status: final_status,
         assignee_id: final_assignee,
     })
+}
+
+fn agent_is_reserved(
+    conn: &rusqlite::Connection,
+    org: &str,
+    agent_id: &str,
+) -> TransitionOutcome<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM agents
+                        WHERE org_id = ?1 AND id = ?2 AND slug IN (?3, ?4))",
+        params![
+            org,
+            agent_id,
+            RESERVED_AGENT_SLUGS[0],
+            RESERVED_AGENT_SLUGS[1]
+        ],
+        |row| row.get(0),
+    )
+    .map_err(StoreError::from)
 }
 
 pub(crate) fn close_conversation_conn(
