@@ -344,16 +344,7 @@ describe("EssentialChannels several numbers", () => {
 
 describe("EssentialChannels narrow layout", () => {
     it("moves the per-row actions into the row menu on narrow screens", async () => {
-        vi.stubGlobal("matchMedia", (query: string) => ({
-            matches: query.includes("max-width: 780px"),
-            media: query,
-            onchange: null,
-            addEventListener: vi.fn(),
-            removeEventListener: vi.fn(),
-            addListener: vi.fn(),
-            removeListener: vi.fn(),
-            dispatchEvent: vi.fn(),
-        }));
+        stubCompactViewport();
         const onManage = vi.fn();
         mount(
             [
@@ -373,4 +364,84 @@ describe("EssentialChannels narrow layout", () => {
         fireEvent.click(await screen.findByRole("menuitem", { name: "Manage" }));
         expect(onManage).toHaveBeenCalledWith(connection("int_1", "5521973900086"));
     });
+
+    it("keeps the department visible outside the hidden card hint", () => {
+        stubCompactViewport();
+        mount([
+            connection("int_1", "5521973900086"),
+            assistantLessConnection("int_less", "+5511977776666"),
+        ]);
+
+        const assistantLess = connectionRow("int_less");
+        const department = within(assistantLess).getByText("Department: Reception");
+        expect(department.className).toBe("poph-ch-card__connection-department");
+        expect(department.classList.contains("poph-ch-card__hint")).toBe(false);
+        expect(assistantLess.querySelector(".poph-ch-card__hint")).toBeNull();
+        expect(within(connectionRow("int_1")).queryByRole("button", { name: "Manage" })).toBeNull();
+        expect(within(assistantLess).queryByRole("button", { name: "Disconnect WhatsApp" })).toBeNull();
+        expect(
+            within(assistantLess).getByRole("button", { name: /actions/i }),
+        ).toBeInTheDocument();
+    });
 });
+
+describe("EssentialChannels multi-number row layout", () => {
+    it("gives the information column its own line before the per-row actions", () => {
+        mount([
+            connection("int_1", "5521973900086"),
+            connection("int_2", "+5511999999999"),
+            assistantLessConnection("int_less", "+5511977776666"),
+        ]);
+
+        const phones: Record<string, string> = {
+            int_1: "+55 (21) 97390-0086",
+            int_2: "+55 (11) 99999-9999",
+            int_less: "+55 (11) 97777-6666",
+        };
+        for (const [id, phoneText] of Object.entries(phones)) {
+            const row = connectionRow(id);
+            const top = row.querySelector(".poph-ch-card__connection-row");
+            const info = row.querySelector(".poph-ch-card__connection-info");
+            const actions = row.querySelector(".poph-ch-card__connection-actions");
+            expect(top).not.toBeNull();
+            expect(info?.parentElement).toBe(top);
+            expect(actions?.parentElement).toBe(row);
+            expect(top?.contains(actions ?? null)).toBe(false);
+            expect(info?.contains(actions ?? null)).toBe(false);
+            expect(top?.children).toHaveLength(1);
+            expect(Array.from(row.children).slice(0, 2)).toEqual([top, actions]);
+            expect(within(row).getByText(phoneText)).toBeInTheDocument();
+            expect(within(row).getByRole("button", { name: "Manage" })).toBeInTheDocument();
+            expect(
+                within(row).getByRole("button", { name: "Disconnect WhatsApp" }),
+            ).toBeInTheDocument();
+        }
+
+        expect(
+            within(connectionRow("int_2")).getByText("Example assistant"),
+        ).toBeInTheDocument();
+        expect(
+            within(connectionRow("int_less")).getByText("No assistant"),
+        ).toBeInTheDocument();
+        expect(
+            within(connectionRow("int_less")).getByText("Department: Reception"),
+        ).toBeInTheDocument();
+        const phone = connectionRow("int_1").querySelector(
+            ".poph-ch-card__connection-row .poph-ch-card__connection-phone",
+        );
+        expect(phone?.parentElement?.className).toBe("poph-ch-card__connection-info");
+    });
+});
+
+function stubCompactViewport() {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+        matches: query.includes("max-width: 780px"),
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+    }));
+}
