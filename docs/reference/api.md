@@ -766,6 +766,7 @@ No field that already existed changed name or type.
 | `agent_avatar_version` | text or `null` | Avatar version of the agent; `null` when the channel has no assistant. |
 | `agent_avatar_border_color` | text or `null` | Avatar border colour of the agent; `null` when the channel has no assistant. |
 | `matrix_room_id` | text or `null` | Id of the Matrix room of the conversation (`!…:server`). It only comes out when the room is `ready` **and** the Matrix module is on in the org. |
+| `channel_owner_actor_id` | text or `null` | `integrations.owner_actor_id` of the channel the conversation belongs to; `null` when the conversation has no integration or the channel has no member owner. |
 
 Rules of `matrix_room_id`:
 
@@ -1129,7 +1130,10 @@ attachment in one transaction.
 | DELETE | `…/push/subscriptions/{subscription_id}` | removes the subscription of the actor; `204`, `404` for another actor |
 
 The keys come from `POPH_VAPID_PRIVATE_KEY`, `POPH_VAPID_PUBLIC_KEY` and `POPH_VAPID_SUBJECT`. The notification
-carries the department and the channel, never the customer name or the text. The console runtime configuration
+carries the department and the channel, or only the channel when the conversation has no department, never the
+customer name or the text. The targets are the assignee, the owner of a member-owned channel, the members of the
+target department and the internal participants; another operator does not receive a push for a member-line
+conversation. The console runtime configuration
 `GET /admin/v1/ui-config` is public and outside the organization scope.
 
 ## Test chat of the Console

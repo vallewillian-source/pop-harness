@@ -6,6 +6,7 @@
 use poph_types::OrgId;
 use rusqlite::OptionalExtension;
 
+use super::conversations::member_line_sql;
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{NewOrgEvent, OrgEvent};
@@ -91,6 +92,7 @@ impl OrgEvents<'_> {
         let limit = i64::from(limit.clamp(1, LIMIT_EVENTS as u32));
         let viewer = viewer.map(str::to_owned);
         self.0.read(move |conn| {
+            let member = member_line_sql("c", "?3");
             let mut statement = conn.prepare(&format!(
                 "SELECT {COLUMNS_VISIBLE} FROM org_events e
                    LEFT JOIN conversations c ON c.org_id = e.org_id AND c.id = e.conversation_id
@@ -98,14 +100,18 @@ impl OrgEvents<'_> {
                     AND (?3 IS NULL
                          OR e.conversation_id IS NULL
                          OR c.assignee_id = ?3
-                         OR c.target_department_id IN (
-                              SELECT department_id FROM department_memberships
-                               WHERE org_id = ?1 AND actor_id = ?3)
-                         OR (c.channel = 'internal' AND EXISTS (
-                              SELECT 1 FROM conversation_participants p
-                               WHERE p.conversation_id = e.conversation_id
-                                 AND p.actor_id = ?3)))
-                  ORDER BY e.seq LIMIT ?4"
+                         OR {owned}
+                         OR (NOT {hidden}
+                             AND (c.target_department_id IN (
+                                      SELECT department_id FROM department_memberships
+                                       WHERE org_id = ?1 AND actor_id = ?3)
+                                  OR (c.channel = 'internal' AND EXISTS (
+                                      SELECT 1 FROM conversation_participants p
+                                       WHERE p.conversation_id = e.conversation_id
+                                         AND p.actor_id = ?3)))))
+                  ORDER BY e.seq LIMIT ?4",
+                owned = member.owned_by_actor,
+                hidden = member.owned_by_other,
             ))?;
             let rows = statement
                 .query_map(rusqlite::params![text_org, after, viewer, limit], event_row)?;

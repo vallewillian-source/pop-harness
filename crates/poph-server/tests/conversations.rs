@@ -16,7 +16,7 @@ use poph_store::{
     NewDepartment, NewMessage, NewOrg, Org, Origin, Role, Store,
 };
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
-use poph_types::{AgentId, DepartmentId, HarnessConfig, OrgId};
+use poph_types::{AgentId, DepartmentId, HarnessConfig, IntegrationId, OrgId};
 use rand_core::OsRng;
 use reqwest::Client;
 use ring::signature::KeyPair as _;
@@ -191,6 +191,10 @@ impl Scenario {
             .create(Some(org), label, &hash)
             .expect("creates the token");
         format!("poph_{}_{secret}", created.id)
+    }
+
+    fn external(&self, tenant: &str, subject: &str, roles: &[&str]) -> String {
+        self.signer.token(subject, tenant, roles)
     }
 
     fn agent(&self, org: &Org, slug: &str, name: &str) -> Agent {
@@ -1202,6 +1206,249 @@ async fn conversation_list_and_detail_hide_the_no_assistant_anchor() {
     );
     assert_eq!(assistant_detail.json["agent_id"], agent.id.to_string());
     assert_eq!(assistant_detail.json["agent_name"], "Attendant");
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn member_line_conversations_are_private_to_the_owner_and_assignee() {
+    let c = Scenario::new("member-privacy");
+    let org = c.org("a", TENANT_A);
+    let channel = c
+        .store
+        .create_org_integration(
+            org.id,
+            IntegrationOwner::Member("user:alice".to_owned()),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({}),
+            None,
+        )
+        .expect("creates the member-owned channel");
+    let integration: IntegrationId = channel.id.parse().expect("integration id");
+    let make = |peer: &str| {
+        c.store
+            .conversations()
+            .create(
+                org.id,
+                NewConversation {
+                    agent_id: channel.agent_id,
+                    integration_id: Some(integration),
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some(peer.to_owned()),
+                    target_department: None,
+                },
+            )
+            .expect("creates the conversation")
+    };
+    let owned = make("5511000000001");
+    let reassigned = make("5511000000002");
+    c.store
+        .conversations()
+        .assign_audited(
+            org.id,
+            owned.id,
+            Some("user:alice".to_owned()),
+            "user:manager".to_owned(),
+        )
+        .expect("assigns the owner");
+    c.store
+        .conversations()
+        .assign_audited(
+            org.id,
+            reassigned.id,
+            Some("user:bob".to_owned()),
+            "user:manager".to_owned(),
+        )
+        .expect("reassigns another operator");
+    let support = c.department(&org, "Support");
+    c.store
+        .department_memberships()
+        .replace(org.id, support.id, &["user:dave".to_owned()])
+        .expect("adds the department member");
+    let alice = c.external(TENANT_A, "alice", &["operator"]);
+    let bob = c.external(TENANT_A, "bob", &["operator"]);
+    let carol = c.external(TENANT_A, "carol", &["operator"]);
+    let dave = c.external(TENANT_A, "dave", &["operator"]);
+    let manager = c.external(TENANT_A, "manager", &["manager"]);
+    let org_token = c.token(org.id, "org");
+    let (base, disable) = serve(c.state()).await;
+    let show = |id: &Conversation| format!("/admin/v1/orgs/{}/conversations/{}", org.id, id.id);
+
+    for token in [&carol, &dave] {
+        for conversation in [&owned, &reassigned] {
+            let response = request(&base, &show(conversation), token).await;
+            assert_eq!(
+                response.status,
+                reqwest::StatusCode::NOT_FOUND,
+                "another operator reads no member-line conversation: {}",
+                response.text
+            );
+        }
+    }
+
+    let bob_reassigned = request(&base, &show(&reassigned), &bob).await;
+    assert_eq!(
+        bob_reassigned.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        bob_reassigned.text
+    );
+    assert_eq!(bob_reassigned.json["channel_owner_actor_id"], "user:alice");
+    let bob_owned = request(&base, &show(&owned), &bob).await;
+    assert_eq!(bob_owned.status, reqwest::StatusCode::NOT_FOUND);
+
+    for conversation in [&owned, &reassigned] {
+        let response = request(&base, &show(conversation), &alice).await;
+        assert_eq!(
+            response.status,
+            reqwest::StatusCode::OK,
+            "the channel owner reads every conversation of the channel: {}",
+            response.text
+        );
+        assert_eq!(response.json["channel_owner_actor_id"], "user:alice");
+    }
+
+    for token in [&manager, &org_token] {
+        for conversation in [&owned, &reassigned] {
+            let response = request(&base, &show(conversation), token).await;
+            assert_eq!(
+                response.status,
+                reqwest::StatusCode::OK,
+                "a manager and an org token read every member-line conversation: {}",
+                response.text
+            );
+        }
+    }
+
+    let carol_list = request(&base, &list_path(org.id, ""), &carol).await;
+    assert_eq!(carol_list.status, reqwest::StatusCode::OK);
+    assert!(
+        carol_list.json["items"]
+            .as_array()
+            .expect("items")
+            .is_empty()
+    );
+    assert_eq!(count(counts_of(&carol_list), "all"), 0);
+    assert_eq!(count(counts_of(&carol_list), "mine"), 0);
+
+    let dave_list = request(&base, &list_path(org.id, ""), &dave).await;
+    assert_eq!(dave_list.status, reqwest::StatusCode::OK);
+    assert!(
+        dave_list.json["items"]
+            .as_array()
+            .expect("items")
+            .is_empty()
+    );
+    assert_eq!(count(counts_of(&dave_list), "all"), 0);
+    assert_eq!(count(counts_of(&dave_list), "mine"), 0);
+
+    let bob_list = request(&base, &list_path(org.id, ""), &bob).await;
+    assert_eq!(bob_list.status, reqwest::StatusCode::OK);
+    assert_eq!(bob_list.json["items"].as_array().expect("items").len(), 1);
+    item_of(&bob_list, &reassigned.id.to_string());
+    assert_eq!(count(counts_of(&bob_list), "all"), 1);
+    assert_eq!(count(counts_of(&bob_list), "mine"), 1);
+
+    let alice_list = request(&base, &list_path(org.id, ""), &alice).await;
+    assert_eq!(alice_list.status, reqwest::StatusCode::OK);
+    assert_eq!(alice_list.json["items"].as_array().expect("items").len(), 2);
+    assert_eq!(
+        item_of(&alice_list, &reassigned.id.to_string())["channel_owner_actor_id"],
+        "user:alice"
+    );
+    assert_eq!(count(counts_of(&alice_list), "all"), 2);
+    assert_eq!(count(counts_of(&alice_list), "mine"), 1);
+
+    for token in [&manager, &org_token] {
+        let list = request(&base, &list_path(org.id, ""), token).await;
+        assert_eq!(list.status, reqwest::StatusCode::OK);
+        assert_eq!(list.json["items"].as_array().expect("items").len(), 2);
+        assert_eq!(count(counts_of(&list), "all"), 2);
+        assert_eq!(count(counts_of(&list), "mine"), 0);
+    }
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn conversation_json_reports_the_member_channel_owner() {
+    let c = Scenario::new("member-owner-field");
+    let org = c.org("a", TENANT_A);
+    let agent = c.agent(&org, "bia", "Bia Attendant");
+    let assistant_integration = c.integration(&org, &agent, "whatsapp", "active");
+    let assistant_integration: IntegrationId =
+        assistant_integration.parse().expect("integration id");
+    let assistant_conversation = c
+        .store
+        .conversations()
+        .create(
+            org.id,
+            NewConversation {
+                agent_id: agent.id,
+                integration_id: Some(assistant_integration),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511000000010".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("creates the assistant conversation");
+    let member_channel = c
+        .store
+        .create_org_integration(
+            org.id,
+            IntegrationOwner::Member("user:alice".to_owned()),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({}),
+            None,
+        )
+        .expect("creates the member-owned channel");
+    let member_integration: IntegrationId = member_channel.id.parse().expect("integration id");
+    let member_conversation = c
+        .store
+        .conversations()
+        .create(
+            org.id,
+            NewConversation {
+                agent_id: member_channel.agent_id,
+                integration_id: Some(member_integration),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511000000011".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("creates the member conversation");
+    let token = c.token(org.id, "org");
+    let (base, disable) = serve(c.state()).await;
+
+    for (conversation, expected) in [
+        (&assistant_conversation, Value::Null),
+        (&member_conversation, json!("user:alice")),
+    ] {
+        let detail = request(
+            &base,
+            &format!(
+                "/admin/v1/orgs/{}/conversations/{}",
+                org.id, conversation.id
+            ),
+            &token,
+        )
+        .await;
+        assert_eq!(detail.status, reqwest::StatusCode::OK, "{}", detail.text);
+        assert_eq!(detail.json["channel_owner_actor_id"], expected);
+    }
+
+    let list = request(&base, &list_path(org.id, ""), &token).await;
+    assert_eq!(list.status, reqwest::StatusCode::OK, "{}", list.text);
+    assert_eq!(
+        item_of(&list, &assistant_conversation.id.to_string())["channel_owner_actor_id"],
+        Value::Null
+    );
+    assert_eq!(
+        item_of(&list, &member_conversation.id.to_string())["channel_owner_actor_id"],
+        "user:alice"
+    );
 
     let _ = disable.send(());
 }

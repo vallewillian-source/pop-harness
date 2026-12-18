@@ -17,7 +17,7 @@ use axum::{
 use poph_store::{
     AttachmentRecord, AvatarKey, AvatarVersions, ConversationAssignment, ConversationLastMessage,
     ConversationStatus, Direction, FilterConversations, HumanMessage, HumanMessageOutcome,
-    NewHumanMessage, OrderConversations, Origin, Role,
+    MemberLineAccess, NewHumanMessage, OrderConversations, Origin, Role,
 };
 use poph_types::{
     AgentId, AttachmentId, ConversationId, DepartmentId, IntegrationId, MessageId, OrgId, Secret,
@@ -48,6 +48,7 @@ struct Complements {
     room: HashMap<ConversationId, String>,
     assignments: HashMap<ConversationId, ConversationAssignment>,
     last_messages: HashMap<ConversationId, ConversationLastMessage>,
+    channel_owners: HashMap<ConversationId, String>,
     reads: HashMap<ConversationId, poph_store::ConversationReadState>,
     avatars: HashMap<ConversationId, AvatarVersions>,
     actor_names: HashMap<String, String>,
@@ -203,7 +204,7 @@ fn complements_of(
         .map(|summary| (summary.id, summary.name.clone()))
         .collect();
     let ids: Vec<ConversationId> = conversations.iter().map(|c| c.id).collect();
-    let (assignments, last_messages) = e
+    let (assignments, last_messages, channel_owners) = e
         .store
         .conversations()
         .assignments_and_last_messages(org, &ids)?;
@@ -229,10 +230,27 @@ fn complements_of(
         room,
         assignments,
         last_messages,
+        channel_owners,
         reads,
         avatars,
         actor_names,
     })
+}
+
+fn assigned_to(
+    e: &ServerState,
+    org: OrgId,
+    conversation: &poph_store::Conversation,
+    actor: &str,
+) -> Result<bool, ApiError> {
+    let assignments = e
+        .store
+        .conversations()
+        .assignments(org, std::slice::from_ref(&conversation.id))?;
+    Ok(assignments
+        .get(&conversation.id)
+        .and_then(|assignment| assignment.assignee_id.as_deref())
+        == Some(actor))
 }
 
 pub(super) fn require_visible(
@@ -244,18 +262,29 @@ pub(super) fn require_visible(
     if visibility.authority != Authority::Operator {
         return Ok(());
     }
+    if conversation.integration_id.is_some() {
+        match e.store.conversations().member_line_access(
+            org,
+            conversation.id,
+            visibility.actor_id.clone(),
+        )? {
+            MemberLineAccess::Owner => return Ok(()),
+            MemberLineAccess::OtherOwner => {
+                if assigned_to(e, org, conversation, &visibility.actor_id)? {
+                    return Ok(());
+                }
+                return Err(ApiError::not_found(
+                    "conversation",
+                    &conversation.id.to_string(),
+                ));
+            }
+            MemberLineAccess::NotMemberLine => {}
+        }
+    }
     if visibility.sees_department(conversation.target_department) {
         return Ok(());
     }
-    let assignments = e
-        .store
-        .conversations()
-        .assignments(org, std::slice::from_ref(&conversation.id))?;
-    let assigned = assignments
-        .get(&conversation.id)
-        .and_then(|assignment| assignment.assignee_id.as_deref())
-        == Some(visibility.actor_id.as_str());
-    if assigned {
+    if assigned_to(e, org, conversation, &visibility.actor_id)? {
         return Ok(());
     }
     Err(ApiError::not_found(
@@ -450,7 +479,9 @@ fn conversation_json(c: &poph_store::Conversation, complements: &Complements) ->
     let avatar_version = avatar_versions.and_then(|versions| versions.contact.as_deref());
     let account_avatar_version = avatar_versions.and_then(|versions| versions.account.as_deref());
     json!({"id":c.id.to_string(), "org_id":c.org_id.to_string(), "agent_id": has_assistant.then(|| c.agent_id.to_string()),
-      "integration_id":c.integration_id.map(|x| x.to_string()), "channel":c.channel, "external_peer":c.external_peer,
+      "integration_id":c.integration_id.map(|x| x.to_string()),
+      "channel_owner_actor_id": complements.channel_owners.get(&c.id),
+      "channel":c.channel, "external_peer":c.external_peer,
       "status":c.status.as_text(), "target_department_id":c.target_department.map(|x| x.to_string()),
       "summary":c.summary, "version":c.version, "created_at":c.created_at, "updated_at":c.updated_at,
       "last_message_at":c.last_message_at,

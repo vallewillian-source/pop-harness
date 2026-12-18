@@ -37,9 +37,26 @@ below are checked by each handler, because `403` from the level only says the ac
 - **Internal conversations:** only the participants read and write them; another actor receives `404`.
 - **Events:** the SSE feed applies the rule per event. A manager, an administrative token and a platform identity
   see every event of the organization; any other actor sees an event of a conversation assigned to them, of a
-  conversation in a department they belong to, or of an internal conversation they participate in. An event without
-  a conversation is visible to the whole organization. A customer conversation with no target department has no
-  department membership to match, so its events reach only the assignee and the managers.
+  conversation of a member-owned channel they own, of a conversation in a department they belong to, or of an
+  internal conversation they participate in. An event without a conversation is visible to the whole
+  organization. A customer conversation with no target department has no department membership to match, so its
+  events reach only the assignee and the managers.
+
+A conversation of a **member-owned channel** (`integrations.owner_actor_id IS NOT NULL`) is private to the channel
+owner and the conversation's current assignee. The owner sees every conversation of their channels even after a
+reassignment; the assignee sees only the conversation assigned to them. Another operator, including one in a
+department, does not see it anywhere. Channels without an owner keep the rules above unchanged.
+
+| Actor | List and counters | `GET …/conversations/{id}` | SSE feed | Web Push target |
+| --- | --- | --- | --- | --- |
+| Channel owner | visible (every conversation of the channel, even reassigned) | `200` | visible | yes |
+| Current assignee after a reassignment | visible (the assigned conversation) | `200` | visible | yes |
+| Second operator | absent | `404` | no event | no |
+| Operator in a department | absent | `404` | no event | no |
+| Manager, admin or org token | visible | `200` | visible | existing target rules |
+
+The same rule gates the `all` and `mine` counters, the department counters, the operation snapshot, the single
+read (`404` outside it), attachments, files, reactions, avatars and the SSE feed.
 
 The queue is a filter, not a table: `queue=true` selects `status = 'transferred'`,
 `assignee_id IS NULL` and a `target_department_id` that is not null. `GET /conversations` also accepts
@@ -493,10 +510,13 @@ to the actor; repeating the same endpoint updates the keys instead of creating a
 | `POST …/push/subscriptions` | body `{endpoint, keys: {p256dh, auth}}`; `201`, or `503 push_disabled` without a key pair |
 | `DELETE …/push/subscriptions/{id}` | removes the subscription of the actor; `204`, `404` for another actor |
 
-The notification carries the department and the channel, never the customer name or the message text.
+The targets of a conversation are its assignee, the owner of its member-owned channel, the members of its
+target department and the internal-chat participants. The notification carries the department and the
+channel, or only the channel when there is no department, never the customer name or the message text.
 A customer-channel event triggers it only for an inbound message not written by the subscriber; an
 internal-chat message triggers it for any participant except its author, and an assignment triggers it
-for the new assignee.
+for the new assignee. On a member-owned channel, an operator who is neither the owner nor the assignee
+is not a target even if they belong to a department.
 
 ## 10. Configuration and limits
 

@@ -145,6 +145,34 @@ pub struct ConversationVisibility {
     pub departments: Vec<DepartmentId>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemberLineAccess {
+    NotMemberLine,
+    Owner,
+    OtherOwner,
+}
+
+pub(crate) struct MemberLineSql {
+    pub owned_by_actor: String,
+    pub owned_by_other: String,
+}
+
+pub(crate) fn member_line_sql(conversation: &str, actor: &str) -> MemberLineSql {
+    let source = format!(
+        "integrations mi
+          WHERE mi.org_id = {conversation}.org_id
+            AND mi.id = {conversation}.integration_id"
+    );
+    MemberLineSql {
+        owned_by_actor: format!("EXISTS (SELECT 1 FROM {source} AND mi.owner_actor_id = {actor})"),
+        owned_by_other: format!(
+            "EXISTS (SELECT 1 FROM {source}
+                       AND mi.owner_actor_id IS NOT NULL
+                       AND mi.owner_actor_id <> {actor})"
+        ),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OrderConversations {
     #[default]
@@ -165,13 +193,24 @@ impl Conversation {
 
 type ValueSql = rusqlite::types::Value;
 
+type AssignmentMaps = (
+    HashMap<ConversationId, ConversationAssignment>,
+    HashMap<ConversationId, String>,
+);
+
+type AssignmentData = (
+    HashMap<ConversationId, ConversationAssignment>,
+    HashMap<ConversationId, crate::model::ConversationLastMessage>,
+    HashMap<ConversationId, String>,
+);
+
 fn assignments_in(
     conn: &rusqlite::Connection,
     org: OrgId,
     ids: &[ConversationId],
-) -> TransitionOutcome<HashMap<ConversationId, ConversationAssignment>> {
+) -> TransitionOutcome<AssignmentMaps> {
     if ids.is_empty() {
-        return Ok(HashMap::new());
+        return Ok((HashMap::new(), HashMap::new()));
     }
     let text_org = org.to_string();
     let values: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
@@ -180,8 +219,12 @@ fn assignments_in(
         .collect::<Vec<_>>()
         .join(", ");
     let sql = format!(
-        "SELECT id, assignee_id, assigned_at FROM conversations
-          WHERE org_id = ?1 AND id IN ({placeholders})"
+        "SELECT c.id, c.assignee_id, c.assigned_at,
+                (SELECT i.owner_actor_id
+                   FROM integrations i
+                  WHERE i.org_id = c.org_id AND i.id = c.integration_id)
+           FROM conversations c
+          WHERE c.org_id = ?1 AND c.id IN ({placeholders})"
     );
     let mut parameters: Vec<rusqlite::types::Value> = vec![rusqlite::types::Value::Text(text_org)];
     parameters.extend(values.into_iter().map(rusqlite::types::Value::Text));
@@ -193,14 +236,19 @@ fn assignments_in(
                 assignee_id: row.get(1)?,
                 assigned_at: row.get(2)?,
             },
+            row.get::<_, Option<String>>(3)?,
         ))
     })?;
     let mut assignments = HashMap::new();
+    let mut channel_owners = HashMap::new();
     for row in rows {
-        let (id, assignment) = row?;
+        let (id, assignment, owner) = row?;
         assignments.insert(id, assignment);
+        if let Some(owner) = owner {
+            channel_owners.insert(id, owner);
+        }
     }
-    Ok(assignments)
+    Ok((assignments, channel_owners))
 }
 
 fn build_conditions(
@@ -312,22 +360,28 @@ fn push_visibility(
 ) {
     values.push(ValueSql::Text(visibility.actor_id.clone()));
     let position = values.len();
-    if visibility.departments.is_empty() {
-        conditions.push(format!(
-            "(assignee_id = ?{position} OR target_department_id IS NULL)"
-        ));
+    let actor = format!("?{position}");
+    let member = member_line_sql("conversations", &actor);
+    let scope = if visibility.departments.is_empty() {
+        "target_department_id IS NULL".to_owned()
     } else {
         let mut marks = Vec::with_capacity(visibility.departments.len());
         for department in &visibility.departments {
             values.push(ValueSql::Text(department.to_string()));
             marks.push(format!("?{}", values.len()));
         }
-        conditions.push(format!(
-            "(assignee_id = ?{position} OR target_department_id IS NULL
-              OR target_department_id IN ({}))",
+        format!(
+            "(target_department_id IS NULL OR target_department_id IN ({}))",
             marks.join(", ")
-        ));
-    }
+        )
+    };
+    conditions.push(format!(
+        "(assignee_id = {actor}
+          OR {owned}
+          OR (NOT {hidden} AND {scope}))",
+        owned = member.owned_by_actor,
+        hidden = member.owned_by_other,
+    ));
 }
 
 fn build_listing(
@@ -736,21 +790,53 @@ impl Conversations<'_> {
         org: OrgId,
         ids: &[ConversationId],
     ) -> TransitionOutcome<HashMap<ConversationId, ConversationAssignment>> {
-        self.0.read(move |conn| assignments_in(conn, org, ids))
+        self.0
+            .read(move |conn| Ok(assignments_in(conn, org, ids)?.0))
+    }
+
+    pub fn member_line_access(
+        &self,
+        org: OrgId,
+        id: ConversationId,
+        actor: String,
+    ) -> TransitionOutcome<MemberLineAccess> {
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        let member = member_line_sql("conversations", "?3");
+        let sql = format!(
+            "SELECT CASE
+                    WHEN {} THEN 1
+                    WHEN {} THEN 2
+                    ELSE 0
+                END
+               FROM conversations
+              WHERE org_id = ?1 AND id = ?2",
+            member.owned_by_actor, member.owned_by_other
+        );
+        self.0.read(move |conn| {
+            let access = conn
+                .query_row(&sql, params![text_org, text_id, actor], |row| {
+                    row.get::<_, i64>(0)
+                })
+                .optional()
+                .map_err(StoreError::from)?;
+            Ok(match access {
+                Some(1) => MemberLineAccess::Owner,
+                Some(2) => MemberLineAccess::OtherOwner,
+                _ => MemberLineAccess::NotMemberLine,
+            })
+        })
     }
 
     pub fn assignments_and_last_messages(
         &self,
         org: OrgId,
         ids: &[ConversationId],
-    ) -> TransitionOutcome<(
-        HashMap<ConversationId, ConversationAssignment>,
-        HashMap<ConversationId, crate::model::ConversationLastMessage>,
-    )> {
+    ) -> TransitionOutcome<AssignmentData> {
         self.0.read(move |conn| {
-            let assignments = assignments_in(conn, org, ids)?;
+            let (assignments, channel_owners) = assignments_in(conn, org, ids)?;
             let last_messages = super::messages::last_by_conversation_in(conn, org, ids)?;
-            Ok((assignments, last_messages))
+            Ok((assignments, last_messages, channel_owners))
         })
     }
 
@@ -1337,7 +1423,15 @@ impl Conversations<'_> {
             } else {
                 format!("d.id IN ({})", membership_marks.join(", "))
             };
-            let visible = format!("({membership} OR c.assignee_id = ?{actor_position})");
+            let actor = format!("?{actor_position}");
+            let member = member_line_sql("c", &actor);
+            let visible = format!(
+                "(c.assignee_id = {actor}
+                  OR {owned}
+                  OR (NOT {hidden} AND ({membership})))",
+                owned = member.owned_by_actor,
+                hidden = member.owned_by_other,
+            );
             format!(
                 "SELECT d.id,
                         COALESCE(SUM(CASE WHEN {visible}
@@ -1350,7 +1444,8 @@ impl Conversations<'_> {
                                            AND c.status = 'transferred'
                                            AND c.assignee_id IS NULL
                                           THEN 1 ELSE 0 END), 0),
-                        COALESCE(MAX(CASE WHEN c.id IS NOT NULL
+                        COALESCE(MAX(CASE WHEN {visible}
+                                           AND c.id IS NOT NULL
                                            AND COALESCE(c.last_message_at, c.updated_at) >= ?{window_position}
                                           THEN 1 ELSE 0 END), 0)
                    FROM departments d

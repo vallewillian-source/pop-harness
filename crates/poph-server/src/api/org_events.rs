@@ -6,7 +6,7 @@
 #![doc = ""]
 #![doc = "The feed also ends when the actor that opened it was offboarded: every poll tick reads the actor's cutoff from `actor_offboarding_state` once (never once per event) and closes the stream when the identity's `iat` is older than the stored cutoff, before any event appended after the cut is delivered. A reconnect with the same token answers `401` because the authentication applies the same rule."]
 #![doc = ""]
-#![doc = "The feed is scoped to the organization in the path and to the visibility of the authenticated actor: an org token and an identity at the `admin` level see every event of the org; any other actor sees events of conversations assigned to it, of conversations in a department it belongs to and of internal conversations it participates in. Events without a conversation are visible to the whole organization. An identity from another organization receives `403` before the stream opens."]
+#![doc = "The feed is scoped to the organization in the path and to the visibility of the authenticated actor: an org token and an identity at the `admin` level see every event of the org; any other actor sees events of conversations assigned to it, of conversations of a member-owned channel it owns, of conversations in a department it belongs to and of internal conversations it participates in. A conversation of a member-owned channel owned by another actor is visible only when assigned to it. Events without a conversation are visible to the whole organization. An identity from another organization receives `403` before the stream opens."]
 use std::collections::VecDeque;
 use std::time::Duration;
 
