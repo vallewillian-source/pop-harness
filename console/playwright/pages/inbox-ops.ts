@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page, type Response } from "@playwright/test";
 import { t } from "../fixtures/i18n";
 import { ConversationFlowPage, InboxFlowPage, TestTabFlowPage } from "./inbox-flow";
 
@@ -7,9 +7,31 @@ export class InboxOpsPage extends InboxFlowPage {
         await super.goto(orgId);
         await expect(this.listRegion()).toBeVisible({ timeout: 30_000 });
         if (!(await this.listSettled(4_000))) {
-            await this.page.reload();
+            await this.reloadSettled();
+        }
+    }
+
+    async gotoWithReplay(orgId: string): Promise<void> {
+        let replies = 0;
+        const onResponse = (response: Response): void => {
+            if (
+                response.request().method() === "GET" &&
+                response.url().includes(`/orgs/${encodeURIComponent(orgId)}/conversations?`) &&
+                response.status() === 200
+            ) {
+                replies += 1;
+            }
+        };
+        this.page.on("response", onResponse);
+        try {
+            await super.goto(orgId);
             await expect(this.listRegion()).toBeVisible({ timeout: 30_000 });
+            await expect
+                .poll(() => replies, { timeout: 10_000 })
+                .toBeGreaterThanOrEqual(2);
             await expect(this.loadingSkeleton()).toBeHidden({ timeout: 30_000 });
+        } finally {
+            this.page.off("response", onResponse);
         }
     }
 
@@ -108,9 +130,7 @@ export class InboxOpsPage extends InboxFlowPage {
             }
             return;
         }
-        await this.page.reload();
-        await expect(this.listRegion()).toBeVisible({ timeout: 30_000 });
-        await expect(this.loadingSkeleton()).toBeHidden({ timeout: 30_000 });
+        await this.reloadSettled();
     }
 
     searchField(): Locator {

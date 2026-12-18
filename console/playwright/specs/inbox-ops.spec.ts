@@ -362,7 +362,7 @@ test("[INB-03] search, filter drawer and removable chips", async ({
     });
     const operatorPage = await operatorContext.newPage();
     const inbox = new InboxOpsPage(operatorPage, harness.baseUrl);
-    await inbox.goto(org.id);
+    await inbox.gotoWithReplay(org.id);
     await expect(inbox.listRegion()).toBeVisible({ timeout: 30_000 });
     await inbox.expectPreviewVisible(`Stub reply: ${alphaMarker}`, 30_000);
     await inbox.expectPreviewVisible(`Stub reply: ${betaMarker}`, 30_000);
@@ -408,7 +408,7 @@ test("[INB-03] search, filter drawer and removable chips", async ({
     await inbox.expectPreviewWithRefetch(`Stub reply: ${alphaMarker}`, 1);
 
     await operatorPage.setViewportSize({ width: 390, height: 844 });
-    await inbox.goto(org.id);
+    await inbox.gotoWithReplay(org.id);
     await expect(inbox.listRegion()).toBeVisible({ timeout: 30_000 });
     await inbox.filtersButton().click();
     const drawer = operatorPage.getByRole("dialog", { name: t("inbox.filters") });
