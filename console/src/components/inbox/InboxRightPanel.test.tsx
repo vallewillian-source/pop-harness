@@ -397,6 +397,49 @@ describe("inbox right panel", () => {
         expect(writeText).toHaveBeenCalledWith(CONVERSATION);
         expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
     });
+
+    it("shows no assistant with no avatar or AI fallback for an assistant-less conversation", () => {
+        install();
+        const { view } = renderPanel({
+            conversation: conversation({
+                agent_id: null,
+                agent_name: "Bia",
+                agent_avatar_version: "ver_1",
+                agent_avatar_border_color: "teal",
+            }),
+        });
+
+        expect(
+            screen.getByText("No assistant", { selector: ".poph-inbox-panel__owner-value" }),
+        ).toBeInTheDocument();
+        expect(screen.queryByText("Bia")).toBeNull();
+        expect(screen.queryByText("AI replying on its own")).toBeNull();
+        expect(screen.getByText("Waiting for someone from Reception")).toBeInTheDocument();
+        expect(
+            view.container.querySelector(".poph-inbox-panel__owner .sofa-avatar"),
+        ).toBeNull();
+    });
+
+    it("shows no assistant in the owner line of a queued conversation without an avatar", () => {
+        install();
+        const { view } = renderPanel({
+            owner: "queue",
+            conversation: conversation({
+                agent_id: null,
+                agent_name: null,
+                status: "transferred",
+                owner_type: "queue",
+            }),
+        });
+
+        expect(
+            screen.getByText("No assistant", { selector: ".poph-inbox-panel__owner-value" }),
+        ).toBeInTheDocument();
+        expect(screen.getByText("Waiting for someone from Reception")).toBeInTheDocument();
+        expect(
+            view.container.querySelector(".poph-inbox-panel__owner .sofa-avatar"),
+        ).toBeNull();
+    });
 });
 
 describe("inbox right panel agent avatar", () => {

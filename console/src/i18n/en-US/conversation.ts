@@ -92,6 +92,7 @@ export const conversation: Record<keyof typeof ptBRConversation, string> = {
     composerLabel: "Message to the customer",
     sendFailed: "The message was not sent. Try again.",
     actionFailed: "The action did not complete. Try again.",
+    errorWithoutAssistant: "This conversation has no assistant to hand back to.",
     closedComposerHint: "This conversation is closed. Reopen it to reply.",
     composerClosedPlaceholder: "Conversation closed — reopen to reply",
     composerReopenPlaceholder: "Closed conversation — write to reopen it",

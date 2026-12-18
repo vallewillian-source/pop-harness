@@ -911,6 +911,11 @@ channels screen; the Inbox itself never reads the Matrix module.
  40; there is no infinite scroll beyond the page.
 - Each row shows the customer (name or phone), the channel, the department, the last activity and the owner kind:
  `human-you`, `human-other`, `ai`, `queue` or `closed`.
+- A conversation whose `agent_id` is `null` (a channel without an assistant) shows the localized "No assistant"
+ label in the list, the header, the details panel and the control strip, without an assistant avatar. Handback is
+ hidden for every writer role and a `409 conversation_without_assistant` response from the API shows the
+ translated no-assistant error. Manual reopen and "Send and reopen" stay available, and the state returned by the
+ server is applied as before.
 - Loading, empty, filtered-empty and error are distinct states; `403` from visibility shows the denied state instead
  of an empty list. The conversation opens at `/orgs/:orgId/inbox/:conversationId`.
 

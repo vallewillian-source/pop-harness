@@ -21,7 +21,7 @@ export type ConversationControlStripProps = {
     onTakeover: () => void;
     onHandback: () => void;
     orgId?: string;
-    agentId?: string;
+    agentId?: string | null;
     agentAvatarVersion?: string | null;
     agentAvatarBorderColor?: string | null;
 };
@@ -50,7 +50,12 @@ export function ConversationControlStrip({
     agentAvatarBorderColor,
 }: ConversationControlStripProps) {
     const { translate: t } = useI18n();
-    const agent = agentName.trim() === "" ? t("inbox.ownerAiTag") : agentName.trim();
+    const noAssistant = agentId === null;
+    const agent = noAssistant
+        ? t("inbox.noAssistant")
+        : agentName.trim() === ""
+          ? t("inbox.ownerAiTag")
+          : agentName.trim();
     const actor = actorName.trim() === "" ? t("conversation.stripHumanTitle") : actorName.trim();
     const department =
         departmentName.trim() === "" ? t("inbox.allDepartments") : departmentName.trim();
@@ -62,15 +67,19 @@ export function ConversationControlStrip({
             identity: "members",
             badge: t("conversation.stripHumanBadge"),
             title: t("conversation.stripHumanTitle"),
-            body: t("conversation.stripHumanBody", { agent: agent }),
+            body: noAssistant
+                ? t("inbox.noAssistant")
+                : t("conversation.stripHumanBody", { agent: agent }),
         },
         ai: {
             tone: "info",
             avatarName: agent,
             identity: "agents",
-            badge: t("conversation.stripAiBadge"),
-            title: t("conversation.stripAiTitle", { agent: agent }),
-            body: t("conversation.stripAiBody"),
+            badge: noAssistant ? t("inbox.ownerUnassigned") : t("conversation.stripAiBadge"),
+            title: noAssistant
+                ? t("inbox.noAssistant")
+                : t("conversation.stripAiTitle", { agent: agent }),
+            body: noAssistant ? "" : t("conversation.stripAiBody"),
         },
         queue: {
             tone: "attention",
@@ -78,14 +87,18 @@ export function ConversationControlStrip({
             identity: "agents",
             badge: t("conversation.stripQueuedBadge"),
             title: t("conversation.stripQueuedTitle"),
-            body: t("conversation.stripQueuedBody", { agent: agent, department: department }),
+            body: noAssistant
+                ? `${t("inbox.noAssistant")} · ${department}`
+                : t("conversation.stripQueuedBody", { agent: agent, department: department }),
         },
         closed: {
             tone: "muted",
             avatarName: actor,
             identity: "members",
             badge: t("inbox.ownerClosedTag"),
-            title: t("conversation.stripClosedTitle"),
+            title: noAssistant
+                ? t("inbox.noAssistant")
+                : t("conversation.stripClosedTitle"),
             body: "",
         },
     };
@@ -94,7 +107,8 @@ export function ConversationControlStrip({
 
     const action =
         owner === "human"
-            ? abilities.canHandback && (
+            ? abilities.canHandback &&
+              !noAssistant && (
                   <SofaButton
                       className="poph-conv-strip__cta"
                       variant="secondary"
@@ -137,13 +151,14 @@ export function ConversationControlStrip({
         <div className={`poph-conv-strip poph-conv-strip--${owner}`} role="status">
             <SofaStatusDot tone={visual.tone} />
             {owner !== "closed" &&
+                !(noAssistant && (owner === "ai" || owner === "queue")) &&
                 (owner === "ai" || owner === "queue" ? (
                     <AgentAvatar
                         className="poph-conv-strip__avatar"
                         name={visual.avatarName}
                         size={28}
                         orgId={orgId}
-                        agentId={agentId}
+                        agentId={agentId ?? ""}
                         avatarVersion={agentAvatarVersion}
                         borderColor={agentAvatarBorderColor}
                     />

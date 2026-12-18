@@ -38,7 +38,11 @@ export function conversationMenuActions(
         if (abilities.canTakeover && (owner === "ai" || owner === "queue")) {
             actions.push("takeover");
         }
-        if (abilities.canHandback && (owner === "human-you" || owner === "human-other")) {
+        if (
+            abilities.canHandback &&
+            conversation.agent_id !== null &&
+            (owner === "human-you" || owner === "human-other")
+        ) {
             actions.push("handback");
         }
         if (abilities.canAssignSelf || abilities.canAssignOthers) {

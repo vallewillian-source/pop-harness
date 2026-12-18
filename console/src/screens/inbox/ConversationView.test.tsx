@@ -130,6 +130,9 @@ type ServerOptions = {
     sendStatus?: number;
     sendErrorCode?: string;
     sendReopened?: boolean;
+    sendConversation?: Record<string, unknown>;
+    handbackStatus?: number;
+    handbackCode?: string;
     events?: ReadableStream<Uint8Array>;
     avatar?: (call: Call) => {
         status: number;
@@ -178,7 +181,7 @@ function install(options: ServerOptions = {}) {
                         state: "pending",
                         created_at: 1_700_000_400_000,
                     },
-                    conversation: conversation(),
+                    conversation: options.sendConversation ?? conversation(),
                     transferred: false,
                     repeated: false,
                     ...(options.sendReopened === undefined
@@ -200,9 +203,18 @@ function install(options: ServerOptions = {}) {
             status: 200,
             body: conversation({ status: "transferred", assignee_id: "actor_1" }),
         })
-        .respond("POST", `/conversations/${CONVERSATION}/handback`, {
-            status: 200,
-            body: conversation({ status: "open", assignee_id: null }),
+        .respond("POST", `/conversations/${CONVERSATION}/handback`, () => {
+            if (options.handbackStatus !== undefined) {
+                return apiError(
+                    options.handbackStatus,
+                    options.handbackCode ?? "conversation_without_assistant",
+                    "handback refused",
+                );
+            }
+            return {
+                status: 200,
+                body: conversation({ status: "open", assignee_id: null }),
+            };
         })
         .respond("POST", `/conversations/${CONVERSATION}/assign`, {
             status: 200,
@@ -1015,5 +1027,130 @@ describe("conversation view", () => {
         expect(detailCalls(server)).toBe(detailBefore);
         expect(field).toBeEnabled();
         expect(screen.queryByRole("button", { name: "Reopen" })).toBeNull();
+    });
+
+    it("shows no assistant without an assistant avatar or handback in a queued conversation", async () => {
+        install({
+            conversation: conversation({
+                status: "transferred",
+                assignee_id: null,
+                agent_id: null,
+                agent_name: null,
+            }),
+        });
+        const { container } = build();
+
+        expect(
+            await screen.findByRole("heading", { level: 1, name: "Ana Paula" }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText("No assistant", { selector: ".poph-conv-head__tag" }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText("No assistant", { selector: ".poph-inbox-panel__owner-value" }),
+        ).toBeInTheDocument();
+        expect(screen.getByText(/No assistant · Reception/)).toBeInTheDocument();
+        expect(container.querySelector(".poph-conv-strip__avatar")).toBeNull();
+        expect(container.querySelector(".poph-inbox-panel__owner .sofa-avatar")).toBeNull();
+        expect(screen.queryByRole("button", { name: "Hand back to AI" })).toBeNull();
+    });
+
+    it("hides handback for a human-owned conversation without an assistant", async () => {
+        install({
+            conversation: conversation({
+                status: "transferred",
+                assignee_id: "actor_1",
+                agent_id: null,
+                agent_name: null,
+            }),
+        });
+        const { container } = build();
+
+        expect(
+            await screen.findByRole("heading", { level: 1, name: "Ana Paula" }),
+        ).toBeInTheDocument();
+        expect(screen.getByText(/You took over this conversation/)).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Hand back to AI" })).toBeNull();
+        expect(
+            container.querySelector(".poph-conv-strip__avatar")?.getAttribute("style"),
+        ).not.toContain("poph-agent-ring");
+    });
+
+    it("shows the no-assistant error when handback answers 409 conversation_without_assistant", async () => {
+        const user = userEvent.setup();
+        const server = install({
+            conversation: conversation({ status: "open", assignee_id: null }),
+            handbackStatus: 409,
+            handbackCode: "conversation_without_assistant",
+        });
+        build();
+
+        await user.click(await screen.findByRole("button", { name: "Take over now" }));
+        const handbackButtons = await screen.findAllByRole("button", {
+            name: "Hand back to AI",
+        });
+        await user.click(handbackButtons[0] as HTMLElement);
+        const dialog = await screen.findByRole("dialog");
+        await user.click(
+            within(dialog).getByRole("button", { name: "Hand back to assistant" }),
+        );
+
+        expect(
+            await screen.findByText(
+                "This conversation has no assistant to hand back to.",
+            ),
+        ).toBeInTheDocument();
+        expect(screen.getByRole("dialog")).toBeInTheDocument();
+        expect(server.callsFor("POST", `/conversations/${CONVERSATION}/handback`)).toHaveLength(
+            1,
+        );
+    });
+
+    it("keeps send and reopen available for an assistant-less closed conversation and applies the returned state", async () => {
+        const user = userEvent.setup();
+        const server = install({
+            conversation: conversation({
+                status: "closed",
+                version: 4,
+                assignee_id: null,
+                agent_id: null,
+                agent_name: null,
+            }),
+            sendReopened: true,
+            sendConversation: conversation({
+                status: "transferred",
+                version: 5,
+                assignee_id: "actor_1",
+                agent_id: null,
+                agent_name: null,
+                owner_type: "human",
+            }),
+        });
+        build();
+
+        const field = await screen.findByRole("textbox", { name: "Message to the customer" });
+        expect(field).toBeEnabled();
+        expect(field).toHaveAttribute("placeholder", "Closed conversation — write to reopen it");
+        expect(screen.getByRole("button", { name: "Send and reopen" })).toBeInTheDocument();
+        await user.clear(field);
+        await user.type(field, "Back again");
+        await user.click(screen.getByRole("button", { name: "Send and reopen" }));
+
+        await waitFor(() => {
+            expect(
+                server.callsFor("POST", `/conversations/${CONVERSATION}/messages`),
+            ).toHaveLength(1);
+        });
+        expect(
+            await screen.findByText("Conversation reopened and assigned to you."),
+        ).toBeInTheDocument();
+        await waitFor(() => {
+            expect(screen.queryByRole("button", { name: "Send and reopen" })).toBeNull();
+        });
+        expect(screen.getByRole("button", { name: "Send" })).toBeInTheDocument();
+        expect(
+            screen.getByText("No assistant", { selector: ".poph-conv-head__tag" }),
+        ).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Hand back to AI" })).toBeNull();
     });
 });

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { clearAvatarCache } from "../../api/avatars";
 import { setToken } from "../../api/client";
@@ -367,5 +368,53 @@ describe("conversation header department avatar", () => {
             expect(screen.getByRole("heading", { name: "Ana Paula" })).toBeInTheDocument();
             view.unmount();
         }
+    });
+});
+
+describe("conversation header without an assistant", () => {
+    it("shows the no-assistant tag and no assistant name or avatar", () => {
+        const { container } = renderHeader("queue", {
+            agent_id: null,
+            agent_name: null,
+            agent: { id: "agent_hidden", name: "Bia" },
+        });
+
+        expect(screen.getByText("No assistant")).toHaveClass("poph-conv-head__tag");
+        expect(screen.queryByText("Bia")).toBeNull();
+        expect(container.querySelector(".poph-conv-head__avatar")).not.toBeNull();
+        expect(container.querySelector(".poph-conv-head__avatar")?.className).toContain(
+            "poph-avatar--plain",
+        );
+        expect(container.querySelector(".poph-conv-head__identity .sofa-avatar")).toBe(
+            container.querySelector(".poph-conv-head__avatar"),
+        );
+    });
+
+    it("hides handback from the mobile menu without an assistant and keeps it with an agent", async () => {
+        const user = userEvent.setup();
+        vi.stubGlobal(
+            "matchMedia",
+            vi.fn((query: string) => ({
+                matches: query.includes("max-width: 768px"),
+                media: query,
+                addEventListener: vi.fn(),
+                removeEventListener: vi.fn(),
+            })),
+        );
+        const withoutAssistant = renderHeader("human", {
+            agent_id: null,
+            agent_name: null,
+        });
+        await user.click(screen.getByRole("button", { name: "More actions" }));
+        const menu = await screen.findByRole("menu", { name: "More actions" });
+        expect(screen.queryByRole("menuitem", { name: "Hand back to assistant" })).toBeNull();
+        expect(menu).toBeInTheDocument();
+        withoutAssistant.unmount();
+
+        renderHeader("human", { agent_id: "agent_1", agent_name: "Bia" });
+        await user.click(screen.getByRole("button", { name: "More actions" }));
+        expect(
+            await screen.findByRole("menuitem", { name: "Hand back to assistant" }),
+        ).toBeInTheDocument();
     });
 });

@@ -56,6 +56,7 @@ import {
 import {
     canReopenBySending,
     conversationAbilities,
+    conversationActionErrorKey,
     conversationOwner,
     isAiActive,
     isVersionConflict,
@@ -88,10 +89,14 @@ export function ConversationView() {
 
     const actorId = session?.user?.id ?? null;
     const actorName = session?.user?.display_name ?? "";
-    const abilities = conversationAbilities(session?.role ?? null, canWrite);
 
     const detail = useConversationDetail(orgId, conversationId);
     const conversation = detail.conversation;
+    const abilities = conversationAbilities(
+        session?.role ?? null,
+        canWrite,
+        conversation?.agent_id,
+    );
     const liveConversation = useRef<InboxConversation | null>(conversation);
     liveConversation.current = conversation;
     const versionRef = useRef<number | undefined>(conversation?.version);
@@ -138,7 +143,12 @@ export function ConversationView() {
         return list;
     }, [messages.messages]);
 
-    const agentName = conversation?.agent_name?.trim() ?? "";
+    const agentName =
+        conversation === null
+            ? ""
+            : conversation.agent_id === null
+              ? t("inbox.noAssistant")
+              : (conversation.agent_name?.trim() ?? "");
     const clientName = conversation === null ? "" : conversationName(conversation);
     const departmentId = conversation?.target_department_id ?? null;
     const departmentName =
@@ -158,10 +168,10 @@ export function ConversationView() {
         conversation?.status ?? "open",
         conversation?.assignee_id ?? null,
     );
-    const aiActive = isAiActive(
-        conversation?.status ?? "",
-        conversation?.assignee_id ?? null,
-    );
+    const aiActive =
+        conversation !== null &&
+        conversation.agent_id !== null &&
+        isAiActive(conversation.status, conversation.assignee_id ?? null);
     const reopenOnSend = canReopenBySending(
         conversation?.status ?? null,
         conversation?.channel ?? null,
@@ -302,8 +312,8 @@ export function ConversationView() {
                 refresh();
                 if (closeDialog) setDialog(null);
                 return true;
-            } catch {
-                setActionError(t("conversation.actionFailed"));
+            } catch (failure) {
+                setActionError(t(conversationActionErrorKey(failure)));
                 return false;
             } finally {
                 setBusy(null);

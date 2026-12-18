@@ -72,6 +72,7 @@ export const inbox: Record<keyof typeof ptBRInbox, string> = {
     ownerClosedLine: "Closed",
     ownerClosedBy: "Closed · {name}",
     ownerAiFallback: "AI",
+    noAssistant: "No assistant",
     previewYou: "You",
     waitingFor: "Waiting {duration}",
     durationMinutes: "{count} min",

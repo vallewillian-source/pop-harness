@@ -199,6 +199,7 @@ export function InboxRightPanel({
     }, [actorId, assignee, members, t]);
 
     const agentName = conversation.agent_name?.trim() ?? "";
+    const noAssistant = conversation.agent_id === null;
     const departmentName =
         departments.find((department) => department.id === conversation.target_department_id)
             ?.name ?? "";
@@ -213,7 +214,9 @@ export function InboxRightPanel({
             case "human-you":
                 return {
                     title: t("conversation.ownerYou"),
-                    status: t("conversation.ownerHumanStatus"),
+                    status: noAssistant
+                        ? t("inbox.noAssistant")
+                        : t("conversation.ownerHumanStatus"),
                     avatar: {
                         name: actorName.trim() === "" ? t("conversation.ownerYou") : actorName,
                         identity: "members",
@@ -224,23 +227,35 @@ export function InboxRightPanel({
                 const who = assignee === "" ? t("inbox.ownerHumanLineFallback") : personLabel(assignee);
                 return {
                     title: who,
-                    status: t("conversation.ownerHumanStatus"),
+                    status: noAssistant
+                        ? t("inbox.noAssistant")
+                        : t("conversation.ownerHumanStatus"),
                     avatar: { name: who, identity: "members" },
                     tone: null,
                 };
             }
             case "ai": {
-                const who = agentName === "" ? t("conversation.ownerAiName") : agentName;
+                const who = noAssistant
+                    ? t("inbox.noAssistant")
+                    : agentName === ""
+                      ? t("conversation.ownerAiName")
+                      : agentName;
                 return {
                     title: who,
-                    status: t("conversation.ownerAiStatus"),
-                    avatar: { name: who, identity: "agents" },
-                    tone: null,
+                    status: noAssistant
+                        ? departmentName === ""
+                            ? t("conversation.ownerQueueStatusAny")
+                            : t("conversation.ownerQueueStatus", { department: departmentName })
+                        : t("conversation.ownerAiStatus"),
+                    avatar: noAssistant ? null : { name: who, identity: "agents" },
+                    tone: noAssistant ? "queue" : null,
                 };
             }
             case "queue":
                 return {
-                    title: t("conversation.ownerQueue"),
+                    title: noAssistant
+                        ? t("inbox.noAssistant")
+                        : t("conversation.ownerQueue"),
                     status:
                         departmentName === ""
                             ? t("conversation.ownerQueueStatusAny")
@@ -250,7 +265,9 @@ export function InboxRightPanel({
                 };
             case "closed":
                 return {
-                    title: t("conversation.ownerClosed"),
+                    title: noAssistant
+                        ? t("inbox.noAssistant")
+                        : t("conversation.ownerClosed"),
                     status: t("conversation.ownerClosedStatus"),
                     avatar: null,
                     tone: "closed",
@@ -312,14 +329,16 @@ export function InboxRightPanel({
                         <div className="poph-inbox-panel__owner" data-kind={kind}>
                             {ownerInfo.avatar !== null ? (
                                 kind === "ai" ? (
-                                    <AgentAvatar
-                                        name={ownerInfo.avatar.name}
-                                        size={32}
-                                        orgId={orgId}
-                                        agentId={conversation.agent_id}
-                                        avatarVersion={conversation.agent_avatar_version}
-                                        borderColor={conversation.agent_avatar_border_color}
-                                    />
+                                    conversation.agent_id === null ? null : (
+                                        <AgentAvatar
+                                            name={ownerInfo.avatar.name}
+                                            size={32}
+                                            orgId={orgId}
+                                            agentId={conversation.agent_id}
+                                            avatarVersion={conversation.agent_avatar_version}
+                                            borderColor={conversation.agent_avatar_border_color}
+                                        />
+                                    )
                                 ) : (
                                     <SofaAvatar
                                         name={ownerInfo.avatar.name}

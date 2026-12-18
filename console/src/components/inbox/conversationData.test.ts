@@ -10,6 +10,7 @@ import {
     authorTagKey,
     canReopenBySending,
     conversationAbilities,
+    conversationActionErrorKey,
     conversationOwner,
     isAiActive,
     isVersionConflict,
@@ -84,6 +85,37 @@ describe("conversation abilities", () => {
     it("lets a manager assign another attendant", () => {
         expect(conversationAbilities("manager", true).canAssignOthers).toBe(true);
         expect(conversationAbilities("owner", true).canAssignOthers).toBe(true);
+    });
+
+    it("keeps handback off for a conversation without an assistant and on when an agent exists", () => {
+        for (const role of ["owner", "manager", "operator"] as const) {
+            const withoutAssistant = conversationAbilities(role, true, null);
+            expect(withoutAssistant.canHandback).toBe(false);
+            expect(withoutAssistant.canReply).toBe(true);
+            expect(withoutAssistant.canReopen).toBe(true);
+            expect(withoutAssistant.canTakeover).toBe(true);
+            expect(conversationAbilities(role, true, "agent_1").canHandback).toBe(true);
+        }
+        expect(conversationAbilities("viewer", false, null).canHandback).toBe(false);
+        expect(conversationAbilities("viewer", false, "agent_1").canHandback).toBe(false);
+    });
+});
+
+describe("conversation action errors", () => {
+    it("maps conversation_without_assistant to its own message and other failures to the generic one", () => {
+        expect(
+            conversationActionErrorKey({
+                status: 409,
+                code: "conversation_without_assistant",
+            }),
+        ).toBe("conversation.errorWithoutAssistant");
+        expect(conversationActionErrorKey({ status: 409, code: "conversation_closed" })).toBe(
+            "conversation.actionFailed",
+        );
+        expect(conversationActionErrorKey({ status: 500, code: "store" })).toBe(
+            "conversation.actionFailed",
+        );
+        expect(conversationActionErrorKey(null)).toBe("conversation.actionFailed");
     });
 });
 

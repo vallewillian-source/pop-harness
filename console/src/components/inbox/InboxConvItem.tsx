@@ -65,6 +65,9 @@ function previewAuthor(
     const origin = last?.origin ?? "client";
     if (origin === "client" || origin === "system") return { author: null, text };
     if (origin === "agent") {
+        if (conversation.agent_id === null) {
+            return { author: t("inbox.noAssistant"), text };
+        }
         const name =
             last?.author_name?.trim() ||
             conversation.agent?.name?.trim() ||
@@ -110,17 +113,19 @@ export function InboxConvItem({
     const channel = channelKey(conversation.channel);
     const channelName = channel === null ? conversation.channel : t(channel);
     const preview = previewAuthor(conversation, actorName, t);
-    const agentName =
-        conversation.agent?.name?.trim() ||
-        conversation.agent_name?.trim() ||
-        t("inbox.ownerAiFallback");
+    const noAssistant = conversation.agent_id === null;
+    const agentName = noAssistant
+        ? t("inbox.noAssistant")
+        : conversation.agent?.name?.trim() ||
+          conversation.agent_name?.trim() ||
+          t("inbox.ownerAiFallback");
     const assigneeName =
         conversation.assignee?.name?.trim() ||
         (owner === "human-you" ? actorName.trim() : "");
     const closedBy =
         conversation.closed_by?.name?.trim() || conversation.closed_by_name?.trim() || "";
     const waiting = owner === "queue" ? waitingMinutes(conversation, now) : null;
-    const ownerLine = ownerWord(owner, agentName, assigneeName, waiting, closedBy, t);
+    const ownerLine = ownerWord(owner, agentName, assigneeName, waiting, closedBy, noAssistant, t);
     const details = [ownerLine, channelName, departmentName]
         .filter((value): value is string => value !== undefined && value !== "")
         .join(" · ");
@@ -173,7 +178,7 @@ export function InboxConvItem({
                         size={32}
                         className="poph-conv-item__avatar poph-avatar--plain"
                     />
-                    <OwnerBadge owner={owner} />
+                    <OwnerBadge owner={owner} hasAssistant={!noAssistant} />
                 </span>
                 <span className="poph-conv-item__body">
                     <span className="poph-conv-item__line">
@@ -235,8 +240,9 @@ export function InboxConvItem({
     );
 }
 
-function OwnerBadge({ owner }: { owner: InboxOwnerKind }) {
+function OwnerBadge({ owner, hasAssistant }: { owner: InboxOwnerKind; hasAssistant: boolean }) {
     if (owner === "queue") return null;
+    if (owner === "ai" && !hasAssistant) return null;
     const className = `poph-conv-item__badge poph-conv-item__badge--${OWNER_CLASS[owner]}`;
     const icon =
         owner === "ai" ? (
@@ -259,11 +265,12 @@ function ownerWord(
     assigneeName: string,
     waiting: number | null,
     closedBy: string,
+    noAssistant: boolean,
     t: Translate,
 ): string {
     switch (owner) {
         case "ai":
-            return t("inbox.ownerAiLine", { name: agentName });
+            return noAssistant ? t("inbox.noAssistant") : t("inbox.ownerAiLine", { name: agentName });
         case "human-you":
             return t("inbox.ownerYouLine");
         case "human-other":
