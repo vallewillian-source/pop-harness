@@ -1,11 +1,12 @@
 use poph_store::{Case, Execution, ExecutionStep, Flow, RecordEvent, Store, StoreError};
-use poph_types::{OrgId, RecordId};
+use poph_types::{AgentId, OrgId, RecordId};
 use serde_json::{Value, json};
 
 pub const CASE_EXECUTION_LIMIT: u32 = 500;
 
 pub fn detail(store: &Store, org: OrgId, case_id: RecordId) -> Result<Value, StoreError> {
     let case = store.cases().get(org, case_id)?;
+    let no_assistant_anchor = store.agents().no_assistant_anchor(org)?;
     let executions = store
         .executions()
         .from_case(org, case_id, CASE_EXECUTION_LIMIT)?;
@@ -20,17 +21,18 @@ pub fn detail(store: &Store, org: OrgId, case_id: RecordId) -> Result<Value, Sto
         .iter()
         .map(allowed_flow_json)
         .collect();
-    let mut body = case_json(&case);
+    let mut body = case_json(&case, no_assistant_anchor);
     body["executions"] = Value::Array(execution_list);
     body["permissions"] = json!({ "flows_released_to_agent": allowed_flows });
     Ok(body)
 }
 
-pub fn case_json(case: &Case) -> Value {
+pub fn case_json(case: &Case, no_assistant_anchor: Option<AgentId>) -> Value {
+    let agent_id = (no_assistant_anchor != Some(case.agent_id)).then(|| case.agent_id.to_string());
     json!({
         "id": case.id.to_string(),
         "conversation_id": case.conversation_id.as_ref().map(ToString::to_string),
-        "agent_id": case.agent_id.to_string(),
+        "agent_id": agent_id,
         "channel": case.channel,
         "external_peer": case.external_peer,
         "status": case.status,

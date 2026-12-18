@@ -107,7 +107,11 @@ pub async fn list(
     .page()?;
     let cases = e.store.cases().list(org, &filter, page)?;
     let next_cursor = next_cursor(&cases, page.limit, |case| case.id.to_string());
-    let items: Vec<Value> = cases.iter().map(case_json).collect();
+    let no_assistant_anchor = e.store.agents().no_assistant_anchor(org)?;
+    let items: Vec<Value> = cases
+        .iter()
+        .map(|case| case_json(case, no_assistant_anchor))
+        .collect();
     Ok(Json(ListJson { items, next_cursor }))
 }
 
@@ -666,7 +670,8 @@ pub async fn close(
         }
     }
     let current = e.store.cases().get(org, case_id)?;
-    Ok(Json(case_json(&current)))
+    let no_assistant_anchor = e.store.agents().no_assistant_anchor(org)?;
+    Ok(Json(case_json(&current, no_assistant_anchor)))
 }
 
 fn domain(error: DomainError) -> ApiError {

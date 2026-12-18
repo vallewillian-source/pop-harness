@@ -9,6 +9,16 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::Value;
 
 pub const WHATSAPP_PHONE_FIELD: &str = "phone";
+const WHATSAPP_KIND: &str = "whatsapp";
+
+fn canonical_kind(kind: &str) -> String {
+    let trimmed = kind.trim();
+    if trimmed.eq_ignore_ascii_case(WHATSAPP_KIND) {
+        WHATSAPP_KIND.to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
 
 const COLUMNS: &str = "i.id, i.agent_id, i.kind, i.status, i.connection_state, i.version, i.secrets_enc IS NOT NULL, i.config_json, a.slug NOT IN (?3, ?4), i.secrets_enc";
 const SOURCE: &str =
@@ -102,10 +112,11 @@ fn whatsapp_row(r: &Row<'_>) -> rusqlite::Result<WhatsAppIntegration> {
 
 fn row(r: &Row<'_>) -> rusqlite::Result<AdminIntegration> {
     let configuration: String = r.get(7)?;
+    let kind: String = r.get(2)?;
     Ok(AdminIntegration {
         id: r.get(0)?,
         agent_id: column_id(r, 1)?,
-        kind: r.get(2)?,
+        kind: canonical_kind(&kind),
         status: r.get(3)?,
         connection_state: r.get(4)?,
         version: r.get::<_, i64>(5)? as u64,
@@ -230,6 +241,7 @@ impl Store {
     ) -> TransitionOutcome<AdminIntegration> {
         self.agents().get(org, agent)?;
         let id = IntegrationId::generate();
+        let kind = canonical_kind(&kind);
         let new = NewIntegration {
             id: id.to_string(),
             org: org.to_string(),
@@ -253,6 +265,7 @@ impl Store {
         secrets: Option<Vec<u8>>,
     ) -> TransitionOutcome<AdminIntegration> {
         let id = IntegrationId::generate();
+        let kind = canonical_kind(&kind);
         let new = NewIntegration {
             id: id.to_string(),
             org: org.to_string(),
@@ -386,7 +399,7 @@ impl Store {
     pub fn list_whatsapp_integrations(&self) -> TransitionOutcome<Vec<WhatsAppIntegration>> {
         self.read(|conn| {
             let mut q = conn.prepare(
-                "SELECT org_id, id, agent_id, status, config_json FROM integrations WHERE kind = 'whatsapp' ORDER BY org_id, id",
+                "SELECT org_id, id, agent_id, status, config_json FROM integrations WHERE lower(trim(kind)) = 'whatsapp' ORDER BY org_id, id",
             )?;
             let rows = q.query_map([], whatsapp_row)?;
             let mut integrations = Vec::new();
@@ -412,7 +425,9 @@ impl Store {
         let integration_text = integration.to_string();
         let found = self.read(move |conn| {
             conn.query_row(
-                "SELECT i.agent_id, i.kind, i.status, a.slug NOT IN (?3, ?4),
+                "SELECT i.agent_id,
+                        CASE WHEN lower(trim(i.kind)) = 'whatsapp' THEN 'whatsapp' ELSE trim(i.kind) END,
+                        i.status, a.slug NOT IN (?3, ?4),
                         CASE WHEN json_valid(i.config_json)
                                   AND json_type(i.config_json, '$.department_id') = 'text'
                              THEN json_extract(i.config_json, '$.department_id') END

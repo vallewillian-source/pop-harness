@@ -210,8 +210,19 @@ fn without_manifest() -> ApiError {
     )
 }
 
+const WHATSAPP_KIND: &str = "whatsapp";
+
 fn whatsapp_kind(kind: &str) -> bool {
-    kind.trim().eq_ignore_ascii_case("whatsapp")
+    kind.trim().eq_ignore_ascii_case(WHATSAPP_KIND)
+}
+
+fn canonical_kind(kind: &str) -> String {
+    let trimmed = kind.trim();
+    if trimmed.eq_ignore_ascii_case(WHATSAPP_KIND) {
+        WHATSAPP_KIND.to_owned()
+    } else {
+        trimmed.to_owned()
+    }
 }
 
 const WHATSAPP_DEPARTMENT_FIELD: &str = "department_id";
@@ -378,17 +389,20 @@ fn derived_instance_name(integration: IntegrationId) -> String {
     )
 }
 
-fn instance_name_taken(name: &str, integration: IntegrationId) -> ApiError {
+fn instance_name_taken(name: &str, integration: IntegrationId, same_org: bool) -> ApiError {
+    let mut details = json!({
+        "field": WHATSAPP_INSTANCE_FIELD,
+        "instance_name": name,
+    });
+    if same_org {
+        details["integration_id"] = json!(integration.to_string());
+    }
     ApiError::new(
         StatusCode::CONFLICT,
         "instance_name_taken",
         "the Evolution instance name is already used by another integration",
     )
-    .with_details(json!({
-        "field": WHATSAPP_INSTANCE_FIELD,
-        "instance_name": name,
-        "integration_id": integration.to_string(),
-    }))
+    .with_details(details)
 }
 
 fn instance_name_lock() -> &'static tokio::sync::Mutex<()> {
@@ -398,6 +412,7 @@ fn instance_name_lock() -> &'static tokio::sync::Mutex<()> {
 
 fn check_instance_name(
     e: &ServerState,
+    org: OrgId,
     name: &str,
     owner: Option<IntegrationId>,
 ) -> Result<(), ApiError> {
@@ -414,7 +429,11 @@ fn check_instance_name(
     }
     for channel in e.evolution_channels.iter() {
         if channel.instance == name && Some(channel.integration) != owner {
-            return Err(instance_name_taken(name, channel.integration));
+            return Err(instance_name_taken(
+                name,
+                channel.integration,
+                channel.org == org,
+            ));
         }
     }
     for row in e.store.list_whatsapp_integrations()? {
@@ -427,7 +446,7 @@ fn check_instance_name(
             .and_then(Value::as_str)
             .map(str::trim);
         if configured == Some(name) {
-            return Err(instance_name_taken(name, row.id));
+            return Err(instance_name_taken(name, row.id, row.org_id == org));
         }
     }
     Ok(())
@@ -651,10 +670,11 @@ async fn create_integration(
             "not allowed at creation",
         ));
     }
-    let kind = d
+    let raw_kind = d
         .kind
         .filter(|s| !s.trim().is_empty())
         .ok_or_else(|| ApiError::validation("kind", "required"))?;
+    let kind = canonical_kind(&raw_kind);
     let status = validate_status(d.status)?.unwrap_or_else(|| "active".into());
     let send = sent_configuration(&d.config_json) || sent_secrets(&d.secrets);
     let instance = whatsapp_instance(d.config_json.as_ref())?;
@@ -695,7 +715,7 @@ async fn create_integration(
     let mut name_guard = None;
     if whatsapp && let Some(instance) = instance.as_deref() {
         name_guard = Some(instance_name_lock().lock().await);
-        check_instance_name(e, instance, None)?;
+        check_instance_name(e, org, instance, None)?;
         provision_whatsapp(e, instance).await?;
     }
     let v = match agent {
@@ -830,7 +850,7 @@ async fn update_integration(
             .is_some_and(|current| whatsapp_kind(&current.kind))
         {
             name_guard = Some(instance_name_lock().lock().await);
-            check_instance_name(e, instance, Some(id))?;
+            check_instance_name(e, org, instance, Some(id))?;
         }
         provision_whatsapp(e, instance).await?;
     }

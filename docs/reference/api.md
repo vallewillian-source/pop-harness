@@ -1432,7 +1432,7 @@ Two routes for the Console to close the operation part. The **file format is the
 
 The org-level routes `GET/POST /admin/v1/orgs/{org_id}/integrations`,
 `GET/PATCH/DELETE /admin/v1/orgs/{org_id}/integrations/{integration_id}` and
-`POST …/orgs/{org_id}/integrations/{integration_id}/whatsapp/{qrcode,state,disconnect}` reuse the per-agent
+`POST/GET/POST …/orgs/{org_id}/integrations/{integration_id}/whatsapp/{qrcode,state,disconnect}` reuse the per-agent
 handlers, the Evolution provisioning, the instance name and its lock. They check `require_org` first, need `Read`
 on `GET` and `Write` on writes, and the per-agent routes stay the same (they answer `404 not_found` for the reserved
 anchor id).
@@ -1442,7 +1442,7 @@ the reserved `no-assistant` anchor in the same transaction); an agent id attache
 the same organization. A reserved, foreign or unknown agent answers `404 not_found`; a malformed id answers
 `422 validation_error` on `agent_id`. Every integration JSON response (org and per-agent routes) carries
 `agent_id`, which is `null` when the channel has no assistant and the assistant id otherwise; the anchor id never
-leaves the API.
+leaves the API. A WhatsApp `kind` spelling with spaces or another case is trimmed and stored as `whatsapp`.
 
 WhatsApp configuration accepts `department_id` only on a channel without an assistant; with an assistant it
 answers `422 validation_error`. The department must be an `active` department of the same organization, otherwise
@@ -1454,8 +1454,9 @@ absent.
 
 The anchor stays hidden in the conversation JSON: for a conversation whose agent is the org anchor, `agent_id`,
 `agent_name`, `agent_avatar_version` and `agent_avatar_border_color` come out `null` in the list, the detail and
-the action responses, and `/analytics/conversations` maps the anchor's `by_agent` row to `agent_id: null` and
-`agent_name: null`. `handback` and `reopen` document `409 conversation_without_assistant` for a conversation
+the action responses, the Case list, detail and close responses also carry `agent_id: null`, and
+`/analytics/conversations` maps the anchor's `by_agent` row to `agent_id: null` and `agent_name: null`.
+`handback` and `reopen` document `409 conversation_without_assistant` for a conversation
 without an assistant; the behavior is implemented together with the inbound routing.
 
 ## WhatsApp of the integration: pairing, state and disconnection
@@ -1475,7 +1476,9 @@ Three admin routes for the integration of `kind = "whatsapp"`. They talk to the 
 without either (for example with `{}`) pairs and reports state under its derived name, with no migration. A
 configured name must match `[A-Za-z0-9_-]{1,120}` (`422 invalid_instance_name`), be unique across all
 integrations, declared names included (`409 instance_name_taken`), and names starting with `poph-` are reserved
-for the integration that owns the derived name (`422 instance_name_reserved`). Creating the integration with this
+for the integration that owns the derived name (`422 instance_name_reserved`). A collision with an integration of
+another organization still answers `409 instance_name_taken`, but `details.integration_id` is omitted; it is
+included only when the conflicting integration belongs to the same organization. Creating the integration with this
 field provisions the instance in Evolution **through the API** (`POST /instance/create`) before writing the
 record — if Evolution fails, the response is `502 evolution_refused`/`503 evolution_unavailable` and nothing is
 written, and creating again with the same name is idempotent (the "already in use" refusal is accepted). The
@@ -2012,6 +2015,8 @@ The Case is the record of a service. It and the flow executions that run in it s
 ```
 
   The detail brings neither the text of the customer messages nor the effects sent. It reads up to 500 executions.
+- For a Case of a conversation whose agent is the reserved `no-assistant` anchor, `agent_id` is `null` in the
+  list, detail and close responses; ordinary Cases keep the assistant id.
 - `GET …/cases/{case_id}/events`: timeline in `seq` order. The cursor is the `seq` of the last event. It brings only
   the engine metadata (key, type and node).
 

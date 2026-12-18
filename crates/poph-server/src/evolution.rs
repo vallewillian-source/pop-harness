@@ -689,7 +689,10 @@ fn webhook_integration(
         .store
         .channel_integration(channel.org, channel.integration)
         .map_err(|error| store_failure("integration", &error))?
-        .filter(|integration| integration.kind == "whatsapp" && integration.status != "archived")
+        .filter(|integration| {
+            integration.kind.trim().eq_ignore_ascii_case("whatsapp")
+                && integration.status != "archived"
+        })
         .ok_or_else(|| {
             ApiError::new(
                 StatusCode::NOT_FOUND,

@@ -2204,3 +2204,69 @@ async fn delete_integration_without_client_skips_unconfigured() {
     assert_eq!(c.evo.read(|e| e.deslogadas), 0);
     assert_eq!(c.audit_count("delete"), 1);
 }
+
+#[tokio::test]
+async fn declared_instance_conflict_with_another_org_omits_the_uuid() {
+    let c = Scenario::new("declared-name-cross-org").await;
+    let org_b = c
+        .store
+        .orgs()
+        .create(NewOrg {
+            name: "Another org".to_owned(),
+            slug: "another-org-declared".to_owned(),
+            config_json: String::new(),
+        })
+        .expect("org b")
+        .id;
+    let agent_b = c
+        .store
+        .agents()
+        .create(
+            org_b,
+            NewAgent {
+                name: "Agent B".to_owned(),
+                slug: "agent-b".to_owned(),
+                ..NewAgent::default()
+            },
+        )
+        .expect("agent b")
+        .id;
+    let token_b = c.new_token(org_b, "org-b").await;
+    let per_agent = format!("/admin/v1/orgs/{org_b}/agents/{agent_b}/integrations");
+    let collection = format!("/admin/v1/orgs/{org_b}/integrations");
+    for (route, body) in [
+        (
+            collection,
+            json!({
+                "kind": "whatsapp",
+                "agent_id": agent_b.to_string(),
+                "config_json": {"evolution_instance_name": "loja"},
+            }),
+        ),
+        (
+            per_agent,
+            json!({
+                "kind": "whatsapp",
+                "config_json": {"evolution_instance_name": "loja"},
+            }),
+        ),
+    ] {
+        let response = c
+            .ask(Method::POST, &route, &token_b, Some(body), None)
+            .await;
+        assert_eq!(response.status, StatusCode::CONFLICT, "{}", response.raw);
+        assert_eq!(code(&response.body), "instance_name_taken");
+        assert!(
+            response.body["details"].get("integration_id").is_none(),
+            "{}",
+            response.raw
+        );
+        assert!(
+            !response.raw.contains(&c.integration.to_string()),
+            "{}",
+            response.raw
+        );
+    }
+    assert_eq!(c.evo.read(|state| state.created), 0);
+    assert_eq!(c.evo.read(|state| state.deslogadas), 0);
+}
