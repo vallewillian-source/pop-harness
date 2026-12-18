@@ -23,9 +23,12 @@ import {
     applyInboxEvent,
     buildInboxQuery,
     conversationName,
+    hasMultipleWhatsappNumbers,
     inboxCounts,
     partitionInbox,
     useInboxConversations,
+    viaNumberFor,
+    whatsappNumberMap,
     type InboxFilters,
     type InboxListState,
 } from "./inboxData";
@@ -329,5 +332,71 @@ describe("conversationName", () => {
         expect(
             conversationName({ ...conversation("conv_1"), external_peer: "   " }),
         ).toBe("");
+    });
+});
+
+describe("whatsapp number map for the Inbox", () => {
+    const whatsapp = (id: string, phone: string) => ({
+        id,
+        agent_id: "agent_1",
+        kind: "whatsapp",
+        status: "active",
+        connection_state: "connected",
+        version: 1,
+        has_secret: true,
+        configuration: { phone },
+    });
+
+    it("maps every WhatsApp integration id to its formatted phone", () => {
+        const map = whatsappNumberMap([
+            whatsapp("int_1", "5521973900086"),
+            whatsapp("int_2", "+5511999999999"),
+            {
+                ...whatsapp("int_site", "5521973900086"),
+                kind: "webchat",
+            },
+        ]);
+
+        expect(map.get("int_1")).toBe("+55 (21) 97390-0086");
+        expect(map.get("int_2")).toBe("+55 (11) 99999-9999");
+        expect(map.has("int_site")).toBe(false);
+        expect(hasMultipleWhatsappNumbers(map)).toBe(true);
+    });
+
+    it("requires two distinct numbers before showing via", () => {
+        expect(
+            hasMultipleWhatsappNumbers(
+                whatsappNumberMap([whatsapp("int_1", "5521973900086")]),
+            ),
+        ).toBe(false);
+        const duplicate = whatsappNumberMap([
+            whatsapp("int_1", "5521973900086"),
+            whatsapp("int_2", "+5521973900086"),
+        ]);
+        expect(hasMultipleWhatsappNumbers(duplicate)).toBe(false);
+        expect(
+            viaNumberFor({ ...conversation("conv_1"), integration_id: "int_1" }, duplicate),
+        ).toBeUndefined();
+    });
+
+    it("returns the number of the conversation integration only with two or more numbers", () => {
+        const single = whatsappNumberMap([whatsapp("int_1", "5521973900086")]);
+        expect(
+            viaNumberFor({ ...conversation("conv_1"), integration_id: "int_1" }, single),
+        ).toBeUndefined();
+
+        const multiple = whatsappNumberMap([
+            whatsapp("int_1", "5521973900086"),
+            whatsapp("int_2", "+5511999999999"),
+        ]);
+        expect(
+            viaNumberFor({ ...conversation("conv_1"), integration_id: "int_1" }, multiple),
+        ).toBe("+55 (21) 97390-0086");
+        expect(
+            viaNumberFor({ ...conversation("conv_1"), integration_id: null }, multiple),
+        ).toBeUndefined();
+        expect(
+            viaNumberFor({ ...conversation("conv_1"), integration_id: "int_missing" }, multiple),
+        ).toBeUndefined();
     });
 });

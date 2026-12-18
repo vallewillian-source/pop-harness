@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Department } from "../../api/structure";
 import { listStructure } from "../../api/structure";
+import { listOrgIntegrations, type Integration } from "../../api/integrations";
+import { isWhatsappKind, whatsappPhone } from "../channels/channelData";
 import {
     listConversations,
     patchAgentAvatars,
@@ -112,6 +114,51 @@ export function ownerKind(
     if (type === "human") return "human-other";
     if (conversation.status === "transferred") return "queue";
     return "ai";
+}
+
+export type WhatsappNumberMap = ReadonlyMap<string, string>;
+
+export function whatsappNumberMap(integrations: Integration[]): Map<string, string> {
+    const numbers = new Map<string, string>();
+    for (const item of integrations) {
+        if (!isWhatsappKind(item.kind)) continue;
+        const phone = formatPhone(whatsappPhone(item));
+        if (phone !== "") numbers.set(item.id, phone);
+    }
+    return numbers;
+}
+
+export function hasMultipleWhatsappNumbers(numbers: WhatsappNumberMap): boolean {
+    return new Set(numbers.values()).size >= 2;
+}
+
+export function viaNumberFor(
+    conversation: InboxConversation,
+    numbers: WhatsappNumberMap,
+): string | undefined {
+    if (!hasMultipleWhatsappNumbers(numbers)) return undefined;
+    const integrationId = conversation.integration_id;
+    if (typeof integrationId !== "string" || integrationId === "") return undefined;
+    return numbers.get(integrationId);
+}
+
+export function useInboxWhatsappNumbers(orgId: string): WhatsappNumberMap {
+    const [numbers, setNumbers] = useState<Map<string, string>>(() => new Map());
+    useEffect(() => {
+        let alive = true;
+        setNumbers(new Map());
+        listOrgIntegrations(orgId)
+            .then((items) => {
+                if (alive) setNumbers(whatsappNumberMap(items));
+            })
+            .catch(() => {
+                if (alive) setNumbers(new Map());
+            });
+        return () => {
+            alive = false;
+        };
+    }, [orgId]);
+    return numbers;
 }
 
 export function conversationName(conversation: InboxConversation): string {

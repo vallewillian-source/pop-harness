@@ -6,7 +6,11 @@ import {
     SofaErrorState,
     SofaSkeleton,
 } from "@sofacoding/sofa-ui";
-import { disconnectOrgWhatsapp, type Integration } from "../../api/integrations";
+import {
+    deleteOrgIntegration,
+    disconnectOrgWhatsapp,
+    type Integration,
+} from "../../api/integrations";
 import { useAffordance } from "../../assistant";
 import { invalidateHomeData } from "../../components/shell/homeData";
 import { useConsoleMode } from "../../components/shell/mode";
@@ -150,6 +154,12 @@ export function ChannelsScreen() {
         }
     };
 
+    const discardedConnection = async (connection: WhatsappConnection) => {
+        await deleteOrgIntegration(orgId, connection.integration.id);
+        invalidateHomeData(orgId);
+        home.reload();
+    };
+
     const savedIntegration = () => {
         invalidateHomeData(orgId);
         home.reload();
@@ -287,6 +297,11 @@ export function ChannelsScreen() {
                     }
                     onReconnect={openReconnect}
                     onAddNumber={openConnect}
+                    onDisconnect={(connection) => {
+                        setDisconnectError("");
+                        setDisconnect(connection);
+                    }}
+                    onDiscard={discardedConnection}
                     onOpenSite={openSite}
                     onCopySite={(site) => void copySite(site)}
                     onOpenElement={openElement}
@@ -298,6 +313,8 @@ export function ChannelsScreen() {
                 orgId={orgId}
                 connection={whatsappDrawer}
                 advanced={advanced}
+                agents={channels.home.data?.agents ?? []}
+                departments={channels.home.data?.departments ?? []}
                 onOpenChange={(open) => {
                     if (!open) setWhatsappDrawer(null);
                 }}

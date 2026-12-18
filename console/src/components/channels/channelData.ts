@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Agent } from "../../api/agents";
+import type { InboxConversation } from "../../api/inbox";
 import {
     KIND_WHATSAPP,
     type Integration,
@@ -48,6 +49,7 @@ export type WhatsappConnection = {
     instance: string;
     state: string;
     connected: boolean;
+    unfinished?: boolean;
 };
 
 export type SiteConnection = {
@@ -99,6 +101,39 @@ export function isConnected(integration: Integration): boolean {
     return integration.connection_state === "connected";
 }
 
+export function normalizePhoneDigits(value: string | null | undefined): string {
+    return (value ?? "").replace(/\D/g, "");
+}
+
+export function findConnectedNumberConflict(
+    integrations: Integration[],
+    currentId: string,
+    phone: string | null | undefined,
+): Integration | null {
+    const digits = normalizePhoneDigits(phone);
+    if (digits === "") return null;
+    for (const candidate of integrations) {
+        if (candidate.id === currentId) continue;
+        if (!isWhatsappKind(candidate.kind)) continue;
+        if (candidate.connection_state !== "connected") continue;
+        if (normalizePhoneDigits(whatsappPhone(candidate)) === digits) return candidate;
+    }
+    return null;
+}
+
+export function isUnfinishedConnection(
+    phone: string,
+    state: string,
+    integrationId: string,
+    conversations: readonly InboxConversation[] = [],
+): boolean {
+    if (phone.trim() !== "") return false;
+    if (state === "connected") return false;
+    return !conversations.some(
+        (conversation) => conversation.integration_id === integrationId,
+    );
+}
+
 export function integrationDepartment(
     integration: Integration,
     departments: Department[],
@@ -132,12 +167,20 @@ export function useChannelsData(orgId: string): ChannelData {
             const item: ChannelIntegration = { integration, agent, department };
             integrations.push(item);
             if (isWhatsappKind(integration.kind)) {
+                const phone = whatsappPhone(integration);
+                const state = integration.connection_state;
                 whatsappChannels.push({
                     ...item,
-                    phone: whatsappPhone(integration),
+                    phone,
                     instance: whatsappInstance(integration),
-                    state: integration.connection_state,
+                    state,
                     connected: isConnected(integration),
+                    unfinished: isUnfinishedConnection(
+                        phone,
+                        state,
+                        integration.id,
+                        data?.conversations ?? [],
+                    ),
                 });
             } else if (isSiteKind(integration.kind)) {
                 sites.push({

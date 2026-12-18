@@ -296,7 +296,7 @@ export function AdvancedChannels({
                     <div className="poph-ch-adv__card-top">
                         <span className="poph-ch-adv__card-title">
                             WhatsApp
-                            {whatsappChannels[0]?.phone
+                            {whatsappChannels.length === 1 && whatsappChannels[0]?.phone
                                 ? ` · ${formatPhone(whatsappChannels[0].phone)}`
                                 : ""}
                         </span>
@@ -312,22 +312,39 @@ export function AdvancedChannels({
                                 : t("channels.statusDisconnected")}
                         </SofaStatusIndicator>
                     </div>
-                    <p className="poph-ch-adv__card-mono">
-                        {whatsappChannels[0]?.integration.id ?? t("channels.technicalNoData")}
-                    </p>
-                    <p className="poph-ch-adv__card-line">
-                        {whatsappChannels[0] !== undefined
-                            ? `${whatsappChannels[0].agent?.name ?? t("channels.noAssistant")} · ${whatsappChannels[0].state}`
-                            : t("channels.noIntegrations")}
-                    </p>
-                    {whatsappChannels[0] !== undefined && (
-                        <SofaButton
-                            variant="subtle"
-                            size="sm"
-                            onClick={() => onManageWhatsapp(whatsappChannels[0]!)}
-                        >
-                            {t("channels.inspect")}
-                        </SofaButton>
+                    {whatsappChannels.length === 0 ? (
+                        <>
+                            <p className="poph-ch-adv__card-mono">
+                                {t("channels.technicalNoData")}
+                            </p>
+                            <p className="poph-ch-adv__card-line">
+                                {t("channels.noIntegrations")}
+                            </p>
+                        </>
+                    ) : (
+                        whatsappChannels.map((connection) => (
+                            <div
+                                className="poph-ch-adv__number"
+                                key={connection.integration.id}
+                            >
+                                <p className="poph-ch-adv__card-mono">
+                                    {connection.integration.id}
+                                </p>
+                                <p className="poph-ch-adv__number-phone">
+                                    {formatPhone(connection.phone) || t("whatsapp.noPhone")}
+                                </p>
+                                <p className="poph-ch-adv__card-line">
+                                    {`${connection.agent?.name ?? t("channels.noAssistant")} · ${connection.state}`}
+                                </p>
+                                <SofaButton
+                                    variant="subtle"
+                                    size="sm"
+                                    onClick={() => onManageWhatsapp(connection)}
+                                >
+                                    {t("channels.inspect")}
+                                </SofaButton>
+                            </div>
+                        ))
                     )}
                 </SofaCard>
 

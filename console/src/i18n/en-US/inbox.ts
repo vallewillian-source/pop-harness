@@ -122,6 +122,7 @@ export const inbox: Record<keyof typeof ptBRInbox, string> = {
     channelWhatsapp: "WhatsApp",
     channelSite: "Site",
     channelMatrix: "Matrix",
+    viaNumber: "via {phone}",
     relativeNow: "now",
     relativeMinutes: "{count} min ago",
     relativeHours: "{count} h ago",

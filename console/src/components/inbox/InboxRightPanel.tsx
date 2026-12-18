@@ -125,6 +125,7 @@ export type InboxRightPanelProps = {
     onTransferDepartment: (departmentId: string) => void;
     onNavigate?: AssistantPanelProps["onNavigate"];
     actorName?: string;
+    viaNumber?: string;
 };
 
 function personLabel(id: string): string {
@@ -149,6 +150,7 @@ export function InboxRightPanel({
     onTransferDepartment,
     onNavigate,
     actorName = "",
+    viaNumber,
 }: InboxRightPanelProps) {
     const { translate: t, formatDate, formatTime } = useI18n();
     const panel = useInboxPanelOptional();
@@ -289,6 +291,12 @@ export function InboxRightPanel({
 
     const summary = conversation.summary?.trim() ?? "";
     const hasSummary = summary !== "";
+    const channelLine =
+        channelLabel === "" ? conversation.channel : channelLabel;
+    const viaLine =
+        viaNumber === undefined || viaNumber === ""
+            ? ""
+            : t("inbox.viaNumber", { phone: viaNumber });
 
     return (
         <aside
@@ -453,7 +461,9 @@ export function InboxRightPanel({
                             </div>
                             <div className="poph-inbox-panel__fact">
                                 <dt>{t("conversation.contactChannel")}</dt>
-                                <dd>{channelLabel === "" ? conversation.channel : channelLabel}</dd>
+                                <dd>
+                                    {viaLine === "" ? channelLine : `${channelLine} · ${viaLine}`}
+                                </dd>
                             </div>
                             <div className="poph-inbox-panel__fact">
                                 <dt>{t("conversation.contactStarted")}</dt>

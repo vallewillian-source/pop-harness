@@ -121,6 +121,7 @@ export const inbox = {
     channelWhatsapp: "WhatsApp",
     channelSite: "Site",
     channelMatrix: "Matrix",
+    viaNumber: "via {phone}",
     relativeNow: "agora",
     relativeMinutes: "há {count} min",
     relativeHours: "há {count} h",

@@ -811,3 +811,64 @@ describe("useHomeData agent.avatar", () => {
         });
     });
 });
+
+describe("homeData with several WhatsApp numbers", () => {
+    it("does not count an unfinished connection as connected", () => {
+        const pending = integration({
+            id: "int_pending",
+            agent_id: null,
+            status: "active",
+            connection_state: "connecting",
+            configuration: {},
+        });
+        const value = data({
+            groups: [],
+            products: [],
+            tests: {},
+            instructions: {},
+            conversations: [],
+            integrations: [pending],
+        });
+
+        expect(homeCounts(value).channels).toBe(0);
+        expect(homeReadiness(value).channelConnected).toBe(false);
+        expect(homeReadiness(value).done.channel).toBe(false);
+        expect(homeActivities(value).filter((item) => item.kind === "channel")).toHaveLength(0);
+    });
+
+    it("lists one channel activity per number without duplicating the assistant", () => {
+        const value = data({
+            groups: [],
+            products: [],
+            tests: {},
+            instructions: {},
+            conversations: [],
+            integrations: [
+                integration({
+                    id: "int_a",
+                    agent_id: agent.id,
+                    configuration: { phone: "5521973900086" },
+                }),
+                integration({
+                    id: "int_b",
+                    agent_id: agent.id,
+                    configuration: { phone: "+5511999999999" },
+                }),
+            ],
+        });
+
+        const activities = homeActivities(value);
+        const channels = activities.filter((item) => item.kind === "channel");
+        expect(channels.map((item) => item.id).sort()).toEqual([
+            "channel-int_a",
+            "channel-int_b",
+        ]);
+        expect(channels.map((item) => item.subject).sort()).toEqual([
+            "+55 (11) 99999-9999",
+            "+55 (21) 97390-0086",
+        ]);
+        expect(new Set(channels.map((item) => item.agentId))).toEqual(new Set([agent.id]));
+        expect(activities.filter((item) => item.kind === "agent")).toHaveLength(0);
+        expect(homeCounts(value).channels).toBe(2);
+    });
+});

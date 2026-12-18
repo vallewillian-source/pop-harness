@@ -52,6 +52,7 @@ export function DisconnectDialog({
                               })}
                     </li>
                     <li>{t("whatsapp.disconnectBulletTwo")}</li>
+                    <li>{t("channels.disconnectOthersKeep")}</li>
                 </ul>
             </div>
         </SofaConfirmDialog>

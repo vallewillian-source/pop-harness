@@ -1115,3 +1115,72 @@ describe("Inbox list", () => {
         ).toBeNull();
     });
 });
+
+describe("Inbox list via number", () => {
+    function whatsapp(id: string, phone: string) {
+        return {
+            id,
+            agent_id: "agt_1",
+            kind: "whatsapp",
+            status: "active",
+            connection_state: "connected",
+            version: 1,
+            has_secret: true,
+            configuration: { phone },
+        };
+    }
+
+    function serverFor(integrations: ReturnType<typeof whatsapp>[]) {
+        const item = conversation({
+            id: "conv_via",
+            integration_id: "int_1",
+            client_name: "Ana Via",
+            channel: "whatsapp",
+        });
+        return new FakeServer()
+            .respond("GET", "/admin/v1/orgs/org_1/conversations", {
+                status: 200,
+                body: {
+                    items: [item],
+                    counts: { all: 1, queue: 0, mine: 0, ai: 1, unread: 0, closed: 0 },
+                    next_cursor: null,
+                },
+            })
+            .respond("GET", "/admin/v1/orgs/org_1/departments", {
+                status: 200,
+                body: DEPARTMENTS,
+            })
+            .respond("GET", "/admin/v1/orgs/org_1/events", {
+                status: 200,
+                stream: openStream(),
+            })
+            .respond("GET", "/admin/v1/orgs/org_1/integrations", {
+                status: 200,
+                body: { items: integrations, next_cursor: null },
+            })
+            .install();
+    }
+
+    it("shows via number when the organization has two WhatsApp numbers", async () => {
+        const server = serverFor([
+            whatsapp("int_1", "5521973900086"),
+            whatsapp("int_2", "+5511999999999"),
+        ]);
+        build();
+
+        expect(await screen.findByText("Ana Via")).toBeInTheDocument();
+        expect(await screen.findByText("via +55 (21) 97390-0086")).toBeInTheDocument();
+        expect(server.callsFor("GET", "/admin/v1/orgs/org_1/integrations")).toHaveLength(1);
+    });
+
+    it("hides via number when the organization has only one WhatsApp number", async () => {
+        const server = serverFor([whatsapp("int_1", "5521973900086")]);
+        build();
+
+        expect(await screen.findByText("Ana Via")).toBeInTheDocument();
+        await waitFor(() => {
+            expect(server.callsFor("GET", "/admin/v1/orgs/org_1/integrations")).toHaveLength(1);
+        });
+        expect(screen.queryByText(/via \+55/)).toBeNull();
+    });
+});

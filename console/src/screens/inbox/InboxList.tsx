@@ -67,6 +67,8 @@ import {
     partitionInbox,
     useInboxConversations,
     useInboxDepartments,
+    useInboxWhatsappNumbers,
+    viaNumberFor,
     type InboxFilters,
     type InboxScope,
     type InboxStatus,
@@ -134,6 +136,7 @@ function ExternalInboxList() {
     const orgName = org?.name ?? "";
     const accountName = session?.user?.display_name ?? "";
     const departments = useInboxDepartments(orgId);
+    const whatsappNumbers = useInboxWhatsappNumbers(orgId);
     const [searchParams, setSearchParams] = useSearchParams();
     const urlDepartment = searchParams.get("department") || "all";
     const urlScope = inboxScopeFromParam(searchParams.get("scope"));
@@ -682,6 +685,7 @@ function ExternalInboxList() {
                             : departmentNames.get(conversation.target_department_id)
                     }
                     now={now}
+                    viaNumber={viaNumberFor(conversation, whatsappNumbers)}
                     selected={selectedId === conversation.id}
                     keyboardActive={cursorId === conversation.id}
                     typing={typing.has(conversation.id)}

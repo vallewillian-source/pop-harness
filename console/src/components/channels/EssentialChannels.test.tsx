@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+    act,
+    cleanup,
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+    within,
+} from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import type { Agent } from "../../api/agents";
 import type { Department } from "../../api/structure";
@@ -84,7 +92,40 @@ function assistantLessConnection(
     };
 }
 
-function mount(channels: WhatsappConnection[], onAddNumber: () => void = vi.fn()) {
+function pendingConnection(id: string, assistant: Agent | null = agent): WhatsappConnection {
+    return {
+        integration: {
+            id,
+            agent_id: assistant === null ? null : assistant.id,
+            kind: "whatsapp",
+            status: "active",
+            connection_state: "connecting",
+            version: 1,
+            has_secret: true,
+            configuration: {},
+        },
+        agent: assistant,
+        department: null,
+        phone: "",
+        instance: `instance_${id}`,
+        state: "connecting",
+        connected: false,
+        unfinished: true,
+    };
+}
+
+type MountHandlers = {
+    onManageWhatsapp?: (connection: WhatsappConnection) => void;
+    onReconnect?: (connection: WhatsappConnection) => void;
+    onDisconnect?: (connection: WhatsappConnection) => void;
+    onDiscard?: (connection: WhatsappConnection) => void | Promise<void>;
+};
+
+function mount(
+    channels: WhatsappConnection[],
+    onAddNumber: () => void = vi.fn(),
+    handlers: MountHandlers = {},
+) {
     return render(
         <MemoryRouter initialEntries={[`/orgs/${ORG}/channels`]}>
             <Routes>
@@ -96,9 +137,11 @@ function mount(channels: WhatsappConnection[], onAddNumber: () => void = vi.fn()
                             whatsappChannels={channels}
                             site={null}
                             matrix={null}
-                            onManageWhatsapp={vi.fn()}
-                            onReconnect={vi.fn()}
+                            onManageWhatsapp={handlers.onManageWhatsapp ?? vi.fn()}
+                            onReconnect={handlers.onReconnect ?? vi.fn()}
                             onAddNumber={onAddNumber}
+                            onDisconnect={handlers.onDisconnect}
+                            onDiscard={handlers.onDiscard}
                             onOpenSite={vi.fn()}
                             onCopySite={vi.fn()}
                             onOpenElement={vi.fn()}
@@ -125,6 +168,7 @@ function LocationLabel({ label }: { label: string }) {
 
 afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
     act(() => setLocale("en-US"));
 });
 
@@ -215,5 +259,118 @@ describe("EssentialChannels assistant-less channels", () => {
 
         fireEvent.click(screen.getByRole("button", { name: "Another number" }));
         expect(onAddNumber).toHaveBeenCalledTimes(1);
+    });
+});
+
+function connectionRow(id: string): HTMLElement {
+    const row = document.querySelector(`[data-integration-id="${id}"]`);
+    if (!(row instanceof HTMLElement)) throw new Error(`missing row ${id}`);
+    return row;
+}
+
+describe("EssentialChannels several numbers", () => {
+    it("gives each number its own manage and disconnect actions", () => {
+        const onManage = vi.fn();
+        const onDisconnect = vi.fn();
+        const first = connection("int_1", "5521973900086");
+        const second = connection("int_2", "+5511999999999");
+        const third = assistantLessConnection("int_less", "+5511888888888");
+        mount([first, second, third], vi.fn(), {
+            onManageWhatsapp: onManage,
+            onDisconnect,
+        });
+
+        expect(within(connectionRow("int_1")).getByText("+55 (21) 97390-0086")).toBeInTheDocument();
+        expect(within(connectionRow("int_1")).getByText("Example assistant")).toBeInTheDocument();
+        expect(within(connectionRow("int_1")).getByRole("button", { name: "Manage" })).toBeInTheDocument();
+        expect(within(connectionRow("int_1")).getByRole("button", { name: "Disconnect WhatsApp" })).toBeInTheDocument();
+        expect(within(connectionRow("int_less")).getByText("No assistant")).toBeInTheDocument();
+        expect(within(connectionRow("int_less")).getByText("Department: Reception")).toBeInTheDocument();
+        expect(screen.queryByText("You can add other numbers whenever you want.")).toBeNull();
+        expect(screen.getByRole("button", { name: "Another number" })).toBeInTheDocument();
+
+        fireEvent.click(within(connectionRow("int_2")).getByRole("button", { name: "Manage" }));
+        expect(onManage).toHaveBeenCalledWith(second);
+        fireEvent.click(within(connectionRow("int_less")).getByRole("button", { name: "Disconnect WhatsApp" }));
+        expect(onDisconnect).toHaveBeenCalledWith(third);
+        expect(onDisconnect).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows unfinished connections with continue and discard confirmation", async () => {
+        const onReconnect = vi.fn();
+        const onDiscard = vi.fn(async () => undefined);
+        const pending = pendingConnection("int_pending");
+        mount([pending, connection("int_1", "5521973900086")], vi.fn(), {
+            onReconnect,
+            onDiscard,
+        });
+
+        expect(screen.getByText("Unfinished connection")).toBeInTheDocument();
+        expect(within(connectionRow("int_pending")).getByText("Unfinished connection")).toBeInTheDocument();
+        fireEvent.click(within(connectionRow("int_pending")).getByRole("button", { name: "Continue" }));
+        expect(onReconnect).toHaveBeenCalledWith(pending);
+
+        fireEvent.click(within(connectionRow("int_pending")).getByRole("button", { name: "Discard" }));
+        const dialog = await screen.findByRole("dialog", { name: "Discard this connection?" });
+        fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }));
+        await waitFor(() => expect(onDiscard).toHaveBeenCalledWith(pending));
+        await waitFor(() => expect(screen.queryByRole("dialog", { name: "Discard this connection?" })).toBeNull());
+    });
+
+    it("warns about duplicate connected numbers per row and disconnects that row", () => {
+        const onDisconnect = vi.fn();
+        const first = connection("int_a", "5521973900086");
+        const second = assistantLessConnection("int_b", "+5521973900086");
+        mount([first, second], vi.fn(), { onDisconnect });
+
+        expect(within(connectionRow("int_a")).getByText("This number is already in use")).toBeInTheDocument();
+        expect(
+            within(connectionRow("int_a")).getByText(
+                "+55 (21) 97390-0086 is already connected to No assistant. Each number can have only one assistant.",
+            ),
+        ).toBeInTheDocument();
+        expect(
+            within(connectionRow("int_b")).getByText(
+                "+55 (21) 97390-0086 is already connected to Example assistant. Each number can have only one assistant.",
+            ),
+        ).toBeInTheDocument();
+
+        fireEvent.click(
+            within(connectionRow("int_b")).getByRole("button", { name: "Disconnect this number" }),
+        );
+        expect(onDisconnect).toHaveBeenCalledWith(second);
+    });
+});
+
+describe("EssentialChannels narrow layout", () => {
+    it("moves the per-row actions into the row menu on narrow screens", async () => {
+        vi.stubGlobal("matchMedia", (query: string) => ({
+            matches: query.includes("max-width: 780px"),
+            media: query,
+            onchange: null,
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+            addListener: vi.fn(),
+            removeListener: vi.fn(),
+            dispatchEvent: vi.fn(),
+        }));
+        const onManage = vi.fn();
+        mount(
+            [
+                connection("int_1", "5521973900086"),
+                connection("int_2", "+5511999999999"),
+            ],
+            vi.fn(),
+            { onManageWhatsapp: onManage },
+        );
+
+        expect(
+            within(connectionRow("int_1")).queryByRole("button", { name: "Manage" }),
+        ).toBeNull();
+        fireEvent.click(
+            within(connectionRow("int_1")).getByRole("button", { name: /actions/i }),
+        );
+        fireEvent.click(await screen.findByRole("menuitem", { name: "Manage" }));
+        expect(onManage).toHaveBeenCalledWith(connection("int_1", "5521973900086"));
     });
 });

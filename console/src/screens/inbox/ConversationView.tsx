@@ -52,6 +52,8 @@ import {
     channelKey,
     conversationName,
     useInboxDepartments,
+    useInboxWhatsappNumbers,
+    viaNumberFor,
 } from "../../components/inbox/inboxData";
 import {
     canReopenBySending,
@@ -102,6 +104,7 @@ export function ConversationView() {
     const versionRef = useRef<number | undefined>(conversation?.version);
     versionRef.current = conversation?.version;
     const departments = useInboxDepartments(orgId);
+    const whatsappNumbers = useInboxWhatsappNumbers(orgId);
 
     const messages = useConversationMessages(orgId, conversationId);
     const refresh = useCallback(() => messages.refresh(), [messages.refresh]);
@@ -164,6 +167,8 @@ export function ConversationView() {
             : channel === null
               ? conversation.channel
               : t(channel);
+    const viaNumber =
+        conversation === null ? undefined : viaNumberFor(conversation, whatsappNumbers);
     const owner = conversationOwner(
         conversation?.status ?? "open",
         conversation?.assignee_id ?? null,
@@ -654,6 +659,7 @@ export function ConversationView() {
                     orgId={orgId}
                     conversation={conversation}
                     channelLabel={channelLabel}
+                    viaNumber={viaNumber}
                     departments={departments}
                     owner={owner}
                     abilities={abilities}

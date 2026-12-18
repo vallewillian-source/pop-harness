@@ -8,6 +8,7 @@ import {
     integrationDepartment,
     isConnected,
     isSiteKind,
+    isUnfinishedConnection,
     isWhatsappKind,
     siteUrl,
     useChannelsData,
@@ -252,5 +253,69 @@ describe("channelData organization integrations", () => {
         expect(result.current.whatsappChannels[0]?.agent).toBeNull();
         expect(result.current.whatsappChannels[0]?.department?.name).toBe("Reception");
         expect(result.current.connectedCount).toBe(1);
+    });
+});
+
+describe("channelData unfinished connections", () => {
+    afterEach(() => {
+        cleanup();
+        state.data = null;
+    });
+
+    it("flags a WhatsApp integration without phone, not connected and without conversations", () => {
+        state.data = homeData({
+            integrations: [
+                integration({
+                    id: "int_pending",
+                    agent_id: null,
+                    connection_state: "connecting",
+                    configuration: {},
+                }),
+            ],
+        });
+
+        const { result } = renderHook(() => useChannelsData(ORG));
+        expect(result.current.whatsappChannels[0]?.unfinished).toBe(true);
+        expect(result.current.connectedCount).toBe(0);
+    });
+
+    it("does not flag a connection that already has a conversation", () => {
+        state.data = homeData({
+            integrations: [
+                integration({
+                    id: "int_pending",
+                    agent_id: null,
+                    connection_state: "disconnected",
+                    configuration: {},
+                }),
+            ],
+            conversations: [
+                {
+                    id: "conv_1",
+                    org_id: ORG,
+                    integration_id: "int_pending",
+                    agent_id: null,
+                    channel: "whatsapp",
+                    status: "transferred",
+                    external_peer: "5511999999999",
+                    summary: null,
+                    target_department_id: null,
+                    assignee_id: null,
+                    version: 1,
+                    created_at: 1,
+                    updated_at: 1,
+                    last_message_at: 1,
+                } as HomeData["conversations"][number],
+            ],
+        });
+
+        const { result } = renderHook(() => useChannelsData(ORG));
+        expect(result.current.whatsappChannels[0]?.unfinished).toBe(false);
+    });
+
+    it("treats a phone-bearing or connected integration as finished", () => {
+        expect(isUnfinishedConnection("", "connecting", "int_1")).toBe(true);
+        expect(isUnfinishedConnection("5521973900086", "disconnected", "int_1")).toBe(false);
+        expect(isUnfinishedConnection("", "connected", "int_1")).toBe(false);
     });
 });

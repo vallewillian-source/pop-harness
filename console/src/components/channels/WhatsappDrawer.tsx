@@ -14,15 +14,23 @@ import {
 } from "@sofacoding/sofa-ui";
 import {
     getManifest,
+    getOrgIntegration,
     readOrgWhatsappState,
     updateOrgIntegration,
     type Integration,
+    type OrgIntegrationUpdate,
     type PluginManifest,
 } from "../../api/integrations";
+import type { Agent } from "../../api/agents";
+import type { Department } from "../../api/structure";
 import { ApiError } from "../../api/client";
 import { useI18n } from "../../i18n";
 import { formatPhone } from "../../i18n/format";
-import type { WhatsappConnection } from "./channelData";
+import {
+    activeDepartments,
+    integrationDepartment,
+    type WhatsappConnection,
+} from "./channelData";
 
 export type WhatsappDrawerProps = {
     open: boolean;
@@ -34,6 +42,8 @@ export type WhatsappDrawerProps = {
     onDisconnect: (connection: WhatsappConnection) => void;
     onChangeDevice: (connection: WhatsappConnection) => void;
     onOpenSchema: (row: { integration: Integration; agent: WhatsappConnection["agent"] }) => void;
+    agents?: Agent[];
+    departments?: Department[];
 };
 
 function tone(state: string): SofaStatusTone {
@@ -70,10 +80,16 @@ export function WhatsappDrawer({
     onDisconnect,
     onChangeDevice,
     onOpenSchema,
+    agents = [],
+    departments = [],
 }: WhatsappDrawerProps) {
     const { translate: t } = useI18n();
     const [live, setLive] = useState(connection);
     const [autoAnswer, setAutoAnswer] = useState(true);
+    const [selectedAgentId, setSelectedAgentId] = useState(connection?.agent?.id ?? "");
+    const [selectedDepartmentId, setSelectedDepartmentId] = useState(
+        connection?.agent === null ? (connection?.department?.id ?? "") : "",
+    );
     const [manifest, setManifest] = useState<PluginManifest | null>(null);
     const [busy, setBusy] = useState(false);
     const [saving, setSaving] = useState(false);
@@ -85,10 +101,23 @@ export function WhatsappDrawer({
         if (!open) return;
         setLive(connection);
         setAutoAnswer(connection?.integration.status !== "inactive");
+        setSelectedAgentId(connection?.agent?.id ?? "");
+        setSelectedDepartmentId(
+            connection?.agent === null ? (connection?.department?.id ?? "") : "",
+        );
         setNotice("");
         setError("");
         setStateError("");
     }, [open, connection]);
+
+    useEffect(() => {
+        if (!open) return;
+        if (selectedAgentId !== "" || selectedDepartmentId !== "") return;
+        const active = activeDepartments(departments);
+        if (active.length === 1 && active[0] !== undefined) {
+            setSelectedDepartmentId(active[0].id);
+        }
+    }, [open, selectedAgentId, selectedDepartmentId, departments]);
 
     useEffect(() => {
         if (!open || !advanced || connection === null) return;
@@ -109,7 +138,60 @@ export function WhatsappDrawer({
 
     const integration = live.integration;
     const phone = formatPhone(live.phone) || t("whatsapp.noPhone");
-    const dirty = autoAnswer !== (integration.status !== "inactive");
+    const activeDepartmentList = activeDepartments(departments);
+    const assistantOptions = agents.filter((agent) => agent.status === "active");
+    if (
+        live.agent !== null &&
+        !assistantOptions.some((agent) => agent.id === live.agent!.id)
+    ) {
+        assistantOptions.push(live.agent);
+    }
+    const departmentOptions = [...activeDepartmentList];
+    if (
+        live.department !== null &&
+        live.department.status !== "archived" &&
+        !departmentOptions.some((department) => department.id === live.department!.id)
+    ) {
+        departmentOptions.push(live.department);
+    }
+    const currentAgentId = live.agent?.id ?? "";
+    const currentDepartmentId = live.department?.id ?? "";
+    const agentChanged = selectedAgentId !== currentAgentId;
+    const departmentChanged =
+        selectedAgentId === "" && selectedDepartmentId !== currentDepartmentId;
+    const statusChanged = autoAnswer !== (integration.status !== "inactive");
+    const dirty = agentChanged || departmentChanged || statusChanged;
+    const needsDepartment =
+        selectedAgentId === "" &&
+        activeDepartmentList.length > 0 &&
+        selectedDepartmentId === "";
+    const selectedDepartment =
+        departmentOptions.find((department) => department.id === selectedDepartmentId) ?? null;
+    const targetAgent =
+        assistantOptions.find((agent) => agent.id === selectedAgentId) ?? null;
+    let effectText = "";
+    if (selectedAgentId !== "" && agentChanged && targetAgent !== null) {
+        effectText = t("channels.changeAssistantEffect", {
+            assistant: targetAgent.name,
+        });
+    } else if (selectedAgentId === "" && departmentChanged && selectedDepartment !== null) {
+        effectText = t("channels.changeAssistantEffectNone", {
+            department: selectedDepartment.name,
+        });
+    }
+
+    const chooseAgent = (value: string) => {
+        setSelectedAgentId(value);
+        if (value !== "") return;
+        if (selectedDepartmentId !== "") return;
+        if (live.department !== null && activeDepartmentList.some((item) => item.id === live.department!.id)) {
+            setSelectedDepartmentId(live.department.id);
+            return;
+        }
+        if (activeDepartmentList.length === 1 && activeDepartmentList[0] !== undefined) {
+            setSelectedDepartmentId(activeDepartmentList[0].id);
+        }
+    };
 
     const verify = async () => {
         if (busy) return;
@@ -139,27 +221,67 @@ export function WhatsappDrawer({
     };
 
     const save = async () => {
-        if (saving) return;
+        if (saving || needsDepartment) return;
         setSaving(true);
         setError("");
         setNotice("");
         try {
+            const body: OrgIntegrationUpdate = {};
+            if (statusChanged || (advanced && !agentChanged && !departmentChanged)) {
+                body.status = autoAnswer ? "active" : "inactive";
+            }
+            if (agentChanged || departmentChanged) {
+                if (selectedAgentId === "") {
+                    body.agent_id = null;
+                    if (selectedDepartmentId !== "") {
+                        body.configuration = { department_id: selectedDepartmentId };
+                    }
+                } else {
+                    body.agent_id = selectedAgentId;
+                }
+            }
             const updated = await updateOrgIntegration(
                 orgId,
                 integration.id,
                 integration.version,
-                { status: autoAnswer ? "active" : "inactive" },
+                body,
             );
+            const nextAgent =
+                updated.agent_id === null || updated.agent_id === undefined
+                    ? null
+                    : (assistantOptions.find((agent) => agent.id === updated.agent_id) ?? null);
+            const nextDepartment = integrationDepartment(updated, departmentOptions);
             const next: WhatsappConnection = {
                 ...live,
                 integration: updated,
+                agent: nextAgent,
+                department: nextDepartment,
             };
             setLive(next);
+            setSelectedAgentId(nextAgent?.id ?? "");
+            setSelectedDepartmentId(nextDepartment?.id ?? "");
             setNotice(t("whatsapp.saved"));
             onSaved(updated);
         } catch (failure) {
             if (failure instanceof ApiError && failure.status === 412) {
                 setError(t("matrix.conflict"));
+                try {
+                    const fresh = await getOrgIntegration(orgId, integration.id);
+                    const freshAgent =
+                        fresh.agent_id === null || fresh.agent_id === undefined
+                            ? null
+                            : (assistantOptions.find((agent) => agent.id === fresh.agent_id) ??
+                              (live.agent?.id === fresh.agent_id ? live.agent : null));
+                    const freshDepartment = integrationDepartment(fresh, departmentOptions);
+                    setLive({
+                        ...live,
+                        integration: fresh,
+                        agent: freshAgent,
+                        department: freshDepartment,
+                    });
+                } catch {
+                    setError(t("matrix.conflict"));
+                }
             } else {
                 setError(message(failure, t("whatsapp.saveError")));
             }
@@ -190,7 +312,7 @@ export function WhatsappDrawer({
                     <SofaButton
                         variant="primary"
                         loading={saving}
-                        disabled={!dirty && !advanced}
+                        disabled={(!dirty && !advanced) || needsDepartment}
                         onClick={() => void save()}
                     >
                         {t("whatsapp.save")}
@@ -235,32 +357,66 @@ export function WhatsappDrawer({
                 )}
 
                 <SofaField
-                    label={t("whatsapp.linkedAssistant")}
+                    label={t("channels.changeAssistant")}
                     hint={
-                        live.agent === null
-                            ? live.department === null
-                                ? undefined
-                                : t("whatsapp.noAssistantLinkedHint", {
-                                      department: live.department.name,
+                        selectedAgentId === ""
+                            ? selectedDepartment !== null
+                                ? t("whatsapp.noAssistantLinkedHint", {
+                                      department: selectedDepartment.name,
                                   })
-                            : `${t("whatsapp.linkedAssistantHint")} ${t("whatsapp.moveAssistantHint")}`
+                                : undefined
+                            : t("whatsapp.linkedAssistantHint")
                     }
                     htmlFor="poph-ch-wa-agent"
                 >
-                    {(control) =>
-                        live.agent !== null ? (
-                            <SofaSelect {...control} value={live.agent.id} disabled>
-                                <option value={live.agent.id}>{live.agent.name}</option>
-                            </SofaSelect>
-                        ) : (
-                            <SofaSelect {...control} value="" disabled>
-                                <option value="">{t("whatsapp.noAssistantLinked")}</option>
-                            </SofaSelect>
-                        )
-                    }
+                    {(control) => (
+                        <SofaSelect
+                            {...control}
+                            value={selectedAgentId}
+                            onChange={(event) => chooseAgent(event.target.value)}
+                        >
+                            <option value="">{t("whatsapp.noAssistantLinked")}</option>
+                            {assistantOptions.map((agent) => (
+                                <option key={agent.id} value={agent.id}>
+                                    {agent.name}
+                                </option>
+                            ))}
+                        </SofaSelect>
+                    )}
                 </SofaField>
 
-                {live.agent !== null && (
+                {selectedAgentId === "" && activeDepartmentList.length > 0 && (
+                    <SofaField
+                        label={t("whatsapp.departmentLabel")}
+                        hint={needsDepartment ? t("whatsapp.departmentRequired") : undefined}
+                        htmlFor="poph-ch-wa-department"
+                    >
+                        {(control) => (
+                            <SofaSelect
+                                {...control}
+                                value={selectedDepartmentId}
+                                onChange={(event) => setSelectedDepartmentId(event.target.value)}
+                            >
+                                {selectedDepartmentId === "" && (
+                                    <option value="">{t("conversation.departmentNone")}</option>
+                                )}
+                                {departmentOptions.map((department) => (
+                                    <option key={department.id} value={department.id}>
+                                        {department.name}
+                                    </option>
+                                ))}
+                            </SofaSelect>
+                        )}
+                    </SofaField>
+                )}
+
+                {effectText !== "" && (
+                    <p className="poph-ch-drawer__effect" role="status">
+                        {effectText}
+                    </p>
+                )}
+
+                {selectedAgentId !== "" && (
                     <SofaSwitch
                         label={t("whatsapp.autoAnswer")}
                         description={t("whatsapp.autoAnswerHint")}
