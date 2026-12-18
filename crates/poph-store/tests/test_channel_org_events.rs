@@ -1,0 +1,448 @@
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+
+use poph_store::{
+    Conversation, Direction, NewAgent, NewChannelAttachment, NewChannelInboxItem, NewConversation,
+    NewMessage, NewOrg, Org, OrgEvent, Origin, Role, Store,
+};
+use poph_types::{AgentId, ConversationId, IntegrationId, OrgId};
+use serde_json::Value;
+
+struct Scenario {
+    folder: PathBuf,
+    store: Option<Store>,
+    now: Arc<AtomicI64>,
+}
+
+impl Scenario {
+    fn new(label: &str) -> Self {
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let folder = std::env::temp_dir().join(format!(
+            "poph-test-events-{label}-{}-{n}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).expect("creates the test folder");
+        let now = Arc::new(AtomicI64::new(1_700_000_000_000));
+        let tick = now.clone();
+        let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
+            .expect("opens the database")
+            .with_clock(Arc::new(move || tick.load(Ordering::SeqCst)));
+        Self {
+            folder,
+            store: Some(store),
+            now,
+        }
+    }
+
+    fn store(&self) -> &Store {
+        self.store.as_ref().expect("live store")
+    }
+
+    fn advance(&self) {
+        self.now.fetch_add(1_000, Ordering::SeqCst);
+    }
+
+    fn org_and_agent(&self, slug: &str) -> (Org, AgentId) {
+        let org = self
+            .store()
+            .orgs()
+            .create(NewOrg {
+                name: format!("Org {slug}"),
+                slug: slug.to_owned(),
+                config_json: String::new(),
+            })
+            .expect("creates the org");
+        let agent = self
+            .store()
+            .agents()
+            .create(
+                org.id,
+                NewAgent {
+                    name: "Bia".to_owned(),
+                    slug: "bia".to_owned(),
+                    ..NewAgent::default()
+                },
+            )
+            .expect("creates the agent");
+        (org, agent.id)
+    }
+
+    fn conversation(&self, org: &Org, agent: AgentId, channel: &str) -> Conversation {
+        self.store()
+            .conversations()
+            .create(
+                org.id,
+                NewConversation {
+                    agent_id: agent,
+                    integration_id: None,
+                    channel: channel.to_owned(),
+                    external_peer: Some(format!("peer-{channel}")),
+                    target_department: None,
+                },
+            )
+            .expect("creates the conversation")
+    }
+
+    fn close_by_admin(&self, org: &Org, conversation: &Conversation) {
+        let version = self
+            .store()
+            .conversations()
+            .get(org.id, conversation.id)
+            .expect("reads the conversation")
+            .version;
+        self.store()
+            .conversations()
+            .close_audited(org.id, conversation.id, version, "token".to_owned())
+            .expect("closes the conversation");
+    }
+
+    fn last_seq(&self, org: OrgId) -> u64 {
+        self.store()
+            .org_events()
+            .list_since(org, None, 1000)
+            .expect("lists the events")
+            .last()
+            .map(|event| event.seq)
+            .unwrap_or(0)
+    }
+
+    fn events_since(&self, org: OrgId, after: u64, conversation: ConversationId) -> Vec<OrgEvent> {
+        self.store()
+            .org_events()
+            .list_since(org, Some(after), 1000)
+            .expect("lists the events")
+            .into_iter()
+            .filter(|event| event.conversation_id == Some(conversation))
+            .collect()
+    }
+}
+
+impl Drop for Scenario {
+    fn drop(&mut self) {
+        let _ = self.store.take();
+        let _ = fs::remove_dir_all(&self.folder);
+    }
+}
+
+fn customer_message(
+    conversation: ConversationId,
+    text: &str,
+    external_id: Option<String>,
+) -> NewMessage {
+    NewMessage {
+        conversation_id: conversation,
+        direction: Direction::Inbound,
+        role: Role::User,
+        origin: Origin::Agent,
+        author_name: None,
+        text: text.to_owned(),
+        attachments_json: "[]".to_owned(),
+        external_id,
+        turn_id: None,
+    }
+}
+
+fn payload(event: &OrgEvent) -> Value {
+    serde_json::from_str(&event.payload).expect("event payload")
+}
+
+fn payload_keys(event: &OrgEvent) -> BTreeSet<String> {
+    payload(event)
+        .as_object()
+        .expect("payload object")
+        .keys()
+        .cloned()
+        .collect()
+}
+
+fn kinds(events: &[OrgEvent]) -> Vec<&str> {
+    events.iter().map(|event| event.kind.as_str()).collect()
+}
+
+fn key_set(keys: &[&str]) -> BTreeSet<String> {
+    keys.iter().map(|key| (*key).to_owned()).collect()
+}
+
+fn assert_message_event(event: &OrgEvent, conversation: ConversationId, message: &str) {
+    assert_eq!(event.kind, "message.created");
+    assert_eq!(
+        payload_keys(event),
+        key_set(&[
+            "conversation_id",
+            "message_id",
+            "direction",
+            "role",
+            "origin",
+            "author_id",
+        ])
+    );
+    let body = payload(event);
+    assert_eq!(body["conversation_id"], conversation.to_string());
+    assert_eq!(body["message_id"], message);
+    assert_eq!(body["direction"], "in");
+    assert_eq!(body["role"], "user");
+    assert_eq!(body["origin"], "agent");
+    assert!(body["author_id"].is_null());
+}
+
+fn assert_conversation_event(event: &OrgEvent, conversation: ConversationId, status: &str) {
+    assert_eq!(event.kind, "conversation.updated");
+    assert_eq!(
+        payload_keys(event),
+        key_set(&[
+            "conversation_id",
+            "status",
+            "assignee_id",
+            "target_department_id",
+        ])
+    );
+    let body = payload(event);
+    assert_eq!(body["conversation_id"], conversation.to_string());
+    assert_eq!(body["status"], status);
+}
+
+fn attachment() -> NewChannelAttachment {
+    NewChannelAttachment {
+        name: "note.txt".to_owned(),
+        mime: "text/plain".to_owned(),
+        size_bytes: 5,
+        sha256: "abc123".to_owned(),
+        blob_path: "orgs/test/blob".to_owned(),
+        extracted_text: None,
+        extraction_status: "ok",
+        stored_at: None,
+    }
+}
+
+#[test]
+fn test_text_write_publishes_message_and_conversation_events() {
+    let c = Scenario::new("text-write");
+    let (org, agent) = c.org_and_agent("text-write");
+    let conversation = c.conversation(&org, agent, "test");
+    c.advance();
+
+    let after = c.last_seq(org.id);
+    let message = c
+        .store()
+        .messages()
+        .write(org.id, customer_message(conversation.id, "hello", None))
+        .expect("writes the customer message");
+
+    let events = c.events_since(org.id, after, conversation.id);
+    assert_eq!(kinds(&events), ["message.created", "conversation.updated"]);
+    assert_message_event(&events[0], conversation.id, &message.id.to_string());
+    assert_conversation_event(&events[1], conversation.id, "open");
+}
+
+#[test]
+fn test_attachment_write_publishes_same_events_as_whatsapp_inbound() {
+    let c = Scenario::new("attachment-write");
+    let (org, agent) = c.org_and_agent("attachment-write");
+    let conversation = c.conversation(&org, agent, "test");
+    c.advance();
+
+    let after = c.last_seq(org.id);
+    let (message, reopened) = c
+        .store()
+        .messages()
+        .write_with_attachments_reopened(
+            org.id,
+            customer_message(conversation.id, "see the file", None),
+            &[attachment()],
+        )
+        .expect("writes the customer message with its attachment");
+    assert!(!reopened);
+
+    let test_events = c.events_since(org.id, after, conversation.id);
+    assert_eq!(
+        kinds(&test_events),
+        ["message.created", "conversation.updated"]
+    );
+    assert_message_event(&test_events[0], conversation.id, &message.id.to_string());
+    assert_conversation_event(&test_events[1], conversation.id, "open");
+
+    let integration: IntegrationId = c
+        .store()
+        .create_integration(org.id, agent, "whatsapp".into(), "active".into())
+        .expect("creates the integration")
+        .id
+        .parse()
+        .expect("integration id");
+    let whatsapp_after = c.last_seq(org.id);
+    let received = c
+        .store()
+        .inbox()
+        .receive_from_channel(
+            org.id,
+            NewChannelInboxItem {
+                integration_id: integration,
+                agent_id: agent,
+                channel: "whatsapp".to_owned(),
+                external_id: "w-1".to_owned(),
+                peer: "peer-w".to_owned(),
+                event_json: "{}".to_owned(),
+                text: "hello".to_owned(),
+                attachments: Vec::new(),
+                customer_name: None,
+            },
+        )
+        .expect("receives the whatsapp message");
+    let whatsapp_events = c.events_since(org.id, whatsapp_after, received.message.conversation_id);
+    assert_eq!(
+        kinds(&whatsapp_events),
+        ["message.created", "conversation.updated"]
+    );
+    assert_eq!(
+        payload_keys(&test_events[0]),
+        payload_keys(&whatsapp_events[0])
+    );
+    assert_eq!(
+        payload_keys(&test_events[1]),
+        payload_keys(&whatsapp_events[1])
+    );
+    assert_eq!(
+        payload(&test_events[0])["direction"],
+        payload(&whatsapp_events[0])["direction"]
+    );
+    assert_eq!(
+        payload(&test_events[0])["role"],
+        payload(&whatsapp_events[0])["role"]
+    );
+    assert_eq!(
+        payload(&test_events[0])["origin"],
+        payload(&whatsapp_events[0])["origin"]
+    );
+}
+
+#[test]
+fn test_duplicate_write_publishes_no_extra_events() {
+    let c = Scenario::new("duplicate-write");
+    let (org, agent) = c.org_and_agent("duplicate-write");
+    let conversation = c.conversation(&org, agent, "test");
+    c.advance();
+
+    let after = c.last_seq(org.id);
+    let first = c
+        .store()
+        .messages()
+        .write(
+            org.id,
+            customer_message(conversation.id, "hello", Some("dup-1".to_owned())),
+        )
+        .expect("writes the customer message");
+    let published = c.events_since(org.id, after, conversation.id);
+    assert_eq!(
+        kinds(&published),
+        ["message.created", "conversation.updated"]
+    );
+
+    let second = c
+        .store()
+        .messages()
+        .write(
+            org.id,
+            customer_message(conversation.id, "hello", Some("dup-1".to_owned())),
+        )
+        .expect("replays the customer message");
+    assert_eq!(second.id, first.id);
+    assert_eq!(
+        c.events_since(org.id, after, conversation.id).len(),
+        published.len()
+    );
+    assert!(
+        c.events_since(
+            org.id,
+            published.last().expect("published event").seq,
+            conversation.id,
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn reopened_test_conversation_publishes_one_of_each_event() {
+    let c = Scenario::new("reopen-write");
+    let (org, agent) = c.org_and_agent("reopen-write");
+    let conversation = c.conversation(&org, agent, "test");
+    c.advance();
+    c.close_by_admin(&org, &conversation);
+
+    let after = c.last_seq(org.id);
+    let (message, reopened) = c
+        .store()
+        .messages()
+        .write_with_attachments_reopened(
+            org.id,
+            customer_message(conversation.id, "back again", None),
+            &[],
+        )
+        .expect("writes the customer message");
+    assert!(reopened);
+
+    let events = c.events_since(org.id, after, conversation.id);
+    assert_eq!(kinds(&events), ["message.created", "conversation.updated"]);
+    assert_message_event(&events[0], conversation.id, &message.id.to_string());
+    assert_conversation_event(&events[1], conversation.id, "open");
+
+    let after_second_write = c.last_seq(org.id);
+    let (second, reopened_again) = c
+        .store()
+        .messages()
+        .write_with_attachments_reopened(
+            org.id,
+            customer_message(conversation.id, "and again", None),
+            &[],
+        )
+        .expect("writes another customer message");
+    assert!(!reopened_again);
+
+    let second_events = c.events_since(org.id, after_second_write, conversation.id);
+    assert_eq!(
+        kinds(&second_events),
+        ["message.created", "conversation.updated"]
+    );
+    assert_message_event(&second_events[0], conversation.id, &second.id.to_string());
+    assert_conversation_event(&second_events[1], conversation.id, "open");
+}
+
+#[test]
+fn whatsapp_site_and_internal_writes_publish_no_org_events() {
+    let c = Scenario::new("other-channels");
+    let (org, agent) = c.org_and_agent("other-channels");
+
+    for channel in ["whatsapp", "internal"] {
+        let conversation = c.conversation(&org, agent, channel);
+        c.advance();
+        let after = c.last_seq(org.id);
+        c.store()
+            .messages()
+            .write(org.id, customer_message(conversation.id, "hello", None))
+            .expect("writes the customer message");
+        assert!(
+            c.events_since(org.id, after, conversation.id).is_empty(),
+            "channel {channel} publishes no org events from write"
+        );
+    }
+
+    let (site_conversation, _) = c
+        .store()
+        .site_chat()
+        .create(org.id, agent, "site-peer".to_owned())
+        .expect("creates the site conversation");
+    c.advance();
+    let site_after = c.last_seq(org.id);
+    c.store()
+        .messages()
+        .write(org.id, customer_message(site_conversation, "hello", None))
+        .expect("writes the customer message");
+    assert!(
+        c.events_since(org.id, site_after, site_conversation)
+            .is_empty(),
+        "channel site publishes no org events from write"
+    );
+}
