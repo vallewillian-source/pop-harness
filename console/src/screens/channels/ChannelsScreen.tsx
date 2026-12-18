@@ -62,25 +62,36 @@ export function ChannelsScreen() {
 
     const base = `/orgs/${encodeURIComponent(orgId)}`;
 
-    const connectPath = (agentId?: string | null, step?: number, integrationId?: string) => {
+    const connectPath = (
+        query: {
+            agent?: string | null;
+            integration?: string;
+            step?: number;
+            isNew?: boolean;
+            replaceDevice?: boolean;
+        } = {},
+    ) => {
         const params = new URLSearchParams();
-        if (agentId === null) params.set("agente", "none");
-        else if (agentId !== undefined) params.set("agente", agentId);
-        if (integrationId !== undefined) params.set("integration", integrationId);
-        if (step !== undefined) params.set("passo", String(step));
-        const query = params.toString();
-        return `${base}/channels/whatsapp/connect${query === "" ? "" : `?${query}`}`;
+        if (query.isNew === true) params.set("novo", "1");
+        if (query.agent === null) params.set("agente", "none");
+        else if (query.agent !== undefined) params.set("agente", query.agent);
+        if (query.integration !== undefined) params.set("integration", query.integration);
+        if (query.step !== undefined) params.set("passo", String(query.step));
+        if (query.replaceDevice === true) params.set("trocar", "1");
+        const serialized = params.toString();
+        return `${base}/channels/whatsapp/connect${serialized === "" ? "" : `?${serialized}`}`;
     };
 
     const elementPath = `${base}/channels/element`;
 
-    const openConnect = () => navigate(connectPath());
+    const openConnect = () => navigate(connectPath({ isNew: true }));
     const openReconnect = (connection: WhatsappConnection) => {
-        if (connection.agent === null) {
-            navigate(connectPath(null, 2, connection.integration.id));
-            return;
-        }
-        navigate(connectPath(connection.agent.id, 2));
+        navigate(
+            connectPath({
+                integration: connection.integration.id,
+                step: 2,
+            }),
+        );
     };
 
     const openSite = (site: SiteConnection) => {
@@ -107,11 +118,13 @@ export function ChannelsScreen() {
 
     const changeDevice = (connection: WhatsappConnection) => {
         setWhatsappDrawer(null);
-        if (connection.agent === null) {
-            navigate(`${connectPath(null, 2, connection.integration.id)}&trocar=1`);
-            return;
-        }
-        navigate(`${connectPath(connection.agent.id, 2)}&trocar=1`);
+        navigate(
+            connectPath({
+                integration: connection.integration.id,
+                step: 2,
+                replaceDevice: true,
+            }),
+        );
     };
 
     const removeConnection = async () => {

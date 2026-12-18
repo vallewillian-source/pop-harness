@@ -12,6 +12,7 @@ import {
     SofaBanner,
     SofaButton,
     SofaCard,
+    SofaConfirmDialog,
     SofaEmptyState,
     SofaField,
     SofaInput,
@@ -24,16 +25,15 @@ import {
 import { ApiError } from "../../api/client";
 import {
     KIND_WHATSAPP,
-    createIntegration,
     createOrgIntegration,
+    deleteOrgIntegration,
     disconnectOrgWhatsapp,
-    disconnectWhatsapp,
     explainWhatsappFailure,
     generateOrgWhatsappQr,
-    generateWhatsappQr,
+    getOrgIntegration,
+    listOrgIntegrations,
     qrSource,
     readOrgWhatsappState,
-    readWhatsappState,
     type Integration,
     type WhatsappFailure,
     type WhatsappQr,
@@ -44,13 +44,14 @@ import {
     sendTestMessage,
     type TurnEvent,
 } from "../../api/testChat";
-import { useChannelsData } from "../../components/channels/channelData";
+import { useChannelsData, whatsappPhone } from "../../components/channels/channelData";
 import { useConsoleMode } from "../../components/shell/mode";
 import { invalidateHomeData } from "../../components/shell/homeData";
 import { useI18n } from "../../i18n";
 import { formatPhone } from "../../i18n/format";
 import type { Agent } from "../../api/agents";
 import { AgentAvatar } from "../../components/agents/AgentAvatar";
+import { findConnectedNumberConflict } from "./whatsappNumber";
 import "../../styles/channels.css";
 
 const STEP_QUERY = "passo";
@@ -62,6 +63,13 @@ const STATE_POLL_MS = 4_000;
 const QR_ROTATE_MS = 20_000;
 const WAIT_LIMIT_MS = 180_000;
 const MAX_CONSECUTIVE_STATE_ERRORS = 3;
+
+type NumberConflict = {
+    integrationId: string;
+    phone: string;
+    agentId: string | null;
+    agentName: string | null;
+};
 
 function stepFrom(value: string | null): 1 | 2 | 3 {
     if (value === "2") return 2;
@@ -91,9 +99,13 @@ export function ConnectWhatsapp() {
     const channels = useChannelsData(orgId);
     const [params, setParams] = useSearchParams();
 
-    const agents = useMemo(
-        () => (channels.home.data?.agents ?? []).filter((agent) => agent.status === "active"),
+    const allAgents = useMemo(
+        () => channels.home.data?.agents ?? [],
         [channels.home.data],
+    );
+    const agents = useMemo(
+        () => allAgents.filter((agent) => agent.status === "active"),
+        [allAgents],
     );
     const departments = useMemo(
         () => channels.home.data?.departments ?? [],
@@ -107,7 +119,7 @@ export function ConnectWhatsapp() {
     const replacing = params.get("trocar") === "1";
     const queryAgent = params.get(AGENT_QUERY) ?? "";
     const queryDepartment = params.get(DEPARTMENT_QUERY) ?? "";
-    const queryIntegration = params.get(INTEGRATION_QUERY) ?? "";
+    const urlIntegrationId = params.get(INTEGRATION_QUERY) ?? "";
     const [agentId, setAgentId] = useState(queryAgent);
     const [departmentId, setDepartmentId] = useState(queryDepartment);
     const [selected, setSelected] = useState<Agent | null>(null);
@@ -119,17 +131,23 @@ export function ConnectWhatsapp() {
     const qrInFlight = useRef(false);
     const stateInFlight = useRef(false);
     const liveCheckedFor = useRef("");
-    const fromExistingFor = useRef("");
+    const urlAdoptedFor = useRef("");
+    const urlFetchFor = useRef("");
+    const liveCheckingRef = useRef(false);
     const consecutiveStateErrors = useRef(0);
     const [liveChecking, setLiveChecking] = useState(false);
     const [waitingSince, setWaitingSince] = useState<number | null>(null);
     const waitingSinceRef = useRef<number | null>(null);
     const expiredRef = useRef(false);
-    const agentRef = useRef<Agent | null>(null);
-    const noAssistantRef = useRef(false);
     const integrationRef = useRef<Integration | null>(null);
     const goStepRef = useRef<(next: 1 | 2 | 3) => void>(() => undefined);
     const reloadHomeRef = useRef<() => void>(() => undefined);
+    const mountedRef = useRef(true);
+    const createdIdsRef = useRef<Set<string>>(new Set());
+    const everConnectedRef = useRef<Set<string>>(new Set());
+    const conflictRef = useRef<NumberConflict | null>(null);
+    const homeDataRef = useRef(channels.home.data);
+    homeDataRef.current = channels.home.data;
 
     const [qr, setQr] = useState<WhatsappQr | null>(null);
     const [loadingQr, setLoadingQr] = useState(false);
@@ -146,6 +164,12 @@ export function ConnectWhatsapp() {
     const [pairingBusy, setPairingBusy] = useState(false);
     const [replaceBusy, setReplaceBusy] = useState(false);
     const [replaceError, setReplaceError] = useState("");
+    const [conflict, setConflict] = useState<NumberConflict | null>(null);
+    const [conflictBusy, setConflictBusy] = useState(false);
+    const [conflictError, setConflictError] = useState("");
+    const [discardOpen, setDiscardOpen] = useState(false);
+    const [discarding, setDiscarding] = useState(false);
+    const [discardError, setDiscardError] = useState("");
 
     const [testDraft, setTestDraft] = useState("");
     const [sendingTest, setSendingTest] = useState(false);
@@ -157,6 +181,14 @@ export function ConnectWhatsapp() {
     } | null>(null);
 
     useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
+
+    useEffect(() => {
+        if (urlIntegrationId !== "") return;
         if (agentId === NO_ASSISTANT) return;
         if (agentId !== "" && agents.some((agent) => agent.id === agentId)) return;
         if (queryAgent === NO_ASSISTANT) {
@@ -169,7 +201,7 @@ export function ConnectWhatsapp() {
         }
         const first = agents[0];
         if (first !== undefined) setAgentId(first.id);
-    }, [agents, agentId, queryAgent]);
+    }, [agents, agentId, queryAgent, urlIntegrationId]);
 
     useEffect(() => {
         setSelected(agents.find((agent) => agent.id === agentId) ?? null);
@@ -179,67 +211,107 @@ export function ConnectWhatsapp() {
         if (step === 1) preparingKey.current = "";
     }, [step]);
 
-    const noAssistant = agentId === NO_ASSISTANT;
-    const agent = selected;
-    const existingChannel = useMemo(() => {
-        if (agentId === NO_ASSISTANT) {
-            if (queryIntegration === "") return null;
-            return (
-                channels.whatsappChannels.find(
-                    (connection) =>
-                        connection.agent === null &&
-                        connection.integration.id === queryIntegration,
-                ) ?? null
-            );
+    const urlEntry = useMemo(
+        () =>
+            urlIntegrationId === ""
+                ? null
+                : (channels.whatsappChannels.find(
+                      (connection) => connection.integration.id === urlIntegrationId,
+                  ) ?? null),
+        [channels.whatsappChannels, urlIntegrationId],
+    );
+
+    const authority = useMemo<Integration | null>(() => {
+        if (urlIntegrationId !== "") {
+            if (integration !== null && integration.id === urlIntegrationId) return integration;
+            return urlEntry?.integration ?? null;
         }
-        const candidates = channels.whatsappChannels.filter(
-            (connection) => connection.agent?.id === agentId,
-        );
-        if (candidates.length === 0) return null;
-        const connected = candidates.filter(
-            (connection) => connection.integration.connection_state === "connected",
-        );
-        return connected[connected.length - 1] ?? candidates[candidates.length - 1] ?? null;
-    }, [channels.whatsappChannels, agentId, queryIntegration]);
-    const existing = existingChannel?.integration ?? null;
-    const existingDepartmentId = useMemo(() => {
-        const value = existing?.configuration?.["department_id"];
-        return typeof value === "string" ? value.trim() : "";
-    }, [existing]);
+        return integration;
+    }, [integration, urlEntry, urlIntegrationId]);
+
+    useEffect(() => {
+        if (urlIntegrationId === "") return;
+        if (urlEntry === null) return;
+        if (integration !== null && integration.id === urlIntegrationId) return;
+        if (urlAdoptedFor.current === urlIntegrationId) return;
+        urlAdoptedFor.current = urlIntegrationId;
+        setIntegration(urlEntry.integration);
+    }, [integration, urlEntry, urlIntegrationId]);
+
+    useEffect(() => {
+        if (urlIntegrationId === "") return;
+        if (urlEntry !== null) return;
+        if (channels.home.loading || channels.home.data === null) return;
+        if (integration !== null && integration.id === urlIntegrationId) return;
+        if (urlFetchFor.current === urlIntegrationId) return;
+        urlFetchFor.current = urlIntegrationId;
+        getOrgIntegration(orgId, urlIntegrationId)
+            .then((found) => {
+                if (!mountedRef.current) return;
+                urlAdoptedFor.current = urlIntegrationId;
+                setIntegration(found);
+                setPrepareError("");
+            })
+            .catch((failure: unknown) => {
+                if (!mountedRef.current) return;
+                setPrepareError(failureText(failure, t("whatsapp.prepareErrorTitle")));
+            });
+    }, [
+        channels.home.data,
+        channels.home.loading,
+        integration,
+        orgId,
+        t,
+        urlEntry,
+        urlIntegrationId,
+    ]);
+
+    const authorityDepartmentId = useMemo(() => {
+        if (authority === null) return "";
+        const raw = authority.configuration?.["department_id"];
+        return typeof raw === "string" ? raw.trim() : "";
+    }, [authority]);
+
+    const authorityAgent = useMemo(() => {
+        if (authority === null || authority.agent_id === null) return null;
+        return allAgents.find((agent) => agent.id === authority.agent_id) ?? null;
+    }, [allAgents, authority]);
+
     const validDepartmentId = activeDepartments.some((item) => item.id === departmentId)
         ? departmentId
         : "";
+    const effectiveNoAssistant =
+        authority !== null ? authority.agent_id === null : agentId === NO_ASSISTANT;
+    const effectiveAgent = authority !== null ? authorityAgent : selected;
     const effectiveDepartmentId =
-        validDepartmentId !== "" ? validDepartmentId : existingDepartmentId;
+        authority !== null
+            ? authorityDepartmentId !== ""
+                ? authorityDepartmentId
+                : validDepartmentId
+            : validDepartmentId;
+    const noAssistant = effectiveNoAssistant;
+    const agent = effectiveAgent;
     const departmentName = useMemo(() => {
         if (effectiveDepartmentId === "") return "";
         return departments.find((item) => item.id === effectiveDepartmentId)?.name ?? "";
     }, [departments, effectiveDepartmentId]);
     const agentDepartment = useMemo(() => {
-        const id = selected?.default_department_id;
+        const id = effectiveAgent?.default_department_id;
         if (!id) return "";
         return departments.find((item) => item.id === id)?.name ?? "";
-    }, [departments, selected]);
+    }, [departments, effectiveAgent]);
     const department = noAssistant ? departmentName : agentDepartment;
 
     useEffect(() => {
+        if (urlIntegrationId !== "") return;
         if (agentId !== NO_ASSISTANT) return;
         if (validDepartmentId !== "") return;
-        if (existing !== null) {
-            if (
-                existingDepartmentId !== "" &&
-                activeDepartments.some((item) => item.id === existingDepartmentId)
-            ) {
-                setDepartmentId(existingDepartmentId);
-            }
-            return;
-        }
         if (activeDepartments.length === 1 && activeDepartments[0] !== undefined) {
             setDepartmentId(activeDepartments[0].id);
         }
-    }, [agentId, existing, activeDepartments, existingDepartmentId, validDepartmentId]);
+    }, [activeDepartments, agentId, urlIntegrationId, validDepartmentId]);
 
-    const connectedPhone = existingChannel?.phone ?? "";
+    const connectedPhone = authority !== null ? whatsappPhone(authority) : "";
     const displayPhone = apiPhone.trim() !== "" ? apiPhone.trim() : connectedPhone;
 
     const updateParams = useCallback(
@@ -260,21 +332,35 @@ export function ConnectWhatsapp() {
         (next: 1 | 2 | 3) => {
             updateParams((newParams) => {
                 newParams.set(STEP_QUERY, String(next));
-                if (agentId === NO_ASSISTANT) {
+                if (authority !== null) {
+                    newParams.set(INTEGRATION_QUERY, authority.id);
+                    return;
+                }
+                if (urlIntegrationId !== "") {
+                    newParams.set(INTEGRATION_QUERY, urlIntegrationId);
+                    return;
+                }
+                if (effectiveNoAssistant) {
                     newParams.set(AGENT_QUERY, NO_ASSISTANT);
                     if (validDepartmentId !== "") {
                         newParams.set(DEPARTMENT_QUERY, validDepartmentId);
                     } else {
                         newParams.delete(DEPARTMENT_QUERY);
                     }
-                } else if (agentId !== "") {
-                    newParams.set(AGENT_QUERY, agentId);
+                } else if (effectiveAgent !== null) {
+                    newParams.set(AGENT_QUERY, effectiveAgent.id);
                     newParams.delete(DEPARTMENT_QUERY);
-                    newParams.delete(INTEGRATION_QUERY);
                 }
             });
         },
-        [agentId, updateParams, validDepartmentId],
+        [
+            authority,
+            effectiveAgent,
+            effectiveNoAssistant,
+            updateParams,
+            urlIntegrationId,
+            validDepartmentId,
+        ],
     );
 
     const openNoAssistant = () => {
@@ -288,29 +374,74 @@ export function ConnectWhatsapp() {
         });
     };
 
-    agentRef.current = agent;
-    noAssistantRef.current = noAssistant;
-    integrationRef.current = integration;
+    integrationRef.current = authority;
     goStepRef.current = goStep;
     reloadHomeRef.current = channels.home.reload;
 
+    const applyConflict = useCallback((next: NumberConflict | null) => {
+        conflictRef.current = next;
+        setConflict(next);
+    }, []);
+
+    const checkConflict = useCallback(
+        async (
+            integrationId: string,
+            rawPhone: string | null | undefined,
+        ): Promise<NumberConflict | null> => {
+            const loaded = homeDataRef.current?.integrations ?? [];
+            let integrations = loaded;
+            try {
+                integrations = await listOrgIntegrations(orgId);
+            } catch {
+                integrations = loaded;
+            }
+            const holder = findConnectedNumberConflict(
+                integrations,
+                integrationId,
+                rawPhone,
+            );
+            if (holder === null) return null;
+            const holderAgents = homeDataRef.current?.agents ?? [];
+            const holderAgent =
+                holder.agent_id === null || holder.agent_id === undefined
+                    ? null
+                    : (holderAgents.find((candidate) => candidate.id === holder.agent_id) ??
+                      null);
+            return {
+                integrationId: holder.id,
+                phone: rawPhone ?? "",
+                agentId: holder.agent_id ?? null,
+                agentName: holderAgent?.name ?? null,
+            };
+        },
+        [orgId],
+    );
+
     useEffect(() => {
-        if (step !== 2 || integration === null) return;
-        if (!noAssistant && agent === null) return;
-        const integrationId = integration.id;
-        if (fromExistingFor.current !== integrationId) return;
-        if (liveCheckedFor.current === integrationId) return;
-        liveCheckedFor.current = integrationId;
+        if (step !== 2) return;
+        if (urlIntegrationId === "") return;
+        if (authority === null) return;
+        if (authority.id !== urlIntegrationId) return;
+        if (createdIdsRef.current.has(authority.id)) return;
+        if (liveCheckedFor.current === authority.id) return;
+        liveCheckedFor.current = authority.id;
+        liveCheckingRef.current = true;
         setLiveChecking(true);
         stateInFlight.current = true;
-        let live = true;
-        const request =
-            noAssistant || agent === null
-                ? readOrgWhatsappState(orgId, integrationId)
-                : readWhatsappState(orgId, agent.id, integrationId);
-        request
-            .then((state) => {
-                if (!live) return;
+        const integrationId = authority.id;
+        const run = async () => {
+            try {
+                const state = await readOrgWhatsappState(orgId, integrationId);
+                if (!mountedRef.current) return;
+                const connected = state.connection_state === "connected";
+                let conflictInfo: NumberConflict | null = null;
+                if (connected && !replacing) {
+                    conflictInfo = await checkConflict(
+                        integrationId,
+                        state.phone ?? whatsappPhone(authority),
+                    );
+                    if (!mountedRef.current) return;
+                }
                 if (state.phone) setApiPhone(state.phone);
                 if (state.inbound) setInbound(state.inbound);
                 setIntegration((current) =>
@@ -318,40 +449,48 @@ export function ConnectWhatsapp() {
                         ? { ...current, connection_state: state.connection_state }
                         : current,
                 );
-                if (state.connection_state === "connected" && !replacing) {
-                    goStepRef.current(3);
+                if (connected) {
+                    everConnectedRef.current.add(integrationId);
+                    if (!replacing) {
+                        if (conflictInfo !== null) {
+                            applyConflict(conflictInfo);
+                            setPolling(false);
+                            setQr(null);
+                            return;
+                        }
+                        goStepRef.current(3);
+                    }
                 }
-            })
-            .catch(() => {
-                if (!live) return;
+            } catch {
+                if (!mountedRef.current) return;
                 setIntegration((current) =>
                     current !== null && current.id === integrationId
                         ? { ...current, connection_state: "disconnected" }
                         : current,
                 );
-            })
-            .finally(() => {
+            } finally {
                 stateInFlight.current = false;
-                if (live) setLiveChecking(false);
-            });
-        return () => {
-            live = false;
+                liveCheckingRef.current = false;
+                if (mountedRef.current) setLiveChecking(false);
+            }
         };
-    }, [step, noAssistant, agent, integration, orgId, replacing]);
+        void run();
+    }, [
+        applyConflict,
+        authority,
+        checkConflict,
+        orgId,
+        replacing,
+        step,
+        urlIntegrationId,
+    ]);
 
     useEffect(() => {
-        if (step !== 2 && step !== 3) return;
-        if (channels.home.data === null) return;
-        if (!noAssistant && agent === null) return;
-        if (existing !== null) {
-            fromExistingFor.current = existing.id;
-            setIntegration((current) =>
-                current !== null && current.id === existing.id ? current : existing,
-            );
-            return;
-        }
         if (step !== 2) return;
-        if (noAssistant) {
+        if (urlIntegrationId !== "") return;
+        if (integration !== null) return;
+        if (channels.home.data === null) return;
+        if (effectiveNoAssistant) {
             const key = `${orgId}:${NO_ASSISTANT}:${validDepartmentId}`;
             if (preparingKey.current === key) return;
             preparingKey.current = key;
@@ -366,6 +505,9 @@ export function ConnectWhatsapp() {
                 configuration,
             })
                 .then((created) => {
+                    if (!mountedRef.current) return;
+                    createdIdsRef.current.add(created.id);
+                    urlAdoptedFor.current = created.id;
                     setIntegration(created);
                     updateParams((next) => {
                         next.set(AGENT_QUERY, NO_ASSISTANT);
@@ -373,11 +515,14 @@ export function ConnectWhatsapp() {
                             next.set(DEPARTMENT_QUERY, validDepartmentId);
                         }
                         next.set(INTEGRATION_QUERY, created.id);
+                        next.set(STEP_QUERY, "2");
                     }, true);
                     invalidateHomeData(orgId);
-                    channels.home.reload();
+                    reloadHomeRef.current();
                 })
                 .catch((failure: unknown) => {
+                    if (!mountedRef.current) return;
+                    preparingKey.current = "";
                     setPrepareError(
                         failure instanceof ApiError &&
                             failure["code"] === "department_required"
@@ -385,38 +530,55 @@ export function ConnectWhatsapp() {
                             : failureText(failure, t("whatsapp.prepareErrorTitle")),
                     );
                 })
-                .finally(() => setPreparing(false));
+                .finally(() => {
+                    if (mountedRef.current) setPreparing(false);
+                });
             return;
         }
-        if (agent === null) return;
-        const key = `${orgId}:${agent.id}`;
+        if (effectiveAgent === null) return;
+        const key = `${orgId}:${effectiveAgent.id}`;
         if (preparingKey.current === key) return;
         preparingKey.current = key;
         setPreparing(true);
         setPrepareError("");
-        createIntegration(orgId, agent.id, KIND_WHATSAPP, { status: "active" })
+        createOrgIntegration(orgId, {
+            kind: KIND_WHATSAPP,
+            status: "active",
+            agent_id: effectiveAgent.id,
+        })
             .then((created) => {
+                if (!mountedRef.current) return;
+                createdIdsRef.current.add(created.id);
+                urlAdoptedFor.current = created.id;
                 setIntegration(created);
+                updateParams((next) => {
+                    next.set(AGENT_QUERY, effectiveAgent.id);
+                    next.delete(DEPARTMENT_QUERY);
+                    next.set(INTEGRATION_QUERY, created.id);
+                    next.set(STEP_QUERY, "2");
+                }, true);
                 invalidateHomeData(orgId);
-                channels.home.reload();
+                reloadHomeRef.current();
             })
             .catch((failure: unknown) => {
-                setPrepareError(
-                    failureText(failure, t("whatsapp.prepareErrorTitle")),
-                );
+                if (!mountedRef.current) return;
+                preparingKey.current = "";
+                setPrepareError(failureText(failure, t("whatsapp.prepareErrorTitle")));
             })
-            .finally(() => setPreparing(false));
+            .finally(() => {
+                if (mountedRef.current) setPreparing(false);
+            });
     }, [
-        step,
-        noAssistant,
-        agent,
-        existing,
-        orgId,
-        validDepartmentId,
-        updateParams,
-        channels.home,
         channels.home.data,
+        effectiveAgent,
+        effectiveNoAssistant,
+        integration,
+        orgId,
+        step,
         t,
+        updateParams,
+        urlIntegrationId,
+        validDepartmentId,
     ]);
 
     const resetWaiting = useCallback(() => {
@@ -427,12 +589,9 @@ export function ConnectWhatsapp() {
     const generate = useCallback(
         async (number?: string, refresh = false) => {
             if (qrInFlight.current) return;
-            const currentAgentId = noAssistantRef.current
-                ? null
-                : (agentRef.current?.id ?? null);
+            if (conflictRef.current !== null) return;
             const currentIntegration = integrationRef.current;
             if (currentIntegration === null) return;
-            if (!noAssistantRef.current && currentAgentId === null) return;
             const wasExpired = expiredRef.current;
             qrInFlight.current = true;
             if (!refresh) {
@@ -446,36 +605,64 @@ export function ConnectWhatsapp() {
                 setPairingCode("");
             }
             try {
-                const response =
-                    currentAgentId === null
-                        ? await generateOrgWhatsappQr(
-                              orgId,
-                              currentIntegration.id,
-                              currentIntegration.version,
-                              number,
-                          )
-                        : await generateWhatsappQr(
-                              orgId,
-                              currentAgentId,
-                              currentIntegration.id,
-                              currentIntegration.version,
-                              number,
-                          );
+                const response = await generateOrgWhatsappQr(
+                    orgId,
+                    currentIntegration.id,
+                    currentIntegration.version,
+                    number,
+                );
+                if (!mountedRef.current) return;
                 setQr(response);
                 if (response.phone) setApiPhone(response.phone);
                 if (response.inbound) setInbound(response.inbound);
                 setQrFailure(null);
-                setIntegration((current) =>
-                    current !== null && current.id === currentIntegration.id
-                        ? { ...current, connection_state: response.connection_state }
-                        : current,
-                );
-                if (response.connection_state === "connected" || response.state === "open") {
+                const connected =
+                    response.connection_state === "connected" || response.state === "open";
+                if (connected) {
+                    let rawPhone = response.phone ?? "";
+                    if (rawPhone === "") {
+                        try {
+                            const state = await readOrgWhatsappState(
+                                orgId,
+                                currentIntegration.id,
+                            );
+                            if (!mountedRef.current) return;
+                            if (state.phone) {
+                                rawPhone = state.phone;
+                                setApiPhone(state.phone);
+                            }
+                            if (state.inbound) setInbound(state.inbound);
+                        } catch {
+                            rawPhone = "";
+                        }
+                    }
+                    const conflictInfo = await checkConflict(
+                        currentIntegration.id,
+                        rawPhone || whatsappPhone(currentIntegration),
+                    );
+                    if (!mountedRef.current) return;
+                    everConnectedRef.current.add(currentIntegration.id);
+                    setIntegration((current) =>
+                        current !== null && current.id === currentIntegration.id
+                            ? { ...current, connection_state: "connected" }
+                            : current,
+                    );
                     setPolling(false);
                     setPollFailure("");
                     resetWaiting();
+                    if (conflictInfo !== null) {
+                        setQr(null);
+                        setConflict(conflictInfo);
+                        conflictRef.current = conflictInfo;
+                        return;
+                    }
                     goStepRef.current(3);
                 } else {
+                    setIntegration((current) =>
+                        current !== null && current.id === currentIntegration.id
+                            ? { ...current, connection_state: response.connection_state }
+                            : current,
+                    );
                     setPolling(true);
                     if (waitingSinceRef.current === null || wasExpired) {
                         const startedAt = Date.now();
@@ -489,54 +676,72 @@ export function ConnectWhatsapp() {
                     }
                 }
             } catch (failure) {
+                if (!mountedRef.current) return;
                 if (!refresh) {
                     setPolling(false);
                     setQrFailure(explainWhatsappFailure(failure));
                 }
             } finally {
                 qrInFlight.current = false;
-                if (!refresh) setLoadingQr(false);
+                if (mountedRef.current && !refresh) setLoadingQr(false);
             }
         },
-        [orgId, resetWaiting],
+        [checkConflict, orgId, resetWaiting],
     );
 
     useEffect(() => {
-        if (step !== 2 || integration === null) return;
-        if (integration.connection_state === "connected") return;
-        if (liveChecking) return;
+        if (step !== 2 || authority === null) return;
+        if (conflict !== null) return;
+        if (authority.connection_state === "connected") return;
+        if (liveChecking || liveCheckingRef.current) return;
+        if (qr !== null || loadingQr) return;
+        if (qrStartedFor.current === authority.id) return;
         if (
-            fromExistingFor.current === integration.id &&
-            liveCheckedFor.current !== integration.id
+            urlIntegrationId !== "" &&
+            !createdIdsRef.current.has(authority.id) &&
+            liveCheckedFor.current !== authority.id
         ) {
             return;
         }
-        if (qr !== null || loadingQr) return;
-        if (qrStartedFor.current === integration.id) return;
-        qrStartedFor.current = integration.id;
+        qrStartedFor.current = authority.id;
         void generate();
-    }, [step, integration, qr, loadingQr, liveChecking, generate]);
+    }, [
+        authority,
+        conflict,
+        generate,
+        liveChecking,
+        loadingQr,
+        qr,
+        step,
+        urlIntegrationId,
+    ]);
 
     useEffect(() => {
         if (!polling) return;
         let live = true;
         const interval = window.setInterval(() => {
             if (stateInFlight.current) return;
-            const currentAgentId = noAssistantRef.current
-                ? null
-                : (agentRef.current?.id ?? null);
+            if (conflictRef.current !== null) return;
             const currentIntegration = integrationRef.current;
             if (currentIntegration === null) return;
-            if (!noAssistantRef.current && currentAgentId === null) return;
             stateInFlight.current = true;
-            const request =
-                currentAgentId === null
-                    ? readOrgWhatsappState(orgId, currentIntegration.id)
-                    : readWhatsappState(orgId, currentAgentId, currentIntegration.id);
-            request
-                .then((state) => {
+            const run = async () => {
+                try {
+                    const state = await readOrgWhatsappState(
+                        orgId,
+                        currentIntegration.id,
+                    );
                     if (!live) return;
                     consecutiveStateErrors.current = 0;
+                    const connected = state.connection_state === "connected";
+                    let conflictInfo: NumberConflict | null = null;
+                    if (connected) {
+                        conflictInfo = await checkConflict(
+                            currentIntegration.id,
+                            state.phone ?? whatsappPhone(currentIntegration),
+                        );
+                        if (!live) return;
+                    }
                     if (state.phone) setApiPhone(state.phone);
                     if (state.inbound) setInbound(state.inbound);
                     setIntegration((current) =>
@@ -544,17 +749,21 @@ export function ConnectWhatsapp() {
                             ? { ...current, connection_state: state.connection_state }
                             : current,
                     );
-                    if (state.connection_state === "connected") {
+                    if (connected) {
+                        everConnectedRef.current.add(currentIntegration.id);
                         setPolling(false);
                         setQr(null);
                         setPollFailure("");
                         resetWaiting();
                         invalidateHomeData(orgId);
                         reloadHomeRef.current();
+                        if (conflictInfo !== null) {
+                            applyConflict(conflictInfo);
+                            return;
+                        }
                         goStepRef.current(3);
                     }
-                })
-                .catch((failure: unknown) => {
+                } catch (failure: unknown) {
                     if (!live) return;
                     consecutiveStateErrors.current += 1;
                     if (consecutiveStateErrors.current >= MAX_CONSECUTIVE_STATE_ERRORS) {
@@ -563,16 +772,17 @@ export function ConnectWhatsapp() {
                             failureText(failure, t("whatsapp.connectErrorTitle")),
                         );
                     }
-                })
-                .finally(() => {
+                } finally {
                     stateInFlight.current = false;
-                });
+                }
+            };
+            void run();
         }, STATE_POLL_MS);
         return () => {
             live = false;
             window.clearInterval(interval);
         };
-    }, [polling, orgId, resetWaiting, t]);
+    }, [applyConflict, checkConflict, orgId, polling, resetWaiting, t]);
 
     useEffect(() => {
         if (!polling) return;
@@ -583,29 +793,21 @@ export function ConnectWhatsapp() {
     }, [polling, generate]);
 
     useEffect(() => {
-        if (step !== 3 || integration === null) return;
-        if (!noAssistant && agent === null) return;
-        if (livePhoneFor.current === integration.id) return;
+        if (step !== 3 || authority === null) return;
+        if (livePhoneFor.current === authority.id) return;
         if (apiPhone !== "" && inbound !== null) return;
-        livePhoneFor.current = integration.id;
-        let live = true;
-        const request =
-            noAssistant || agent === null
-                ? readOrgWhatsappState(orgId, integration.id)
-                : readWhatsappState(orgId, agent.id, integration.id);
-        request
+        livePhoneFor.current = authority.id;
+        const integrationId = authority.id;
+        readOrgWhatsappState(orgId, integrationId)
             .then((state) => {
-                if (!live) return;
+                if (!mountedRef.current) return;
                 if (state.phone) setApiPhone(state.phone);
                 if (state.inbound) setInbound(state.inbound);
             })
             .catch(() => {
                 livePhoneFor.current = "";
             });
-        return () => {
-            live = false;
-        };
-    }, [step, noAssistant, agent, integration, orgId, apiPhone, inbound]);
+    }, [apiPhone, authority, inbound, orgId, step]);
 
     useEffect(() => {
         if (waitingSince === null) return;
@@ -618,21 +820,13 @@ export function ConnectWhatsapp() {
     }, [waitingSince]);
 
     const disconnectAndGenerate = async () => {
-        if (integration === null || replaceBusy) return;
-        if (!noAssistant && agent === null) return;
+        if (authority === null || replaceBusy) return;
         setReplaceBusy(true);
         setReplaceError("");
         try {
-            await (noAssistant || agent === null
-                ? disconnectOrgWhatsapp(orgId, integration.id, integration.version)
-                : disconnectWhatsapp(
-                      orgId,
-                      agent.id,
-                      integration.id,
-                      integration.version,
-                  ));
+            await disconnectOrgWhatsapp(orgId, authority.id, authority.version);
             const next: Integration = {
-                ...integration,
+                ...authority,
                 connection_state: "disconnected",
             };
             setIntegration(next);
@@ -651,27 +845,41 @@ export function ConnectWhatsapp() {
     };
 
     const verify = async () => {
-        if (integration === null || stateInFlight.current) return;
-        if (!noAssistant && agent === null) return;
+        const current = integrationRef.current;
+        if (current === null || stateInFlight.current) return;
         setPollFailure("");
         stateInFlight.current = true;
         try {
-            const state = await (noAssistant || agent === null
-                ? readOrgWhatsappState(orgId, integration.id)
-                : readWhatsappState(orgId, agent.id, integration.id));
+            const state = await readOrgWhatsappState(orgId, current.id);
+            if (!mountedRef.current) return;
             consecutiveStateErrors.current = 0;
+            const connected = state.connection_state === "connected";
+            let conflictInfo: NumberConflict | null = null;
+            if (connected) {
+                conflictInfo = await checkConflict(
+                    current.id,
+                    state.phone ?? whatsappPhone(current),
+                );
+                if (!mountedRef.current) return;
+            }
             if (state.phone) setApiPhone(state.phone);
             if (state.inbound) setInbound(state.inbound);
-            setIntegration((current) =>
-                current !== null && current.id === integration.id
-                    ? { ...current, connection_state: state.connection_state }
-                    : current,
+            setIntegration((previous) =>
+                previous !== null && previous.id === current.id
+                    ? { ...previous, connection_state: state.connection_state }
+                    : previous,
             );
-            if (state.connection_state === "connected") {
+            if (connected) {
+                everConnectedRef.current.add(current.id);
                 setPolling(false);
                 setQr(null);
                 resetWaiting();
-                goStep(3);
+                if (conflictInfo !== null) {
+                    setConflict(conflictInfo);
+                    conflictRef.current = conflictInfo;
+                } else {
+                    goStep(3);
+                }
             } else {
                 setPollFailure(t("whatsapp.qrWaiting"));
             }
@@ -706,7 +914,7 @@ export function ConnectWhatsapp() {
 
     const sendTest = async () => {
         const text = testDraft.trim();
-        if (agent === null || integration === null) return;
+        if (agent === null || authority === null) return;
         if (text === "") {
             setTestError(t("whatsapp.testEmpty"));
             return;
@@ -760,9 +968,17 @@ export function ConnectWhatsapp() {
         }
     };
 
+    const channelsPath = `/orgs/${encodeURIComponent(orgId)}/channels`;
+
+    const goToChannels = () => {
+        invalidateHomeData(orgId);
+        reloadHomeRef.current();
+        navigate(channelsPath);
+    };
+
     const finish = () => {
         invalidateHomeData(orgId);
-        navigate(`/orgs/${encodeURIComponent(orgId)}/channels`);
+        navigate(channelsPath);
     };
 
     const openConversations = () => {
@@ -773,7 +989,75 @@ export function ConnectWhatsapp() {
         navigate(`/orgs/${encodeURIComponent(orgId)}/inbox${query}`);
     };
 
-    if (channels.home.loading && channels.home.data === null) {
+    const currentDiscardable =
+        authority !== null &&
+        createdIdsRef.current.has(authority.id) &&
+        !everConnectedRef.current.has(authority.id) &&
+        authority.connection_state !== "connected";
+
+    const attemptLeave = () => {
+        if (currentDiscardable) {
+            setDiscardError("");
+            setDiscardOpen(true);
+            return;
+        }
+        navigate(channelsPath);
+    };
+
+    const attemptStepBack = () => {
+        if (currentDiscardable) {
+            setDiscardError("");
+            setDiscardOpen(true);
+            return;
+        }
+        goStep(1);
+    };
+
+    const confirmDiscard = async () => {
+        if (authority === null || discarding) return;
+        setDiscarding(true);
+        setDiscardError("");
+        try {
+            await deleteOrgIntegration(orgId, authority.id);
+            if (!mountedRef.current) return;
+            setDiscardOpen(false);
+            invalidateHomeData(orgId);
+            reloadHomeRef.current();
+            navigate(channelsPath);
+        } catch (failure) {
+            if (!mountedRef.current) return;
+            setDiscardError(failureText(failure, t("whatsapp.discardError")));
+        } finally {
+            if (mountedRef.current) setDiscarding(false);
+        }
+    };
+
+    const disconnectDuplicate = async () => {
+        if (authority === null || conflict === null || conflictBusy) return;
+        setConflictBusy(true);
+        setConflictError("");
+        try {
+            if (createdIdsRef.current.has(authority.id)) {
+                await deleteOrgIntegration(orgId, authority.id);
+            } else {
+                await disconnectOrgWhatsapp(orgId, authority.id, authority.version);
+            }
+            if (!mountedRef.current) return;
+            invalidateHomeData(orgId);
+            reloadHomeRef.current();
+            navigate(channelsPath);
+        } catch (failure) {
+            if (!mountedRef.current) return;
+            setConflictError(failureText(failure, t("whatsapp.disconnectError")));
+        } finally {
+            if (mountedRef.current) setConflictBusy(false);
+        }
+    };
+
+    if (
+        (channels.home.loading && channels.home.data === null) ||
+        (urlIntegrationId !== "" && authority === null && prepareError === "")
+    ) {
         return (
             <div className="poph-ch">
                 <div className="poph-ch-wiz">
@@ -786,7 +1070,20 @@ export function ConnectWhatsapp() {
         );
     }
 
-    if (agents.length === 0 && !noAssistant) {
+    if (urlIntegrationId !== "" && authority === null && prepareError !== "") {
+        return (
+            <div className="poph-ch">
+                <WizardHeader step={step} onBack={() => navigate(channelsPath)} />
+                <SofaCard padding="lg">
+                    <SofaBanner tone="danger" title={t("whatsapp.prepareErrorTitle")}>
+                        {prepareError}
+                    </SofaBanner>
+                </SofaCard>
+            </div>
+        );
+    }
+
+    if (agents.length === 0 && !noAssistant && authority === null) {
         return (
             <div className="poph-ch">
                 <div className="poph-ch-wiz">
@@ -822,13 +1119,10 @@ export function ConnectWhatsapp() {
         );
     }
 
-    if (step === 3 && integration?.connection_state !== "connected") {
+    if (step === 3 && authority?.connection_state !== "connected") {
         return (
             <div className="poph-ch">
-                <WizardHeader
-                    step={3}
-                    onBack={() => navigate(`/orgs/${encodeURIComponent(orgId)}/channels`)}
-                />
+                <WizardHeader step={3} onBack={attemptLeave} />
                 <WizardStepper step={3} />
                 <SofaCard padding="lg">
                     <SofaBanner tone="warn" title={t("whatsapp.qrWaiting")}>
@@ -846,10 +1140,7 @@ export function ConnectWhatsapp() {
 
     return (
         <div className="poph-ch">
-            <WizardHeader
-                step={step}
-                onBack={() => navigate(`/orgs/${encodeURIComponent(orgId)}/channels`)}
-            />
+            <WizardHeader step={step} onBack={attemptLeave} />
             <WizardStepper step={step} />
 
             <div className="poph-ch-wiz__layout">
@@ -861,6 +1152,16 @@ export function ConnectWhatsapp() {
                             channels={channels.whatsappChannels}
                             departments={activeDepartments}
                             departmentId={validDepartmentId}
+                            locked={
+                                authority !== null
+                                    ? {
+                                          agent: authorityAgent,
+                                          noAssistant: effectiveNoAssistant,
+                                          department: department,
+                                          departmentId: effectiveDepartmentId,
+                                      }
+                                    : null
+                            }
                             onSelect={(id) => setAgentId(id)}
                             onDepartment={setDepartmentId}
                             onCreate={() =>
@@ -878,7 +1179,7 @@ export function ConnectWhatsapp() {
                             qrFailure={qrFailure}
                             expired={expired}
                             pollFailure={pollFailure}
-                            connected={integration?.connection_state === "connected"}
+                            connected={authority?.connection_state === "connected"}
                             replaceBusy={replaceBusy}
                             replaceError={replaceError}
                             onDisconnect={() => void disconnectAndGenerate()}
@@ -890,6 +1191,11 @@ export function ConnectWhatsapp() {
                             onCopyPairing={copyPairingCode}
                             onGenerate={() => void generate()}
                             onRetry={() => void generate()}
+                            conflict={conflict}
+                            conflictBusy={conflictBusy}
+                            conflictError={conflictError}
+                            onDisconnectConflict={() => void disconnectDuplicate()}
+                            onGoToChannels={goToChannels}
                         />
                     )}
 
@@ -941,21 +1247,18 @@ export function ConnectWhatsapp() {
             <div className="poph-ch-wiz__nav">
                 {step === 1 && (
                     <>
-                        <SofaButton
-                            variant="subtle"
-                            onClick={() =>
-                                navigate(`/orgs/${encodeURIComponent(orgId)}/channels`)
-                            }
-                        >
+                        <SofaButton variant="subtle" onClick={attemptLeave}>
                             {t("whatsapp.cancel")}
                         </SofaButton>
                         <SofaButton
                             variant="primary"
                             disabled={
-                                noAssistant
-                                    ? activeDepartments.length > 0 &&
-                                      validDepartmentId === ""
-                                    : agentId === ""
+                                authority !== null
+                                    ? false
+                                    : noAssistant
+                                      ? activeDepartments.length > 0 &&
+                                        validDepartmentId === ""
+                                      : agentId === ""
                             }
                             icon={<IconArrowRight size={14} />}
                             onClick={() => goStep(2)}
@@ -969,7 +1272,7 @@ export function ConnectWhatsapp() {
                         <SofaButton
                             variant="secondary"
                             icon={<IconArrowLeft size={14} />}
-                            onClick={() => goStep(1)}
+                            onClick={attemptStepBack}
                         >
                             {t("whatsapp.back")}
                         </SofaButton>
@@ -1004,9 +1307,34 @@ export function ConnectWhatsapp() {
 
             {advanced && (
                 <p className="poph-ch-wiz__advanced">
-                    {t("whatsapp.connectTitle")} · {integration?.id ?? t("channels.technicalNoData")}
+                    {t("whatsapp.connectTitle")} ·{" "}
+                    {authority?.id ?? t("channels.technicalNoData")}
                 </p>
             )}
+
+            <SofaConfirmDialog
+                open={discardOpen}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        setDiscardOpen(false);
+                        setDiscardError("");
+                    }
+                }}
+                title={t("whatsapp.discardTitle")}
+                description={t("whatsapp.discardText")}
+                confirmLabel={t("whatsapp.discardConfirm")}
+                cancelLabel={t("whatsapp.cancel")}
+                closeLabel={t("whatsapp.close")}
+                tone="danger"
+                loading={discarding}
+                onConfirm={() => void confirmDiscard()}
+            >
+                {discardError !== "" && (
+                    <SofaBanner tone="danger" title={t("whatsapp.discardError")}>
+                        {discardError}
+                    </SofaBanner>
+                )}
+            </SofaConfirmDialog>
         </div>
     );
 }
@@ -1083,12 +1411,20 @@ function WizardStepper({ step }: { step: 1 | 2 | 3 }) {
     );
 }
 
+type LockedChoice = {
+    agent: Agent | null;
+    noAssistant: boolean;
+    department: string;
+    departmentId: string;
+};
+
 function ChooseStep({
     agents,
     selectedId,
     channels,
     departments,
     departmentId,
+    locked,
     onSelect,
     onDepartment,
     onCreate,
@@ -1098,6 +1434,7 @@ function ChooseStep({
     channels: ReturnType<typeof useChannelsData>["whatsappChannels"];
     departments: Department[];
     departmentId: string;
+    locked: LockedChoice | null;
     onSelect: (id: string) => void;
     onDepartment: (id: string) => void;
     onCreate: () => void;
@@ -1105,6 +1442,64 @@ function ChooseStep({
     const { translate: t } = useI18n();
     const noAssistant = selectedId === NO_ASSISTANT;
     const needsDepartment = departments.length > 0;
+    const connectedNumbers = (agentId: string) =>
+        channels.filter((item) => item.agent?.id === agentId && item.connected);
+    const connectedSelectedAgent = connectedNumbers(selectedId);
+
+    if (locked !== null) {
+        const lockedDepartment = locked.department || t("element.none");
+        return (
+            <SofaCard padding="lg" className="poph-ch-wiz__card">
+                <div className="poph-ch-wiz__card-top">
+                    <div>
+                        <h2 className="poph-ch-wiz__title">{t("whatsapp.chooseTitle")}</h2>
+                        <p className="poph-ch-wiz__subtitle">
+                            {t("whatsapp.chooseDescription")}
+                        </p>
+                    </div>
+                </div>
+                <div className="poph-ch-wiz__locked">
+                    {locked.noAssistant ? (
+                        <div className="poph-ch-wiz__summary-agent">
+                            <span className="poph-ch-wiz__agent-icon" aria-hidden="true">
+                                <IconMessage size={20} />
+                            </span>
+                            <div>
+                                <p className="poph-ch-wiz__summary-name">
+                                    {t("whatsapp.noAssistantOption")}
+                                </p>
+                                <p className="poph-ch-wiz__summary-meta">
+                                    {lockedDepartment}
+                                </p>
+                            </div>
+                        </div>
+                    ) : (
+                        <div className="poph-ch-wiz__summary-agent">
+                            {locked.agent !== null && (
+                                <AgentAvatar
+                                    name={locked.agent.name}
+                                    size={40}
+                                    orgId={locked.agent.org_id}
+                                    agentId={locked.agent.id}
+                                    avatarVersion={locked.agent.avatar_version}
+                                    borderColor={locked.agent.avatar_border_color}
+                                />
+                            )}
+                            <div>
+                                <p className="poph-ch-wiz__summary-name">
+                                    {locked.agent?.name ?? ""}
+                                </p>
+                                <p className="poph-ch-wiz__summary-meta">
+                                    {locked.department || locked.agent?.slug || ""}
+                                </p>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            </SofaCard>
+        );
+    }
+
     return (
         <SofaCard padding="lg" className="poph-ch-wiz__card">
             <div className="poph-ch-wiz__card-top">
@@ -1122,8 +1517,8 @@ function ChooseStep({
             </div>
             <div className="poph-ch-wiz__agents">
                 {agents.map((agent) => {
-                    const own = channels.filter((item) => item.agent?.id === agent.id);
-                    const connection = own.find((item) => item.connected) ?? own[0];
+                    const ownConnected = connectedNumbers(agent.id);
+                    const firstConnected = ownConnected[0];
                     const active = agent.id === selectedId;
                     return (
                         <button
@@ -1156,11 +1551,20 @@ function ChooseStep({
                                         : agent.status}
                                 </span>
                             </span>
-                            {connection !== undefined ? (
+                            {firstConnected !== undefined ? (
                                 <SofaTag tier="quiet">
-                                    {t("whatsapp.alreadyUses", {
-                                        phone: formatPhone(connection.phone) || t("whatsapp.noPhone"),
-                                    })}
+                                    {ownConnected.length > 1
+                                        ? t("whatsapp.alreadyUsesMore", {
+                                              phone:
+                                                  formatPhone(firstConnected.phone) ||
+                                                  t("whatsapp.noPhone"),
+                                              count: ownConnected.length - 1,
+                                          })
+                                        : t("whatsapp.alreadyUses", {
+                                              phone:
+                                                  formatPhone(firstConnected.phone) ||
+                                                  t("whatsapp.noPhone"),
+                                          })}
                                 </SofaTag>
                             ) : (
                                 <SofaTag tier="strong">{t("whatsapp.noWhatsapp")}</SofaTag>
@@ -1197,6 +1601,9 @@ function ChooseStep({
                     </span>
                 </button>
             </div>
+            {connectedSelectedAgent.length > 0 && (
+                <SofaBanner tone="info" title={t("whatsapp.sameAssistantNewNumber")} />
+            )}
             {noAssistant && (
                 <div className="poph-ch-wiz__department">
                     <SofaField
@@ -1255,6 +1662,11 @@ function DeviceStep({
     onCopyPairing,
     onGenerate,
     onRetry,
+    conflict,
+    conflictBusy,
+    conflictError,
+    onDisconnectConflict,
+    onGoToChannels,
 }: {
     preparing: boolean;
     prepareError: string;
@@ -1275,6 +1687,11 @@ function DeviceStep({
     onCopyPairing: () => void;
     onGenerate: () => void;
     onRetry: () => void;
+    conflict: NumberConflict | null;
+    conflictBusy: boolean;
+    conflictError: string;
+    onDisconnectConflict: () => void;
+    onGoToChannels: () => void;
 }) {
     const { translate: t } = useI18n();
     const source = qr?.qrcode?.base64 ? qrSource(qr.qrcode.base64) : null;
@@ -1285,157 +1702,214 @@ function DeviceStep({
           ? t("whatsapp.qrExpiredShort")
           : t("whatsapp.qrWaiting");
     const tone = connected ? "success" : failed || expired ? "danger" : "attention";
+    const conflictPhone =
+        conflict === null ? "" : formatPhone(conflict.phone) || conflict.phone;
+    const conflictChannel = conflict?.agentName ?? t("channels.noAssistant");
 
     return (
         <SofaCard padding="lg" className="poph-ch-wiz__card">
-            <div className="poph-ch-wiz__card-top">
-                <h2 className="poph-ch-wiz__title">{t("whatsapp.qrTitle")}</h2>
-                <SofaStatusIndicator tone={tone}>{status}</SofaStatusIndicator>
-            </div>
-
-            {connected ? (
-                <>
-                    <SofaBanner tone="warn" title={t("whatsapp.changeDeviceTitle")}>
-                        {t("whatsapp.changeDeviceText")}
+            {conflict !== null ? (
+                <div
+                    className="poph-ch-wiz__conflict"
+                    role="alert"
+                    aria-label={t("whatsapp.numberInUseTitle")}
+                >
+                    <SofaBanner tone="danger" title={t("whatsapp.numberInUseTitle")}>
+                        <p className="poph-ch-wiz__conflict-text">
+                            {t("whatsapp.numberInUseSameOrg", {
+                                phone: conflictPhone,
+                                channel: conflictChannel,
+                            })}
+                        </p>
+                        {conflictError !== "" && (
+                            <p className="poph-ch-wiz__error-hint">{conflictError}</p>
+                        )}
+                        <div className="poph-ch-wiz__conflict-actions">
+                            <SofaButton
+                                variant="danger"
+                                size="sm"
+                                loading={conflictBusy}
+                                onClick={onDisconnectConflict}
+                            >
+                                {t("whatsapp.numberInUseDisconnect")}
+                            </SofaButton>
+                            <SofaButton
+                                variant="secondary"
+                                size="sm"
+                                onClick={onGoToChannels}
+                            >
+                                {t("whatsapp.numberInUseGoToChannels")}
+                            </SofaButton>
+                        </div>
                     </SofaBanner>
-                    {replaceError !== "" && (
-                        <SofaBanner tone="danger" title={t("whatsapp.disconnectError")}>
-                            {replaceError}
-                        </SofaBanner>
-                    )}
-                    <div className="poph-ch-wiz__guard">
-                        <SofaButton
-                            variant="danger"
-                            icon={<IconRefresh size={14} />}
-                            loading={replaceBusy}
-                            onClick={onDisconnect}
-                        >
-                            {t("whatsapp.disconnectAndGenerate")}
-                        </SofaButton>
-                    </div>
-                </>
+                </div>
             ) : (
                 <>
-            {prepareError !== "" && (
-                <SofaBanner tone="danger" title={t("whatsapp.prepareErrorTitle")}>
-                    {prepareError}
-                </SofaBanner>
-            )}
-            {qrFailure !== null && (
-                <SofaBanner
-                    tone="danger"
-                    title={t("whatsapp.qrErrorTitle")}
-                    action={
-                        <SofaButton variant="secondary" size="sm" onClick={onRetry}>
-                            {t("whatsapp.tryAgain")}
-                        </SofaButton>
-                    }
-                >
-                    <div>{t("whatsapp.qrErrorText")}</div>
-                    {qrFailure.hint !== undefined && (
-                        <div className="poph-ch-wiz__error-hint">{qrFailure.hint}</div>
-                    )}
-                </SofaBanner>
-            )}
-            {pollFailure !== "" && (
-                <SofaBanner tone="info" title={pollFailure} />
-            )}
+                    <div className="poph-ch-wiz__card-top">
+                        <h2 className="poph-ch-wiz__title">{t("whatsapp.qrTitle")}</h2>
+                        <SofaStatusIndicator tone={tone}>{status}</SofaStatusIndicator>
+                    </div>
 
-            <div className="poph-ch-wiz__qr">
-                <div className="poph-ch-wiz__qr-column">
-                    <div className="poph-ch-wiz__qr-box">
-                        {source !== null && !expired ? (
-                            <img
-                                src={source}
-                                alt={t("whatsapp.qrTitle")}
-                                width={168}
-                                height={168}
-                            />
-                        ) : preparing || loadingQr ? (
-                            <SofaSpinner label={t("whatsapp.qrWaiting")} />
-                        ) : (
-                            <div className="poph-ch-wiz__qr-overlay">
-                                <IconAlertTriangle size={24} aria-hidden="true" />
-                                <span className="poph-ch-wiz__qr-expired">
-                                    {failed ? t("whatsapp.qrExpired") : t("whatsapp.qrExpired")}
-                                </span>
+                    {connected ? (
+                        <>
+                            <SofaBanner tone="warn" title={t("whatsapp.changeDeviceTitle")}>
+                                {t("whatsapp.changeDeviceText")}
+                            </SofaBanner>
+                            {replaceError !== "" && (
+                                <SofaBanner tone="danger" title={t("whatsapp.disconnectError")}>
+                                    {replaceError}
+                                </SofaBanner>
+                            )}
+                            <div className="poph-ch-wiz__guard">
                                 <SofaButton
-                                    variant="primary"
-                                    size="sm"
+                                    variant="danger"
                                     icon={<IconRefresh size={14} />}
-                                    onClick={onGenerate}
+                                    loading={replaceBusy}
+                                    onClick={onDisconnect}
                                 >
-                                    {t("whatsapp.generateNewQr")}
+                                    {t("whatsapp.disconnectAndGenerate")}
                                 </SofaButton>
                             </div>
-                        )}
-                    </div>
-                    {source !== null && !expired && (
-                        <SofaButton
-                            variant="secondary"
-                            size="sm"
-                            icon={<IconRefresh size={14} />}
-                            loading={loadingQr}
-                            onClick={onGenerate}
-                        >
-                            {t("whatsapp.generateOtherQr")}
-                        </SofaButton>
-                    )}
-                </div>
-                <div className="poph-ch-wiz__instructions">
-                    <p className="poph-ch-wiz__instructions-title">
-                        {t("whatsapp.qrInstructionsTitle")}
-                    </p>
-                    <p>{t("whatsapp.qrInstruction1")}</p>
-                    <p>{t("whatsapp.qrInstruction2")}</p>
-                    <p>{t("whatsapp.qrInstruction3")}</p>
-                    <div className="poph-ch-wiz__pairing">
-                        <p className="poph-ch-wiz__pairing-title">
-                            {t("whatsapp.pairingTitle")}
-                        </p>
-                        <div className="poph-ch-wiz__pairing-row">
-                            <SofaInput
-                                value={phone}
-                                inputMode="numeric"
-                                autoComplete="off"
-                                placeholder={t("whatsapp.pairingPlaceholder")}
-                                aria-label={t("whatsapp.pairingTitle")}
-                                onChange={(event) => onPhone(event.target.value)}
-                            />
-                            <SofaButton
-                                variant="subtle"
-                                size="sm"
-                                loading={pairingBusy}
-                                onClick={onPairing}
-                            >
-                                {t("whatsapp.pairingGenerate")}
-                            </SofaButton>
-                            {pairingCode !== "" && (
-                                <>
-                                    <span className="poph-ch-wiz__pairing-code">
-                                        {t("whatsapp.pairingCode", { code: pairingCode })}
-                                    </span>
-                                    <SofaButton
-                                        variant="subtle"
-                                        size="sm"
-                                        onClick={onCopyPairing}
-                                    >
-                                        {t("whatsapp.pairingCopy")}
-                                    </SofaButton>
-                                </>
+                        </>
+                    ) : (
+                        <>
+                            {prepareError !== "" && (
+                                <SofaBanner tone="danger" title={t("whatsapp.prepareErrorTitle")}>
+                                    {prepareError}
+                                </SofaBanner>
                             )}
-                        </div>
-                        <p className="poph-ch-wiz__pairing-hint">
-                            {t("whatsapp.pairingHint")}
-                        </p>
-                    </div>
-                </div>
-            </div>
+                            {qrFailure !== null && (
+                                <SofaBanner
+                                    tone="danger"
+                                    title={t("whatsapp.qrErrorTitle")}
+                                    action={
+                                        <SofaButton variant="secondary" size="sm" onClick={onRetry}>
+                                            {t("whatsapp.tryAgain")}
+                                        </SofaButton>
+                                    }
+                                >
+                                    <div>{t("whatsapp.qrErrorText")}</div>
+                                    {qrFailure.hint !== undefined && (
+                                        <div className="poph-ch-wiz__error-hint">
+                                            {qrFailure.hint}
+                                        </div>
+                                    )}
+                                </SofaBanner>
+                            )}
+                            {pollFailure !== "" && (
+                                <SofaBanner tone="info" title={pollFailure} />
+                            )}
 
+                            <div className="poph-ch-wiz__qr">
+                                <div className="poph-ch-wiz__qr-column">
+                                    <div className="poph-ch-wiz__qr-box">
+                                        {source !== null && !expired ? (
+                                            <img
+                                                src={source}
+                                                alt={t("whatsapp.qrTitle")}
+                                                width={168}
+                                                height={168}
+                                            />
+                                        ) : preparing || loadingQr ? (
+                                            <SofaSpinner label={t("whatsapp.qrWaiting")} />
+                                        ) : (
+                                            <div className="poph-ch-wiz__qr-overlay">
+                                                <IconAlertTriangle size={24} aria-hidden="true" />
+                                                <span className="poph-ch-wiz__qr-expired">
+                                                    {failed
+                                                        ? t("whatsapp.qrExpired")
+                                                        : t("whatsapp.qrExpired")}
+                                                </span>
+                                                <SofaButton
+                                                    variant="primary"
+                                                    size="sm"
+                                                    icon={<IconRefresh size={14} />}
+                                                    onClick={onGenerate}
+                                                >
+                                                    {t("whatsapp.generateNewQr")}
+                                                </SofaButton>
+                                            </div>
+                                        )}
+                                    </div>
+                                    {source !== null && !expired && (
+                                        <SofaButton
+                                            variant="secondary"
+                                            size="sm"
+                                            icon={<IconRefresh size={14} />}
+                                            loading={loadingQr}
+                                            onClick={onGenerate}
+                                        >
+                                            {t("whatsapp.generateOtherQr")}
+                                        </SofaButton>
+                                    )}
+                                </div>
+                                <div className="poph-ch-wiz__instructions">
+                                    <p className="poph-ch-wiz__instructions-title">
+                                        {t("whatsapp.qrInstructionsTitle")}
+                                    </p>
+                                    <p>{t("whatsapp.qrInstruction1")}</p>
+                                    <p>{t("whatsapp.qrInstruction2")}</p>
+                                    <p>{t("whatsapp.qrInstruction3")}</p>
+                                    <div className="poph-ch-wiz__pairing">
+                                        <p className="poph-ch-wiz__pairing-title">
+                                            {t("whatsapp.pairingTitle")}
+                                        </p>
+                                        <div className="poph-ch-wiz__pairing-row">
+                                            <SofaInput
+                                                value={phone}
+                                                inputMode="numeric"
+                                                autoComplete="off"
+                                                placeholder={t("whatsapp.pairingPlaceholder")}
+                                                aria-label={t("whatsapp.pairingTitle")}
+                                                onChange={(event) => onPhone(event.target.value)}
+                                            />
+                                            <SofaButton
+                                                variant="subtle"
+                                                size="sm"
+                                                loading={pairingBusy}
+                                                onClick={onPairing}
+                                            >
+                                                {t("whatsapp.pairingGenerate")}
+                                            </SofaButton>
+                                            {pairingCode !== "" && (
+                                                <>
+                                                    <span className="poph-ch-wiz__pairing-code">
+                                                        {t("whatsapp.pairingCode", {
+                                                            code: pairingCode,
+                                                        })}
+                                                    </span>
+                                                    <SofaButton
+                                                        variant="subtle"
+                                                        size="sm"
+                                                        onClick={onCopyPairing}
+                                                    >
+                                                        {t("whatsapp.pairingCopy")}
+                                                    </SofaButton>
+                                                </>
+                                            )}
+                                        </div>
+                                        <p className="poph-ch-wiz__pairing-hint">
+                                            {t("whatsapp.pairingHint")}
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                            {source !== null && !expired && (
+                                <span
+                                    key={source}
+                                    role="status"
+                                    aria-live="polite"
+                                    className="sofa-visually-hidden"
+                                >
+                                    {t("whatsapp.newQrAnnounced")}
+                                </span>
+                            )}
+                        </>
+                    )}
+
+                    {!connected && <SofaBanner tone="info" title={t("whatsapp.qrInfo")} />}
                 </>
             )}
-
-            {!connected && <SofaBanner tone="info" title={t("whatsapp.qrInfo")} />}
         </SofaCard>
     );
 }

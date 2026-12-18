@@ -788,6 +788,33 @@
     gap: 8px;
 }
 
+.poph-ch-wiz__locked {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+    border: 1px solid var(--poph-line);
+    border-radius: 14px;
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
+}
+
+.poph-ch-wiz__conflict {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.poph-ch-wiz__conflict-text {
+    margin: 0;
+}
+
+.poph-ch-wiz__conflict-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+}
+
 .poph-ch-wiz__empty-actions {
     display: flex;
     flex-wrap: wrap;
@@ -1570,6 +1597,15 @@
     .poph-ch-wiz__nav {
         align-items: stretch;
         flex-direction: column;
+    }
+
+    .poph-ch-wiz__conflict-actions {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .poph-ch-wiz__conflict-actions .sofa-button {
+        width: 100%;
     }
 
     .poph-ch-adv__summary.sofa-card {
