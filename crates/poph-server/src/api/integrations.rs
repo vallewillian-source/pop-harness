@@ -563,9 +563,13 @@ async fn provision_whatsapp(e: &ServerState, instance: &str) -> Result<(), ApiEr
         tracing::warn!(
             target: "poph_server::integrations",
             instance = %instance,
-            "without `[evolution].url_base`/`EVOLUTION_API_KEY`: the integration is stored without provisioning the instance (the pairing answers 409 until Evolution is configured)"
+            "without `[evolution].url_base`/`EVOLUTION_API_KEY`: refusing to bind an explicit instance name that cannot be verified or provisioned"
         );
-        return Ok(());
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "whatsapp_not_configured",
+            "this server has no Evolution environment (`[evolution].url_base` and `EVOLUTION_API_KEY`): a reusable explicit instance name cannot be verified or provisioned",
+        ));
     };
     let client = runtime
         .client(instance)
@@ -573,9 +577,9 @@ async fn provision_whatsapp(e: &ServerState, instance: &str) -> Result<(), ApiEr
     match client.create_instance().await {
         Ok(_) => Ok(()),
         Err(error) if error.instance_already_exists() => {
-            let state = client.connection_state().await.map_err(|error| {
-                super::whatsapp::evolution_error(error, "verify existing instance")
-            })?;
+            let Ok(state) = client.connection_state().await else {
+                return Err(existing_instance_conflict());
+            };
             if matches!(
                 state.trim().to_ascii_lowercase().as_str(),
                 "close" | "closed" | "disconnected"
@@ -941,6 +945,12 @@ async fn update_integration(
     let old_explicit = is_whatsapp
         .then(|| whatsapp_instance_name(&existing.configuration).map(str::to_owned))
         .flatten();
+    let current_effective = is_whatsapp.then(|| {
+        let declared = e
+            .evolution_channel_for_integration(org, id)
+            .map(|channel| channel.instance.as_str());
+        effective_instance_name(&existing.configuration, declared, id)
+    });
     let mut desired_explicit = old_explicit.clone();
     let mut provision_instance = None;
     if is_whatsapp && send_configuration {
@@ -949,7 +959,9 @@ async fn update_integration(
             RequestedInstance::Removed => desired_explicit = None,
             RequestedInstance::Named(name) => {
                 desired_explicit = Some(name.clone());
-                provision_instance = Some(name);
+                if current_effective.as_deref() != Some(name.as_str()) {
+                    provision_instance = Some(name);
+                }
             }
         }
         if old_explicit.is_some()

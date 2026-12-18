@@ -209,7 +209,7 @@ Single format across the API (PRD §8.1):
 | `reauth_required` | 403 | tray approval with a destructive item and a missing or stale JWT `auth_time`; nothing executes |
 | `conflict` | 409 | repeated slug/name, org with agents without `?force=true`, category with products or linked agents without `?force=true`, product in cart items without `?force=true` |
 | `integration_not_whatsapp` | 409 | WhatsApp route on an integration of another `kind` |
-| `whatsapp_not_configured` | 409 | server without an Evolution runtime (`[evolution].url_base`/`EVOLUTION_API_KEY`): no client can be built for the instance (an integration without a configured or declared instance name still pairs under its derived name) |
+| `whatsapp_not_configured` | 409 | server without an Evolution runtime (`[evolution].url_base`/`EVOLUTION_API_KEY`): a new or changed reusable explicit `evolution_instance_name` is refused and no client can be built for the instance (derived-name creation and established bindings remain, and an integration without a configured or declared instance name still pairs under its derived name) |
 | `evolution_refused` | 502 | Evolution answered with an HTTP error (detail in `details.evolution_status`) |
 | `evolution_unavailable` | 503 | it was not possible to talk to Evolution (network, deadline), or a runtime exists but no client can be built for the instance (`EVOLUTION_API_KEY` missing is `409 whatsapp_not_configured`, above) |
 | `evolution_without_qr` | 502 | Evolution answered the pairing without a QR and without a pairing code |
@@ -1366,7 +1366,8 @@ that the screen does not need to guess the `kind`:
   ordinary edit cannot manufacture a disconnect. Release, rename, pairing and deletion are joined under the
   same synchronization and the configuration write requires the current state to be `disconnected` in the
   writer, so a concurrent QR, state read or delete cleanup cannot open a name after it is released. Pairing
-  records `awaiting_scan` before it calls Evolution, so a failed or empty pairing reply leaves the name
+  creates or reuses the provider instance first and then records `awaiting_scan` before applying settings,
+  registering the webhook or calling connect; a failed or empty connect reply therefore leaves the name
   non-releasable until a verified state read, logout or signed state event reconciles it.
   `evolution_instance_name`
   is parsed, ownership-checked and provisioned only for `kind = whatsapp` on both `POST` and `PATCH`; on a
@@ -1524,9 +1525,11 @@ Creating the integration with this field provisions the instance in Evolution **
   provider state is `close`/`closed`/`disconnected`; an open, connecting or unverifiable existing instance is
   refused with `409 conflict` (`details.field: "evolution_instance_name"`) and nothing is written, so a live or
   uncertain session from a failed cleanup cannot be adopted. The
-address comes from `[evolution].url_base` and the key from `EVOLUTION_API_KEY` in the environment; without them
-there is no Evolution runtime, the integration is written without provisioning and the three routes answer
-`409 whatsapp_not_configured` until they exist. If a runtime exists but no client can be built for the instance,
+address comes from `[evolution].url_base` and the key from `EVOLUTION_API_KEY` in the environment. Without them
+there is no Evolution runtime: creating an integration or changing `PATCH` to bind a new or changed reusable
+explicit `evolution_instance_name` is refused with `409 whatsapp_not_configured` and nothing is written, while
+derived-name creation and already established bindings remain usable; the three WhatsApp routes answer
+`409 whatsapp_not_configured` until the runtime exists. If a runtime exists but no client can be built for the instance,
 they answer `503 evolution_unavailable` instead. No `[[evolution.instances]]` declaration is needed for pairing,
 receiving or sending: the webhook, the output loop and the flow effects resolve the channel from the database
 by org and effective instance name, with the derived webhook secret from `POPH_CIPHER_KEY` (HMAC-SHA256 under
