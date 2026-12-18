@@ -1098,6 +1098,18 @@ name	POPH_CLUSTER_SECRET	published environment variable: POPH_CLUSTER_SECRET
 name	POPH_CONFIG	published environment variable: POPH_CONFIG
 name	poph_conversations_active	published metric: poph_conversations_active
 name	POPH_DATA_DIRECTORY	published environment variable: POPH_DATA_DIRECTORY
+name	POPH_E2E_BINARY	published environment variable: POPH_E2E_BINARY
+name	POPH_E2E_BROWSER	published environment variable: POPH_E2E_BROWSER
+name	POPH_E2E_INSTALL_MODEL	published environment variable: POPH_E2E_INSTALL_MODEL
+name	POPH_E2E_KEEP	published environment variable: POPH_E2E_KEEP
+name	POPH_E2E_LLM_KEY	published environment variable: POPH_E2E_LLM_KEY
+name	POPH_E2E_LLM_KEY_ENV	published environment variable: POPH_E2E_LLM_KEY_ENV
+name	POPH_E2E_LLM_MODEL	published environment variable: POPH_E2E_LLM_MODEL
+name	POPH_E2E_LLM_URL	published environment variable: POPH_E2E_LLM_URL
+name	POPH_E2E_MODELS_DIR	published environment variable: POPH_E2E_MODELS_DIR
+name	POPH_E2E_NO_BUILD	published environment variable: POPH_E2E_NO_BUILD
+name	POPH_E2E_OUT	published environment variable: POPH_E2E_OUT
+name	POPH_E2E_WORKERS	published environment variable: POPH_E2E_WORKERS
 name	poph_errors_evolution_total	published metric: poph_errors_evolution_total
 name	poph_errors_jev_total	published metric: poph_errors_jev_total
 name	poph_errors_llm_total	published metric: poph_errors_llm_total
