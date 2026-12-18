@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { setToken } from "./client";
 import {
     AGENT_AVATAR_CACHE_LIMIT,
@@ -79,6 +79,31 @@ function fakeFetchResponse(options: {
         json: async () => JSON.parse(content),
         blob: async () => new Blob([content]),
     } as unknown as Response;
+}
+
+function avatarFetchResponse(text: string): Response {
+    return fakeFetchResponse({
+        status: 200,
+        headers: { "cache-control": "private, max-age=3600, immutable", etag: `"${text}"` },
+        text,
+    });
+}
+
+function controllableFetch() {
+    const pending: Array<{ url: string; resolve: (response: Response) => void }> = [];
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+        const url =
+            typeof input === "string"
+                ? input
+                : input instanceof URL
+                  ? input.toString()
+                  : input.url;
+        return new Promise<Response>((resolve) => {
+            pending.push({ url, resolve });
+        });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return { pending, fetchMock };
 }
 
 beforeEach(() => {
@@ -252,6 +277,51 @@ describe("agent avatar fetching", () => {
         expect(server.callsFor("GET", "/avatar")).toHaveLength(2);
     });
 
+    it("restarts an in-flight fetch when its agent is invalidated and keeps the new avatar", async () => {
+        const { pending, fetchMock } = controllableFetch();
+        const first = requestAgentAvatarSource(request());
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+        invalidateAgentAvatar("org_1", "ag_1");
+        const second = requestAgentAvatarSource(request());
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+
+        pending[0]?.resolve(avatarFetchResponse("old"));
+        expect(await first).toBeNull();
+        pending[1]?.resolve(avatarFetchResponse("new"));
+        const resolved = await second;
+        expect(resolved?.url).toBe("blob:agent-1");
+        expect(peekAgentAvatarSource(request())?.url).toBe("blob:agent-1");
+        expect(createObjectURL).toHaveBeenCalledTimes(1);
+    });
+
+    it("cancels a queued request for an invalidated agent and serves the fresh fetch", async () => {
+        const { pending, fetchMock } = controllableFetch();
+        const blockers = Array.from({ length: AGENT_AVATAR_MAX_CONCURRENCY }, (_, index) =>
+            requestAgentAvatarSource(request({ agentId: `ag_block_${index}` })),
+        );
+        const stale = requestAgentAvatarSource(request());
+        expect(fetchMock).toHaveBeenCalledTimes(AGENT_AVATAR_MAX_CONCURRENCY);
+
+        invalidateAgentAvatar("org_1", "ag_1");
+        const fresh = requestAgentAvatarSource(request());
+        expect(pending).toHaveLength(AGENT_AVATAR_MAX_CONCURRENCY);
+
+        pending[0]?.resolve(avatarFetchResponse("blocker"));
+        await blockers[0];
+        await waitFor(() => expect(pending).toHaveLength(AGENT_AVATAR_MAX_CONCURRENCY + 1));
+        const freshPending = pending[AGENT_AVATAR_MAX_CONCURRENCY];
+        expect(freshPending?.url).toContain("/agents/ag_1/avatar");
+        freshPending?.resolve(avatarFetchResponse("fresh"));
+
+        expect(await stale).toBeNull();
+        expect((await fresh)?.url).not.toBeNull();
+        for (let index = 1; index < AGENT_AVATAR_MAX_CONCURRENCY; index += 1) {
+            pending[index]?.resolve(avatarFetchResponse("blocker"));
+        }
+        await Promise.all(blockers);
+    });
+
     it("invalidateAgentAvatar revokes only that agent entries across versions", async () => {
         const server = new FakeServer()
             .respond("GET", "/avatar", avatarResponse({ maxAge: 600, etag: '"v1"' }))
@@ -323,5 +393,47 @@ describe("useAgentAvatarSource", () => {
         const loaded = renderHook(() => useAgentAvatarSource("org_1", "ag_1", "v1"));
         await waitFor(() => expect(loaded.result.current).toBe("blob:agent-1"));
         expect(server.callsFor("GET", "/avatar")).toHaveLength(1);
+    });
+
+    it("recovers the avatar when invalidation lands during the in-flight load", async () => {
+        const { pending, fetchMock } = controllableFetch();
+        const hook = renderHook(() => useAgentAvatarSource("org_1", "ag_1", "v1"));
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+        act(() => {
+            invalidateAgentAvatar("org_1", "ag_1");
+        });
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+
+        pending[1]?.resolve(avatarFetchResponse("new"));
+        await waitFor(() => expect(hook.result.current).toBe("blob:agent-1"));
+
+        pending[0]?.resolve(avatarFetchResponse("old"));
+        await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith("blob:agent-2"));
+        expect(hook.result.current).toBe("blob:agent-1");
+    });
+
+    it("converges to the newest avatar after repeated invalidations during flight", async () => {
+        const { pending, fetchMock } = controllableFetch();
+        const hook = renderHook(() => useAgentAvatarSource("org_1", "ag_1", "v1"));
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+        act(() => {
+            invalidateAgentAvatar("org_1", "ag_1");
+            invalidateAgentAvatar("org_1", "ag_1");
+        });
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+
+        pending[2]?.resolve(avatarFetchResponse("newest"));
+        await waitFor(() => expect(hook.result.current).toBe("blob:agent-1"));
+
+        await act(async () => {
+            pending[0]?.resolve(avatarFetchResponse("old"));
+            pending[1]?.resolve(avatarFetchResponse("older"));
+            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        });
+        expect(hook.result.current).toBe("blob:agent-1");
+        expect(peekAgentAvatarSource(request())?.url).toBe("blob:agent-1");
+        expect(createObjectURL).toHaveBeenCalledTimes(1);
     });
 });
