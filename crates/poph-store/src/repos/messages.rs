@@ -421,22 +421,6 @@ impl Messages<'_> {
                 )
                 .map_err(StoreError::from)?;
 
-            if message_inserted == 1 {
-                reopen_for_message(
-                    conn,
-                    &ReopenWrite {
-                        org: &text_org,
-                        conversation: &conversation,
-                        direction,
-                        role,
-                        origin,
-                        turn_id: Some(&text_turn),
-                        message_id: &id.to_string(),
-                        now,
-                    },
-                )?;
-            }
-
             let inseriu = conn
                 .execute(
                     "INSERT OR IGNORE INTO outbox
@@ -484,6 +468,45 @@ impl Messages<'_> {
                     now,
                 )
             };
+
+            let publish_events = message_inserted == 1
+                && inseriu == 1
+                && test_channel_of(conn, &text_org, &conversation)?;
+            if publish_events {
+                publish_message(
+                    conn,
+                    &text_org,
+                    MessageEvent {
+                        conversation: &conversation,
+                        message: &id.to_string(),
+                        direction: direction.as_text(),
+                        role: role.as_text(),
+                        origin: origin.as_text(),
+                        author_id: None,
+                    },
+                    now,
+                )?;
+            }
+            let reopened = if message_inserted == 1 {
+                reopen_for_message(
+                    conn,
+                    &ReopenWrite {
+                        org: &text_org,
+                        conversation: &conversation,
+                        direction,
+                        role,
+                        origin,
+                        turn_id: Some(&text_turn),
+                        message_id: &id.to_string(),
+                        now,
+                    },
+                )?
+            } else {
+                false
+            };
+            if publish_events && !reopened {
+                publish_conversation(conn, &text_org, &conversation, now)?;
+            }
 
             if inseriu == 1 {
                 conn.execute(

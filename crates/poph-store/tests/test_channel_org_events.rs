@@ -6,9 +6,9 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use poph_store::{
     Conversation, Direction, NewAgent, NewChannelAttachment, NewChannelInboxItem, NewConversation,
-    NewMessage, NewOrg, Org, OrgEvent, Origin, Role, Store,
+    NewMessage, NewOrg, NewOutboxItem, Org, OrgEvent, Origin, Role, Store,
 };
-use poph_types::{AgentId, ConversationId, IntegrationId, OrgId};
+use poph_types::{AgentId, ConversationId, IntegrationId, OrgId, TurnId};
 use serde_json::Value;
 
 struct Scenario {
@@ -147,6 +147,30 @@ fn customer_message(
     }
 }
 
+fn agent_reply(conversation: ConversationId, turn: TurnId, text: &str) -> NewMessage {
+    NewMessage {
+        conversation_id: conversation,
+        direction: Direction::Outbound,
+        role: Role::Assistant,
+        origin: Origin::Agent,
+        author_name: None,
+        text: text.to_owned(),
+        attachments_json: "[]".to_owned(),
+        external_id: None,
+        turn_id: Some(turn),
+    }
+}
+
+fn text_output(conversation: ConversationId, turn: TurnId, text: &str) -> NewOutboxItem {
+    NewOutboxItem {
+        conversation_id: conversation,
+        turn_id: turn,
+        seq: 0,
+        kind: "text".to_owned(),
+        content_json: serde_json::json!({ "text": text }).to_string(),
+    }
+}
+
 fn payload(event: &OrgEvent) -> Value {
     serde_json::from_str(&event.payload).expect("event payload")
 }
@@ -186,6 +210,28 @@ fn assert_message_event(event: &OrgEvent, conversation: ConversationId, message:
     assert_eq!(body["message_id"], message);
     assert_eq!(body["direction"], "in");
     assert_eq!(body["role"], "user");
+    assert_eq!(body["origin"], "agent");
+    assert!(body["author_id"].is_null());
+}
+
+fn assert_agent_message_event(event: &OrgEvent, conversation: ConversationId, message: &str) {
+    assert_eq!(event.kind, "message.created");
+    assert_eq!(
+        payload_keys(event),
+        key_set(&[
+            "conversation_id",
+            "message_id",
+            "direction",
+            "role",
+            "origin",
+            "author_id",
+        ])
+    );
+    let body = payload(event);
+    assert_eq!(body["conversation_id"], conversation.to_string());
+    assert_eq!(body["message_id"], message);
+    assert_eq!(body["direction"], "out");
+    assert_eq!(body["role"], "assistant");
     assert_eq!(body["origin"], "agent");
     assert!(body["author_id"].is_null());
 }
@@ -446,4 +492,248 @@ fn whatsapp_site_and_internal_writes_publish_no_org_events() {
             .is_empty(),
         "channel site publishes no org events from write"
     );
+}
+
+#[test]
+fn test_agent_reply_publishes_same_events_as_whatsapp_inbound() {
+    let c = Scenario::new("agent-reply");
+    let (org, agent) = c.org_and_agent("agent-reply");
+    let conversation = c.conversation(&org, agent, "test");
+    c.advance();
+    let turn = c
+        .store()
+        .turns()
+        .start(org.id, conversation.id, Some(agent))
+        .expect("starts the turn");
+
+    let after = c.last_seq(org.id);
+    let (message, item) = c
+        .store()
+        .messages()
+        .write_with_output(
+            org.id,
+            agent_reply(conversation.id, turn.id, "agent reply"),
+            text_output(conversation.id, turn.id, "agent reply"),
+        )
+        .expect("writes the agent reply with its output");
+    assert_eq!(item.turn_id, turn.id);
+
+    let test_events = c.events_since(org.id, after, conversation.id);
+    assert_eq!(
+        kinds(&test_events),
+        ["message.created", "conversation.updated"]
+    );
+    assert_agent_message_event(&test_events[0], conversation.id, &message.id.to_string());
+    assert_conversation_event(&test_events[1], conversation.id, "open");
+
+    let integration: IntegrationId = c
+        .store()
+        .create_integration(org.id, agent, "whatsapp".into(), "active".into())
+        .expect("creates the integration")
+        .id
+        .parse()
+        .expect("integration id");
+    let whatsapp_after = c.last_seq(org.id);
+    let received = c
+        .store()
+        .inbox()
+        .receive_from_channel(
+            org.id,
+            NewChannelInboxItem {
+                integration_id: integration,
+                agent_id: agent,
+                channel: "whatsapp".to_owned(),
+                external_id: "w-agent-1".to_owned(),
+                peer: "peer-w".to_owned(),
+                event_json: "{}".to_owned(),
+                text: "hello".to_owned(),
+                attachments: Vec::new(),
+                customer_name: None,
+            },
+        )
+        .expect("receives the whatsapp message");
+    let whatsapp_events = c.events_since(org.id, whatsapp_after, received.message.conversation_id);
+    assert_eq!(
+        kinds(&whatsapp_events),
+        ["message.created", "conversation.updated"]
+    );
+    assert_eq!(
+        payload_keys(&test_events[0]),
+        payload_keys(&whatsapp_events[0])
+    );
+    assert_eq!(
+        payload_keys(&test_events[1]),
+        payload_keys(&whatsapp_events[1])
+    );
+}
+
+#[test]
+fn test_agent_reply_replay_publishes_no_extra_events() {
+    let c = Scenario::new("agent-replay");
+    let (org, agent) = c.org_and_agent("agent-replay");
+    let conversation = c.conversation(&org, agent, "test");
+    c.advance();
+    let turn = c
+        .store()
+        .turns()
+        .start(org.id, conversation.id, Some(agent))
+        .expect("starts the turn");
+
+    let after = c.last_seq(org.id);
+    let (_message, item) = c
+        .store()
+        .messages()
+        .write_with_output(
+            org.id,
+            agent_reply(conversation.id, turn.id, "agent reply"),
+            text_output(conversation.id, turn.id, "agent reply"),
+        )
+        .expect("writes the agent reply");
+    let published = c.events_since(org.id, after, conversation.id);
+    assert_eq!(
+        kinds(&published),
+        ["message.created", "conversation.updated"]
+    );
+
+    let (_replayed_message, replayed_item) = c
+        .store()
+        .messages()
+        .write_with_output(
+            org.id,
+            agent_reply(conversation.id, turn.id, "agent reply"),
+            text_output(conversation.id, turn.id, "agent reply"),
+        )
+        .expect("replays the agent reply");
+    assert_eq!(replayed_item.id, item.id);
+    assert_eq!(
+        c.events_since(org.id, after, conversation.id).len(),
+        published.len()
+    );
+    assert!(
+        c.events_since(
+            org.id,
+            published.last().expect("published event").seq,
+            conversation.id,
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn whatsapp_and_internal_agent_replies_publish_no_org_events() {
+    let c = Scenario::new("agent-other-channels");
+    let (org, agent) = c.org_and_agent("agent-other-channels");
+
+    for channel in ["whatsapp", "internal"] {
+        let conversation = c.conversation(&org, agent, channel);
+        c.advance();
+        let turn = c
+            .store()
+            .turns()
+            .start(org.id, conversation.id, Some(agent))
+            .expect("starts the turn");
+        let after = c.last_seq(org.id);
+        c.store()
+            .messages()
+            .write_with_output(
+                org.id,
+                agent_reply(conversation.id, turn.id, "agent reply"),
+                text_output(conversation.id, turn.id, "agent reply"),
+            )
+            .expect("writes the agent reply");
+        assert!(
+            c.events_since(org.id, after, conversation.id).is_empty(),
+            "channel {channel} publishes no org events from write_with_output"
+        );
+    }
+}
+
+#[test]
+fn test_customer_and_agent_writes_publish_independently() {
+    let c = Scenario::new("customer-and-agent");
+    let (org, agent) = c.org_and_agent("customer-and-agent");
+    let conversation = c.conversation(&org, agent, "test");
+    c.advance();
+
+    let after_customer = c.last_seq(org.id);
+    let customer = c
+        .store()
+        .messages()
+        .write(org.id, customer_message(conversation.id, "hello", None))
+        .expect("writes the customer message");
+    let customer_events = c.events_since(org.id, after_customer, conversation.id);
+    assert_eq!(
+        kinds(&customer_events),
+        ["message.created", "conversation.updated"]
+    );
+    assert_message_event(
+        &customer_events[0],
+        conversation.id,
+        &customer.id.to_string(),
+    );
+
+    let turn = c
+        .store()
+        .turns()
+        .start(org.id, conversation.id, Some(agent))
+        .expect("starts the turn");
+    let after_agent = c.last_seq(org.id);
+    let (reply, _item) = c
+        .store()
+        .messages()
+        .write_with_output(
+            org.id,
+            agent_reply(conversation.id, turn.id, "agent reply"),
+            text_output(conversation.id, turn.id, "agent reply"),
+        )
+        .expect("writes the agent reply");
+    let agent_events = c.events_since(org.id, after_agent, conversation.id);
+    assert_eq!(
+        kinds(&agent_events),
+        ["message.created", "conversation.updated"]
+    );
+    assert_agent_message_event(&agent_events[0], conversation.id, &reply.id.to_string());
+    assert_conversation_event(&agent_events[1], conversation.id, "open");
+
+    let all_events = c.events_since(org.id, after_customer, conversation.id);
+    assert_eq!(
+        kinds(&all_events),
+        [
+            "message.created",
+            "conversation.updated",
+            "message.created",
+            "conversation.updated",
+        ]
+    );
+}
+
+#[test]
+fn reopened_test_conversation_agent_reply_publishes_one_of_each_event() {
+    let c = Scenario::new("agent-reopen");
+    let (org, agent) = c.org_and_agent("agent-reopen");
+    let conversation = c.conversation(&org, agent, "test");
+    c.advance();
+    let turn = c
+        .store()
+        .turns()
+        .start(org.id, conversation.id, Some(agent))
+        .expect("starts the turn");
+    c.advance();
+    c.close_by_admin(&org, &conversation);
+
+    let after = c.last_seq(org.id);
+    let (message, _item) = c
+        .store()
+        .messages()
+        .write_with_output(
+            org.id,
+            agent_reply(conversation.id, turn.id, "back again"),
+            text_output(conversation.id, turn.id, "back again"),
+        )
+        .expect("writes the agent reply");
+
+    let events = c.events_since(org.id, after, conversation.id);
+    assert_eq!(kinds(&events), ["message.created", "conversation.updated"]);
+    assert_agent_message_event(&events[0], conversation.id, &message.id.to_string());
+    assert_conversation_event(&events[1], conversation.id, "open");
 }
