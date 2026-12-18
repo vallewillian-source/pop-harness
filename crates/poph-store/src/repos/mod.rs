@@ -45,6 +45,7 @@ mod turns;
 mod usage;
 pub use usage::{AgentUsage, DayUsage, TokenUsage, Usage};
 
+pub(crate) use actor_offboarding::require_active;
 pub use actor_offboarding::{ActorOffboarding, ActorOffboardingReceipt, OffboardingState};
 pub use actor_profiles::ActorProfiles;
 pub use adapter_chat::{

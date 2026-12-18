@@ -19,8 +19,8 @@ use poph_server::evolution::{
     effective_instance_name, reconcile_webhooks, register_webhook,
 };
 use poph_store::{
-    ConversationStatus, FilterConversations, IntegrationChange, NewAgent, NewConversation,
-    NewDepartment, NewOrg, Page, Store,
+    ConversationStatus, FilterConversations, IntegrationChange, IntegrationOwner, NewAgent,
+    NewConversation, NewDepartment, NewOrg, Page, Store,
 };
 use poph_types::config::{EvolutionConfig, EvolutionInstanceConfig};
 use poph_types::{
@@ -277,7 +277,7 @@ impl Scenario {
             let channel = store
                 .create_org_integration(
                     org,
-                    None,
+                    IntegrationOwner::None,
                     "whatsapp".to_owned(),
                     "active".to_owned(),
                     json!({ "department_id": department.to_string() }),

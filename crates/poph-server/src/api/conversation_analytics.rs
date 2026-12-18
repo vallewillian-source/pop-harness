@@ -200,7 +200,7 @@ fn invalid(field: &'static str, reason: &str) -> ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use poph_store::{NewConversation, NewOrg, Store};
+    use poph_store::{IntegrationOwner, NewConversation, NewOrg, Store};
     use poph_types::HarnessConfig;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -244,7 +244,7 @@ mod tests {
                 let integration = store
                     .create_org_integration(
                         org,
-                        None,
+                        IntegrationOwner::None,
                         "whatsapp".to_owned(),
                         "active".to_owned(),
                         json!({}),

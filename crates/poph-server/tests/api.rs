@@ -6,7 +6,7 @@ use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
 use axum::response::IntoResponse;
 use poph_server::ServerState;
-use poph_store::Store;
+use poph_store::{IntegrationOwner, Store};
 use poph_types::HarnessConfig;
 use poph_types::config::GlobalTokenConfig;
 use rand_core::OsRng;
@@ -2258,7 +2258,7 @@ async fn reserved_agent_slugs_are_refused_and_reserved_agents_are_not_reachable(
         .store()
         .create_org_integration(
             o.parse().unwrap(),
-            None,
+            IntegrationOwner::None,
             "whatsapp".to_owned(),
             "active".to_owned(),
             json!({ "instance": "poph-reserved-anchor" }),
@@ -2597,7 +2597,7 @@ async fn reserved_slug_collision_answers_409_with_its_own_code() {
         .store()
         .create_org_integration(
             org_id,
-            None,
+            IntegrationOwner::None,
             "whatsapp".to_owned(),
             "active".to_owned(),
             json!({}),

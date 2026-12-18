@@ -1,10 +1,11 @@
 use crate::{
     Store,
     error::{StoreError, TransitionOutcome},
-    model::{ChannelIntegration, Page, Status},
+    model::{ChannelIntegration, IntegrationOwner, LIMIT_ACTOR_ID, Page, Status, owner_kind_of},
     repos::{
-        RESERVED_AGENT_SLUGS, column_id, ensure_no_assistant_anchor,
-        repoint_conversations_for_integration_agent, require_no_assistant_anchor_available,
+        RESERVED_AGENT_SLUGS, SLUG_NO_ASSISTANT, column_id, ensure_no_assistant_anchor,
+        repoint_conversations_for_integration_agent, require_active,
+        require_no_assistant_anchor_available,
     },
 };
 use poph_types::{AgentId, AuditId, DepartmentId, DomainError, IntegrationId, OrgId};
@@ -45,7 +46,7 @@ fn canonical_kind(kind: &str) -> String {
     }
 }
 
-const COLUMNS: &str = "i.id, i.agent_id, i.kind, i.status, i.connection_state, i.version, i.secrets_enc IS NOT NULL, i.config_json, a.slug NOT IN (?3, ?4), i.secrets_enc";
+const COLUMNS: &str = "i.id, i.agent_id, i.kind, i.status, i.connection_state, i.version, i.secrets_enc IS NOT NULL, i.config_json, a.slug NOT IN (?3, ?4), i.secrets_enc, i.owner_actor_id";
 const SOURCE: &str =
     "FROM integrations i JOIN agents a ON a.org_id = i.org_id AND a.id = i.agent_id";
 const SCOPE: &str = "i.org_id = ?1 AND (?2 IS NULL OR i.agent_id = ?2)";
@@ -81,8 +82,15 @@ pub struct AdminIntegration {
     pub version: u64,
     pub has_assistant: bool,
     pub has_secret: bool,
+    pub owner_actor_id: Option<String>,
     pub configuration: Value,
     pub encrypted_secrets: Option<Vec<u8>>,
+}
+
+impl AdminIntegration {
+    pub fn owner_kind(&self) -> &'static str {
+        owner_kind_of(self.has_assistant, self.owner_actor_id.as_deref())
+    }
 }
 
 impl std::fmt::Debug for AdminIntegration {
@@ -96,6 +104,7 @@ impl std::fmt::Debug for AdminIntegration {
             .field("version", &self.version)
             .field("has_assistant", &self.has_assistant)
             .field("has_secret", &self.has_secret)
+            .field("owner_actor_id", &self.owner_actor_id)
             .field("configuration", &self.configuration)
             .field(
                 "encrypted_secrets",
@@ -165,6 +174,7 @@ fn row(r: &Row<'_>) -> rusqlite::Result<AdminIntegration> {
             )
         })?,
         encrypted_secrets: r.get(9)?,
+        owner_actor_id: r.get(10)?,
     })
 }
 
@@ -176,15 +186,16 @@ impl Store {
         page: Page,
     ) -> TransitionOutcome<Vec<AdminIntegration>> {
         self.agents().get(org, agent)?;
-        self.list_scoped(org, Some(agent), page)
+        self.list_scoped(org, Some(agent), page, None)
     }
 
     pub fn list_org_integrations(
         &self,
         org: OrgId,
         page: Page,
+        owner: Option<&str>,
     ) -> TransitionOutcome<Vec<AdminIntegration>> {
-        self.list_scoped(org, None, page)
+        self.list_scoped(org, None, page, owner)
     }
 
     fn list_scoped(
@@ -192,10 +203,12 @@ impl Store {
         org: OrgId,
         agent: Option<AgentId>,
         page: Page,
+        owner: Option<&str>,
     ) -> TransitionOutcome<Vec<AdminIntegration>> {
+        let owner = owner.map(str::to_owned);
         self.read(|conn| {
             let mut q = conn.prepare(&format!(
-                "SELECT {COLUMNS} {SOURCE} WHERE {SCOPE} AND (?5 IS NULL OR i.id > ?5) ORDER BY i.id LIMIT ?6"
+                "SELECT {COLUMNS} {SOURCE} WHERE {SCOPE} AND (?5 IS NULL OR i.id > ?5) AND (?7 IS NULL OR i.owner_actor_id = ?7) ORDER BY i.id LIMIT ?6"
             ))?;
             let rows = q.query_map(
                 params![
@@ -204,7 +217,8 @@ impl Store {
                     RESERVED_AGENT_SLUGS[0],
                     RESERVED_AGENT_SLUGS[1],
                     page.after.map(|x| x.to_string()),
-                    page.limit
+                    page.limit,
+                    owner
                 ],
                 row,
             )?;
@@ -291,19 +305,27 @@ impl Store {
             secrets,
             now: self.now(),
         };
-        self.write(move |conn| insert_integration(conn, &new, &agent.to_string()))?;
+        self.write(move |conn| insert_integration(conn, &new, &agent.to_string(), None))?;
         self.get_integration(org, agent, id)
     }
 
     pub fn create_org_integration(
         &self,
         org: OrgId,
-        agent: Option<AgentId>,
+        owner: IntegrationOwner,
         kind: String,
         status: String,
         configuration: Value,
         secrets: Option<Vec<u8>>,
     ) -> TransitionOutcome<AdminIntegration> {
+        let owner = match owner {
+            IntegrationOwner::Member(actor) => {
+                let actor = validate_member_actor(&actor)?;
+                reject_member_department(&configuration)?;
+                IntegrationOwner::Member(actor)
+            }
+            other => other,
+        };
         let id = IntegrationId::generate();
         let kind = canonical_kind(&kind);
         let new = NewIntegration {
@@ -317,11 +339,22 @@ impl Store {
         };
         let text_org = new.org.clone();
         self.write(move |conn| {
-            let agent = match agent {
-                Some(agent) => unreserved_agent(conn, &text_org, &agent.to_string())?,
-                None => ensure_no_assistant_anchor(conn, &text_org, new.now)?,
+            let (agent, owner_actor_id) = match owner {
+                IntegrationOwner::Agent(agent) => {
+                    (unreserved_agent(conn, &text_org, &agent.to_string())?, None)
+                }
+                IntegrationOwner::Member(actor) => {
+                    require_active(conn, &text_org, &actor)?;
+                    (
+                        ensure_no_assistant_anchor(conn, &text_org, new.now)?,
+                        Some(actor),
+                    )
+                }
+                IntegrationOwner::None => {
+                    (ensure_no_assistant_anchor(conn, &text_org, new.now)?, None)
+                }
             };
-            insert_integration(conn, &new, &agent)
+            insert_integration(conn, &new, &agent, owner_actor_id.as_deref())
         })?;
         self.get_org_integration(org, id)
     }
@@ -394,19 +427,32 @@ impl Store {
         };
         self.write(move |conn| {
             let configuration = if let Some(next) = configuration {
-                let current: Option<String> = conn
+                let current: Option<(String, Option<String>)> = conn
                     .query_row(
-                        "SELECT config_json FROM integrations WHERE org_id=?1 AND id=?2 AND (?3 IS NULL OR agent_id=?3)",
+                        "SELECT config_json, owner_actor_id FROM integrations WHERE org_id=?1 AND id=?2 AND (?3 IS NULL OR agent_id=?3)",
                         params![
                             org.to_string(),
                             id.to_string(),
                             agent.map(|item| item.to_string())
                         ],
-                        |row| row.get(0),
+                        |row| Ok((row.get(0)?, row.get(1)?)),
                     )
                     .optional()
                     .map_err(StoreError::from)?;
-                Some(preserve_server_configuration(current, next))
+                let owner_present = current
+                    .as_ref()
+                    .is_some_and(|(_, owner_actor_id)| owner_actor_id.is_some());
+                let next =
+                    preserve_server_configuration(current.map(|(current, _)| current), next);
+                if owner_present {
+                    let value: Value = serde_json::from_str(&next).map_err(|_| {
+                        StoreError::Internal(
+                            "malformed integration row: invalid configuration JSON".to_owned(),
+                        )
+                    })?;
+                    reject_member_department(&value)?;
+                }
+                Some(next)
             } else {
                 None
             };
@@ -544,6 +590,7 @@ impl Store {
         };
         let actor_kind = actor_kind.to_owned();
         let actor_id = actor_id.to_owned();
+        let clear_owner = target.is_some();
         self.write(move |conn| {
             let existing =
                 load_integration_in(conn, &text_org, &text_integration, expected_version)?;
@@ -553,6 +600,17 @@ impl Store {
                     id: text_integration.clone(),
                     reason: "the Evolution instance is still connected; disconnect it before changing or removing the explicit instance name".to_owned(),
                 }));
+            }
+            if existing.owner_actor_id.is_some() {
+                if department.is_some() {
+                    return Err(validation(
+                        "department_id",
+                        "a channel owned by a member does not accept a department",
+                    ));
+                }
+                if let Some(overlay) = configuration.as_ref() {
+                    reject_member_department(overlay)?;
+                }
             }
             let is_whatsapp = canonical_kind(&existing.kind) == WHATSAPP_KIND;
             let target_agent = resolve_agent_target(conn, &text_org, target, now, true)?
@@ -591,11 +649,15 @@ impl Store {
                     final_configuration = Some(value.to_string());
                 }
             }
+            if existing.owner_actor_id.is_some() {
+                reject_member_department(&value)?;
+            }
             let require_disconnected = i64::from(require_disconnected);
             let updated = conn
                 .execute(
                     "UPDATE integrations
                         SET agent_id = ?3,
+                            owner_actor_id = CASE WHEN ?11 THEN NULL ELSE owner_actor_id END,
                             status = COALESCE(?4, status),
                             config_json = COALESCE(?5, config_json),
                             secrets_enc = CASE WHEN ?6 THEN NULL ELSE COALESCE(?7, secrets_enc) END,
@@ -613,7 +675,8 @@ impl Store {
                         secrets,
                         now,
                         expected_version as i64,
-                        require_disconnected
+                        require_disconnected,
+                        clear_owner
                     ],
                 )
                 .map_err(StoreError::from)?;
@@ -696,6 +759,7 @@ struct IntegrationRow {
     kind: String,
     connection_state: String,
     config_json: String,
+    owner_actor_id: Option<String>,
 }
 
 fn load_integration_in(
@@ -704,9 +768,9 @@ fn load_integration_in(
     integration: &str,
     expected_version: u64,
 ) -> TransitionOutcome<IntegrationRow> {
-    let existing: Option<(String, String, String, i64, String)> = conn
+    let existing: Option<(String, String, String, i64, String, Option<String>)> = conn
         .query_row(
-            "SELECT agent_id, kind, connection_state, version, config_json
+            "SELECT agent_id, kind, connection_state, version, config_json, owner_actor_id
                FROM integrations WHERE org_id = ?1 AND id = ?2",
             params![org, integration],
             |row| {
@@ -716,12 +780,15 @@ fn load_integration_in(
                     row.get(2)?,
                     row.get(3)?,
                     row.get(4)?,
+                    row.get(5)?,
                 ))
             },
         )
         .optional()
         .map_err(StoreError::from)?;
-    let Some((current_agent, kind, connection_state, version, config_json)) = existing else {
+    let Some((current_agent, kind, connection_state, version, config_json, owner_actor_id)) =
+        existing
+    else {
         return Err(StoreError::Domain(DomainError::NotFound {
             entity: "integration",
             id: integration.to_owned(),
@@ -740,6 +807,7 @@ fn load_integration_in(
         kind,
         connection_state,
         config_json,
+        owner_actor_id,
     })
 }
 
@@ -946,6 +1014,71 @@ fn validation(field: &'static str, reason: &str) -> StoreError {
     })
 }
 
+pub(crate) fn validate_member_actor(actor: &str) -> TransitionOutcome<String> {
+    let clean = actor.trim();
+    if clean.is_empty() || clean.chars().count() > LIMIT_ACTOR_ID {
+        return Err(validation(
+            "owner_actor_id",
+            &format!("provide 1 to {LIMIT_ACTOR_ID} characters"),
+        ));
+    }
+    Ok(clean.to_owned())
+}
+
+pub(crate) fn reject_member_department(configuration: &Value) -> TransitionOutcome<()> {
+    if configuration
+        .as_object()
+        .is_some_and(|map| map.contains_key(WHATSAPP_DEPARTMENT_FIELD))
+    {
+        return Err(validation(
+            "department_id",
+            "a channel owned by a member does not accept a department",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_stored_member_owner(
+    conn: &Connection,
+    org: &str,
+    agent_id: &str,
+    owner_actor_id: &str,
+    config_json: &str,
+) -> TransitionOutcome<()> {
+    let clean = validate_member_actor(owner_actor_id)?;
+    if clean != owner_actor_id {
+        return Err(validation(
+            "owner_actor_id",
+            "provide the actor id without surrounding spaces",
+        ));
+    }
+    require_active(conn, org, &clean)?;
+    let anchor: bool = conn
+        .query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM agents
+                 WHERE org_id = ?1 AND id = ?2 AND slug = ?3
+                   AND provider = 'internal' AND model = 'internal' AND status = ?4
+            )",
+            params![org, agent_id, SLUG_NO_ASSISTANT, Status::Archived.as_text()],
+            |row| row.get(0),
+        )
+        .map_err(StoreError::from)?;
+    if !anchor {
+        return Err(validation(
+            "agent_id",
+            "a channel owned by a member must use the no-assistant anchor",
+        ));
+    }
+    let configuration: Value = serde_json::from_str(config_json).map_err(|_| {
+        validation(
+            "config_json",
+            "a member-owned channel must carry a JSON object configuration",
+        )
+    })?;
+    reject_member_department(&configuration)
+}
+
 pub(crate) fn channel_integration_in(
     conn: &Connection,
     org: &str,
@@ -956,6 +1089,7 @@ pub(crate) fn channel_integration_in(
         .query_row(
             "SELECT i.agent_id,
                     i.kind, i.status, a.slug NOT IN (?3, ?4),
+                    i.owner_actor_id,
                     CASE WHEN json_valid(i.config_json)
                               AND json_type(i.config_json, '$.department_id') = 'text'
                          THEN json_extract(i.config_json, '$.department_id') END
@@ -975,6 +1109,7 @@ pub(crate) fn channel_integration_in(
                     r.get::<_, String>(2)?,
                     r.get::<_, bool>(3)?,
                     r.get::<_, Option<String>>(4)?,
+                    r.get::<_, Option<String>>(5)?,
                 ))
             },
         )
@@ -982,14 +1117,17 @@ pub(crate) fn channel_integration_in(
         .map_err(StoreError::from)?;
     match found {
         None => Ok(None),
-        Some((agent, kind, status, has_assistant, department)) => Ok(Some(ChannelIntegration {
-            id: integration_id,
-            agent_id: agent.parse::<AgentId>()?,
-            has_assistant,
-            department_id: department.and_then(|text| text.parse::<DepartmentId>().ok()),
-            kind: canonical_kind(&kind),
-            status,
-        })),
+        Some((agent, kind, status, has_assistant, owner_actor_id, department)) => {
+            Ok(Some(ChannelIntegration {
+                id: integration_id,
+                agent_id: agent.parse::<AgentId>()?,
+                has_assistant,
+                owner_actor_id,
+                department_id: department.and_then(|text| text.parse::<DepartmentId>().ok()),
+                kind: canonical_kind(&kind),
+                status,
+            }))
+        }
     }
 }
 
@@ -1241,14 +1379,16 @@ fn insert_integration(
     conn: &Connection,
     new: &NewIntegration,
     agent: &str,
+    owner_actor_id: Option<&str>,
 ) -> TransitionOutcome<()> {
     conn.execute(
-        "INSERT INTO integrations (id, org_id, agent_id, kind, status, config_json, secrets_enc, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
+        "INSERT INTO integrations (id, org_id, agent_id, owner_actor_id, kind, status, config_json, secrets_enc, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
         params![
             new.id,
             new.org,
             agent,
+            owner_actor_id,
             new.kind,
             new.status,
             new.configuration,

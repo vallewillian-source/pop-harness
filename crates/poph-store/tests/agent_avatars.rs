@@ -119,9 +119,9 @@ fn event_payload(event: &OrgEvent) -> serde_json::Value {
 #[test]
 fn migration_39_to_40_adds_nullable_avatar_columns_and_preserves_rows() {
     let last = HARNESS_MIGRATIONS.last().expect("last migration");
-    assert_eq!(last.name, "0040_agent_avatars");
-    assert_eq!(last.version, 40);
-    assert_eq!(harness_target_version(), 40);
+    assert_eq!(last.name, "0041_integration_owner");
+    assert_eq!(last.version, 41);
+    assert_eq!(harness_target_version(), 41);
 
     let folder =
         std::env::temp_dir().join(format!("poph-agent-avatars-upgrade-{}", std::process::id()));
@@ -151,7 +151,12 @@ fn migration_39_to_40_adds_nullable_avatar_columns_and_preserves_rows() {
     )
     .expect("old agent");
 
-    let report = migrate(&conn, "harness.db", &path, HARNESS_MIGRATIONS, 2).expect("migrates");
+    let up_to_40: Vec<_> = HARNESS_MIGRATIONS
+        .iter()
+        .copied()
+        .filter(|migration| migration.version <= 40)
+        .collect();
+    let report = migrate(&conn, "harness.db", &path, &up_to_40, 2).expect("migrates");
     assert_eq!(report.version_before, 39);
     assert_eq!(report.version_after, 40);
     assert_eq!(report.applied.len(), 1);

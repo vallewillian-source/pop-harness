@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use poph_store::{
-    ConversationStatus, NewAgent, NewChannelInboxItem, NewConversation, NewDepartment,
-    NewDeviceMessage, NewOrg, Origin, Received, Store,
+    ConversationStatus, IntegrationOwner, NewAgent, NewChannelInboxItem, NewConversation,
+    NewDepartment, NewDeviceMessage, NewOrg, Origin, Received, Store,
 };
 use poph_types::{AgentId, IntegrationId, OrgId};
 use rusqlite::Connection;
@@ -482,7 +482,7 @@ fn device_message_on_no_assistant_channel_keeps_transferred() {
     let channel = store
         .create_org_integration(
             ready.org,
-            None,
+            IntegrationOwner::None,
             "whatsapp".to_owned(),
             "active".to_owned(),
             json!({ "department_id": department.id.to_string() }),

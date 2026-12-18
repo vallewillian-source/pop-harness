@@ -22,7 +22,8 @@ use axum::{
     http::{HeaderMap, StatusCode},
 };
 use poph_store::{
-    AdminIntegration, IntegrationAgentChange, IntegrationChange, Page, Status, StoreError,
+    AdminIntegration, IntegrationAgentChange, IntegrationChange, IntegrationOwner, Page, Status,
+    StoreError,
 };
 use poph_types::{AgentId, DepartmentId, DomainError, IntegrationId, Manifest, OrgId};
 use serde::{Deserialize, Serialize};
@@ -767,7 +768,7 @@ pub async fn org_list(
     let org = org_id(&c.org_id, &ident)?;
     let Query(q) = query.map_err(|_| ApiError::invalid("invalid pagination parameters"))?;
     let page = q.page()?;
-    let items = e.store.list_org_integrations(org, page)?;
+    let items = e.store.list_org_integrations(org, page, None)?;
     Ok(Json(page_json(&e, page, items)))
 }
 
@@ -973,9 +974,14 @@ async fn create_integration(
             configuration,
             secrets,
         )?,
-        None => e
-            .store
-            .create_org_integration(org, None, kind, status, configuration, secrets)?,
+        None => e.store.create_org_integration(
+            org,
+            IntegrationOwner::None,
+            kind,
+            status,
+            configuration,
+            secrets,
+        )?,
     };
     drop(name_guard);
     super::audit::register(e, ident, Some(org), "create", "integration", v.id.clone())?;

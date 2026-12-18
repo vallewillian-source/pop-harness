@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use poph_store::{
-    AdminIntegration, Agent, RESERVED_AGENT_SLUGS, SLUG_NO_ASSISTANT, SLUG_RESERVED_AGENT, Status,
-    Store, TransitionOutcome, agents_by_provider_at,
+    AdminIntegration, Agent, IntegrationOwner, RESERVED_AGENT_SLUGS, SLUG_NO_ASSISTANT,
+    SLUG_RESERVED_AGENT, Status, Store, TransitionOutcome, agents_by_provider_at,
 };
 use poph_types::{AgentId, DepartmentId, DomainError, IntegrationId, OrgId};
 use rusqlite::Connection;
@@ -80,7 +80,7 @@ impl Scenario {
         self.store()
             .create_org_integration(
                 org,
-                None,
+                IntegrationOwner::None,
                 "whatsapp".to_owned(),
                 "active".to_owned(),
                 configuration,
@@ -93,7 +93,7 @@ impl Scenario {
         self.store()
             .create_org_integration(
                 org,
-                Some(agent),
+                IntegrationOwner::Agent(agent),
                 "whatsapp".to_owned(),
                 "active".to_owned(),
                 configuration,
@@ -355,7 +355,7 @@ fn a_regular_agent_holding_the_reserved_slug_blocks_the_anchor() {
     let error = store
         .create_org_integration(
             org.id,
-            None,
+            IntegrationOwner::None,
             "whatsapp".to_owned(),
             "active".to_owned(),
             json!({}),
@@ -438,7 +438,7 @@ fn the_anchor_and_the_channel_are_written_in_one_transaction() {
     let error = store
         .create_org_integration(
             org.id,
-            None,
+            IntegrationOwner::None,
             "whatsapp".to_owned(),
             "active".to_owned(),
             json!({}),
@@ -506,7 +506,7 @@ fn the_org_channels_stay_inside_their_org() {
     );
 
     let listed = store
-        .list_org_integrations(org_a.id, page(50))
+        .list_org_integrations(org_a.id, page(50), None)
         .expect("lists the channels of org A");
     assert_eq!(
         ids_of(&listed),
@@ -521,6 +521,7 @@ fn the_org_channels_stay_inside_their_org() {
                 after: None,
                 limit: 1,
             },
+            None,
         )
         .expect("lists one channel");
     let second = store
@@ -530,6 +531,7 @@ fn the_org_channels_stay_inside_their_org() {
                 after: first.first().map(|item| id_of(item).as_uuid()),
                 limit: 1,
             },
+            None,
         )
         .expect("lists the next channel");
     assert_eq!(first.len(), 1);
@@ -641,7 +643,7 @@ fn the_org_channels_stay_inside_their_org() {
     assert_eq!(
         ids_of(
             &store
-                .list_org_integrations(org_a.id, page(50))
+                .list_org_integrations(org_a.id, page(50), None)
                 .expect("lists again")
         ),
         BTreeSet::from([assisted_id]),
@@ -671,7 +673,7 @@ fn the_org_channels_stay_inside_their_org() {
         assert_not_found(
             store.create_org_integration(
                 org_a.id,
-                Some(agent),
+                IntegrationOwner::Agent(agent),
                 "whatsapp".to_owned(),
                 "active".to_owned(),
                 json!({}),
@@ -688,7 +690,7 @@ fn the_org_channels_stay_inside_their_org() {
     );
     assert_eq!(
         store
-            .list_org_integrations(org_a.id, page(50))
+            .list_org_integrations(org_a.id, page(50), None)
             .expect("lists the channels of org A")
             .len(),
         1,

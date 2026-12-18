@@ -322,6 +322,8 @@ name	auth_time	published json field: auth_time
 name	author_id	published column: author_id
 name	author_name	published column: author_name
 name	authoring	published route: authoring
+name	auto	published cli command: auto
+name	auto_close	published toml key: auto_close
 name	automatic_message	published toml key: automatic_message
 name	avatar	published route: avatar
 name	avatar_border_color	published column: avatar_border_color
@@ -715,6 +717,7 @@ name	if	published cli flag: if
 name	image_in	published plugin protocol: image_in
 name	import	published route: import
 name	inactive_at	published column: inactive_at
+name	inactivity_minutes	published toml key: inactivity_minutes
 name	inbound_quiet_ms	published toml key: inbound_quiet_ms
 name	inbox	published table: inbox
 name	includes	published column: includes
@@ -755,6 +758,7 @@ name	InternalConversationBody	published openapi schema: InternalConversationBody
 name	InternalMessageBody	published openapi schema: InternalMessageBody
 name	InternalParticipantsBody	published openapi schema: InternalParticipantsBody
 name	InternalReadBody	published openapi schema: InternalReadBody
+name	interval_minutes	published toml key: interval_minutes
 name	invited_by	published column: invited_by
 name	invites	published route: invites
 name	invites_expired	published column: invites_expired
@@ -809,6 +813,7 @@ name	ix_flows_org_status	published index: ix_flows_org_status
 name	ix_inbox_next_attempt_at	published index: ix_inbox_next_attempt_at
 name	ix_inbox_pending	published index: ix_inbox_pending
 name	ix_integrations_agent	published index: ix_integrations_agent
+name	ix_integrations_owner	published index: ix_integrations_owner
 name	ix_knowledge_items_group	published index: ix_knowledge_items_group
 name	ix_matrix_failures_org_time	published index: ix_matrix_failures_org_time
 name	ix_matrix_media_pending	published index: ix_matrix_media_pending
@@ -928,6 +933,7 @@ name	max_flows_per_org	published toml key: max_flows_per_org
 name	max_minutes	published json field: max_minutes
 name	max_nodes	published toml key: max_nodes
 name	max_output_tokens	published column: max_output_tokens
+name	max_per_cycle	published toml key: max_per_cycle
 name	max_rule_heap	published toml key: max_rule_heap
 name	max_rule_ticks	published toml key: max_rule_ticks
 name	max_source_bytes	published toml key: max_source_bytes
@@ -1038,6 +1044,7 @@ name	outcome	published column: outcome
 name	output	published json field: output
 name	output_tokens	published column: output_tokens
 name	overwrite	published cli flag: overwrite
+name	owner_actor_id	published column: owner_actor_id
 name	p256dh	published column: p256dh
 name	PairingData	published openapi schema: PairingData
 name	part_seq	published column: part_seq
@@ -1066,9 +1073,13 @@ name	pop_flow_section	published json field: pop_flow_section
 name	poph	published binary: poph
 name	POPH_ACCEPTANCE_DIR	published environment variable: POPH_ACCEPTANCE_DIR
 name	poph_agents_loaded	published metric: poph_agents_loaded
+name	poph_auto_close_conversations_total	published metric: poph_auto_close_conversations_total
+name	poph_auto_close_cycle_failures_total	published metric: poph_auto_close_cycle_failures_total
+name	poph_auto_close_cycles_total	published metric: poph_auto_close_cycles_total
 name	POPH_AUTO_CLOSE_ENABLED	published environment variable: POPH_AUTO_CLOSE_ENABLED
 name	POPH_AUTO_CLOSE_INACTIVITY_MINUTES	published environment variable: POPH_AUTO_CLOSE_INACTIVITY_MINUTES
 name	POPH_AUTO_CLOSE_INTERVAL_MINUTES	published environment variable: POPH_AUTO_CLOSE_INTERVAL_MINUTES
+name	poph_auto_close_last_cycle_duration_seconds	published metric: poph_auto_close_last_cycle_duration_seconds
 name	POPH_AUTO_CLOSE_MAX_PER_CYCLE	published environment variable: POPH_AUTO_CLOSE_MAX_PER_CYCLE
 name	poph_avatars_cdn_downloads_total	published metric: poph_avatars_cdn_downloads_total
 name	poph_avatars_evictions_total	published metric: poph_avatars_evictions_total

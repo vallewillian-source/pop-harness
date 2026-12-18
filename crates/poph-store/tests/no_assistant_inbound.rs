@@ -5,9 +5,9 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use poph_store::{
     AdminIntegration, Agent, Case, Conversation, ConversationAssignment, ConversationStatus,
-    Department, DepartmentChange, FilterConversations, NewAgent, NewChannelInboxItem,
-    NewConversation, NewDepartment, NewOrg, Org, Page, Received, RecordEvent, Status, Store,
-    StoreError,
+    Department, DepartmentChange, FilterConversations, IntegrationOwner, NewAgent,
+    NewChannelInboxItem, NewConversation, NewDepartment, NewOrg, Org, Page, Received, RecordEvent,
+    Status, Store, StoreError,
 };
 use poph_types::{
     AgentId, ConversationId, DepartmentId, DomainError, IntegrationId, OrgId, RecordStatus,
@@ -108,7 +108,7 @@ impl Scenario {
         self.store()
             .create_org_integration(
                 org.id,
-                None,
+                IntegrationOwner::None,
                 "whatsapp".to_owned(),
                 "active".to_owned(),
                 configuration,
@@ -121,7 +121,7 @@ impl Scenario {
         self.store()
             .create_org_integration(
                 org.id,
-                Some(agent.id),
+                IntegrationOwner::Agent(agent.id),
                 "whatsapp".to_owned(),
                 "active".to_owned(),
                 configuration,

@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use poph_store::{
     AdminIntegration, Agent, AgentChange, Case, Conversation, ConversationAssignment,
     ConversationStatus, Department, DepartmentChange, IntegrationAgentChange, IntegrationChange,
-    NewAgent, NewChannelInboxItem, NewConversation, NewDepartment, NewDeviceMessage, NewOrg, Org,
-    Page, Received, Status, Store, StoreError, TransitionOutcome,
+    IntegrationOwner, NewAgent, NewChannelInboxItem, NewConversation, NewDepartment,
+    NewDeviceMessage, NewOrg, Org, Page, Received, Status, Store, StoreError, TransitionOutcome,
 };
 use poph_types::{AgentId, ConversationId, DepartmentId, DomainError, IntegrationId, OrgId};
 use rusqlite::Connection;
@@ -125,7 +125,7 @@ impl Scenario {
         self.store()
             .create_org_integration(
                 org,
-                Some(agent),
+                IntegrationOwner::Agent(agent),
                 "whatsapp".to_owned(),
                 "active".to_owned(),
                 configuration,
@@ -138,7 +138,7 @@ impl Scenario {
         self.store()
             .create_org_integration(
                 org,
-                None,
+                IntegrationOwner::None,
                 "whatsapp".to_owned(),
                 "active".to_owned(),
                 configuration,
