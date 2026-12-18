@@ -194,13 +194,13 @@ fn migration_adds_stored_at_and_partial_index_and_keeps_rows() {
     );
 
     let last = HARNESS_MIGRATIONS.last().expect("last migration");
-    assert_eq!(last.name, "0040_agent_avatars");
-    assert_eq!(last.version, 40);
+    assert_eq!(last.name, "0041_integration_owner");
+    assert_eq!(last.version, 41);
     assert_eq!(
         file_version(store.harness_path()).expect("version"),
         Some(harness_target_version())
     );
-    assert_eq!(harness_target_version(), 40);
+    assert_eq!(harness_target_version(), 41);
 
     let conn = connection(store);
     let index_sql: String = conn

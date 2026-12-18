@@ -2,7 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use poph_store::{AgentChange, NewAgent, NewOrg, Org, Status, Store};
+use poph_store::{AgentChange, IntegrationOwner, NewAgent, NewOrg, Org, Status, Store};
 use poph_types::OrgId;
 
 struct Scenario {
@@ -185,7 +185,7 @@ fn the_anchor_of_a_channel_without_an_assistant_is_not_an_active_agent() {
         .store()
         .create_org_integration(
             org.id,
-            None,
+            IntegrationOwner::None,
             "whatsapp".to_owned(),
             "active".to_owned(),
             serde_json::json!({}),

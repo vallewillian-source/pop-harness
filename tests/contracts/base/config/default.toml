@@ -100,3 +100,10 @@ per_integration_per_day = 500
 [media]
 max_file_bytes = 20971520
 backend = "disk"
+
+[auto_close]
+enabled = false
+interval_minutes = 20
+inactivity_minutes = 60
+max_per_cycle = 500
+channels = ["whatsapp"]

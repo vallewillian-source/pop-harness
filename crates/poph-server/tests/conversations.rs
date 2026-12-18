@@ -12,8 +12,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_server::ServerState;
 use poph_store::{
-    Agent, Conversation, Direction, Message, NewAgent, NewConversation, NewDepartment, NewMessage,
-    NewOrg, Org, Origin, Role, Store,
+    Agent, Conversation, Direction, IntegrationOwner, Message, NewAgent, NewConversation,
+    NewDepartment, NewMessage, NewOrg, Org, Origin, Role, Store,
 };
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
 use poph_types::{AgentId, DepartmentId, HarnessConfig, OrgId};
@@ -1134,7 +1134,7 @@ async fn conversation_list_and_detail_hide_the_no_assistant_anchor() {
         .store
         .create_org_integration(
             org.id,
-            None,
+            IntegrationOwner::None,
             "whatsapp".to_owned(),
             "active".to_owned(),
             json!({}),

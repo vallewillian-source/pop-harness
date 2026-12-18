@@ -399,3 +399,39 @@ and hidden agent per org, `slug = 'no-assistant'`, the same device the internal 
 
 The anchor rules and the schema are in [`data.md`](../reference/data.md); the routes at the org level and the JSON
 mapping follow in [`api.md`](../reference/api.md) with the API task of the same feature.
+
+### D-38 — A channel can be owned by a member (18/12/2026, maintainer)
+The maintainer decided on 2026-12-18 that a channel can be owned by an internal user of the organization. The first
+kind is a WhatsApp line connected to a team member: the channel has no assistant and no department, and the
+conversations that arrive on it belong to that person. The owner is stored in a new nullable column
+`integrations.owner_actor_id` naming the actor (`user:<id>`), on top of the assistant-less anchor of D-37. The
+migration is numbered at merge time (`0041_integration_owner`, schema 40 to 41): it only runs
+`ALTER TABLE integrations ADD COLUMN owner_actor_id TEXT` and creates the partial index `ix_integrations_owner` on
+`(org_id, owner_actor_id) WHERE owner_actor_id IS NOT NULL`. Existing rows keep `NULL` and behave as before; there is
+no table rebuild.
+
+- **One write path for the owner.** `create_org_integration` takes an `IntegrationOwner`: `Agent(id)` attaches an
+  ordinary assistant of the org and stores no owner; `None` resolves the anchor and stores no owner; `Member(actor)`
+  resolves the `no-assistant` anchor and stores `owner_actor_id` in the same write transaction. For a member owner the
+  actor is trimmed and must have 1 to `LIMIT_ACTOR_ID` (200) characters (`Validation` on `owner_actor_id`), cannot be
+  offboarded (`require_active`, `Conflict` on `actor`) and cannot carry a non-null `config_json.department_id`
+  (`Validation` on `department_id`); a refused creation writes neither the integration nor the anchor.
+- **The owner kind is derived.** `AdminIntegration` and `ChannelIntegration` expose `owner_actor_id` and `owner_kind()`:
+  `agent` when the integration has an ordinary assistant, `member` when it has the anchor and an owner, and `none` when
+  it has the anchor and no owner. The API JSON exposes the same two fields; the per-agent routes keep their contract.
+- **The invariant lives in the store.** `owner_actor_id IS NOT NULL` implies `agent_id` is the `no-assistant` anchor of
+  the org. A write that assigns an ordinary assistant clears the owner, and a member-owned channel refuses a department
+  in `update_org_integration` and in `change_integration_agent`. The migration leaves existing rows `NULL`.
+- **The list filters by owner.** `list_org_integrations(org, page, owner)` returns only the integrations whose
+  `owner_actor_id` matches `owner` when the filter is given, preserving the org scope, the id ordering and the cursor
+  pagination.
+- **Offboarding releases the channels.** In the same transaction as the rest of the offboarding, `actor_offboarding::apply`
+  clears `owner_actor_id`, raises `version` by one, updates `updated_at`, and writes one `integration.owner_released`
+  audit row (`actor_kind = 'system'`) and one `integration.updated` organization event per channel owned by the actor.
+  The channel stays connected and no Evolution call is made; re-activation does not restore the binding. Replaying the
+  same event id writes nothing, and a later event finds no channel owned by the actor; other owners and other orgs are
+  untouched.
+
+The column, the invariant, the validation errors and the release step are in
+[`data.md`](../reference/data.md) (Inbox and Integration owner); the inbound routing, visibility and HTTP mapping
+follow in their own tasks.

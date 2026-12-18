@@ -2,6 +2,7 @@
   "status": 200,
   "body": {
     "id": "<uuid>",
+    "agent_id": "<uuid>",
     "kind": "whatsapp",
     "status": "active",
     "connection_state": "disconnected",

@@ -1562,14 +1562,40 @@ pub struct AttachmentRecord {
     pub stored_at: Option<i64>,
 }
 
+pub const LIMIT_ACTOR_ID: usize = 200;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IntegrationOwner {
+    Agent(AgentId),
+    Member(String),
+    None,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChannelIntegration {
     pub id: poph_types::IntegrationId,
     pub agent_id: poph_types::AgentId,
     pub has_assistant: bool,
+    pub owner_actor_id: Option<String>,
     pub department_id: Option<DepartmentId>,
     pub kind: String,
     pub status: String,
+}
+
+impl ChannelIntegration {
+    pub fn owner_kind(&self) -> &'static str {
+        owner_kind_of(self.has_assistant, self.owner_actor_id.as_deref())
+    }
+}
+
+pub(crate) fn owner_kind_of(has_assistant: bool, owner_actor_id: Option<&str>) -> &'static str {
+    if has_assistant {
+        "agent"
+    } else if owner_actor_id.is_some() {
+        "member"
+    } else {
+        "none"
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

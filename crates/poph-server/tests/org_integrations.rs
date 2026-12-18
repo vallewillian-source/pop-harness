@@ -16,8 +16,8 @@ use poph_server::CipherKey;
 use poph_server::ServerState;
 use poph_server::evolution::{EvolutionChannel, EvolutionRuntime};
 use poph_store::{
-    AgentChange, ConversationStatus, DepartmentChange, NewAgent, NewConversation, NewDepartment,
-    NewOrg, Status, Store,
+    AgentChange, ConversationStatus, DepartmentChange, IntegrationOwner, NewAgent, NewConversation,
+    NewDepartment, NewOrg, Status, Store,
 };
 use poph_types::config::{EvolutionConfig, GlobalTokenConfig};
 use poph_types::{
@@ -1661,7 +1661,7 @@ async fn org_patch_changes_assistant_and_repoints_conversations_and_cases() {
         .store
         .create_org_integration(
             c.org_a,
-            Some(c.agent_a),
+            IntegrationOwner::Agent(c.agent_a),
             "whatsapp".to_owned(),
             "active".to_owned(),
             configuration.clone(),
@@ -2135,7 +2135,7 @@ async fn org_patch_agent_change_validation_and_isolation() {
         .store
         .create_org_integration(
             c.org_a,
-            None,
+            IntegrationOwner::None,
             "whatsapp".to_owned(),
             "active".to_owned(),
             json!({"department_id": c.department_a.to_string()}),
@@ -2147,7 +2147,7 @@ async fn org_patch_agent_change_validation_and_isolation() {
         .store
         .create_org_integration(
             c.org_a,
-            Some(c.agent_a),
+            IntegrationOwner::Agent(c.agent_a),
             "whatsapp".to_owned(),
             "active".to_owned(),
             json!({"evolution_instance_name": "validation-line"}),
@@ -2160,7 +2160,7 @@ async fn org_patch_agent_change_validation_and_isolation() {
         .store
         .create_org_integration(
             c.org_b,
-            Some(c.agent_b),
+            IntegrationOwner::Agent(c.agent_b),
             "whatsapp".to_owned(),
             "active".to_owned(),
             json!({}),
@@ -2456,7 +2456,7 @@ async fn org_patch_agent_change_without_active_department_accepts_null() {
         .store
         .create_org_integration(
             c.org_c,
-            Some(agent),
+            IntegrationOwner::Agent(agent),
             "whatsapp".to_owned(),
             "active".to_owned(),
             json!({}),
@@ -2511,7 +2511,7 @@ async fn org_patch_agent_change_invalid_target_does_not_provision_evolution() {
         .store
         .create_org_integration(
             c.org_a,
-            None,
+            IntegrationOwner::None,
             "whatsapp".to_owned(),
             "active".to_owned(),
             json!({"department_id": c.department_a.to_string()}),
@@ -2524,7 +2524,7 @@ async fn org_patch_agent_change_invalid_target_does_not_provision_evolution() {
         .store
         .create_org_integration(
             c.org_a,
-            Some(c.agent_a),
+            IntegrationOwner::Agent(c.agent_a),
             "whatsapp".to_owned(),
             "active".to_owned(),
             configuration.clone(),
@@ -2609,7 +2609,7 @@ async fn org_patch_agent_change_validation_precedes_provisioning_without_runtime
         .store
         .create_org_integration(
             c.org_a,
-            Some(c.agent_a),
+            IntegrationOwner::Agent(c.agent_a),
             "whatsapp".to_owned(),
             "active".to_owned(),
             configuration.clone(),
@@ -2658,7 +2658,7 @@ async fn org_patch_rejects_client_phone_and_preserves_synced_phone() {
         .store
         .create_org_integration(
             c.org_a,
-            Some(c.agent_a),
+            IntegrationOwner::Agent(c.agent_a),
             "whatsapp".to_owned(),
             "active".to_owned(),
             configuration.clone(),

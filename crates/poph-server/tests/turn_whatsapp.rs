@@ -22,8 +22,8 @@ use poph_server::ServerState;
 use poph_server::cipher::CipherKey;
 use poph_server::evolution::{EvolutionChannel, EvolutionRuntime};
 use poph_store::{
-    ConversationStatus, Direction, NewAgent, NewConversation, NewDepartment, NewOrg, NewOutboxItem,
-    Origin, OutboxState, Page, Store, TurnState,
+    ConversationStatus, Direction, IntegrationOwner, NewAgent, NewConversation, NewDepartment,
+    NewOrg, NewOutboxItem, Origin, OutboxState, Page, Store, TurnState,
 };
 use poph_types::{AgentId, ConversationId, HarnessConfig, IntegrationId, OrgId, Registry, Secret};
 use reqwest::Client;
@@ -1429,7 +1429,7 @@ async fn no_assistant_channel_gets_zero_model_calls_while_assistant_channel_repl
         .store
         .create_org_integration(
             scenario.org,
-            None,
+            IntegrationOwner::None,
             "whatsapp".to_owned(),
             "active".to_owned(),
             json!({ "department_id": department.id.to_string() }),

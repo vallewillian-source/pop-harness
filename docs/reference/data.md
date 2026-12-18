@@ -112,7 +112,9 @@ Its own runner (decision: ~60 lines, without `rusqlite_migration`), because PRD 
   columns to their English names, keeping the rows. `0027_inbox` adds the human-messaging tables and columns, and
   the files already create the English names; `0033_actor_profiles` adds the actor profiles (§4);
   `0034_actor_offboarding` adds the offboarding state and receipts (§4); `0035_pop_flow_publications`, `0036_pop_flow_run_index`,
-  `0037_message_reactions`, `0038_contact_avatars` and `0039_attachment_storage` follow in order; the next free number is `0040`.
+  `0037_message_reactions`, `0038_contact_avatars` and `0039_attachment_storage` follow in order; `0040_agent_avatars` adds the
+  agent avatar columns and `0041_integration_owner` adds the integration owner column and its partial index; the next free
+  number is `0042`.
 
 `poph doctor` reads the version **without opening the database for writing**: `file_version` opens in read-only
 mode and queries `schema_migrations` (before, it read the `user_version` header, which does not follow the
@@ -159,7 +161,7 @@ Below, each table with what the column keeps when the name is not obvious. Colum
 | Table | Own columns |
 |---|---|
 | `file_library` | `agent_id`, `name`, `description`, `mime`, `size_bytes`, `sha256`, `blob_path` (relative to `data/blobs`; the content does not stay in SQLite) |
-| `integrations` | `agent_id`, `kind`, `config_json`, `secrets_enc` (BLOB encrypted in HR-26), `status`, `connection_state` |
+| `integrations` | `agent_id`, `kind`, `config_json`, `secrets_enc` (BLOB encrypted in HR-26), `status`, `connection_state`, `owner_actor_id` (nullable member owner, migration `0041`, see below) |
 
 ### Conversations, messages and attachments
 
@@ -281,18 +283,57 @@ as `department_id`, and an absent or invalid value reads as none.
 
 The integration repository reads and writes by `(org, integration)`: `list_org_integrations`, `get_org_integration`,
 `create_org_integration`, `update_org_integration`, `change_integration_agent` and `delete_org_integration` all filter
-`org_id`, so an integration is never reached from another org. `create_org_integration` takes the agent as optional:
-with one, it has to be an unreserved agent of the same org (`404` otherwise); without one, it resolves the anchor
-described above. `change_integration_agent` validates the target assistant or the anchor and department, merges only
+`org_id`, so an integration is never reached from another org. `create_org_integration` takes an `IntegrationOwner`:
+`Agent(id)` requires an unreserved agent of the same org (`404` otherwise) and stores no owner, `Member(actor)`
+resolves the anchor described above and stores `owner_actor_id` in the same write transaction, and `None` resolves the
+anchor without an owner. `list_org_integrations(org, page, owner)` filters by `owner_actor_id` when `owner` is given,
+keeping the org scope, the id ordering and the cursor pagination. `change_integration_agent` validates the target
+assistant or the anchor and department, merges only
 the authorized configuration overlay into the current configuration read inside the write transaction (preserving
 server keys such as `phone`, rejecting a client `phone` or an unauthorized `whatsapp` key and refusing a malformed
 configuration row), updates the integration row, re-points the non-closed conversations and their open Cases only
 when the target assistant changes and writes the audit row in the same transaction, with one `conversation.updated`
-per altered conversation. `validate_integration_agent_change` performs the same target and version checks without
+per altered conversation. A write that assigns an ordinary assistant clears `owner_actor_id`, and a member-owned
+channel refuses a department. `validate_integration_agent_change` performs the same target and version checks without
 writing, so the API can reject an invalid target before any Evolution provisioning. The inbox writers resolve the
 current channel routing inside their write transactions through `channel_integration_in`.
 `AdminIntegration.has_assistant` and `ChannelIntegration.has_assistant` tell whether the agent of the integration is a
 regular one. The routes by agent keep their contract.
+
+### Integration owner (migration `0041`)
+
+`0041_integration_owner` is additive: `ALTER TABLE integrations ADD COLUMN owner_actor_id TEXT` plus the partial index
+`ix_integrations_owner` on `(org_id, owner_actor_id) WHERE owner_actor_id IS NOT NULL`. Existing rows keep `NULL`, the
+schema reaches version 41 and no table is rebuilt.
+
+- **What the column holds.** `owner_actor_id` names the internal user (`user:<id>`) that owns a member-owned channel. A
+  member-owned channel is an assistant-less channel (its `agent_id` is the org `no-assistant` anchor) plus
+  `owner_actor_id`; it never has an ordinary assistant and never carries a department.
+- **Invariant.** `owner_actor_id IS NOT NULL` implies `agent_id` is the `no-assistant` anchor of the org. The store
+  enforces it in every write: `create_org_integration` with `IntegrationOwner::Member(actor)` resolves the anchor and
+  stores the owner in the same transaction, and the writes that assign an ordinary assistant clear the owner.
+  `update_org_integration` refuses a configuration that would add `department_id` while the owner is set, and
+  `change_integration_agent` refuses a department on a member-owned channel. The migration leaves existing rows `NULL`.
+- **Validation of a member owner.** The actor is trimmed and must have 1 to `LIMIT_ACTOR_ID` (200) characters:
+  otherwise `DomainError::Validation` with `field = "owner_actor_id"` and
+  `reason = "provide 1 to 200 characters"` (the API answers `422`). An offboarded actor is refused by `require_active`
+  with `DomainError::Conflict` (`entity = "actor"`, `id = actor`, reason
+  `"the actor was offboarded and waits for a new authenticated session"`; the API answers `409`). A non-null
+  `config_json.department_id` on a member-owned creation is refused with `DomainError::Validation` with
+  `field = "department_id"` and `reason = "a channel owned by a member does not accept a department"` (the API answers
+  `422`). A refused creation writes neither the integration nor the anchor.
+- **Derived owner kind.** `AdminIntegration` and `ChannelIntegration` carry `owner_actor_id` and `owner_kind()`:
+  `agent` when the integration has an ordinary assistant, `member` when it has the anchor and an owner, and `none`
+  when it has the anchor and no owner.
+- **Release on offboarding.** `actor_offboarding::apply` releases, in the same transaction as the rest of the
+  offboarding, every integration of the org with `owner_actor_id = actor`: it sets `owner_actor_id = NULL`, raises
+  `version` by one and updates `updated_at`; writes one `audit_log` row with `action = "integration.owner_released"`,
+  `entity = "integration"`, `actor_kind = "system"` and the previous owner and `event_id` in `detail_json`; and writes
+  one `org_events` row of kind `integration.updated` with `conversation_id = NULL` and a payload carrying the
+  integration id, `previous_owner_actor_id`, `owner_actor_id: null`, `owner_kind: "none"` and `event_id`. The channel
+  keeps its `status` and `connection_state`: the number stays connected and no Evolution call is made. Other owners and
+  other orgs are untouched. Replaying the same `event_id` answers the stored receipt without writing, and a later
+  event finds no channel owned by the actor, so it writes no audit row and no event.
 
 ### Contact avatars (migration `0038`)
 
@@ -363,7 +404,9 @@ removes the actor's records; a replay of a committed `event_id` reads the receip
 | `ix_actor_offboarding_events_actor` | `(org_id, actor_id, cutoff_at)`: reads the receipts of an actor |
 
 The route removes the `department_memberships`, the pending `department_invites` and the `push_subscriptions` of
-the actor in the tenant, and clears `assignee_id`/`assigned_at` of the conversations in `open` or `transferred`
+the actor in the tenant, releases the integrations owned by the actor (`owner_actor_id = NULL`, `version` raised by
+one, one `integration.owner_released` audit row and one `integration.updated` org event per channel, with the number
+still connected), and clears `assignee_id`/`assigned_at` of the conversations in `open` or `transferred`
 status. Status, department, summary and message history stay as they are. Each cleared assignment writes one
 `audit_log` row with `actor_kind = 'system'` and the existing `assign` action, plus `conversation.updated` and
 `assignment.changed` in `org_events`. While `inactive_at` is set, the repositories refuse a new invite, a
@@ -757,7 +800,7 @@ ones:
 | `internal_chat()` | `create`, `get`, `list_for`, `conversation_for`, `messages`, `post`, `add_participants`, `leave`, `remove_participant` |
 | `department_memberships()` | `list`, `departments_of`, `replace` |
 | `department_invites()` | `for_actor`, `for_department`, `find`, `create`, `accept`, `decline`, `revoke` |
-| `actor_offboarding()` | `state`, `cutoff_at`, `reactivate`, `apply` (state, removals, assignment release and receipt in one write) |
+| `actor_offboarding()` | `state`, `cutoff_at`, `reactivate`, `apply` (state, removals, owned-channel release, assignment release and receipt in one write) |
 | `push_subscriptions()` | `register` (upsert by endpoint), `remove`, `targets` |
 | `inbox()` | `receive` (New/Duplicated), `mark_processed`, `receive_with_message`, `count_pending`, `list_pending`, `list_open`, `defer`, `attempts`, `get` |
 | `outbox()` | `enqueue` (idempotent by turn+seq), `change_state`, `start_send`, `confirm_send`, `confirm_send_with_id`, `fail_send`, `count_by_state`, `list_pending`, `external_id`, `sent_with_external_id`, `list_files_of_conversation`, `get`, `delivery_received`, `receive_from_channel`, `receive_from_device`, `attachments` |
@@ -1229,8 +1272,8 @@ conversation `closed` with the Case closed in the same transaction.
 ### 12.10 Actor offboarding (`actor_offboarding()`)
 
 - **One transaction, one receipt.** `apply` inserts the `event_id` receipt, advances the actor state, removes the
-  memberships, the pending invites and the push subscriptions, releases the assignments and records the audit and
-  the events in a single write; any failure rolls the whole offboarding back.
+  memberships, the pending invites and the push subscriptions, releases the owned channels and the assignments and
+  records the audit and the events in a single write; any failure rolls the whole offboarding back.
 - **The event id is the idempotency key.** A committed `event_id` answers the stored receipt without a second
   write; the same id with another actor, tenant or cutoff is a conflict, and so is a cutoff that does not advance
   the stored value. The stale check is what keeps a late event from removing a newer association.
@@ -1246,6 +1289,10 @@ conversation `closed` with the Case closed in the same transaction.
 - **The assignment release is audited as system.** The row keeps its status, department, summary and messages; only
   `assignee_id` and `assigned_at` are cleared, with one `assign` audit row (`actor_kind = 'system'`) and the two
   organization events per conversation.
+- **The owned channels are released as system.** Each integration with `owner_actor_id = actor` clears the owner,
+  rises its version, records one `integration.owner_released` audit row (`actor_kind = 'system'`) and one
+  `integration.updated` organization event in the same transaction. The connection stays as it is (the number stays
+  connected, with no provider call), and a replay writes no second audit or event.
 
 ### 12.11 Inbox (`org_events()`, `conversations().mark_read`, `internal_chat()` and `push_subscriptions()`)
 

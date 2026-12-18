@@ -7,6 +7,8 @@ use crate::repos::org_events::{
     EVENT_ASSIGNMENT_CHANGED, EVENT_CONVERSATION_UPDATED, write as write_org_event,
 };
 
+const EVENT_INTEGRATION_UPDATED: &str = "integration.updated";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OffboardingState {
     pub cutoff_at: i64,
@@ -141,6 +143,7 @@ impl ActorOffboarding<'_> {
                 .map_err(StoreError::from)?,
             )
             .unwrap_or(0);
+            release_integrations(conn, &text_org, &actor_id, &event_id, now)?;
             let conversations_unassigned =
                 unassign_conversations(conn, &text_org, &actor_id, &event_id, now)?;
             conn.execute(
@@ -219,6 +222,84 @@ fn stored_cutoff(conn: &Connection, org: &str, actor_id: &str) -> TransitionOutc
     )
     .optional()
     .map_err(StoreError::from)
+}
+
+fn release_integrations(
+    conn: &Connection,
+    org: &str,
+    actor_id: &str,
+    event_id: &str,
+    now: i64,
+) -> TransitionOutcome<u64> {
+    let mut statement = conn
+        .prepare(
+            "SELECT id FROM integrations
+              WHERE org_id = ?1 AND owner_actor_id = ?2
+              ORDER BY id",
+        )
+        .map_err(StoreError::from)?;
+    let rows = statement
+        .query_map(params![org, actor_id], |row| row.get::<_, String>(0))
+        .map_err(StoreError::from)?;
+    let mut targets = Vec::new();
+    for row in rows {
+        targets.push(row.map_err(StoreError::from)?);
+    }
+    drop(statement);
+    let mut released = 0_u64;
+    for integration_id in targets {
+        let changed = conn
+            .execute(
+                "UPDATE integrations
+                    SET owner_actor_id = NULL,
+                        version = version + 1,
+                        updated_at = ?3
+                  WHERE org_id = ?1 AND id = ?2 AND owner_actor_id = ?4",
+                params![org, integration_id, now, actor_id],
+            )
+            .map_err(StoreError::from)?;
+        if changed == 0 {
+            continue;
+        }
+        released += 1;
+        let detail = serde_json::json!({
+            "owner_actor_id": null,
+            "previous_owner_actor_id": actor_id,
+            "event_id": event_id,
+        })
+        .to_string();
+        conn.execute(
+            "INSERT INTO audit_log
+                (id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json,
+                 created_at)
+             VALUES (?1, ?2, 'system', NULL, 'integration.owner_released', 'integration', ?3, ?4, ?5)",
+            params![
+                poph_types::AuditId::generate().to_string(),
+                org,
+                integration_id,
+                detail,
+                now
+            ],
+        )
+        .map_err(StoreError::from)?;
+        let event_detail = serde_json::json!({
+            "integration_id": &integration_id,
+            "owner_kind": "none",
+            "owner_actor_id": null,
+            "previous_owner_actor_id": actor_id,
+            "event_id": event_id,
+        })
+        .to_string();
+        write_org_event(
+            conn,
+            org,
+            None,
+            EVENT_INTEGRATION_UPDATED,
+            &event_detail,
+            now,
+        )?;
+    }
+    Ok(released)
 }
 
 fn unassign_conversations(
