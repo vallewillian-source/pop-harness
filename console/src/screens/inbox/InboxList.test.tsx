@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within, cleanup } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { clearAvatarCache } from "../../api/avatars";
 import { setToken } from "../../api/client";
 import { InboxList } from "./InboxList";
@@ -176,6 +176,26 @@ function build(path = "/orgs/org_1/inbox") {
                 />
                 <Route path="/orgs/:orgId/channels" element={<p>Channels opened</p>} />
             </Routes>
+        </MemoryRouter>,
+    );
+}
+
+function LocationProbe() {
+    const location = useLocation();
+    return <p data-testid="location-search">{location.search}</p>;
+}
+
+function buildWithProbe(path = "/orgs/org_1/inbox") {
+    return render(
+        <MemoryRouter initialEntries={[path]}>
+            <Routes>
+                <Route path="/orgs/:orgId/inbox" element={<InboxList />} />
+                <Route
+                    path="/orgs/:orgId/inbox/:conversationId"
+                    element={<p>Conversation opened</p>}
+                />
+            </Routes>
+            <LocationProbe />
         </MemoryRouter>,
     );
 }
@@ -578,6 +598,159 @@ describe("Inbox list", () => {
         expect(
             await screen.findByRole("heading", { level: 1, name: "Customer service" }),
         ).toBeInTheDocument();
+    });
+
+    it("selects the queue tab from the scope parameter", async () => {
+        const server = installPage();
+        build("/orgs/org_1/inbox?scope=queue");
+
+        expect(await screen.findByText("Ana Old")).toBeInTheDocument();
+        expect(screen.getByRole("tab", { name: /^In queue/ })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
+        expect(screen.getByRole("tab", { name: /^All/ })).toHaveAttribute(
+            "aria-selected",
+            "false",
+        );
+        await waitFor(() => {
+            expect(
+                server
+                    .callsFor("GET", "/admin/v1/orgs/org_1/conversations")
+                    .some((call) => call.url.includes("queue=true")),
+            ).toBe(true);
+        });
+    });
+
+    it("selects the mine tab from the scope parameter", async () => {
+        const server = installPage();
+        build("/orgs/org_1/inbox?scope=mine");
+
+        expect(await screen.findByText("Marina Human")).toBeInTheDocument();
+        expect(screen.getByRole("tab", { name: /With you/ })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
+        await waitFor(() => {
+            expect(
+                server
+                    .callsFor("GET", "/admin/v1/orgs/org_1/conversations")
+                    .some((call) => call.url.includes("assignee=me")),
+            ).toBe(true);
+        });
+    });
+
+    it("selects the ai tab from the scope parameter", async () => {
+        const server = installPage();
+        build("/orgs/org_1/inbox?scope=ai");
+
+        expect(await screen.findByText("Juliana AI")).toBeInTheDocument();
+        expect(screen.getByRole("tab", { name: /With AI/ })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
+        await waitFor(() => {
+            expect(
+                server
+                    .callsFor("GET", "/admin/v1/orgs/org_1/conversations")
+                    .some(
+                        (call) =>
+                            call.url.includes("unassigned=true") &&
+                            call.url.includes("status=open"),
+                    ),
+            ).toBe(true);
+        });
+    });
+
+    it("keeps the all tab when the scope parameter is invalid", async () => {
+        const server = installPage();
+        build("/orgs/org_1/inbox?scope=bogus");
+
+        expect(await screen.findByText("Ana Old")).toBeInTheDocument();
+        expect(screen.getByRole("tab", { name: /^All/ })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
+        expect(screen.getByLabelText("Waiting for an attendant")).toBeInTheDocument();
+        const calls = server.callsFor("GET", "/admin/v1/orgs/org_1/conversations");
+        expect(calls.some((call) => call.url.includes("queue=true"))).toBe(false);
+        expect(calls.some((call) => call.url.includes("assignee=me"))).toBe(false);
+        expect(calls.some((call) => call.url.includes("unassigned=true"))).toBe(false);
+    });
+
+    it("combines the department and scope parameters on load", async () => {
+        const server = installPage();
+        build("/orgs/org_1/inbox?department=dep_1&scope=queue");
+
+        expect(
+            await screen.findByRole("heading", { level: 1, name: "Reception" }),
+        ).toBeInTheDocument();
+        expect(screen.getByRole("tab", { name: /^In queue/ })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
+        await waitFor(() => {
+            expect(
+                server
+                    .callsFor("GET", "/admin/v1/orgs/org_1/conversations")
+                    .some(
+                        (call) =>
+                            call.url.includes("department=dep_1") &&
+                            call.url.includes("queue=true"),
+                    ),
+            ).toBe(true);
+        });
+    });
+
+    it("writes and removes the scope parameter as the tab changes", async () => {
+        const user = userEvent.setup();
+        installPage();
+        buildWithProbe("/orgs/org_1/inbox?scope=queue");
+
+        expect(await screen.findByText("Ana Old")).toBeInTheDocument();
+        expect(screen.getByTestId("location-search")).toHaveTextContent("scope=queue");
+
+        await user.click(screen.getByRole("tab", { name: /^All/ }));
+
+        await waitFor(() => {
+            expect(screen.getByTestId("location-search")).not.toHaveTextContent("scope=");
+        });
+        expect(screen.getByRole("tab", { name: /^All/ })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
+
+        await user.click(screen.getByRole("tab", { name: /With you/ }));
+
+        await waitFor(() => {
+            expect(screen.getByTestId("location-search")).toHaveTextContent("scope=mine");
+        });
+        expect(screen.getByRole("tab", { name: /With you/ })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
+    });
+
+    it("keeps the scope parameter when the department is cleared", async () => {
+        const user = userEvent.setup();
+        installPage();
+        buildWithProbe("/orgs/org_1/inbox?department=dep_1&scope=mine");
+
+        expect(
+            await screen.findByRole("heading", { level: 1, name: "Reception" }),
+        ).toBeInTheDocument();
+        expect(screen.getByTestId("location-search")).toHaveTextContent("scope=mine");
+
+        await user.click(screen.getByRole("button", { name: /All departments/ }));
+
+        await waitFor(() => {
+            expect(screen.getByTestId("location-search")).not.toHaveTextContent("department=");
+        });
+        expect(screen.getByTestId("location-search")).toHaveTextContent("scope=mine");
+        expect(screen.getByRole("tab", { name: /With you/ })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
     });
 
     it("shows the general title in the all departments view", async () => {
