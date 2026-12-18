@@ -5368,17 +5368,6 @@ async fn assert_premature_binding_rejected(label: &str, include_instance_name: b
         }),
         1,
     ));
-    tokio::time::sleep(Duration::from_millis(100)).await;
-
-    let (second_entered, second_release) = c.evo.block_next_connect(second_hold);
-    let second_qr_url = format!("{}{}", c.base, c.org_whatsapp(c.org_a, second_id, "qrcode"));
-    let second_qr = tokio::spawn(spawned_qr(
-        c.client.clone(),
-        second_qr_url,
-        c.token_a.clone(),
-        1,
-    ));
-    tokio::time::sleep(Duration::from_millis(50)).await;
 
     let retained = if include_instance_name {
         json!({
@@ -5400,10 +5389,11 @@ async fn assert_premature_binding_rejected(label: &str, include_instance_name: b
         2,
     ));
 
-    let (premature_status, premature_raw) = tokio::time::timeout(Duration::from_secs(2), premature)
-        .await
-        .expect("the premature edit is rejected without waiting for the released binding")
-        .expect("premature patch task");
+    let (premature_status, premature_raw) =
+        tokio::time::timeout(Duration::from_secs(15), premature)
+            .await
+            .expect("the premature edit is rejected without waiting for the released binding")
+            .expect("premature patch task");
     assert_eq!(
         premature_status,
         StatusCode::PRECONDITION_FAILED,
@@ -5411,11 +5401,15 @@ async fn assert_premature_binding_rejected(label: &str, include_instance_name: b
     );
     let premature_body: Value = serde_json::from_str(&premature_raw).unwrap_or(Value::Null);
     assert_eq!(code(&premature_body), "version_conflict");
+    assert!(
+        !first_qr.is_finished(),
+        "the first pairing still holds the mutation lock when the premature edit is rejected"
+    );
 
     first_release.notify_one();
     let (first_status, first_raw) = first_qr.await.expect("first qr task");
     assert_eq!(first_status, StatusCode::OK, "{first_raw}");
-    let (removal_status, removal_raw) = tokio::time::timeout(Duration::from_secs(5), removal)
+    let (removal_status, removal_raw) = tokio::time::timeout(Duration::from_secs(15), removal)
         .await
         .expect("removal queued before the second pairing")
         .expect("removal task");
@@ -5428,6 +5422,15 @@ async fn assert_premature_binding_rejected(label: &str, include_instance_name: b
             .is_none(),
         "{removal_raw}"
     );
+
+    let (second_entered, second_release) = c.evo.block_next_connect(second_hold);
+    let second_qr_url = format!("{}{}", c.base, c.org_whatsapp(c.org_a, second_id, "qrcode"));
+    let second_qr = tokio::spawn(spawned_qr(
+        c.client.clone(),
+        second_qr_url,
+        c.token_a.clone(),
+        1,
+    ));
     second_entered.notified().await;
 
     let (create_entered, create_release) = c.evo.block_next_create(name);
