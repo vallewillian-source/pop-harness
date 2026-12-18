@@ -2,6 +2,8 @@ import { createColumnHelper } from "@tanstack/react-table";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import {
+    IconMoreHorizontal,
+    IconPencil,
     IconPlus,
     IconRefresh,
     IconTrash,
@@ -14,7 +16,9 @@ import {
     SofaEmptyState,
     SofaErrorState,
     SofaField,
+    SofaIconButton,
     SofaInput,
+    SofaMenu,
     SofaModal,
     SofaPermissionDenied,
     SofaSelect,
@@ -854,32 +858,48 @@ export function UsersTab() {
 
     const personActions = (person: DirectoryPerson) => {
         const reason = removalReason(person);
+        const actionsLabel = t("personActions", { name: person.member.name });
         return (
             <div
                 className="poph-co-dir-actions"
                 onClick={(event) => event.stopPropagation()}
             >
                 <SofaButton
-                    variant="subtle"
+                    variant="secondary"
                     size="sm"
                     onClick={() => openEditor(person)}
                 >
                     {t("editRoles")}
                 </SofaButton>
-                <SofaButton
-                    variant="subtle"
-                    size="sm"
-                    disabled={reason !== null}
-                    title={reason ?? undefined}
-                    aria-label={
-                        reason === null
-                            ? `${t("remove")} ${person.member.name}`
-                            : `${t("remove")} ${person.member.name}: ${reason}`
+                <SofaMenu
+                    className="poph-co-dir-menu"
+                    align="end"
+                    label={actionsLabel}
+                    items={[
+                        {
+                            id: "edit",
+                            label: t("editRolesDepartments"),
+                            icon: <IconPencil size={15} aria-hidden="true" />,
+                            onSelect: () => openEditor(person),
+                        },
+                        {
+                            id: "remove",
+                            label:
+                                reason === null
+                                    ? t("remove")
+                                    : `${t("remove")} · ${reason}`,
+                            icon: <IconTrash size={15} aria-hidden="true" />,
+                            danger: true,
+                            disabled: reason !== null,
+                            onSelect: () => openRemoval(person),
+                        },
+                    ]}
+                    trigger={
+                        <SofaIconButton label={actionsLabel} size={32}>
+                            <IconMoreHorizontal size={16} aria-hidden="true" />
+                        </SofaIconButton>
                     }
-                    onClick={() => openRemoval(person)}
-                >
-                    {t("remove")}
-                </SofaButton>
+                />
             </div>
         );
     };
@@ -942,7 +962,7 @@ export function UsersTab() {
         <div className="poph-co-dir-actions">
             {row.expired ? (
                 <SofaButton
-                    variant="subtle"
+                    variant="secondary"
                     size="sm"
                     onClick={() =>
                         openInvite({
@@ -957,7 +977,7 @@ export function UsersTab() {
                 </SofaButton>
             ) : (
                 <SofaButton
-                    variant="subtle"
+                    variant="secondary"
                     size="sm"
                     loading={resending === row.invitation.id}
                     disabled={resending !== null}
