@@ -99,6 +99,19 @@ async function newTestConversation(page: Page, testTab: TestTabFlowPage): Promis
     return body.id;
 }
 
+async function assignConversation(
+    org: E2eOrg,
+    seeded: SeededAgent,
+    conversationId: string,
+): Promise<void> {
+    await org.api.request(
+        "POST",
+        `/admin/v1/orgs/${org.id}/conversations/${conversationId}/assign`,
+        org.token,
+        { actor_id: `user:${seeded.operatorSub}` },
+    );
+}
+
 async function sendCustomerMessageViaApi(
     baseUrl: string,
     orgId: string,
@@ -128,7 +141,6 @@ test("[INB-01] new test conversation appears live in the operator inbox and the 
     loginAs,
     tokenLogin,
 }) => {
-    test.fail();
     const seeded = await seedAgent(org);
     const operatorContext = await loginAs("operator", {
         sub: seeded.operatorSub,
@@ -143,12 +155,12 @@ test("[INB-01] new test conversation appears live in the operator inbox and the 
     await tokenLogin(page, seeded.orgToken);
     const testTab = new TestTabFlowPage(page, harness.baseUrl);
     await testTab.goto(org.id, seeded.agent.id);
-    await newTestConversation(page, testTab);
+    const conversationId = await newTestConversation(page, testTab);
+    await assignConversation(org, seeded, conversationId);
     const marker = `inb01 live ${uniquePart()}`;
     await testTab.sendMessage(marker);
     await testTab.expectReplyVisible(`Stub reply: ${marker}`, 30_000);
 
-    await inbox.goto(org.id);
     await expect(inbox.listRegion()).toBeVisible({ timeout: 30_000 });
     await inbox.expectPreviewVisible(`Stub reply: ${marker}`, 30_000);
     await expectBadgeAbove(operatorPage, harness.baseUrl, badgeBaseline);
@@ -324,7 +336,6 @@ test("[INB-06] per-conversation drafts survive switching and reading marks react
     tokenLogin,
     identity,
 }) => {
-    test.fail();
     const seeded = await seedAgent(org);
     const operatorToken = await identity.mint(
         userForRole("operator", org.tenant, {
@@ -347,10 +358,12 @@ test("[INB-06] per-conversation drafts survive switching and reading marks react
     const testTab = new TestTabFlowPage(page, harness.baseUrl);
     await testTab.goto(org.id, seeded.agent.id);
     const firstConversationId = await newTestConversation(page, testTab);
+    await assignConversation(org, seeded, firstConversationId);
     const firstMarker = `inb06 first ${uniquePart()}`;
     await testTab.sendMessage(firstMarker);
     await testTab.expectReplyVisible(`Stub reply: ${firstMarker}`, 30_000);
-    await newTestConversation(page, testTab);
+    const secondConversationId = await newTestConversation(page, testTab);
+    await assignConversation(org, seeded, secondConversationId);
     const secondMarker = `inb06 second ${uniquePart()}`;
     await testTab.sendMessage(secondMarker);
     await testTab.expectReplyVisible(`Stub reply: ${secondMarker}`, 30_000);
@@ -399,7 +412,22 @@ test("[INB-06] per-conversation drafts survive switching and reading marks react
     const reactiveMarker = `inb06 reactive ${uniquePart()}`;
     await testTab.sendMessage(reactiveMarker);
     await testTab.expectReplyVisible(`Stub reply: ${reactiveMarker}`, 30_000);
-    await conversation.expectMessageVisible(reactiveMarker, 15_000);
+    await expect(
+        conversation.historyRegion().getByText(reactiveMarker, { exact: true }),
+    ).toBeVisible({ timeout: 15_000 });
+    await conversation.expectMessageVisible(`Stub reply: ${reactiveMarker}`, 15_000);
+    const humanMarker = `inb06 human ${uniquePart()}`;
+    await org.api.request(
+        "POST",
+        `/admin/v1/orgs/${org.id}/conversations/${firstConversationId}/messages`,
+        operatorToken,
+        {
+            text: humanMarker,
+            client_message_id: `inb06-${uniquePart()}`,
+            author_name: seeded.operatorName,
+        },
+    );
+    await conversation.expectMessageVisible(humanMarker, 15_000);
 });
 
 test("[INB-12] right panel shows handling sections and the test tab Why affordance opens the drawer", async ({
