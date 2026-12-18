@@ -7532,3 +7532,369 @@ async fn member_owner_create_requires_manager_and_rejects_invalid_owner_or_depar
     assert_eq!(unchanged.version, 1);
     assert_eq!(unchanged.owner_actor_id.as_deref(), Some("user:alice"));
 }
+
+fn audit_count(c: &Scenario, org: OrgId) -> usize {
+    c.store
+        .audit()
+        .list(org, poph_store::Page::with_limit(200))
+        .expect("lists audit")
+        .len()
+}
+
+#[tokio::test]
+async fn member_owned_channel_owner_change_disconnect_and_delete_require_manager() {
+    let c = Scenario::new("owner-guard").await;
+    let manager = c.external_token(TENANT_A, "mgr_guard", &["manager"]);
+    let operator = c.external_token(TENANT_A, "oper_guard", &["operator"]);
+    let route = c.org_integrations(c.org_a);
+
+    let created = c
+        .ask(
+            Method::POST,
+            &route,
+            &manager,
+            Some(json!({
+                "kind": "whatsapp",
+                "owner_actor_id": "user:alice",
+                "config_json": { "evolution_instance_name": "guard-member" },
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.raw);
+    assert_eq!(created.body["owner_kind"], "member");
+    assert_eq!(created.body["owner_actor_id"], "user:alice");
+    let id = id_of_body(&created.body);
+    let anchor = c
+        .store
+        .agents()
+        .no_assistant_anchor(c.org_a)
+        .expect("reads anchor")
+        .expect("anchor exists");
+    let conversation = c
+        .store
+        .conversations()
+        .create(
+            c.org_a,
+            NewConversation {
+                agent_id: anchor,
+                integration_id: Some(id),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("guard-peer".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("anchor conversation");
+    let conversation_before = c
+        .store
+        .conversations()
+        .get(c.org_a, conversation.id)
+        .expect("conversation before");
+    let evo_before = evolution_calls(&c);
+    let audit_before = audit_count(&c, c.org_a);
+    let events_before = conversation_updated_events(&c, c.org_a, conversation.id);
+
+    for body in [
+        json!({ "agent_id": c.agent_a.to_string() }),
+        json!({ "agent_id": null }),
+    ] {
+        let response = c
+            .ask(
+                Method::PATCH,
+                &c.org_integration(c.org_a, id),
+                &operator,
+                Some(body),
+                Some(1),
+            )
+            .await;
+        assert_eq!(response.status, StatusCode::FORBIDDEN, "{}", response.raw);
+        assert_eq!(code(&response.body), "forbidden");
+    }
+    let disconnect_denied = c
+        .ask(
+            Method::POST,
+            &c.org_whatsapp(c.org_a, id, "disconnect"),
+            &operator,
+            None,
+            Some(1),
+        )
+        .await;
+    assert_eq!(
+        disconnect_denied.status,
+        StatusCode::FORBIDDEN,
+        "{}",
+        disconnect_denied.raw
+    );
+    assert_eq!(code(&disconnect_denied.body), "forbidden");
+    let delete_denied = c
+        .ask(
+            Method::DELETE,
+            &c.org_integration(c.org_a, id),
+            &operator,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(
+        delete_denied.status,
+        StatusCode::FORBIDDEN,
+        "{}",
+        delete_denied.raw
+    );
+    assert_eq!(code(&delete_denied.body), "forbidden");
+    assert_eq!(evolution_calls(&c), evo_before);
+    assert_eq!(audit_count(&c, c.org_a), audit_before);
+    assert_eq!(agent_change_audits(&c, c.org_a, id).len(), 0);
+    assert_eq!(
+        conversation_updated_events(&c, c.org_a, conversation.id),
+        events_before
+    );
+    let conversation_after = c
+        .store
+        .conversations()
+        .get(c.org_a, conversation.id)
+        .expect("conversation after");
+    assert_eq!(conversation_after.version, conversation_before.version);
+    assert_eq!(conversation_after.agent_id, conversation_before.agent_id);
+    assert_eq!(conversation_after.status, conversation_before.status);
+    let stored = c
+        .store
+        .get_org_integration(c.org_a, id)
+        .expect("reads the member-owned channel");
+    assert_eq!(stored.version, 1);
+    assert_eq!(stored.owner_actor_id.as_deref(), Some("user:alice"));
+    assert_eq!(stored.owner_kind(), "member");
+    assert!(!stored.has_assistant);
+
+    let changed = c
+        .ask(
+            Method::PATCH,
+            &c.org_integration(c.org_a, id),
+            &manager,
+            Some(json!({ "agent_id": c.agent_a.to_string() })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(changed.status, StatusCode::OK, "{}", changed.raw);
+    assert_eq!(changed.body["agent_id"], c.agent_a.to_string());
+    assert_eq!(changed.body["owner_kind"], "agent");
+    assert_eq!(changed.body["owner_actor_id"], Value::Null);
+    assert_eq!(changed.body["version"], 2);
+    let changed_stored = c
+        .store
+        .get_org_integration(c.org_a, id)
+        .expect("reads the changed channel");
+    assert_eq!(changed_stored.owner_actor_id, None);
+    assert_eq!(changed_stored.version, 2);
+
+    let second = c
+        .ask(
+            Method::POST,
+            &route,
+            &manager,
+            Some(json!({
+                "kind": "whatsapp",
+                "owner_actor_id": "user:bob",
+                "config_json": { "evolution_instance_name": "guard-member-two" },
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(second.status, StatusCode::CREATED, "{}", second.raw);
+    assert_eq!(second.body["owner_kind"], "member");
+    let second_id = id_of_body(&second.body);
+    let before_manager_disconnect = evolution_calls(&c);
+    let manager_disconnect = c
+        .ask(
+            Method::POST,
+            &c.org_whatsapp(c.org_a, second_id, "disconnect"),
+            &manager,
+            None,
+            Some(1),
+        )
+        .await;
+    assert_eq!(
+        manager_disconnect.status,
+        StatusCode::OK,
+        "{}",
+        manager_disconnect.raw
+    );
+    assert_eq!(manager_disconnect.body["disconnected"], true);
+    let after_manager_disconnect = evolution_calls(&c);
+    assert_eq!(
+        after_manager_disconnect.2,
+        before_manager_disconnect.2 + 1,
+        "manager disconnect calls Evolution"
+    );
+    let disconnected_row = c
+        .store
+        .get_org_integration(c.org_a, second_id)
+        .expect("reads disconnected channel");
+    assert_eq!(disconnected_row.connection_state, "disconnected");
+    assert_eq!(disconnected_row.owner_actor_id.as_deref(), Some("user:bob"));
+    assert_eq!(disconnected_row.owner_kind(), "member");
+    let manager_delete = c
+        .ask(
+            Method::DELETE,
+            &c.org_integration(c.org_a, second_id),
+            &manager,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(
+        manager_delete.status,
+        StatusCode::OK,
+        "{}",
+        manager_delete.raw
+    );
+    assert_eq!(manager_delete.body["deleted"], true);
+    assert!(matches!(
+        c.store.get_org_integration(c.org_a, second_id),
+        Err(poph_store::StoreError::Domain(
+            poph_types::DomainError::NotFound { .. }
+        ))
+    ));
+
+    let second_agent = c
+        .store
+        .agents()
+        .create(
+            c.org_a,
+            NewAgent {
+                name: "Second attendant".to_owned(),
+                slug: "second-attendant".to_owned(),
+                ..NewAgent::default()
+            },
+        )
+        .expect("second agent")
+        .id;
+    let assisted = c
+        .ask(
+            Method::POST,
+            &route,
+            &c.token_a,
+            Some(json!({
+                "kind": "whatsapp",
+                "agent_id": c.agent_a.to_string(),
+                "config_json": { "evolution_instance_name": "reg-assisted" },
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(assisted.status, StatusCode::CREATED, "{}", assisted.raw);
+    assert_eq!(assisted.body["owner_kind"], "agent");
+    let assisted_id = id_of_body(&assisted.body);
+    let assisted_patch = c
+        .ask(
+            Method::PATCH,
+            &c.org_integration(c.org_a, assisted_id),
+            &operator,
+            Some(json!({ "agent_id": second_agent.to_string() })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(
+        assisted_patch.status,
+        StatusCode::OK,
+        "{}",
+        assisted_patch.raw
+    );
+    assert_eq!(assisted_patch.body["agent_id"], second_agent.to_string());
+    assert_eq!(assisted_patch.body["owner_kind"], "agent");
+    let assisted_disconnect = c
+        .ask(
+            Method::POST,
+            &c.org_whatsapp(c.org_a, assisted_id, "disconnect"),
+            &operator,
+            None,
+            Some(2),
+        )
+        .await;
+    assert_eq!(
+        assisted_disconnect.status,
+        StatusCode::OK,
+        "{}",
+        assisted_disconnect.raw
+    );
+    assert_eq!(assisted_disconnect.body["disconnected"], true);
+    let assisted_delete = c
+        .ask(
+            Method::DELETE,
+            &c.org_integration(c.org_a, assisted_id),
+            &operator,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(
+        assisted_delete.status,
+        StatusCode::OK,
+        "{}",
+        assisted_delete.raw
+    );
+    assert_eq!(assisted_delete.body["deleted"], true);
+
+    let assistant_less = c
+        .ask(
+            Method::POST,
+            &route,
+            &c.token_a,
+            Some(json!({
+                "kind": "whatsapp",
+                "config_json": {
+                    "evolution_instance_name": "reg-none",
+                    "department_id": c.department_a.to_string(),
+                },
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(
+        assistant_less.status,
+        StatusCode::CREATED,
+        "{}",
+        assistant_less.raw
+    );
+    assert_eq!(assistant_less.body["owner_kind"], "none");
+    let assistant_less_id = id_of_body(&assistant_less.body);
+    let none_patch = c
+        .ask(
+            Method::PATCH,
+            &c.org_integration(c.org_a, assistant_less_id),
+            &operator,
+            Some(json!({ "agent_id": second_agent.to_string() })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(none_patch.status, StatusCode::OK, "{}", none_patch.raw);
+    assert_eq!(none_patch.body["agent_id"], second_agent.to_string());
+    assert_eq!(none_patch.body["owner_kind"], "agent");
+    let none_disconnect = c
+        .ask(
+            Method::POST,
+            &c.org_whatsapp(c.org_a, assistant_less_id, "disconnect"),
+            &operator,
+            None,
+            Some(2),
+        )
+        .await;
+    assert_eq!(
+        none_disconnect.status,
+        StatusCode::OK,
+        "{}",
+        none_disconnect.raw
+    );
+    assert_eq!(none_disconnect.body["disconnected"], true);
+    let none_delete = c
+        .ask(
+            Method::DELETE,
+            &c.org_integration(c.org_a, assistant_less_id),
+            &operator,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(none_delete.status, StatusCode::OK, "{}", none_delete.raw);
+    assert_eq!(none_delete.body["deleted"], true);
+}

@@ -10367,6 +10367,15 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
+            /** @description Deleting a channel owned by a member requires the manager authority */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Integration not found in the org */
             404: {
                 headers: {
@@ -10403,6 +10412,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IntegrationJson"];
+                };
+            };
+            /** @description Changing the assistant of a channel owned by a member requires the manager authority */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Integration not found in the org */
@@ -10455,6 +10473,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Disconnecting a channel owned by a member requires the manager authority */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Integration is not WhatsApp or the server has no Evolution runtime */

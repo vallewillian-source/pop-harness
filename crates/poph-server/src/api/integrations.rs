@@ -271,6 +271,19 @@ fn reject_owner_department(configuration: Option<&Value>) -> Result<(), ApiError
     Ok(())
 }
 
+pub(super) fn require_manager_for_member_owned(
+    e: &ServerState,
+    ident: &Identity,
+    integration: &AdminIntegration,
+) -> Result<(), ApiError> {
+    if integration.owner_actor_id.is_some() && authority_of(e, ident) != Authority::Manager {
+        return Err(ApiError::forbidden(
+            "only a manager changes or disconnects a channel owned by a member",
+        ));
+    }
+    Ok(())
+}
+
 fn validate_owner_actor(e: &ServerState, org: OrgId, raw: &str) -> Result<String, ApiError> {
     let clean = raw.trim();
     if clean.is_empty() || clean.chars().count() > LIMIT_ACTOR_ID {
@@ -1209,6 +1222,9 @@ async fn update_integration(
     }
     let status = validate_status(d.status)?;
     let existing = current_integration(&e.store, org, scope, id)?;
+    if d.agent_id.is_some() {
+        require_manager_for_member_owned(e, ident, &existing)?;
+    }
     if existing.version != version {
         return Err(ApiError::version_conflict(
             "integration",
@@ -1494,7 +1510,7 @@ pub async fn update(
     .await
 }
 
-#[utoipa::path(operation_id = "org_integrations_update", patch,path="/admin/v1/orgs/{org_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=IntegrationData,responses((status=200,description="Integration changed; `agent_id` is `null` when the channel has no assistant. Changing `agent_id` re-points the non-closed conversations and open Cases of the integration in the same transaction",body=IntegrationJson),(status=404,description="Integration not found in the org",body=crate::error::ErrorResponse),(status=412,description="Conflict",body=crate::error::ErrorResponse),(status=422,description="Invalid configuration, department (`department_required`), `agent_id` or `owner_actor_id` (owner change is not accepted on this route)",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "org_integrations_update", patch,path="/admin/v1/orgs/{org_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=IntegrationData,responses((status=200,description="Integration changed; `agent_id` is `null` when the channel has no assistant. Changing `agent_id` re-points the non-closed conversations and open Cases of the integration in the same transaction",body=IntegrationJson),(status=403,description="Changing the assistant of a channel owned by a member requires the manager authority",body=crate::error::ErrorResponse),(status=404,description="Integration not found in the org",body=crate::error::ErrorResponse),(status=412,description="Conflict",body=crate::error::ErrorResponse),(status=422,description="Invalid configuration, department (`department_required`), `agent_id` or `owner_actor_id` (owner change is not accepted on this route)",body=crate::error::ErrorResponse)))]
 pub async fn org_update(
     State(e): State<ServerState>,
     ident: Identity,
@@ -1588,6 +1604,7 @@ async fn delete_integration(
     id: IntegrationId,
 ) -> Result<Json<Value>, ApiError> {
     let first = current_integration(&e.store, org, scope, id)?;
+    require_manager_for_member_owned(e, ident, &first)?;
     let whatsapp = whatsapp_kind(&first.kind);
     let _guard = if whatsapp {
         Some(whatsapp_mutation_lock(e).lock_owned().await)
@@ -1639,7 +1656,7 @@ pub async fn delete(
     delete_integration(&e, &ident, org, IntegrationScope::Agent(agent_id), id).await
 }
 
-#[utoipa::path(operation_id = "org_integrations_delete", delete,path="/admin/v1/orgs/{org_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("integration_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Integration deleted",body=Value),(status=404,description="Integration not found in the org",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "org_integrations_delete", delete,path="/admin/v1/orgs/{org_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("integration_id"=String,Path)),security(("bearer"=[])),responses((status=200,description="Integration deleted",body=Value),(status=403,description="Deleting a channel owned by a member requires the manager authority",body=crate::error::ErrorResponse),(status=404,description="Integration not found in the org",body=crate::error::ErrorResponse)))]
 pub async fn org_delete(
     State(e): State<ServerState>,
     ident: Identity,

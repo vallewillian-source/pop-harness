@@ -15347,6 +15347,16 @@
             },
             "description": "Integration deleted"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Deleting a channel owned by a member requires the manager authority"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -15467,6 +15477,16 @@
             },
             "description": "Integration changed; `agent_id` is `null` when the channel has no assistant. Changing `agent_id` re-points the non-closed conversations and open Cases of the integration in the same transaction"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Changing the assistant of a channel owned by a member requires the manager authority"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -15545,6 +15565,16 @@
               }
             },
             "description": "Instance disconnected"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Disconnecting a channel owned by a member requires the manager authority"
           },
           "409": {
             "content": {

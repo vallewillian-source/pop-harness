@@ -571,6 +571,7 @@ async fn disconnect_for(
     target: Target,
     h: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
+    super::integrations::require_manager_for_member_owned(&e, &ident, &target.integration)?;
     check_version(&target, &h)?;
     let mut already = false;
     match target.client.disconnect().await {
@@ -615,7 +616,7 @@ pub async fn disconnect(
     disconnect_for(e, ident, target, h).await
 }
 
-#[utoipa::path(operation_id = "org_whatsapp_disconnect", post,path="/admin/v1/orgs/{org_id}/integrations/{integration_id}/whatsapp/disconnect",tag="integrations",params(("org_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),responses((status=200,description="Instance disconnected",body=Value),(status=412,description="Version conflict",body=crate::error::ErrorResponse),(status=409,description="Integration is not WhatsApp or the server has no Evolution runtime",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "org_whatsapp_disconnect", post,path="/admin/v1/orgs/{org_id}/integrations/{integration_id}/whatsapp/disconnect",tag="integrations",params(("org_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),responses((status=200,description="Instance disconnected",body=Value),(status=403,description="Disconnecting a channel owned by a member requires the manager authority",body=crate::error::ErrorResponse),(status=412,description="Version conflict",body=crate::error::ErrorResponse),(status=409,description="Integration is not WhatsApp or the server has no Evolution runtime",body=crate::error::ErrorResponse)))]
 pub async fn org_disconnect(
     State(e): State<ServerState>,
     ident: Identity,
