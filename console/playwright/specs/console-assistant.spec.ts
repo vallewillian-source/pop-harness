@@ -1,12 +1,7 @@
-import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
-import { expect, test, type E2eOrg } from "../fixtures";
+import { expect, test, type E2eOrg, uniquePart } from "../fixtures";
 import { createAgent, createDepartment, type JsonRecord } from "../harness/seed";
 import { ConsoleAssistantPage } from "../pages/console-assistant";
-
-function uniquePart(): string {
-    return randomUUID().slice(0, 8);
-}
 
 const ENABLED_TOOLS = ["consultar_base", "buscar_produto", "enviar_arquivo", "transferir"];
 

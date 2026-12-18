@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test, type E2eHarness, type E2eOrg, type SinkClient } from "../fixtures";
+import { expect, test, type E2eHarness, type E2eOrg, type SinkClient, uniquePart } from "../fixtures";
 import {
     createAgent,
     createDepartment,
@@ -17,10 +17,6 @@ const ASSETS_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "assets")
 const PNG_BYTES = readFileSync(join(ASSETS_DIR, "tiny.png"));
 const PDF_BYTES = readFileSync(join(ASSETS_DIR, "tiny.pdf"));
 const OPERATOR_ACTOR = "user:usr_e2e_operator";
-
-function uniquePart(): string {
-    return randomUUID().slice(0, 8);
-}
 
 interface SeededChannel {
     instance: string;

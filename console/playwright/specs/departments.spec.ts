@@ -1,7 +1,6 @@
-import { randomUUID } from "node:crypto";
-import type { Page } from "@playwright/test";
-import { expect, test, type E2eHarness } from "../fixtures";
+import { expect, test, type E2eHarness, uniquePart } from "../fixtures";
 import { t } from "../fixtures/i18n";
+import { newTestConversation } from "../fixtures/conversations";
 import type { ApiClient } from "../harness/api";
 import {
     createAgent,
@@ -13,10 +12,6 @@ import {
 import { ConversationPage } from "../pages/conversation";
 import { TeamPage } from "../pages/departments";
 import { TestTabPage } from "../pages/test-tab";
-
-function uniquePart(): string {
-    return randomUUID().slice(0, 8);
-}
 
 interface FreshOrg {
     id: string;
@@ -72,19 +67,6 @@ function transferToolsBody(agentName: string): Record<string, unknown> {
             extra_instructions: "",
         },
     };
-}
-
-async function newTestConversation(page: Page, testTab: TestTabPage): Promise<string> {
-    const createdPromise = page.waitForResponse(
-        (response) =>
-            response.request().method() === "POST" &&
-            response.url().includes("/test-chat") &&
-            response.status() === 201,
-        { timeout: 30_000 },
-    );
-    await testTab.newConversation();
-    const body = (await (await createdPromise).json()) as { id: string };
-    return body.id;
 }
 
 test("[DEPT-01] create, edit, deactivate and delete a department from the team screen", async ({

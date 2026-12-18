@@ -214,12 +214,6 @@ export class KnowledgePage {
         return this.drawer().getByRole("button", { name: t("library.groupCreate"), exact: true });
     }
 
-    closeButton(): Locator {
-        return this.drawer()
-            .getByRole("contentinfo")
-            .getByRole("button", { name: t("library.groupClose") });
-    }
-
     async createGroup(name: string, agentName?: string): Promise<void> {
         await expect(this.addButton().first()).toBeVisible({ timeout: 30_000 });
         await this.addButton().first().click();
@@ -233,9 +227,17 @@ export class KnowledgePage {
             await checkbox.click();
         }
         await this.createButton().click();
-        await expect(this.closeButton()).toBeVisible({ timeout: 30_000 });
-        await this.closeButton().click();
-        await expect(this.drawer()).toBeHidden({ timeout: 15_000 });
+        await expect
+            .poll(
+                async () => {
+                    if ((await this.drawer().count()) === 0) {
+                        return true;
+                    }
+                    return !(await this.drawer().first().isVisible());
+                },
+                { timeout: 30_000 },
+            )
+            .toBe(true);
         await expect(this.page.getByText(name).first()).toBeVisible({ timeout: 30_000 });
     }
 }

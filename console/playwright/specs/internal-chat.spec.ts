@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import {
     expect,
     test,
@@ -6,15 +5,12 @@ import {
     type E2eFixtures,
     type E2eOrg,
     type E2eRole,
+    uniquePart,
 } from "../fixtures";
 import { t } from "../fixtures/i18n";
 import { ApiError } from "../harness/api";
 import { createDepartment, setDepartmentMembers } from "../harness/seed";
 import { InternalChatPage } from "../pages/internal-chat";
-
-function uniquePart(): string {
-    return randomUUID().slice(0, 8);
-}
 
 interface Person {
     role: E2eRole;

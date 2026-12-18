@@ -1,6 +1,6 @@
-import { randomUUID } from "node:crypto";
-import { expect, test, type E2eHarness, type SinkClient } from "../fixtures";
+import { expect, test, type E2eHarness, uniquePart } from "../fixtures";
 import { t } from "../fixtures/i18n";
+import { connectWhatsappViaApi, effectiveInstance, listIntegrations, whatsappState, type IntegrationRecord } from "../fixtures/whatsapp";
 import type { ApiClient } from "../harness/api";
 import {
     createAgent,
@@ -11,10 +11,6 @@ import {
 } from "../harness/seed";
 import { ChannelsPage } from "../pages/channels";
 import { WhatsappPage } from "../pages/onboarding";
-
-function uniquePart(): string {
-    return randomUUID().slice(0, 8);
-}
 
 interface FreshOrg {
     id: string;
@@ -45,88 +41,6 @@ async function seedAgent(
         slug: `e2e-chn-agent-${suffix}`,
         departmentId: department.id,
     });
-}
-
-interface IntegrationRecord {
-    id: string;
-    kind: string;
-    status: string;
-    connection_state: string;
-    version: number;
-    configuration?: Record<string, unknown> | null;
-}
-
-function effectiveInstance(integration: IntegrationRecord): string {
-    const configured = integration.configuration?.["evolution_instance_name"];
-    if (typeof configured === "string" && configured.trim() !== "") {
-        return configured.trim();
-    }
-    return `poph-${integration.id.replace(/-/g, "").toLowerCase()}`;
-}
-
-async function listIntegrations(
-    api: ApiClient,
-    token: string,
-    orgId: string,
-    agentId: string,
-): Promise<IntegrationRecord[]> {
-    const body = await api.request<{ items: IntegrationRecord[] }>(
-        "GET",
-        `/admin/v1/orgs/${orgId}/agents/${agentId}/integrations?limit=200`,
-        token,
-    );
-    return body.items;
-}
-
-async function whatsappState(
-    api: ApiClient,
-    token: string,
-    orgId: string,
-    agentId: string,
-    integrationId: string,
-): Promise<string> {
-    const state = await api.request<{ connection_state: string }>(
-        "GET",
-        `/admin/v1/orgs/${orgId}/agents/${agentId}/integrations/${integrationId}/whatsapp/state`,
-        token,
-    );
-    return state.connection_state;
-}
-
-async function connectWhatsappViaApi(
-    api: ApiClient,
-    harness: E2eHarness,
-    sink: SinkClient,
-    orgId: string,
-    agentId: string,
-): Promise<{ integration: IntegrationRecord; instance: string }> {
-    const instance = `e2e-chn-wa-${uniquePart()}`;
-    const integration = await createIntegration(api, harness.globalToken, orgId, agentId, {
-        kind: "whatsapp",
-        config: { evolution_instance_name: instance },
-    });
-    const version = typeof integration.version === "number" ? integration.version : 1;
-    const paired = await fetch(
-        `${harness.baseUrl}/admin/v1/orgs/${orgId}/agents/${agentId}/integrations/${integration.id}/whatsapp/qrcode`,
-        {
-            method: "POST",
-            headers: {
-                authorization: `Bearer ${harness.globalToken}`,
-                "content-type": "application/json",
-                "if-match": String(version),
-            },
-            body: JSON.stringify({}),
-            signal: AbortSignal.timeout(60_000),
-        },
-    );
-    const pairedText = await paired.text();
-    expect(paired.status, pairedText).toBe(200);
-    await sink.open(instance);
-    await expect.poll(
-        () => whatsappState(api, harness.globalToken, orgId, agentId, integration.id),
-        { timeout: 60_000 },
-    ).toBe("connected");
-    return { integration: integration as unknown as IntegrationRecord, instance };
 }
 
 async function updateIntegrationViaApi(
@@ -335,7 +249,7 @@ test("[CHN-03] whatsapp disconnect failure surfaces the error in the dialog", as
 }) => {
     const org = await freshOrg(api, harness);
     const agent = await seedAgent(api, harness, org.id);
-    const { integration } = await connectWhatsappViaApi(api, harness, sink, org.id, agent.id);
+    const { integration } = await connectWhatsappViaApi(api, harness, sink, org.id, agent.id, "e2e-chn-wa");
     await tokenLogin(page, harness.globalToken);
     const channels = new ChannelsPage(page, harness.baseUrl);
     await channels.goto(org.id);

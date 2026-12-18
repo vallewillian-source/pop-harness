@@ -1,7 +1,7 @@
-import { randomUUID } from "node:crypto";
 import type { Locator, Page, TestInfo } from "@playwright/test";
-import { expect, test, type E2eFixtures, type E2eOrg } from "../fixtures";
+import { expect, test, type E2eFixtures, type E2eOrg, uniquePart } from "../fixtures";
 import { t } from "../fixtures/i18n";
+import { enabledToolsBody } from "../fixtures/agents";
 import {
     addSnippet,
     createAgent,
@@ -18,10 +18,6 @@ import { AgentPage, type AgentTabId } from "../pages/agent";
 import { ConversationFlowPage, InboxFlowPage, TestTabFlowPage } from "../pages/inbox-flow";
 import { InternalChatPage } from "../pages/internal-chat";
 import { ShellPage } from "../pages/shell";
-
-function uniquePart(): string {
-    return randomUUID().slice(0, 8);
-}
 
 interface PageErrors {
     consoleErrors: string[];
@@ -115,28 +111,6 @@ interface SeededCompleteOrg {
     categoryName: string;
     productName: string;
     groupName: string;
-}
-
-const ENABLED_TOOLS = ["consultar_base", "buscar_produto", "enviar_arquivo", "transferir"];
-
-function enabledToolsBody(agentName: string): Record<string, unknown> {
-    return {
-        structured: {
-            identity: { name: agentName, role: "", company: "", company_description: "" },
-            principles: [],
-            scope: { does: "", does_not: "", handoff: { department_id: "", reasons: [] } },
-            flow_steps: [],
-            tone: {
-                language: "en",
-                style: "professional",
-                emoji_policy: "moderate",
-                format: "simple_lists",
-                extra_restrictions: "",
-            },
-            tools: ENABLED_TOOLS.map((name) => ({ name, enabled: true, when_to_use: "" })),
-            extra_instructions: "",
-        },
-    };
 }
 
 async function seedCompleteOrg(org: E2eOrg): Promise<SeededCompleteOrg> {

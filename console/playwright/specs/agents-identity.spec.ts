@@ -1,10 +1,10 @@
-import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { BrowserContext, Page } from "@playwright/test";
-import { expect, test, type E2eOrg } from "../fixtures";
+import { expect, test, type E2eOrg, uniquePart } from "../fixtures";
 import { t } from "../fixtures/i18n";
+import { newTestConversation } from "../fixtures/conversations";
 import {
     createAgent,
     createDepartment,
@@ -37,10 +37,6 @@ const SWATCH_HEX: Record<AvatarColorKey, string> = {
     rose: "#f472b6",
     indigo: "#818cf8",
 };
-
-function uniquePart(): string {
-    return randomUUID().slice(0, 8);
-}
 
 interface Seeded {
     agent: JsonRecord;
@@ -425,22 +421,6 @@ test("[AGT-04] saves identity fields and confirms them after reload via the API"
     expect(instructions.structured.identity.role).toBe(newRole);
     expect(instructions.structured.tone.style).toBe("friendly");
 });
-
-async function newTestConversation(
-    page: Page,
-    testTab: TestTabPage,
-): Promise<string> {
-    const createdPromise = page.waitForResponse(
-        (response) =>
-            response.request().method() === "POST" &&
-            response.url().includes("/test-chat") &&
-            response.status() === 201,
-        { timeout: 30_000 },
-    );
-    await testTab.newConversation();
-    const body = (await (await createdPromise).json()) as { id: string };
-    return body.id;
-}
 
 async function archiveOtherAgents(
     org: E2eOrg,

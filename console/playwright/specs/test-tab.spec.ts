@@ -1,10 +1,10 @@
-import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
-import { expect, test, type E2eOrg } from "../fixtures";
+import { expect, test, type E2eOrg, uniquePart } from "../fixtures";
 import { t } from "../fixtures/i18n";
+import { minimalPdfBytes } from "../fixtures/assets";
 import {
     addSnippet,
     createAgent,
@@ -20,11 +20,6 @@ import { TestTabPage } from "../pages/test-tab";
 
 const ASSETS_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "assets");
 const SLOW_TEXT = "Slow reply arriving in spaced chunks for streaming checks.";
-
-function uniquePart(): string {
-    return randomUUID().slice(0, 8);
-}
-
 const ENABLED_TOOLS = ["consultar_base", "buscar_produto", "enviar_arquivo", "transferir"];
 
 async function seedAgent(org: E2eOrg, options?: { handoff?: boolean }): Promise<JsonRecord> {
@@ -75,31 +70,6 @@ async function seedAgent(org: E2eOrg, options?: { handoff?: boolean }): Promise<
         },
     );
     return agent;
-}
-
-function minimalPdfBytes(): Buffer {
-    const stream = "BT /F1 24 Tf 72 720 Td (E2E attachment) Tj ET";
-    const objects = [
-        "<< /Type /Catalog /Pages 2 0 R >>",
-        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R " +
-            "/Resources << /Font << /F1 5 0 R >> >> >>",
-        `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
-        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    ];
-    let pdf = "%PDF-1.4\n";
-    const offsets: number[] = [];
-    objects.forEach((body, index) => {
-        offsets.push(Buffer.byteLength(pdf));
-        pdf += `${index + 1} 0 obj\n${body}\nendobj\n`;
-    });
-    const xrefAt = Buffer.byteLength(pdf);
-    pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-    for (const offset of offsets) {
-        pdf += `${String(offset).padStart(10, "0")} 00000 n \n`;
-    }
-    pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`;
-    return Buffer.from(pdf, "utf8");
 }
 
 type TokenLogin = (page: Page, token: string) => Promise<void>;
@@ -245,7 +215,7 @@ test("[TEST-03] accepts image and PDF attachments and previews the image", async
     const testTab = await openTestTab(page, harness, org, tokenLogin, agent.id);
     await attachFiles(page, [
         { name: "tiny.png", mimeType: "image/png", buffer: readFileSync(join(ASSETS_DIR, "tiny.png")) },
-        { name: "tiny.pdf", mimeType: "application/pdf", buffer: minimalPdfBytes() },
+        { name: "tiny.pdf", mimeType: "application/pdf", buffer: minimalPdfBytes("E2E attachment") },
     ]);
     await expect(queuedList(page).getByText("tiny.png")).toBeVisible({ timeout: 15_000 });
     await expect(queuedList(page).getByText("tiny.pdf")).toBeVisible();

@@ -1,11 +1,10 @@
-import { randomUUID } from "node:crypto";
-import { expect, test, type E2eHarness, type SinkClient } from "../fixtures";
+import { expect, test, type E2eHarness, type SinkClient, uniquePart } from "../fixtures";
 import { t } from "../fixtures/i18n";
+import { connectWhatsappViaApi, effectiveInstance, listIntegrations } from "../fixtures/whatsapp";
 import type { ApiClient } from "../harness/api";
 import {
     createAgent,
     createDepartment,
-    createIntegration,
     createKnowledgeGroup,
     createOrg,
     type JsonRecord,
@@ -18,10 +17,6 @@ import {
     WizardPage,
 } from "../pages/onboarding";
 import { TestTabPage } from "../pages/test-tab";
-
-function uniquePart(): string {
-    return randomUUID().slice(0, 8);
-}
 
 interface FreshOrg {
     id: string;
@@ -48,81 +43,6 @@ async function seedAgent(api: ApiClient, token: string, orgId: string): Promise<
     });
 }
 
-interface IntegrationRecord {
-    id: string;
-    kind: string;
-    status: string;
-    connection_state: string;
-    version: number;
-    configuration?: Record<string, unknown> | null;
-}
-
-function effectiveInstance(integration: IntegrationRecord): string {
-    const configured = integration.configuration?.["evolution_instance_name"];
-    if (typeof configured === "string" && configured.trim() !== "") {
-        return configured.trim();
-    }
-    return `poph-${integration.id.replace(/-/g, "").toLowerCase()}`;
-}
-
-async function listIntegrations(
-    api: ApiClient,
-    token: string,
-    orgId: string,
-    agentId: string,
-): Promise<IntegrationRecord[]> {
-    const body = await api.request<{ items: IntegrationRecord[] }>(
-        "GET",
-        `/admin/v1/orgs/${orgId}/agents/${agentId}/integrations?limit=200`,
-        token,
-    );
-    return body.items;
-}
-
-async function connectWhatsappViaApi(
-    api: ApiClient,
-    harness: E2eHarness,
-    sink: SinkClient,
-    orgId: string,
-    agentId: string,
-): Promise<void> {
-    const instance = `e2e-onb-wa-${uniquePart()}`;
-    const integration = await createIntegration(api, harness.globalToken, orgId, agentId, {
-        kind: "whatsapp",
-        config: { evolution_instance_name: instance },
-    });
-    const version = typeof integration.version === "number" ? integration.version : 1;
-    const paired = await fetch(
-        `${harness.baseUrl}/admin/v1/orgs/${orgId}/agents/${agentId}/integrations/${integration.id}/whatsapp/qrcode`,
-        {
-            method: "POST",
-            headers: {
-                authorization: `Bearer ${harness.globalToken}`,
-                "content-type": "application/json",
-                "if-match": String(version),
-            },
-            body: JSON.stringify({}),
-            signal: AbortSignal.timeout(60_000),
-        },
-    );
-    const pairedText = await paired.text();
-    expect(paired.status, pairedText).toBe(200);
-    await sink.open(instance);
-    await expect
-        .poll(
-            async () => {
-                const state = await api.request<{ connection_state: string }>(
-                    "GET",
-                    `/admin/v1/orgs/${orgId}/agents/${agentId}/integrations/${integration.id}/whatsapp/state`,
-                    harness.globalToken,
-                );
-                return state.connection_state;
-            },
-            { timeout: 60_000 },
-        )
-        .toBe("connected");
-}
-
 async function seedLiveOrg(
     api: ApiClient,
     harness: E2eHarness,
@@ -133,7 +53,7 @@ async function seedLiveOrg(
     await createKnowledgeGroup(api, harness.globalToken, org.id, {
         name: `Onboarding knowledge ${uniquePart()}`,
     });
-    await connectWhatsappViaApi(api, harness, sink, org.id, agent.id);
+    await connectWhatsappViaApi(api, harness, sink, org.id, agent.id, "e2e-onb-wa");
     return { org, agent };
 }
 

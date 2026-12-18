@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page, type Response } from "@playwright/test";
 import { t } from "../fixtures/i18n";
 import { ConversationFlowPage, InboxFlowPage, TestTabFlowPage } from "./inbox-flow";
 
@@ -7,9 +7,31 @@ export class InboxOpsPage extends InboxFlowPage {
         await super.goto(orgId);
         await expect(this.listRegion()).toBeVisible({ timeout: 30_000 });
         if (!(await this.listSettled(4_000))) {
-            await this.page.reload();
+            await this.reloadSettled();
+        }
+    }
+
+    async gotoWithReplay(orgId: string): Promise<void> {
+        let replies = 0;
+        const onResponse = (response: Response): void => {
+            if (
+                response.request().method() === "GET" &&
+                response.url().includes(`/orgs/${encodeURIComponent(orgId)}/conversations?`) &&
+                response.status() === 200
+            ) {
+                replies += 1;
+            }
+        };
+        this.page.on("response", onResponse);
+        try {
+            await super.goto(orgId);
             await expect(this.listRegion()).toBeVisible({ timeout: 30_000 });
+            await expect
+                .poll(() => replies, { timeout: 10_000 })
+                .toBeGreaterThanOrEqual(2);
             await expect(this.loadingSkeleton()).toBeHidden({ timeout: 30_000 });
+        } finally {
+            this.page.off("response", onResponse);
         }
     }
 
@@ -23,6 +45,69 @@ export class InboxOpsPage extends InboxFlowPage {
             .then(() => true)
             .catch(() => false);
     }
+
+    async reloadSettled(): Promise<void> {
+        await this.page.reload();
+        await expect(this.listRegion()).toBeVisible({ timeout: 30_000 });
+        await expect(this.loadingSkeleton()).toBeHidden({ timeout: 30_000 });
+    }
+
+    async refetchList(): Promise<void> {
+        const tabs = this.listRegion().getByRole("tab");
+        await tabs.filter({ hasText: t("inbox.presetQueueShort") }).first().click();
+        await tabs.filter({ hasText: t("inbox.presetAllShort") }).first().click();
+    }
+
+    async expectPreviewWithRefetch(
+        previewText: string,
+        expected: number,
+        timeout = 30_000,
+    ): Promise<void> {
+        await expect
+            .poll(
+                async () => {
+                    const count = await this.itemByPreview(previewText).count();
+                    if (count === expected) {
+                        return count;
+                    }
+                    await this.refetchList();
+                    return await this.itemByPreview(previewText).count();
+                },
+                { timeout },
+            )
+            .toBe(expected);
+    }
+
+    async expectPreviewVisibleWithRefetch(text: string, timeout = 30_000): Promise<void> {
+        await expect
+            .poll(
+                async () => {
+                    if ((await this.preview(text).count()) > 0) {
+                        return true;
+                    }
+                    await this.refetchList();
+                    return (await this.preview(text).count()) > 0;
+                },
+                { timeout },
+            )
+            .toBe(true);
+    }
+
+    async expectEmptySearchWithRefetch(query: string, timeout = 30_000): Promise<void> {
+        await expect
+            .poll(
+                async () => {
+                    if ((await this.emptySearchText(query).count()) > 0) {
+                        return true;
+                    }
+                    await this.refetchList();
+                    return (await this.emptySearchText(query).count()) > 0;
+                },
+                { timeout },
+            )
+            .toBe(true);
+    }
+
     async tabCount(shortLabel: string): Promise<number> {
         const text = (await this.scopeTab(shortLabel).textContent()) ?? "";
         const match = /(\d+)\s*$/.exec(text.trim());
@@ -45,9 +130,7 @@ export class InboxOpsPage extends InboxFlowPage {
             }
             return;
         }
-        await this.page.reload();
-        await expect(this.listRegion()).toBeVisible({ timeout: 30_000 });
-        await expect(this.loadingSkeleton()).toBeHidden({ timeout: 30_000 });
+        await this.reloadSettled();
     }
 
     searchField(): Locator {

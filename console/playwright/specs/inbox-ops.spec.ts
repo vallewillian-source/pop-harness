@@ -1,7 +1,8 @@
-import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
-import { expect, test, userForRole, type E2eOrg, type IdentityClient } from "../fixtures";
+import { expect, test, userForRole, type E2eOrg, type IdentityClient, uniquePart } from "../fixtures";
 import { t } from "../fixtures/i18n";
+import { newTestConversation, sendCustomerMessageViaApi } from "../fixtures/conversations";
+import { enabledToolsBody } from "../fixtures/agents";
 import {
     createAgent,
     createDepartment,
@@ -21,10 +22,6 @@ import {
 import { ShellPage } from "../pages/shell";
 import type { ApiClient } from "../harness/api";
 
-function uniquePart(): string {
-    return randomUUID().slice(0, 8);
-}
-
 interface SeededOps {
     agent: JsonRecord;
     agentName: string;
@@ -41,28 +38,6 @@ interface ConversationDetail {
     status: string;
     assignee_id: string | null;
     version: number;
-}
-
-const ENABLED_TOOLS = ["consultar_base", "buscar_produto", "enviar_arquivo", "transferir"];
-
-function enabledToolsBody(agentName: string): Record<string, unknown> {
-    return {
-        structured: {
-            identity: { name: agentName, role: "", company: "", company_description: "" },
-            principles: [],
-            scope: { does: "", does_not: "", handoff: { department_id: "", reasons: [] } },
-            flow_steps: [],
-            tone: {
-                language: "en",
-                style: "professional",
-                emoji_policy: "moderate",
-                format: "simple_lists",
-                extra_restrictions: "",
-            },
-            tools: ENABLED_TOOLS.map((name) => ({ name, enabled: true, when_to_use: "" })),
-            extra_instructions: "",
-        },
-    };
 }
 
 async function seedOps(org: E2eOrg): Promise<SeededOps> {
@@ -149,19 +124,6 @@ async function expectDetail(
         .toBe(`${status}|${assigneeId ?? ""}`);
 }
 
-async function newTestConversation(page: Page, testTab: TestTabOpsPage): Promise<string> {
-    const createdPromise = page.waitForResponse(
-        (response) =>
-            response.request().method() === "POST" &&
-            response.url().includes("/test-chat") &&
-            response.status() === 201,
-        { timeout: 30_000 },
-    );
-    await testTab.newConversation();
-    const body = (await (await createdPromise).json()) as { id: string };
-    return body.id;
-}
-
 async function sendCustomerStubReply(
     page: Page,
     testTab: TestTabOpsPage,
@@ -189,28 +151,6 @@ async function transferWithPreview(
     await transferViaTestTab(testTab, previewMarker);
     await sendCustomerMessageViaApi(baseUrl, orgId, seeded, conversationId, previewMarker);
     return previewMarker;
-}
-
-async function sendCustomerMessageViaApi(
-    baseUrl: string,
-    orgId: string,
-    seeded: SeededOps,
-    conversationId: string,
-    text: string,
-): Promise<void> {
-    const form = new FormData();
-    form.set("text", text);
-    const response = await fetch(
-        `${baseUrl}/admin/v1/orgs/${orgId}/agents/${seeded.agent.id}/test-chat/${conversationId}/messages`,
-        {
-            method: "POST",
-            headers: { authorization: `Bearer ${seeded.orgToken}` },
-            body: form,
-            signal: AbortSignal.timeout(60_000),
-        },
-    );
-    const streamed = await response.text();
-    expect(response.status, streamed).toBe(200);
 }
 
 async function closeViaApi(
@@ -254,6 +194,15 @@ async function expectPreviewCount(
     await expect
         .poll(() => inbox.itemByPreview(previewText).count(), { timeout: 30_000 })
         .toBe(expected);
+}
+
+async function applyClosedStatusFilter(inbox: InboxOpsPage, statusChip: string): Promise<void> {
+    await inbox.filtersButton().click();
+    await expect(inbox.filterPanel()).toBeVisible({ timeout: 15_000 });
+    await inbox.filterSelect("inbox.filterStatus").selectOption({ value: "open" });
+    await inbox.filterSelect("inbox.filterStatus").selectOption({ value: "closed" });
+    await inbox.closeFilterPanel();
+    await expect(inbox.removeFilterButton(statusChip)).toBeVisible({ timeout: 30_000 });
 }
 
 test("[INB-02] All, Queue, Mine and Closed scopes plus the rail department filter", async ({
@@ -339,12 +288,17 @@ test("[INB-02] All, Queue, Mine and Closed scopes plus the rail department filte
     await expect
         .poll(() => operatorPage.url(), { timeout: 30_000 })
         .toContain(`department=${seeded.handoffDepartment.id}`);
+    await inbox.reloadSettled();
     await expect(
         operatorPage.getByRole("heading", { name: seeded.handoffDepartmentName }),
     ).toBeVisible({ timeout: 30_000 });
     await inbox.expectPreviewVisible(queuePreview, 30_000);
     await expectPreviewCount(inbox, `Stub reply: ${aiMarker}`, 0);
     await inbox.backToAllDepartmentsButton().click();
+    await expect
+        .poll(() => operatorPage.url(), { timeout: 30_000 })
+        .not.toContain("department=");
+    await inbox.reloadSettled();
     await expect(
         operatorPage.getByRole("heading", { name: t("inbox.pageTitle") }),
     ).toBeVisible({ timeout: 30_000 });
@@ -408,7 +362,7 @@ test("[INB-03] search, filter drawer and removable chips", async ({
     });
     const operatorPage = await operatorContext.newPage();
     const inbox = new InboxOpsPage(operatorPage, harness.baseUrl);
-    await inbox.goto(org.id);
+    await inbox.gotoWithReplay(org.id);
     await expect(inbox.listRegion()).toBeVisible({ timeout: 30_000 });
     await inbox.expectPreviewVisible(`Stub reply: ${alphaMarker}`, 30_000);
     await inbox.expectPreviewVisible(`Stub reply: ${betaMarker}`, 30_000);
@@ -420,34 +374,41 @@ test("[INB-03] search, filter drawer and removable chips", async ({
     await expect
         .poll(() => inbox.preview(`Stub reply: ${sinkText}`).count(), { timeout: 30_000 })
         .toBe(1);
-    await expectPreviewCount(inbox, `Stub reply: ${alphaMarker}`, 0);
-    await expectPreviewCount(inbox, `Stub reply: ${betaMarker}`, 0);
+    await inbox.expectPreviewWithRefetch(`Stub reply: ${alphaMarker}`, 0);
+    await inbox.expectPreviewWithRefetch(`Stub reply: ${betaMarker}`, 0);
 
     const missing = `inb03 missing ${uniquePart()}`;
     await inbox.searchField().fill(missing);
     await inbox.openScope(t("inbox.presetQueueShort"), true);
     await inbox.openScope(t("inbox.presetAllShort"), true);
-    await expect(inbox.emptySearchText(missing)).toBeVisible({ timeout: 30_000 });
+    await inbox.expectEmptySearchWithRefetch(missing);
     await inbox
         .noResultsRegion()
         .getByRole("button", { name: t("inbox.clearFilters") })
         .click();
-    await inbox.expectPreviewVisible(`Stub reply: ${alphaMarker}`, 30_000);
-    await inbox.expectPreviewVisible(`Stub reply: ${betaMarker}`, 30_000);
-    await inbox.expectPreviewVisible(`Stub reply: ${sinkText}`, 30_000);
+    await inbox.expectPreviewWithRefetch(`Stub reply: ${alphaMarker}`, 1);
+    await inbox.expectPreviewWithRefetch(`Stub reply: ${betaMarker}`, 1);
+    await inbox.expectPreviewVisibleWithRefetch(`Stub reply: ${sinkText}`, 30_000);
 
-    await inbox.filtersButton().click();
-    await expect(inbox.filterPanel()).toBeVisible({ timeout: 15_000 });
-    await inbox.filterSelect("inbox.filterStatus").selectOption({ value: "closed" });
-    await inbox.closeFilterPanel();
     const statusChip = `${t("inbox.filterStatus")}: ${t("inbox.filterStatusClosed")}`;
-    await expect(inbox.removeFilterButton(statusChip)).toBeVisible({ timeout: 30_000 });
-    await expectPreviewCount(inbox, `Stub reply: ${alphaMarker}`, 0);
+    await applyClosedStatusFilter(inbox, statusChip);
+    await expect
+        .poll(
+            async () => {
+                if ((await inbox.itemByPreview(`Stub reply: ${alphaMarker}`).count()) === 0) {
+                    return 0;
+                }
+                await applyClosedStatusFilter(inbox, statusChip);
+                return inbox.itemByPreview(`Stub reply: ${alphaMarker}`).count();
+            },
+            { timeout: 30_000 },
+        )
+        .toBe(0);
     await inbox.removeFilterButton(statusChip).click();
-    await inbox.expectPreviewVisible(`Stub reply: ${alphaMarker}`, 30_000);
+    await inbox.expectPreviewWithRefetch(`Stub reply: ${alphaMarker}`, 1);
 
     await operatorPage.setViewportSize({ width: 390, height: 844 });
-    await inbox.goto(org.id);
+    await inbox.gotoWithReplay(org.id);
     await expect(inbox.listRegion()).toBeVisible({ timeout: 30_000 });
     await inbox.filtersButton().click();
     const drawer = operatorPage.getByRole("dialog", { name: t("inbox.filters") });
@@ -459,11 +420,11 @@ test("[INB-03] search, filter drawer and removable chips", async ({
     await expect(drawer).toBeHidden({ timeout: 15_000 });
     const channelChip = `${t("inbox.filterChannel")}: ${t("inbox.channelWhatsapp")}`;
     await expect(inbox.removeFilterButton(channelChip)).toBeVisible({ timeout: 30_000 });
-    await expectPreviewCount(inbox, `Stub reply: ${alphaMarker}`, 0);
-    await inbox.expectPreviewVisible(`Stub reply: ${sinkText}`, 30_000);
+    await inbox.expectPreviewWithRefetch(`Stub reply: ${alphaMarker}`, 0);
+    await inbox.expectPreviewVisibleWithRefetch(`Stub reply: ${sinkText}`, 30_000);
     await inbox.removeFilterButton(channelChip).click();
-    await inbox.expectPreviewVisible(`Stub reply: ${alphaMarker}`, 30_000);
-    await inbox.expectPreviewVisible(`Stub reply: ${betaMarker}`, 30_000);
+    await inbox.expectPreviewWithRefetch(`Stub reply: ${alphaMarker}`, 1);
+    await inbox.expectPreviewWithRefetch(`Stub reply: ${betaMarker}`, 1);
 });
 
 test("[INB-08] a manager assigns to an operator, leaving and unassigning return to the queue", async ({

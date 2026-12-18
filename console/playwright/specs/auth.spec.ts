@@ -1,13 +1,8 @@
-import { randomUUID } from "node:crypto";
-import { expect, test } from "../fixtures";
+import { expect, test, uniquePart } from "../fixtures";
 import { t } from "../fixtures/i18n";
 import { createOrg, createOrgToken } from "../harness/seed";
 import { TokenLoginPage } from "../pages/auth";
 import { ShellPage } from "../pages/shell";
-
-function uniquePart(): string {
-    return randomUUID().slice(0, 8);
-}
 
 test("[AUTH-01] global token signs in on the token screen @smoke", async ({
     page,

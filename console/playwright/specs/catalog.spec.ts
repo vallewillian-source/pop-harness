@@ -1,13 +1,8 @@
-import { randomUUID } from "node:crypto";
-import { expect, test, type E2eOrg } from "../fixtures";
+import { expect, test, type E2eOrg, uniquePart } from "../fixtures";
 import { t } from "../fixtures/i18n";
 import { ApiError } from "../harness/api";
 import { createCategory, createProduct, type JsonRecord } from "../harness/seed";
 import { CatalogPage } from "../pages/catalog";
-
-function uniquePart(): string {
-    return randomUUID().slice(0, 8);
-}
 
 interface CategoryRecord {
     id: string;
