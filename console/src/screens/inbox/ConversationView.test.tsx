@@ -1154,3 +1154,44 @@ describe("conversation view", () => {
         expect(screen.queryByRole("button", { name: "Hand back to AI" })).toBeNull();
     });
 });
+
+describe("conversation view via number", () => {
+    it("shows the WhatsApp number on the channel line with two numbers", async () => {
+        const server = install({
+            conversation: conversation({ integration_id: "int_1" }),
+        });
+        server.respond("GET", `/admin/v1/orgs/${ORG}/integrations`, {
+            status: 200,
+            body: {
+                items: [
+                    {
+                        id: "int_1",
+                        agent_id: "agent_1",
+                        kind: "whatsapp",
+                        status: "active",
+                        connection_state: "connected",
+                        version: 1,
+                        has_secret: true,
+                        configuration: { phone: "5521973900086" },
+                    },
+                    {
+                        id: "int_2",
+                        agent_id: "agent_1",
+                        kind: "whatsapp",
+                        status: "active",
+                        connection_state: "connected",
+                        version: 1,
+                        has_secret: true,
+                        configuration: { phone: "+5511999999999" },
+                    },
+                ],
+                next_cursor: null,
+            },
+        });
+        build();
+
+        expect(
+            await screen.findByText("WhatsApp · via +55 (21) 97390-0086"),
+        ).toBeInTheDocument();
+    });
+});

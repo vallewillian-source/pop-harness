@@ -142,6 +142,7 @@ export type OrgIntegrationCreate = {
 
 export type OrgIntegrationUpdate = {
     status?: IntegrationStatus;
+    agent_id?: string | null;
     configuration?: Record<string, unknown>;
     secrets?: Record<string, string>;
 };

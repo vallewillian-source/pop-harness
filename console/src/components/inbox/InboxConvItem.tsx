@@ -47,6 +47,7 @@ export type InboxConvItemProps = {
         point: { x: number; y: number },
         target: HTMLElement,
     ) => boolean;
+    viaNumber?: string;
 };
 
 type Translate = ReturnType<typeof useI18n>["translate"];
@@ -98,6 +99,7 @@ export function InboxConvItem({
     assuming = false,
     onAssume,
     onContextMenu,
+    viaNumber,
 }: InboxConvItemProps) {
     const { translate: t } = useI18n();
     const avatarSrc = useAvatarSource({
@@ -112,6 +114,10 @@ export function InboxConvItem({
     const unread = conversation.unread ?? 0;
     const channel = channelKey(conversation.channel);
     const channelName = channel === null ? conversation.channel : t(channel);
+    const viaLine =
+        viaNumber === undefined || viaNumber === ""
+            ? ""
+            : t("inbox.viaNumber", { phone: viaNumber });
     const preview = previewAuthor(conversation, actorName, t);
     const noAssistant = conversation.agent_id === null;
     const agentName = noAssistant
@@ -126,7 +132,7 @@ export function InboxConvItem({
         conversation.closed_by?.name?.trim() || conversation.closed_by_name?.trim() || "";
     const waiting = owner === "queue" ? waitingMinutes(conversation, now) : null;
     const ownerLine = ownerWord(owner, agentName, assigneeName, waiting, closedBy, noAssistant, t);
-    const details = [ownerLine, channelName, departmentName]
+    const details = [ownerLine, channelName, viaLine, departmentName]
         .filter((value): value is string => value !== undefined && value !== "")
         .join(" · ");
     const to = `/orgs/${encodeURIComponent(conversation.org_id)}/inbox/${encodeURIComponent(
@@ -223,6 +229,9 @@ export function InboxConvItem({
                             </SofaCountChip>
                         )}
                     </span>
+                    {viaLine !== "" && (
+                        <span className="poph-conv-item__via">{viaLine}</span>
+                    )}
                 </span>
             </Link>
             {canAssume && (

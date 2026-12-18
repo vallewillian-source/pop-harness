@@ -26,6 +26,15 @@ export const channels: Record<keyof typeof ptBR_channels, string> = {
     manage: "Manage",
     details: "Details",
     addOtherNumber: "Another number",
+    pendingConnection: "Unfinished connection",
+    continueConnection: "Continue",
+    discardConnection: "Discard",
+    changeAssistant: "Assistant for this number",
+    changeAssistantEffect:
+        "Ongoing conversations on this number move to {assistant}.",
+    changeAssistantEffectNone:
+        "Ongoing conversations move to the {department} queue.",
+    disconnectOthersKeep: "The other numbers keep working.",
     whatsappHint: "You can add other numbers whenever you want.",
     siteName: "Website (Web chat)",
     siteActive: "Active on the website",

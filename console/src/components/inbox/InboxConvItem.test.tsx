@@ -68,6 +68,7 @@ type ItemOptions = {
     selected?: boolean;
     typing?: boolean;
     onAssume?: (conversation: InboxConversation) => void;
+    viaNumber?: string;
 };
 
 function renderItem(item: InboxConversation, options: ItemOptions = {}) {
@@ -82,6 +83,7 @@ function renderItem(item: InboxConversation, options: ItemOptions = {}) {
                     now={NOW}
                     selected={options.selected}
                     typing={options.typing}
+                    viaNumber={options.viaNumber}
                     onAssume={options.onAssume}
                 />
             </ul>
@@ -467,5 +469,33 @@ describe("InboxConvItem avatars", () => {
         });
         expect(container.querySelector(".sofa-avatar__initials")?.textContent).toBe("AP");
         expect(server.callsFor("GET", "/avatar")).toHaveLength(2);
+    });
+});
+
+describe("InboxConvItem via number", () => {
+    it("shows via number in the subtitle and the accessible description", () => {
+        renderItem(
+            conversation({
+                integration_id: "int_1",
+                external_peer: "5511999990000",
+                last_message: null,
+            }),
+            { viaNumber: "+55 (21) 97390-0086" },
+        );
+
+        expect(screen.getByText("via +55 (21) 97390-0086")).toBeInTheDocument();
+        expect(screen.getByRole("link")).toHaveAttribute(
+            "title",
+            "With Bia (AI) · WhatsApp · via +55 (21) 97390-0086 · Reception",
+        );
+    });
+
+    it("omits the via line without a number", () => {
+        renderItem(conversation(), {});
+        expect(screen.queryByText(/via \+55/)).toBeNull();
+        expect(screen.getByRole("link")).toHaveAttribute(
+            "title",
+            "With Bia (AI) · WhatsApp · Reception",
+        );
     });
 });

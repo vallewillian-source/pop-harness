@@ -605,6 +605,32 @@ the manifest left the drawing board (manifest route and `config_json`/`secrets` 
 screen. A type without a declared plugin remains without a form — it is the case of `whatsapp`, which
 operates through Evolution and is created with type and situation only.
 
+### Channels with several numbers
+
+When the organization has two or more WhatsApp integrations, the Channels card (`/orgs/:org/channels`) shows one
+row per number. Each row carries the formatted number, the connection state, the assistant chip (or "No assistant")
+and its own **Manage** and **Disconnect** actions; **Another number** stays in the footer and the single-number hint
+appears only with exactly one number. On narrow screens the per-row actions move into the row's `···` menu. The
+Advanced view lists one technical line per WhatsApp number (integration id, formatted phone, assistant and raw state)
+and inspects that integration.
+
+- **Unfinished connection:** a WhatsApp integration without a phone, not connected and without conversations shows
+ "Unfinished connection" with **Continue** (the same ?integration=<id>&passo=2 route as reconnect) and **Discard**
+ (confirmation, then the organisation `DELETE`; it also removes the Evolution instance). It is not counted as connected
+ in Home.
+- **Duplicate connected number (best-effort UI):** when another connected WhatsApp integration of the organization
+ has the same normalized digits, each involved row shows the danger warning "This number is already in use" naming the
+ other channel and the **Disconnect this number** action; the warning follows the connect wizard wording and keeps
+ both channels in the list until the operator disconnects one.
+- **Disconnect dialog:** names the formatted number and states that the other numbers keep working.
+- **Assistant switch in the panel:** the "Assistant for this number" select lists the active assistants plus "No
+ assistant" (with the organisation's active departments when the organization has active departments) and previews
+ the effect on ongoing conversations before saving. Saving sends the organisation `PATCH`
+ (`{agent_id}` or `{agent_id: null, config_json: {department_id}}`) with `If-Match`; on `412 version_conflict` the
+ panel rereads the integration, adopts the fresh version and warns, keeping the operator's choice for the retry.
+- **Home:** Home counts only connected integrations, so unfinished connections stay out; several connected numbers of
+ the same assistant appear as separate channel activities without duplicating the assistant.
+
 ## Model and Jev of the agent
 
 **What the screen does.** The "Model and Jev" tab (`/orgs/:org/agents/:agent/model-jev`) is available. It
@@ -970,6 +996,9 @@ channels screen; the Inbox itself never reads the Matrix module.
  40; there is no infinite scroll beyond the page.
 - Each row shows the customer (name or phone), the channel, the department, the last activity and the owner kind:
  `human-you`, `human-other`, `ai`, `queue` or `closed`.
+- When the organization has two or more distinct WhatsApp numbers, the list row subtitle and the details panel
+ channel line add `via {phone}` (for example `WhatsApp · via +55 (21) 97390-0086`) from the organisation integration
+ list (`integration_id` mapped to the formatted phone). With one number or fewer the indicator stays hidden.
 - A conversation whose `agent_id` is `null` (a channel without an assistant) shows the localized "No assistant"
  label in the list, the header, the details panel and the control strip, without an assistant avatar. Handback is
  hidden for every writer role and a `409 conversation_without_assistant` response from the API shows the

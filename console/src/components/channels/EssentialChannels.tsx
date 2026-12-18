@@ -3,25 +3,38 @@ import {
     IconBot,
     IconExternalLink,
     IconLink,
+    IconMoreHorizontal,
     IconPhone,
     IconPlay,
     IconPlus,
     IconRefresh,
+    SofaBanner,
     SofaButton,
     SofaCard,
+    SofaConfirmDialog,
+    SofaIconButton,
+    SofaMenu,
     SofaStatusIndicator,
     SofaTag,
+    type SofaMenuItemSpec,
     type SofaStatusTone,
 } from "@sofacoding/sofa-ui";
 import { useNavigate } from "react-router-dom";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import type { Agent } from "../../api/agents";
 import type { MatrixState } from "../../api/matrix";
 import { useI18n } from "../../i18n";
 import { formatPhone } from "../../i18n/format";
 import { IconGlobe } from "../shell/icons";
+import { useMediaQuery } from "../inbox/responsive";
 import type { I18n } from "../../i18n/types";
 import type { SiteConnection, WhatsappConnection } from "./channelData";
-import { relativeMoment } from "./channelData";
+import {
+    findConnectedNumberConflict,
+    isUnfinishedConnection,
+    relativeMoment,
+    whatsappPhone,
+} from "./channelData";
 
 type Translator = I18n["translate"];
 
@@ -85,10 +98,21 @@ export type EssentialChannelsProps = {
     onManageWhatsapp: (connection: WhatsappConnection) => void;
     onReconnect: (connection: WhatsappConnection) => void;
     onAddNumber: () => void;
+    onDisconnect?: (connection: WhatsappConnection) => void;
+    onDiscard?: (connection: WhatsappConnection) => void | Promise<void>;
     onOpenSite: (site: SiteConnection) => void;
     onCopySite: (site: SiteConnection) => void;
     onOpenElement: () => void;
 };
+
+function isPendingConnection(connection: WhatsappConnection): boolean {
+    if (connection.unfinished !== undefined) return connection.unfinished;
+    return isUnfinishedConnection(
+        connection.phone,
+        connection.state,
+        connection.integration.id,
+    );
+}
 
 export function EssentialChannels({
     orgId,
@@ -98,18 +122,65 @@ export function EssentialChannels({
     onManageWhatsapp,
     onReconnect,
     onAddNumber,
+    onDisconnect,
+    onDiscard,
     onOpenSite,
     onCopySite,
     onOpenElement,
 }: EssentialChannelsProps) {
     const { translate: t } = useI18n();
     const navigate = useNavigate();
+    const compact = useMediaQuery("(max-width: 780px)");
+    const [discardTarget, setDiscardTarget] = useState<WhatsappConnection | null>(null);
+    const [discarding, setDiscarding] = useState(false);
+    const [discardError, setDiscardError] = useState("");
     const connected = whatsappChannels.filter((item) => item.connected);
     const attention = whatsappChannels.filter((item) => !item.connected);
     const siteAgent = site !== null ? site.agent : null;
     const siteEnabled = site !== null && site.url !== "";
     const elementOn = matrix?.enabled === true;
     const elementConnected = matrix?.connected === true;
+    const first = whatsappChannels[0];
+    const firstPending = first !== undefined && isPendingConnection(first);
+
+    const conflictFor = (connection: WhatsappConnection): { channelName: string } | null => {
+        if (!connection.connected) return null;
+        const holder = findConnectedNumberConflict(
+            whatsappChannels.map((item) => item.integration),
+            connection.integration.id,
+            connection.phone || whatsappPhone(connection.integration),
+        );
+        if (holder === null) return null;
+        const other = whatsappChannels.find((item) => item.integration.id === holder.id);
+        return { channelName: other?.agent?.name ?? t("channels.noAssistant") };
+    };
+
+    const openAgent = (agent: Agent) => {
+        navigate(agentKnowledgePath(orgId, agent.id));
+    };
+
+    const requestDiscard = (connection: WhatsappConnection) => {
+        setDiscardError("");
+        setDiscardTarget(connection);
+    };
+
+    const confirmDiscard = async () => {
+        if (discardTarget === null || discarding) return;
+        setDiscarding(true);
+        setDiscardError("");
+        try {
+            if (onDiscard !== undefined) await onDiscard(discardTarget);
+            setDiscardTarget(null);
+        } catch (failure) {
+            setDiscardError(
+                failure instanceof Error && failure.message
+                    ? failure.message
+                    : t("whatsapp.discardError"),
+            );
+        } finally {
+            setDiscarding(false);
+        }
+    };
 
     return (
         <>
@@ -134,14 +205,18 @@ export function EssentialChannels({
                             ) : (
                                 <SofaStatusIndicator
                                     tone={
-                                        whatsappChannels[0] === undefined
+                                        first === undefined
                                             ? "muted"
-                                            : stateTone(whatsappChannels[0].state)
+                                            : firstPending
+                                              ? "attention"
+                                              : stateTone(first.state)
                                     }
                                 >
-                                    {whatsappChannels[0] === undefined
+                                    {first === undefined
                                         ? t("channels.statusDisconnected")
-                                        : stateLabel(whatsappChannels[0].state, t)}
+                                        : firstPending
+                                          ? t("channels.pendingConnection")
+                                          : stateLabel(first.state, t)}
                                 </SofaStatusIndicator>
                             )}
                         </div>
@@ -158,44 +233,47 @@ export function EssentialChannels({
                         </div>
                     )}
 
-                    {whatsappChannels.length === 1 && whatsappChannels[0] !== undefined && (
+                    {whatsappChannels.length === 1 && first !== undefined && !firstPending && (
                         <WhatsappDetails
-                            connection={whatsappChannels[0]}
+                            connection={first}
                             onOpenAgent={() => {
-                                const agent = whatsappChannels[0]?.agent;
-                                if (agent === null || agent === undefined) return;
-                                navigate(agentKnowledgePath(orgId, agent.id));
+                                if (first.agent === null) return;
+                                openAgent(first.agent);
                             }}
                         />
+                    )}
+
+                    {whatsappChannels.length === 1 && first !== undefined && firstPending && (
+                        <div className="poph-ch-card__connections">
+                            <ConnectionRow
+                                connection={first}
+                                pending
+                                conflict={null}
+                                compact={compact}
+                                onOpenAgent={openAgent}
+                                onManage={onManageWhatsapp}
+                                onReconnect={onReconnect}
+                                onDisconnect={onDisconnect}
+                                onDiscard={requestDiscard}
+                            />
+                        </div>
                     )}
 
                     {whatsappChannels.length > 1 && (
                         <div className="poph-ch-card__connections">
                             {whatsappChannels.map((connection) => (
-                                <div
+                                <ConnectionRow
                                     key={connection.integration.id}
-                                    className="poph-ch-card__connection"
-                                >
-                                    <div className="poph-ch-card__connection-info">
-                                        <span className="poph-ch-card__connection-phone">
-                                            {formatPhone(connection.phone) ||
-                                                t("whatsapp.noPhone")}
-                                        </span>
-                                        <SofaStatusIndicator tone={stateTone(connection.state)}>
-                                            {stateLabel(connection.state, t)}
-                                        </SofaStatusIndicator>
-                                        {connection.department !== null && (
-                                            <span className="poph-ch-card__hint">
-                                                {t("channels.departmentLabel", {
-                                                    department: connection.department.name,
-                                                })}
-                                            </span>
-                                        )}
-                                    </div>
-                                    <SofaTag tier="default">
-                                        {connection.agent?.name ?? t("channels.noAssistant")}
-                                    </SofaTag>
-                                </div>
+                                    connection={connection}
+                                    pending={isPendingConnection(connection)}
+                                    conflict={conflictFor(connection)}
+                                    compact={compact}
+                                    onOpenAgent={openAgent}
+                                    onManage={onManageWhatsapp}
+                                    onReconnect={onReconnect}
+                                    onDisconnect={onDisconnect}
+                                    onDiscard={requestDiscard}
+                                />
                             ))}
                             <SofaButton
                                 variant="secondary"
@@ -209,21 +287,21 @@ export function EssentialChannels({
                         </div>
                     )}
 
-                    {whatsappChannels.length === 1 && whatsappChannels[0] !== undefined && (
+                    {whatsappChannels.length === 1 && first !== undefined && !firstPending && (
                         <p className="poph-ch-card__hint">
-                            {whatsappChannels[0].connected
+                            {first.connected
                                 ? t("channels.whatsappHint")
                                 : t("channels.reconnectHint")}
                         </p>
                     )}
-                    {whatsappChannels.length === 1 && whatsappChannels[0] !== undefined && (
+                    {whatsappChannels.length === 1 && first !== undefined && !firstPending && (
                         <div className="poph-ch-card__actions">
-                            {whatsappChannels[0].connected ? (
+                            {first.connected ? (
                                 <>
                                     <SofaButton
                                         variant="secondary"
                                         size="sm"
-                                        onClick={() => onManageWhatsapp(whatsappChannels[0]!)}
+                                        onClick={() => onManageWhatsapp(first)}
                                     >
                                         {t("channels.manage")}
                                     </SofaButton>
@@ -243,7 +321,7 @@ export function EssentialChannels({
                                         variant="primary"
                                         size="sm"
                                         icon={<IconRefresh size={14} aria-hidden="true" />}
-                                        onClick={() => onReconnect(whatsappChannels[0]!)}
+                                        onClick={() => onReconnect(first)}
                                     >
                                         {t("channels.reconnect")}
                                     </SofaButton>
@@ -251,7 +329,7 @@ export function EssentialChannels({
                                         variant="subtle"
                                         size="sm"
                                         className="poph-ch-mobile-hide"
-                                        onClick={() => onManageWhatsapp(whatsappChannels[0]!)}
+                                        onClick={() => onManageWhatsapp(first)}
                                     >
                                         {t("channels.details")}
                                     </SofaButton>
@@ -468,7 +546,225 @@ export function EssentialChannels({
                     />
                 </div>
             </section>
+
+            {discardTarget !== null && (
+                <SofaConfirmDialog
+                    open
+                    onOpenChange={(open) => {
+                        if (!open) {
+                            setDiscardTarget(null);
+                            setDiscardError("");
+                        }
+                    }}
+                    title={t("whatsapp.discardTitle")}
+                    description={t("whatsapp.discardText")}
+                    confirmLabel={t("channels.discardConnection")}
+                    cancelLabel={t("whatsapp.cancel")}
+                    closeLabel={t("whatsapp.close")}
+                    tone="danger"
+                    loading={discarding}
+                    onConfirm={() => void confirmDiscard()}
+                >
+                    {discardError !== "" && (
+                        <SofaBanner tone="danger" title={t("whatsapp.discardError")}>
+                            {discardError}
+                        </SofaBanner>
+                    )}
+                </SofaConfirmDialog>
+            )}
         </>
+    );
+}
+
+function ConnectionRow({
+    connection,
+    pending,
+    conflict,
+    compact,
+    onOpenAgent,
+    onManage,
+    onReconnect,
+    onDisconnect,
+    onDiscard,
+}: {
+    connection: WhatsappConnection;
+    pending: boolean;
+    conflict: { channelName: string } | null;
+    compact: boolean;
+    onOpenAgent: (agent: Agent) => void;
+    onManage: (connection: WhatsappConnection) => void;
+    onReconnect: (connection: WhatsappConnection) => void;
+    onDisconnect?: (connection: WhatsappConnection) => void;
+    onDiscard: (connection: WhatsappConnection) => void;
+}) {
+    const { translate: t } = useI18n();
+    const phone = formatPhone(connection.phone) || t("whatsapp.noPhone");
+    const menuItems: SofaMenuItemSpec[] = [];
+    if (pending) {
+        menuItems.push({
+            id: "continue",
+            label: t("channels.continueConnection"),
+            onSelect: () => onReconnect(connection),
+        });
+        menuItems.push({
+            id: "discard",
+            label: t("channels.discardConnection"),
+            danger: true,
+            onSelect: () => onDiscard(connection),
+        });
+    } else {
+        if (!connection.connected) {
+            menuItems.push({
+                id: "reconnect",
+                label: t("channels.reconnect"),
+                onSelect: () => onReconnect(connection),
+            });
+        }
+        menuItems.push({
+            id: "manage",
+            label: t("channels.manage"),
+            onSelect: () => onManage(connection),
+        });
+        if (connection.connected) {
+            menuItems.push({
+                id: "disconnect",
+                label: t("whatsapp.disconnect"),
+                danger: true,
+                onSelect: () => onDisconnect?.(connection),
+            });
+        }
+    }
+    if (conflict !== null) {
+        menuItems.push({
+            id: "conflict-disconnect",
+            label: t("whatsapp.numberInUseDisconnect"),
+            danger: true,
+            onSelect: () => onDisconnect?.(connection),
+        });
+    }
+
+    return (
+        <div
+            className="poph-ch-card__connection"
+            data-integration-id={connection.integration.id}
+        >
+            <div className="poph-ch-card__connection-row">
+                <div className="poph-ch-card__connection-info">
+                    <span className="poph-ch-card__connection-phone">{phone}</span>
+                    {pending ? (
+                        <SofaStatusIndicator tone="attention">
+                            {t("channels.pendingConnection")}
+                        </SofaStatusIndicator>
+                    ) : (
+                        <SofaStatusIndicator tone={stateTone(connection.state)}>
+                            {stateLabel(connection.state, t)}
+                        </SofaStatusIndicator>
+                    )}
+                    <div className="poph-ch-card__connection-meta">
+                        {connection.agent !== null ? (
+                            <AgentChip
+                                name={connection.agent.name}
+                                onClick={() => onOpenAgent(connection.agent!)}
+                            />
+                        ) : (
+                            <SofaTag tier="default">{t("channels.noAssistant")}</SofaTag>
+                        )}
+                        {connection.department !== null && (
+                            <span className="poph-ch-card__hint">
+                                {t("channels.departmentLabel", {
+                                    department: connection.department.name,
+                                })}
+                            </span>
+                        )}
+                    </div>
+                </div>
+                {compact ? (
+                    <SofaMenu
+                        align="end"
+                        label={t("channels.columnActions")}
+                        items={menuItems}
+                        trigger={
+                            <SofaIconButton
+                                label={t("channels.columnActions")}
+                                size={28}
+                            >
+                                <IconMoreHorizontal size={15} aria-hidden="true" />
+                            </SofaIconButton>
+                        }
+                    />
+                ) : (
+                    <div className="poph-ch-card__connection-actions">
+                        {pending ? (
+                            <>
+                                <SofaButton
+                                    variant="primary"
+                                    size="sm"
+                                    onClick={() => onReconnect(connection)}
+                                >
+                                    {t("channels.continueConnection")}
+                                </SofaButton>
+                                <SofaButton
+                                    variant="subtle"
+                                    size="sm"
+                                    onClick={() => onDiscard(connection)}
+                                >
+                                    {t("channels.discardConnection")}
+                                </SofaButton>
+                            </>
+                        ) : (
+                            <>
+                                {!connection.connected && (
+                                    <SofaButton
+                                        variant="primary"
+                                        size="sm"
+                                        onClick={() => onReconnect(connection)}
+                                    >
+                                        {t("channels.reconnect")}
+                                    </SofaButton>
+                                )}
+                                <SofaButton
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => onManage(connection)}
+                                >
+                                    {t("channels.manage")}
+                                </SofaButton>
+                                {connection.connected && (
+                                    <SofaButton
+                                        variant="subtle"
+                                        size="sm"
+                                        onClick={() => onDisconnect?.(connection)}
+                                    >
+                                        {t("whatsapp.disconnect")}
+                                    </SofaButton>
+                                )}
+                            </>
+                        )}
+                    </div>
+                )}
+            </div>
+            {conflict !== null && (
+                <div className="poph-ch-card__conflict" role="alert">
+                    <SofaBanner tone="danger" title={t("whatsapp.numberInUseTitle")}>
+                        <p className="poph-ch-card__conflict-text">
+                            {t("whatsapp.numberInUseSameOrg", {
+                                phone,
+                                channel: conflict.channelName,
+                            })}
+                        </p>
+                        {!compact && (
+                            <SofaButton
+                                variant="danger"
+                                size="sm"
+                                onClick={() => onDisconnect?.(connection)}
+                            >
+                                {t("whatsapp.numberInUseDisconnect")}
+                            </SofaButton>
+                        )}
+                    </SofaBanner>
+                </div>
+            )}
+        </div>
     );
 }
 

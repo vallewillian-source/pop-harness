@@ -364,6 +364,17 @@ describe("inbox right panel", () => {
         });
     });
 
+    it("shows the via number on the channel line only when provided", () => {
+        install();
+        const { view } = renderPanel({ viaNumber: "+55 (21) 97390-0086" });
+        expect(screen.getByText("WhatsApp · via +55 (21) 97390-0086")).toBeInTheDocument();
+
+        view.unmount();
+        install();
+        renderPanel();
+        expect(screen.queryByText(/via \+55/)).toBeNull();
+    });
+
     it("shows the contact phone formatted", () => {
         install();
         renderPanel();

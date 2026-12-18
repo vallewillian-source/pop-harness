@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { Agent } from "../../api/agents";
 import { FakeServer } from "../../testing/server";
 import type { WhatsappConnection } from "./channelData";
@@ -46,7 +46,10 @@ function connection(
     };
 }
 
-function mount(channels: WhatsappConnection[]) {
+function mount(
+    channels: WhatsappConnection[],
+    onManageWhatsapp: (connection: WhatsappConnection) => void = vi.fn(),
+) {
     new FakeServer()
         .respond("GET", `/admin/v1/orgs/${ORG}/manifests/whatsapp`, {
             status: 404,
@@ -62,7 +65,7 @@ function mount(channels: WhatsappConnection[]) {
             matrix={null}
             spacesCount={0}
             onInspect={vi.fn()}
-            onManageWhatsapp={vi.fn()}
+            onManageWhatsapp={onManageWhatsapp}
             onSchema={vi.fn()}
             onOpenElementAdvanced={vi.fn()}
             onOpenElement={vi.fn()}
@@ -96,5 +99,25 @@ describe("AdvancedChannels WhatsApp card", () => {
         expect(screen.getByText("No assistant")).toBeInTheDocument();
         expect(screen.getByText("No assistant · connected")).toBeInTheDocument();
         expect(screen.queryByText("Example assistant")).toBeNull();
+    });
+});
+
+describe("AdvancedChannels multiple numbers", () => {
+    it("shows one technical line per number and inspects that number", () => {
+        const onManage = vi.fn();
+        const first = connection("int_a", "5521973900086");
+        const second = connection("int_b", "+5511999999999", null);
+        mount([first, second], onManage);
+
+        expect(screen.getByText("+55 (21) 97390-0086")).toBeInTheDocument();
+        expect(screen.getByText("+55 (11) 99999-9999")).toBeInTheDocument();
+        expect(screen.getByText("Example assistant · connected")).toBeInTheDocument();
+        expect(screen.getByText("No assistant · connected")).toBeInTheDocument();
+        const card = document.querySelector(".poph-ch-adv__cards .poph-ch-adv__card");
+        if (!(card instanceof HTMLElement)) throw new Error("missing WhatsApp card");
+        const buttons = within(card).getAllByRole("button", { name: "Inspect" });
+        expect(buttons).toHaveLength(2);
+        fireEvent.click(buttons[1]!);
+        expect(onManage).toHaveBeenCalledWith(second);
     });
 });

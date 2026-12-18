@@ -167,6 +167,20 @@ describe("assistantHealth", () => {
         expect(health.lastTestAt).toBe(NOW - 10_000);
     });
 
+    it("collapses several numbers of the same assistant into one WhatsApp channel", () => {
+        const health = assistantHealth(
+            agent(),
+            [
+                integration({ id: "int_a", kind: "whatsapp", configuration: { phone: "5521973900086" } }),
+                integration({ id: "int_b", kind: "whatsapp", configuration: { phone: "+5511999999999" } }),
+            ],
+            undefined,
+        );
+
+        expect(health.channels).toEqual([{ kind: "whatsapp", connected: true }]);
+        expect(health.kind).toBe("live");
+    });
+
     it("collapses integrations by channel kind in whatsapp, site, element order", () => {
         const health = assistantHealth(
             agent(),

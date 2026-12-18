@@ -24,6 +24,15 @@ export const channels = {
     manage: "Gerenciar",
     details: "Detalhes",
     addOtherNumber: "Outro número",
+    pendingConnection: "Conexão não concluída",
+    continueConnection: "Continuar",
+    discardConnection: "Descartar",
+    changeAssistant: "Assistente deste número",
+    changeAssistantEffect:
+        "As conversas em andamento deste número passam para {assistant}.",
+    changeAssistantEffectNone:
+        "As conversas em andamento passam para a fila de {department}.",
+    disconnectOthersKeep: "Os outros números continuam funcionando.",
     whatsappHint: "Você pode adicionar outros números quando quiser.",
     siteName: "Site (Chat web)",
     siteActive: "Ativo no site",

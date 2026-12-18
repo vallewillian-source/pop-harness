@@ -3,6 +3,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import type { Agent } from "../../api/agents";
 import { setLocale } from "../../i18n";
 import { whatsapp as ptBRWhatsapp } from "../../i18n/pt-BR/whatsapp";
+import { channels as ptBRChannels } from "../../i18n/pt-BR/channels";
 import type { WhatsappConnection } from "./channelData";
 import { DisconnectDialog } from "./DisconnectDialog";
 
@@ -90,6 +91,15 @@ describe("DisconnectDialog title", () => {
         expect(
             screen.getByText("To answer again, you will need to scan a new QR code on the phone."),
         ).toBeInTheDocument();
+    });
+
+    it("says the other numbers keep working in both locales", () => {
+        mount(connection("5521973900086"));
+        expect(screen.getByText("The other numbers keep working.")).toBeInTheDocument();
+
+        act(() => setLocale("pt-BR"));
+        mount(connection("5521973900086"));
+        expect(screen.getAllByText(ptBRChannels.disconnectOthersKeep).length).toBeGreaterThan(0);
     });
 
     it("shows the assistant-less bullet in Brazilian Portuguese", () => {
