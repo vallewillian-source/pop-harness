@@ -89,6 +89,7 @@ index|ux_flow_revisions_number|flow_revisions|CREATE UNIQUE INDEX ux_flow_revisi
 index|ux_flows_org_id|flows|CREATE UNIQUE INDEX ux_flows_org_id ON flows (org_id, id)
 index|ux_flows_slug|flows|CREATE UNIQUE INDEX ux_flows_slug ON flows (org_id, slug)
 index|ux_inbox_external|inbox|CREATE UNIQUE INDEX ux_inbox_external ON inbox (integration_id, external_message_id)
+index|ux_integrations_whatsapp_connected_phone|integrations|CREATE UNIQUE INDEX ux_integrations_whatsapp_connected_phone ON integrations ( CASE WHEN json_valid(config_json) THEN CASE WHEN json_type(config_json, '$.phone') = 'text' THEN NULLIF(trim(json_extract(config_json, '$.phone')), '') END END ) WHERE kind = 'whatsapp' AND status <> 'archived' AND connection_state = 'connected' AND CASE WHEN json_valid(config_json) THEN CASE WHEN json_type(config_json, '$.phone') = 'text' THEN NULLIF(trim(json_extract(config_json, '$.phone')), '') END END IS NOT NULL
 index|ux_knowledge_groups_name|knowledge_groups|CREATE UNIQUE INDEX ux_knowledge_groups_name ON knowledge_groups (org_id, lower(name))
 index|ux_knowledge_groups_org_id|knowledge_groups|CREATE UNIQUE INDEX ux_knowledge_groups_org_id ON knowledge_groups (org_id, id)
 index|ux_matrix_failures_org_message|matrix_failures|CREATE UNIQUE INDEX ux_matrix_failures_org_message ON matrix_failures (org_id, message_id)

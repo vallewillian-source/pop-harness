@@ -20,10 +20,11 @@ use poph_types::{AgentId, ConversationId, IntegrationId, MessageId, OrgId};
 mod seed;
 
 const MIGRATION: &str = "0037_message_reactions";
-const TARGET_VERSION: u32 = 40;
+const TARGET_VERSION: u32 = 41;
 const PEER: &str = "5511000000000";
 const OTHER_PEER: &str = "5511999990000";
 const PHONE: &str = "5511000000000";
+const SECOND_PHONE: &str = "5511988887777";
 
 struct Scenario {
     folder: PathBuf,
@@ -104,22 +105,18 @@ fn prepare(store: &Store, slug: &str, phone: &str) -> Ready {
         .expect("creates the agent")
         .id;
     let admin = store
-        .create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned())
+        .create_integration_with_config(
+            org,
+            agent,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            serde_json::json!({ "phone": phone }),
+            None,
+        )
         .expect("creates the integration");
     let integration: IntegrationId = admin.id.parse().expect("integration id");
     store
-        .update_integration(
-            org,
-            agent,
-            integration,
-            IntegrationChange {
-                version: admin.version,
-                status: None,
-                state: Some("connected"),
-                configuration: Some(&serde_json::json!({ "phone": phone })),
-                secrets: None,
-            },
-        )
+        .connect_integration_with_phone(org, integration, phone)
         .expect("connects the integration");
     Ready {
         org,
@@ -839,27 +836,18 @@ fn same_external_id_stays_separate_across_chats_integrations_and_orgs() {
     );
 
     let second = store
-        .create_integration(
+        .create_integration_with_config(
             ready.org,
             ready.agent,
             "whatsapp".to_owned(),
             "active".to_owned(),
+            serde_json::json!({ "phone": SECOND_PHONE }),
+            None,
         )
         .expect("creates the second integration");
     let second_integration: IntegrationId = second.id.parse().expect("second integration id");
     store
-        .update_integration(
-            ready.org,
-            ready.agent,
-            second_integration,
-            IntegrationChange {
-                version: second.version,
-                status: None,
-                state: Some("connected"),
-                configuration: Some(&serde_json::json!({ "phone": PHONE })),
-                secrets: None,
-            },
-        )
+        .connect_integration_with_phone(ready.org, second_integration, SECOND_PHONE)
         .expect("connects the second integration");
     let same_org = device_with(
         store,
@@ -891,7 +879,7 @@ fn same_external_id_stays_separate_across_chats_integrations_and_orgs() {
     );
     assert_eq!(totals(&view(store, ready.org, chat_a.id, message_a.id)), 1);
 
-    let other_ready = prepare(store, "isolation-2", PHONE);
+    let other_ready = prepare(store, "isolation-2", SECOND_PHONE);
     let other_chat = conversation(store, &other_ready, PEER);
     let other_message = device(store, &other_ready, PEER, "MSG-SAME").message;
     React::new(
@@ -2757,10 +2745,10 @@ fn seed_self_fixture_refuses_a_foreign_peer_text_or_existing_content() {
     let error = seed::run_with(&wrong_text, paths.clone()).expect_err("refuses other content");
     assert!(error.contains("already holds other content"), "{error}");
 
-    let other = prepare(store, "seed-other", PHONE);
+    let other = prepare(store, "seed-other", SECOND_PHONE);
     let other_org = other.org.to_string();
     let other_integration = other.integration.to_string();
-    let other_conversation = conversation(store, &other, PEER);
+    let other_conversation = conversation(store, &other, SECOND_PHONE);
     store
         .messages()
         .write(
@@ -2781,7 +2769,7 @@ fn seed_self_fixture_refuses_a_foreign_peer_text_or_existing_content() {
     let other_args = vec![
         other_org,
         other_integration,
-        PEER.to_owned(),
+        SECOND_PHONE.to_owned(),
         "MSG-SEED-2".to_owned(),
         nonce.to_owned(),
     ];

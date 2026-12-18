@@ -2087,7 +2087,7 @@ async fn recreate_waits_for_top_level_fetch_shape_to_vanish() {
 async fn disconnect_unrelated_error_keeps_error_mapping() {
     let c = Scenario::new("disconnect-busy").await;
     c.store
-        .set_integration_connection_state(c.org, c.integration, "connected")
+        .connect_integration_with_phone(c.org, c.integration, OWNER_PHONE)
         .expect("sets the connected state");
     c.evo.with(|e| {
         e.fail_on_logout = Some((400, "instance is busy".to_owned()));

@@ -207,6 +207,11 @@ pub const HARNESS_MIGRATIONS: &[Migration] = &[
         name: "0040_agent_avatars",
         sql: include_str!("../migrations/harness/0040_agent_avatars.sql"),
     },
+    Migration {
+        version: 41,
+        name: "0041_whatsapp_unique_phone",
+        sql: include_str!("../migrations/harness/0041_whatsapp_unique_phone.sql"),
+    },
 ];
 
 pub const RAG_MIGRATIONS: &[Migration] = &[];

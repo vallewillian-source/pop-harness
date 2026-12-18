@@ -399,3 +399,37 @@ and hidden agent per org, `slug = 'no-assistant'`, the same device the internal 
 
 The anchor rules and the schema are in [`data.md`](../reference/data.md); the routes at the org level and the JSON
 mapping follow in [`api.md`](../reference/api.md) with the API task of the same feature.
+
+### D-38 — One connected WhatsApp integration per phone number (18/12/2026, maintainer)
+The maintainer approved D3 of the multiple WhatsApp numbers plan on 2026-12-18 (owner answer `e7436`): the
+Harness moves from schema 40 to **schema 41** with a migration and a partial unique index, and every promotion to
+`connection_state = 'connected'` goes through the guarded phone claim transition. The decision was taken after
+two correction rounds found a holder reversal through concurrent connected promotions; the database index is
+now the second line of defence behind the store guard.
+
+- **Scope is the whole server.** `0041_whatsapp_unique_phone` creates
+  `ux_integrations_whatsapp_connected_phone` on `integrations` for `kind = 'whatsapp'`, `status <> 'archived'` and
+  `connection_state = 'connected'`, keyed by the normalized text `config_json.phone` (`json_valid`, `json_type`
+  and `trim`/`NULLIF`). The uniqueness applies across all organizations; rows without a phone, with an empty or
+  malformed phone, or disconnected/archived rows do not collide. The migration does not clean or deduplicate
+  existing data: a database that already holds two conflicting connected rows fails the migration and needs
+  manual treatment.
+- **One guarded promotion path.** Webhook `CONNECTION_UPDATE` connected, `GET …/whatsapp/state` when Evolution
+  reports `open` and `POST …/whatsapp/qrcode` with the instance already open all use the same token-guarded store
+  transition (`connect_integration`): it captures the integration token (`updated_at`, `version`), resolves the
+  observed owner phone with fallback to the retained `config_json.phone`, checks the holder in the same write
+  transaction and writes `connected` only on `Claimed`. `InUse` records `pairing_rejection` and persists
+  `disconnected`; a stale transition is discarded without writing. A unique index conflict during a race follows
+  the same `InUse` rejection instead of returning an error or leaving a second connected row.
+- **No direct connected write remains.** `set_integration_connection_state`, `update_integration` and
+  `update_org_integration` refuse `connected` with a validation error; the API answers with the persisted
+  `connection_state` when Evolution reports `open` but the guarded transition does not leave the channel
+  connected. The public OpenAPI contract is unchanged in MWA-02.
+- **MWA-03 still owns refusal and recovery.** Evolution logout/delete and instance wait, audit, the boot
+  report-only arbitration, the `409 whatsapp_number_in_use` pre-check, inbound/reaction/device guards, the
+  `rejection` JSON field and Console/OpenAPI regeneration remain in MWA-03; it reuses the guarded transition and
+  must not add another direct connected write path. Installing schema 41 requires backup and restore of both
+  the database and the previous binary.
+
+The schema and index are in [`data.md`](../reference/data.md); the Evolution behaviour is in
+[`whatsapp-evolution.md`](../guides/whatsapp-evolution.md).

@@ -1,7 +1,10 @@
 use crate::{
     Store,
     error::{StoreError, TransitionOutcome},
-    model::Page,
+    model::{
+        ClaimOutcome, ConnectOutcome, ConnectionToken, Holder, PAIRING_REJECTION_FIELD, Page,
+        PairingRejection, pairing_rejection_from_config,
+    },
     repos::{RESERVED_AGENT_SLUGS, column_id, ensure_no_assistant_anchor},
 };
 use poph_types::{AgentId, DepartmentId, DomainError, IntegrationId, OrgId};
@@ -34,6 +37,7 @@ pub struct AdminIntegration {
     pub has_assistant: bool,
     pub has_secret: bool,
     pub configuration: Value,
+    pub pairing_rejection: Option<PairingRejection>,
     pub encrypted_secrets: Option<Vec<u8>>,
 }
 
@@ -49,6 +53,7 @@ impl std::fmt::Debug for AdminIntegration {
             .field("has_assistant", &self.has_assistant)
             .field("has_secret", &self.has_secret)
             .field("configuration", &self.configuration)
+            .field("pairing_rejection", &self.pairing_rejection)
             .field(
                 "encrypted_secrets",
                 &self.encrypted_secrets.as_ref().map(|_| "…"),
@@ -64,6 +69,7 @@ pub struct WhatsAppIntegration {
     pub agent_id: AgentId,
     pub status: String,
     pub config_json: Value,
+    pub pairing_rejection: Option<PairingRejection>,
 }
 
 fn whatsapp_row(r: &Row<'_>) -> rusqlite::Result<WhatsAppIntegration> {
@@ -72,6 +78,8 @@ fn whatsapp_row(r: &Row<'_>) -> rusqlite::Result<WhatsAppIntegration> {
     let agent_id: String = r.get(2)?;
     let status: String = r.get(3)?;
     let configuration: String = r.get(4)?;
+    let config_json: Value =
+        serde_json::from_str(&configuration).unwrap_or_else(|_| Value::Object(Default::default()));
     Ok(WhatsAppIntegration {
         org_id: org_id.parse().map_err(|error: DomainError| {
             rusqlite::Error::FromSqlConversionFailure(
@@ -95,13 +103,15 @@ fn whatsapp_row(r: &Row<'_>) -> rusqlite::Result<WhatsAppIntegration> {
             )
         })?,
         status,
-        config_json: serde_json::from_str(&configuration)
-            .unwrap_or_else(|_| Value::Object(Default::default())),
+        pairing_rejection: pairing_rejection_from_config(&config_json),
+        config_json,
     })
 }
 
 fn row(r: &Row<'_>) -> rusqlite::Result<AdminIntegration> {
     let configuration: String = r.get(7)?;
+    let configuration: Value =
+        serde_json::from_str(&configuration).unwrap_or_else(|_| Value::Object(Default::default()));
     Ok(AdminIntegration {
         id: r.get(0)?,
         agent_id: column_id(r, 1)?,
@@ -111,8 +121,8 @@ fn row(r: &Row<'_>) -> rusqlite::Result<AdminIntegration> {
         version: r.get::<_, i64>(5)? as u64,
         has_assistant: r.get(8)?,
         has_secret: r.get(6)?,
-        configuration: serde_json::from_str(&configuration)
-            .unwrap_or_else(|_| Value::Object(Default::default())),
+        pairing_rejection: pairing_rejection_from_config(&configuration),
+        configuration,
         encrypted_secrets: r.get(9)?,
     })
 }
@@ -309,6 +319,9 @@ impl Store {
             configuration,
             secrets,
         } = change;
+        if let Some(value) = state {
+            reject_connected_state(value)?;
+        }
         let status = status.map(str::to_owned);
         let state = state.map(str::to_owned);
         let configuration = configuration.map(|value| value.to_string());
@@ -415,7 +428,8 @@ impl Store {
                 "SELECT i.agent_id, i.kind, i.status, a.slug NOT IN (?3, ?4),
                         CASE WHEN json_valid(i.config_json)
                                   AND json_type(i.config_json, '$.department_id') = 'text'
-                             THEN json_extract(i.config_json, '$.department_id') END
+                             THEN json_extract(i.config_json, '$.department_id') END,
+                        i.config_json
                  FROM integrations i
                  JOIN agents a ON a.org_id = i.org_id AND a.id = i.agent_id
                  WHERE i.org_id = ?1 AND i.id = ?2",
@@ -432,6 +446,7 @@ impl Store {
                         r.get::<_, String>(2)?,
                         r.get::<_, bool>(3)?,
                         r.get::<_, Option<String>>(4)?,
+                        r.get::<_, String>(5)?,
                     ))
                 },
             )
@@ -440,7 +455,9 @@ impl Store {
         })?;
         match found {
             None => Ok(None),
-            Some((agent, kind, status, has_assistant, department)) => {
+            Some((agent, kind, status, has_assistant, department, configuration)) => {
+                let configuration: Value = serde_json::from_str(&configuration)
+                    .unwrap_or_else(|_| Value::Object(Default::default()));
                 Ok(Some(crate::model::ChannelIntegration {
                     id: integration,
                     agent_id: agent.parse::<AgentId>()?,
@@ -448,6 +465,7 @@ impl Store {
                     department_id: department.and_then(|text| text.parse::<DepartmentId>().ok()),
                     kind,
                     status,
+                    pairing_rejection: pairing_rejection_from_config(&configuration),
                 }))
             }
         }
@@ -459,6 +477,7 @@ impl Store {
         integration: IntegrationId,
         state: &str,
     ) -> TransitionOutcome<bool> {
+        reject_connected_state(state)?;
         let now = self.now();
         let org_text = org.to_string();
         let integration_text = integration.to_string();
@@ -466,7 +485,8 @@ impl Store {
         self.write(move |conn| {
             let changed = conn
                 .execute(
-                    "UPDATE integrations SET connection_state = ?3, updated_at = ?4
+                    "UPDATE integrations SET connection_state = ?3,
+                            updated_at = CASE WHEN updated_at >= ?4 THEN updated_at + 1 ELSE ?4 END
                       WHERE org_id = ?1 AND id = ?2",
                     params![org_text, integration_text, state, now],
                 )
@@ -475,20 +495,129 @@ impl Store {
         })
     }
 
-    pub fn set_integration_phone(
+    pub fn claim_integration_phone(
         &self,
         org: OrgId,
         integration: IntegrationId,
-        phone: &str,
-    ) -> TransitionOutcome<bool> {
-        let phone = phone.trim();
-        if phone.is_empty() {
-            return Ok(false);
+        digits: &str,
+    ) -> TransitionOutcome<ClaimOutcome> {
+        let digits = normalized_digits(digits)?;
+        let now = self.now();
+        let integration_text = integration.to_string();
+        self.write(move |conn| {
+            match transition_phone(
+                conn,
+                org,
+                &integration_text,
+                Some(&digits),
+                now,
+                ClaimMode::ClaimOnly,
+                None,
+            )? {
+                ConnectOutcome::Connected(Some(outcome)) => Ok(outcome),
+                other => Err(StoreError::Internal(format!(
+                    "unexpected claim transition outcome: {other:?}"
+                ))),
+            }
+        })
+    }
+
+    pub fn connect_integration_with_phone(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+        digits: &str,
+    ) -> TransitionOutcome<ClaimOutcome> {
+        let digits = normalized_digits(digits)?;
+        let now = self.now();
+        let integration_text = integration.to_string();
+        self.write(move |conn| {
+            match transition_phone(
+                conn,
+                org,
+                &integration_text,
+                Some(&digits),
+                now,
+                ClaimMode::Connect,
+                None,
+            )? {
+                ConnectOutcome::Connected(Some(outcome)) => Ok(outcome),
+                other => Err(StoreError::Internal(format!(
+                    "unexpected connect transition outcome: {other:?}"
+                ))),
+            }
+        })
+    }
+
+    pub fn connection_token(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+    ) -> TransitionOutcome<Option<ConnectionToken>> {
+        let org_text = org.to_string();
+        let integration_text = integration.to_string();
+        self.read(move |conn| {
+            conn.query_row(
+                "SELECT updated_at, version FROM integrations WHERE org_id = ?1 AND id = ?2",
+                params![org_text, integration_text],
+                |row| {
+                    Ok(ConnectionToken {
+                        updated_at: row.get(0)?,
+                        version: row.get::<_, i64>(1)? as u64,
+                    })
+                },
+            )
+            .optional()
+            .map_err(StoreError::from)
+        })
+    }
+
+    pub fn connect_integration(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+        expected: ConnectionToken,
+        observed_digits: Option<&str>,
+    ) -> TransitionOutcome<ConnectOutcome> {
+        let observed = observed_digits
+            .map(|raw| raw.chars().filter(char::is_ascii_digit).collect::<String>())
+            .filter(|digits| !digits.is_empty());
+        let now = self.now();
+        let integration_text = integration.to_string();
+        self.write(move |conn| {
+            transition_phone(
+                conn,
+                org,
+                &integration_text,
+                observed.as_deref(),
+                now,
+                ClaimMode::Connect,
+                Some(expected),
+            )
+        })
+    }
+
+    pub fn phone_holder(
+        &self,
+        digits: &str,
+        except: Option<IntegrationId>,
+    ) -> TransitionOutcome<Option<Holder>> {
+        let digits: String = digits.chars().filter(char::is_ascii_digit).collect();
+        if digits.is_empty() {
+            return Ok(None);
         }
+        let except = except.map(|id| id.to_string());
+        self.read(move |conn| find_holder(conn, &digits, except.as_deref()))
+    }
+
+    pub fn clear_pairing_rejection(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+    ) -> TransitionOutcome<bool> {
         let now = self.now();
         let org_text = org.to_string();
         let integration_text = integration.to_string();
-        let phone = phone.to_owned();
         self.write(move |conn| {
             let current: Option<String> = conn
                 .query_row(
@@ -501,31 +630,347 @@ impl Store {
             let Some(current) = current else {
                 return Ok(false);
             };
-            let mut configuration: Value = serde_json::from_str(&current)
-                .unwrap_or_else(|_| Value::Object(Default::default()));
-            if !configuration.is_object() {
-                configuration = Value::Object(Default::default());
-            }
-            if configuration
-                .get(WHATSAPP_PHONE_FIELD)
-                .and_then(Value::as_str)
-                == Some(phone.as_str())
-            {
+            let mut configuration = configuration_object(&current);
+            let removed = configuration
+                .as_object_mut()
+                .is_some_and(|object| object.remove(PAIRING_REJECTION_FIELD).is_some());
+            if !removed {
                 return Ok(false);
             }
-            if let Some(object) = configuration.as_object_mut() {
-                object.insert(WHATSAPP_PHONE_FIELD.to_owned(), Value::String(phone));
-            }
-            let changed = conn
-                .execute(
-                    "UPDATE integrations SET config_json = ?3, updated_at = ?4
-                      WHERE org_id = ?1 AND id = ?2",
-                    params![org_text, integration_text, configuration.to_string(), now],
-                )
-                .map_err(StoreError::from)?;
-            Ok(changed > 0)
+            persist_claim(
+                conn,
+                &org_text,
+                &integration_text,
+                Some(&configuration),
+                None,
+                now,
+            )
         })
     }
+}
+
+#[derive(Clone, Copy)]
+enum ClaimMode {
+    ClaimOnly,
+    Connect,
+}
+
+fn normalized_digits(raw: &str) -> TransitionOutcome<String> {
+    let digits: String = raw.chars().filter(char::is_ascii_digit).collect();
+    if digits.is_empty() {
+        return Err(StoreError::Domain(DomainError::Validation {
+            field: "phone",
+            reason: "the phone number has no digits".to_owned(),
+        }));
+    }
+    Ok(digits)
+}
+
+fn transition_phone(
+    conn: &Connection,
+    org: OrgId,
+    integration_text: &str,
+    observed_digits: Option<&str>,
+    now: i64,
+    mode: ClaimMode,
+    expected: Option<ConnectionToken>,
+) -> TransitionOutcome<ConnectOutcome> {
+    let org_text = org.to_string();
+    let current: Option<(String, String, i64, u64)> = conn
+        .query_row(
+            "SELECT config_json, connection_state, updated_at, version
+               FROM integrations WHERE org_id = ?1 AND id = ?2",
+            params![&org_text, integration_text],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get::<_, i64>(3)? as u64,
+                ))
+            },
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    let Some((current, current_state, updated_at, version)) = current else {
+        return Err(StoreError::Domain(DomainError::NotFound {
+            entity: "integration",
+            id: integration_text.to_owned(),
+        }));
+    };
+    if let Some(expected) = expected
+        && (updated_at != expected.updated_at || version != expected.version)
+    {
+        return Ok(ConnectOutcome::Stale);
+    }
+    let connect = matches!(mode, ClaimMode::Connect);
+    let mut configuration = configuration_object(&current);
+    let original_configuration = configuration.clone();
+    let digits = match observed_digits {
+        Some(digits) => Some(digits.to_owned()),
+        None if connect => configuration
+            .get(WHATSAPP_PHONE_FIELD)
+            .and_then(Value::as_str)
+            .map(|raw| raw.chars().filter(char::is_ascii_digit).collect::<String>())
+            .filter(|digits| !digits.is_empty()),
+        None => None,
+    };
+    let Some(digits) = digits else {
+        if connect && current_state != "connected" {
+            persist_claim(
+                conn,
+                &org_text,
+                integration_text,
+                None,
+                Some("connected"),
+                now,
+            )?;
+        }
+        return Ok(ConnectOutcome::Connected(None));
+    };
+    if let Some(holder) = find_holder(conn, &digits, Some(integration_text))? {
+        let rejection = PairingRejection::number_in_use(digits, now);
+        let encoded = serde_json::to_value(&rejection).map_err(|error| {
+            StoreError::Internal(format!("could not encode the pairing rejection: {error}"))
+        })?;
+        if let Some(object) = configuration.as_object_mut() {
+            object.insert(PAIRING_REJECTION_FIELD.to_owned(), encoded);
+        }
+        persist_claim(
+            conn,
+            &org_text,
+            integration_text,
+            Some(&configuration),
+            connect.then_some("disconnected"),
+            now,
+        )?;
+        return Ok(ConnectOutcome::Connected(Some(ClaimOutcome::InUse {
+            holder_org: holder.org,
+            holder_integration: holder.integration,
+            holder_agent: holder.agent,
+            same_org: holder.org == org,
+        })));
+    }
+    let already_claimed = configuration
+        .get(WHATSAPP_PHONE_FIELD)
+        .and_then(Value::as_str)
+        == Some(digits.as_str());
+    let has_rejection = configuration.get(PAIRING_REJECTION_FIELD).is_some();
+    if already_claimed && !has_rejection {
+        if connect
+            && current_state != "connected"
+            && let Err(error) = persist_claim(
+                conn,
+                &org_text,
+                integration_text,
+                None,
+                Some("connected"),
+                now,
+            )
+        {
+            if is_unique_violation(&error) {
+                return unique_conflict_in_use(
+                    conn,
+                    org,
+                    integration_text,
+                    &original_configuration,
+                    &digits,
+                    now,
+                    connect,
+                );
+            }
+            return Err(error);
+        }
+        return Ok(ConnectOutcome::Connected(Some(ClaimOutcome::Claimed {
+            changed: false,
+        })));
+    }
+    if let Some(object) = configuration.as_object_mut() {
+        object.insert(
+            WHATSAPP_PHONE_FIELD.to_owned(),
+            Value::String(digits.clone()),
+        );
+        object.remove(PAIRING_REJECTION_FIELD);
+    }
+    match persist_claim(
+        conn,
+        &org_text,
+        integration_text,
+        Some(&configuration),
+        connect.then_some("connected"),
+        now,
+    ) {
+        Ok(_) => Ok(ConnectOutcome::Connected(Some(ClaimOutcome::Claimed {
+            changed: true,
+        }))),
+        Err(error) if is_unique_violation(&error) => unique_conflict_in_use(
+            conn,
+            org,
+            integration_text,
+            &original_configuration,
+            &digits,
+            now,
+            connect,
+        ),
+        Err(error) => Err(error),
+    }
+}
+
+fn reject_connected_state(state: &str) -> TransitionOutcome<()> {
+    if state.trim().eq_ignore_ascii_case("connected") {
+        return Err(StoreError::Domain(DomainError::Validation {
+            field: "connection_state",
+            reason: "connected requires the guarded phone claim transition".to_owned(),
+        }));
+    }
+    Ok(())
+}
+
+fn is_unique_violation(error: &StoreError) -> bool {
+    matches!(
+        error,
+        StoreError::Sqlite(rusqlite::Error::SqliteFailure(failure, _))
+            if failure.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE
+                || failure.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_PRIMARYKEY
+    )
+}
+
+fn unique_conflict_in_use(
+    conn: &Connection,
+    org: OrgId,
+    integration_text: &str,
+    original_configuration: &Value,
+    digits: &str,
+    now: i64,
+    connect: bool,
+) -> TransitionOutcome<ConnectOutcome> {
+    let holder = find_holder(conn, digits, Some(integration_text))?.ok_or_else(|| {
+        StoreError::Internal("unique phone conflict without a connected holder".to_owned())
+    })?;
+    let mut configuration = original_configuration.clone();
+    let rejection = PairingRejection::number_in_use(digits, now);
+    let encoded = serde_json::to_value(&rejection).map_err(|error| {
+        StoreError::Internal(format!("could not encode the pairing rejection: {error}"))
+    })?;
+    if let Some(object) = configuration.as_object_mut() {
+        object.insert(PAIRING_REJECTION_FIELD.to_owned(), encoded);
+    }
+    let org_text = org.to_string();
+    persist_claim(
+        conn,
+        &org_text,
+        integration_text,
+        Some(&configuration),
+        connect.then_some("disconnected"),
+        now,
+    )?;
+    Ok(ConnectOutcome::Connected(Some(ClaimOutcome::InUse {
+        holder_org: holder.org,
+        holder_integration: holder.integration,
+        holder_agent: holder.agent,
+        same_org: holder.org == org,
+    })))
+}
+
+fn configuration_object(raw: &str) -> Value {
+    let parsed: Value =
+        serde_json::from_str(raw).unwrap_or_else(|_| Value::Object(Default::default()));
+    if parsed.is_object() {
+        parsed
+    } else {
+        Value::Object(Default::default())
+    }
+}
+
+fn persist_claim(
+    conn: &Connection,
+    org: &str,
+    integration: &str,
+    configuration: Option<&Value>,
+    connection_state: Option<&str>,
+    now: i64,
+) -> TransitionOutcome<bool> {
+    let changed = match (configuration, connection_state) {
+        (Some(configuration), Some(state)) => conn.execute(
+            "UPDATE integrations SET config_json = ?3, connection_state = ?4,
+                    updated_at = CASE WHEN updated_at >= ?5 THEN updated_at + 1 ELSE ?5 END
+              WHERE org_id = ?1 AND id = ?2",
+            params![org, integration, configuration.to_string(), state, now],
+        ),
+        (Some(configuration), None) => conn.execute(
+            "UPDATE integrations SET config_json = ?3,
+                    updated_at = CASE WHEN updated_at >= ?4 THEN updated_at + 1 ELSE ?4 END
+              WHERE org_id = ?1 AND id = ?2",
+            params![org, integration, configuration.to_string(), now],
+        ),
+        (None, Some(state)) => conn.execute(
+            "UPDATE integrations SET connection_state = ?3,
+                    updated_at = CASE WHEN updated_at >= ?4 THEN updated_at + 1 ELSE ?4 END
+              WHERE org_id = ?1 AND id = ?2",
+            params![org, integration, state, now],
+        ),
+        (None, None) => return Ok(false),
+    }
+    .map_err(StoreError::from)?;
+    Ok(changed > 0)
+}
+
+fn find_holder(
+    conn: &Connection,
+    digits: &str,
+    except: Option<&str>,
+) -> TransitionOutcome<Option<Holder>> {
+    let found = conn
+        .query_row(
+            "SELECT i.org_id, i.id, a.id, a.name, a.slug NOT IN (?3, ?4)
+             FROM integrations i
+             JOIN agents a ON a.org_id = i.org_id AND a.id = i.agent_id
+             WHERE i.kind = 'whatsapp'
+               AND i.status <> 'archived'
+               AND i.connection_state = 'connected'
+               AND CASE
+                       WHEN json_valid(i.config_json)
+                       THEN CASE
+                           WHEN json_type(i.config_json, '$.phone') = 'text'
+                           THEN NULLIF(trim(json_extract(i.config_json, '$.phone')), '')
+                       END
+                   END = ?1
+               AND (?2 IS NULL OR i.id <> ?2)
+             ORDER BY i.org_id, i.id
+             LIMIT 1",
+            params![
+                digits,
+                except,
+                RESERVED_AGENT_SLUGS[0],
+                RESERVED_AGENT_SLUGS[1]
+            ],
+            |row| {
+                Ok((
+                    column_id::<OrgId>(row, 0)?,
+                    column_id::<IntegrationId>(row, 1)?,
+                    column_id::<AgentId>(row, 2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, bool>(4)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    Ok(
+        found.map(|(org, integration, agent, agent_name, has_assistant)| {
+            let (agent, agent_name) = if has_assistant {
+                (Some(agent), Some(agent_name))
+            } else {
+                (None, None)
+            };
+            Holder {
+                org,
+                integration,
+                agent,
+                agent_name,
+            }
+        }),
+    )
 }
 
 struct NewIntegration {

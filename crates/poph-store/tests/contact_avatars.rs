@@ -13,7 +13,7 @@ use poph_store::migrations::HARNESS_MIGRATIONS;
 use poph_store::{
     AVATAR_FAILURE_BACKOFF_MS, AVATAR_LEASE_MS, AvatarAges, AvatarChange, AvatarImage, AvatarKey,
     AvatarLimits, AvatarSource, AvatarStoredHash, Conversation, EVENT_CONVERSATION_AVATAR,
-    IntegrationChange, NewAgent, NewConversation, NewOrg, OrgEvent, Store, file_version,
+    NewAgent, NewConversation, NewOrg, OrgEvent, Store, file_version,
 };
 use poph_types::{AgentId, ConversationId, IntegrationId, OrgId};
 use rusqlite::{Connection, params};
@@ -111,22 +111,18 @@ fn prepare(store: &Store, slug: &str, phone: &str) -> Fixture {
         .expect("creates the agent")
         .id;
     let admin = store
-        .create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned())
+        .create_integration_with_config(
+            org,
+            agent,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            serde_json::json!({ "phone": phone }),
+            None,
+        )
         .expect("creates the integration");
     let integration: IntegrationId = admin.id.parse().expect("integration id");
     store
-        .update_integration(
-            org,
-            agent,
-            integration,
-            IntegrationChange {
-                version: admin.version,
-                status: None,
-                state: Some("connected"),
-                configuration: Some(&serde_json::json!({ "phone": phone })),
-                secrets: None,
-            },
-        )
+        .connect_integration_with_phone(org, integration, phone)
         .expect("connects the integration");
     Fixture {
         org,
@@ -1141,27 +1137,18 @@ fn org_and_integration_isolation_with_separate_rows_and_folders() {
     let first = prepare(store, "iso-a", PHONE);
     let second = prepare(store, "iso-b", PHONE);
     let admin = store
-        .create_integration(
+        .create_integration_with_config(
             first.org,
             first.agent,
             "whatsapp".to_owned(),
             "active".to_owned(),
+            serde_json::json!({ "phone": PHONE }),
+            None,
         )
         .expect("integration");
     let second_integration: IntegrationId = admin.id.parse().expect("integration id");
     store
-        .update_integration(
-            first.org,
-            first.agent,
-            second_integration,
-            IntegrationChange {
-                version: admin.version,
-                status: None,
-                state: Some("connected"),
-                configuration: Some(&serde_json::json!({ "phone": PHONE })),
-                secrets: None,
-            },
-        )
+        .connect_integration_with_phone(first.org, second_integration, PHONE)
         .expect("connects");
     let first_conversation = conversation(store, &first, PEER);
     let sibling_conversation = conversation_in(

@@ -6,7 +6,69 @@ use poph_types::{
     RevisionId, StepStatus, TurnId,
 };
 
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
 use crate::error::{StoreError, TransitionOutcome};
+
+pub const PAIRING_REJECTION_FIELD: &str = "pairing_rejection";
+pub const PAIRING_REJECTION_CODE_NUMBER_IN_USE: &str = "number_in_use";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PairingRejection {
+    pub code: String,
+    pub phone: String,
+    pub at: i64,
+}
+
+impl PairingRejection {
+    pub fn number_in_use(phone: impl Into<String>, at: i64) -> Self {
+        Self {
+            code: PAIRING_REJECTION_CODE_NUMBER_IN_USE.to_owned(),
+            phone: phone.into(),
+            at,
+        }
+    }
+}
+
+pub fn pairing_rejection_from_config(configuration: &Value) -> Option<PairingRejection> {
+    configuration
+        .get(PAIRING_REJECTION_FIELD)
+        .and_then(|value| serde_json::from_value(value.clone()).ok())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClaimOutcome {
+    Claimed {
+        changed: bool,
+    },
+    InUse {
+        holder_org: OrgId,
+        holder_integration: IntegrationId,
+        holder_agent: Option<AgentId>,
+        same_org: bool,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConnectionToken {
+    pub updated_at: i64,
+    pub version: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConnectOutcome {
+    Stale,
+    Connected(Option<ClaimOutcome>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Holder {
+    pub org: OrgId,
+    pub integration: IntegrationId,
+    pub agent: Option<AgentId>,
+    pub agent_name: Option<String>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -1580,6 +1642,7 @@ pub struct ChannelIntegration {
     pub department_id: Option<DepartmentId>,
     pub kind: String,
     pub status: String,
+    pub pairing_rejection: Option<PairingRejection>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

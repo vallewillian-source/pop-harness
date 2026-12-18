@@ -128,7 +128,7 @@ fn create_integration(
         .expect("creates the integration");
     let integration: IntegrationId = admin.id.parse().expect("integration id");
     store
-        .set_integration_connection_state(org, integration, "connected")
+        .connect_integration_with_phone(org, integration, phone)
         .expect("connects the integration");
     integration
 }

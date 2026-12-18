@@ -37,3 +37,4 @@
 38|0038_contact_avatars
 39|0039_attachment_storage
 40|0040_agent_avatars
+41|0041_whatsapp_unique_phone

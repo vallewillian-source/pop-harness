@@ -6,7 +6,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
 };
 use poph_evolution::{ATTACHMENT_CAP, EvolutionClient, EvolutionError};
-use poph_store::AdminIntegration;
+use poph_store::{AdminIntegration, ClaimOutcome, ConnectOutcome};
 use poph_types::{AgentId, IntegrationId, OrgId};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -16,7 +16,8 @@ use crate::{
     auth::Identity,
     error::{ApiError, id_from_url as parse_path_id},
     evolution::{
-        EvolutionChannel, Registration, WhatsAppResolver, effective_instance_name, register_webhook,
+        EvolutionChannel, Registration, WhatsAppResolver, effective_instance_name, guard_connected,
+        register_webhook,
     },
     state::ServerState,
 };
@@ -172,6 +173,23 @@ fn write_state(e: &ServerState, target: &Target, state: &str) -> Result<(), ApiE
     Ok(())
 }
 
+fn persisted_connection_state(
+    e: &ServerState,
+    target: &Target,
+    outcome: &ConnectOutcome,
+) -> Result<String, ApiError> {
+    match outcome {
+        ConnectOutcome::Stale => Ok(e
+            .store
+            .get_org_integration(target.org, target.id)?
+            .connection_state),
+        ConnectOutcome::Connected(Some(ClaimOutcome::InUse { .. })) => {
+            Ok("disconnected".to_owned())
+        }
+        ConnectOutcome::Connected(_) => Ok("connected".to_owned()),
+    }
+}
+
 pub(crate) fn evolution_error(error: EvolutionError, operation: &str) -> ApiError {
     match error {
         EvolutionError::Network(_) => ApiError::new(
@@ -320,16 +338,17 @@ pub async fn qrcode(
     let resolver = e.whatsapp_resolver();
     let previous_state = target.integration.connection_state.clone();
     if optional_state(&target.client).await.as_deref() == Some("open") {
-        write_state(&e, &target, "connected")?;
-        let phone = target.client.owner_phone().await;
+        let guarded =
+            guard_connected(&e.store, target.org, target.id, Some(&target.client)).await?;
+        let persisted = persisted_connection_state(&e, &target, &guarded.outcome)?;
         return Ok(Json(json!({
             "integration_id": target.id(),
             "instance": target.instance,
             "state": "open",
-            "connection_state": "connected",
+            "connection_state": persisted,
             "qrcode": Value::Null,
             "pairing_code": Value::Null,
-            "phone": phone,
+            "phone": guarded.phone,
             "inbound": inbound_state(&resolver, &target.channel),
         })));
     }
@@ -466,6 +485,19 @@ pub async fn status(
         Err(error) => return Err(evolution_error(error, "state")),
     };
     let normalized = connection_state(&raw);
+    if normalized == "connected" {
+        let guarded =
+            guard_connected(&e.store, target.org, target.id, Some(&target.client)).await?;
+        let persisted = persisted_connection_state(&e, &target, &guarded.outcome)?;
+        return Ok(Json(json!({
+            "integration_id": target.id(),
+            "instance": target.instance,
+            "state": raw,
+            "connection_state": persisted,
+            "phone": guarded.phone,
+            "inbound": inbound,
+        })));
+    }
     write_state(&e, &target, normalized)?;
     let phone = target.client.owner_phone().await;
     Ok(Json(json!({

@@ -133,8 +133,14 @@ is not configured (no `webhook_base_url`, no client or no secret), pairing conti
 carries `inbound: "not_configured"` instead of `ready`.
 
 **Connected number.** The number Evolution reports for the linked device (`ownerJid`) is mirrored into the
-integration configuration as `phone` (digits only) when the webhook reports `connected`, and at startup for
-an instance that is already open. The lookup is scoped to the integration's instance with
+integration configuration as `phone` (digits only) when the webhook reports `connected`, when `state` reports
+`open`, when `qrcode` finds the instance already open, and at startup for an instance that is already open.
+Every promotion to `connected` is a guarded write in `poph-store`: it checks the holder across all orgs, falls
+back to the retained `config.json.phone` when the owner lookup is empty, and discards a stale connected
+transition whose token changed while the number was being resolved; a held number leaves the integration
+`disconnected` with `pairing_rejection` instead of creating a second connected channel. Schema 41 adds the
+partial unique index `ux_integrations_whatsapp_connected_phone` as the database second line of defence. The
+lookup is scoped to the integration's instance with
 `GET /instance/fetchInstances?instanceName=<instance>`, with the instance name URL-encoded; an element
 without a name is accepted only when the response has exactly one element, and several unnamed elements leave
 the number unknown. `state` and `qrcode` keep answering `phone` live; the Console surfaces

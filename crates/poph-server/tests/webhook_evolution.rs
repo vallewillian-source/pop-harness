@@ -1,12 +1,15 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
+use argon2::Argon2;
+use argon2::password_hash::{PasswordHasher, SaltString};
 use axum::Json;
 use axum::Router;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient, SECRET_HEADER};
@@ -19,16 +22,18 @@ use poph_server::evolution::{
 use poph_store::{
     FilterConversations, IntegrationChange, NewAgent, NewDepartment, NewOrg, Page, Store,
 };
-use poph_types::config::{EvolutionConfig, EvolutionInstanceConfig};
+use poph_types::config::{EvolutionConfig, EvolutionInstanceConfig, GlobalTokenConfig};
 use poph_types::{AgentId, DepartmentId, HarnessConfig, IntegrationId, MessageId, OrgId, Secret};
-use reqwest::Client;
+use rand_core::OsRng;
+use reqwest::{Client, Method};
 use serde_json::{Value, json};
-use tokio::sync::oneshot;
+use tokio::sync::{Semaphore, oneshot};
 use tracing_subscriber::fmt::MakeWriter;
 
 const WEBHOOK_SECRET: &str = "segredo-webhook-teste-hr26b";
 const EVOLUTION_KEY: &str = "chave-evo-teste-123";
 const PHONE: &str = "5511999990000";
+const ADMIN_TOKEN: &str = "pophg_mwa02-admin";
 const PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
 #[derive(Clone)]
@@ -1669,10 +1674,22 @@ async fn org_without_module_keeps_discarding_from_me() {
 const CIPHER_TEST_VALUE: &str = "wa02-test-cipher-key";
 
 type CapturedWebhookCalls = Arc<Mutex<Vec<(String, Option<String>, Value)>>>;
+type FakeOwners = Arc<Mutex<HashMap<String, String>>>;
+type FakeOpenInstances = Arc<Mutex<HashMap<String, ()>>>;
+type FakeGates = Arc<Mutex<HashMap<String, Arc<FakeGate>>>>;
+
+struct FakeGate {
+    arrived: Semaphore,
+    release: Semaphore,
+    hold_once: AtomicBool,
+}
 
 #[derive(Clone)]
 struct FakeWebhookCapture {
     calls: CapturedWebhookCalls,
+    owners: FakeOwners,
+    open_instances: FakeOpenInstances,
+    gates: FakeGates,
 }
 
 async fn capture_set_webhook(
@@ -1698,12 +1715,79 @@ async fn capture_set_webhook(
     (StatusCode::OK, Json(json!({"ok": true})))
 }
 
-async fn start_fake_evolution_capturing() -> (String, CapturedWebhookCalls) {
+async fn fake_owner_phone(
+    State(fake): State<FakeWebhookCapture>,
+    Query(query): Query<HashMap<String, String>>,
+) -> (StatusCode, Json<Value>) {
+    let Some(instance) = query.get("instanceName") else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({"message": "missing instanceName"})),
+        );
+    };
+    let owner = fake.owners.lock().unwrap().get(instance).cloned();
+    let gate = fake.gates.lock().unwrap().get(instance).cloned();
+    let Some(owner) = owner else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({"message": "unknown instance"})),
+        );
+    };
+    if let Some(gate) = gate
+        && gate.hold_once.swap(false, Ordering::SeqCst)
+    {
+        gate.arrived.add_permits(1);
+        let _ = gate.release.acquire().await;
+    }
+    (
+        StatusCode::OK,
+        Json(json!([{
+            "name": instance,
+            "ownerJid": format!("{owner}@s.whatsapp.net"),
+        }])),
+    )
+}
+
+async fn fake_connection_state(
+    State(fake): State<FakeWebhookCapture>,
+    Path(instance): Path<String>,
+) -> (StatusCode, Json<Value>) {
+    if fake.open_instances.lock().unwrap().contains_key(&instance) {
+        (
+            StatusCode::OK,
+            Json(json!({"instance": {"instanceName": instance, "state": "open"}})),
+        )
+    } else {
+        (
+            StatusCode::NOT_FOUND,
+            Json(json!({"message": "unknown instance"})),
+        )
+    }
+}
+
+async fn start_fake_evolution_capturing() -> (
+    String,
+    CapturedWebhookCalls,
+    FakeOwners,
+    FakeOpenInstances,
+    FakeGates,
+) {
     let calls = Arc::new(Mutex::new(Vec::new()));
+    let owners: FakeOwners = Arc::new(Mutex::new(HashMap::new()));
+    let open_instances: FakeOpenInstances = Arc::new(Mutex::new(HashMap::new()));
+    let gates: FakeGates = Arc::new(Mutex::new(HashMap::new()));
     let router = Router::new()
         .route("/webhook/set/{instance}", post(capture_set_webhook))
+        .route("/instance/fetchInstances", get(fake_owner_phone))
+        .route(
+            "/instance/connectionState/{instance}",
+            get(fake_connection_state),
+        )
         .with_state(FakeWebhookCapture {
             calls: Arc::clone(&calls),
+            owners: Arc::clone(&owners),
+            open_instances: Arc::clone(&open_instances),
+            gates: Arc::clone(&gates),
         });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -1714,7 +1798,13 @@ async fn start_fake_evolution_capturing() -> (String, CapturedWebhookCalls) {
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
-    (format!("http://{address}"), calls)
+    (
+        format!("http://{address}"),
+        calls,
+        owners,
+        open_instances,
+        gates,
+    )
 }
 
 struct DbScenario {
@@ -1730,6 +1820,9 @@ struct DbScenario {
     evolution_url: String,
     cipher: CipherKey,
     captured: CapturedWebhookCalls,
+    owners: FakeOwners,
+    open_instances: FakeOpenInstances,
+    gates: FakeGates,
     disable: Option<oneshot::Sender<()>>,
 }
 
@@ -1764,7 +1857,8 @@ impl DbScenario {
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(folder.join("dados")).expect("data folder");
 
-        let (evolution_url, captured) = start_fake_evolution_capturing().await;
+        let (evolution_url, captured, owners, open_instances, gates) =
+            start_fake_evolution_capturing().await;
 
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
@@ -1774,6 +1868,15 @@ impl DbScenario {
             webhook_base_url: webhook_base_url.map(str::to_owned),
             instances: Vec::new(),
         });
+        let salt = SaltString::generate(&mut OsRng);
+        let hash = Argon2::default()
+            .hash_password(ADMIN_TOKEN.as_bytes(), &salt)
+            .expect("hashes the admin token")
+            .to_string();
+        config.admin.global_tokens = vec![GlobalTokenConfig {
+            label: "mwa02".to_owned(),
+            hash,
+        }];
         config.validate().expect("valid configuration");
 
         let store = Arc::new(Store::open(&config).expect("opens the database"));
@@ -1868,6 +1971,9 @@ impl DbScenario {
             evolution_url,
             cipher,
             captured,
+            owners,
+            open_instances,
+            gates,
             disable: Some(disable),
         };
         scenario.wait_until_up().await;
@@ -1921,6 +2027,30 @@ impl DbScenario {
             .expect("webhook response");
         let status = response.status();
         let raw = response.text().await.expect("response body");
+        let body = serde_json::from_str(&raw).unwrap_or(Value::Null);
+        Response { status, body, raw }
+    }
+
+    async fn admin(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+        if_match: Option<u64>,
+    ) -> Response {
+        let mut request = self
+            .client
+            .request(method, format!("{}{path}", self.base))
+            .bearer_auth(ADMIN_TOKEN);
+        if let Some(version) = if_match {
+            request = request.header("If-Match", version.to_string());
+        }
+        if let Some(value) = body {
+            request = request.json(&value);
+        }
+        let response = request.send().await.expect("admin HTTP request");
+        let status = response.status();
+        let raw = response.text().await.unwrap_or_default();
         let body = serde_json::from_str(&raw).unwrap_or(Value::Null);
         Response { status, body, raw }
     }
@@ -2604,10 +2734,729 @@ async fn connected_number_is_mirrored_into_the_integration_without_bumping_versi
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn reconnect_with_a_holders_number_keeps_the_holder_unchanged() {
+    let c = DbScenario::new("reconnect-holder", Some("http://harness.test")).await;
+    let phone = "5511900000020";
+    let holder = c.integration;
+    let holder_instance = c.derived_instance();
+    let holder_secret = c.derived_secret();
+    assert_eq!(
+        c.store
+            .connect_integration_with_phone(c.org, holder, phone)
+            .expect("connects the holder"),
+        poph_store::ClaimOutcome::Claimed { changed: true }
+    );
+    let holder_before = c
+        .store
+        .get_integration(c.org, c.agent, holder)
+        .expect("reads the holder");
+    assert_eq!(holder_before.connection_state, "connected");
+
+    let contender = c
+        .store
+        .create_integration_with_config(
+            c.org,
+            c.agent,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({"phone": phone, "instance": "contender"}),
+            None,
+        )
+        .expect("creates the contender");
+    let contender_id: IntegrationId = contender.id.parse().expect("contender id");
+    assert_eq!(contender.connection_state, "disconnected");
+    let contender_instance = format!("poph-{}", contender_id.to_string().replace('-', ""));
+    let contender_secret = c
+        .cipher
+        .webhook_secret(c.org, contender_id)
+        .expose()
+        .clone();
+    {
+        let mut owners = c.owners.lock().unwrap();
+        owners.insert(holder_instance.clone(), phone.to_owned());
+        owners.insert(contender_instance.clone(), phone.to_owned());
+    }
+    let connected_sql = format!(
+        "SELECT COUNT(*) FROM integrations WHERE connection_state = 'connected' AND json_extract(config_json, '$.phone') = '{phone}'"
+    );
+    let connected_holders = || -> i64 {
+        rusqlite::Connection::open(c.store.harness_path())
+            .expect("opens the database to check")
+            .query_row(&connected_sql, [], |row| row.get(0))
+            .expect("counts connected holders")
+    };
+    assert_eq!(connected_holders(), 1);
+
+    let contender_open = c
+        .webhook(
+            &contender_instance,
+            &c.org.to_string(),
+            Some(&contender_secret),
+            state_event("open"),
+        )
+        .await;
+    assert_eq!(
+        contender_open.status,
+        StatusCode::OK,
+        "{}",
+        contender_open.raw
+    );
+    assert_eq!(contender_open.body["effect"], "state");
+    let contender_after = c
+        .store
+        .get_integration(c.org, c.agent, contender_id)
+        .expect("reads the contender");
+    assert_eq!(
+        contender_after.connection_state, "disconnected",
+        "the rejected contender does not stay connected"
+    );
+    assert_eq!(contender_after.configuration["phone"], phone);
+    assert_eq!(contender_after.configuration["instance"], "contender");
+    let rejection = contender_after
+        .pairing_rejection
+        .expect("the contender records the rejection");
+    assert_eq!(rejection.code, "number_in_use");
+    assert_eq!(rejection.phone, phone);
+    assert!(rejection.at > 0);
+    let holder_after = c
+        .store
+        .get_integration(c.org, c.agent, holder)
+        .expect("reads the holder");
+    assert_eq!(holder_after.connection_state, "connected");
+    assert_eq!(holder_after.configuration, holder_before.configuration);
+    assert_eq!(holder_after.version, holder_before.version);
+    assert!(holder_after.pairing_rejection.is_none());
+    assert_eq!(connected_holders(), 1);
+
+    let holder_open = c
+        .webhook(
+            &holder_instance,
+            &c.org.to_string(),
+            Some(&holder_secret),
+            state_event("open"),
+        )
+        .await;
+    assert_eq!(holder_open.status, StatusCode::OK, "{}", holder_open.raw);
+    assert_eq!(holder_open.body["effect"], "state");
+    let holder_replayed = c
+        .store
+        .get_integration(c.org, c.agent, holder)
+        .expect("reads the holder after replay");
+    assert_eq!(holder_replayed.connection_state, "connected");
+    assert_eq!(holder_replayed.configuration, holder_before.configuration);
+    assert_eq!(holder_replayed.version, holder_before.version);
+    assert!(holder_replayed.pairing_rejection.is_none());
+    assert_eq!(connected_holders(), 1);
+    let contender_final = c
+        .store
+        .get_integration(c.org, c.agent, contender_id)
+        .expect("reads the contender after replay");
+    assert_eq!(contender_final.connection_state, "disconnected");
+    assert!(contender_final.pairing_rejection.is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reconnect_without_owner_uses_retained_number_and_keeps_holder_unchanged() {
+    let c = DbScenario::new("reconnect-retained", Some("http://harness.test")).await;
+    let phone = "5511900000022";
+    let holder = c.integration;
+    let holder_instance = c.derived_instance();
+    let holder_secret = c.derived_secret();
+    assert_eq!(
+        c.store
+            .connect_integration_with_phone(c.org, holder, phone)
+            .expect("connects the holder"),
+        poph_store::ClaimOutcome::Claimed { changed: true }
+    );
+    let holder_before = c
+        .store
+        .get_integration(c.org, c.agent, holder)
+        .expect("reads the holder");
+    assert_eq!(holder_before.connection_state, "connected");
+
+    let contender = c
+        .store
+        .create_integration_with_config(
+            c.org,
+            c.agent,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({"phone": phone, "instance": "contender", "keep": "value"}),
+            None,
+        )
+        .expect("creates the contender");
+    let contender_id: IntegrationId = contender.id.parse().expect("contender id");
+    assert_eq!(contender.connection_state, "disconnected");
+    let contender_instance = format!("poph-{}", contender_id.to_string().replace('-', ""));
+    let contender_secret = c
+        .cipher
+        .webhook_secret(c.org, contender_id)
+        .expose()
+        .clone();
+    c.owners
+        .lock()
+        .unwrap()
+        .insert(holder_instance.clone(), phone.to_owned());
+    {
+        let mut open = c.open_instances.lock().unwrap();
+        open.insert(holder_instance.clone(), ());
+        open.insert(contender_instance.clone(), ());
+    }
+    let connected_sql = format!(
+        "SELECT COUNT(*) FROM integrations WHERE connection_state = 'connected' AND json_extract(config_json, '$.phone') = '{phone}'"
+    );
+    let connected_holders = || -> i64 {
+        rusqlite::Connection::open(c.store.harness_path())
+            .expect("opens the database to check")
+            .query_row(&connected_sql, [], |row| row.get(0))
+            .expect("counts connected holders")
+    };
+
+    let contender_open = c
+        .webhook(
+            &contender_instance,
+            &c.org.to_string(),
+            Some(&contender_secret),
+            state_event("open"),
+        )
+        .await;
+    assert_eq!(
+        contender_open.status,
+        StatusCode::OK,
+        "{}",
+        contender_open.raw
+    );
+    assert_eq!(contender_open.body["effect"], "state");
+    let contender_after = c
+        .store
+        .get_integration(c.org, c.agent, contender_id)
+        .expect("reads the contender");
+    assert_eq!(contender_after.connection_state, "disconnected");
+    assert_eq!(contender_after.configuration["phone"], phone);
+    assert_eq!(contender_after.configuration["instance"], "contender");
+    assert_eq!(contender_after.configuration["keep"], "value");
+    let rejection = contender_after
+        .pairing_rejection
+        .expect("the contender records the rejection");
+    assert_eq!(rejection.code, "number_in_use");
+    assert_eq!(rejection.phone, phone);
+    assert_eq!(contender_after.version, contender.version);
+    let holder_after = c
+        .store
+        .get_integration(c.org, c.agent, holder)
+        .expect("reads the holder");
+    assert_eq!(holder_after.connection_state, "connected");
+    assert_eq!(holder_after.configuration, holder_before.configuration);
+    assert_eq!(holder_after.version, holder_before.version);
+    assert!(holder_after.pairing_rejection.is_none());
+    assert_eq!(connected_holders(), 1);
+
+    let holder_open = c
+        .webhook(
+            &holder_instance,
+            &c.org.to_string(),
+            Some(&holder_secret),
+            state_event("open"),
+        )
+        .await;
+    assert_eq!(holder_open.status, StatusCode::OK, "{}", holder_open.raw);
+    assert_eq!(holder_open.body["effect"], "state");
+    let holder_replayed = c
+        .store
+        .get_integration(c.org, c.agent, holder)
+        .expect("reads the holder after replay");
+    assert_eq!(holder_replayed.connection_state, "connected");
+    assert_eq!(holder_replayed.configuration, holder_before.configuration);
+    assert_eq!(holder_replayed.version, holder_before.version);
+    assert!(holder_replayed.pairing_rejection.is_none());
+    assert_eq!(connected_holders(), 1);
+
+    let summary = reconcile_webhooks(&c.state.whatsapp_resolver()).await;
+    assert_eq!(summary.registered, 2);
+    assert_eq!(summary.failed, 0);
+    let holder_reconciled = c
+        .store
+        .get_integration(c.org, c.agent, holder)
+        .expect("reads the holder after boot reconciliation");
+    assert_eq!(holder_reconciled.connection_state, "connected");
+    assert_eq!(holder_reconciled.configuration, holder_before.configuration);
+    assert_eq!(holder_reconciled.version, holder_before.version);
+    assert!(holder_reconciled.pairing_rejection.is_none());
+    let contender_reconciled = c
+        .store
+        .get_integration(c.org, c.agent, contender_id)
+        .expect("reads the contender after boot reconciliation");
+    assert_eq!(contender_reconciled.connection_state, "disconnected");
+    assert!(contender_reconciled.pairing_rejection.is_some());
+    assert_eq!(connected_holders(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn delayed_open_does_not_override_close_or_claim_the_phone() {
+    let c = DbScenario::new("stale-open", Some("http://harness.test")).await;
+    let phone = "5511900000021";
+    let integration = c.integration;
+    let instance = c.derived_instance();
+    let secret = c.derived_secret();
+    let before = c
+        .store
+        .get_integration(c.org, c.agent, integration)
+        .expect("reads the integration");
+    let gate = Arc::new(FakeGate {
+        arrived: Semaphore::new(0),
+        release: Semaphore::new(0),
+        hold_once: AtomicBool::new(true),
+    });
+    c.owners
+        .lock()
+        .unwrap()
+        .insert(instance.clone(), phone.to_owned());
+    c.gates
+        .lock()
+        .unwrap()
+        .insert(instance.clone(), Arc::clone(&gate));
+    let client = c.client.clone();
+    let url = format!("{}/webhook/evolution/{}/{}", c.base, c.org, instance);
+    let header_secret = secret.clone();
+    let open_body = state_event("open");
+    let open_task = tokio::spawn(async move {
+        let response = client
+            .post(url)
+            .header(SECRET_HEADER, header_secret)
+            .json(&open_body)
+            .send()
+            .await
+            .expect("open webhook response");
+        let status = response.status();
+        let body: Value = response.json().await.expect("open webhook body");
+        (status, body)
+    });
+    let arrived = gate
+        .arrived
+        .acquire()
+        .await
+        .expect("fetchInstances arrived");
+    arrived.forget();
+
+    let closed = c
+        .webhook(
+            &instance,
+            &c.org.to_string(),
+            Some(&secret),
+            state_event("close"),
+        )
+        .await;
+    assert_eq!(closed.status, StatusCode::OK, "{}", closed.raw);
+    assert_eq!(closed.body["effect"], "state");
+    gate.release.add_permits(1);
+
+    let (open_status, open_response) = open_task.await.expect("open task");
+    assert_eq!(open_status, StatusCode::OK);
+    assert_eq!(open_response["effect"], "state");
+    let after = c
+        .store
+        .get_integration(c.org, c.agent, integration)
+        .expect("reads the integration");
+    assert_eq!(after.connection_state, "disconnected");
+    assert_eq!(after.configuration, before.configuration);
+    assert_eq!(after.version, before.version);
+    assert!(after.configuration.get("phone").is_none());
+    assert!(after.pairing_rejection.is_none());
+    assert_eq!(
+        c.store.phone_holder(phone, None).expect("reads the holder"),
+        None
+    );
+
+    let other = c
+        .store
+        .create_integration(c.org, c.agent, "whatsapp".to_owned(), "active".to_owned())
+        .expect("creates another integration");
+    let other_id: IntegrationId = other.id.parse().expect("other integration id");
+    assert_eq!(
+        c.store
+            .connect_integration_with_phone(c.org, other_id, phone)
+            .expect("claims the phone"),
+        poph_store::ClaimOutcome::Claimed { changed: true }
+    );
+    let holder = c
+        .store
+        .phone_holder(phone, None)
+        .expect("reads the holder")
+        .expect("the other integration holds the phone");
+    assert_eq!(holder.integration, other_id);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn state_promotion_with_a_late_open_keeps_only_the_holder_connected() {
+    let c = DbScenario::new("state-late-open", Some("http://harness.test")).await;
+    let phone = "5511900000030";
+    let holder = c.integration;
+    let holder_instance = c.derived_instance();
+    let holder_secret = c.derived_secret();
+    assert_eq!(
+        c.store
+            .connect_integration_with_phone(c.org, holder, phone)
+            .expect("connects the holder"),
+        poph_store::ClaimOutcome::Claimed { changed: true }
+    );
+    let holder_before = c
+        .store
+        .get_integration(c.org, c.agent, holder)
+        .expect("reads the holder");
+    let contender = c
+        .store
+        .create_integration_with_config(
+            c.org,
+            c.agent,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({"phone": phone, "instance": "contender", "keep": "value"}),
+            None,
+        )
+        .expect("creates the contender");
+    let contender_id: IntegrationId = contender.id.parse().expect("contender id");
+    let contender_instance = format!("poph-{}", contender_id.to_string().replace('-', ""));
+    let contender_secret = c
+        .cipher
+        .webhook_secret(c.org, contender_id)
+        .expose()
+        .clone();
+    let gate = Arc::new(FakeGate {
+        arrived: Semaphore::new(0),
+        release: Semaphore::new(0),
+        hold_once: AtomicBool::new(true),
+    });
+    {
+        let mut owners = c.owners.lock().unwrap();
+        owners.insert(holder_instance.clone(), phone.to_owned());
+        owners.insert(contender_instance.clone(), phone.to_owned());
+    }
+    {
+        let mut open = c.open_instances.lock().unwrap();
+        open.insert(holder_instance.clone(), ());
+        open.insert(contender_instance.clone(), ());
+    }
+    c.gates
+        .lock()
+        .unwrap()
+        .insert(contender_instance.clone(), Arc::clone(&gate));
+    let client = c.client.clone();
+    let url = format!(
+        "{}/webhook/evolution/{}/{}",
+        c.base, c.org, contender_instance
+    );
+    let open_secret = contender_secret.clone();
+    let open_body = state_event("open");
+    let open_task = tokio::spawn(async move {
+        let response = client
+            .post(url)
+            .header(SECRET_HEADER, open_secret)
+            .json(&open_body)
+            .send()
+            .await
+            .expect("open webhook response");
+        let status = response.status();
+        let body: Value = response.json().await.expect("open webhook body");
+        (status, body)
+    });
+    let arrived = gate
+        .arrived
+        .acquire()
+        .await
+        .expect("fetchInstances arrived");
+    arrived.forget();
+
+    let state_path = format!(
+        "/admin/v1/orgs/{}/agents/{}/integrations/{}/whatsapp/state",
+        c.org, c.agent, contender_id
+    );
+    let state = c.admin(Method::GET, &state_path, None, None).await;
+    assert_eq!(state.status, StatusCode::OK, "{}", state.raw);
+    assert_eq!(state.body["connection_state"], "disconnected");
+    let contender_after_state = c
+        .store
+        .get_integration(c.org, c.agent, contender_id)
+        .expect("reads the contender");
+    assert_eq!(contender_after_state.connection_state, "disconnected");
+    assert_eq!(contender_after_state.configuration["phone"], phone);
+    assert_eq!(contender_after_state.configuration["instance"], "contender");
+    assert_eq!(contender_after_state.configuration["keep"], "value");
+    let rejection = contender_after_state
+        .pairing_rejection
+        .clone()
+        .expect("the contender records the rejection");
+    assert_eq!(rejection.code, "number_in_use");
+    assert_eq!(rejection.phone, phone);
+    assert_eq!(contender_after_state.version, contender.version);
+    let holder_after_state = c
+        .store
+        .get_integration(c.org, c.agent, holder)
+        .expect("reads the holder");
+    assert_eq!(holder_after_state.connection_state, "connected");
+    assert_eq!(
+        holder_after_state.configuration,
+        holder_before.configuration
+    );
+    assert_eq!(holder_after_state.version, holder_before.version);
+    assert!(holder_after_state.pairing_rejection.is_none());
+    let updated_before_release: i64 = rusqlite::Connection::open(c.store.harness_path())
+        .expect("opens the database to check")
+        .query_row(
+            "SELECT updated_at FROM integrations WHERE id = ?1",
+            [contender_id.to_string()],
+            |row| row.get(0),
+        )
+        .expect("reads the contender updated_at");
+
+    gate.release.add_permits(1);
+    let (open_status, open_response) = open_task.await.expect("open task");
+    assert_eq!(open_status, StatusCode::OK);
+    assert_eq!(open_response["effect"], "state");
+    let contender_after_stale = c
+        .store
+        .get_integration(c.org, c.agent, contender_id)
+        .expect("reads the contender after the delayed open");
+    assert_eq!(contender_after_stale.connection_state, "disconnected");
+    assert_eq!(
+        contender_after_stale.configuration,
+        contender_after_state.configuration
+    );
+    assert_eq!(
+        contender_after_stale.pairing_rejection,
+        Some(rejection.clone())
+    );
+    let updated_after_release: i64 = rusqlite::Connection::open(c.store.harness_path())
+        .expect("opens the database to check")
+        .query_row(
+            "SELECT updated_at FROM integrations WHERE id = ?1",
+            [contender_id.to_string()],
+            |row| row.get(0),
+        )
+        .expect("reads the contender updated_at");
+    assert_eq!(
+        updated_after_release, updated_before_release,
+        "the stale open wrote nothing"
+    );
+    let connected_sql = format!(
+        "SELECT COUNT(*) FROM integrations WHERE connection_state = 'connected' AND json_extract(config_json, '$.phone') = '{phone}'"
+    );
+    let connected_holders = || -> i64 {
+        rusqlite::Connection::open(c.store.harness_path())
+            .expect("opens the database to check")
+            .query_row(&connected_sql, [], |row| row.get(0))
+            .expect("counts connected holders")
+    };
+    assert_eq!(connected_holders(), 1);
+    let holder_view = c
+        .store
+        .phone_holder(phone, None)
+        .expect("reads the holder")
+        .expect("the holder exists");
+    assert_eq!(holder_view.integration, holder);
+    assert_eq!(
+        c.store
+            .phone_holder(phone, Some(holder))
+            .expect("reads the holder"),
+        None
+    );
+
+    let holder_open = c
+        .webhook(
+            &holder_instance,
+            &c.org.to_string(),
+            Some(&holder_secret),
+            state_event("open"),
+        )
+        .await;
+    assert_eq!(holder_open.status, StatusCode::OK, "{}", holder_open.raw);
+    assert_eq!(holder_open.body["effect"], "state");
+    let holder_replayed = c
+        .store
+        .get_integration(c.org, c.agent, holder)
+        .expect("reads the holder after replay");
+    assert_eq!(holder_replayed.connection_state, "connected");
+    assert_eq!(holder_replayed.configuration, holder_before.configuration);
+    assert_eq!(holder_replayed.version, holder_before.version);
+    assert!(holder_replayed.pairing_rejection.is_none());
+    assert_eq!(connected_holders(), 1);
+
+    let summary = reconcile_webhooks(&c.state.whatsapp_resolver()).await;
+    assert_eq!(summary.registered, 2);
+    assert_eq!(summary.failed, 0);
+    let holder_reconciled = c
+        .store
+        .get_integration(c.org, c.agent, holder)
+        .expect("reads the holder after reconciliation");
+    assert_eq!(holder_reconciled.connection_state, "connected");
+    assert_eq!(holder_reconciled.configuration, holder_before.configuration);
+    assert_eq!(holder_reconciled.version, holder_before.version);
+    assert!(holder_reconciled.pairing_rejection.is_none());
+    let contender_reconciled = c
+        .store
+        .get_integration(c.org, c.agent, contender_id)
+        .expect("reads the contender after reconciliation");
+    assert_eq!(contender_reconciled.connection_state, "disconnected");
+    assert!(contender_reconciled.pairing_rejection.is_some());
+    assert_eq!(connected_holders(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn state_promotion_connects_a_free_phone() {
+    let c = DbScenario::new("state-free", Some("http://harness.test")).await;
+    let phone = "5511900000031";
+    let integration = c.integration;
+    let instance = c.derived_instance();
+    let before = c
+        .store
+        .get_integration(c.org, c.agent, integration)
+        .expect("reads the integration");
+    c.owners
+        .lock()
+        .unwrap()
+        .insert(instance.clone(), phone.to_owned());
+    c.open_instances.lock().unwrap().insert(instance, ());
+    let path = format!(
+        "/admin/v1/orgs/{}/agents/{}/integrations/{}/whatsapp/state",
+        c.org, c.agent, integration
+    );
+    let response = c.admin(Method::GET, &path, None, None).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["state"], "open");
+    assert_eq!(response.body["connection_state"], "connected");
+    assert_eq!(response.body["phone"], phone);
+    let after = c
+        .store
+        .get_integration(c.org, c.agent, integration)
+        .expect("reads the integration");
+    assert_eq!(after.connection_state, "connected");
+    assert_eq!(after.configuration["phone"], phone);
+    assert_eq!(after.version, before.version);
+    assert!(after.pairing_rejection.is_none());
+    let holder = c
+        .store
+        .phone_holder(phone, None)
+        .expect("reads the holder")
+        .expect("the integration holds the phone");
+    assert_eq!(holder.integration, integration);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn qrcode_open_branch_connects_a_free_phone() {
+    let c = DbScenario::new("qrcode-free", Some("http://harness.test")).await;
+    let phone = "5511900000032";
+    let integration = c.integration;
+    let instance = c.derived_instance();
+    let before = c
+        .store
+        .get_integration(c.org, c.agent, integration)
+        .expect("reads the integration");
+    c.owners
+        .lock()
+        .unwrap()
+        .insert(instance.clone(), phone.to_owned());
+    c.open_instances.lock().unwrap().insert(instance, ());
+    let path = format!(
+        "/admin/v1/orgs/{}/agents/{}/integrations/{}/whatsapp/qrcode",
+        c.org, c.agent, integration
+    );
+    let response = c
+        .admin(Method::POST, &path, None, Some(before.version))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["state"], "open");
+    assert_eq!(response.body["connection_state"], "connected");
+    assert_eq!(response.body["qrcode"], Value::Null);
+    assert_eq!(response.body["phone"], phone);
+    let after = c
+        .store
+        .get_integration(c.org, c.agent, integration)
+        .expect("reads the integration");
+    assert_eq!(after.connection_state, "connected");
+    assert_eq!(after.configuration["phone"], phone);
+    assert_eq!(after.version, before.version);
+    assert!(after.pairing_rejection.is_none());
+    let holder = c
+        .store
+        .phone_holder(phone, None)
+        .expect("reads the holder")
+        .expect("the integration holds the phone");
+    assert_eq!(holder.integration, integration);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn qrcode_open_branch_does_not_promote_a_held_phone() {
+    let c = DbScenario::new("qrcode-held", Some("http://harness.test")).await;
+    let phone = "5511900000033";
+    let holder = c.integration;
+    let holder_instance = c.derived_instance();
+    assert_eq!(
+        c.store
+            .connect_integration_with_phone(c.org, holder, phone)
+            .expect("connects the holder"),
+        poph_store::ClaimOutcome::Claimed { changed: true }
+    );
+    let holder_before = c
+        .store
+        .get_integration(c.org, c.agent, holder)
+        .expect("reads the holder");
+    let contender = c
+        .store
+        .create_integration_with_config(
+            c.org,
+            c.agent,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({"instance": "contender"}),
+            None,
+        )
+        .expect("creates the contender");
+    let contender_id: IntegrationId = contender.id.parse().expect("contender id");
+    let contender_instance = format!("poph-{}", contender_id.to_string().replace('-', ""));
+    {
+        let mut owners = c.owners.lock().unwrap();
+        owners.insert(holder_instance, phone.to_owned());
+        owners.insert(contender_instance.clone(), phone.to_owned());
+    }
+    c.open_instances
+        .lock()
+        .unwrap()
+        .insert(contender_instance, ());
+    let path = format!(
+        "/admin/v1/orgs/{}/agents/{}/integrations/{}/whatsapp/qrcode",
+        c.org, c.agent, contender_id
+    );
+    let response = c
+        .admin(Method::POST, &path, None, Some(contender.version))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["state"], "open");
+    assert_eq!(response.body["connection_state"], "disconnected");
+    let contender_after = c
+        .store
+        .get_integration(c.org, c.agent, contender_id)
+        .expect("reads the contender");
+    assert_eq!(contender_after.connection_state, "disconnected");
+    assert_eq!(contender_after.version, contender.version);
+    let rejection = contender_after
+        .pairing_rejection
+        .expect("the contender records the rejection");
+    assert_eq!(rejection.code, "number_in_use");
+    assert_eq!(rejection.phone, phone);
+    let holder_after = c
+        .store
+        .get_integration(c.org, c.agent, holder)
+        .expect("reads the holder");
+    assert_eq!(holder_after.connection_state, "connected");
+    assert_eq!(holder_after.configuration, holder_before.configuration);
+    assert_eq!(holder_after.version, holder_before.version);
+    assert!(holder_after.pairing_rejection.is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn inbound_message_triggers_avatar_refresh_for_contact() {
     let c = Scenario::new("avatar-contact-trigger").await;
     c.store
-        .set_integration_connection_state(c.org, c.integration, "connected")
+        .connect_integration_with_phone(c.org, c.integration, "5511900000098")
         .expect("connects the integration");
     let peer = "5511000000000";
     let mut body = text_event("MSG-AVA-TRIGGER-1", "hello");
@@ -2638,11 +3487,8 @@ async fn device_message_triggers_avatar_refresh_for_contact_and_account() {
     c.enable_matrix();
     let phone = "5511000000001";
     c.store
-        .set_integration_connection_state(c.org, c.integration, "connected")
+        .connect_integration_with_phone(c.org, c.integration, phone)
         .expect("connects the integration");
-    c.store
-        .set_integration_phone(c.org, c.integration, phone)
-        .expect("stores the phone");
     let mut body = device_event("MSG-AVA-TRIGGER-DEV", "typed on device");
     body["data"]["key"]["remoteJid"] = json!(format!("{phone}@s.whatsapp.net"));
     let response = c.deliver(body).await;

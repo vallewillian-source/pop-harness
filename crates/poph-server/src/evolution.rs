@@ -12,8 +12,9 @@ use poph_evolution::webhook::{
 use poph_evolution::{ConfigEvolution, EvolutionClient, EvolutionError};
 use poph_files::{Content, FileError};
 use poph_store::{
-    InboundRouting, NewChannelAttachment, NewChannelInboxItem, NewDeviceMessage, Received,
-    ReceivedFromDevice, ReceivedWithMessage, Store, WhatsAppIntegration,
+    ClaimOutcome, ConnectOutcome, InboundRouting, NewChannelAttachment, NewChannelInboxItem,
+    NewDeviceMessage, Received, ReceivedFromDevice, ReceivedWithMessage, Store,
+    WhatsAppIntegration,
 };
 use poph_types::config::MEDIA_DEFAULT_MAX_FILE_BYTES;
 use poph_types::metrics::{MediaOutcome, MediaUploadSource};
@@ -366,18 +367,20 @@ pub async fn sync_owner_phone(resolver: &WhatsAppResolver, channel: &EvolutionCh
     }
     match resolver
         .store
-        .set_integration_phone(channel.org, channel.integration, &digits)
+        .claim_integration_phone(channel.org, channel.integration, &digits)
     {
-        Ok(true) => {
-            tracing::info!(
-                target: "poph_server::evolution",
-                org = %channel.org,
-                instance = %channel.instance,
-                "WhatsApp connected number stored in the integration"
-            );
-            true
+        Ok(ClaimOutcome::Claimed { changed }) => {
+            if changed {
+                tracing::info!(
+                    target: "poph_server::evolution",
+                    org = %channel.org,
+                    instance = %channel.instance,
+                    "WhatsApp connected number stored in the integration"
+                );
+            }
+            changed
         }
-        Ok(false) => false,
+        Ok(ClaimOutcome::InUse { .. }) => false,
         Err(error) => {
             tracing::warn!(
                 target: "poph_server::evolution",
@@ -528,9 +531,13 @@ pub async fn receive(
     match decision {
         Decision::Ignored(_) => Ok(Json(json!({"received": true, "effect": "none"}))),
         Decision::State(event) => {
-            let response = receive_state(&state, &channel, &event)?;
-            if state_label(&event) == Some("connected") {
-                sync_owner_phone(&state.whatsapp_resolver(), &channel).await;
+            let connected = state_label(&event) == Some("connected");
+            let response = if connected {
+                connect_integration_state(&state, &channel).await?
+            } else {
+                receive_state(&state, &channel, &event)?
+            };
+            if connected {
                 crate::reaction_sync::on_connected(&state);
             }
             Ok(response)
@@ -564,6 +571,127 @@ fn receive_state(
     let Some(text) = state_label(event) else {
         return Ok(Json(json!({"received": true, "effect": "none"})));
     };
+    apply_connection_state(state, channel, text)
+}
+
+pub(crate) struct GuardedConnected {
+    pub outcome: ConnectOutcome,
+    pub phone: Option<String>,
+}
+
+pub(crate) async fn guard_connected(
+    store: &Store,
+    org: OrgId,
+    integration: IntegrationId,
+    client: Option<&EvolutionClient>,
+) -> poph_store::TransitionOutcome<GuardedConnected> {
+    let Some(token) = store.connection_token(org, integration)? else {
+        return Err(poph_store::StoreError::Domain(
+            poph_types::DomainError::NotFound {
+                entity: "integration",
+                id: integration.to_string(),
+            },
+        ));
+    };
+    let phone = match client {
+        Some(client) => client.owner_phone().await,
+        None => None,
+    };
+    let observed = phone
+        .as_deref()
+        .map(|raw| raw.chars().filter(char::is_ascii_digit).collect::<String>())
+        .filter(|digits| !digits.is_empty());
+    let outcome = store.connect_integration(org, integration, token, observed.as_deref())?;
+    Ok(GuardedConnected { outcome, phone })
+}
+
+async fn connect_integration_state(
+    state: &ServerState,
+    channel: &EvolutionChannel,
+) -> Result<Json<Value>, ApiError> {
+    let guarded = match guard_connected(
+        &state.store,
+        channel.org,
+        channel.integration,
+        channel.client.as_ref(),
+    )
+    .await
+    {
+        Ok(guarded) => guarded,
+        Err(error) if error.is_not_found() => {
+            tracing::warn!(
+                target: "poph_server::evolution",
+                instance = %channel.instance,
+                "state received for an integration that does not exist in this org; nothing was created"
+            );
+            return Ok(Json(
+                json!({"received": true, "effect": "integration_missing"}),
+            ));
+        }
+        Err(error) => return Err(store_failure("integration state", &error)),
+    };
+    match guarded.outcome {
+        ConnectOutcome::Stale => {
+            tracing::debug!(
+                target: "poph_server::evolution",
+                org = %channel.org,
+                instance = %channel.instance,
+                "stale WhatsApp connected transition discarded"
+            );
+            Ok(Json(json!({"received": true, "effect": "state"})))
+        }
+        ConnectOutcome::Connected(None) => {
+            tracing::info!(
+                target: "poph_server::evolution",
+                org = %channel.org,
+                instance = %channel.instance,
+                state = "connected",
+                "WhatsApp connection state updated"
+            );
+            Ok(Json(json!({"received": true, "effect": "state"})))
+        }
+        ConnectOutcome::Connected(Some(ClaimOutcome::Claimed { changed })) => {
+            if changed {
+                tracing::info!(
+                    target: "poph_server::evolution",
+                    org = %channel.org,
+                    instance = %channel.instance,
+                    "WhatsApp connected number stored in the integration"
+                );
+            }
+            tracing::info!(
+                target: "poph_server::evolution",
+                org = %channel.org,
+                instance = %channel.instance,
+                state = "connected",
+                "WhatsApp connection state updated"
+            );
+            Ok(Json(json!({"received": true, "effect": "state"})))
+        }
+        ConnectOutcome::Connected(Some(ClaimOutcome::InUse { .. })) => {
+            tracing::info!(
+                target: "poph_server::evolution",
+                org = %channel.org,
+                instance = %channel.instance,
+                state = "disconnected",
+                "WhatsApp connection state updated"
+            );
+            tracing::warn!(
+                target: "poph_server::evolution",
+                org = %channel.org,
+                instance = %channel.instance,
+                "WhatsApp number already in use; the integration stays disconnected"
+            );
+            Ok(Json(json!({"received": true, "effect": "state"})))
+        }
+    }
+}
+
+fn apply_connection_state(
+    state: &ServerState,
+    channel: &EvolutionChannel,
+    text: &'static str,
+) -> Result<Json<Value>, ApiError> {
     let updated = state
         .store
         .set_integration_connection_state(channel.org, channel.integration, text)

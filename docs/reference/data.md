@@ -7,7 +7,7 @@ has a repository. The content contract is PRD §7.2; what changed name or shape 
 
 | File | What it keeps | Situation |
 |---|---|---|
-| `data/harness.db` | everything durable: orgs, agents, instructions, base, products, integrations, conversations, messages, input/output, turns, audit, cases, flows and executions | **complete schema** (version 26: migrations 0001 to 0026) |
+| `data/harness.db` | everything durable: orgs, agents, instructions, base, products, integrations, conversations, messages, input/output, turns, audit, cases, flows and executions | **complete schema** (version 41: migrations 0001 to 0041) |
 | `data/rag.db` | excerpts, int8 vectors and text index (FTS5) | file created, **without tables** (HR-16 creates the migrations) |
 
 The paths come from the configuration (`data.directory`, `data.harness_db`, `data.rag_db`) — see
@@ -112,7 +112,8 @@ Its own runner (decision: ~60 lines, without `rusqlite_migration`), because PRD 
   columns to their English names, keeping the rows. `0027_inbox` adds the human-messaging tables and columns, and
   the files already create the English names; `0033_actor_profiles` adds the actor profiles (§4);
   `0034_actor_offboarding` adds the offboarding state and receipts (§4); `0035_pop_flow_publications`, `0036_pop_flow_run_index`,
-  `0037_message_reactions`, `0038_contact_avatars` and `0039_attachment_storage` follow in order; the next free number is `0040`.
+  `0037_message_reactions`, `0038_contact_avatars`, `0039_attachment_storage`, `0040_agent_avatars` and
+  `0041_whatsapp_unique_phone` follow in order; the next free number is `0042`.
 
 `poph doctor` reads the version **without opening the database for writing**: `file_version` opens in read-only
 mode and queries `schema_migrations` (before, it read the `user_version` header, which does not follow the
@@ -285,6 +286,38 @@ never reached from another org. `create_org_integration` takes the agent as opti
 unreserved agent of the same org (`404` otherwise); without one, it resolves the anchor described above.
 `AdminIntegration.has_assistant` and `ChannelIntegration.has_assistant` tell whether the agent of the integration is a
 regular one. The routes by agent keep their contract.
+
+`integrations.config_json.phone` is the number a connected WhatsApp integration claimed, stored as digits.
+`claim_integration_phone` is the single write path: in one write transaction it normalizes the input to digits and
+looks for a holder in any org (`kind = 'whatsapp'`, `status <> 'archived'`, `connection_state = 'connected'`, the
+same `config_json.phone` and a different integration id). When another integration holds the number, it leaves
+`phone` untouched, writes `config_json.pairing_rejection = { code: 'number_in_use', phone, at }` (the normalized
+digits and the timestamp in milliseconds) and returns the holder org, integration and agent; `same_org` tells
+whether the holder belongs to the claiming org, and the agent is absent when the holder is the `no-assistant`
+anchor. When the number is free, it stores `phone`, removes `pairing_rejection` and reports whether anything
+changed (`false` when the integration already claimed that number without a rejection). A blank input after
+normalization is a validation error on `phone` and writes nothing. `phone_holder` reads the holder for a pre-check
+and `clear_pairing_rejection` removes the rejection scoped by org. The connected transition uses
+`connect_integration_with_phone`, which claims the number and updates `connection_state` in the same transaction:
+`Claimed` sets it to `connected`, and `InUse` records the rejection and sets it to `disconnected`, so a channel
+whose claim is rejected never stays connected or becomes a holder. When a connected event carries no number,
+`connect_integration` falls back to the retained `config_json.phone` if any and applies the same holder check;
+a connected transition whose integration token (`updated_at`, `version`) changed while the number was being
+resolved is discarded without changing state, claiming the number or recording a rejection. `pairing_rejection`
+is the last rejection of the integration and is exposed on `AdminIntegration`, `WhatsAppIntegration` and
+`ChannelIntegration`; holder details are returned only by the store calls and never embedded in the integration
+configuration. Other configuration keys are preserved in both outcomes; schema 41 adds the unique index below.
+
+### WhatsApp connected phone (migration `0041`)
+
+`0041_whatsapp_unique_phone` adds the partial unique index `ux_integrations_whatsapp_connected_phone` on
+`integrations`. Only rows with `kind = 'whatsapp'`, `status <> 'archived'` and `connection_state = 'connected'`
+enter the index, keyed by the normalized text `config_json.phone` (`json_valid`, `json_type = 'text'` and
+`NULLIF(trim(...), '')`); a missing, empty, malformed or non-text phone is excluded and never collides. A number
+therefore belongs to at most one connected non-archived WhatsApp integration across all organizations. Every
+promotion to `connected` goes through the guarded transition described above: the database index is the second
+line of defence, and a unique conflict during a race follows the same rejection path (`pairing_rejection` and
+`disconnected`) instead of creating a second connected holder.
 
 ### Contact avatars (migration `0038`)
 

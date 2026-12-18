@@ -1481,6 +1481,7 @@ name	ux_flow_revisions_number	published index: ux_flow_revisions_number
 name	ux_flows_org_id	published index: ux_flows_org_id
 name	ux_flows_slug	published index: ux_flows_slug
 name	ux_inbox_external	published index: ux_inbox_external
+name	ux_integrations_whatsapp_connected_phone	published index: ux_integrations_whatsapp_connected_phone
 name	ux_knowledge_groups_name	published index: ux_knowledge_groups_name
 name	ux_knowledge_groups_org_id	published index: ux_knowledge_groups_org_id
 name	ux_matrix_failures_org_message	published index: ux_matrix_failures_org_message

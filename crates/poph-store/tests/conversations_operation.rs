@@ -136,13 +136,21 @@ impl Scenario {
     }
 
     fn connect(&self, org: &Org, integration: &str, state: &str) {
-        self.store
-            .set_integration_connection_state(
-                org.id,
-                integration.parse().expect("integration id"),
-                state,
-            )
-            .expect("sets the connection state");
+        let integration = integration.parse().expect("integration id");
+        if state == "connected" {
+            let token = self
+                .store
+                .connection_token(org.id, integration)
+                .expect("reads the token")
+                .expect("the integration has a token");
+            self.store
+                .connect_integration(org.id, integration, token, None)
+                .expect("connects the integration");
+        } else {
+            self.store
+                .set_integration_connection_state(org.id, integration, state)
+                .expect("sets the connection state");
+        }
     }
 
     fn snapshot(
