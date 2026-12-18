@@ -34,8 +34,8 @@ use tracing_subscriber::fmt::MakeWriter;
 
 const PREFIX: &str = "ph";
 const SERVER: &str = "matrix-dev.local";
-const INSTANCE_A: &str = "loja-a";
-const INSTANCE_B: &str = "loja-b";
+const INSTANCE_A: &str = "shop-a";
+const INSTANCE_B: &str = "shop-b";
 
 const AS_TOKEN: &str = "CANARIO-AS-mx28-3c1d-TAO-SECRETO";
 const HS_TOKEN: &str = "CANARIO-HS-mx28-77a0-TAO-SECRETO";

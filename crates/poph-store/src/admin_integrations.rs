@@ -76,37 +76,34 @@ pub struct WhatsAppIntegration {
     pub config_json: Value,
 }
 
-fn whatsapp_row(r: &Row<'_>) -> rusqlite::Result<WhatsAppIntegration> {
+fn whatsapp_row(r: &Row<'_>) -> TransitionOutcome<WhatsAppIntegration> {
     let org_id: String = r.get(0)?;
     let id: String = r.get(1)?;
     let agent_id: String = r.get(2)?;
     let status: String = r.get(3)?;
     let configuration: String = r.get(4)?;
     Ok(WhatsAppIntegration {
-        org_id: org_id.parse().map_err(|error: DomainError| {
-            rusqlite::Error::FromSqlConversionFailure(
-                0,
-                rusqlite::types::Type::Text,
-                Box::new(error),
+        org_id: org_id.parse().map_err(|_| {
+            StoreError::Internal(
+                "malformed WhatsApp integration row: invalid organization id".to_owned(),
             )
         })?,
-        id: id.parse().map_err(|error: DomainError| {
-            rusqlite::Error::FromSqlConversionFailure(
-                1,
-                rusqlite::types::Type::Text,
-                Box::new(error),
+        id: id.parse().map_err(|_| {
+            StoreError::Internal(
+                "malformed WhatsApp integration row: invalid integration id".to_owned(),
             )
         })?,
-        agent_id: agent_id.parse().map_err(|error: DomainError| {
-            rusqlite::Error::FromSqlConversionFailure(
-                2,
-                rusqlite::types::Type::Text,
-                Box::new(error),
+        agent_id: agent_id.parse().map_err(|_| {
+            StoreError::Internal(
+                "malformed WhatsApp integration row: invalid assistant id".to_owned(),
             )
         })?,
         status,
-        config_json: serde_json::from_str(&configuration)
-            .unwrap_or_else(|_| Value::Object(Default::default())),
+        config_json: serde_json::from_str(&configuration).map_err(|_| {
+            StoreError::Internal(
+                "malformed WhatsApp integration row: invalid configuration JSON".to_owned(),
+            )
+        })?,
     })
 }
 
@@ -122,8 +119,13 @@ fn row(r: &Row<'_>) -> rusqlite::Result<AdminIntegration> {
         version: r.get::<_, i64>(5)? as u64,
         has_assistant: r.get(8)?,
         has_secret: r.get(6)?,
-        configuration: serde_json::from_str(&configuration)
-            .unwrap_or_else(|_| Value::Object(Default::default())),
+        configuration: serde_json::from_str(&configuration).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(
+                7,
+                rusqlite::types::Type::Text,
+                Box::new(error),
+            )
+        })?,
         encrypted_secrets: r.get(9)?,
     })
 }
@@ -401,19 +403,14 @@ impl Store {
             let mut q = conn.prepare(
                 "SELECT org_id, id, agent_id, status, config_json, kind FROM integrations ORDER BY org_id, id",
             )?;
-            let rows = q.query_map([], |row| Ok((row.get::<_, String>(5)?, whatsapp_row(row)?)))?;
+            let mut rows = q.query([])?;
             let mut integrations = Vec::new();
-            for row in rows {
-                match row {
-                    Ok((kind, integration)) if canonical_kind(&kind) == WHATSAPP_KIND => {
-                        integrations.push(integration)
-                    }
-                    Ok(_) => {}
-                    Err(_) => tracing::warn!(
-                        target: "poph_store",
-                        "skipped a malformed WhatsApp integration row"
-                    ),
+            while let Some(row) = rows.next()? {
+                let kind: String = row.get(5)?;
+                if canonical_kind(&kind) != WHATSAPP_KIND {
+                    continue;
                 }
+                integrations.push(whatsapp_row(row)?);
             }
             Ok(integrations)
         })

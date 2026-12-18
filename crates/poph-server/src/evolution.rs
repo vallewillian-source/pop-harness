@@ -1243,7 +1243,7 @@ mod tests {
             )
             .expect("agent B")
             .id;
-        store
+        let competitor_id: IntegrationId = store
             .create_integration_with_config(
                 competitor_org,
                 competitor_agent,
@@ -1252,8 +1252,73 @@ mod tests {
                 json!({"evolution_instance_name": "declared-scan"}),
                 None,
             )
-            .expect("stored competitor");
+            .expect("stored competitor")
+            .id
+            .parse()
+            .expect("competitor id");
+        let unrelated_id: IntegrationId = store
+            .create_integration_with_config(
+                org,
+                agent,
+                "sms".to_owned(),
+                "active".to_owned(),
+                json!({}),
+                None,
+            )
+            .expect("unrelated integration")
+            .id
+            .parse()
+            .expect("unrelated id");
         let connection = rusqlite::Connection::open(store.harness_path()).expect("database");
+        connection
+            .execute(
+                "UPDATE integrations SET id = 'bad-unrelated', config_json = 'not-json' WHERE id = ?1",
+                rusqlite::params![unrelated_id.to_string()],
+            )
+            .expect("corrupt unrelated row");
+        assert_eq!(
+            store
+                .list_whatsapp_integrations()
+                .expect("unrelated malformed row is filtered by kind")
+                .len(),
+            2
+        );
+        connection
+            .execute(
+                "UPDATE integrations SET id = 'bad-id' WHERE id = ?1",
+                rusqlite::params![competitor_id.to_string()],
+            )
+            .expect("corrupt competitor id");
+        assert!(
+            store.list_whatsapp_integrations().is_err(),
+            "malformed WhatsApp owner id propagates"
+        );
+        connection
+            .execute(
+                "UPDATE integrations SET id = ?1, config_json = 'not-json' WHERE id = 'bad-id'",
+                rusqlite::params![competitor_id.to_string()],
+            )
+            .expect("corrupt competitor configuration");
+        assert!(
+            store.list_whatsapp_integrations().is_err(),
+            "malformed WhatsApp configuration propagates"
+        );
+        connection
+            .execute(
+                "UPDATE integrations SET config_json = ?1 WHERE id = ?2",
+                rusqlite::params![
+                    json!({"evolution_instance_name": "declared-scan"}).to_string(),
+                    competitor_id.to_string()
+                ],
+            )
+            .expect("restore competitor configuration");
+        assert_eq!(
+            store
+                .list_whatsapp_integrations()
+                .expect("valid WhatsApp rows scan")
+                .len(),
+            2
+        );
         connection
             .execute(
                 "ALTER TABLE integrations RENAME TO integrations_unavailable",

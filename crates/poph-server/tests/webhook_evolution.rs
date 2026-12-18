@@ -2269,7 +2269,7 @@ fn manual_resolver(c: &DbScenario, declared: Vec<EvolutionChannel>) -> WhatsAppR
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn malformed_legacy_row_does_not_disable_database_resolution() {
+async fn malformed_relevant_row_fails_closed_without_resolving() {
     let c = DbScenario::new("legacy-row", Some("http://harness.test")).await;
     rusqlite::Connection::open(c.store.harness_path())
         .expect("opens the database to seed the legacy row")
@@ -2279,12 +2279,10 @@ async fn malformed_legacy_row_does_not_disable_database_resolution() {
         )
         .expect("seeds the malformed legacy row");
 
-    let rows = c
-        .store
-        .list_whatsapp_integrations()
-        .expect("listing tolerates the malformed row");
-    assert_eq!(rows.len(), 1, "only the valid row is listed");
-    assert_eq!(rows[0].id, c.integration);
+    assert!(
+        c.store.list_whatsapp_integrations().is_err(),
+        "a malformed relevant row fails closed instead of being skipped"
+    );
 
     let instance = c.derived_instance();
     let secret = c.derived_secret();
@@ -2296,8 +2294,13 @@ async fn malformed_legacy_row_does_not_disable_database_resolution() {
             text_event("MSG-DB-LEGACY-1", "Hi despite the legacy row"),
         )
         .await;
-    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    assert_eq!(c.pending_count(), 1, "the valid channel still receives");
+    assert_eq!(response.status, StatusCode::NOT_FOUND, "{}", response.raw);
+    assert!(!response.raw.contains("legacy-fake-id"), "{}", response.raw);
+    assert_eq!(
+        c.pending_count(),
+        0,
+        "no channel resolves while the scan fails"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

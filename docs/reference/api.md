@@ -1354,13 +1354,17 @@ that the screen does not need to guess the `kind`:
   brings no configuration.
 - `config_json` in the `PATCH` **replaces** the whole configuration, with one `whatsapp` rule: an omitted
   `evolution_instance_name` keeps the current explicit name, so a department-only edit carries it forward and
-  cannot release the paired account; an explicit `null` removes it. Changing or removing a live explicit name
-  (any state other than `disconnected`, such as `connected` or `awaiting_scan`) answers `409 conflict`
-  (`details.field: "evolution_instance_name"`) without calling Evolution and leaves the configuration intact;
-  after disconnecting, the rename or removal is accepted. `evolution_instance_name` is parsed,
-  ownership-checked and provisioned only for `kind = whatsapp`; on a manifest plugin it is ordinary plugin
-  configuration and never reaches Evolution nor reserves an instance name. In `secrets`, only the names sent
-  change (`""` removes). It is not possible to remove a required secret.
+  cannot release the paired account; an explicit `null` removes it. A secret-only `PATCH` whose `config_json`
+  is omitted-equivalent (`null` or `{}`) leaves the stored configuration unchanged, including the explicit
+  name and department. Changing or removing a live explicit name (any state other than `disconnected`, such as
+  `connected` or `awaiting_scan`) answers `409 conflict` (`details.field: "evolution_instance_name"`) without
+  calling Evolution and leaves the configuration intact; after disconnecting, the rename or removal is
+  accepted. `connection_state` is not accepted in `PATCH` (`400 validation_error`, `details.field:
+  "connection_state"`): only the Evolution-verified WhatsApp `state`/`disconnect` routes and signed webhook
+  connection events write it, so an ordinary edit cannot manufacture a disconnect. `evolution_instance_name`
+  is parsed, ownership-checked and provisioned only for `kind = whatsapp` on both `POST` and `PATCH`; on a
+  manifest plugin it is ordinary plugin configuration and never reaches Evolution nor reserves an instance
+  name. In `secrets`, only the names sent change (`""` removes). It is not possible to remove a required secret.
 - **The secret never comes back:** the response brings `has_secret` and `secrets_filled` (names). The value is
   written encrypted in `integrations.secrets_enc` (AES-256-GCM, key derived by HKDF-SHA256 from `POPH_CIPHER_KEY`)
   and only leaves the process in the plugin handshake.
@@ -1483,9 +1487,12 @@ Three admin routes for the integration of `kind = "whatsapp"`. They talk to the 
 without either (for example with `{}`) pairs and reports state under its derived name, with no migration. A
 configured name must match `[A-Za-z0-9_-]{1,120}` (`422 invalid_instance_name`), be unique across all
 integrations, declared names included (`409 instance_name_taken`), and names starting with `poph-` are reserved
-for the integration that owns the derived name (`422 instance_name_reserved`). A collision with an integration of
-another organization still answers `409 instance_name_taken`, but `details.integration_id` is omitted; it is
-included only when the conflicting integration belongs to the same organization.
+for the integration that owns the derived name (`422 instance_name_reserved`). A collision answers
+`409 instance_name_taken`, and `details.integration_id` is included only when exactly one distinct owner
+conflicts and it belongs to the same organization; any conflict with another organization, any multi-owner
+conflict (even when the requester participates) and a declaration carrying the same integration UUID under
+another organization omit it. Updates exempt only the exact `(org, integration)` pair, never an integration
+UUID alone.
 
 **One distinct owner is required for external access.** An effective instance name must map to exactly one
 distinct owner `(org, integration)` across declared channels and stored rows; a declaration plus a row for the
@@ -1498,8 +1505,11 @@ name, pairing, state, disconnect and delete cleanup that would reach Evolution) 
 channel and answers opaque `404`, without confirming whether the name exists. A failing ownership scan is not an
 empty owner list: reading the stored integrations fails closed before provisioning or any Evolution call (admin
 routes propagate the store error; inbound resolution withholds the channel), so an unreadable competitor is never
-treated as absent. Deleting an integration whose name is shared with a declaration may still skip Evolution
-cleanup (`details.evolution: "skipped_declared"`) without any external call.
+treated as absent. The scan is strict for WhatsApp owner rows: a reader/cursor failure or a malformed relevant
+row (invalid organization, integration or assistant id, or invalid configuration JSON) fails closed; rows of
+unrelated kinds are filtered by canonical kind before WhatsApp decoding and do not disable resolution.
+Deleting an integration whose name is shared with a declaration may still skip Evolution cleanup
+(`details.evolution: "skipped_declared"`) without any external call.
 Creating the integration with this field provisions the instance in Evolution **through the API**
 (`POST /instance/create`) before writing the record — if Evolution fails, the response is
 `502 evolution_refused`/`503 evolution_unavailable` and nothing is
@@ -1726,9 +1736,10 @@ nonce
 `POST /webhook/evolution/{org_id}/{instance}` **is not part of** the administrative API: it uses no administration
 token, does not appear in the OpenAPI (`/admin/v1/openapi.json`) and stays outside the inventory above and the
 isolation and audit tests generated from it. Whoever authenticates is the webhook secret of each instance, in the
-`X-Evolution-Webhook-Secret` header. An ambiguous effective instance name or a failed ownership scan withholds the
-channel and answers opaque `404` (the admin routes answer redacted `409 instance_name_taken` for ambiguity and
-propagate store failures instead). Full behaviour in `docs/guides/whatsapp-evolution.md`, section "Message intake".
+`X-Evolution-Webhook-Secret` header. An ambiguous effective instance name, or a failed or malformed relevant
+ownership scan, withholds the channel and answers opaque `404` (the admin routes answer redacted
+`409 instance_name_taken` for ambiguity and propagate store failures instead). Full behaviour in
+`docs/guides/whatsapp-evolution.md`, section "Message intake".
 
 ## Matrix Application Service: the routes Synapse calls
 

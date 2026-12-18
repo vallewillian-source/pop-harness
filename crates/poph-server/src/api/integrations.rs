@@ -470,10 +470,13 @@ fn check_instance_name(
     e: &ServerState,
     org: OrgId,
     name: &str,
-    owner_integration: Option<IntegrationId>,
+    owner: Option<(OrgId, IntegrationId)>,
 ) -> Result<(), ApiError> {
     if name.starts_with("poph-")
-        && owner_integration.map(derived_instance_name).as_deref() != Some(name)
+        && owner
+            .map(|(_, integration)| derived_instance_name(integration))
+            .as_deref()
+            != Some(name)
     {
         return Err(ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -486,25 +489,18 @@ fn check_instance_name(
         })));
     }
     let resolver = e.whatsapp_resolver();
-    let mut conflict = None;
-    for owner in resolver.instance_owners(name)? {
-        if Some(owner.integration) == owner_integration {
-            continue;
-        }
-        if owner.org == org {
-            conflict = Some(owner);
-            break;
-        }
-        conflict.get_or_insert(owner);
+    let conflicts: Vec<_> = resolver
+        .instance_owners(name)?
+        .into_iter()
+        .filter(|current| owner != Some((current.org, current.integration)))
+        .collect();
+    if conflicts.is_empty() {
+        return Ok(());
     }
-    if let Some(owner) = conflict {
-        return Err(instance_name_taken(
-            name,
-            owner.integration,
-            owner.org == org,
-        ));
+    if conflicts.len() == 1 && conflicts[0].org == org {
+        return Err(instance_name_taken(name, conflicts[0].integration, true));
     }
-    Ok(())
+    Err(instance_name_conflict(name))
 }
 
 async fn provision_whatsapp(e: &ServerState, instance: &str) -> Result<(), ApiError> {
@@ -732,8 +728,12 @@ async fn create_integration(
     let kind = canonical_kind(&raw_kind);
     let status = validate_status(d.status)?.unwrap_or_else(|| "active".into());
     let send = sent_configuration(&d.config_json) || sent_secrets(&d.secrets);
-    let instance = whatsapp_instance(d.config_json.as_ref())?;
     let whatsapp = whatsapp_kind(&kind);
+    let instance = if whatsapp {
+        whatsapp_instance(d.config_json.as_ref())?
+    } else {
+        None
+    };
     let department = if whatsapp {
         whatsapp_department(d.config_json.as_ref())?
     } else {
@@ -857,8 +857,15 @@ async fn update_integration(
     if d.kind.is_some() {
         return Err(ApiError::validation("kind", "cannot be changed"));
     }
-    let touches_configuration = sent_configuration(&d.config_json) || sent_secrets(&d.secrets);
-    if d.status.is_none() && d.connection_state.is_none() && !touches_configuration {
+    if d.connection_state.is_some() {
+        return Err(ApiError::validation(
+            "connection_state",
+            "not allowed on update; use the WhatsApp state or disconnect route",
+        ));
+    }
+    let send_configuration = sent_configuration(&d.config_json);
+    let touches_configuration = send_configuration || sent_secrets(&d.secrets);
+    if d.status.is_none() && !touches_configuration {
         return Err(ApiError::invalid("nothing to change"));
     }
     let status = validate_status(d.status)?;
@@ -869,7 +876,7 @@ async fn update_integration(
         .flatten();
     let mut desired_explicit = old_explicit.clone();
     let mut provision_instance = None;
-    if is_whatsapp && sent_configuration(&d.config_json) {
+    if is_whatsapp && send_configuration {
         match requested_instance_update(d.config_json.as_ref())? {
             RequestedInstance::Omitted => {}
             RequestedInstance::Removed => desired_explicit = None,
@@ -890,7 +897,7 @@ async fn update_integration(
     }
     let current = touches_configuration.then_some(&existing);
     let mut department = None;
-    if is_whatsapp && touches_configuration && sent_configuration(&d.config_json) {
+    if is_whatsapp && touches_configuration && send_configuration {
         let requested = whatsapp_department(d.config_json.as_ref())?;
         validate_department(e, org, existing.has_assistant, requested)?;
         department = requested;
@@ -906,14 +913,11 @@ async fn update_integration(
         {
             return Err(instance_name_conflict(&current_name));
         }
-        if touches_configuration
-            && sent_configuration(&d.config_json)
-            && provision_instance.is_none()
-        {
+        if touches_configuration && send_configuration && provision_instance.is_none() {
             let prospective = desired_explicit
                 .clone()
                 .unwrap_or_else(|| effective_instance_name(&empty_object(), declared, id));
-            check_instance_name(e, org, &prospective, Some(id))?;
+            check_instance_name(e, org, &prospective, Some((org, id)))?;
         }
     }
     let prepared = match current {
@@ -923,8 +927,13 @@ async fn update_integration(
                     None => None,
                     Some(new) => Some(merge_secrets(e, new, current.encrypted_secrets.as_deref())?),
                 };
-                let mut prepared = prepare(e, &manifest, d.config_json.as_ref(), secrets)?;
-                if is_whatsapp && sent_configuration(&d.config_json) {
+                let configuration = if send_configuration {
+                    d.config_json.as_ref()
+                } else {
+                    None
+                };
+                let mut prepared = prepare(e, &manifest, configuration, secrets)?;
+                if is_whatsapp && send_configuration {
                     apply_department(&mut prepared.configuration, department);
                     match prepared.configuration.as_mut() {
                         Some(configuration) => {
@@ -953,7 +962,7 @@ async fn update_integration(
     let mut name_guard = None;
     if let Some(instance) = provision_instance.as_deref() {
         name_guard = Some(instance_name_lock().lock().await);
-        check_instance_name(e, org, instance, Some(id))?;
+        check_instance_name(e, org, instance, Some((org, id)))?;
         provision_whatsapp(e, instance).await?;
     }
     let (configuration, secrets) = match prepared {
@@ -963,7 +972,7 @@ async fn update_integration(
     let change = IntegrationChange {
         version,
         status: status.as_deref(),
-        state: d.connection_state.as_deref(),
+        state: None,
         configuration: configuration.as_ref(),
         secrets: secrets.as_ref().map(|blob| blob.as_deref()),
     };
