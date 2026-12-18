@@ -11,7 +11,7 @@ import {
     SofaSelect,
     SofaSwitch,
 } from "@sofacoding/sofa-ui";
-import { updateIntegration, type Integration } from "../../api/integrations";
+import { updateOrgIntegration, type Integration } from "../../api/integrations";
 import { useI18n } from "../../i18n";
 import { siteHref, snippetFor } from "./EssentialChannels";
 import type { SiteConnection } from "./channelData";
@@ -47,7 +47,7 @@ export function SiteDrawer({
     }, [open, site]);
 
     const url = site?.url ?? "";
-    const snippet = site === null ? "" : snippetFor(url, site.agent.slug);
+    const snippet = site === null ? "" : snippetFor(url, site.agent?.slug ?? "");
 
     const save = async () => {
         if (site === null || saving) return;
@@ -55,9 +55,8 @@ export function SiteDrawer({
         setError("");
         setNotice("");
         try {
-            const updated = await updateIntegration(
+            const updated = await updateOrgIntegration(
                 orgId,
-                site.agent.id,
                 site.integration.id,
                 site.integration.version,
                 { status: active ? "active" : "inactive" },
@@ -133,11 +132,17 @@ export function SiteDrawer({
                             hint={t("whatsapp.moveAssistantHint")}
                             htmlFor="poph-ch-site-agent"
                         >
-                            {(control) => (
-                                <SofaSelect {...control} value={site.agent.id} disabled>
-                                    <option value={site.agent.id}>{site.agent.name}</option>
-                                </SofaSelect>
-                            )}
+                            {(control) =>
+                                site.agent !== null ? (
+                                    <SofaSelect {...control} value={site.agent.id} disabled>
+                                        <option value={site.agent.id}>{site.agent.name}</option>
+                                    </SofaSelect>
+                                ) : (
+                                    <SofaSelect {...control} value="" disabled>
+                                        <option value="">{t("whatsapp.noAssistantLinked")}</option>
+                                    </SofaSelect>
+                                )
+                            }
                         </SofaField>
                         <div className="poph-ch-drawer__url">
                             <SofaField label={t("channels.siteAddress")} htmlFor="poph-ch-site-url">

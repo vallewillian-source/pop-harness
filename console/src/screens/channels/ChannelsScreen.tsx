@@ -6,7 +6,7 @@ import {
     SofaErrorState,
     SofaSkeleton,
 } from "@sofacoding/sofa-ui";
-import { disconnectWhatsapp, type Integration } from "../../api/integrations";
+import { disconnectOrgWhatsapp, type Integration } from "../../api/integrations";
 import { useAffordance } from "../../assistant";
 import { invalidateHomeData } from "../../components/shell/homeData";
 import { useConsoleMode } from "../../components/shell/mode";
@@ -51,7 +51,7 @@ export function ChannelsScreen() {
     const [elementOpen, setElementOpen] = useState(false);
     const [schemaRow, setSchemaRow] = useState<{
         integration: Integration;
-        agent: Agent;
+        agent: Agent | null;
     } | null>(null);
     const [schemaOpen, setSchemaOpen] = useState(false);
     const [disconnect, setDisconnect] = useState<WhatsappConnection | null>(null);
@@ -62,9 +62,11 @@ export function ChannelsScreen() {
 
     const base = `/orgs/${encodeURIComponent(orgId)}`;
 
-    const connectPath = (agentId?: string, step?: number) => {
+    const connectPath = (agentId?: string | null, step?: number, integrationId?: string) => {
         const params = new URLSearchParams();
-        if (agentId !== undefined) params.set("agente", agentId);
+        if (agentId === null) params.set("agente", "none");
+        else if (agentId !== undefined) params.set("agente", agentId);
+        if (integrationId !== undefined) params.set("integration", integrationId);
         if (step !== undefined) params.set("passo", String(step));
         const query = params.toString();
         return `${base}/channels/whatsapp/connect${query === "" ? "" : `?${query}`}`;
@@ -74,6 +76,10 @@ export function ChannelsScreen() {
 
     const openConnect = () => navigate(connectPath());
     const openReconnect = (connection: WhatsappConnection) => {
+        if (connection.agent === null) {
+            navigate(connectPath(null, 2, connection.integration.id));
+            return;
+        }
         navigate(connectPath(connection.agent.id, 2));
     };
 
@@ -94,13 +100,17 @@ export function ChannelsScreen() {
             openSite(site);
             return;
         }
-        const ok = await copyText(snippetFor(site.url, site.agent.slug));
+        const ok = await copyText(snippetFor(site.url, site.agent?.slug ?? ""));
         setNoticeTone(ok ? "success" : "danger");
         setNotice(ok ? t("channels.copied") : t("channels.copyError"));
     };
 
     const changeDevice = (connection: WhatsappConnection) => {
         setWhatsappDrawer(null);
+        if (connection.agent === null) {
+            navigate(`${connectPath(null, 2, connection.integration.id)}&trocar=1`);
+            return;
+        }
         navigate(`${connectPath(connection.agent.id, 2)}&trocar=1`);
     };
 
@@ -109,9 +119,8 @@ export function ChannelsScreen() {
         setDisconnecting(true);
         setDisconnectError("");
         try {
-            await disconnectWhatsapp(
+            await disconnectOrgWhatsapp(
                 orgId,
-                disconnect.agent.id,
                 disconnect.integration.id,
                 disconnect.integration.version,
             );
@@ -133,7 +142,7 @@ export function ChannelsScreen() {
         home.reload();
     };
 
-    const openSchema = (row: { integration: Integration; agent: Agent }) => {
+    const openSchema = (row: { integration: Integration; agent: Agent | null }) => {
         setSchemaRow(row);
         setSchemaOpen(true);
     };
@@ -154,13 +163,13 @@ export function ChannelsScreen() {
 
     const channelStatus = channels.integrations.map(
         ({ integration, agent }) =>
-            `${agent.name} · ${integration.kind} · ${integration.connection_state}`,
+            `${agent?.name ?? t("channels.noAssistant")} · ${integration.kind} · ${integration.connection_state}`,
     );
     const siteStatus = channels.sites
         .filter((site): site is Exclude<SiteConnection, null> => site !== null)
         .map(
             (site) =>
-                `${site.agent.name} · ${
+                `${site.agent?.name ?? t("channels.noAssistant")} · ${
                     site.url !== "" ? site.url : t("channels.siteUnavailable")
                 }`,
         );

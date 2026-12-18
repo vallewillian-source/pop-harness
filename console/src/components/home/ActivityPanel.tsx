@@ -104,6 +104,11 @@ export function ActivityPanel({ orgId, activities }: ActivityPanelProps) {
                 return translate("home.activityTestBodyMany", { agent, count });
             }
             case "channel":
+                if (activity.agentId === undefined) {
+                    return [activity.subject, agent]
+                        .filter((part) => part !== undefined && part !== "")
+                        .join(" · ");
+                }
                 return activity.subject ?? agent;
             case "agent":
                 return agent === "" ? (activity.subject ?? "") : agent;

@@ -23,12 +23,13 @@ const BUDGET = 800;
 
 function channelsServer() {
     return new FakeServer()
-        .respond("GET", `/admin/v1/orgs/${ORG}/agents/${AGENT}/integrations`, {
+        .respond("GET", `/admin/v1/orgs/${ORG}/integrations`, {
             status: 200,
             body: {
                 items: [
                     {
                         id: "int_whatsapp",
+                        agent_id: AGENT,
                         kind: "whatsapp",
                         status: "active",
                         connection_state: "connected",
@@ -38,6 +39,7 @@ function channelsServer() {
                     },
                     {
                         id: "int_site",
+                        agent_id: AGENT,
                         kind: "webchat",
                         status: "active",
                         connection_state: "connected",

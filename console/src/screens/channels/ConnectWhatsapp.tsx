@@ -162,7 +162,7 @@ export function ConnectWhatsapp() {
     const agent = selected;
     const existingChannel = useMemo(() => {
         const candidates = channels.whatsappChannels.filter(
-            (connection) => connection.agent.id === agentId,
+            (connection) => connection.agent?.id === agentId,
         );
         if (candidates.length === 0) return null;
         const connected = candidates.filter(
@@ -891,7 +891,7 @@ function ChooseStep({
             </div>
             <div className="poph-ch-wiz__agents">
                 {agents.map((agent) => {
-                    const own = channels.filter((item) => item.agent.id === agent.id);
+                    const own = channels.filter((item) => item.agent?.id === agent.id);
                     const connection = own.find((item) => item.connected) ?? own[0];
                     const active = agent.id === selectedId;
                     return (

@@ -43,24 +43,30 @@ function latestTest(tests: TestConversation[] | undefined): TestConversation | n
 
 function whatsappConnectedAt(data: HomeData): number | null {
     for (const agent of data.agents) {
-        const connected = (data.integrations[agent.id] ?? []).some(
+        const connected = data.integrations.some(
             (item) =>
+                item.agent_id === agent.id &&
                 item.kind === "whatsapp" &&
                 item.status === "active" &&
                 item.connection_state === "connected",
         );
         if (connected) return agent.updated_at;
     }
-    return null;
+    const assistantLess = data.integrations.some(
+        (item) =>
+            (item.agent_id === null || item.agent_id === undefined) &&
+            item.kind === "whatsapp" &&
+            item.status === "active" &&
+            item.connection_state === "connected",
+    );
+    return assistantLess ? data.org.updated_at : null;
 }
 
 function activeChannelNames(data: HomeData, translate: Translate): string[] {
     const kinds = new Set<string>();
-    for (const list of Object.values(data.integrations)) {
-        for (const item of list) {
-            if (item.status === "active" && item.connection_state === "connected") {
-                kinds.add(item.kind);
-            }
+    for (const item of data.integrations) {
+        if (item.status === "active" && item.connection_state === "connected") {
+            kinds.add(item.kind);
         }
     }
     const names: string[] = [];
@@ -177,7 +183,7 @@ export function Home() {
                     agent.id,
                     assistantHealth(
                         agent,
-                        data.integrations[agent.id],
+                        data.integrations.filter((item) => item.agent_id === agent.id),
                         data.tests[agent.id],
                     ),
                 );
@@ -196,10 +202,14 @@ export function Home() {
             .sort((a, b) => a.rank - b.rank || a.index - b.index)
             .map((entry) => entry.agent);
     }, [data, healths]);
-    const activities = useMemo(
-        () => (data !== null && data.agents.length === 0 ? [] : homeActivities(data)),
-        [data],
-    );
+    const activities = useMemo(() => {
+        if (data === null) return [];
+        const hasAssistantLess = data.integrations.some(
+            (item) => item.agent_id === null || item.agent_id === undefined,
+        );
+        if (data.agents.length === 0 && !hasAssistantLess) return [];
+        return homeActivities(data, translate);
+    }, [data, translate, locale]);
     const base = `/orgs/${encodeURIComponent(orgId)}`;
     const date = pageDateParts(new Date());
     const { dismissed, dismiss } = useHeroDismissed(orgId);

@@ -22,10 +22,11 @@ const agent: Agent = {
     updated_at: 1,
 };
 
-function connection(phone: string): WhatsappConnection {
+function connection(phone: string, assistant: Agent | null = agent): WhatsappConnection {
     return {
         integration: {
             id: "int_1",
+            agent_id: assistant === null ? null : assistant.id,
             kind: "whatsapp",
             status: "active",
             connection_state: "connected",
@@ -33,7 +34,8 @@ function connection(phone: string): WhatsappConnection {
             has_secret: true,
             configuration: { phone },
         },
-        agent,
+        agent: assistant,
+        department: null,
         phone,
         instance: "instance_1",
         state: "connected",
@@ -73,6 +75,29 @@ describe("DisconnectDialog title", () => {
 
         expect(
             screen.getByText(ptBRWhatsapp.disconnectTitle.replace("{phone}", "+55 (21) 97390-0086")),
+        ).toBeInTheDocument();
+    });
+
+    it("shows the assistant-less bullet without naming an assistant", () => {
+        mount(connection("5521973900086", null));
+
+        expect(
+            screen.getByText(
+                "Messages to this number will stop reaching Conversations right away.",
+            ),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/Assistant .* will stop answering/)).toBeNull();
+        expect(
+            screen.getByText("To answer again, you will need to scan a new QR code on the phone."),
+        ).toBeInTheDocument();
+    });
+
+    it("shows the assistant-less bullet in Brazilian Portuguese", () => {
+        act(() => setLocale("pt-BR"));
+        mount(connection("5521973900086", null));
+
+        expect(
+            screen.getByText(ptBRWhatsapp.disconnectBulletNoAssistant),
         ).toBeInTheDocument();
     });
 });

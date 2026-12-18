@@ -35,6 +35,7 @@ function agent(status: string) {
 
 const WHATSAPP = {
     id: "int_whatsapp",
+    agent_id: AGENT,
     kind: "whatsapp",
     status: "active",
     connection_state: "connected",
@@ -46,17 +47,16 @@ const WHATSAPP = {
 function serve(agents: ReturnType<typeof agent>[], integrations: unknown[] = []) {
     const server = new FakeServer();
     for (const item of agents) {
-        server
-            .respond("GET", `/admin/v1/orgs/${ORG}/agents/${item.id}/integrations`, {
-                status: 200,
-                body: { items: integrations, next_cursor: null },
-            })
-            .respond("GET", `/admin/v1/orgs/${ORG}/agents/${item.id}/test-chat`, {
-                status: 200,
-                body: { items: [], next_cursor: null },
-            });
+        server.respond("GET", `/admin/v1/orgs/${ORG}/agents/${item.id}/test-chat`, {
+            status: 200,
+            body: { items: [], next_cursor: null },
+        });
     }
     server
+        .respond("GET", `/admin/v1/orgs/${ORG}/integrations`, {
+            status: 200,
+            body: { items: integrations, next_cursor: null },
+        })
         .respond("GET", `/admin/v1/orgs/${ORG}/agents`, {
             status: 200,
             body: { items: agents, next_cursor: null },

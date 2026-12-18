@@ -21,7 +21,7 @@ import { useI18n } from "../../i18n";
 import { formatPhone } from "../../i18n/format";
 import type { SiteConnection, WhatsappConnection } from "./channelData";
 
-type Row = { integration: Integration; agent: Agent };
+type Row = { integration: Integration; agent: Agent | null };
 
 const column = createColumnHelper<Row>();
 
@@ -188,12 +188,14 @@ export function AdvancedChannels({
                     </span>
                 ),
             }),
-            column.accessor((row) => row.agent.name, {
+            column.accessor((row) => row.agent?.name ?? "", {
                 id: "agent",
                 header: t("channels.columnAssistant"),
                 size: 170,
                 cell: (info) => (
-                    <span className="poph-ch-tech__agent">{info.getValue()}</span>
+                    <span className="poph-ch-tech__agent">
+                        {info.getValue() || t("channels.noAssistant")}
+                    </span>
                 ),
             }),
             column.accessor((row) => row.integration.version, {
@@ -315,7 +317,7 @@ export function AdvancedChannels({
                     </p>
                     <p className="poph-ch-adv__card-line">
                         {whatsappChannels[0] !== undefined
-                            ? `${whatsappChannels[0].agent.name} · ${whatsappChannels[0].state}`
+                            ? `${whatsappChannels[0].agent?.name ?? t("channels.noAssistant")} · ${whatsappChannels[0].state}`
                             : t("channels.noIntegrations")}
                     </p>
                     {whatsappChannels[0] !== undefined && (
@@ -345,7 +347,7 @@ export function AdvancedChannels({
                     </p>
                     <p className="poph-ch-adv__card-line">
                         {sites[0] != null
-                            ? `${sites[0].url || sites[0].integration.kind} · ${sites[0].agent.name}`
+                            ? `${sites[0].url || sites[0].integration.kind} · ${sites[0].agent?.name ?? t("channels.noAssistant")}`
                             : t("channels.siteUnavailableHint")}
                     </p>
                 </SofaCard>

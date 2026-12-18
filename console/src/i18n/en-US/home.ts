@@ -86,6 +86,7 @@ export const home = {
     assistantAddAction: "Create assistant",
     assistantLastTested: "Tested {when}",
     channelWhatsapp: "WhatsApp",
+    channelNoAssistant: "No assistant",
     channelSite: "Site",
     channelElement: "Matrix",
     channelUnknown: "Channel",

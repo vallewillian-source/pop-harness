@@ -106,6 +106,7 @@ export function EssentialChannels({
     const navigate = useNavigate();
     const connected = whatsappChannels.filter((item) => item.connected);
     const attention = whatsappChannels.filter((item) => !item.connected);
+    const siteAgent = site !== null ? site.agent : null;
     const siteEnabled = site !== null && site.url !== "";
     const elementOn = matrix?.enabled === true;
     const elementConnected = matrix?.connected === true;
@@ -160,9 +161,11 @@ export function EssentialChannels({
                     {whatsappChannels.length === 1 && whatsappChannels[0] !== undefined && (
                         <WhatsappDetails
                             connection={whatsappChannels[0]}
-                            onOpenAgent={() =>
-                                navigate(agentKnowledgePath(orgId, whatsappChannels[0]!.agent.id))
-                            }
+                            onOpenAgent={() => {
+                                const agent = whatsappChannels[0]?.agent;
+                                if (agent === null || agent === undefined) return;
+                                navigate(agentKnowledgePath(orgId, agent.id));
+                            }}
                         />
                     )}
 
@@ -181,8 +184,17 @@ export function EssentialChannels({
                                         <SofaStatusIndicator tone={stateTone(connection.state)}>
                                             {stateLabel(connection.state, t)}
                                         </SofaStatusIndicator>
+                                        {connection.department !== null && (
+                                            <span className="poph-ch-card__hint">
+                                                {t("channels.departmentLabel", {
+                                                    department: connection.department.name,
+                                                })}
+                                            </span>
+                                        )}
                                     </div>
-                                    <SofaTag tier="default">{connection.agent.name}</SofaTag>
+                                    <SofaTag tier="default">
+                                        {connection.agent?.name ?? t("channels.noAssistant")}
+                                    </SofaTag>
                                 </div>
                             ))}
                             <SofaButton
@@ -204,7 +216,6 @@ export function EssentialChannels({
                                 : t("channels.reconnectHint")}
                         </p>
                     )}
-
                     {whatsappChannels.length === 1 && whatsappChannels[0] !== undefined && (
                         <div className="poph-ch-card__actions">
                             {whatsappChannels[0].connected ? (
@@ -294,24 +305,46 @@ export function EssentialChannels({
                                     <span className="poph-ch-detail__label">
                                         {t("channels.assistantLabel")}
                                     </span>
-                                    <AgentChip
-                                        name={site.agent.name}
-                                        onClick={() =>
-                                            navigate(agentKnowledgePath(orgId, site.agent.id))
-                                        }
-                                    />
+                                    {siteAgent !== null ? (
+                                        <AgentChip
+                                            name={siteAgent.name}
+                                            onClick={() =>
+                                                navigate(agentKnowledgePath(orgId, siteAgent.id))
+                                            }
+                                        />
+                                    ) : (
+                                        <SofaTag tier="default">
+                                            {t("channels.noAssistant")}
+                                        </SofaTag>
+                                    )}
                                 </div>
+                                {site.department !== null && (
+                                    <div className="poph-ch-detail__row">
+                                        <span className="poph-ch-detail__label">
+                                            {t("channels.departmentLabel", {
+                                                department: site.department.name,
+                                            })}
+                                        </span>
+                                    </div>
+                                )}
                                 <div className="poph-ch-detail__row">
                                     <span className="poph-ch-detail__label">
                                         {t("channels.lastActivityLabel")}
                                     </span>
                                     <span className="poph-ch-detail__value">
-                                        {relative(site.agent.updated_at, t)}
+                                        {siteAgent === null
+                                            ? "—"
+                                            : relative(siteAgent.updated_at, t)}
                                     </span>
                                 </div>
                             </div>
                             <p className="poph-ch-card__mobile-line">
-                                {site.url} · {site.agent.name}
+                                {site.url} · {siteAgent?.name ?? t("channels.noAssistant")}
+                                {site.department !== null
+                                    ? ` · ${t("channels.departmentLabel", {
+                                          department: site.department.name,
+                                      })}`
+                                    : ""}
                             </p>
                             <p className="poph-ch-card__hint">{t("channels.siteHint")}</p>
                             <div className="poph-ch-card__actions">
@@ -452,7 +485,12 @@ function WhatsappDetails({
         <>
             <p className="poph-ch-card__mobile-line">
                 {formatPhone(connection.phone) || t("whatsapp.noPhone")} ·{" "}
-                {connection.agent.name}
+                {connection.agent?.name ?? t("channels.noAssistant")}
+                {connection.department !== null
+                    ? ` · ${t("channels.departmentLabel", {
+                          department: connection.department.name,
+                      })}`
+                    : ""}
             </p>
             <div className={`poph-ch-detail ${stopped ? "poph-ch-detail--danger" : ""}`}>
             <div className="poph-ch-detail__row">
@@ -463,8 +501,21 @@ function WhatsappDetails({
             </div>
             <div className="poph-ch-detail__row">
                 <span className="poph-ch-detail__label">{t("channels.assistantLabel")}</span>
-                <AgentChip name={connection.agent.name} onClick={onOpenAgent} />
+                {connection.agent !== null ? (
+                    <AgentChip name={connection.agent.name} onClick={onOpenAgent} />
+                ) : (
+                    <SofaTag tier="default">{t("channels.noAssistant")}</SofaTag>
+                )}
             </div>
+            {connection.department !== null && (
+                <div className="poph-ch-detail__row">
+                    <span className="poph-ch-detail__label">
+                        {t("channels.departmentLabel", {
+                            department: connection.department.name,
+                        })}
+                    </span>
+                </div>
+            )}
             <div className="poph-ch-detail__row">
                 <span className="poph-ch-detail__label">
                     {t("channels.lastActivityLabel")}
@@ -474,11 +525,13 @@ function WhatsappDetails({
                         stopped ? "poph-ch-detail__value--danger" : "poph-ch-detail__value"
                     }
                 >
-                    {stopped
-                        ? t("channels.statusStopped", {
-                              when: relative(connection.agent.updated_at, t),
-                          })
-                        : relative(connection.agent.updated_at, t)}
+                    {connection.agent === null
+                        ? "—"
+                        : stopped
+                          ? t("channels.statusStopped", {
+                                when: relative(connection.agent.updated_at, t),
+                            })
+                          : relative(connection.agent.updated_at, t)}
                 </span>
             </div>
         </div>

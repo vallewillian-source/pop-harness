@@ -99,6 +99,9 @@ export const whatsapp: Record<keyof typeof ptBR_whatsapp, string> = {
     verifyNow: "Check now",
     linkedAssistant: "Linked assistant",
     linkedAssistantHint: "Every message that arrives on this number goes to this assistant.",
+    noAssistantLinked: "No assistant",
+    noAssistantLinkedHint:
+        "Messages to this number go to the {department} department queue in Conversations. Nobody replies automatically.",
     moveAssistantHint:
         "To change the assistant, disconnect this number and connect it again choosing another one.",
     autoAnswer: "Answer messages automatically",
@@ -144,6 +147,8 @@ export const whatsapp: Record<keyof typeof ptBR_whatsapp, string> = {
     disconnectDescription: "The device will be disconnected from this service immediately.",
     disconnectBulletOne:
         "Assistant {agent} will stop answering customers on this number right away.",
+    disconnectBulletNoAssistant:
+        "Messages to this number will stop reaching Conversations right away.",
     disconnectBulletTwo: "To answer again, you will need to scan a new QR code on the phone.",
     disconnectCancel: "Cancel",
     disconnectConfirm: "Disconnect WhatsApp",

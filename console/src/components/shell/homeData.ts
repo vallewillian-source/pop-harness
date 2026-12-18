@@ -6,7 +6,7 @@ import { invalidateAgentAvatar } from "../../api/agentAvatars";
 import { useOrgEvents } from "../../hooks/useOrgEvents";
 import { listGroups, type KnowledgeGroup } from "../../api/knowledge";
 import { listProducts, type Product } from "../../api/products";
-import { listIntegrations, type Integration } from "../../api/integrations";
+import { listOrgIntegrations, type Integration } from "../../api/integrations";
 import {
     listTestConversations,
     type TestConversation,
@@ -17,6 +17,7 @@ import { readInstructions, type Instructions } from "../../api/instructions";
 import { getCapabilities, type Capabilities } from "../../api/capabilities";
 import { request, type Org } from "../../api/client";
 import { formatPhone } from "../../i18n/format";
+import { translate } from "../../i18n";
 
 export const HOME_ACTIVITY_LIMIT = 3;
 
@@ -25,7 +26,7 @@ export type HomeData = {
     agents: Agent[];
     groups: KnowledgeGroup[];
     products: Product[];
-    integrations: Record<string, Integration[]>;
+    integrations: Integration[];
     tests: Record<string, TestConversation[]>;
     instructions: Record<string, Instructions | null>;
     conversations: InboxConversation[];
@@ -86,8 +87,8 @@ export type HomeActivity = {
 export function homeCounts(data: HomeData | null): HomeCounts {
     if (!data) return { agents: 0, knowledge: 0, channels: 0 };
     let channels = 0;
-    for (const list of Object.values(data.integrations)) {
-        channels += list.filter((item) => integrationConnected(item)).length;
+    for (const item of data.integrations) {
+        if (integrationConnected(item)) channels += 1;
     }
     return {
         agents: data.agents.length,
@@ -101,11 +102,7 @@ function integrationConnected(item: Integration): boolean {
 }
 
 export function whatsappIntegration(data: HomeData): Integration | null {
-    for (const list of Object.values(data.integrations)) {
-        const found = list.find((item) => item.kind === "whatsapp");
-        if (found) return found;
-    }
-    return null;
+    return data.integrations.find((item) => item.kind === "whatsapp") ?? null;
 }
 
 export function homeReadiness(data: HomeData | null): HomeReadiness {
@@ -122,8 +119,8 @@ export function homeReadiness(data: HomeData | null): HomeReadiness {
     if (!data) return empty;
     const activeAgents = data.agents.filter((agent) => agent.status === "active").length;
     const aiConfigured = data.capabilities?.llm.configured === true;
-    const channelConnected = Object.values(data.integrations).some((list) =>
-        list.some((item) => item.kind === "whatsapp" && integrationConnected(item)),
+    const channelConnected = data.integrations.some(
+        (item) => item.kind === "whatsapp" && integrationConnected(item),
     );
     const allTests = Object.values(data.tests).flat();
     const testDone = allTests.some((item) => (item.answered_turns ?? 0) > 0);
@@ -164,7 +161,10 @@ function latestTestState(tests: TestConversation[]): string | null {
     return latest?.last_turn_state ?? null;
 }
 
-export function homeActivities(data: HomeData | null): HomeActivity[] {
+export function homeActivities(
+    data: HomeData | null,
+    t: typeof translate = translate,
+): HomeActivity[] {
     if (!data) return [];
     const events: HomeActivity[] = [];
     const departmentNames = new Map(
@@ -190,6 +190,18 @@ export function homeActivities(data: HomeData | null): HomeActivity[] {
             agentName: agentName?.trim() === "" ? undefined : agentName,
         });
     }
+    const byAgent = new Map<string, Integration[]>();
+    const assistantLess: Integration[] = [];
+    for (const integration of data.integrations) {
+        const agentId = integration.agent_id;
+        if (agentId === null || agentId === undefined) {
+            assistantLess.push(integration);
+            continue;
+        }
+        const list = byAgent.get(agentId);
+        if (list === undefined) byAgent.set(agentId, [integration]);
+        else list.push(integration);
+    }
     for (const agent of data.agents) {
         const tests = data.tests[agent.id] ?? [];
         for (const test of tests) {
@@ -213,7 +225,7 @@ export function homeActivities(data: HomeData | null): HomeActivity[] {
                 subject: agent.name,
             });
         }
-        for (const integration of data.integrations[agent.id] ?? []) {
+        for (const integration of byAgent.get(agent.id) ?? []) {
             if (integration.kind !== "whatsapp" || !integrationConnected(integration)) continue;
             events.push({
                 id: `channel-${integration.id}`,
@@ -224,6 +236,16 @@ export function homeActivities(data: HomeData | null): HomeActivity[] {
                 subject: integrationPhone(integration),
             });
         }
+    }
+    for (const integration of assistantLess) {
+        if (integration.kind !== "whatsapp" || !integrationConnected(integration)) continue;
+        events.push({
+            id: `channel-${integration.id}`,
+            kind: "channel",
+            at: data.org.updated_at,
+            agentName: t("home.channelNoAssistant"),
+            subject: integrationPhone(integration),
+        });
     }
     for (const group of data.groups) {
         events.push({
@@ -288,8 +310,15 @@ async function fetchLatestRealTurnState(orgId: string): Promise<string | null> {
 async function loadHome(orgId: string): Promise<HomeData> {
     const org = await getOrg(orgId);
     const agents = await listAgents(orgId);
-    const [groups, products, conversations, departments, capabilities, latestRealTurnState] =
-        await Promise.all([
+    const [
+        groups,
+        products,
+        conversations,
+        departments,
+        capabilities,
+        latestRealTurnState,
+        integrations,
+    ] = await Promise.all([
         listGroups(orgId).catch(() => [] as KnowledgeGroup[]),
         listProducts(orgId).catch(() => [] as Product[]),
         listConversations(orgId, {
@@ -304,21 +333,19 @@ async function loadHome(orgId: string): Promise<HomeData> {
             .catch(() => [] as Department[]),
         getCapabilities(orgId).catch(() => null),
         fetchLatestRealTurnState(orgId).catch(() => null),
+        listOrgIntegrations(orgId).catch(() => [] as Integration[]),
     ]);
-    const integrations: Record<string, Integration[]> = {};
     const tests: Record<string, TestConversation[]> = {};
     const instructions: Record<string, Instructions | null> = {};
     await Promise.all(
         agents.map(async (agent) => {
-            const [list, conversations, doc] = await Promise.all([
-                listIntegrations(orgId, agent.id).catch(() => [] as Integration[]),
+            const [conversations, doc] = await Promise.all([
                 listTestConversations(orgId, agent.id).then(
                     (result) => result.items,
                     () => [] as TestConversation[],
                 ),
                 readInstructions(orgId, agent.id).catch(() => null),
             ]);
-            integrations[agent.id] = list;
             tests[agent.id] = conversations;
             instructions[agent.id] = doc;
         }),

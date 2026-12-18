@@ -34,9 +34,16 @@ export const CHANNEL_URL_KEYS = [
     "dominio",
 ] as const;
 
+export type ChannelIntegration = {
+    integration: Integration;
+    agent: Agent | null;
+    department: Department | null;
+};
+
 export type WhatsappConnection = {
     integration: Integration;
-    agent: Agent;
+    agent: Agent | null;
+    department: Department | null;
     phone: string;
     instance: string;
     state: string;
@@ -45,7 +52,8 @@ export type WhatsappConnection = {
 
 export type SiteConnection = {
     integration: Integration;
-    agent: Agent;
+    agent: Agent | null;
+    department: Department | null;
     url: string;
 } | null;
 
@@ -53,7 +61,7 @@ export type ChannelData = {
     home: UseHomeData;
     whatsappChannels: WhatsappConnection[];
     sites: SiteConnection[];
-    integrations: Array<{ integration: Integration; agent: Agent }>;
+    integrations: ChannelIntegration[];
     connectedCount: number;
 };
 
@@ -91,6 +99,16 @@ export function isConnected(integration: Integration): boolean {
     return integration.connection_state === "connected";
 }
 
+export function integrationDepartment(
+    integration: Integration,
+    departments: Department[],
+): Department | null {
+    const value = integration.configuration?.["department_id"];
+    if (typeof value !== "string" || value.trim() === "") return null;
+    const id = value.trim();
+    return departments.find((department) => department.id === id) ?? null;
+}
+
 export function useChannelsData(orgId: string): ChannelData {
     const home = useHomeData(orgId);
     const { data } = home;
@@ -98,27 +116,34 @@ export function useChannelsData(orgId: string): ChannelData {
     return useMemo(() => {
         const whatsappChannels: WhatsappConnection[] = [];
         const sites: SiteConnection[] = [];
-        const integrations: Array<{ integration: Integration; agent: Agent }> = [];
+        const integrations: ChannelIntegration[] = [];
+        const agentsById = new Map(
+            (data?.agents ?? []).map((agent) => [agent.id, agent]),
+        );
+        const departments = data?.departments ?? [];
 
-        for (const agent of data?.agents ?? []) {
-            for (const integration of data?.integrations[agent.id] ?? []) {
-                integrations.push({ integration, agent });
-                if (isWhatsappKind(integration.kind)) {
-                    whatsappChannels.push({
-                        integration,
-                        agent,
-                        phone: whatsappPhone(integration),
-                        instance: whatsappInstance(integration),
-                        state: integration.connection_state,
-                        connected: isConnected(integration),
-                    });
-                } else if (isSiteKind(integration.kind)) {
-                    sites.push({
-                        integration,
-                        agent,
-                        url: siteUrl(integration),
-                    });
-                }
+        for (const integration of data?.integrations ?? []) {
+            const agentId = integration.agent_id;
+            const agent =
+                agentId === null || agentId === undefined
+                    ? null
+                    : (agentsById.get(agentId) ?? null);
+            const department = integrationDepartment(integration, departments);
+            const item: ChannelIntegration = { integration, agent, department };
+            integrations.push(item);
+            if (isWhatsappKind(integration.kind)) {
+                whatsappChannels.push({
+                    ...item,
+                    phone: whatsappPhone(integration),
+                    instance: whatsappInstance(integration),
+                    state: integration.connection_state,
+                    connected: isConnected(integration),
+                });
+            } else if (isSiteKind(integration.kind)) {
+                sites.push({
+                    ...item,
+                    url: siteUrl(integration),
+                });
             }
         }
 

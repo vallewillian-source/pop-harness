@@ -19,8 +19,11 @@ import {
     invalidateHomeData,
     patchHomeAgentAvatar,
     useHomeData,
+    whatsappIntegration,
     type HomeData,
 } from "./homeData";
+import { setLocale } from "../../i18n";
+import { home as ptBRHome } from "../../i18n/pt-BR/home";
 
 const avatarCache = vi.hoisted(() => ({ invalidate: vi.fn() }));
 
@@ -105,6 +108,7 @@ const conversation = {
 function integration(overrides: Partial<Integration>): Integration {
     return {
         id: "integration-1",
+        agent_id: agent.id,
         kind: "whatsapp",
         status: "active",
         connection_state: "connected",
@@ -126,7 +130,7 @@ function data(overrides: Partial<HomeData> = {}): HomeData {
         agents: [agent],
         groups: [group],
         products: [product],
-        integrations: { [agent.id]: [integration({})] },
+        integrations: [integration({})],
         tests: { [agent.id]: [conversation] },
         instructions: { [agent.id]: null },
         conversations: [],
@@ -140,12 +144,21 @@ function data(overrides: Partial<HomeData> = {}): HomeData {
 describe("homeCounts", () => {
     it("counts agents, groups and only connected channels", () => {
         const value = data({
-            integrations: {
-                [agent.id]: [
-                    integration({ id: "a" }),
-                    integration({ id: "b", kind: "site", connection_state: "disconnected" }),
-                ],
-            },
+            integrations: [
+                integration({ id: "a" }),
+                integration({ id: "b", kind: "site", connection_state: "disconnected" }),
+                integration({ id: "c", agent_id: null }),
+            ],
+        });
+        expect(homeCounts(value)).toEqual({ agents: 1, knowledge: 1, channels: 2 });
+    });
+
+    it("counts a connected assistant-less WhatsApp channel", () => {
+        const value = data({
+            integrations: [
+                integration({ id: "a", agent_id: null }),
+                integration({ id: "b", agent_id: null, connection_state: "disconnected" }),
+            ],
         });
         expect(homeCounts(value)).toEqual({ agents: 1, knowledge: 1, channels: 1 });
     });
@@ -174,7 +187,7 @@ describe("homeReadiness", () => {
             data({
                 agents: [],
                 groups: [],
-                integrations: {},
+                integrations: [],
                 tests: {},
             }),
         );
@@ -184,9 +197,7 @@ describe("homeReadiness", () => {
     it("does not count a disconnected channel or an empty test", () => {
         const readiness = homeReadiness(
             data({
-                integrations: {
-                    [agent.id]: [integration({ connection_state: "disconnected" })],
-                },
+                integrations: [integration({ connection_state: "disconnected" })],
                 tests: {
                     [agent.id]: [
                         {
@@ -301,6 +312,42 @@ describe("homeReadiness", () => {
         expect(homeReadiness(data({ groups: [] })).pending).toContain("knowledge");
         expect(homeReadiness(data()).done.knowledge).toBe(true);
     });
+
+    it("marks the channel step done for an assistant-less connected WhatsApp", () => {
+        const readiness = homeReadiness(
+            data({
+                integrations: [
+                    integration({
+                        agent_id: null,
+                        connection_state: "connected",
+                        configuration: { phone: "5521973900086", department_id: "dept_1" },
+                    }),
+                ],
+            }),
+        );
+        expect(readiness.channelConnected).toBe(true);
+        expect(readiness.done.channel).toBe(true);
+        expect(readiness.pending).not.toContain("channel");
+    });
+});
+
+describe("whatsappIntegration", () => {
+    it("finds the first WhatsApp integration among the organization integrations", () => {
+        const bound = integration({ id: "bound", agent_id: agent.id });
+        expect(
+            whatsappIntegration(
+                data({
+                    integrations: [
+                        integration({ id: "site", kind: "site" }),
+                        bound,
+                    ],
+                }),
+            ),
+        ).toBe(bound);
+        const less = integration({ id: "less", agent_id: null });
+        expect(whatsappIntegration(data({ integrations: [less] }))).toBe(less);
+        expect(whatsappIntegration(data({ integrations: [] }))).toBeNull();
+    });
 });
 
 describe("homeActivities", () => {
@@ -314,11 +361,9 @@ describe("homeActivities", () => {
                 ],
                 products: [],
                 tests: {},
-                integrations: {
-                    [agent.id]: [
-                        integration({ configuration: { phone: "(11) 99999-8888" } }),
-                    ],
-                },
+                integrations: [
+                    integration({ configuration: { phone: "(11) 99999-8888" } }),
+                ],
             }),
         );
         expect(activities).toHaveLength(3);
@@ -336,15 +381,13 @@ describe("homeActivities", () => {
                 groups: [],
                 products: [],
                 tests: {},
-                integrations: {
-                    [agent.id]: [
-                        integration({
-                            kind: "site",
-                            connection_state: "connected",
-                            configuration: {},
-                        }),
-                    ],
-                },
+                integrations: [
+                    integration({
+                        kind: "site",
+                        connection_state: "connected",
+                        configuration: {},
+                    }),
+                ],
             }),
         );
         expect(activities.some((item) => item.kind === "channel")).toBe(false);
@@ -356,13 +399,44 @@ describe("homeActivities", () => {
                 groups: [],
                 products: [],
                 tests: {},
-                integrations: {
-                    [agent.id]: [integration({ configuration: { phone: "5521973900086" } })],
-                },
+                integrations: [
+                    integration({ configuration: { phone: "5521973900086" } }),
+                ],
             }),
         );
         const channel = activities.find((item) => item.kind === "channel");
         expect(channel?.subject).toBe("+55 (21) 97390-0086");
+    });
+
+    it("records an assistant-less channel without agentId and with the localized label", () => {
+        const base = data({
+            groups: [],
+            products: [],
+            tests: {},
+            conversations: [],
+            integrations: [
+                integration({
+                    id: "int_less",
+                    agent_id: null,
+                    connection_state: "connected",
+                    configuration: { phone: "5521973900086" },
+                }),
+            ],
+        });
+        try {
+            setLocale("en-US");
+            const english = homeActivities(base).find((item) => item.kind === "channel");
+            expect(english?.agentId).toBeUndefined();
+            expect(english?.agentName).toBe("No assistant");
+            expect(english?.subject).toBe("+55 (21) 97390-0086");
+
+            setLocale("pt-BR");
+            const portuguese = homeActivities(base).find((item) => item.kind === "channel");
+            expect(portuguese?.agentId).toBeUndefined();
+            expect(portuguese?.agentName).toBe(ptBRHome.channelNoAssistant);
+        } finally {
+            setLocale("en-US");
+        }
     });
 
     it("turns a transferred conversation into an activity with the department and the client", () => {
@@ -371,7 +445,7 @@ describe("homeActivities", () => {
                 groups: [],
                 products: [],
                 tests: {},
-                integrations: {},
+                integrations: [],
                 conversations: [
                     {
                         id: "conversation-9",
@@ -423,7 +497,7 @@ describe("homeActivities", () => {
                 groups: [],
                 products: [],
                 tests: {},
-                integrations: {},
+                integrations: [],
                 conversations: [
                     {
                         id: "conversation-10",
@@ -531,6 +605,78 @@ function homeServer(stream: ReadableStream<Uint8Array>, agents: Agent[]): FakeSe
         )
         .install();
 }
+
+describe("homeData organization integrations", () => {
+    beforeEach(() => {
+        invalidateHomeData();
+        setToken("poph_test_token");
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        setToken(null);
+        invalidateHomeData();
+    });
+
+    it("loads the organization integrations with one call and no per-assistant fan-out", async () => {
+        const bound = integration({
+            id: "int_bound",
+            agent_id: agent.id,
+            configuration: { phone: "5521973900086" },
+        });
+        const less = integration({
+            id: "int_less",
+            agent_id: null,
+            configuration: { phone: "+5511999999999" },
+        });
+        const server = new FakeServer()
+            .respond("GET", `/agents?limit=`, {
+                status: 200,
+                body: { items: [agent], next_cursor: null },
+            })
+            .respond("GET", `/integrations?limit=`, (call) =>
+                call.url.endsWith(`/orgs/${org.id}/integrations?limit=200`)
+                    ? { status: 200, body: { items: [bound, less], next_cursor: null } }
+                    : {
+                          status: 404,
+                          body: { code: "not_found", message: "missing", details: null },
+                      },
+            )
+            .respond("GET", "/orgs/", (call) =>
+                call.url.endsWith(`/orgs/${org.id}`)
+                    ? { status: 200, body: org }
+                    : {
+                          status: 404,
+                          body: { code: "not_found", message: "missing", details: null },
+                      },
+            )
+            .install();
+
+        const loaded = await homeData(org.id);
+
+        expect(loaded.integrations.map((item) => item.id)).toEqual([
+            "int_bound",
+            "int_less",
+        ]);
+        expect(loaded.integrations[0]?.agent_id).toBe(agent.id);
+        expect(loaded.integrations[1]?.agent_id).toBeNull();
+        expect(
+            server.callsFor("GET", `/admin/v1/orgs/${org.id}/integrations`),
+        ).toHaveLength(1);
+        expect(
+            server.calls.filter(
+                (call) =>
+                    call.method === "GET" &&
+                    call.url.includes(`/agents/${agent.id}/integrations`),
+            ),
+        ).toHaveLength(0);
+        expect(homeCounts(loaded).channels).toBe(2);
+        expect(homeReadiness(loaded).channelConnected).toBe(true);
+        expect(
+            homeActivities(loaded).find((item) => item.kind === "channel")?.agentName,
+        ).toBe(agent.name);
+    });
+});
 
 describe("patchHomeAgentAvatar", () => {
     beforeEach(() => {

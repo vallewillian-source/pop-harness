@@ -35,6 +35,7 @@ function agent(overrides: Partial<Agent> = {}): Agent {
 function integration(overrides: Partial<Integration> = {}): Integration {
     return {
         id: "int_1",
+        agent_id: "ag_1",
         kind: "whatsapp",
         status: "active",
         connection_state: "connected",

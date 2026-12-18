@@ -33,6 +33,7 @@ function agent(id: string, name: string, status = "active"): Agent {
 
 const whatsapp: Integration = {
     id: "int_1",
+    agent_id: "ag_1",
     kind: "whatsapp",
     status: "active",
     connection_state: "connected",

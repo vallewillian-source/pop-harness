@@ -98,6 +98,9 @@ export const whatsapp = {
     linkedAssistant: "Assistente vinculado",
     linkedAssistantHint:
         "Todas as mensagens que chegam neste número vão para este assistente.",
+    noAssistantLinked: "Nenhum assistente",
+    noAssistantLinkedHint:
+        "As mensagens deste número vão para a fila do departamento {department} em Conversas. Ninguém responde automaticamente.",
     moveAssistantHint:
         "Para trocar o assistente, desconecte este número e conecte de novo escolhendo outro.",
     autoAnswer: "Atender mensagens automaticamente",
@@ -143,6 +146,8 @@ export const whatsapp = {
     disconnectDescription: "O aparelho será desconectado imediatamente deste atendimento.",
     disconnectBulletOne:
         "O assistente {agent} deixará de responder clientes neste número na mesma hora.",
+    disconnectBulletNoAssistant:
+        "As mensagens deste número deixarão de chegar em Conversas na mesma hora.",
     disconnectBulletTwo:
         "Para voltar a atender, será necessário ler um novo QR code no celular.",
     disconnectCancel: "Cancelar",
