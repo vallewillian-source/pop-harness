@@ -192,8 +192,21 @@ fn check_version(target: &Target, h: &HeaderMap) -> Result<(), ApiError> {
 }
 
 fn write_state(e: &ServerState, target: &Target, state: &str) -> Result<(), ApiError> {
-    e.store
-        .set_integration_connection_state(target.org, target.id, state)?;
+    let declared = e
+        .evolution_channel_for_integration(target.org, target.id)
+        .map(|channel| channel.instance.clone());
+    let updated = e.store.set_integration_connection_state_for_instance(
+        target.org,
+        target.id,
+        declared.as_deref(),
+        &target.instance,
+        state,
+    )?;
+    if !updated {
+        return Err(super::integrations::instance_name_conflict(
+            &target.instance,
+        ));
+    }
     Ok(())
 }
 
@@ -471,6 +484,7 @@ pub async fn qrcode(
     h: HeaderMap,
     body: Result<Json<PairingData>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
+    let _guard = super::integrations::whatsapp_mutation_lock().lock().await;
     let target = target(&e, &ident, &c)?;
     qrcode_for(e, ident, target, h, body).await
 }
@@ -483,6 +497,7 @@ pub async fn org_qrcode(
     h: HeaderMap,
     body: Result<Json<PairingData>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
+    let _guard = super::integrations::whatsapp_mutation_lock().lock().await;
     let target = org_target(&e, &ident, &c)?;
     qrcode_for(e, ident, target, h, body).await
 }
@@ -525,6 +540,7 @@ pub async fn status(
     ident: Identity,
     Path(c): Path<PathParams>,
 ) -> Result<Json<Value>, ApiError> {
+    let _guard = super::integrations::whatsapp_mutation_lock().lock().await;
     let target = target(&e, &ident, &c)?;
     status_for(e, target).await
 }
@@ -535,6 +551,7 @@ pub async fn org_status(
     ident: Identity,
     Path(c): Path<OrgPathParams>,
 ) -> Result<Json<Value>, ApiError> {
+    let _guard = super::integrations::whatsapp_mutation_lock().lock().await;
     let target = org_target(&e, &ident, &c)?;
     status_for(e, target).await
 }
@@ -582,6 +599,7 @@ pub async fn disconnect(
     Path(c): Path<PathParams>,
     h: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
+    let _guard = super::integrations::whatsapp_mutation_lock().lock().await;
     let target = target(&e, &ident, &c)?;
     disconnect_for(e, ident, target, h).await
 }
@@ -593,6 +611,7 @@ pub async fn org_disconnect(
     Path(c): Path<OrgPathParams>,
     h: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
+    let _guard = super::integrations::whatsapp_mutation_lock().lock().await;
     let target = org_target(&e, &ident, &c)?;
     disconnect_for(e, ident, target, h).await
 }

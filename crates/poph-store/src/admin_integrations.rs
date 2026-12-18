@@ -10,6 +10,7 @@ use serde_json::Value;
 
 pub const WHATSAPP_PHONE_FIELD: &str = "phone";
 const WHATSAPP_KIND: &str = "whatsapp";
+const WHATSAPP_INSTANCE_FIELD: &str = "evolution_instance_name";
 
 fn canonical_kind(kind: &str) -> String {
     let trimmed = kind.trim();
@@ -295,7 +296,7 @@ impl Store {
         id: IntegrationId,
         change: IntegrationChange<'_>,
     ) -> TransitionOutcome<AdminIntegration> {
-        self.update_scoped(org, Some(agent), id, change)?;
+        self.update_scoped(org, Some(agent), id, change, false)?;
         self.get_integration(org, agent, id)
     }
 
@@ -305,7 +306,28 @@ impl Store {
         id: IntegrationId,
         change: IntegrationChange<'_>,
     ) -> TransitionOutcome<AdminIntegration> {
-        self.update_scoped(org, None, id, change)?;
+        self.update_scoped(org, None, id, change, false)?;
+        self.get_org_integration(org, id)
+    }
+
+    pub fn update_integration_requiring_disconnect(
+        &self,
+        org: OrgId,
+        agent: AgentId,
+        id: IntegrationId,
+        change: IntegrationChange<'_>,
+    ) -> TransitionOutcome<AdminIntegration> {
+        self.update_scoped(org, Some(agent), id, change, true)?;
+        self.get_integration(org, agent, id)
+    }
+
+    pub fn update_org_integration_requiring_disconnect(
+        &self,
+        org: OrgId,
+        id: IntegrationId,
+        change: IntegrationChange<'_>,
+    ) -> TransitionOutcome<AdminIntegration> {
+        self.update_scoped(org, None, id, change, true)?;
         self.get_org_integration(org, id)
     }
 
@@ -315,6 +337,7 @@ impl Store {
         agent: Option<AgentId>,
         id: IntegrationId,
         change: IntegrationChange<'_>,
+        require_disconnected: bool,
     ) -> TransitionOutcome<()> {
         let now = self.now();
         let IntegrationChange {
@@ -333,20 +356,36 @@ impl Store {
             Some(Some(blob)) => (false, Some(blob.to_vec())),
         };
         self.write(move |conn| {
+            let require_disconnected = i64::from(require_disconnected);
             let n = conn.execute(
-                "UPDATE integrations SET status=COALESCE(?4,status), connection_state=COALESCE(?5,connection_state), config_json=COALESCE(?6,config_json), secrets_enc=CASE WHEN ?7 THEN NULL ELSE COALESCE(?8,secrets_enc) END, version=version+1, updated_at=?9 WHERE org_id=?1 AND id=?3 AND version=?10 AND (?2 IS NULL OR agent_id=?2)",
-                params![org.to_string(), agent.map(|x| x.to_string()), id.to_string(), status, state, configuration, clear_secrets, secrets, now, version as i64],
+                "UPDATE integrations SET status=COALESCE(?4,status), connection_state=COALESCE(?5,connection_state), config_json=COALESCE(?6,config_json), secrets_enc=CASE WHEN ?7 THEN NULL ELSE COALESCE(?8,secrets_enc) END, version=version+1, updated_at=?9 WHERE org_id=?1 AND id=?3 AND version=?10 AND (?2 IS NULL OR agent_id=?2) AND (?11=0 OR connection_state='disconnected')",
+                params![org.to_string(), agent.map(|x| x.to_string()), id.to_string(), status, state, configuration, clear_secrets, secrets, now, version as i64, require_disconnected],
             )?;
             if n == 0 {
-                let current: Option<i64> = conn
+                let current: Option<(i64, String)> = conn
                     .query_row(
-                        "SELECT version FROM integrations WHERE org_id=?1 AND id=?3 AND (?2 IS NULL OR agent_id=?2)",
+                        "SELECT version, connection_state FROM integrations WHERE org_id=?1 AND id=?3 AND (?2 IS NULL OR agent_id=?2)",
                         params![org.to_string(), agent.map(|x| x.to_string()), id.to_string()],
-                        |r| r.get(0),
+                        |r| Ok((r.get(0)?, r.get(1)?)),
                     )
                     .optional()?;
                 return Err(StoreError::Domain(match current {
-                    Some(current) => DomainError::VersionConflict {
+                    Some((current, _)) if current as u64 != version => {
+                        DomainError::VersionConflict {
+                            entity: "integration",
+                            id: id.to_string(),
+                            expected: version,
+                            current: current as u64,
+                        }
+                    }
+                    Some((_, state)) if require_disconnected != 0 && state != "disconnected" => {
+                        DomainError::Conflict {
+                            entity: "integration",
+                            id: id.to_string(),
+                            reason: "the Evolution instance is still connected; disconnect it before changing or removing the explicit instance name".to_owned(),
+                        }
+                    }
+                    Some((current, _)) => DomainError::VersionConflict {
                         entity: "integration",
                         id: id.to_string(),
                         expected: version,
@@ -478,6 +517,64 @@ impl Store {
         let integration_text = integration.to_string();
         let state = state.to_owned();
         self.write(move |conn| {
+            let changed = conn
+                .execute(
+                    "UPDATE integrations SET connection_state = ?3, updated_at = ?4
+                      WHERE org_id = ?1 AND id = ?2",
+                    params![org_text, integration_text, state, now],
+                )
+                .map_err(StoreError::from)?;
+            Ok(changed > 0)
+        })
+    }
+
+    pub fn set_integration_connection_state_for_instance(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+        declared: Option<&str>,
+        expected_instance: &str,
+        state: &str,
+    ) -> TransitionOutcome<bool> {
+        let now = self.now();
+        let org_text = org.to_string();
+        let integration_text = integration.to_string();
+        let declared = declared
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned);
+        let expected_instance = expected_instance.to_owned();
+        let state = state.to_owned();
+        self.write(move |conn| {
+            let current: Option<String> = conn
+                .query_row(
+                    "SELECT config_json FROM integrations WHERE org_id=?1 AND id=?2",
+                    params![org_text.as_str(), integration_text.as_str()],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(current) = current else {
+                return Ok(false);
+            };
+            let configuration: Value = serde_json::from_str(&current).map_err(|_| {
+                StoreError::Internal(
+                    "malformed integration row: invalid configuration JSON".to_owned(),
+                )
+            })?;
+            let configured = configuration
+                .get(WHATSAPP_INSTANCE_FIELD)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|name| !name.is_empty());
+            let effective = match configured {
+                Some(name) => name.to_owned(),
+                None => declared.clone().unwrap_or_else(|| {
+                    format!("poph-{}", integration_text.replace('-', "").to_lowercase())
+                }),
+            };
+            if effective != expected_instance {
+                return Ok(false);
+            }
             let changed = conn
                 .execute(
                     "UPDATE integrations SET connection_state = ?3, updated_at = ?4

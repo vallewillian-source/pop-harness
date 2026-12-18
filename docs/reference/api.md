@@ -1359,9 +1359,12 @@ that the screen does not need to guess the `kind`:
   name and department. Changing or removing a live explicit name (any state other than `disconnected`, such as
   `connected` or `awaiting_scan`) answers `409 conflict` (`details.field: "evolution_instance_name"`) without
   calling Evolution and leaves the configuration intact; after disconnecting, the rename or removal is
-  accepted. `connection_state` is not accepted in `PATCH` (`400 validation_error`, `details.field:
-  "connection_state"`): only the Evolution-verified WhatsApp `state`/`disconnect` routes and signed webhook
-  connection events write it, so an ordinary edit cannot manufacture a disconnect. `evolution_instance_name`
+  accepted. The write schema omits `connection_state` on both `POST` and `PATCH`, and sending it is refused
+  with `400 validation_error` (`details.field: "connection_state"`): only the Evolution-verified WhatsApp
+  `qrcode` (pairing), `state` and `disconnect` routes and signed webhook connection events write it, so an
+  ordinary edit cannot manufacture a disconnect. Release and rename are joined with pairing under the same
+  synchronization and the configuration write requires the current state to be `disconnected` in the writer,
+  so a concurrent QR or state read cannot open a name after it is released. `evolution_instance_name`
   is parsed, ownership-checked and provisioned only for `kind = whatsapp` on both `POST` and `PATCH`; on a
   manifest plugin it is ordinary plugin configuration and never reaches Evolution nor reserves an instance
   name. In `secrets`, only the names sent change (`""` removes). It is not possible to remove a required secret.
@@ -1521,8 +1524,11 @@ they answer `503 evolution_unavailable` instead. No `[[evolution.instances]]` de
 receiving or sending: the webhook, the output loop and the flow effects resolve the channel from the database
 by org and effective instance name, with the derived webhook secret from `POPH_CIPHER_KEY` (HMAC-SHA256 under
 the `poph/evolution/webhook/v1` label over org and integration, never stored). A declaration, when present,
-overrides the instance name, secret and client. Without the cipher key and without a declared secret, receiving
-is off and the callback answers `401` (fail closed).
+overrides the instance name, secret and client, except that a stored explicit `evolution_instance_name` takes
+precedence for the effective name; the superseded declared name is withheld from admin and inbound resolution,
+and its signed state events do not update the row. State events must carry the instance that matches the row's
+current effective instance, checked again in the state writer against a concurrent name change. Without the
+cipher key and without a declared secret, receiving is off and the callback answers `401` (fail closed).
 
 Every pairing registers the per-instance webhook (URL, secret header, `MESSAGES_UPSERT`,
 `CONNECTION_UPDATE`, `QRCODE_UPDATED`) before asking for the QR, and startup re-registers every resolved

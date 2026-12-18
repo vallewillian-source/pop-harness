@@ -58,6 +58,7 @@ pub struct IntegrationData {
     secrets: Option<BTreeMap<String, String>>,
     #[doc = " Integration status: `active`, `inactive` or `archived`."]
     status: Option<String>,
+    #[schema(ignore = true)]
     #[doc = " Connection state of the channel. Not allowed at creation."]
     connection_state: Option<String>,
     #[doc = " Assistant that answers the channel. On the org route, omit or send `null` to connect without an assistant; an agent id attaches an ordinary assistant of the organization. A channel without an assistant answers `agent_id: null`. Changing the assistant is not supported."]
@@ -369,6 +370,47 @@ fn live_instance_change_conflict() -> ApiError {
     .with_details(json!({ "field": WHATSAPP_INSTANCE_FIELD }))
 }
 
+fn whatsapp_update_guards(
+    e: &ServerState,
+    org: OrgId,
+    id: IntegrationId,
+    existing: &AdminIntegration,
+    desired_explicit: Option<&str>,
+    send_configuration: bool,
+    check_prospective: bool,
+) -> Result<bool, ApiError> {
+    let declared = e
+        .evolution_channel_for_integration(org, id)
+        .map(|channel| channel.instance.as_str());
+    let current_name = effective_instance_name(&existing.configuration, declared, id);
+    if !e
+        .whatsapp_resolver()
+        .owns_instance_uniquely(&current_name, org, id)?
+    {
+        return Err(instance_name_conflict(&current_name));
+    }
+    if !send_configuration {
+        return Ok(false);
+    }
+    let fresh_old = whatsapp_instance_name(&existing.configuration);
+    let release = fresh_old.is_some() && fresh_old != desired_explicit;
+    if release
+        && !existing
+            .connection_state
+            .trim()
+            .eq_ignore_ascii_case("disconnected")
+    {
+        return Err(live_instance_change_conflict());
+    }
+    if check_prospective {
+        let prospective = desired_explicit
+            .map(str::to_owned)
+            .unwrap_or_else(|| effective_instance_name(&empty_object(), declared, id));
+        check_instance_name(e, org, &prospective, Some((org, id)))?;
+    }
+    Ok(release)
+}
+
 fn set_explicit_instance(configuration: &mut Value, instance: Option<&str>) {
     if !configuration.is_object() {
         *configuration = empty_object();
@@ -462,6 +504,11 @@ pub(super) fn instance_name_conflict(name: &str) -> ApiError {
 }
 
 fn instance_name_lock() -> &'static tokio::sync::Mutex<()> {
+    static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+pub(super) fn whatsapp_mutation_lock() -> &'static tokio::sync::Mutex<()> {
     static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
 }
@@ -960,10 +1007,39 @@ async fn update_integration(
         None => None,
     };
     let mut name_guard = None;
-    if let Some(instance) = provision_instance.as_deref() {
-        name_guard = Some(instance_name_lock().lock().await);
-        check_instance_name(e, org, instance, Some((org, id)))?;
-        provision_whatsapp(e, instance).await?;
+    let mut state_guard = None;
+    let mut require_disconnect = false;
+    if is_whatsapp {
+        if provision_instance.is_some() {
+            let pre_guard = whatsapp_mutation_lock().lock().await;
+            let fresh = current_integration(&e.store, org, scope, id)?;
+            whatsapp_update_guards(
+                e,
+                org,
+                id,
+                &fresh,
+                desired_explicit.as_deref(),
+                send_configuration,
+                false,
+            )?;
+            drop(pre_guard);
+        }
+        if let Some(instance) = provision_instance.as_deref() {
+            name_guard = Some(instance_name_lock().lock().await);
+            check_instance_name(e, org, instance, Some((org, id)))?;
+            provision_whatsapp(e, instance).await?;
+        }
+        state_guard = Some(whatsapp_mutation_lock().lock().await);
+        let fresh = current_integration(&e.store, org, scope, id)?;
+        require_disconnect = whatsapp_update_guards(
+            e,
+            org,
+            id,
+            &fresh,
+            desired_explicit.as_deref(),
+            send_configuration,
+            true,
+        )?;
     }
     let (configuration, secrets) = match prepared {
         None => (None, None),
@@ -976,12 +1052,31 @@ async fn update_integration(
         configuration: configuration.as_ref(),
         secrets: secrets.as_ref().map(|blob| blob.as_deref()),
     };
-    let v = match scope {
-        IntegrationScope::Agent(agent_id) => {
-            e.store.update_integration(org, agent_id, id, change)?
+    let updated = if require_disconnect {
+        match scope {
+            IntegrationScope::Agent(agent_id) => e
+                .store
+                .update_integration_requiring_disconnect(org, agent_id, id, change),
+            IntegrationScope::Org => e
+                .store
+                .update_org_integration_requiring_disconnect(org, id, change),
         }
-        IntegrationScope::Org => e.store.update_org_integration(org, id, change)?,
+    } else {
+        match scope {
+            IntegrationScope::Agent(agent_id) => {
+                e.store.update_integration(org, agent_id, id, change)
+            }
+            IntegrationScope::Org => e.store.update_org_integration(org, id, change),
+        }
     };
+    let v = match updated {
+        Ok(v) => v,
+        Err(StoreError::Domain(DomainError::Conflict { .. })) if require_disconnect => {
+            return Err(live_instance_change_conflict());
+        }
+        Err(error) => return Err(error.into()),
+    };
+    drop(state_guard);
     drop(name_guard);
     super::audit::register(e, ident, Some(org), "update", "integration", id.to_string())?;
     Ok(Json(value(v, e.encryption_key.as_deref())))

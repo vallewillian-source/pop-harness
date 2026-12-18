@@ -544,9 +544,13 @@ fn document_event(id: &str, mimetype: &str, name: &str, caption: &str) -> Value 
 }
 
 fn state_event(state: &str) -> Value {
+    state_event_for("loja", state)
+}
+
+fn state_event_for(instance: &str, state: &str) -> Value {
     json!({
         "event": "connection.update",
-        "instance": "loja",
+        "instance": instance,
         "apikey": EVOLUTION_KEY,
         "data": {"state": state}
     })
@@ -2128,7 +2132,12 @@ async fn database_integration_state_events_update_connection_state() {
     assert_eq!(after_qr.connection_state, "awaiting_scan");
 
     let open = c
-        .webhook(&instance, &org, Some(&secret), state_event("open"))
+        .webhook(
+            &instance,
+            &org,
+            Some(&secret),
+            state_event_for(&instance, "open"),
+        )
         .await;
     assert_eq!(open.status, StatusCode::OK, "{}", open.raw);
     let after_open = c

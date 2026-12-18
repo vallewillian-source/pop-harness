@@ -2785,13 +2785,6 @@
           "config_json": {
             "description": "Integration configuration. On `whatsapp`: `evolution_instance_name` and, only on a channel without an assistant, `department_id` (an active department of the organization)."
           },
-          "connection_state": {
-            "description": "Connection state of the channel. Not allowed at creation.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "kind": {
             "description": "Integration kind (`whatsapp`, ...). Required at creation and cannot be changed.",
             "type": [

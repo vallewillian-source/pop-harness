@@ -96,16 +96,56 @@ struct EvoState {
     deleted: usize,
 }
 
+type GateSignal = Arc<tokio::sync::Notify>;
+type Gate = (String, GateSignal, GateSignal);
+type GateSlot = Arc<Mutex<Option<Gate>>>;
+
 #[derive(Clone, Default)]
-struct FakeEvolution(Arc<Mutex<EvoState>>);
+struct FakeEvolution {
+    state: Arc<Mutex<EvoState>>,
+    create_gate: GateSlot,
+    connect_gate: GateSlot,
+}
+
+fn take_gate(gate: &Mutex<Option<Gate>>, instance: &str) -> Option<(GateSignal, GateSignal)> {
+    let mut guard = gate.lock().expect("fake Evolution gate");
+    if guard.as_ref().is_some_and(|(name, _, _)| name == instance) {
+        let (_, entered, release) = guard.take().expect("gate armed");
+        Some((entered, release))
+    } else {
+        None
+    }
+}
 
 impl FakeEvolution {
     fn with<T>(&self, f: impl FnOnce(&mut EvoState) -> T) -> T {
-        f(&mut self.0.lock().expect("fake Evolution state"))
+        f(&mut self.state.lock().expect("fake Evolution state"))
     }
 
     fn read<T>(&self, f: impl FnOnce(&EvoState) -> T) -> T {
-        f(&self.0.lock().expect("fake Evolution state"))
+        f(&self.state.lock().expect("fake Evolution state"))
+    }
+
+    fn block_next_create(&self, instance: &str) -> (GateSignal, GateSignal) {
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        *self.create_gate.lock().expect("fake create gate") = Some((
+            instance.to_owned(),
+            Arc::clone(&entered),
+            Arc::clone(&release),
+        ));
+        (entered, release)
+    }
+
+    fn block_next_connect(&self, instance: &str) -> (GateSignal, GateSignal) {
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        *self.connect_gate.lock().expect("fake connect gate") = Some((
+            instance.to_owned(),
+            Arc::clone(&entered),
+            Arc::clone(&release),
+        ));
+        (entered, release)
     }
 }
 
@@ -113,9 +153,9 @@ async fn create_instance(
     State(evo): State<FakeEvolution>,
     Json(body): Json<Value>,
 ) -> (StatusCode, Json<Value>) {
-    evo.with(|state| {
+    let name = body["instanceName"].as_str().unwrap_or("shop").to_owned();
+    let response = evo.with(|state| {
         state.create_requests += 1;
-        let name = body["instanceName"].as_str().unwrap_or("shop").to_owned();
         if state.instances.contains_key(&name) {
             return (
                 StatusCode::FORBIDDEN,
@@ -132,14 +172,19 @@ async fn create_instance(
             StatusCode::CREATED,
             Json(json!({"instance": {"instanceName": name, "status": "created"}})),
         )
-    })
+    });
+    if let Some((entered, release)) = take_gate(&evo.create_gate, &name) {
+        entered.notify_one();
+        release.notified().await;
+    }
+    response
 }
 
 async fn connect_instance(
     State(evo): State<FakeEvolution>,
     Path(instance): Path<String>,
 ) -> (StatusCode, Json<Value>) {
-    evo.with(|state| {
+    let response = evo.with(|state| {
         state.pairing_requests += 1;
         let Some(instance_state) = state.instances.get_mut(&instance) else {
             return (
@@ -159,7 +204,12 @@ async fn connect_instance(
                 "pairingCode": "ABCD-1234",
             })),
         )
-    })
+    });
+    if let Some((entered, release)) = take_gate(&evo.connect_gate, &instance) {
+        entered.notify_one();
+        release.notified().await;
+    }
+    response
 }
 
 async fn connection_state(
@@ -281,6 +331,7 @@ enum Declaration {
     Shared(String),
     Single(String),
     Foreign(String),
+    Secret(String, String),
 }
 
 impl Scenario {
@@ -294,6 +345,15 @@ impl Scenario {
 
     async fn new_with_declared(label: &str, name: &str) -> Self {
         Self::new_inner(label, Some(Declaration::Single(name.to_owned())), false).await
+    }
+
+    async fn new_with_declared_secret(label: &str, name: &str, secret: &str) -> Self {
+        Self::new_inner(
+            label,
+            Some(Declaration::Secret(name.to_owned(), secret.to_owned())),
+            false,
+        )
+        .await
     }
 
     async fn new_with_foreign_declaration(label: &str, name: &str) -> Self {
@@ -455,12 +515,17 @@ impl Scenario {
             );
         let mut declared = Vec::new();
         if let Some(declaration) = declaration {
-            let (name, targets) = match declaration {
-                Declaration::Shared(name) => {
-                    (name, vec![(org_a, agent_a, org_a), (org_b, agent_b, org_b)])
+            let (name, targets, secret) = match declaration {
+                Declaration::Shared(name) => (
+                    name,
+                    vec![(org_a, agent_a, org_a), (org_b, agent_b, org_b)],
+                    None,
+                ),
+                Declaration::Single(name) => (name, vec![(org_a, agent_a, org_a)], None),
+                Declaration::Foreign(name) => (name, vec![(org_b, agent_b, org_a)], None),
+                Declaration::Secret(name, secret) => {
+                    (name, vec![(org_a, agent_a, org_a)], Some(secret))
                 }
-                Declaration::Single(name) => (name, vec![(org_a, agent_a, org_a)]),
-                Declaration::Foreign(name) => (name, vec![(org_b, agent_b, org_a)]),
             };
             let mut channels = Vec::new();
             for (row_org, agent, declared_org) in targets {
@@ -479,7 +544,7 @@ impl Scenario {
                     org: declared_org,
                     instance: name.clone(),
                     integration: id,
-                    secret: None,
+                    secret: secret.as_ref().map(|value| Secret::new(value.clone())),
                     client: None,
                     attachment_limit: 0,
                 });
@@ -612,6 +677,26 @@ fn evolution_calls(c: &Scenario) -> (usize, usize, usize, usize, usize, usize, u
             state.deleted,
         )
     })
+}
+
+async fn spawned_patch(
+    client: Client,
+    url: String,
+    token: String,
+    body: Value,
+    version: u64,
+) -> (StatusCode, String) {
+    let response = client
+        .patch(url)
+        .bearer_auth(token)
+        .header("If-Match", version.to_string())
+        .json(&body)
+        .send()
+        .await
+        .expect("integration patch");
+    let status = response.status();
+    let raw = response.text().await.unwrap_or_default();
+    (status, raw)
 }
 
 fn create_token(store: &Store, org: OrgId, label: &str) -> String {
@@ -3238,4 +3323,389 @@ async fn row_level_ownership_failures_fail_closed_without_external_calls() {
         invalid_configuration.raw
     );
     assert_eq!(evolution_calls(&declared), before_declared);
+}
+
+#[tokio::test]
+async fn superseded_declaration_event_cannot_release_active_name() {
+    let c = Scenario::new_with_declared_secret(
+        "superseded-declaration",
+        "declared-b",
+        "declared-secret",
+    )
+    .await;
+    let (declared_org, id, declared_name) = c.declared[0].clone();
+    assert_eq!(declared_org, c.org_a);
+    let active = "active-x";
+    let patched = c
+        .ask(
+            Method::PATCH,
+            &c.org_integration(c.org_a, id),
+            &c.token_a,
+            Some(json!({"config_json": {"evolution_instance_name": active}})),
+            Some(1),
+        )
+        .await;
+    assert_eq!(patched.status, StatusCode::OK, "{}", patched.raw);
+    assert_eq!(patched.body["version"], 2);
+    assert_eq!(
+        patched.body["configuration"]["evolution_instance_name"],
+        active
+    );
+    let qr = c
+        .ask(
+            Method::POST,
+            &c.org_whatsapp(c.org_a, id, "qrcode"),
+            &c.token_a,
+            None,
+            Some(2),
+        )
+        .await;
+    assert_eq!(qr.status, StatusCode::OK, "{}", qr.raw);
+    let connected = c
+        .ask(
+            Method::GET,
+            &c.org_whatsapp(c.org_a, id, "state"),
+            &c.token_a,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(connected.status, StatusCode::OK, "{}", connected.raw);
+    assert_eq!(connected.body["connection_state"], "connected");
+    let before_event = evolution_calls(&c);
+
+    let declared_path = format!("{}/webhook/evolution/{}/{}", c.base, c.org_a, declared_name);
+    let declared_event = c
+        .client
+        .post(&declared_path)
+        .header(SECRET_HEADER, "declared-secret")
+        .json(&json!({
+            "event": "connection.update",
+            "instance": declared_name,
+            "data": {"state": "close"},
+        }))
+        .send()
+        .await
+        .expect("superseded declaration webhook");
+    assert_eq!(declared_event.status(), StatusCode::NOT_FOUND);
+    let active_path = format!("{}/webhook/evolution/{}/{}", c.base, c.org_a, active);
+    let mismatched_event = c
+        .client
+        .post(&active_path)
+        .header(SECRET_HEADER, "declared-secret")
+        .json(&json!({
+            "event": "connection.update",
+            "instance": declared_name,
+            "data": {"state": "close"},
+        }))
+        .send()
+        .await
+        .expect("mismatched instance webhook");
+    assert_eq!(mismatched_event.status(), StatusCode::OK);
+    let mismatched_body: Value = mismatched_event.json().await.expect("webhook body");
+    assert_eq!(mismatched_body["effect"], "integration_missing");
+    let shown = c
+        .ask(
+            Method::GET,
+            &c.org_integration(c.org_a, id),
+            &c.token_a,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(shown.status, StatusCode::OK, "{}", shown.raw);
+    assert_eq!(shown.body["version"], 2);
+    assert_eq!(shown.body["connection_state"], "connected");
+    assert_eq!(
+        shown.body["configuration"]["evolution_instance_name"],
+        active
+    );
+    assert_eq!(evolution_calls(&c), before_event);
+
+    let removal = c
+        .ask(
+            Method::PATCH,
+            &c.org_integration(c.org_a, id),
+            &c.token_a,
+            Some(json!({"config_json": {"evolution_instance_name": null}})),
+            Some(2),
+        )
+        .await;
+    assert_eq!(removal.status, StatusCode::CONFLICT, "{}", removal.raw);
+    assert_eq!(code(&removal.body), "conflict");
+    assert_eq!(evolution_calls(&c), before_event);
+    let claim = c
+        .ask(
+            Method::POST,
+            &c.org_integrations(c.org_b),
+            &c.token_b,
+            Some(json!({
+                "kind": "whatsapp",
+                "status": "active",
+                "agent_id": c.agent_b.to_string(),
+                "config_json": {"evolution_instance_name": active},
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(claim.status, StatusCode::CONFLICT, "{}", claim.raw);
+    assert_eq!(code(&claim.body), "instance_name_taken");
+    assert!(claim.body["details"].get("integration_id").is_none());
+    assert!(!claim.raw.contains(&id.to_string()));
+    assert_eq!(evolution_calls(&c), before_event);
+
+    let logout = c
+        .ask(
+            Method::POST,
+            &c.org_whatsapp(c.org_a, id, "disconnect"),
+            &c.token_a,
+            None,
+            Some(2),
+        )
+        .await;
+    assert_eq!(logout.status, StatusCode::OK, "{}", logout.raw);
+    assert_eq!(logout.body["disconnected"], true);
+    assert_eq!(evolution_calls(&c).2, before_event.2 + 1);
+    let closed = c
+        .ask(
+            Method::GET,
+            &c.org_integration(c.org_a, id),
+            &c.token_a,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(closed.status, StatusCode::OK, "{}", closed.raw);
+    assert_eq!(closed.body["connection_state"], "disconnected");
+    assert_eq!(closed.body["version"], 2);
+    assert_eq!(
+        closed.body["configuration"]["evolution_instance_name"],
+        active
+    );
+}
+
+#[tokio::test]
+async fn rename_race_after_check_rejects_when_pairing_opens_name() {
+    let c = Scenario::new("rename-race-patch-first").await;
+    let current_name = "race-x";
+    let next_name = "race-y";
+    let created = c
+        .ask(
+            Method::POST,
+            &c.org_integrations(c.org_a),
+            &c.token_a,
+            Some(json!({
+                "kind": "whatsapp",
+                "status": "active",
+                "agent_id": c.agent_a.to_string(),
+                "config_json": {"evolution_instance_name": current_name},
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.raw);
+    let id: IntegrationId = created.body["id"]
+        .as_str()
+        .expect("integration id")
+        .parse()
+        .expect("integration id");
+    assert!(c.evo.read(|state| {
+        state
+            .instances
+            .get(current_name)
+            .is_some_and(|instance| !instance.open)
+    }));
+    let (entered, release) = c.evo.block_next_create(next_name);
+    let patch_task = tokio::spawn(spawned_patch(
+        c.client.clone(),
+        format!("{}{}", c.base, c.org_integration(c.org_a, id)),
+        c.token_a.clone(),
+        json!({"config_json": {"evolution_instance_name": next_name}}),
+        1,
+    ));
+    entered.notified().await;
+    let qr = c
+        .ask(
+            Method::POST,
+            &c.org_whatsapp(c.org_a, id, "qrcode"),
+            &c.token_a,
+            None,
+            Some(1),
+        )
+        .await;
+    assert_eq!(qr.status, StatusCode::OK, "{}", qr.raw);
+    assert_eq!(qr.body["connection_state"], "awaiting_scan");
+    let state = c
+        .ask(
+            Method::GET,
+            &c.org_whatsapp(c.org_a, id, "state"),
+            &c.token_a,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(state.status, StatusCode::OK, "{}", state.raw);
+    assert_eq!(state.body["connection_state"], "connected");
+    release.notify_one();
+    let (status, raw) = patch_task.await.expect("patch task");
+    assert_eq!(status, StatusCode::CONFLICT, "{raw}");
+    let body: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+    assert_eq!(code(&body), "conflict");
+    let shown = c
+        .ask(
+            Method::GET,
+            &c.org_integration(c.org_a, id),
+            &c.token_a,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(shown.status, StatusCode::OK, "{}", shown.raw);
+    assert_eq!(shown.body["version"], 1);
+    assert_eq!(
+        shown.body["configuration"]["evolution_instance_name"],
+        current_name
+    );
+    assert_eq!(shown.body["connection_state"], "connected");
+    let claim = c
+        .ask(
+            Method::POST,
+            &c.org_integrations(c.org_b),
+            &c.token_b,
+            Some(json!({
+                "kind": "whatsapp",
+                "status": "active",
+                "agent_id": c.agent_b.to_string(),
+                "config_json": {"evolution_instance_name": current_name},
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(claim.status, StatusCode::CONFLICT, "{}", claim.raw);
+    assert_eq!(code(&claim.body), "instance_name_taken");
+    assert!(claim.body["details"].get("integration_id").is_none());
+    assert!(!claim.raw.contains(&id.to_string()));
+    let still_open = c
+        .ask(
+            Method::GET,
+            &c.org_whatsapp(c.org_a, id, "state"),
+            &c.token_a,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(still_open.status, StatusCode::OK, "{}", still_open.raw);
+    assert_eq!(still_open.body["connection_state"], "connected");
+}
+
+#[tokio::test]
+async fn in_flight_pairing_blocks_rename_and_rechecks_after_lock() {
+    let c = Scenario::new("rename-race-qr-first").await;
+    let current_name = "race-x";
+    let next_name = "race-y";
+    let created = c
+        .ask(
+            Method::POST,
+            &c.org_integrations(c.org_a),
+            &c.token_a,
+            Some(json!({
+                "kind": "whatsapp",
+                "status": "active",
+                "agent_id": c.agent_a.to_string(),
+                "config_json": {"evolution_instance_name": current_name},
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.raw);
+    let id: IntegrationId = created.body["id"]
+        .as_str()
+        .expect("integration id")
+        .parse()
+        .expect("integration id");
+    let (entered, release) = c.evo.block_next_connect(current_name);
+    let qr_client = c.client.clone();
+    let qr_url = format!("{}{}", c.base, c.org_whatsapp(c.org_a, id, "qrcode"));
+    let qr_token = c.token_a.clone();
+    let qr_task = tokio::spawn(async move {
+        let response = qr_client
+            .post(qr_url)
+            .bearer_auth(qr_token)
+            .header("If-Match", "1")
+            .send()
+            .await
+            .expect("qrcode request");
+        let status = response.status();
+        let raw = response.text().await.unwrap_or_default();
+        (status, raw)
+    });
+    entered.notified().await;
+    let patch_task = tokio::spawn(spawned_patch(
+        c.client.clone(),
+        format!("{}{}", c.base, c.org_integration(c.org_a, id)),
+        c.token_a.clone(),
+        json!({"config_json": {"evolution_instance_name": next_name}}),
+        1,
+    ));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        !patch_task.is_finished(),
+        "the rename waits for the in-flight pairing synchronization"
+    );
+    release.notify_one();
+    let (qr_status, qr_raw) = qr_task.await.expect("qrcode task");
+    assert_eq!(qr_status, StatusCode::OK, "{qr_raw}");
+    let (status, raw) = patch_task.await.expect("patch task");
+    assert_eq!(status, StatusCode::CONFLICT, "{raw}");
+    let body: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+    assert_eq!(code(&body), "conflict");
+    assert!(
+        c.evo.read(|state| !state.instances.contains_key(next_name)),
+        "the rejected rename did not provision the next instance"
+    );
+    let shown = c
+        .ask(
+            Method::GET,
+            &c.org_integration(c.org_a, id),
+            &c.token_a,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(shown.status, StatusCode::OK, "{}", shown.raw);
+    assert_eq!(shown.body["version"], 1);
+    assert_eq!(
+        shown.body["configuration"]["evolution_instance_name"],
+        current_name
+    );
+    assert_eq!(shown.body["connection_state"], "awaiting_scan");
+    let claim = c
+        .ask(
+            Method::POST,
+            &c.org_integrations(c.org_b),
+            &c.token_b,
+            Some(json!({
+                "kind": "whatsapp",
+                "status": "active",
+                "agent_id": c.agent_b.to_string(),
+                "config_json": {"evolution_instance_name": current_name},
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(claim.status, StatusCode::CONFLICT, "{}", claim.raw);
+    assert_eq!(code(&claim.body), "instance_name_taken");
+    assert!(claim.body["details"].get("integration_id").is_none());
+    assert!(!claim.raw.contains(&id.to_string()));
+    let still_open = c
+        .ask(
+            Method::GET,
+            &c.org_whatsapp(c.org_a, id, "state"),
+            &c.token_a,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(still_open.status, StatusCode::OK, "{}", still_open.raw);
+    assert_eq!(still_open.body["connection_state"], "connected");
 }

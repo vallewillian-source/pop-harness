@@ -3306,8 +3306,6 @@ export interface components {
             agent_id?: string | null;
             /** @description Integration configuration. On `whatsapp`: `evolution_instance_name` and, only on a channel without an assistant, `department_id` (an active department of the organization). */
             config_json?: unknown;
-            /** @description Connection state of the channel. Not allowed at creation. */
-            connection_state?: string | null;
             /** @description Integration kind (`whatsapp`, ...). Required at creation and cannot be changed. */
             kind?: string | null;
             /** @description Integration secrets, by manifest field name. */

@@ -300,11 +300,21 @@ impl WhatsAppResolver {
             {
                 return None;
             }
-            let archived = rows.iter().any(|row| {
-                row.org_id == org_id && row.id == channel.integration && is_archived(&row.status)
-            });
-            if archived {
-                return None;
+            if let Some(row) = rows
+                .iter()
+                .find(|row| row.org_id == org_id && row.id == channel.integration)
+            {
+                if is_archived(&row.status) {
+                    return None;
+                }
+                let effective = effective_instance_name(
+                    &row.config_json,
+                    Some(channel.instance.as_str()),
+                    row.id,
+                );
+                if effective != name || effective != channel.instance {
+                    return None;
+                }
             }
             return Some(channel.clone());
         }
@@ -653,11 +663,16 @@ pub async fn receive(
     let policy = Policy {
         accept_from_me: matrix_module_enabled(&state, &channel)?,
     };
+    let event_instance = value
+        .get("instance")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .map(str::to_owned);
     let decision = interpret(channel.integration, &value, &policy);
     match decision {
         Decision::Ignored(_) => Ok(Json(json!({"received": true, "effect": "none"}))),
         Decision::State(event) => {
-            let response = receive_state(&state, &channel, &event)?;
+            let response = receive_state(&state, &channel, &event, event_instance.as_deref())?;
             if state_label(&event) == Some("connected") {
                 sync_owner_phone(&state.whatsapp_resolver(), &channel).await;
                 crate::reaction_sync::on_connected(&state);
@@ -689,13 +704,28 @@ fn receive_state(
     state: &ServerState,
     channel: &EvolutionChannel,
     event: &StateEvent,
+    event_instance: Option<&str>,
 ) -> Result<Json<Value>, ApiError> {
     let Some(text) = state_label(event) else {
         return Ok(Json(json!({"received": true, "effect": "none"})));
     };
+    if event_instance != Some(channel.instance.as_str()) {
+        return Ok(Json(
+            json!({"received": true, "effect": "integration_missing"}),
+        ));
+    }
+    let declared = state
+        .evolution_channel_for_integration(channel.org, channel.integration)
+        .map(|declared| declared.instance.clone());
     let updated = state
         .store
-        .set_integration_connection_state(channel.org, channel.integration, text)
+        .set_integration_connection_state_for_instance(
+            channel.org,
+            channel.integration,
+            declared.as_deref(),
+            &channel.instance,
+            text,
+        )
         .map_err(|error| store_failure("integration state", &error))?;
     if !updated {
         tracing::warn!(
