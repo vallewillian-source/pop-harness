@@ -1489,7 +1489,9 @@ refuses `owner_actor_id` with `422 validation_error` on `owner_actor_id`; the pe
 with `422 validation_error` on `owner_actor_id` too. On a channel owned by a member, changing the assistant
 (`PATCH` with `agent_id`, including `null`), disconnecting it (`POST …/whatsapp/disconnect`) and deleting it
 (`DELETE`) also require the manager authority (`403 forbidden` for `operator` and `viewer`; checked before any
-write, audit row, conversation re-pointing or Evolution call). Ordinary assistant-owned and assistant-less
+write, audit row, conversation re-pointing or Evolution call; on the org disconnect route the authorization check
+runs before the mutation lock and the Evolution target resolution, so an unconfigured or ambiguous instance does
+not mask the `403` for an operator). Ordinary assistant-owned and assistant-less
 channels without an owner keep today's access rules for those three operations.
 
 The org list accepts `owner_actor_id` as a query filter (`GET /admin/v1/orgs/{org_id}/integrations?owner_actor_id=`):

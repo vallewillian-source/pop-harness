@@ -151,6 +151,18 @@ fn org_target(e: &ServerState, ident: &Identity, c: &OrgPathParams) -> Result<Ta
     resolve_target(e, org, id, integration)
 }
 
+fn precheck_org_disconnect(
+    e: &ServerState,
+    ident: &Identity,
+    c: &OrgPathParams,
+) -> Result<(), ApiError> {
+    let org: OrgId = parse_path_id(&c.org_id)?;
+    ident.require_org(org)?;
+    let id: IntegrationId = parse_path_id(&c.integration_id)?;
+    let integration = e.store.get_org_integration(org, id)?;
+    super::integrations::require_manager_for_member_owned(e, ident, &integration)
+}
+
 fn inbound_state(resolver: &WhatsAppResolver, channel: &EvolutionChannel) -> &'static str {
     if resolver.webhook_base_url().is_some()
         && channel.client.is_some()
@@ -623,6 +635,7 @@ pub async fn org_disconnect(
     Path(c): Path<OrgPathParams>,
     h: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
+    precheck_org_disconnect(&e, &ident, &c)?;
     let _guard = super::integrations::whatsapp_mutation_lock(&e)
         .lock_owned()
         .await;

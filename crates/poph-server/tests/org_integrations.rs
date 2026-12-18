@@ -7897,4 +7897,133 @@ async fn member_owned_channel_owner_change_disconnect_and_delete_require_manager
         .await;
     assert_eq!(none_delete.status, StatusCode::OK, "{}", none_delete.raw);
     assert_eq!(none_delete.body["deleted"], true);
+
+    let ownerless_direct = c
+        .ask(
+            Method::POST,
+            &route,
+            &c.token_a,
+            Some(json!({
+                "kind": "whatsapp",
+                "config_json": {
+                    "evolution_instance_name": "reg-none-direct",
+                    "department_id": c.department_a.to_string(),
+                },
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(
+        ownerless_direct.status,
+        StatusCode::CREATED,
+        "{}",
+        ownerless_direct.raw
+    );
+    assert_eq!(ownerless_direct.body["owner_kind"], "none");
+    assert_eq!(ownerless_direct.body["owner_actor_id"], Value::Null);
+    assert_eq!(ownerless_direct.body["agent_id"], Value::Null);
+    let ownerless_direct_id = id_of_body(&ownerless_direct.body);
+    let ownerless_direct_disconnect = c
+        .ask(
+            Method::POST,
+            &c.org_whatsapp(c.org_a, ownerless_direct_id, "disconnect"),
+            &operator,
+            None,
+            Some(1),
+        )
+        .await;
+    assert_eq!(
+        ownerless_direct_disconnect.status,
+        StatusCode::OK,
+        "{}",
+        ownerless_direct_disconnect.raw
+    );
+    assert_eq!(ownerless_direct_disconnect.body["disconnected"], true);
+    let ownerless_direct_delete = c
+        .ask(
+            Method::DELETE,
+            &c.org_integration(c.org_a, ownerless_direct_id),
+            &operator,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(
+        ownerless_direct_delete.status,
+        StatusCode::OK,
+        "{}",
+        ownerless_direct_delete.raw
+    );
+    assert_eq!(ownerless_direct_delete.body["deleted"], true);
+}
+
+#[tokio::test]
+async fn unconfigured_member_disconnect_checks_manager_authority_before_target_resolution() {
+    let mut c = Scenario::new("owner-unconfigured").await;
+    c.restart(false).await;
+    let manager = c.external_token(TENANT_A, "mgr_unconf", &["manager"]);
+    let operator = c.external_token(TENANT_A, "oper_unconf", &["operator"]);
+    let created = c
+        .ask(
+            Method::POST,
+            &c.org_integrations(c.org_a),
+            &manager,
+            Some(json!({ "kind": "whatsapp", "owner_actor_id": "user:alice" })),
+            None,
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.raw);
+    assert_eq!(created.body["owner_kind"], "member");
+    assert_eq!(created.body["owner_actor_id"], "user:alice");
+    assert_eq!(created.body["agent_id"], Value::Null);
+    let id = id_of_body(&created.body);
+    let before = c
+        .store
+        .get_org_integration(c.org_a, id)
+        .expect("reads the member-owned channel");
+    let audit_before = audit_count(&c, c.org_a);
+    let evo_before = evolution_calls(&c);
+
+    let denied = c
+        .ask(
+            Method::POST,
+            &c.org_whatsapp(c.org_a, id, "disconnect"),
+            &operator,
+            None,
+            Some(1),
+        )
+        .await;
+    assert_eq!(denied.status, StatusCode::FORBIDDEN, "{}", denied.raw);
+    assert_eq!(code(&denied.body), "forbidden");
+    let unchanged = c
+        .store
+        .get_org_integration(c.org_a, id)
+        .expect("reads after the operator refusal");
+    assert_eq!(unchanged.version, before.version);
+    assert_eq!(unchanged.connection_state, before.connection_state);
+    assert_eq!(unchanged.owner_actor_id.as_deref(), Some("user:alice"));
+    assert_eq!(unchanged.owner_kind(), "member");
+    assert_eq!(audit_count(&c, c.org_a), audit_before);
+    assert_eq!(evolution_calls(&c), evo_before);
+
+    let managed = c
+        .ask(
+            Method::POST,
+            &c.org_whatsapp(c.org_a, id, "disconnect"),
+            &manager,
+            None,
+            Some(1),
+        )
+        .await;
+    assert_eq!(managed.status, StatusCode::CONFLICT, "{}", managed.raw);
+    assert_eq!(code(&managed.body), "whatsapp_not_configured");
+    let after_manager = c
+        .store
+        .get_org_integration(c.org_a, id)
+        .expect("reads after the manager refusal");
+    assert_eq!(after_manager.version, before.version);
+    assert_eq!(after_manager.connection_state, before.connection_state);
+    assert_eq!(after_manager.owner_actor_id.as_deref(), Some("user:alice"));
+    assert_eq!(audit_count(&c, c.org_a), audit_before);
+    assert_eq!(evolution_calls(&c), evo_before);
 }
