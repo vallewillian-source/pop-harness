@@ -5,6 +5,7 @@ import {
     IconArrowLeft,
     IconArrowRight,
     IconCheck,
+    IconMessage,
     IconPhone,
     IconRefresh,
     IconSend,
@@ -12,25 +13,32 @@ import {
     SofaButton,
     SofaCard,
     SofaEmptyState,
+    SofaField,
     SofaInput,
+    SofaSelect,
     SofaSkeleton,
     SofaSpinner,
     SofaStatusIndicator,
     SofaTag,
 } from "@sofacoding/sofa-ui";
+import { ApiError } from "../../api/client";
 import {
     KIND_WHATSAPP,
     createIntegration,
+    createOrgIntegration,
+    disconnectOrgWhatsapp,
     disconnectWhatsapp,
     explainWhatsappFailure,
+    generateOrgWhatsappQr,
     generateWhatsappQr,
     qrSource,
+    readOrgWhatsappState,
     readWhatsappState,
     type Integration,
     type WhatsappFailure,
     type WhatsappQr,
 } from "../../api/integrations";
-import { listStructure, type Department } from "../../api/structure";
+import type { Department } from "../../api/structure";
 import {
     createTestConversation,
     sendTestMessage,
@@ -46,6 +54,10 @@ import { AgentAvatar } from "../../components/agents/AgentAvatar";
 import "../../styles/channels.css";
 
 const STEP_QUERY = "passo";
+const AGENT_QUERY = "agente";
+const DEPARTMENT_QUERY = "department";
+const INTEGRATION_QUERY = "integration";
+const NO_ASSISTANT = "none";
 const STATE_POLL_MS = 4_000;
 const QR_ROTATE_MS = 20_000;
 const WAIT_LIMIT_MS = 180_000;
@@ -83,13 +95,23 @@ export function ConnectWhatsapp() {
         () => (channels.home.data?.agents ?? []).filter((agent) => agent.status === "active"),
         [channels.home.data],
     );
+    const departments = useMemo(
+        () => channels.home.data?.departments ?? [],
+        [channels.home.data],
+    );
+    const activeDepartments = useMemo(
+        () => departments.filter((department) => department.status === "active"),
+        [departments],
+    );
     const step = stepFrom(params.get(STEP_QUERY));
     const replacing = params.get("trocar") === "1";
-    const queryAgent = params.get("agente") ?? "";
+    const queryAgent = params.get(AGENT_QUERY) ?? "";
+    const queryDepartment = params.get(DEPARTMENT_QUERY) ?? "";
+    const queryIntegration = params.get(INTEGRATION_QUERY) ?? "";
     const [agentId, setAgentId] = useState(queryAgent);
+    const [departmentId, setDepartmentId] = useState(queryDepartment);
     const [selected, setSelected] = useState<Agent | null>(null);
     const [integration, setIntegration] = useState<Integration | null>(null);
-    const [departments, setDepartments] = useState<Department[]>([]);
     const [prepareError, setPrepareError] = useState("");
     const [preparing, setPreparing] = useState(false);
     const preparingKey = useRef("");
@@ -104,6 +126,7 @@ export function ConnectWhatsapp() {
     const waitingSinceRef = useRef<number | null>(null);
     const expiredRef = useRef(false);
     const agentRef = useRef<Agent | null>(null);
+    const noAssistantRef = useRef(false);
     const integrationRef = useRef<Integration | null>(null);
     const goStepRef = useRef<(next: 1 | 2 | 3) => void>(() => undefined);
     const reloadHomeRef = useRef<() => void>(() => undefined);
@@ -134,7 +157,12 @@ export function ConnectWhatsapp() {
     } | null>(null);
 
     useEffect(() => {
+        if (agentId === NO_ASSISTANT) return;
         if (agentId !== "" && agents.some((agent) => agent.id === agentId)) return;
+        if (queryAgent === NO_ASSISTANT) {
+            setAgentId(NO_ASSISTANT);
+            return;
+        }
         if (queryAgent !== "" && agents.some((agent) => agent.id === queryAgent)) {
             setAgentId(queryAgent);
             return;
@@ -148,19 +176,22 @@ export function ConnectWhatsapp() {
     }, [agents, agentId]);
 
     useEffect(() => {
-        listStructure("department", orgId)
-            .then((items) => setDepartments(items as Department[]))
-            .catch(() => setDepartments([]));
-    }, [orgId]);
+        if (step === 1) preparingKey.current = "";
+    }, [step]);
 
-    const department = useMemo(() => {
-        const id = selected?.default_department_id;
-        if (!id) return "";
-        return departments.find((item) => item.id === id)?.name ?? "";
-    }, [departments, selected]);
-
+    const noAssistant = agentId === NO_ASSISTANT;
     const agent = selected;
     const existingChannel = useMemo(() => {
+        if (agentId === NO_ASSISTANT) {
+            if (queryIntegration === "") return null;
+            return (
+                channels.whatsappChannels.find(
+                    (connection) =>
+                        connection.agent === null &&
+                        connection.integration.id === queryIntegration,
+                ) ?? null
+            );
+        }
         const candidates = channels.whatsappChannels.filter(
             (connection) => connection.agent?.id === agentId,
         );
@@ -169,29 +200,103 @@ export function ConnectWhatsapp() {
             (connection) => connection.integration.connection_state === "connected",
         );
         return connected[connected.length - 1] ?? candidates[candidates.length - 1] ?? null;
-    }, [channels.whatsappChannels, agentId]);
+    }, [channels.whatsappChannels, agentId, queryIntegration]);
     const existing = existingChannel?.integration ?? null;
+    const existingDepartmentId = useMemo(() => {
+        const value = existing?.configuration?.["department_id"];
+        return typeof value === "string" ? value.trim() : "";
+    }, [existing]);
+    const validDepartmentId = activeDepartments.some((item) => item.id === departmentId)
+        ? departmentId
+        : "";
+    const effectiveDepartmentId =
+        validDepartmentId !== "" ? validDepartmentId : existingDepartmentId;
+    const departmentName = useMemo(() => {
+        if (effectiveDepartmentId === "") return "";
+        return departments.find((item) => item.id === effectiveDepartmentId)?.name ?? "";
+    }, [departments, effectiveDepartmentId]);
+    const agentDepartment = useMemo(() => {
+        const id = selected?.default_department_id;
+        if (!id) return "";
+        return departments.find((item) => item.id === id)?.name ?? "";
+    }, [departments, selected]);
+    const department = noAssistant ? departmentName : agentDepartment;
+
+    useEffect(() => {
+        if (agentId !== NO_ASSISTANT) return;
+        if (validDepartmentId !== "") return;
+        if (existing !== null) {
+            if (
+                existingDepartmentId !== "" &&
+                activeDepartments.some((item) => item.id === existingDepartmentId)
+            ) {
+                setDepartmentId(existingDepartmentId);
+            }
+            return;
+        }
+        if (activeDepartments.length === 1 && activeDepartments[0] !== undefined) {
+            setDepartmentId(activeDepartments[0].id);
+        }
+    }, [agentId, existing, activeDepartments, existingDepartmentId, validDepartmentId]);
 
     const connectedPhone = existingChannel?.phone ?? "";
     const displayPhone = apiPhone.trim() !== "" ? apiPhone.trim() : connectedPhone;
 
-    const goStep = useCallback(
-        (next: 1 | 2 | 3) => {
-            const newParams = new URLSearchParams(params);
-            newParams.set(STEP_QUERY, String(next));
-            if (agentId !== "") newParams.set("agente", agentId);
-            setParams(newParams, { replace: false });
+    const updateParams = useCallback(
+        (change: (next: URLSearchParams) => void, replace = false) => {
+            setParams(
+                (current) => {
+                    const next = new URLSearchParams(current);
+                    change(next);
+                    return next;
+                },
+                { replace },
+            );
         },
-        [agentId, params, setParams],
+        [setParams],
     );
 
+    const goStep = useCallback(
+        (next: 1 | 2 | 3) => {
+            updateParams((newParams) => {
+                newParams.set(STEP_QUERY, String(next));
+                if (agentId === NO_ASSISTANT) {
+                    newParams.set(AGENT_QUERY, NO_ASSISTANT);
+                    if (validDepartmentId !== "") {
+                        newParams.set(DEPARTMENT_QUERY, validDepartmentId);
+                    } else {
+                        newParams.delete(DEPARTMENT_QUERY);
+                    }
+                } else if (agentId !== "") {
+                    newParams.set(AGENT_QUERY, agentId);
+                    newParams.delete(DEPARTMENT_QUERY);
+                    newParams.delete(INTEGRATION_QUERY);
+                }
+            });
+        },
+        [agentId, updateParams, validDepartmentId],
+    );
+
+    const openNoAssistant = () => {
+        setAgentId(NO_ASSISTANT);
+        setDepartmentId("");
+        updateParams((next) => {
+            next.set(AGENT_QUERY, NO_ASSISTANT);
+            next.delete(STEP_QUERY);
+            next.delete(DEPARTMENT_QUERY);
+            next.delete(INTEGRATION_QUERY);
+        });
+    };
+
     agentRef.current = agent;
+    noAssistantRef.current = noAssistant;
     integrationRef.current = integration;
     goStepRef.current = goStep;
     reloadHomeRef.current = channels.home.reload;
 
     useEffect(() => {
-        if (step !== 2 || agent === null || integration === null) return;
+        if (step !== 2 || integration === null) return;
+        if (!noAssistant && agent === null) return;
         const integrationId = integration.id;
         if (fromExistingFor.current !== integrationId) return;
         if (liveCheckedFor.current === integrationId) return;
@@ -199,7 +304,11 @@ export function ConnectWhatsapp() {
         setLiveChecking(true);
         stateInFlight.current = true;
         let live = true;
-        readWhatsappState(orgId, agent.id, integrationId)
+        const request =
+            noAssistant || agent === null
+                ? readOrgWhatsappState(orgId, integrationId)
+                : readWhatsappState(orgId, agent.id, integrationId);
+        request
             .then((state) => {
                 if (!live) return;
                 if (state.phone) setApiPhone(state.phone);
@@ -228,10 +337,12 @@ export function ConnectWhatsapp() {
         return () => {
             live = false;
         };
-    }, [step, agent, integration, orgId, replacing]);
+    }, [step, noAssistant, agent, integration, orgId, replacing]);
 
     useEffect(() => {
-        if ((step !== 2 && step !== 3) || agent === null) return;
+        if (step !== 2 && step !== 3) return;
+        if (channels.home.data === null) return;
+        if (!noAssistant && agent === null) return;
         if (existing !== null) {
             fromExistingFor.current = existing.id;
             setIntegration((current) =>
@@ -240,6 +351,44 @@ export function ConnectWhatsapp() {
             return;
         }
         if (step !== 2) return;
+        if (noAssistant) {
+            const key = `${orgId}:${NO_ASSISTANT}:${validDepartmentId}`;
+            if (preparingKey.current === key) return;
+            preparingKey.current = key;
+            setPreparing(true);
+            setPrepareError("");
+            const configuration =
+                validDepartmentId !== "" ? { department_id: validDepartmentId } : {};
+            createOrgIntegration(orgId, {
+                kind: KIND_WHATSAPP,
+                status: "active",
+                agent_id: null,
+                configuration,
+            })
+                .then((created) => {
+                    setIntegration(created);
+                    updateParams((next) => {
+                        next.set(AGENT_QUERY, NO_ASSISTANT);
+                        if (validDepartmentId !== "") {
+                            next.set(DEPARTMENT_QUERY, validDepartmentId);
+                        }
+                        next.set(INTEGRATION_QUERY, created.id);
+                    }, true);
+                    invalidateHomeData(orgId);
+                    channels.home.reload();
+                })
+                .catch((failure: unknown) => {
+                    setPrepareError(
+                        failure instanceof ApiError &&
+                            failure["code"] === "department_required"
+                            ? t("whatsapp.departmentRequired")
+                            : failureText(failure, t("whatsapp.prepareErrorTitle")),
+                    );
+                })
+                .finally(() => setPreparing(false));
+            return;
+        }
+        if (agent === null) return;
         const key = `${orgId}:${agent.id}`;
         if (preparingKey.current === key) return;
         preparingKey.current = key;
@@ -252,13 +401,23 @@ export function ConnectWhatsapp() {
                 channels.home.reload();
             })
             .catch((failure: unknown) => {
-                preparingKey.current = "";
                 setPrepareError(
                     failureText(failure, t("whatsapp.prepareErrorTitle")),
                 );
             })
             .finally(() => setPreparing(false));
-    }, [step, agent, existing, orgId, channels.home, t]);
+    }, [
+        step,
+        noAssistant,
+        agent,
+        existing,
+        orgId,
+        validDepartmentId,
+        updateParams,
+        channels.home,
+        channels.home.data,
+        t,
+    ]);
 
     const resetWaiting = useCallback(() => {
         waitingSinceRef.current = null;
@@ -268,9 +427,12 @@ export function ConnectWhatsapp() {
     const generate = useCallback(
         async (number?: string, refresh = false) => {
             if (qrInFlight.current) return;
-            const currentAgent = agentRef.current;
+            const currentAgentId = noAssistantRef.current
+                ? null
+                : (agentRef.current?.id ?? null);
             const currentIntegration = integrationRef.current;
-            if (currentAgent === null || currentIntegration === null) return;
+            if (currentIntegration === null) return;
+            if (!noAssistantRef.current && currentAgentId === null) return;
             const wasExpired = expiredRef.current;
             qrInFlight.current = true;
             if (!refresh) {
@@ -284,13 +446,21 @@ export function ConnectWhatsapp() {
                 setPairingCode("");
             }
             try {
-                const response = await generateWhatsappQr(
-                    orgId,
-                    currentAgent.id,
-                    currentIntegration.id,
-                    currentIntegration.version,
-                    number,
-                );
+                const response =
+                    currentAgentId === null
+                        ? await generateOrgWhatsappQr(
+                              orgId,
+                              currentIntegration.id,
+                              currentIntegration.version,
+                              number,
+                          )
+                        : await generateWhatsappQr(
+                              orgId,
+                              currentAgentId,
+                              currentIntegration.id,
+                              currentIntegration.version,
+                              number,
+                          );
                 setQr(response);
                 if (response.phone) setApiPhone(response.phone);
                 if (response.inbound) setInbound(response.inbound);
@@ -352,11 +522,18 @@ export function ConnectWhatsapp() {
         let live = true;
         const interval = window.setInterval(() => {
             if (stateInFlight.current) return;
-            const currentAgent = agentRef.current;
+            const currentAgentId = noAssistantRef.current
+                ? null
+                : (agentRef.current?.id ?? null);
             const currentIntegration = integrationRef.current;
-            if (currentAgent === null || currentIntegration === null) return;
+            if (currentIntegration === null) return;
+            if (!noAssistantRef.current && currentAgentId === null) return;
             stateInFlight.current = true;
-            readWhatsappState(orgId, currentAgent.id, currentIntegration.id)
+            const request =
+                currentAgentId === null
+                    ? readOrgWhatsappState(orgId, currentIntegration.id)
+                    : readWhatsappState(orgId, currentAgentId, currentIntegration.id);
+            request
                 .then((state) => {
                     if (!live) return;
                     consecutiveStateErrors.current = 0;
@@ -406,12 +583,17 @@ export function ConnectWhatsapp() {
     }, [polling, generate]);
 
     useEffect(() => {
-        if (step !== 3 || agent === null || integration === null) return;
+        if (step !== 3 || integration === null) return;
+        if (!noAssistant && agent === null) return;
         if (livePhoneFor.current === integration.id) return;
         if (apiPhone !== "" && inbound !== null) return;
         livePhoneFor.current = integration.id;
         let live = true;
-        readWhatsappState(orgId, agent.id, integration.id)
+        const request =
+            noAssistant || agent === null
+                ? readOrgWhatsappState(orgId, integration.id)
+                : readWhatsappState(orgId, agent.id, integration.id);
+        request
             .then((state) => {
                 if (!live) return;
                 if (state.phone) setApiPhone(state.phone);
@@ -423,7 +605,7 @@ export function ConnectWhatsapp() {
         return () => {
             live = false;
         };
-    }, [step, agent, integration, orgId, apiPhone, inbound]);
+    }, [step, noAssistant, agent, integration, orgId, apiPhone, inbound]);
 
     useEffect(() => {
         if (waitingSince === null) return;
@@ -436,16 +618,19 @@ export function ConnectWhatsapp() {
     }, [waitingSince]);
 
     const disconnectAndGenerate = async () => {
-        if (agent === null || integration === null || replaceBusy) return;
+        if (integration === null || replaceBusy) return;
+        if (!noAssistant && agent === null) return;
         setReplaceBusy(true);
         setReplaceError("");
         try {
-            await disconnectWhatsapp(
-                orgId,
-                agent.id,
-                integration.id,
-                integration.version,
-            );
+            await (noAssistant || agent === null
+                ? disconnectOrgWhatsapp(orgId, integration.id, integration.version)
+                : disconnectWhatsapp(
+                      orgId,
+                      agent.id,
+                      integration.id,
+                      integration.version,
+                  ));
             const next: Integration = {
                 ...integration,
                 connection_state: "disconnected",
@@ -466,11 +651,14 @@ export function ConnectWhatsapp() {
     };
 
     const verify = async () => {
-        if (agent === null || integration === null || stateInFlight.current) return;
+        if (integration === null || stateInFlight.current) return;
+        if (!noAssistant && agent === null) return;
         setPollFailure("");
         stateInFlight.current = true;
         try {
-            const state = await readWhatsappState(orgId, agent.id, integration.id);
+            const state = await (noAssistant || agent === null
+                ? readOrgWhatsappState(orgId, integration.id)
+                : readWhatsappState(orgId, agent.id, integration.id));
             consecutiveStateErrors.current = 0;
             if (state.phone) setApiPhone(state.phone);
             if (state.inbound) setInbound(state.inbound);
@@ -577,6 +765,14 @@ export function ConnectWhatsapp() {
         navigate(`/orgs/${encodeURIComponent(orgId)}/channels`);
     };
 
+    const openConversations = () => {
+        const query =
+            effectiveDepartmentId !== ""
+                ? `?department=${encodeURIComponent(effectiveDepartmentId)}`
+                : "";
+        navigate(`/orgs/${encodeURIComponent(orgId)}/inbox${query}`);
+    };
+
     if (channels.home.loading && channels.home.data === null) {
         return (
             <div className="poph-ch">
@@ -590,7 +786,7 @@ export function ConnectWhatsapp() {
         );
     }
 
-    if (agents.length === 0) {
+    if (agents.length === 0 && !noAssistant) {
         return (
             <div className="poph-ch">
                 <div className="poph-ch-wiz">
@@ -600,16 +796,24 @@ export function ConnectWhatsapp() {
                             title={t("whatsapp.noAgentsTitle")}
                             description={t("whatsapp.noAgentsText")}
                             action={
-                                <SofaButton
-                                    variant="primary"
-                                    onClick={() =>
-                                        navigate(
-                                            `/orgs/${encodeURIComponent(orgId)}/agents/new`,
-                                        )
-                                    }
-                                >
-                                    {t("whatsapp.createFirstAssistant")}
-                                </SofaButton>
+                                <div className="poph-ch-wiz__empty-actions">
+                                    <SofaButton
+                                        variant="primary"
+                                        onClick={() =>
+                                            navigate(
+                                                `/orgs/${encodeURIComponent(orgId)}/agents/new`,
+                                            )
+                                        }
+                                    >
+                                        {t("whatsapp.createFirstAssistant")}
+                                    </SofaButton>
+                                    <SofaButton
+                                        variant="secondary"
+                                        onClick={openNoAssistant}
+                                    >
+                                        {t("whatsapp.connectWithoutAssistant")}
+                                    </SofaButton>
+                                </div>
                             }
                         />
                     </SofaCard>
@@ -655,7 +859,10 @@ export function ConnectWhatsapp() {
                             agents={agents}
                             selectedId={agentId}
                             channels={channels.whatsappChannels}
+                            departments={activeDepartments}
+                            departmentId={validDepartmentId}
                             onSelect={(id) => setAgentId(id)}
+                            onDepartment={setDepartmentId}
                             onCreate={() =>
                                 navigate(`/orgs/${encodeURIComponent(orgId)}/agents/new`)
                             }
@@ -689,6 +896,8 @@ export function ConnectWhatsapp() {
                     {step === 3 && (
                         <TestStep
                             agent={agent}
+                            noAssistant={noAssistant}
+                            department={department}
                             phone={displayPhone}
                             inbound={inbound}
                             draft={testDraft}
@@ -697,15 +906,23 @@ export function ConnectWhatsapp() {
                             result={testResult}
                             onDraft={setTestDraft}
                             onSend={() => void sendTest()}
+                            onOpenConversations={openConversations}
                         />
                     )}
                 </div>
 
                 <aside className="poph-ch-wiz__side">
-                    {step === 1 && <ChooseSummary agent={agent} department={department} />}
+                    {step === 1 && (
+                        <ChooseSummary
+                            agent={agent}
+                            noAssistant={noAssistant}
+                            department={department}
+                        />
+                    )}
                     {step === 2 && (
                         <DeviceSummary
                             agent={agent}
+                            noAssistant={noAssistant}
                             department={department}
                             phone={displayPhone}
                         />
@@ -713,6 +930,7 @@ export function ConnectWhatsapp() {
                     {step === 3 && (
                         <TestSummary
                             agent={agent}
+                            noAssistant={noAssistant}
                             department={department}
                             phone={displayPhone}
                         />
@@ -733,7 +951,12 @@ export function ConnectWhatsapp() {
                         </SofaButton>
                         <SofaButton
                             variant="primary"
-                            disabled={agentId === ""}
+                            disabled={
+                                noAssistant
+                                    ? activeDepartments.length > 0 &&
+                                      validDepartmentId === ""
+                                    : agentId === ""
+                            }
                             icon={<IconArrowRight size={14} />}
                             onClick={() => goStep(2)}
                         >
@@ -864,16 +1087,24 @@ function ChooseStep({
     agents,
     selectedId,
     channels,
+    departments,
+    departmentId,
     onSelect,
+    onDepartment,
     onCreate,
 }: {
     agents: Agent[];
     selectedId: string;
     channels: ReturnType<typeof useChannelsData>["whatsappChannels"];
+    departments: Department[];
+    departmentId: string;
     onSelect: (id: string) => void;
+    onDepartment: (id: string) => void;
     onCreate: () => void;
 }) {
     const { translate: t } = useI18n();
+    const noAssistant = selectedId === NO_ASSISTANT;
+    const needsDepartment = departments.length > 0;
     return (
         <SofaCard padding="lg" className="poph-ch-wiz__card">
             <div className="poph-ch-wiz__card-top">
@@ -937,7 +1168,68 @@ function ChooseStep({
                         </button>
                     );
                 })}
+                <button
+                    type="button"
+                    className={`poph-ch-wiz__agent poph-ch-wiz__agent--no-assistant ${
+                        noAssistant ? "poph-ch-wiz__agent--selected" : ""
+                    }`}
+                    onClick={() => onSelect(NO_ASSISTANT)}
+                    aria-pressed={noAssistant}
+                >
+                    <span
+                        className={`poph-ch-wiz__radio ${
+                            noAssistant ? "poph-ch-wiz__radio--selected" : ""
+                        }`}
+                        aria-hidden="true"
+                    >
+                        {noAssistant && <span className="poph-ch-wiz__radio-dot" />}
+                    </span>
+                    <span className="poph-ch-wiz__agent-icon" aria-hidden="true">
+                        <IconMessage size={20} />
+                    </span>
+                    <span className="poph-ch-wiz__agent-text">
+                        <span className="poph-ch-wiz__agent-name">
+                            {t("whatsapp.noAssistantOption")}
+                        </span>
+                        <span className="poph-ch-wiz__agent-meta poph-ch-wiz__agent-meta--wrap">
+                            {t("whatsapp.noAssistantOptionMeta")}
+                        </span>
+                    </span>
+                </button>
             </div>
+            {noAssistant && (
+                <div className="poph-ch-wiz__department">
+                    <SofaField
+                        label={t("whatsapp.departmentLabel")}
+                        required={needsDepartment}
+                        error={
+                            needsDepartment && departmentId === ""
+                                ? t("whatsapp.departmentRequired")
+                                : undefined
+                        }
+                        htmlFor="poph-ch-wiz-department"
+                    >
+                        {(control) => (
+                            <SofaSelect
+                                id={control.id}
+                                required={control.required}
+                                invalid={control.invalid}
+                                aria-describedby={control.describedBy}
+                                value={departmentId}
+                                disabled={!needsDepartment}
+                                onChange={(event) => onDepartment(event.target.value)}
+                            >
+                                <option value="">{t("element.none")}</option>
+                                {departments.map((item) => (
+                                    <option key={item.id} value={item.id}>
+                                        {item.name}
+                                    </option>
+                                ))}
+                            </SofaSelect>
+                        )}
+                    </SofaField>
+                </div>
+            )}
             <SofaBanner tone="info" title={t("whatsapp.chooseHint")} />
         </SofaCard>
     );
@@ -1150,6 +1442,8 @@ function DeviceStep({
 
 function TestStep({
     agent,
+    noAssistant,
+    department,
     phone,
     inbound,
     draft,
@@ -1158,8 +1452,11 @@ function TestStep({
     result,
     onDraft,
     onSend,
+    onOpenConversations,
 }: {
     agent: Agent | null;
+    noAssistant: boolean;
+    department: string;
     phone: string;
     inbound: string | null;
     draft: string;
@@ -1168,16 +1465,22 @@ function TestStep({
     result: { inbound: string; outbound: string; seconds: string } | null;
     onDraft: (value: string) => void;
     onSend: () => void;
+    onOpenConversations: () => void;
 }) {
     const { translate: t } = useI18n();
     const shownPhone = formatPhone(phone) || t("whatsapp.noPhone");
+    const shownDepartment = department || t("element.none");
     return (
         <SofaCard padding="lg" className="poph-ch-wiz__card">
             <SofaBanner
                 tone="success"
                 title={t("whatsapp.connectedTitle", { phone: shownPhone })}
             >
-                {t("whatsapp.connectedText", { agent: agent?.name ?? "" })}
+                {noAssistant
+                    ? t("whatsapp.connectedTextNoAssistant", {
+                          department: shownDepartment,
+                      })
+                    : t("whatsapp.connectedText", { agent: agent?.name ?? "" })}
             </SofaBanner>
 
             {inbound === "not_configured" && (
@@ -1189,72 +1492,103 @@ function TestStep({
             <div className="poph-ch-wiz__real-test">
                 <h2 className="poph-ch-wiz__title">{t("whatsapp.testRealTitle")}</h2>
                 <p className="poph-ch-wiz__subtitle">
-                    {t("whatsapp.testRealText", { phone: shownPhone })}
+                    {noAssistant
+                        ? t("whatsapp.testRealTextNoAssistant", {
+                              phone: shownPhone,
+                              department: shownDepartment,
+                          })
+                        : t("whatsapp.testRealText", { phone: shownPhone })}
                 </p>
                 <p className="poph-ch-wiz__real-phone">
                     <span>{t("whatsapp.connectedNumber")}</span>
                     <strong>{shownPhone}</strong>
                 </p>
-                <p className="poph-ch-wiz__groups-note">{t("whatsapp.groupsIgnoredNote")}</p>
-            </div>
-
-            <details className="poph-ch-wiz__simulation">
-                <summary>{t("whatsapp.testSimulationTitle")}</summary>
-                <p className="poph-ch-wiz__simulation-note">
-                    {t("whatsapp.testSimulationNote")}
-                </p>
-
-                {error !== "" && (
-                    <SofaBanner tone="danger" title={t("whatsapp.testErrorTitle")}>
-                        {error}
-                    </SofaBanner>
-                )}
-
-                {result === null ? (
-                    <div className="poph-ch-wiz__testboard poph-ch-wiz__testboard--empty">
-                        <span>{t("whatsapp.testEmptyHint")}</span>
+                {noAssistant ? (
+                    <div className="poph-ch-wiz__real-actions">
+                        <SofaButton
+                            variant="secondary"
+                            icon={<IconArrowRight size={14} />}
+                            onClick={onOpenConversations}
+                        >
+                            {t("whatsapp.openConversations")}
+                        </SofaButton>
                     </div>
                 ) : (
-                    <div className="poph-ch-wiz__transcript">
-                        <p className="poph-ch-wiz__transcript-row">
-                            <strong>{shownPhone}</strong>{" "}
-                            <span>“{result.inbound}”</span>
-                        </p>
-                        <p className="poph-ch-wiz__transcript-row">
-                            <strong>{agent?.name ?? ""}</strong>{" "}
-                            <span>“{result.outbound || "…"}”</span>
-                        </p>
-                    </div>
+                    <p className="poph-ch-wiz__groups-note">
+                        {t("whatsapp.groupsIgnoredNote")}
+                    </p>
                 )}
+            </div>
 
-                <div className="poph-ch-wiz__send">
-                    <SofaInput
-                        value={draft}
-                        placeholder={t("whatsapp.testPlaceholder")}
-                        aria-label={t("whatsapp.testSimulationSend")}
-                        onChange={(event) => onDraft(event.target.value)}
-                        onKeyDown={(event) => {
-                            if (event.key === "Enter") {
-                                event.preventDefault();
-                                onSend();
-                            }
-                        }}
-                    />
-                    <SofaButton
-                        variant="secondary"
-                        icon={<IconSend size={14} />}
-                        loading={sending}
-                        onClick={onSend}
-                    >
-                        {sending ? t("whatsapp.sending") : t("whatsapp.testSimulationSend")}
-                    </SofaButton>
-                </div>
-            </details>
+            {!noAssistant && (
+                <details className="poph-ch-wiz__simulation">
+                    <summary>{t("whatsapp.testSimulationTitle")}</summary>
+                    <p className="poph-ch-wiz__simulation-note">
+                        {t("whatsapp.testSimulationNote")}
+                    </p>
+
+                    {error !== "" && (
+                        <SofaBanner tone="danger" title={t("whatsapp.testErrorTitle")}>
+                            {error}
+                        </SofaBanner>
+                    )}
+
+                    {result === null ? (
+                        <div className="poph-ch-wiz__testboard poph-ch-wiz__testboard--empty">
+                            <span>{t("whatsapp.testEmptyHint")}</span>
+                        </div>
+                    ) : (
+                        <div className="poph-ch-wiz__transcript">
+                            <p className="poph-ch-wiz__transcript-row">
+                                <strong>{shownPhone}</strong>{" "}
+                                <span>“{result.inbound}”</span>
+                            </p>
+                            <p className="poph-ch-wiz__transcript-row">
+                                <strong>{agent?.name ?? ""}</strong>{" "}
+                                <span>“{result.outbound || "…"}”</span>
+                            </p>
+                        </div>
+                    )}
+
+                    <div className="poph-ch-wiz__send">
+                        <SofaInput
+                            value={draft}
+                            placeholder={t("whatsapp.testPlaceholder")}
+                            aria-label={t("whatsapp.testSimulationSend")}
+                            onChange={(event) => onDraft(event.target.value)}
+                            onKeyDown={(event) => {
+                                if (event.key === "Enter") {
+                                    event.preventDefault();
+                                    onSend();
+                                }
+                            }}
+                        />
+                        <SofaButton
+                            variant="secondary"
+                            icon={<IconSend size={14} />}
+                            loading={sending}
+                            onClick={onSend}
+                        >
+                            {sending
+                                ? t("whatsapp.sending")
+                                : t("whatsapp.testSimulationSend")}
+                        </SofaButton>
+                    </div>
+                </details>
+            )}
         </SofaCard>
     );
 }
 
-function ChooseSummary({ agent, department }: { agent: Agent | null; department: string }) {
+function ChooseSummary({
+    agent,
+    noAssistant,
+    department,
+}: {
+    agent: Agent | null;
+    noAssistant: boolean;
+    department: string;
+}) {
     const { translate: t } = useI18n();
     return (
         <SofaCard padding="lg" className="poph-ch-wiz__summary">
@@ -1296,16 +1630,48 @@ function ChooseSummary({ agent, department }: { agent: Agent | null; department:
                     />
                 </>
             )}
+            {noAssistant && (
+                <>
+                    <div className="poph-ch-wiz__summary-agent">
+                        <span className="poph-ch-wiz__agent-icon" aria-hidden="true">
+                            <IconMessage size={20} />
+                        </span>
+                        <div>
+                            <p className="poph-ch-wiz__summary-name">
+                                {t("whatsapp.noAssistantOption")}
+                            </p>
+                            <p className="poph-ch-wiz__summary-meta">
+                                {department !== "" ? department : t("element.none")}
+                            </p>
+                        </div>
+                    </div>
+                    <div className="poph-ch-wiz__divider" />
+                    <SummaryRow
+                        label={t("whatsapp.summaryDevice")}
+                        value={t("whatsapp.summaryPendingDevice")}
+                    />
+                    <SummaryRow
+                        label={t("whatsapp.summaryHistory")}
+                        value={t("whatsapp.summaryNoOldMessages")}
+                    />
+                    <SummaryRow
+                        label={t("whatsapp.summaryTest")}
+                        value={t("whatsapp.summaryTestValue")}
+                    />
+                </>
+            )}
         </SofaCard>
     );
 }
 
 function DeviceSummary({
     agent,
+    noAssistant,
     department,
     phone,
 }: {
     agent: Agent | null;
+    noAssistant: boolean;
     department: string;
     phone: string;
 }) {
@@ -1333,6 +1699,21 @@ function DeviceSummary({
                     </div>
                 </div>
             )}
+            {noAssistant && (
+                <div className="poph-ch-wiz__summary-agent">
+                    <span className="poph-ch-wiz__agent-icon" aria-hidden="true">
+                        <IconMessage size={20} />
+                    </span>
+                    <div>
+                        <p className="poph-ch-wiz__summary-name">
+                            {t("whatsapp.noAssistantOption")}
+                        </p>
+                        <p className="poph-ch-wiz__summary-meta">
+                            {department !== "" ? department : t("element.none")}
+                        </p>
+                    </div>
+                </div>
+            )}
             <div className="poph-ch-wiz__divider" />
             <SummaryRow
                 label={t("whatsapp.summaryDevice")}
@@ -1350,10 +1731,12 @@ function DeviceSummary({
 
 function TestSummary({
     agent,
+    noAssistant,
     department,
     phone,
 }: {
     agent: Agent | null;
+    noAssistant: boolean;
     department: string;
     phone: string;
 }) {
@@ -1367,14 +1750,22 @@ function TestSummary({
             />
             <SummaryRow
                 label={t("whatsapp.summaryAssistant")}
-                value={agent?.name ?? ""}
+                value={noAssistant ? t("whatsapp.summaryNone") : (agent?.name ?? "")}
             />
             <SummaryRow
                 label={t("whatsapp.summarySituation")}
-                value={t("whatsapp.summaryAnswering")}
+                value={
+                    noAssistant
+                        ? t("whatsapp.summaryReceiving")
+                        : t("whatsapp.summaryAnswering")
+                }
             />
             <SummaryRow
-                label={t("whatsapp.summarySector")}
+                label={
+                    noAssistant
+                        ? t("whatsapp.departmentLabel")
+                        : t("whatsapp.summarySector")
+                }
                 value={department || t("element.none")}
             />
         </SofaCard>

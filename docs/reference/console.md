@@ -500,6 +500,26 @@ real schema of `poph-plugin-eco`; now it receives the real source from the serve
 
 In the integration of `kind = whatsapp`, the panel of the screen uses the three admin routes. Before, the tab declared that the API did not have them; now it operates for real.
 
+**Connect wizard without an assistant.** The Channels connect wizard (`/orgs/:org/channels/whatsapp/connect`) step 1
+("Who will handle this WhatsApp?") lists the active assistants and, last, "No assistant" with a neutral icon and no
+assistant avatar (`aria-pressed`, same radio card). Selecting it shows the department select with the organisation's
+active departments, preselects the only one when a single active department exists, and keeps "Next: Connect device"
+disabled until a department is chosen while active departments exist. With no active department the channel is created
+without `department_id`. The default remains the first active assistant. When the organisation has no active
+assistant, the empty state ("No active assistant") keeps "Create assistant" and adds the secondary action "Connect
+without an assistant", which opens step 1 with "No assistant" selected.
+
+The URL carries `agente=none`, `department=<id>` and `integration=<id>` after creation, so reloading resumes step 2 or
+3 without creating another integration. Step 2 creates the channel through the organisation route
+(`POST /admin/v1/orgs/{org}/integrations` with `{kind: "whatsapp", status: "active", agent_id: null, config_json:
+{department_id}}`); QR generation, pairing by number, state and disconnect use the organisation-level routes. An API
+`422 department_required` appears as the step error.
+
+Step 3 for a channel without an assistant has no simulation. It shows the real test card ("Use another phone and send
+a message..."), the button "Open Conversations" linking to `/orgs/:org/inbox?department=<id>`, the summary with
+assistant "None", status "Receiving messages · no automatic reply" and the department, and the inbound-not-configured
+warning when it applies.
+
 - **Connect / generate QR** (`POST …/whatsapp/qrcode`, `If-Match` of the version read): it draws the QR from
  `qrcode.base64` (data URL) and shows the round (`qrcode.count`) and the `pairing_code` when it comes. Device already
  connected (`state: open`, `qrcode: null`) → notice "Device connected" ("device connected"), without a QR.
@@ -521,8 +541,10 @@ In the integration of `kind = whatsapp`, the panel of the screen uses the three 
 
 | Operation | Route |
 |---|---|
-| list | `GET /admin/v1/orgs/{org}/agents/{agent}/integrations?limit=200` |
-| create | `POST /admin/v1/orgs/{org}/agents/{agent}/integrations` (body `{kind, status}`) |
+| list (organisation channels) | `GET /admin/v1/orgs/{org}/integrations?limit=200` |
+| create (channel without assistant) | `POST /admin/v1/orgs/{org}/integrations` (body `{kind, status, agent_id: null, config_json: {department_id}}`) |
+| list (agent) | `GET /admin/v1/orgs/{org}/agents/{agent}/integrations?limit=200` |
+| create (agent) | `POST /admin/v1/orgs/{org}/agents/{agent}/integrations` (body `{kind, status}`) |
 | reread (after `412`) | `GET /admin/v1/orgs/{org}/agents/{agent}/integrations/{id}` |
 | change situation | `PATCH /admin/v1/orgs/{org}/agents/{agent}/integrations/{id}` with `If-Match` |
 | plugin manifest | `GET /admin/v1/orgs/{org}/manifests/{kind}` |
@@ -530,6 +552,9 @@ In the integration of `kind = whatsapp`, the panel of the screen uses the three 
 | generate QR | `POST …/integrations/{id}/whatsapp/qrcode` with `If-Match` (optional body `{number}`) |
 | live state | `GET …/integrations/{id}/whatsapp/state` |
 | disconnect | `POST …/integrations/{id}/whatsapp/disconnect` with `If-Match` |
+| generate QR (org) | `POST /admin/v1/orgs/{org}/integrations/{id}/whatsapp/qrcode` with `If-Match` (optional body `{number}`) |
+| live state (org) | `GET /admin/v1/orgs/{org}/integrations/{id}/whatsapp/state` |
+| disconnect (org) | `POST /admin/v1/orgs/{org}/integrations/{id}/whatsapp/disconnect` with `If-Match` |
 
 **Version conflict:** the configuration writes (`PATCH`) and the two WhatsApp ones require `If-Match`; without it `428
 precondition_required`, old version `412 version_conflict` with `details.current_version`. On the `412` the screen

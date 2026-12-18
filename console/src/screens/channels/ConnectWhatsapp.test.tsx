@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { invalidateHomeData } from "../../components/shell/homeData";
 import { ConsoleModeProvider } from "../../components/shell/mode";
 import { setLocale } from "../../i18n";
 import { whatsapp as ptBRWhatsapp } from "../../i18n/pt-BR/whatsapp";
-import { FakeServer, type Call } from "../../testing/server";
+import { FakeServer, apiError, type Call } from "../../testing/server";
 import { ConnectWhatsapp } from "./ConnectWhatsapp";
 
 const access = vi.hoisted(() => ({ canWrite: true }));
@@ -33,7 +33,22 @@ function agentFixture() {
     };
 }
 
-function integrationFixture(id: string, connectionState: string, phone?: string) {
+type IntegrationFixture = {
+    id: string;
+    agent_id: string | null;
+    kind: string;
+    status: string;
+    connection_state: string;
+    version: number;
+    has_secret: boolean;
+    configuration: Record<string, unknown>;
+};
+
+function integrationFixture(
+    id: string,
+    connectionState: string,
+    phone?: string,
+): IntegrationFixture {
     return {
         id,
         agent_id: AGENT,
@@ -43,6 +58,44 @@ function integrationFixture(id: string, connectionState: string, phone?: string)
         version: 1,
         has_secret: true,
         configuration: phone === undefined ? {} : { phone },
+    };
+}
+
+function assistantlessIntegration(
+    id: string,
+    connectionState: string,
+    options: { phone?: string; departmentId?: string; version?: number } = {},
+): IntegrationFixture {
+    return {
+        id,
+        agent_id: null,
+        kind: "whatsapp",
+        status: "active",
+        connection_state: connectionState,
+        version: options.version ?? 1,
+        has_secret: true,
+        configuration: {
+            ...(options.phone === undefined ? {} : { phone: options.phone }),
+            ...(options.departmentId === undefined
+                ? {}
+                : { department_id: options.departmentId }),
+        },
+    };
+}
+
+const RECEPTION = "dept_reception";
+const BILLING = "dept_billing";
+
+function departmentFixture(id: string, name: string, status = "active") {
+    return {
+        id,
+        org_id: ORG,
+        name,
+        description: "",
+        status,
+        version: 1,
+        created_at: 1,
+        updated_at: 1,
     };
 }
 
@@ -69,12 +122,22 @@ function qrBody(label: string, extras: Record<string, unknown> = {}) {
 }
 
 type ServeOptions = {
-    integrations: ReturnType<typeof integrationFixture>[];
+    integrations: IntegrationFixture[];
+    agents?: ReturnType<typeof agentFixture>[];
+    departments?: ReturnType<typeof departmentFixture>[];
     onState?: (call: Call, count: number) => ReturnType<typeof stateBody>;
     onQr?: (call: Call, count: number) => ReturnType<typeof qrBody>;
+    onCreate?: (call: Call) => ReturnType<typeof apiError>;
 };
 
-function serve({ integrations, onState, onQr }: ServeOptions) {
+function serve({
+    integrations,
+    agents = [agentFixture()],
+    departments = [],
+    onState,
+    onQr,
+    onCreate,
+}: ServeOptions) {
     let stateCount = 0;
     let qrCount = 0;
     const server = new FakeServer();
@@ -90,6 +153,21 @@ function serve({ integrations, onState, onQr }: ServeOptions) {
         .respond("POST", "/whatsapp/disconnect", {
             status: 200,
             body: { connection_state: "disconnected", disconnected: true },
+        })
+        .respond("POST", `/admin/v1/orgs/${ORG}/integrations`, (call) => {
+            if (onCreate) return onCreate(call);
+            const body = (call.body ?? {}) as Record<string, unknown>;
+            const configuration =
+                typeof body["config_json"] === "object" && body["config_json"] !== null
+                    ? (body["config_json"] as Record<string, unknown>)
+                    : {};
+            return {
+                status: 201,
+                body: {
+                    ...assistantlessIntegration("int_created", "disconnected"),
+                    configuration,
+                },
+            };
         })
         .respond("GET", `/admin/v1/orgs/${ORG}/integrations?limit=`, {
             status: 200,
@@ -109,9 +187,12 @@ function serve({ integrations, onState, onQr }: ServeOptions) {
         })
         .respond("GET", `/admin/v1/orgs/${ORG}/agents`, {
             status: 200,
-            body: { items: [agentFixture()], next_cursor: null },
+            body: { items: agents, next_cursor: null },
         })
-        .respond("GET", `/admin/v1/orgs/${ORG}/departments`, { status: 200, body: { items: [] } })
+        .respond("GET", `/admin/v1/orgs/${ORG}/departments`, {
+            status: 200,
+            body: { items: departments },
+        })
         .respond("GET", `/admin/v1/orgs/${ORG}`, {
             status: 200,
             body: {
@@ -134,12 +215,10 @@ function Where() {
     return <output data-testid="where">{`${location.pathname}${location.search}`}</output>;
 }
 
-function mount(step = 2) {
+function mountAt(search: string) {
     render(
         <MemoryRouter
-            initialEntries={[
-                `/orgs/${ORG}/channels/whatsapp/connect?passo=${step}&agente=${AGENT}`,
-            ]}
+            initialEntries={[`/orgs/${ORG}/channels/whatsapp/connect${search}`]}
         >
             <ConsoleModeProvider>
                 <Routes>
@@ -147,11 +226,16 @@ function mount(step = 2) {
                         path="/orgs/:orgId/channels/whatsapp/connect"
                         element={<ConnectWhatsapp />}
                     />
+                    <Route path="/orgs/:orgId/inbox" element={<div />} />
                 </Routes>
                 <Where />
             </ConsoleModeProvider>
         </MemoryRouter>,
     );
+}
+
+function mount(step = 2) {
+    mountAt(`?passo=${step}&agente=${AGENT}`);
 }
 
 async function flushPromises() {
@@ -449,3 +533,431 @@ describe("ConnectWhatsapp step 1 phone tag", () => {
     });
 });
 
+
+describe("ConnectWhatsapp without an assistant", () => {
+    it("shows No assistant last with the department select and preselects the single active department", async () => {
+        serve({
+            integrations: [],
+            departments: [
+                departmentFixture(RECEPTION, "Reception"),
+                departmentFixture("dept_archived", "Old department", "archived"),
+            ],
+        });
+        mount(1);
+
+        const assistant = await screen.findByRole("button", { name: /Example assistant/ });
+        expect(assistant).toHaveAttribute("aria-pressed", "true");
+
+        const option = screen.getByRole("button", { name: /No assistant/ });
+        expect(option).toHaveAttribute("aria-pressed", "false");
+        const cards = Array.from(
+            document.querySelectorAll(".poph-ch-wiz__agents .poph-ch-wiz__agent"),
+        );
+        expect(cards[cards.length - 1]).toBe(option);
+        expect(option.querySelector(".sofa-avatar")).toBeNull();
+        expect(option.querySelector(".poph-ch-wiz__agent-icon")).not.toBeNull();
+
+        fireEvent.click(option);
+        expect(option).toHaveAttribute("aria-pressed", "true");
+
+        const select = await screen.findByRole("combobox", {
+            name: "Department that receives the conversations",
+        });
+        await waitFor(() => expect(select).toHaveValue(RECEPTION));
+        expect(
+            within(select)
+                .getAllByRole("option")
+                .map((item) => item.textContent),
+        ).toEqual(["—", "Reception"]);
+        expect(screen.getByRole("button", { name: "Next: Connect device" })).toBeEnabled();
+    });
+
+    it("keeps Next disabled until a department is chosen when two are active", async () => {
+        serve({
+            integrations: [],
+            departments: [
+                departmentFixture(RECEPTION, "Reception"),
+                departmentFixture(BILLING, "Billing"),
+            ],
+        });
+        mount(1);
+
+        fireEvent.click(await screen.findByRole("button", { name: /No assistant/ }));
+        const select = await screen.findByRole("combobox", {
+            name: "Department that receives the conversations",
+        });
+        await waitFor(() => expect(select).toHaveValue(""));
+        const next = screen.getByRole("button", { name: "Next: Connect device" });
+        expect(next).toBeDisabled();
+        expect(screen.getByText("Choose the department to continue.")).toBeInTheDocument();
+
+        fireEvent.change(select, { target: { value: BILLING } });
+        expect(select).toHaveValue(BILLING);
+        expect(next).toBeEnabled();
+        expect(screen.queryByText("Choose the department to continue.")).toBeNull();
+    });
+
+    it("creates the channel through the org route and uses org QR, pairing and state routes", async () => {
+        const server = serve({
+            integrations: [],
+            departments: [departmentFixture(RECEPTION, "Reception")],
+        });
+        mount(1);
+
+        fireEvent.click(await screen.findByRole("button", { name: /No assistant/ }));
+        const select = await screen.findByRole("combobox", {
+            name: "Department that receives the conversations",
+        });
+        await waitFor(() => expect(select).toHaveValue(RECEPTION));
+        fireEvent.click(screen.getByRole("button", { name: "Next: Connect device" }));
+
+        const createCalls = () =>
+            server.calls.filter(
+                (call) =>
+                    call.method === "POST" &&
+                    call.url === `/admin/v1/orgs/${ORG}/integrations`,
+            );
+        await waitFor(() => expect(createCalls()).toHaveLength(1));
+        const createCall = createCalls()[0];
+        expect(createCall?.url).toBe(`/admin/v1/orgs/${ORG}/integrations`);
+        expect(createCall?.body).toEqual({
+            kind: "whatsapp",
+            status: "active",
+            agent_id: null,
+            config_json: { department_id: RECEPTION },
+        });
+        await waitFor(() => {
+            const where = screen.getByTestId("where").textContent ?? "";
+            expect(where).toContain("agente=none");
+            expect(where).toContain(`department=${RECEPTION}`);
+            expect(where).toContain("integration=int_created");
+            expect(where).toContain("passo=2");
+        });
+
+        await screen.findByRole("img", { name: "Scan the QR code with your phone" });
+        const qrCallsAfterCreate = server.callsFor("POST", "/whatsapp/qrcode");
+        expect(qrCallsAfterCreate.length).toBeGreaterThanOrEqual(1);
+        expect(
+            qrCallsAfterCreate.every(
+                (call) =>
+                    call.url ===
+                    `/admin/v1/orgs/${ORG}/integrations/int_created/whatsapp/qrcode`,
+            ),
+        ).toBe(true);
+
+        const pairingInput = screen.getByPlaceholderText("5511988887777");
+        fireEvent.change(pairingInput, { target: { value: "5511999990000" } });
+        fireEvent.click(screen.getByRole("button", { name: "Generate code" }));
+        await waitFor(() => {
+            const calls = server.callsFor("POST", "/whatsapp/qrcode");
+            expect(
+                calls.some(
+                    (call) =>
+                        (call.body as { number?: string } | undefined)?.number ===
+                        "5511999990000",
+                ),
+            ).toBe(true);
+        });
+
+        fireEvent.click(screen.getByRole("button", { name: "Check connection" }));
+        await waitFor(() =>
+            expect(
+                server.callsFor(
+                    "GET",
+                    `/admin/v1/orgs/${ORG}/integrations/int_created/whatsapp/state`,
+                ).length,
+            ).toBeGreaterThanOrEqual(1),
+        );
+        const whatsappCalls = server.calls.filter((call) =>
+            call.url.includes("/whatsapp/"),
+        );
+        expect(whatsappCalls.length).toBeGreaterThanOrEqual(3);
+        expect(
+            whatsappCalls
+                .map((call) => call.url)
+                .filter(
+                    (url) =>
+                        !url.startsWith(
+                            `/admin/v1/orgs/${ORG}/integrations/int_created/whatsapp/`,
+                        ),
+                ),
+        ).toEqual([]);
+    });
+
+    it("changes the device of an assistant-less channel through the org routes", async () => {
+        const server = serve({
+            integrations: [
+                assistantlessIntegration("int_less", "connected", {
+                    phone: "5521973900086",
+                    departmentId: RECEPTION,
+                    version: 4,
+                }),
+            ],
+            departments: [departmentFixture(RECEPTION, "Reception")],
+            onState: () => stateBody("connected", { phone: "5521973900086" }),
+        });
+        mountAt(`?agente=none&integration=int_less&passo=2&trocar=1`);
+
+        fireEvent.click(
+            await screen.findByRole("button", { name: "Disconnect and generate QR" }),
+        );
+        await waitFor(() =>
+            expect(
+                server.callsFor(
+                    "POST",
+                    `/admin/v1/orgs/${ORG}/integrations/int_less/whatsapp/disconnect`,
+                ),
+            ).toHaveLength(1),
+        );
+        const disconnectCall = server.callsFor(
+            "POST",
+            `/admin/v1/orgs/${ORG}/integrations/int_less/whatsapp/disconnect`,
+        )[0];
+        expect(disconnectCall?.headers["if-match"]).toBe("4");
+        await waitFor(() =>
+            expect(
+                server.callsFor(
+                    "POST",
+                    `/admin/v1/orgs/${ORG}/integrations/int_less/whatsapp/qrcode`,
+                ).length,
+            ).toBeGreaterThanOrEqual(1),
+        );
+        const whatsappCalls = server.calls.filter((call) =>
+            call.url.includes("/whatsapp/"),
+        );
+        expect(whatsappCalls.length).toBeGreaterThanOrEqual(3);
+        expect(
+            whatsappCalls
+                .map((call) => call.url)
+                .filter(
+                    (url) =>
+                        !url.startsWith(
+                            `/admin/v1/orgs/${ORG}/integrations/int_less/whatsapp/`,
+                        ),
+                ),
+        ).toEqual([]);
+    });
+
+    it("resumes an assistant-less channel from the URL without creating another integration", async () => {
+        const server = serve({
+            integrations: [
+                assistantlessIntegration("int_resume", "disconnected", {
+                    departmentId: RECEPTION,
+                }),
+            ],
+            departments: [departmentFixture(RECEPTION, "Reception")],
+            onState: () => stateBody("disconnected"),
+        });
+        mountAt(`?agente=none&integration=int_resume&passo=2`);
+
+        await screen.findByRole("img", { name: "Scan the QR code with your phone" });
+        expect(
+            server.calls.filter(
+                (call) =>
+                    call.method === "POST" &&
+                    call.url === `/admin/v1/orgs/${ORG}/integrations`,
+            ),
+        ).toHaveLength(0);
+        const qrCalls = server.callsFor("POST", "/whatsapp/qrcode");
+        expect(qrCalls.length).toBeGreaterThanOrEqual(1);
+        expect(
+            qrCalls.every(
+                (call) =>
+                    call.url ===
+                    `/admin/v1/orgs/${ORG}/integrations/int_resume/whatsapp/qrcode`,
+            ),
+        ).toBe(true);
+        expect(screen.getByTestId("where").textContent).toContain("passo=2");
+    });
+
+    it("creates once when reloaded at step 2 with the department in the URL", async () => {
+        const server = serve({
+            integrations: [],
+            departments: [
+                departmentFixture(RECEPTION, "Reception"),
+                departmentFixture(BILLING, "Billing"),
+            ],
+        });
+        mountAt(`?agente=none&department=${BILLING}&passo=2`);
+
+        const createCalls = () =>
+            server.calls.filter(
+                (call) =>
+                    call.method === "POST" &&
+                    call.url === `/admin/v1/orgs/${ORG}/integrations`,
+            );
+        await waitFor(() => expect(createCalls()).toHaveLength(1));
+        expect(createCalls()[0]?.body).toEqual({
+            kind: "whatsapp",
+            status: "active",
+            agent_id: null,
+            config_json: { department_id: BILLING },
+        });
+        await screen.findByRole("img", { name: "Scan the QR code with your phone" });
+        expect(createCalls()).toHaveLength(1);
+    });
+
+    it("resumes the no-assistant step with the department from the URL", async () => {
+        serve({
+            integrations: [],
+            departments: [
+                departmentFixture(RECEPTION, "Reception"),
+                departmentFixture(BILLING, "Billing"),
+            ],
+        });
+        mountAt(`?agente=none&department=${BILLING}&passo=1`);
+
+        const select = await screen.findByRole("combobox", {
+            name: "Department that receives the conversations",
+        });
+        await waitFor(() => expect(select).toHaveValue(BILLING));
+        expect(screen.getByRole("button", { name: /No assistant/ })).toHaveAttribute(
+            "aria-pressed",
+            "true",
+        );
+        expect(screen.getByRole("button", { name: "Next: Connect device" })).toBeEnabled();
+    });
+
+    it("shows the assistant-less test step without simulation and opens the department inbox", async () => {
+        serve({
+            integrations: [
+                assistantlessIntegration("int_done", "connected", {
+                    phone: "5511999990000",
+                    departmentId: RECEPTION,
+                }),
+            ],
+            departments: [departmentFixture(RECEPTION, "Reception")],
+            onState: () =>
+                stateBody("connected", {
+                    phone: "5511999990000",
+                    inbound: "ready",
+                }),
+        });
+        mountAt(`?agente=none&integration=int_done&passo=3`);
+
+        expect(await screen.findByText("Send a real test message")).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                "The device is connected without an assistant: messages go to the Reception queue.",
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                "Use another phone and send a message to +55 (11) 99999-0000. It shows up in Conversations, in the Reception queue, with no automatic reply.",
+            ),
+        ).toBeInTheDocument();
+        expect(screen.queryByText("Simulation — not sent to WhatsApp")).toBeNull();
+        expect(screen.queryByRole("button", { name: "Send simulation" })).toBeNull();
+        expect(screen.queryByText("The assistant ignores group messages.")).toBeNull();
+
+        const assistantRow = screen
+            .getByText("Assistant")
+            .closest(".poph-ch-wiz__summary-row");
+        expect(assistantRow?.textContent).toContain("None");
+        const situationRow = screen
+            .getByText("Status")
+            .closest(".poph-ch-wiz__summary-row");
+        expect(situationRow?.textContent).toContain(
+            "Receiving messages · no automatic reply",
+        );
+        const departmentRow = screen
+            .getByText("Department that receives the conversations")
+            .closest(".poph-ch-wiz__summary-row");
+        expect(departmentRow?.textContent).toContain("Reception");
+
+        fireEvent.click(screen.getByRole("button", { name: "Open Conversations" }));
+        expect((await screen.findByTestId("where")).textContent).toBe(
+            `/orgs/${ORG}/inbox?department=${RECEPTION}`,
+        );
+    });
+
+    it("keeps the inbound warning on the assistant-less test step", async () => {
+        serve({
+            integrations: [
+                assistantlessIntegration("int_inbound", "connected", {
+                    phone: "5511999990000",
+                    departmentId: RECEPTION,
+                }),
+            ],
+            departments: [departmentFixture(RECEPTION, "Reception")],
+            onState: () =>
+                stateBody("connected", {
+                    phone: "5511999990000",
+                    inbound: "not_configured",
+                }),
+        });
+        mountAt(`?agente=none&integration=int_inbound&passo=3`);
+
+        expect(
+            await screen.findByText("Message receiving is not set up"),
+        ).toBeInTheDocument();
+        expect(screen.getByText(/webhook_base_url/)).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                "Use another phone and send a message to +55 (11) 99999-0000. It shows up in Conversations, in the Reception queue, with no automatic reply.",
+            ),
+        ).toBeInTheDocument();
+    });
+
+    it("offers Connect without an assistant when the org has no active assistants", async () => {
+        const server = serve({
+            integrations: [],
+            agents: [],
+            departments: [departmentFixture(RECEPTION, "Reception")],
+        });
+        mountAt("?passo=1");
+
+        expect(await screen.findByText("No active assistant")).toBeInTheDocument();
+        fireEvent.click(
+            screen.getByRole("button", { name: "Connect without an assistant" }),
+        );
+        const select = await screen.findByRole("combobox", {
+            name: "Department that receives the conversations",
+        });
+        await waitFor(() => expect(select).toHaveValue(RECEPTION));
+        expect(screen.getByRole("button", { name: /No assistant/ })).toHaveAttribute(
+            "aria-pressed",
+            "true",
+        );
+        expect(screen.getByTestId("where").textContent).toContain("agente=none");
+        expect(
+            server.callsFor("POST", `/admin/v1/orgs/${ORG}/integrations`),
+        ).toHaveLength(0);
+    });
+
+    it("shows a department_required API error as the step error", async () => {
+        const server = serve({
+            integrations: [],
+            departments: [
+                departmentFixture(RECEPTION, "Reception"),
+                departmentFixture(BILLING, "Billing"),
+            ],
+            onCreate: () =>
+                apiError(
+                    422,
+                    "department_required",
+                    "a channel without an assistant needs a department when the organization has active departments",
+                ),
+        });
+        mountAt(`?agente=none&passo=2`);
+
+        expect(
+            await screen.findByText("Choose the department to continue."),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText("I couldn't prepare the connection"),
+        ).toBeInTheDocument();
+        const createCalls = server.calls.filter(
+            (call) =>
+                call.method === "POST" &&
+                call.url === `/admin/v1/orgs/${ORG}/integrations`,
+        );
+        expect(createCalls).toHaveLength(1);
+        expect(createCalls[0]?.body).toEqual({
+            kind: "whatsapp",
+            status: "active",
+            agent_id: null,
+            config_json: {},
+        });
+    });
+});
