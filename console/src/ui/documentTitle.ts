@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { useLocation } from "react-router-dom";
 import type { TranslationKey } from "../i18n/catalog";
 import { translate, useLocale } from "../i18n";
@@ -29,6 +29,31 @@ const ORG_PAGES: Record<string, TranslationKey> = {
     diagnostico: "diagnostics.pageTitle",
     matrix: "element.pageTitle",
 };
+
+let unreadMineCount = 0;
+const unreadMineListeners = new Set<() => void>();
+
+function normalizeUnreadCount(count: number): number {
+    return Number.isFinite(count) && count > 0 ? Math.trunc(count) : 0;
+}
+
+export function setUnreadMineCount(count: number): void {
+    const next = normalizeUnreadCount(count);
+    if (next === unreadMineCount) return;
+    unreadMineCount = next;
+    for (const listener of unreadMineListeners) listener();
+}
+
+export function getUnreadMineCount(): number {
+    return unreadMineCount;
+}
+
+export function subscribeUnreadMineCount(listener: () => void): () => void {
+    unreadMineListeners.add(listener);
+    return () => {
+        unreadMineListeners.delete(listener);
+    };
+}
 
 export function titlePartsFor(pathname: string): TitleParts {
     const segments = pathname.split("/").filter(Boolean);
@@ -83,25 +108,40 @@ export function titlePartsFor(pathname: string): TitleParts {
     }
 }
 
-export function buildDocumentTitle(pathname: string, product: string): string {
+export function buildDocumentTitle(
+    pathname: string,
+    product: string,
+    unreadMine = 0,
+): string {
     const parts = titlePartsFor(pathname);
-    if (parts === null) return translate("documentTitle.fallback", { product });
-    const page = translate(parts.page);
-    if (parts.section === undefined) {
-        return translate("documentTitle.withPage", { page, product });
+    let title: string;
+    if (parts === null) {
+        title = translate("documentTitle.fallback", { product });
+    } else {
+        const page = translate(parts.page);
+        title =
+            parts.section === undefined
+                ? translate("documentTitle.withPage", { page, product })
+                : translate("documentTitle.withSection", {
+                      page,
+                      section: translate(parts.section),
+                      product,
+                  });
     }
-    return translate("documentTitle.withSection", {
-        page,
-        section: translate(parts.section),
-        product,
-    });
+    const count = normalizeUnreadCount(unreadMine);
+    return count > 0 ? `(${count}) ${title}` : title;
 }
 
 export function useDocumentTitle(): void {
     const { pathname } = useLocation();
     const { product_name: product } = useUiConfig();
     const locale = useLocale();
+    const unreadMine = useSyncExternalStore(
+        subscribeUnreadMineCount,
+        getUnreadMineCount,
+        () => 0,
+    );
     useEffect(() => {
-        document.title = buildDocumentTitle(pathname, product);
-    }, [pathname, product, locale]);
+        document.title = buildDocumentTitle(pathname, product, unreadMine);
+    }, [pathname, product, locale, unreadMine]);
 }

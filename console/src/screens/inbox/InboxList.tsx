@@ -744,7 +744,7 @@ function ExternalInboxList() {
             )}
             <InboxFeedBanner status={feed.status} onReconnect={feed.reconnect} />
             {mobile && <InstallBanner />}
-            {mobile && <PushBanner orgId={orgId} />}
+            <PushBanner orgId={orgId} />
             <InboxListHeader
                 title={panelTitle}
                 seal={

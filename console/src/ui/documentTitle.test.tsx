@@ -4,7 +4,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { setLocale } from "../i18n";
 import { UiConfigProvider } from "./UiConfigProvider";
 import { DEFAULT_UI_CONFIG } from "./config";
-import { buildDocumentTitle, titlePartsFor, useDocumentTitle } from "./documentTitle";
+import {
+    buildDocumentTitle,
+    setUnreadMineCount,
+    titlePartsFor,
+    useDocumentTitle,
+} from "./documentTitle";
 
 function Probe() {
     useDocumentTitle();
@@ -23,10 +28,12 @@ function mount(path: string, product = "Acme Ops") {
 
 beforeEach(() => {
     setLocale("pt-BR");
+    setUnreadMineCount(0);
 });
 
 afterEach(() => {
     setLocale("en-US");
+    setUnreadMineCount(0);
     document.title = "";
 });
 
@@ -69,6 +76,29 @@ describe("buildDocumentTitle", () => {
     it("leaves unknown routes without parts", () => {
         expect(titlePartsFor("/orgs/o1/nada")).toBeNull();
     });
+
+    it("prefixes the unread count when positive", () => {
+        setLocale("en-US");
+        expect(buildDocumentTitle("/orgs/o1/inbox", "Acme", 1)).toBe(
+            "(1) Customer service · Acme",
+        );
+        expect(buildDocumentTitle("/orgs/o1/inbox", "Acme", 12)).toBe(
+            "(12) Customer service · Acme",
+        );
+        expect(buildDocumentTitle("/orgs/o1/inbox/c9", "Acme", 3)).toBe(
+            "(3) Conversation · Customer service · Acme",
+        );
+    });
+
+    it("keeps the title unchanged for zero, undefined, negative or invalid counts", () => {
+        setLocale("en-US");
+        expect(buildDocumentTitle("/orgs/o1/inbox", "Acme", 0)).toBe("Customer service · Acme");
+        expect(buildDocumentTitle("/orgs/o1/inbox", "Acme")).toBe("Customer service · Acme");
+        expect(buildDocumentTitle("/orgs/o1/inbox", "Acme", -4)).toBe("Customer service · Acme");
+        expect(buildDocumentTitle("/orgs/o1/inbox", "Acme", Number("x"))).toBe(
+            "Customer service · Acme",
+        );
+    });
 });
 
 describe("useDocumentTitle", () => {
@@ -81,5 +111,17 @@ describe("useDocumentTitle", () => {
         mount("/orgs/o1/channels");
         act(() => setLocale("en-US"));
         expect(document.title).toBe("Channels · Acme Ops");
+    });
+
+    it("follows the unread count shared by the shell", () => {
+        const base = buildDocumentTitle("/orgs/o1/channels", "Acme Ops");
+        mount("/orgs/o1/channels");
+        expect(document.title).toBe(base);
+
+        act(() => setUnreadMineCount(2));
+        expect(document.title).toBe(`(2) ${base}`);
+
+        act(() => setUnreadMineCount(0));
+        expect(document.title).toBe(base);
     });
 });

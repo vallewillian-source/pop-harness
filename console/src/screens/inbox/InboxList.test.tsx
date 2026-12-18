@@ -6,6 +6,7 @@ import { clearAvatarCache } from "../../api/avatars";
 import { setToken } from "../../api/client";
 import { InboxList } from "./InboxList";
 import { FakeServer, apiError, textStream, type Call } from "../../testing/server";
+import type { InstallPromptEvent } from "../../components/pwa/PwaBanners";
 
 const access = vi.hoisted(() => ({ canAdmin: false }));
 
@@ -1087,5 +1088,30 @@ describe("Inbox list", () => {
         expect(container.querySelectorAll(".poph-conv-item__avatar img")).toHaveLength(0);
         expect(container.querySelectorAll(".sofa-avatar__initials")).toHaveLength(1);
         expect(server.calls.filter((call) => call.url.includes("/avatar"))).toHaveLength(0);
+    });
+
+    it("shows the push banner on desktop while keeping the install banner mobile-only", async () => {
+        vi.stubGlobal("Notification", {
+            permission: "default",
+            requestPermission: vi.fn(async () => "default"),
+        });
+        installPage();
+        build();
+
+        await screen.findByText("Juliana AI");
+        expect(
+            screen.getByText("Enable notifications for queue and assignment alerts."),
+        ).toBeInTheDocument();
+
+        const event = new Event("beforeinstallprompt", { cancelable: true }) as InstallPromptEvent;
+        event.prompt = vi.fn(async () => undefined);
+        event.userChoice = Promise.resolve({ outcome: "dismissed", platform: "web" });
+        act(() => {
+            window.dispatchEvent(event);
+        });
+
+        expect(
+            screen.queryByText("Install the app on this device for quick access and alerts."),
+        ).toBeNull();
     });
 });

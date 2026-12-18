@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
     base64UrlToBytes,
+    clearPushSubscriptionId,
     disablePush,
     enablePush,
     fetchPushKey,
@@ -10,12 +11,15 @@ import {
     removePushSubscription,
     SERVICE_WORKER_PATH,
     SERVICE_WORKER_SCOPE,
+    storedPushSubscriptionId,
+    storePushSubscriptionId,
     subscriptionPayload,
 } from "./push";
 import { FakeServer, apiError } from "../testing/server";
 
 afterEach(() => {
     vi.unstubAllGlobals();
+    window.sessionStorage.clear();
 });
 
 const ORG = "org-1";
@@ -52,6 +56,22 @@ describe("paths", () => {
         expect(pushSubscriptionPath("org/1", "id/2")).toBe(
             "/admin/v1/orgs/org%2F1/push/subscriptions/id%2F2",
         );
+    });
+});
+
+describe("subscription storage", () => {
+    it("remembers the subscription id per organization in session storage", () => {
+        expect(storedPushSubscriptionId("org-1")).toBeNull();
+
+        storePushSubscriptionId("org-1", "sub-1");
+        storePushSubscriptionId("org-2", "sub-2");
+
+        expect(storedPushSubscriptionId("org-1")).toBe("sub-1");
+        expect(storedPushSubscriptionId("org-2")).toBe("sub-2");
+
+        clearPushSubscriptionId("org-1");
+        expect(storedPushSubscriptionId("org-1")).toBeNull();
+        expect(storedPushSubscriptionId("org-2")).toBe("sub-2");
     });
 });
 
