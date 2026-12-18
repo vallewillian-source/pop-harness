@@ -50,6 +50,75 @@ describe("org-level integration API", () => {
         expect(server.callsFor("GET", `/admin/v1/orgs/${ORG}/integrations`)).toHaveLength(1);
     });
 
+    it("lists organization integrations filtered by member owner", async () => {
+        const items = [
+            integration({
+                id: "int_member",
+                owner_kind: "member",
+                owner_actor_id: "user:alice",
+                agent_id: null,
+            }),
+        ];
+        const server = new FakeServer()
+            .respond(
+                "GET",
+                `/admin/v1/orgs/${ORG}/integrations?limit=200&owner_actor_id=user%3Aalice`,
+                { status: 200, body: { items, next_cursor: null } },
+            )
+            .install();
+
+        const result = await listOrgIntegrations(ORG, { owner: "user:alice" });
+
+        expect(result).toEqual(items);
+        expect(result[0]?.owner_kind).toBe("member");
+        expect(result[0]?.owner_actor_id).toBe("user:alice");
+        expect(
+            server.callsFor("GET", `/admin/v1/orgs/${ORG}/integrations`),
+        ).toHaveLength(1);
+    });
+
+    it("creates an integration with a member owner and sends the filter query", async () => {
+        const created = integration({
+            id: "int_member",
+            owner_kind: "member",
+            owner_actor_id: "user:alice",
+            agent_id: null,
+        });
+        const server = new FakeServer()
+            .respond("POST", `/admin/v1/orgs/${ORG}/integrations`, {
+                status: 201,
+                body: created,
+            })
+            .install();
+
+        const result = await createOrgIntegration(ORG, {
+            kind: "whatsapp",
+            status: "active",
+            owner_actor_id: "user:alice",
+        });
+
+        expect(result).toEqual(created);
+        expect(
+            server.callsFor("POST", `/admin/v1/orgs/${ORG}/integrations`)[0]?.body,
+        ).toEqual({
+            kind: "whatsapp",
+            status: "active",
+            owner_actor_id: "user:alice",
+        });
+
+        const listServer = new FakeServer()
+            .respond("GET", `/admin/v1/orgs/${ORG}/integrations?limit=200`, {
+                status: 200,
+                body: { items: [created], next_cursor: null },
+            })
+            .install();
+        const members = await listOrgIntegrations(ORG);
+        expect(members).toEqual([created]);
+        expect(
+            listServer.callsFor("GET", `/admin/v1/orgs/${ORG}/integrations`),
+        ).toHaveLength(1);
+    });
+
     it("creates an assistant-less integration on the org route", async () => {
         const created = integration({ id: "int_less" });
         const server = new FakeServer()

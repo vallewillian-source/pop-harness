@@ -2792,6 +2792,13 @@
               "null"
             ]
           },
+          "owner_actor_id": {
+            "description": "Internal user (`user:<id>`) that owns the channel. Accepted only on the org `POST`: the value is trimmed and requires 1 to 200 characters, an actor that is not offboarded and the manager authority. Mutually exclusive with a non-null `agent_id` and with a `department_id` key in `config_json`. The per-agent routes and `PATCH` refuse it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "secrets": {
             "additionalProperties": {
               "type": "string"
@@ -2843,6 +2850,17 @@
             "description": "Integration kind.",
             "type": "string"
           },
+          "owner_actor_id": {
+            "description": "Internal user (`user:<id>`) that owns the channel, or `null` when no member owns it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "owner_kind": {
+            "description": "Owner kind of the channel: `agent` when an assistant answers it, `member` when an internal user owns it and `none` when it has no assistant and no owner.",
+            "type": "string"
+          },
           "secrets_filled": {
             "description": "Names of the filled secret fields; `null` when there is a stored secret and no cipher key.",
             "items": {
@@ -2866,6 +2884,7 @@
         },
         "required": [
           "id",
+          "owner_kind",
           "kind",
           "status",
           "connection_state",
@@ -3477,6 +3496,17 @@
                   "description": "Integration kind.",
                   "type": "string"
                 },
+                "owner_actor_id": {
+                  "description": "Internal user (`user:<id>`) that owns the channel, or `null` when no member owns it.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "owner_kind": {
+                  "description": "Owner kind of the channel: `agent` when an assistant answers it, `member` when an internal user owns it and `none` when it has no assistant and no owner.",
+                  "type": "string"
+                },
                 "secrets_filled": {
                   "description": "Names of the filled secret fields; `null` when there is a stored secret and no cipher key.",
                   "items": {
@@ -3500,6 +3530,7 @@
               },
               "required": [
                 "id",
+                "owner_kind",
                 "kind",
                 "status",
                 "connection_state",
@@ -15134,6 +15165,15 @@
             }
           },
           {
+            "description": "Only integrations owned by this internal user (`user:<id>`); empty answers `400 validation_error`",
+            "in": "query",
+            "name": "owner_actor_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "in": "query",
             "name": "limit",
             "required": false,
@@ -15162,6 +15202,16 @@
               }
             },
             "description": "Integrations of the organization"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid `owner_actor_id` or pagination parameters"
           },
           "403": {
             "content": {
@@ -15214,7 +15264,17 @@
                 }
               }
             },
-            "description": "Integration created; `agent_id` is `null` when the channel has no assistant"
+            "description": "Integration created; `agent_id` is `null` when the channel has no assistant; `owner_kind` is `agent`, `member` or `none`"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Creating a channel owned by a member requires the manager authority"
           },
           "404": {
             "content": {
@@ -15226,6 +15286,16 @@
             },
             "description": "Assistant not found in the org or reserved"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The member owner was offboarded or an instance name conflict"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -15234,7 +15304,7 @@
                 }
               }
             },
-            "description": "Invalid configuration or department (`department_required`)"
+            "description": "Invalid configuration, department (`department_required`), `owner_actor_id` (format, type or mutually exclusive with `agent_id`) or a department on a member-owned channel"
           }
         },
         "security": [
@@ -15276,6 +15346,16 @@
               }
             },
             "description": "Integration deleted"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Deleting a channel owned by a member requires the manager authority"
           },
           "404": {
             "content": {
@@ -15397,6 +15477,16 @@
             },
             "description": "Integration changed; `agent_id` is `null` when the channel has no assistant. Changing `agent_id` re-points the non-closed conversations and open Cases of the integration in the same transaction"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Changing the assistant of a channel owned by a member requires the manager authority"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -15425,7 +15515,7 @@
                 }
               }
             },
-            "description": "Invalid configuration, department (`department_required`) or `agent_id`"
+            "description": "Invalid configuration, department (`department_required`), `agent_id` or `owner_actor_id` (owner change is not accepted on this route)"
           }
         },
         "security": [
@@ -15475,6 +15565,16 @@
               }
             },
             "description": "Instance disconnected"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Disconnecting a channel owned by a member requires the manager authority"
           },
           "409": {
             "content": {
