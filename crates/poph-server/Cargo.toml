@@ -11,7 +11,7 @@ publish.workspace = true
 argon2 = "0.5"
 axum = { version = "0.8", features = ["macros", "multipart"] }
 base64 = "0.22"
-jsonwebtoken = { version = "9.3", default-features = false }
+jsonwebtoken = { version = "10.3", default-features = false }
 poph-store = { path = "../poph-store" }
 poph-agent = { path = "../poph-agent" }
 poph-files = { path = "../poph-files" }
