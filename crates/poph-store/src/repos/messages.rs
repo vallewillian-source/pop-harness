@@ -430,6 +430,7 @@ impl Messages<'_> {
                     )
                 });
             }
+            require_turn_in_conversation(conn, &text_org, &conversation, &text_turn)?;
             let message_inserted = conn
                 .execute(
                     "INSERT OR IGNORE INTO messages
@@ -545,9 +546,10 @@ impl Messages<'_> {
 
             if inseriu == 1 {
                 conn.execute(
-                    "UPDATE outbox SET message_id = ?3
-                      WHERE org_id = ?1 AND turn_id = ?2 AND message_id IS NULL",
-                    params![&text_org, &text_turn, id.to_string()],
+                    "UPDATE outbox SET message_id = ?4
+                      WHERE org_id = ?1 AND conversation_id = ?2 AND turn_id = ?3
+                        AND message_id IS NULL",
+                    params![&text_org, &conversation, &text_turn, id.to_string()],
                 )
                 .map_err(StoreError::from)?;
                 attach_turn_refs(conn, &text_org, &text_turn, &conversation, &id.to_string(), now)?;
@@ -1681,6 +1683,30 @@ fn closed_by_same_turn(
     Ok(closes > 0)
 }
 
+fn require_turn_in_conversation(
+    conn: &rusqlite::Connection,
+    org: &str,
+    conversation: &str,
+    turn: &str,
+) -> TransitionOutcome<()> {
+    let found: Option<i64> = conn
+        .query_row(
+            "SELECT 1 FROM turns
+              WHERE org_id = ?1 AND conversation_id = ?2 AND id = ?3",
+            params![org, conversation, turn],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    match found {
+        Some(_) => Ok(()),
+        None => Err(StoreError::Domain(poph_types::DomainError::NotFound {
+            entity: "turn",
+            id: turn.to_owned(),
+        })),
+    }
+}
+
 fn attach_turn_refs(
     conn: &rusqlite::Connection,
     org: &str,
@@ -1695,11 +1721,11 @@ fn attach_turn_refs(
     let rows = {
         let mut statement = conn.prepare(
             "SELECT seq, external_message_id FROM outbox
-              WHERE org_id = ?1 AND turn_id = ?2
+              WHERE org_id = ?1 AND conversation_id = ?2 AND turn_id = ?3
                 AND external_message_id IS NOT NULL AND external_message_id <> ''
               ORDER BY seq",
         )?;
-        let rows = statement.query_map(params![org, turn], |row| {
+        let rows = statement.query_map(params![org, conversation, turn], |row| {
             Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
         })?;
         rows.collect::<rusqlite::Result<Vec<_>>>()?

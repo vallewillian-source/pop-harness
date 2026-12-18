@@ -6,7 +6,7 @@ use poph_store::{
     ConversationStatus, InboundRouting, NewAgent, NewChannelInboxItem, NewConversation,
     NewDepartment, NewDeviceMessage, NewOrg, Origin, Received, Store,
 };
-use poph_types::{AgentId, IntegrationId, OrgId, TurnId};
+use poph_types::{AgentId, IntegrationId, OrgId};
 use rusqlite::Connection;
 use serde_json::json;
 
@@ -375,7 +375,11 @@ fn device_message_on_closed_with_sending_outbox_is_echo_and_records_nothing() {
         )
         .expect("customer message");
     let conversation = first.message.conversation_id;
-    let turn = TurnId::generate();
+    let turn = store
+        .turns()
+        .start(ready.org, conversation, Some(ready.agent))
+        .expect("starts the turn")
+        .id;
     let output = store
         .messages()
         .write_with_output(
@@ -588,7 +592,11 @@ fn sent_with_external_id_recognizes_only_id_of_confirmed_send() {
         )
         .expect("device message");
 
-    let turn = TurnId::generate();
+    let turn = store
+        .turns()
+        .start(ready.org, received.conversation, Some(ready.agent))
+        .expect("starts the turn")
+        .id;
     let output = store
         .messages()
         .write_with_output(
@@ -670,7 +678,11 @@ fn seed_closed_with_outbox(
             },
         )
         .expect("creates the conversation");
-    let turn = TurnId::generate();
+    let turn = store
+        .turns()
+        .start(ready.org, conversation.id, Some(agent))
+        .expect("starts the turn")
+        .id;
     let output = store
         .messages()
         .write_with_output(

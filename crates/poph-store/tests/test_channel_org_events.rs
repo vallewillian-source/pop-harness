@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use poph_store::{
     Conversation, ConversationStatus, Direction, NewAgent, NewChannelAttachment,
     NewChannelInboxItem, NewConversation, NewMessage, NewOrg, NewOutboxItem, Org, OrgEvent, Origin,
-    Role, Store, StoreError,
+    OutboxItem, Role, Store,
 };
 use poph_types::{AgentId, ConversationId, IntegrationId, OrgId, TurnId};
 use serde_json::Value;
@@ -187,6 +187,16 @@ fn payload_keys(event: &OrgEvent) -> BTreeSet<String> {
 
 fn kinds(events: &[OrgEvent]) -> Vec<&str> {
     events.iter().map(|event| event.kind.as_str()).collect()
+}
+
+fn outbox_message_id(c: &Scenario, item: &OutboxItem) -> Option<String> {
+    let db = rusqlite::Connection::open(c.folder.join("harness.db")).expect("opens the database");
+    db.query_row(
+        "SELECT message_id FROM outbox WHERE id = ?1",
+        [item.id.to_string()],
+        |row| row.get(0),
+    )
+    .expect("reads the outbox message link")
 }
 
 fn key_set(keys: &[&str]) -> BTreeSet<String> {
@@ -543,6 +553,7 @@ fn test_agent_reply_publishes_same_events_as_whatsapp_inbound() {
             NewChannelInboxItem {
                 integration_id: integration,
                 agent_id: agent,
+                routing: poph_store::InboundRouting::Assistant,
                 channel: "whatsapp".to_owned(),
                 external_id: "w-agent-1".to_owned(),
                 peer: "peer-w".to_owned(),
@@ -862,7 +873,7 @@ fn foreign_org_turn_and_seq_fails_without_returning_other_org_outbox() {
             text_output(conversation_b.id, turn.id, "agent reply"),
         )
         .expect_err("a foreign org turn and seq must fail");
-    assert!(matches!(error, StoreError::Internal(_)));
+    assert!(error.is_not_found());
 
     assert_eq!(
         c.store()
@@ -905,7 +916,7 @@ fn foreign_org_turn_and_seq_fails_without_returning_other_org_outbox() {
             text_output(conversation_a2.id, turn.id, "agent reply"),
         )
         .expect_err("a foreign conversation turn and seq must fail");
-    assert!(matches!(error, StoreError::Internal(_)));
+    assert!(error.is_not_found());
     assert_eq!(
         c.store()
             .messages()
@@ -948,4 +959,244 @@ fn reopened_test_conversation_agent_reply_publishes_one_of_each_event() {
     assert_eq!(kinds(&events), ["message.created", "conversation.updated"]);
     assert_agent_message_event(&events[0], conversation.id, &message.id.to_string());
     assert_conversation_event(&events[1], conversation.id, "open");
+}
+
+#[test]
+fn foreign_org_reply_with_owner_turn_and_unused_seq_is_refused() {
+    let c = Scenario::new("foreign-org-unused-seq");
+    let (org_a, agent_a) = c.org_and_agent("owner-org");
+    let (org_b, agent_b) = c.org_and_agent("foreign-org");
+    let conversation_a = c.conversation(&org_a, agent_a, "test");
+    let conversation_b = c.conversation(&org_b, agent_b, "test");
+    c.advance();
+    let turn = c
+        .store()
+        .turns()
+        .start(org_a.id, conversation_a.id, Some(agent_a))
+        .expect("starts the owner turn");
+    c.advance();
+    let mut part = text_output(conversation_a.id, turn.id, "part");
+    part.seq = 1;
+    let (_queued, item_a) = c
+        .store()
+        .outbox()
+        .enqueue(org_a.id, part)
+        .expect("queues the owner part");
+    let after_a = c.last_seq(org_a.id);
+    let after_b = c.last_seq(org_b.id);
+    c.advance();
+
+    let error = c
+        .store()
+        .messages()
+        .write_with_output(
+            org_b.id,
+            agent_reply(conversation_b.id, turn.id, "wrong"),
+            text_output(conversation_b.id, turn.id, "wrong"),
+        )
+        .expect_err("a foreign org reply with the owner turn must be refused");
+    assert!(error.is_not_found());
+    assert_eq!(
+        c.store()
+            .messages()
+            .count_rows(org_b.id, conversation_b.id)
+            .expect("counts foreign messages"),
+        0
+    );
+    assert!(
+        c.store()
+            .outbox()
+            .list_pending(org_b.id, 10)
+            .expect("lists foreign pending")
+            .is_empty()
+    );
+    assert_eq!(c.last_seq(org_b.id), after_b);
+    assert_eq!(c.last_seq(org_a.id), after_a);
+    assert!(
+        c.events_since(org_b.id, after_b, conversation_b.id)
+            .is_empty()
+    );
+    assert!(
+        c.events_since(org_a.id, after_a, conversation_a.id)
+            .is_empty()
+    );
+    assert_eq!(outbox_message_id(&c, &item_a), None);
+
+    c.advance();
+    let (reply, item) = c
+        .store()
+        .messages()
+        .write_with_output(
+            org_a.id,
+            agent_reply(conversation_a.id, turn.id, "answer"),
+            text_output(conversation_a.id, turn.id, "answer"),
+        )
+        .expect("the owner seq 0 is still accepted");
+    assert_eq!(item.seq, 0);
+    assert_eq!(
+        outbox_message_id(&c, &item_a),
+        Some(reply.id.to_string()),
+        "the owner part links to the owner reply"
+    );
+    assert_eq!(outbox_message_id(&c, &item), Some(reply.id.to_string()));
+}
+
+#[test]
+fn same_org_other_conversation_reply_with_turn_and_unused_seq_is_refused() {
+    let c = Scenario::new("same-org-unused-seq");
+    let (org, agent) = c.org_and_agent("same-org");
+    let conversation_a = c.conversation(&org, agent, "test");
+    let conversation_b = c.conversation(&org, agent, "test");
+    assert_ne!(conversation_a.id, conversation_b.id);
+    c.advance();
+    let turn = c
+        .store()
+        .turns()
+        .start(org.id, conversation_a.id, Some(agent))
+        .expect("starts the owner turn");
+    c.advance();
+    let mut part = text_output(conversation_a.id, turn.id, "part");
+    part.seq = 1;
+    let (_queued, item_a) = c
+        .store()
+        .outbox()
+        .enqueue(org.id, part)
+        .expect("queues the owner part");
+    let after_a = c.last_seq(org.id);
+    c.advance();
+
+    let error = c
+        .store()
+        .messages()
+        .write_with_output(
+            org.id,
+            agent_reply(conversation_b.id, turn.id, "wrong"),
+            text_output(conversation_b.id, turn.id, "wrong"),
+        )
+        .expect_err("a reply from another conversation with the owner turn must be refused");
+    assert!(error.is_not_found());
+    assert_eq!(
+        c.store()
+            .messages()
+            .count_rows(org.id, conversation_b.id)
+            .expect("counts other-conversation messages"),
+        0
+    );
+    assert_eq!(
+        c.store()
+            .outbox()
+            .count_turn(org.id, turn.id)
+            .expect("counts owner turn outbox"),
+        1
+    );
+    assert_eq!(c.last_seq(org.id), after_a);
+    assert!(
+        c.events_since(org.id, after_a, conversation_b.id)
+            .is_empty()
+    );
+    assert!(
+        c.events_since(org.id, after_a, conversation_a.id)
+            .is_empty()
+    );
+    assert_eq!(outbox_message_id(&c, &item_a), None);
+
+    c.advance();
+    let (reply, _item) = c
+        .store()
+        .messages()
+        .write_with_output(
+            org.id,
+            agent_reply(conversation_a.id, turn.id, "answer"),
+            text_output(conversation_a.id, turn.id, "answer"),
+        )
+        .expect("the owner seq 0 is still accepted");
+    assert_eq!(
+        outbox_message_id(&c, &item_a),
+        Some(reply.id.to_string()),
+        "the owner part links to the owner reply, not an attacker message"
+    );
+    let events = c.events_since(org.id, after_a, conversation_a.id);
+    assert_eq!(kinds(&events), ["message.created", "conversation.updated"]);
+    assert_agent_message_event(&events[0], conversation_a.id, &reply.id.to_string());
+    assert_conversation_event(&events[1], conversation_a.id, "open");
+}
+
+#[test]
+fn attach_turn_refs_links_only_outbox_rows_of_the_same_conversation() {
+    let c = Scenario::new("turn-refs-scope");
+    let (org, agent) = c.org_and_agent("turn-refs-scope");
+    let integration: IntegrationId = c
+        .store()
+        .create_integration(org.id, agent, "whatsapp".into(), "active".into())
+        .expect("creates the integration")
+        .id
+        .parse()
+        .expect("integration id");
+    let conversation_a = c
+        .store()
+        .conversations()
+        .create(
+            org.id,
+            NewConversation {
+                agent_id: agent,
+                integration_id: Some(integration),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("peer-a".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("creates the owner conversation");
+    let conversation_b = c.conversation(&org, agent, "test");
+    c.advance();
+    let turn = c
+        .store()
+        .turns()
+        .start(org.id, conversation_a.id, Some(agent))
+        .expect("starts the owner turn");
+    c.advance();
+    let (_queued, other_item) = c
+        .store()
+        .outbox()
+        .enqueue(
+            org.id,
+            NewOutboxItem {
+                conversation_id: conversation_b.id,
+                turn_id: turn.id,
+                seq: 2,
+                kind: "file".to_owned(),
+                content_json: "{}".to_owned(),
+            },
+        )
+        .expect("queues a foreign-conversation outbox row");
+    c.store()
+        .outbox()
+        .confirm_send_with_id(org.id, other_item.id, Some("EXT-OTHER"))
+        .expect("confirms the foreign-conversation row");
+    c.advance();
+    let (reply, _item) = c
+        .store()
+        .messages()
+        .write_with_output(
+            org.id,
+            agent_reply(conversation_a.id, turn.id, "answer"),
+            text_output(conversation_a.id, turn.id, "answer"),
+        )
+        .expect("writes the owner reply");
+    let db = rusqlite::Connection::open(c.folder.join("harness.db")).expect("opens the database");
+    let refs: i64 = db
+        .query_row(
+            "SELECT count(*) FROM message_channel_refs WHERE external_id = 'EXT-OTHER'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("counts foreign references");
+    assert_eq!(refs, 0);
+    let owner_refs: i64 = db
+        .query_row(
+            "SELECT count(*) FROM message_channel_refs WHERE message_id = ?1",
+            [reply.id.to_string()],
+            |row| row.get(0),
+        )
+        .expect("counts owner references");
+    assert_eq!(owner_refs, 0);
 }
