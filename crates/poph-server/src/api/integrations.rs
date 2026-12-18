@@ -55,6 +55,17 @@ fn ids(org: &str, agent_id: &str, ident: &Identity) -> Result<(OrgId, AgentId), 
     Ok((org, parse_path_id::<AgentId>(agent_id)?))
 }
 
+pub(super) fn reject_reserved_agent(
+    store: &poph_store::Store,
+    org: OrgId,
+    agent: AgentId,
+) -> Result<(), ApiError> {
+    if store.agents().is_reserved(org, agent)? {
+        return Err(ApiError::not_found("agent", &agent.to_string()));
+    }
+    Ok(())
+}
+
 fn value(v: AdminIntegration, key: Option<&CipherKey>) -> Value {
     let filled = match (&v.encrypted_secrets, key) {
         (None, _) => Some(Vec::<String>::new()),
@@ -364,6 +375,7 @@ pub async fn list(
     query: Result<Query<PageQuery>, QueryRejection>,
 ) -> Result<Json<ListJson<Value>>, ApiError> {
     let (org, agent_id) = ids(&c.org_id, &c.agent_id, &ident)?;
+    reject_reserved_agent(&e.store, org, agent_id)?;
     let Query(q) = query.map_err(|_| ApiError::invalid("invalid pagination parameters"))?;
     let page = q.page()?;
     let items: Vec<_> = e
@@ -385,6 +397,7 @@ pub async fn show(
     Path(c): Path<ItemPath>,
 ) -> Result<Json<Value>, ApiError> {
     let (org, agent_id) = ids(&c.org_id, &c.agent_id, &ident)?;
+    reject_reserved_agent(&e.store, org, agent_id)?;
     let id = parse_path_id::<IntegrationId>(&c.integration_id)?;
     Ok(Json(value(
         e.store.get_integration(org, agent_id, id)?,
@@ -400,6 +413,7 @@ pub async fn create(
     body: Result<Json<Data>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let (org, agent_id) = ids(&c.org_id, &c.agent_id, &ident)?;
+    reject_reserved_agent(&e.store, org, agent_id)?;
     let Json(d) = body.map_err(|_| ApiError::invalid("invalid integration JSON body"))?;
     if d.connection_state.is_some() {
         return Err(ApiError::validation(
@@ -467,6 +481,7 @@ pub async fn update(
     body: Result<Json<Data>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let (org, agent_id) = ids(&c.org_id, &c.agent_id, &ident)?;
+    reject_reserved_agent(&e.store, org, agent_id)?;
     let id = parse_path_id::<IntegrationId>(&c.integration_id)?;
     let version = if_match_version(&h, "integration")?;
     let Json(d) = body.map_err(|_| ApiError::invalid("invalid integration JSON body"))?;
@@ -551,6 +566,7 @@ pub async fn delete(
     Path(c): Path<ItemPath>,
 ) -> Result<Json<Value>, ApiError> {
     let (org, agent_id) = ids(&c.org_id, &c.agent_id, &ident)?;
+    reject_reserved_agent(&e.store, org, agent_id)?;
     let id = parse_path_id::<IntegrationId>(&c.integration_id)?;
     let integration = e.store.get_integration(org, agent_id, id)?;
     let mut evolution_outcome: Option<&str> = None;

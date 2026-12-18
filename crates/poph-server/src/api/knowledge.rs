@@ -420,6 +420,7 @@ pub async fn link(
     Path(c): Path<AgentPath>,
 ) -> Result<Json<Value>, ApiError> {
     let (org, agent_id, group) = agent_ids(c, &ident)?;
+    super::integrations::reject_reserved_agent(&e.store, org, agent_id)?;
     let group = group.ok_or_else(|| ApiError::invalid("group missing"))?;
     e.store.knowledge().link_agent(org, agent_id, group)?;
     super::audit::register(
@@ -443,7 +444,7 @@ pub async fn unlink(
 ) -> Result<Json<Value>, ApiError> {
     let (org, agent_id, group) = agent_ids(c, &ident)?;
     let group = group.ok_or_else(|| ApiError::invalid("group missing"))?;
-    e.store.agents().get(org, agent_id)?;
+    super::integrations::reject_reserved_agent(&e.store, org, agent_id)?;
     e.store.knowledge().get_group(org, group)?;
     let change = e.store.knowledge().unlink_agent(org, agent_id, group)?;
     super::audit::register(
@@ -466,7 +467,7 @@ pub async fn reindex(
     Path(c): Path<AgentPath>,
 ) -> Result<Json<Value>, ApiError> {
     let (org, agent_id, _) = agent_ids(c, &ident)?;
-    e.store.agents().get(org, agent_id)?;
+    super::integrations::reject_reserved_agent(&e.store, org, agent_id)?;
     let r = synchronise(&e, org, agent_id).await?;
     super::audit::register(
         &e,

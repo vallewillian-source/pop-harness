@@ -175,3 +175,43 @@ fn counts_only_requested_orgs() {
         "the org outside the page cannot appear: {count:?}"
     );
 }
+
+#[test]
+fn the_anchor_of_a_channel_without_an_assistant_is_not_an_active_agent() {
+    let scenario = Scenario::new("reserved-anchor");
+    let org = scenario.org("with-anchor");
+    scenario.agent(&org, "one");
+    scenario
+        .store()
+        .create_org_integration(
+            org.id,
+            None,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            serde_json::json!({}),
+            None,
+        )
+        .expect("creates the channel without an assistant");
+
+    let count = |org: OrgId| {
+        scenario
+            .store()
+            .agents()
+            .count_active_by_org(&[org])
+            .expect("counts the active ones")
+    };
+    assert_eq!(count(org.id).get(&org.id).copied(), Some(1));
+
+    rusqlite::Connection::open(scenario.folder.join("harness.db"))
+        .expect("opens the database")
+        .execute(
+            "UPDATE agents SET status = 'active' WHERE slug = 'no-assistant'",
+            [],
+        )
+        .expect("activates the anchor");
+    assert_eq!(
+        count(org.id).get(&org.id).copied(),
+        Some(1),
+        "the slug keeps an activated anchor out of the count"
+    );
+}

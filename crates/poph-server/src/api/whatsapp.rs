@@ -57,6 +57,7 @@ fn target(e: &ServerState, ident: &Identity, c: &PathParams) -> Result<Target, A
     let org: OrgId = parse_path_id(&c.org_id)?;
     ident.require_org(org)?;
     let agent_id: AgentId = parse_path_id(&c.agent_id)?;
+    super::integrations::reject_reserved_agent(&e.store, org, agent_id)?;
     let id: IntegrationId = parse_path_id(&c.integration_id)?;
     let integration = e.store.get_integration(org, agent_id, id)?;
     if !integration.kind.trim().eq_ignore_ascii_case("whatsapp") {

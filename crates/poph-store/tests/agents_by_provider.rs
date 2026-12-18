@@ -128,6 +128,32 @@ fn a_new_agent_stores_empty_provider_and_model_by_default() {
 }
 
 #[test]
+fn the_anchor_of_a_channel_without_an_assistant_is_not_counted() {
+    let scenario = Scenario::new("reserved-anchor");
+    let org = scenario.org();
+    scenario.agent(org, "Ana");
+    scenario
+        .store()
+        .create_org_integration(
+            org,
+            None,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            serde_json::json!({}),
+            None,
+        )
+        .expect("creates the channel without an assistant");
+
+    let path = scenario.folder.join("harness.db");
+    let count = agents_by_provider_at(&path).expect("counts the agents");
+    assert_eq!(
+        count,
+        vec![(String::new(), 1)],
+        "the `internal` provider of the anchor stays out of the count"
+    );
+}
+
+#[test]
 fn missing_database_is_error_and_creates_no_file() {
     let folder = std::env::temp_dir().join(format!(
         "poph-agents-provider-without-database-{}",

@@ -1568,6 +1568,8 @@ pub struct AttachmentRecord {
 pub struct ChannelIntegration {
     pub id: poph_types::IntegrationId,
     pub agent_id: poph_types::AgentId,
+    pub has_assistant: bool,
+    pub department_id: Option<DepartmentId>,
     pub kind: String,
     pub status: String,
 }

@@ -15,13 +15,18 @@ use crate::repos::{
 pub fn agents_by_provider_at(path: &Path) -> TransitionOutcome<Vec<(String, u64)>> {
     let conn = crate::connection::open_for_read(path)?;
     let mut statement = conn.prepare(
-        "SELECT provider, COUNT(*) FROM agents WHERE slug <> ?1 GROUP BY provider ORDER BY provider",
+        "SELECT provider, COUNT(*) FROM agents
+          WHERE slug NOT IN (?1, ?2)
+          GROUP BY provider ORDER BY provider",
     )?;
-    let rows = statement.query_map(params![SLUG_RESERVED_AGENT], |row| {
-        let name: String = row.get(0)?;
-        let total: i64 = row.get(1)?;
-        Ok((name, total.max(0) as u64))
-    })?;
+    let rows = statement.query_map(
+        params![RESERVED_AGENT_SLUGS[0], RESERVED_AGENT_SLUGS[1]],
+        |row| {
+            let name: String = row.get(0)?;
+            let total: i64 = row.get(1)?;
+            Ok((name, total.max(0) as u64))
+        },
+    )?;
     let mut count = Vec::new();
     for row in rows {
         count.push(row?);
@@ -59,6 +64,14 @@ const COLUMNS: &str = "id, org_id, name, slug, description, status, kind, agent_
     avatar_sha256, avatar_mime, avatar_size_bytes, avatar_version, avatar_border_color";
 
 pub const SLUG_RESERVED_AGENT: &str = "internal-chat";
+pub const SLUG_NO_ASSISTANT: &str = "no-assistant";
+pub const RESERVED_AGENT_SLUGS: [&str; 2] = [SLUG_RESERVED_AGENT, SLUG_NO_ASSISTANT];
+
+pub const NAME_NO_ASSISTANT_AGENT: &str = "Channel without an assistant";
+pub const DESCRIPTION_NO_ASSISTANT_AGENT: &str = "Reserved anchor for a channel connected without an assistant: it never opens a turn and answers nothing.";
+
+const ANCHOR_PROVIDER: &str = "internal";
+const ANCHOR_STATUS: &str = "archived";
 
 pub struct Agents<'a>(pub(crate) &'a Store);
 
@@ -153,6 +166,25 @@ impl Agents<'_> {
         super::require(located, "agent", &format!("slug `{label}`"))
     }
 
+    pub fn no_assistant_anchor(&self, org: OrgId) -> TransitionOutcome<Option<AgentId>> {
+        let text_org = org.to_string();
+        self.0.read(move |conn| {
+            conn.query_row(
+                "SELECT id FROM agents
+                  WHERE org_id = ?1 AND slug = ?2 AND provider = ?3 AND model = ?3 AND status = ?4",
+                params![text_org, SLUG_NO_ASSISTANT, ANCHOR_PROVIDER, ANCHOR_STATUS],
+                |row| column_id::<AgentId>(row, 0),
+            )
+            .optional()
+            .map_err(StoreError::from)
+        })
+    }
+
+    pub fn is_reserved(&self, org: OrgId, id: AgentId) -> TransitionOutcome<bool> {
+        let agent = self.get(org, id)?;
+        Ok(RESERVED_AGENT_SLUGS.contains(&agent.slug.as_str()))
+    }
+
     pub fn version(&self, org: OrgId, id: AgentId) -> TransitionOutcome<u64> {
         let text_org = org.to_string();
         let text_id = id.to_string();
@@ -175,11 +207,19 @@ impl Agents<'_> {
         self.0.read(move |conn| {
             let mut statement = conn.prepare(&format!(
                 "SELECT {COLUMNS} FROM agents
-                  WHERE org_id = ?1 AND slug <> ?2 AND (?3 IS NULL OR id > ?3)
-                  ORDER BY id LIMIT ?4"
+                  WHERE org_id = ?1 AND slug NOT IN (?2, ?3) AND (?4 IS NULL OR id > ?4)
+                  ORDER BY id LIMIT ?5"
             ))?;
-            let rows =
-                statement.query_map(params![text_org, SLUG_RESERVED_AGENT, after, limit], row)?;
+            let rows = statement.query_map(
+                params![
+                    text_org,
+                    RESERVED_AGENT_SLUGS[0],
+                    RESERVED_AGENT_SLUGS[1],
+                    after,
+                    limit
+                ],
+                row,
+            )?;
             let mut agents = Vec::new();
             for row in rows {
                 agents.push(row?);
@@ -195,12 +235,20 @@ impl Agents<'_> {
         self.0.read(move |conn| {
             let mut statement = conn.prepare(&format!(
                 "SELECT {COLUMNS} FROM agents
-                  WHERE org_id = ?1 AND kind = 'customer' AND slug <> ?2
-                    AND (?3 IS NULL OR id > ?3)
-                  ORDER BY id LIMIT ?4"
+                  WHERE org_id = ?1 AND kind = 'customer' AND slug NOT IN (?2, ?3)
+                    AND (?4 IS NULL OR id > ?4)
+                  ORDER BY id LIMIT ?5"
             ))?;
-            let rows =
-                statement.query_map(params![text_org, SLUG_RESERVED_AGENT, after, limit], row)?;
+            let rows = statement.query_map(
+                params![
+                    text_org,
+                    RESERVED_AGENT_SLUGS[0],
+                    RESERVED_AGENT_SLUGS[1],
+                    after,
+                    limit
+                ],
+                row,
+            )?;
             let mut agents = Vec::new();
             for row in rows {
                 agents.push(row?);
@@ -220,25 +268,38 @@ impl Agents<'_> {
         let status = status.map(|value| value.as_text().to_owned());
         let search = search.map(|text| text.trim().to_lowercase());
         let limit = i64::from(limit.clamp(1, 20));
-        let conditions = "org_id = ?1 AND kind = 'customer' AND slug <> ?2
-            AND (?3 IS NULL OR status = ?3)
-            AND (?4 IS NULL OR instr(lower(name), ?4) > 0
-                 OR instr(lower(slug), ?4) > 0
-                 OR instr(lower(COALESCE(description, '')), ?4) > 0)";
+        let conditions = "org_id = ?1 AND kind = 'customer' AND slug NOT IN (?2, ?3)
+            AND (?4 IS NULL OR status = ?4)
+            AND (?5 IS NULL OR instr(lower(name), ?5) > 0
+                 OR instr(lower(slug), ?5) > 0
+                 OR instr(lower(COALESCE(description, '')), ?5) > 0)";
         let count_sql = format!("SELECT COUNT(*) FROM agents WHERE {conditions}");
         let list_sql =
-            format!("SELECT {COLUMNS} FROM agents WHERE {conditions} ORDER BY name, id LIMIT ?5");
+            format!("SELECT {COLUMNS} FROM agents WHERE {conditions} ORDER BY name, id LIMIT ?6");
         self.0.read(move |conn| {
             let total: i64 = conn
                 .query_row(
                     &count_sql,
-                    params![text_org, SLUG_RESERVED_AGENT, status, search],
+                    params![
+                        text_org,
+                        RESERVED_AGENT_SLUGS[0],
+                        RESERVED_AGENT_SLUGS[1],
+                        status,
+                        search
+                    ],
                     |row| row.get(0),
                 )
                 .map_err(StoreError::from)?;
             let mut statement = conn.prepare(&list_sql)?;
             let rows = statement.query_map(
-                params![text_org, SLUG_RESERVED_AGENT, status, search, limit],
+                params![
+                    text_org,
+                    RESERVED_AGENT_SLUGS[0],
+                    RESERVED_AGENT_SLUGS[1],
+                    status,
+                    search,
+                    limit
+                ],
                 row,
             )?;
             let mut agents = Vec::new();
@@ -270,12 +331,13 @@ impl Agents<'_> {
         self.0.read(move |conn| {
             let mut statement = conn.prepare(
                 "SELECT id, name FROM agents
-                  WHERE org_id = ?1 AND kind = 'customer' AND slug <> ?2
+                  WHERE org_id = ?1 AND kind = 'customer' AND slug NOT IN (?2, ?3)
                   ORDER BY name, id",
             )?;
-            let rows = statement.query_map(params![text_org, SLUG_RESERVED_AGENT], |row| {
-                Ok((column_id::<AgentId>(row, 0)?, row.get::<_, String>(1)?))
-            })?;
+            let rows = statement.query_map(
+                params![text_org, RESERVED_AGENT_SLUGS[0], RESERVED_AGENT_SLUGS[1]],
+                |row| Ok((column_id::<AgentId>(row, 0)?, row.get::<_, String>(1)?)),
+            )?;
             let mut agents = Vec::new();
             for row in rows {
                 agents.push(row?);
@@ -321,13 +383,14 @@ impl Agents<'_> {
         self.0.read(move |conn| {
             let mut statement = conn.prepare(
                 "SELECT org_id, count(*) FROM agents
-                  WHERE status = 'active' AND slug <> ?2
+                  WHERE status = 'active' AND slug NOT IN (?2, ?3)
                     AND org_id IN (SELECT value FROM json_each(?1))
                   GROUP BY org_id",
             )?;
-            let rows = statement.query_map(params![list, SLUG_RESERVED_AGENT], |row| {
-                Ok((column_id::<OrgId>(row, 0)?, column_u32(row, 1)?))
-            })?;
+            let rows = statement.query_map(
+                params![list, RESERVED_AGENT_SLUGS[0], RESERVED_AGENT_SLUGS[1]],
+                |row| Ok((column_id::<OrgId>(row, 0)?, column_u32(row, 1)?)),
+            )?;
             let mut count = HashMap::new();
             for row in rows {
                 let (org, total) = row?;
@@ -353,10 +416,13 @@ impl Agents<'_> {
         self.0.read(move |conn| {
             let mut statement = conn.prepare(&format!(
                 "SELECT {COLUMNS} FROM agents
-                  WHERE org_id = ?1 AND slug <> ?2 AND status = 'active'
+                  WHERE org_id = ?1 AND slug NOT IN (?2, ?3) AND status = 'active'
                   ORDER BY id"
             ))?;
-            let rows = statement.query_map(params![text_org, SLUG_RESERVED_AGENT], row)?;
+            let rows = statement.query_map(
+                params![text_org, RESERVED_AGENT_SLUGS[0], RESERVED_AGENT_SLUGS[1]],
+                row,
+            )?;
             let mut agents = Vec::new();
             for row in rows {
                 agents.push(row?);
@@ -689,16 +755,25 @@ impl Agents<'_> {
         self.0.read(move |conn| {
             let mut statement = conn.prepare(
                 "SELECT id, name, avatar_version, avatar_border_color FROM agents
-                  WHERE org_id = ?1 AND id IN (SELECT value FROM json_each(?2))",
+                  WHERE org_id = ?1 AND id IN (SELECT value FROM json_each(?2))
+                    AND slug NOT IN (?3, ?4)",
             )?;
-            let rows = statement.query_map(params![text_org, list], |row| {
-                Ok(AgentSummary {
-                    id: column_id(row, 0)?,
-                    name: row.get(1)?,
-                    avatar_version: row.get(2)?,
-                    avatar_border_color: row.get(3)?,
-                })
-            })?;
+            let rows = statement.query_map(
+                params![
+                    text_org,
+                    list,
+                    RESERVED_AGENT_SLUGS[0],
+                    RESERVED_AGENT_SLUGS[1]
+                ],
+                |row| {
+                    Ok(AgentSummary {
+                        id: column_id(row, 0)?,
+                        name: row.get(1)?,
+                        avatar_version: row.get(2)?,
+                        avatar_border_color: row.get(3)?,
+                    })
+                },
+            )?;
             let mut summaries = HashMap::new();
             for row in rows {
                 let summary = row?;
@@ -812,6 +887,54 @@ fn not_found(id: AgentId) -> StoreError {
     StoreError::Domain(poph_types::DomainError::NotFound {
         entity: "agent",
         id: id.to_string(),
+    })
+}
+
+pub(crate) fn ensure_no_assistant_anchor(
+    conn: &rusqlite::Connection,
+    org: &str,
+    now: i64,
+) -> TransitionOutcome<String> {
+    let existing: Option<(String, bool)> = conn
+        .query_row(
+            "SELECT id, provider = ?3 AND model = ?3 AND status = ?4 FROM agents
+              WHERE org_id = ?1 AND slug = ?2",
+            params![org, SLUG_NO_ASSISTANT, ANCHOR_PROVIDER, ANCHOR_STATUS],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    if let Some((id, is_anchor)) = existing {
+        return if is_anchor {
+            Ok(id)
+        } else {
+            Err(reserved_slug_taken())
+        };
+    }
+    let id = AgentId::generate().to_string();
+    conn.execute(
+        "INSERT INTO agents
+            (id, org_id, name, slug, description, status, agent_type, category, provider, model,
+             created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'custom', 'generic', ?7, ?7, ?8, ?8)",
+        params![
+            &id,
+            org,
+            NAME_NO_ASSISTANT_AGENT,
+            SLUG_NO_ASSISTANT,
+            DESCRIPTION_NO_ASSISTANT_AGENT,
+            ANCHOR_STATUS,
+            ANCHOR_PROVIDER,
+            now
+        ],
+    )
+    .map_err(StoreError::from)?;
+    Ok(id)
+}
+
+fn reserved_slug_taken() -> StoreError {
+    StoreError::Domain(DomainError::ReservedSlugTaken {
+        slug: SLUG_NO_ASSISTANT.to_owned(),
     })
 }
 

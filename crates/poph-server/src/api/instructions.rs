@@ -52,7 +52,7 @@ pub async fn list(
     Path(c): Path<PathParams>,
 ) -> Result<Json<ListJson<Value>>, ApiError> {
     let (org, id) = ids(c, &ident)?;
-    e.store.agents().get(org, id)?;
+    super::integrations::reject_reserved_agent(&e.store, org, id)?;
     let items = existing(&e, org, id)?
         .iter()
         .map(instructions_json)
@@ -69,6 +69,7 @@ pub async fn show(
     Path(c): Path<PathParams>,
 ) -> Result<Json<Value>, ApiError> {
     let (org, id) = ids(c, &ident)?;
+    super::integrations::reject_reserved_agent(&e.store, org, id)?;
     Ok(Json(instructions_json(
         &e.store.instructions().get(org, id)?,
     )))
@@ -111,7 +112,7 @@ async fn write(
     action: &str,
 ) -> Result<Json<Value>, ApiError> {
     let (org, id) = ids(c, &ident)?;
-    e.store.agents().get(org, id)?;
+    super::integrations::reject_reserved_agent(&e.store, org, id)?;
     let (structured, markdown, derived) = prepare(&e, org, id, d)?;
     let i = e
         .store
@@ -164,6 +165,7 @@ pub async fn delete(
     Path(c): Path<PathParams>,
 ) -> Result<Json<Value>, ApiError> {
     let (org, id) = ids(c, &ident)?;
+    super::integrations::reject_reserved_agent(&e.store, org, id)?;
     e.store.instructions().delete(org, id)?;
     super::audit::register(
         &e,
