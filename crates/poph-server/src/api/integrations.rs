@@ -405,6 +405,18 @@ fn instance_name_taken(name: &str, integration: IntegrationId, same_org: bool) -
     .with_details(details)
 }
 
+pub(super) fn instance_name_conflict(name: &str) -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "instance_name_taken",
+        "the Evolution instance name is already used by another integration",
+    )
+    .with_details(json!({
+        "field": WHATSAPP_INSTANCE_FIELD,
+        "instance_name": name,
+    }))
+}
+
 fn instance_name_lock() -> &'static tokio::sync::Mutex<()> {
     static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
@@ -414,9 +426,11 @@ fn check_instance_name(
     e: &ServerState,
     org: OrgId,
     name: &str,
-    owner: Option<IntegrationId>,
+    owner_integration: Option<IntegrationId>,
 ) -> Result<(), ApiError> {
-    if name.starts_with("poph-") && owner.map(derived_instance_name).as_deref() != Some(name) {
+    if name.starts_with("poph-")
+        && owner_integration.map(derived_instance_name).as_deref() != Some(name)
+    {
         return Err(ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "instance_name_reserved",
@@ -427,27 +441,24 @@ fn check_instance_name(
             "instance_name": name,
         })));
     }
-    for channel in e.evolution_channels.iter() {
-        if channel.instance == name && Some(channel.integration) != owner {
-            return Err(instance_name_taken(
-                name,
-                channel.integration,
-                channel.org == org,
-            ));
-        }
-    }
-    for row in e.store.list_whatsapp_integrations()? {
-        if Some(row.id) == owner {
+    let resolver = e.whatsapp_resolver();
+    let mut conflict = None;
+    for owner in resolver.instance_owners(name) {
+        if Some(owner.integration) == owner_integration {
             continue;
         }
-        let configured = row
-            .config_json
-            .get(WHATSAPP_INSTANCE_FIELD)
-            .and_then(Value::as_str)
-            .map(str::trim);
-        if configured == Some(name) {
-            return Err(instance_name_taken(name, row.id, row.org_id == org));
+        if owner.org == org {
+            conflict = Some(owner);
+            break;
         }
+        conflict.get_or_insert(owner);
+    }
+    if let Some(owner) = conflict {
+        return Err(instance_name_taken(
+            name,
+            owner.integration,
+            owner.org == org,
+        ));
     }
     Ok(())
 }
@@ -808,13 +819,10 @@ async fn update_integration(
     }
     let status = validate_status(d.status)?;
     let instance = whatsapp_instance(d.config_json.as_ref())?;
-    let current = if touches_configuration {
-        Some(current_integration(&e.store, org, scope, id)?)
-    } else {
-        None
-    };
+    let existing = current_integration(&e.store, org, scope, id)?;
+    let current = touches_configuration.then_some(&existing);
     let mut department = None;
-    if let Some(current) = current.as_ref()
+    if let Some(current) = current
         && whatsapp_kind(&current.kind)
         && sent_configuration(&d.config_json)
     {
@@ -822,7 +830,24 @@ async fn update_integration(
         validate_department(e, org, current.has_assistant, requested)?;
         department = requested;
     }
-    let prepared = match current.as_ref() {
+    if whatsapp_kind(&existing.kind) && instance.is_none() {
+        let declared = e
+            .evolution_channel_for_integration(org, id)
+            .map(|channel| channel.instance.as_str());
+        if touches_configuration {
+            let prospective = effective_instance_name(&empty_object(), declared, id);
+            check_instance_name(e, org, &prospective, Some(id))?;
+        } else {
+            let current_name = effective_instance_name(&existing.configuration, declared, id);
+            if !e
+                .whatsapp_resolver()
+                .owns_instance_safely(&current_name, org, id)
+            {
+                return Err(instance_name_conflict(&current_name));
+            }
+        }
+    }
+    let prepared = match current {
         Some(current) => match kind_manifest(e, &current.kind).await? {
             Some(manifest) => {
                 let secrets = match d.secrets.clone() {
@@ -845,10 +870,7 @@ async fn update_integration(
     };
     let mut name_guard = None;
     if let Some(instance) = instance.as_deref() {
-        if current
-            .as_ref()
-            .is_some_and(|current| whatsapp_kind(&current.kind))
-        {
+        if current.is_some_and(|current| whatsapp_kind(&current.kind)) {
             name_guard = Some(instance_name_lock().lock().await);
             check_instance_name(e, org, instance, Some(id))?;
         }
@@ -983,6 +1005,23 @@ async fn delete_integration(
     id: IntegrationId,
 ) -> Result<Json<Value>, ApiError> {
     let integration = current_integration(&e.store, org, scope, id)?;
+    if whatsapp_kind(&integration.kind) {
+        let declared = e
+            .evolution_channel_for_integration(org, id)
+            .map(|channel| channel.instance.as_str());
+        let instance = effective_instance_name(&integration.configuration, declared, id);
+        let declared_shares = e
+            .evolution_channels
+            .iter()
+            .any(|channel| channel.instance == instance);
+        if !declared_shares
+            && !e
+                .whatsapp_resolver()
+                .owns_instance_safely(&instance, org, id)
+        {
+            return Err(instance_name_conflict(&instance));
+        }
+    }
     let evolution_outcome = remove_evolution(e, org, id, &integration).await;
     match scope {
         IntegrationScope::Agent(agent_id) => e.store.delete_integration(org, agent_id, id)?,

@@ -74,6 +74,7 @@ struct Instance {
     pairings: usize,
     states: usize,
     deslogadas: usize,
+    logout_requests: usize,
     fail_on_create: bool,
     fail_on_settings: bool,
     fail_on_webhook: bool,
@@ -104,6 +105,7 @@ impl Default for Instance {
             pairings: 0,
             states: 0,
             deslogadas: 0,
+            logout_requests: 0,
             fail_on_create: false,
             fail_on_settings: false,
             fail_on_webhook: false,
@@ -377,6 +379,7 @@ async fn disconnect(
         );
     }
     evo.with(|state| {
+        state.logout_requests += 1;
         state.deslogadas += 1;
         state.sequence.push(format!("logout:{instance}"));
         if let Some((status, message)) = &state.fail_on_logout {
@@ -461,6 +464,7 @@ struct Scenario {
     org: OrgId,
     agent: AgentId,
     integration: IntegrationId,
+    declared_instance: String,
     loose_integration: IntegrationId,
     sms_integration: IntegrationId,
     evo: FakeEvolution,
@@ -586,6 +590,12 @@ impl Scenario {
                 (variable == SECRET_VAR).then(|| WEBHOOK_SECRET.to_owned())
             })
             .expect("channels of the configuration");
+        let declared_instance = config
+            .evolution
+            .as_ref()
+            .and_then(|evolution| evolution.instances.first())
+            .map(|instance| instance.instance.clone())
+            .expect("declared instance");
         assert_eq!(
             channels.len(),
             1,
@@ -627,6 +637,7 @@ impl Scenario {
             org,
             agent,
             integration,
+            declared_instance,
             loose_integration,
             sms_integration,
             evo,
@@ -664,6 +675,7 @@ impl Scenario {
             state.pairings = 0;
             state.states = 0;
             state.deslogadas = 0;
+            state.logout_requests = 0;
             state.deleted = 0;
             state.delete_calls.clear();
             state.fetch_still_present_polls = 0;
@@ -2234,20 +2246,21 @@ async fn declared_instance_conflict_with_another_org_omits_the_uuid() {
     let token_b = c.new_token(org_b, "org-b").await;
     let per_agent = format!("/admin/v1/orgs/{org_b}/agents/{agent_b}/integrations");
     let collection = format!("/admin/v1/orgs/{org_b}/integrations");
+    let declared_instance = c.declared_instance.clone();
     for (route, body) in [
         (
             collection,
             json!({
                 "kind": "whatsapp",
                 "agent_id": agent_b.to_string(),
-                "config_json": {"evolution_instance_name": "loja"},
+                "config_json": {"evolution_instance_name": declared_instance.clone()},
             }),
         ),
         (
             per_agent,
             json!({
                 "kind": "whatsapp",
-                "config_json": {"evolution_instance_name": "loja"},
+                "config_json": {"evolution_instance_name": declared_instance.clone()},
             }),
         ),
     ] {
@@ -2268,5 +2281,5 @@ async fn declared_instance_conflict_with_another_org_omits_the_uuid() {
         );
     }
     assert_eq!(c.evo.read(|state| state.created), 0);
-    assert_eq!(c.evo.read(|state| state.deslogadas), 0);
+    assert_eq!(c.evo.read(|state| state.logout_requests), 0);
 }

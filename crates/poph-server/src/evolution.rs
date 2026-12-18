@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::Json;
@@ -79,6 +80,52 @@ impl std::fmt::Debug for EvolutionRuntime {
 
 pub const WHATSAPP_INSTANCE_FIELD: &str = "evolution_instance_name";
 pub const WHATSAPP_INSTANCE_MAX: usize = 120;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct InstanceOwner {
+    pub org: OrgId,
+    pub integration: IntegrationId,
+}
+
+fn add_owner(
+    owners: &mut BTreeMap<String, Vec<InstanceOwner>>,
+    name: String,
+    owner: InstanceOwner,
+) {
+    let entry = owners.entry(name).or_default();
+    if !entry.contains(&owner) {
+        entry.push(owner);
+    }
+}
+
+fn declared_owner(declared: &[EvolutionChannel], name: &str, owner: InstanceOwner) -> bool {
+    declared.iter().any(|channel| {
+        channel.instance == name
+            && channel.org == owner.org
+            && channel.integration == owner.integration
+    })
+}
+
+fn owned_safely(
+    owners: &BTreeMap<String, Vec<InstanceOwner>>,
+    declared: &[EvolutionChannel],
+    name: &str,
+    org: OrgId,
+    integration: IntegrationId,
+) -> bool {
+    let Some(list) = owners.get(name) else {
+        return false;
+    };
+    let target = InstanceOwner { org, integration };
+    if !list.contains(&target) {
+        return false;
+    }
+    if list.len() == 1 {
+        return true;
+    }
+    list.iter()
+        .all(|owner| declared_owner(declared, name, *owner))
+}
 
 pub fn whatsapp_instance_name(configuration: &Value) -> Option<&str> {
     configuration
@@ -173,6 +220,58 @@ impl WhatsAppResolver {
         }
     }
 
+    fn instance_owners_by_name(&self) -> BTreeMap<String, Vec<InstanceOwner>> {
+        let mut owners: BTreeMap<String, Vec<InstanceOwner>> = BTreeMap::new();
+        for channel in &self.declared {
+            add_owner(
+                &mut owners,
+                channel.instance.clone(),
+                InstanceOwner {
+                    org: channel.org,
+                    integration: channel.integration,
+                },
+            );
+        }
+        for row in self.whatsapp_rows() {
+            let declared = self.declared_for_integration(row.org_id, row.id);
+            let name = effective_instance_name(
+                &row.config_json,
+                declared.map(|channel| channel.instance.as_str()),
+                row.id,
+            );
+            add_owner(
+                &mut owners,
+                name,
+                InstanceOwner {
+                    org: row.org_id,
+                    integration: row.id,
+                },
+            );
+        }
+        owners
+    }
+
+    pub(crate) fn instance_owners(&self, name: &str) -> Vec<InstanceOwner> {
+        self.instance_owners_by_name()
+            .remove(name)
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn owns_instance_safely(
+        &self,
+        name: &str,
+        org: OrgId,
+        integration: IntegrationId,
+    ) -> bool {
+        owned_safely(
+            &self.instance_owners_by_name(),
+            &self.declared,
+            name,
+            org,
+            integration,
+        )
+    }
+
     fn build_channel(
         &self,
         row: &WhatsAppIntegration,
@@ -212,11 +311,28 @@ impl WhatsAppResolver {
 
     pub fn by_instance(&self, org: &str, name: &str) -> Option<EvolutionChannel> {
         let org_id: OrgId = org.parse().ok()?;
+        let owners = self.instance_owners_by_name();
+        let name_owners = owners.get(name)?;
+        let declared_owners: Vec<InstanceOwner> = self
+            .declared
+            .iter()
+            .filter(|channel| channel.instance == name)
+            .map(|channel| InstanceOwner {
+                org: channel.org,
+                integration: channel.integration,
+            })
+            .collect();
         if let Some(channel) = self
             .declared
             .iter()
             .find(|channel| channel.org == org_id && channel.instance == name)
         {
+            if !name_owners
+                .iter()
+                .all(|owner| declared_owners.contains(owner))
+            {
+                return None;
+            }
             let archived = self.whatsapp_rows().iter().any(|row| {
                 row.org_id == org_id && row.id == channel.integration && is_archived(&row.status)
             });
@@ -224,6 +340,9 @@ impl WhatsAppResolver {
                 return None;
             }
             return Some(channel.clone());
+        }
+        if name_owners.len() != 1 {
+            return None;
         }
         for row in self.whatsapp_rows() {
             if row.org_id != org_id || is_archived(&row.status) {
@@ -235,7 +354,10 @@ impl WhatsAppResolver {
                 declared.map(|channel| channel.instance.as_str()),
                 row.id,
             );
-            if effective == name {
+            if effective == name
+                && name_owners[0].org == row.org_id
+                && name_owners[0].integration == row.id
+            {
                 return Some(self.build_channel(&row, declared));
             }
         }
@@ -247,19 +369,33 @@ impl WhatsAppResolver {
         org: OrgId,
         integration: IntegrationId,
     ) -> Option<EvolutionChannel> {
+        let owners = self.instance_owners_by_name();
         for row in self.whatsapp_rows() {
             if row.org_id == org && row.id == integration {
                 if is_archived(&row.status) {
                     return None;
                 }
                 let declared = self.declared_for_integration(org, integration);
+                let effective = effective_instance_name(
+                    &row.config_json,
+                    declared.map(|channel| channel.instance.as_str()),
+                    row.id,
+                );
+                if !owned_safely(&owners, &self.declared, &effective, org, integration) {
+                    return None;
+                }
                 return Some(self.build_channel(&row, declared));
             }
         }
-        self.declared_for_integration(org, integration).cloned()
+        self.declared_for_integration(org, integration)
+            .filter(|channel| {
+                owned_safely(&owners, &self.declared, &channel.instance, org, integration)
+            })
+            .cloned()
     }
 
     pub fn all(&self) -> Vec<EvolutionChannel> {
+        let owners = self.instance_owners_by_name();
         let rows = self.whatsapp_rows();
         let mut channels = Vec::new();
         let mut emitted: Vec<(OrgId, IntegrationId)> = Vec::new();
@@ -284,6 +420,15 @@ impl WhatsAppResolver {
             channels.push(self.build_channel(row, None));
             emitted.push((row.org_id, row.id));
         }
+        channels.retain(|channel| {
+            owned_safely(
+                &owners,
+                &self.declared,
+                &channel.instance,
+                channel.org,
+                channel.integration,
+            )
+        });
         channels
     }
 }

@@ -1478,9 +1478,14 @@ configured name must match `[A-Za-z0-9_-]{1,120}` (`422 invalid_instance_name`),
 integrations, declared names included (`409 instance_name_taken`), and names starting with `poph-` are reserved
 for the integration that owns the derived name (`422 instance_name_reserved`). A collision with an integration of
 another organization still answers `409 instance_name_taken`, but `details.integration_id` is omitted; it is
-included only when the conflicting integration belongs to the same organization. Creating the integration with this
-field provisions the instance in Evolution **through the API** (`POST /instance/create`) before writing the
-record — if Evolution fails, the response is `502 evolution_refused`/`503 evolution_unavailable` and nothing is
+included only when the conflicting integration belongs to the same organization. Stored integrations whose
+effective instance name is shared by more than one owner, or that share it with a different declared integration,
+are ambiguous: creating or editing with that name, inbound resolution and the external operations (pairing, state,
+disconnect and any delete cleanup that would reach Evolution) fail closed with `409 instance_name_taken` and without calling Evolution or
+exposing a foreign identifier; declared instances keep per-org webhook resolution when they are the only owners.
+Creating the integration with this field provisions the instance in Evolution **through the API**
+(`POST /instance/create`) before writing the record — if Evolution fails, the response is
+`502 evolution_refused`/`503 evolution_unavailable` and nothing is
 written, and creating again with the same name is idempotent (the "already in use" refusal is accepted). The
 address comes from `[evolution].url_base` and the key from `EVOLUTION_API_KEY` in the environment; without them
 there is no Evolution runtime, the integration is written without provisioning and the three routes answer

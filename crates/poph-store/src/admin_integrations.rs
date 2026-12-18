@@ -399,13 +399,16 @@ impl Store {
     pub fn list_whatsapp_integrations(&self) -> TransitionOutcome<Vec<WhatsAppIntegration>> {
         self.read(|conn| {
             let mut q = conn.prepare(
-                "SELECT org_id, id, agent_id, status, config_json FROM integrations WHERE lower(trim(kind)) = 'whatsapp' ORDER BY org_id, id",
+                "SELECT org_id, id, agent_id, status, config_json, kind FROM integrations ORDER BY org_id, id",
             )?;
-            let rows = q.query_map([], whatsapp_row)?;
+            let rows = q.query_map([], |row| Ok((row.get::<_, String>(5)?, whatsapp_row(row)?)))?;
             let mut integrations = Vec::new();
             for row in rows {
                 match row {
-                    Ok(integration) => integrations.push(integration),
+                    Ok((kind, integration)) if canonical_kind(&kind) == WHATSAPP_KIND => {
+                        integrations.push(integration)
+                    }
+                    Ok(_) => {}
                     Err(_) => tracing::warn!(
                         target: "poph_store",
                         "skipped a malformed WhatsApp integration row"
@@ -426,8 +429,7 @@ impl Store {
         let found = self.read(move |conn| {
             conn.query_row(
                 "SELECT i.agent_id,
-                        CASE WHEN lower(trim(i.kind)) = 'whatsapp' THEN 'whatsapp' ELSE trim(i.kind) END,
-                        i.status, a.slug NOT IN (?3, ?4),
+                        i.kind, i.status, a.slug NOT IN (?3, ?4),
                         CASE WHEN json_valid(i.config_json)
                                   AND json_type(i.config_json, '$.department_id') = 'text'
                              THEN json_extract(i.config_json, '$.department_id') END
@@ -461,7 +463,7 @@ impl Store {
                     agent_id: agent.parse::<AgentId>()?,
                     has_assistant,
                     department_id: department.and_then(|text| text.parse::<DepartmentId>().ok()),
-                    kind,
+                    kind: canonical_kind(&kind),
                     status,
                 }))
             }

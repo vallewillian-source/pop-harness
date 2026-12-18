@@ -38,6 +38,10 @@ struct EvoState {
     exists: bool,
     open: bool,
     instances: Vec<String>,
+    create_requests: usize,
+    pairing_requests: usize,
+    logout_requests: usize,
+    delete_requests: usize,
     created: usize,
     pairings: usize,
     states: usize,
@@ -63,6 +67,7 @@ async fn create_instance(
     Json(body): Json<Value>,
 ) -> (StatusCode, Json<Value>) {
     evo.with(|state| {
+        state.create_requests += 1;
         let name = body["instanceName"].as_str().unwrap_or("shop").to_owned();
         if state.instances.contains(&name) {
             return (
@@ -89,6 +94,7 @@ async fn connect_instance(
     Path(instance): Path<String>,
 ) -> (StatusCode, Json<Value>) {
     evo.with(|state| {
+        state.pairing_requests += 1;
         if !state.exists {
             return (
                 StatusCode::NOT_FOUND,
@@ -132,6 +138,7 @@ async fn connection_state(
 
 async fn logout_instance(State(evo): State<FakeEvolution>) -> (StatusCode, Json<Value>) {
     evo.with(|state| {
+        state.logout_requests += 1;
         state.logouts += 1;
         state.open = false;
         (StatusCode::OK, Json(json!({"status": "SUCCESS"})))
@@ -143,6 +150,7 @@ async fn delete_instance(
     Path(_instance): Path<String>,
 ) -> (StatusCode, Json<Value>) {
     evo.with(|state| {
+        state.delete_requests += 1;
         state.deleted += 1;
         if !state.exists {
             return (
@@ -1589,60 +1597,80 @@ async fn canonical_kind_and_foreign_instance_names_do_not_cross_orgs() {
         .expect("integration id");
     assert_eq!(c.evo.read(|state| state.created), 3);
     let connection = rusqlite::Connection::open(c.store.harness_path()).expect("database");
-    connection
-        .execute(
-            "UPDATE integrations SET kind = '  WhAtSaPp  ' WHERE id = ?1",
-            rusqlite::params![legacy_id.to_string()],
+    let requests_before = c.evo.read(|state| {
+        (
+            state.create_requests,
+            state.pairing_requests,
+            state.logout_requests,
+            state.delete_requests,
+            state.states,
         )
-        .expect("legacy mixed-case kind");
-    let channel = c
-        .store
-        .channel_integration(c.org_c, legacy_id)
-        .expect("read channel")
-        .expect("channel exists");
-    assert_eq!(channel.kind, "whatsapp");
-    let shown = c
-        .ask(
-            Method::GET,
-            &c.org_integration(c.org_c, legacy_id),
-            &c.token_c,
-            None,
-            None,
-        )
-        .await;
-    assert_eq!(shown.status, StatusCode::OK, "{}", shown.raw);
-    assert_eq!(shown.body["kind"], "whatsapp");
-    let legacy_conflict = c
-        .ask(
-            Method::POST,
-            &c.org_integrations(c.org_a),
-            &c.token_a,
-            Some(json!({
-                "kind": "whatsapp",
-                "status": "active",
-                "agent_id": c.agent_a.to_string(),
-                "config_json": {"evolution_instance_name": "legacy-mixed"},
-            })),
-            None,
-        )
-        .await;
-    assert_eq!(
-        legacy_conflict.status,
-        StatusCode::CONFLICT,
-        "{}",
-        legacy_conflict.raw
-    );
-    assert_eq!(code(&legacy_conflict.body), "instance_name_taken");
-    assert!(
-        legacy_conflict.body["details"]
-            .get("integration_id")
-            .is_none(),
-        "{}",
-        legacy_conflict.raw
-    );
-    assert!(!legacy_conflict.raw.contains(&legacy_id.to_string()));
+    });
+    for kind in ["  WhAtSaPp  ", "\tWhatsApp\n", "\u{00a0}WhatsApp"] {
+        connection
+            .execute(
+                "UPDATE integrations SET kind = ?1 WHERE id = ?2",
+                rusqlite::params![kind, legacy_id.to_string()],
+            )
+            .expect("legacy mixed-case kind");
+        let channel = c
+            .store
+            .channel_integration(c.org_c, legacy_id)
+            .expect("read channel")
+            .expect("channel exists");
+        assert_eq!(channel.kind, "whatsapp", "kind {kind:?}");
+        let shown = c
+            .ask(
+                Method::GET,
+                &c.org_integration(c.org_c, legacy_id),
+                &c.token_c,
+                None,
+                None,
+            )
+            .await;
+        assert_eq!(shown.status, StatusCode::OK, "{}", shown.raw);
+        assert_eq!(shown.body["kind"], "whatsapp", "kind {kind:?}");
+        let legacy_conflict = c
+            .ask(
+                Method::POST,
+                &c.org_integrations(c.org_a),
+                &c.token_a,
+                Some(json!({
+                    "kind": "whatsapp",
+                    "status": "active",
+                    "agent_id": c.agent_a.to_string(),
+                    "config_json": {"evolution_instance_name": "legacy-mixed"},
+                })),
+                None,
+            )
+            .await;
+        assert_eq!(
+            legacy_conflict.status,
+            StatusCode::CONFLICT,
+            "kind {kind:?}: {}",
+            legacy_conflict.raw
+        );
+        assert_eq!(code(&legacy_conflict.body), "instance_name_taken");
+        assert!(
+            legacy_conflict.body["details"]
+                .get("integration_id")
+                .is_none(),
+            "{}",
+            legacy_conflict.raw
+        );
+        assert!(!legacy_conflict.raw.contains(&legacy_id.to_string()));
+    }
     assert_eq!(c.evo.read(|state| state.created), 3);
-    assert_eq!(c.evo.read(|state| state.logouts), 0);
+    let requests_after = c.evo.read(|state| {
+        (
+            state.create_requests,
+            state.pairing_requests,
+            state.logout_requests,
+            state.delete_requests,
+            state.states,
+        )
+    });
+    assert_eq!(requests_after, requests_before);
 }
 
 #[tokio::test]
@@ -1811,4 +1839,216 @@ async fn case_list_detail_and_close_hide_the_anchor_id() {
     assert!(!closed.raw.contains(&anchor.to_string()), "{}", closed.raw);
     assert_eq!(closed.body.get("agent_id"), Some(&Value::Null));
     assert_eq!(closed.body["status"], "closed");
+}
+
+#[tokio::test]
+async fn ambiguous_existing_instance_owners_fail_closed_without_external_calls() {
+    let c = Scenario::new("ambiguous-owners").await;
+    let connection = rusqlite::Connection::open(c.store.harness_path()).expect("database");
+    let mut pairs = Vec::new();
+    for (name, kind_a, kind_b) in [
+        ("shared-two-a", "\tWhatsApp\n", "whatsapp"),
+        ("shared-two-b", "whatsapp", "\u{00a0}WhAtSaPp"),
+    ] {
+        let row_a = c
+            .store
+            .create_integration_with_config(
+                c.org_a,
+                c.agent_a,
+                "whatsapp".to_owned(),
+                "active".to_owned(),
+                json!({"evolution_instance_name": name}),
+                None,
+            )
+            .expect("row a");
+        let row_b = c
+            .store
+            .create_integration_with_config(
+                c.org_b,
+                c.agent_b,
+                "whatsapp".to_owned(),
+                "active".to_owned(),
+                json!({"evolution_instance_name": name}),
+                None,
+            )
+            .expect("row b");
+        let id_a: IntegrationId = row_a.id.parse().expect("id a");
+        let id_b: IntegrationId = row_b.id.parse().expect("id b");
+        connection
+            .execute(
+                "UPDATE integrations SET kind = ?1 WHERE id = ?2",
+                rusqlite::params![kind_a, id_a.to_string()],
+            )
+            .expect("legacy kind a");
+        connection
+            .execute(
+                "UPDATE integrations SET kind = ?1 WHERE id = ?2",
+                rusqlite::params![kind_b, id_b.to_string()],
+            )
+            .expect("legacy kind b");
+        pairs.push((name, id_a, id_b));
+    }
+    let before = c.evo.read(|state| {
+        (
+            state.create_requests,
+            state.pairing_requests,
+            state.logout_requests,
+            state.delete_requests,
+            state.states,
+            state.created,
+            state.logouts,
+            state.deleted,
+        )
+    });
+    for (name, id_a, id_b) in &pairs {
+        let create_attempt = c
+            .ask(
+                Method::POST,
+                &c.org_integrations(c.org_c),
+                &c.token_c,
+                Some(json!({
+                    "kind": "whatsapp",
+                    "config_json": {"evolution_instance_name": name},
+                })),
+                None,
+            )
+            .await;
+        assert_eq!(
+            create_attempt.status,
+            StatusCode::CONFLICT,
+            "{name}: {}",
+            create_attempt.raw
+        );
+        assert_eq!(code(&create_attempt.body), "instance_name_taken");
+        assert!(
+            create_attempt.body["details"]
+                .get("integration_id")
+                .is_none(),
+            "{}",
+            create_attempt.raw
+        );
+        assert!(!create_attempt.raw.contains(&id_a.to_string()));
+        assert!(!create_attempt.raw.contains(&id_b.to_string()));
+        for (org, token, id, peer_id) in [
+            (c.org_a, c.token_a.as_str(), *id_a, *id_b),
+            (c.org_b, c.token_b.as_str(), *id_b, *id_a),
+        ] {
+            let item = c.org_integration(org, id);
+            let webhook = c
+                .ask(
+                    Method::POST,
+                    &format!("/webhook/evolution/{org}/{name}"),
+                    "",
+                    Some(json!({})),
+                    None,
+                )
+                .await;
+            assert_eq!(webhook.status, StatusCode::NOT_FOUND, "{}", webhook.raw);
+            assert!(!webhook.raw.contains(&id.to_string()));
+            assert!(!webhook.raw.contains(&peer_id.to_string()));
+            let state = c
+                .ask(
+                    Method::GET,
+                    &c.org_whatsapp(org, id, "state"),
+                    token,
+                    None,
+                    None,
+                )
+                .await;
+            assert_eq!(state.status, StatusCode::CONFLICT, "{}", state.raw);
+            assert_eq!(code(&state.body), "instance_name_taken");
+            assert!(!state.raw.contains(&peer_id.to_string()));
+            let qr = c
+                .ask(
+                    Method::POST,
+                    &c.org_whatsapp(org, id, "qrcode"),
+                    token,
+                    None,
+                    Some(1),
+                )
+                .await;
+            assert_eq!(qr.status, StatusCode::CONFLICT, "{}", qr.raw);
+            assert_eq!(code(&qr.body), "instance_name_taken");
+            assert!(!qr.raw.contains(&peer_id.to_string()));
+            let disconnect = c
+                .ask(
+                    Method::POST,
+                    &c.org_whatsapp(org, id, "disconnect"),
+                    token,
+                    None,
+                    Some(1),
+                )
+                .await;
+            assert_eq!(
+                disconnect.status,
+                StatusCode::CONFLICT,
+                "{}",
+                disconnect.raw
+            );
+            assert_eq!(code(&disconnect.body), "instance_name_taken");
+            assert!(!disconnect.raw.contains(&peer_id.to_string()));
+            let patch_name = c
+                .ask(
+                    Method::PATCH,
+                    &item,
+                    token,
+                    Some(json!({
+                        "config_json": {"evolution_instance_name": name},
+                    })),
+                    Some(1),
+                )
+                .await;
+            assert_eq!(
+                patch_name.status,
+                StatusCode::CONFLICT,
+                "{}",
+                patch_name.raw
+            );
+            assert_eq!(code(&patch_name.body), "instance_name_taken");
+            assert!(
+                patch_name.body["details"].get("integration_id").is_none(),
+                "{}",
+                patch_name.raw
+            );
+            assert!(!patch_name.raw.contains(&peer_id.to_string()));
+            let patch_status = c
+                .ask(
+                    Method::PATCH,
+                    &item,
+                    token,
+                    Some(json!({"status": "inactive"})),
+                    Some(1),
+                )
+                .await;
+            assert_eq!(
+                patch_status.status,
+                StatusCode::CONFLICT,
+                "{}",
+                patch_status.raw
+            );
+            assert_eq!(code(&patch_status.body), "instance_name_taken");
+            assert!(!patch_status.raw.contains(&peer_id.to_string()));
+            let deleted = c.ask(Method::DELETE, &item, token, None, None).await;
+            assert_eq!(deleted.status, StatusCode::CONFLICT, "{}", deleted.raw);
+            assert_eq!(code(&deleted.body), "instance_name_taken");
+            assert!(!deleted.raw.contains(&peer_id.to_string()));
+            let still_there = c.ask(Method::GET, &item, token, None, None).await;
+            assert_eq!(still_there.status, StatusCode::OK, "{}", still_there.raw);
+            assert_eq!(still_there.body["version"], 1);
+            assert_eq!(still_there.body["status"], "active");
+        }
+    }
+    let after = c.evo.read(|state| {
+        (
+            state.create_requests,
+            state.pairing_requests,
+            state.logout_requests,
+            state.delete_requests,
+            state.states,
+            state.created,
+            state.logouts,
+            state.deleted,
+        )
+    });
+    assert_eq!(after, before, "no external Evolution call on conflict");
 }

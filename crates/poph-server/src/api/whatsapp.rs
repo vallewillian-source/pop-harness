@@ -81,8 +81,11 @@ fn resolve_target(
         declared.as_ref().map(|channel| channel.instance.as_str()),
         id,
     );
-    let resolved = e
-        .whatsapp_resolver()
+    let resolver = e.whatsapp_resolver();
+    if !resolver.owns_instance_safely(&instance, org, id) {
+        return Err(super::integrations::instance_name_conflict(&instance));
+    }
+    let resolved = resolver
         .by_integration(org, id)
         .filter(|channel| channel.instance == instance);
     let client = resolved

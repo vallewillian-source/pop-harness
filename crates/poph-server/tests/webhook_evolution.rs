@@ -4,6 +4,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
+use argon2::Argon2;
+use argon2::password_hash::{PasswordHasher, SaltString};
 use axum::Json;
 use axum::Router;
 use axum::extract::{Path, State};
@@ -17,10 +19,12 @@ use poph_server::evolution::{
     effective_instance_name, reconcile_webhooks, register_webhook,
 };
 use poph_store::{
-    FilterConversations, IntegrationChange, NewAgent, NewDepartment, NewOrg, Page, Store,
+    FilterConversations, IntegrationChange, NewAgent, NewConversation, NewDepartment, NewOrg, Page,
+    Store,
 };
 use poph_types::config::{EvolutionConfig, EvolutionInstanceConfig};
 use poph_types::{AgentId, DepartmentId, HarnessConfig, IntegrationId, MessageId, OrgId, Secret};
+use rand_core::OsRng;
 use reqwest::Client;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
@@ -30,6 +34,14 @@ const WEBHOOK_SECRET: &str = "segredo-webhook-teste-hr26b";
 const EVOLUTION_KEY: &str = "chave-evo-teste-123";
 const PHONE: &str = "5511999990000";
 const PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+fn hash_argon2(value: &str) -> String {
+    let salt = SaltString::generate(&mut OsRng);
+    Argon2::default()
+        .hash_password(value.as_bytes(), &salt)
+        .expect("argon2 hash")
+        .to_string()
+}
 
 #[derive(Clone)]
 struct Capture(Arc<Mutex<Vec<u8>>>);
@@ -372,6 +384,27 @@ impl Scenario {
     async fn deliver(&self, body: Value) -> Response {
         self.webhook("loja", &self.org.to_string(), Some(WEBHOOK_SECRET), body)
             .await
+    }
+
+    async fn admin(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        token: &str,
+        if_match: Option<u64>,
+    ) -> Response {
+        let mut request = self
+            .client
+            .request(method, format!("{}{path}", self.base))
+            .bearer_auth(token);
+        if let Some(version) = if_match {
+            request = request.header("If-Match", version.to_string());
+        }
+        let response = request.send().await.expect("admin request");
+        let status = response.status();
+        let raw = response.text().await.unwrap_or_default();
+        let body = serde_json::from_str(&raw).unwrap_or(Value::Null);
+        Response { status, body, raw }
     }
 
     fn pending_count(&self) -> u64 {
@@ -2395,7 +2428,7 @@ async fn database_channel_without_cipher_key_fails_closed_with_401() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn same_instance_name_resolves_per_org_and_other_org_path_gives_404() {
+async fn ambiguous_same_instance_name_fails_closed_and_other_org_path_gives_404() {
     let c = DbScenario::new("cross-org", Some("http://harness.test")).await;
     let current = c
         .store
@@ -2464,7 +2497,7 @@ async fn same_instance_name_resolves_per_org_and_other_org_path_gives_404() {
             text_event("MSG-XO-1", "first org"),
         )
         .await;
-    assert_eq!(first.status, StatusCode::OK, "{}", first.raw);
+    assert_eq!(first.status, StatusCode::NOT_FOUND, "{}", first.raw);
     let second = c
         .webhook(
             "shared-instance",
@@ -2473,15 +2506,15 @@ async fn same_instance_name_resolves_per_org_and_other_org_path_gives_404() {
             text_event("MSG-XO-2", "second org"),
         )
         .await;
-    assert_eq!(second.status, StatusCode::OK, "{}", second.raw);
-    assert_eq!(c.pending_count(), 1, "one pending in the first org");
+    assert_eq!(second.status, StatusCode::NOT_FOUND, "{}", second.raw);
+    assert_eq!(c.pending_count(), 0, "no pending in the first org");
     assert_eq!(
         c.store
             .inbox()
             .count_pending(org2)
             .expect("second org inbox"),
-        1,
-        "one pending in the second org"
+        0,
+        "no pending in the second org"
     );
 
     let swapped = c
@@ -2492,7 +2525,7 @@ async fn same_instance_name_resolves_per_org_and_other_org_path_gives_404() {
             text_event("MSG-XO-3", "swapped secret"),
         )
         .await;
-    assert_eq!(swapped.status, StatusCode::UNAUTHORIZED, "{}", swapped.raw);
+    assert_eq!(swapped.status, StatusCode::NOT_FOUND, "{}", swapped.raw);
 
     let derived2 = format!("poph-{}", integration2.to_string().replace('-', ""));
     let other_org_path = c
@@ -2748,4 +2781,90 @@ async fn webhook_on_no_assistant_channel_lands_in_queue_without_turn_or_outbox()
         c.count("SELECT COUNT(*) FROM org_events WHERE kind = 'conversation.updated'"),
         1
     );
+
+    let ordinary = c
+        .store
+        .conversations()
+        .create(
+            c.org,
+            NewConversation {
+                agent_id: c.agent,
+                integration_id: Some(c.integration),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511999990001".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("ordinary conversation");
+    let secret = "no-assistant-case-token";
+    let created = c
+        .store
+        .tokens()
+        .create(Some(c.org), "case-check", &hash_argon2(secret))
+        .expect("token");
+    let bearer = format!("poph_{}_{secret}", created.id);
+    let list = c
+        .admin(
+            reqwest::Method::GET,
+            &format!("/admin/v1/orgs/{}/cases?limit=200", c.org),
+            &bearer,
+            None,
+        )
+        .await;
+    assert_eq!(list.status, StatusCode::OK, "{}", list.raw);
+    assert!(!list.raw.contains(&anchor.to_string()), "{}", list.raw);
+    let items = list.body["items"].as_array().expect("items");
+    let anchor_case = items
+        .iter()
+        .find(|item| item["conversation_id"] == conversation.id.to_string())
+        .expect("anchor case in list");
+    assert_eq!(anchor_case.get("agent_id"), Some(&Value::Null));
+    let ordinary_case = items
+        .iter()
+        .find(|item| item["conversation_id"] == ordinary.id.to_string())
+        .expect("ordinary case in list");
+    assert_eq!(ordinary_case["agent_id"], c.agent.to_string());
+    let anchor_case_id = anchor_case["id"].as_str().expect("case id").to_owned();
+    let anchor_case_version = anchor_case["version"].as_u64().expect("case version");
+    let ordinary_case_id = ordinary_case["id"].as_str().expect("case id").to_owned();
+
+    let detail = c
+        .admin(
+            reqwest::Method::GET,
+            &format!("/admin/v1/orgs/{}/cases/{anchor_case_id}", c.org),
+            &bearer,
+            None,
+        )
+        .await;
+    assert_eq!(detail.status, StatusCode::OK, "{}", detail.raw);
+    assert!(!detail.raw.contains(&anchor.to_string()), "{}", detail.raw);
+    assert_eq!(detail.body.get("agent_id"), Some(&Value::Null));
+    let ordinary_detail = c
+        .admin(
+            reqwest::Method::GET,
+            &format!("/admin/v1/orgs/{}/cases/{ordinary_case_id}", c.org),
+            &bearer,
+            None,
+        )
+        .await;
+    assert_eq!(
+        ordinary_detail.status,
+        StatusCode::OK,
+        "{}",
+        ordinary_detail.raw
+    );
+    assert_eq!(ordinary_detail.body["agent_id"], c.agent.to_string());
+
+    let closed = c
+        .admin(
+            reqwest::Method::POST,
+            &format!("/admin/v1/orgs/{}/cases/{anchor_case_id}/close", c.org),
+            &bearer,
+            Some(anchor_case_version),
+        )
+        .await;
+    assert_eq!(closed.status, StatusCode::OK, "{}", closed.raw);
+    assert!(!closed.raw.contains(&anchor.to_string()), "{}", closed.raw);
+    assert_eq!(closed.body.get("agent_id"), Some(&Value::Null));
+    assert_eq!(closed.body["status"], "closed");
 }
