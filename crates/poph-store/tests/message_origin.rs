@@ -8,7 +8,7 @@ use poph_store::{
     Conversation, Direction, NewAgent, NewConversation, NewMessage, NewOrg, NewOutboxItem, Org,
     Origin, Page, Role, Store,
 };
-use poph_types::{ConversationId, MessageId, TurnId};
+use poph_types::{ConversationId, MessageId};
 use serde_json::Value;
 
 struct Scenario {
@@ -122,7 +122,11 @@ fn turn_message_remains_agent_without_author() {
         "the database stores `agent` and a null author"
     );
 
-    let turn = TurnId::generate();
+    let turn = store
+        .turns()
+        .start(org.id, conversation.id, None)
+        .expect("starts the turn")
+        .id;
     let (with_output, _item) = store
         .messages()
         .write_with_output(

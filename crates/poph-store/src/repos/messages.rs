@@ -398,6 +398,39 @@ impl Messages<'_> {
             }
             let conversation = conversation_id.to_string();
             let text_turn = output_turn.to_string();
+            let existing = conn
+                .query_row(
+                    &format!(
+                        "SELECT {COLUMNS_OUTPUT}, message_id FROM outbox
+                          WHERE org_id = ?1 AND conversation_id = ?2 AND turn_id = ?3 AND seq = ?4"
+                    ),
+                    params![&text_org, &conversation, &text_turn, i64::from(seq)],
+                    |row| Ok((output_row(row)?, row.get::<_, Option<String>>(12)?)),
+                )
+                .optional()
+                .map_err(StoreError::from)?;
+            if let Some((item, message_id)) = existing {
+                let message = match message_id {
+                    Some(message_id) => conn
+                        .query_row(
+                            &format!(
+                                "SELECT {COLUMNS} FROM messages
+                                  WHERE org_id = ?1 AND conversation_id = ?2 AND id = ?3"
+                            ),
+                            params![&text_org, &conversation, &message_id],
+                            row,
+                        )
+                        .optional()
+                        .map_err(StoreError::from)?,
+                    None => None,
+                };
+                return message.map(|message| (message, item)).ok_or_else(|| {
+                    StoreError::Internal(
+                        "the outbox item already exists, but its message was not found".to_owned(),
+                    )
+                });
+            }
+            require_turn_in_conversation(conn, &text_org, &conversation, &text_turn)?;
             let message_inserted = conn
                 .execute(
                     "INSERT OR IGNORE INTO messages
@@ -421,22 +454,6 @@ impl Messages<'_> {
                 )
                 .map_err(StoreError::from)?;
 
-            if message_inserted == 1 {
-                reopen_for_message(
-                    conn,
-                    &ReopenWrite {
-                        org: &text_org,
-                        conversation: &conversation,
-                        direction,
-                        role,
-                        origin,
-                        turn_id: Some(&text_turn),
-                        message_id: &id.to_string(),
-                        now,
-                    },
-                )?;
-            }
-
             let inseriu = conn
                 .execute(
                     "INSERT OR IGNORE INTO outbox
@@ -459,8 +476,11 @@ impl Messages<'_> {
 
             let item = if inseriu == 0 {
                 conn.query_row(
-                    &format!("SELECT {COLUMNS_OUTPUT} FROM outbox WHERE turn_id = ?1 AND seq = ?2"),
-                    params![&text_turn, i64::from(seq)],
+                    &format!(
+                        "SELECT {COLUMNS_OUTPUT} FROM outbox
+                          WHERE org_id = ?1 AND conversation_id = ?2 AND turn_id = ?3 AND seq = ?4"
+                    ),
+                    params![&text_org, &conversation, &text_turn, i64::from(seq)],
                     output_row,
                 )
                 .optional()
@@ -485,11 +505,51 @@ impl Messages<'_> {
                 )
             };
 
+            let publish_events = message_inserted == 1
+                && inseriu == 1
+                && test_channel_of(conn, &text_org, &conversation)?;
+            if publish_events {
+                publish_message(
+                    conn,
+                    &text_org,
+                    MessageEvent {
+                        conversation: &conversation,
+                        message: &id.to_string(),
+                        direction: direction.as_text(),
+                        role: role.as_text(),
+                        origin: origin.as_text(),
+                        author_id: None,
+                    },
+                    now,
+                )?;
+            }
+            let reopened = if message_inserted == 1 {
+                reopen_for_message(
+                    conn,
+                    &ReopenWrite {
+                        org: &text_org,
+                        conversation: &conversation,
+                        direction,
+                        role,
+                        origin,
+                        turn_id: Some(&text_turn),
+                        message_id: &id.to_string(),
+                        now,
+                    },
+                )?
+            } else {
+                false
+            };
+            if publish_events && !reopened {
+                publish_conversation(conn, &text_org, &conversation, now)?;
+            }
+
             if inseriu == 1 {
                 conn.execute(
-                    "UPDATE outbox SET message_id = ?3
-                      WHERE org_id = ?1 AND turn_id = ?2 AND message_id IS NULL",
-                    params![&text_org, &text_turn, id.to_string()],
+                    "UPDATE outbox SET message_id = ?4
+                      WHERE org_id = ?1 AND conversation_id = ?2 AND turn_id = ?3
+                        AND message_id IS NULL",
+                    params![&text_org, &conversation, &text_turn, id.to_string()],
                 )
                 .map_err(StoreError::from)?;
                 attach_turn_refs(conn, &text_org, &text_turn, &conversation, &id.to_string(), now)?;
@@ -1623,6 +1683,30 @@ fn closed_by_same_turn(
     Ok(closes > 0)
 }
 
+fn require_turn_in_conversation(
+    conn: &rusqlite::Connection,
+    org: &str,
+    conversation: &str,
+    turn: &str,
+) -> TransitionOutcome<()> {
+    let found: Option<i64> = conn
+        .query_row(
+            "SELECT 1 FROM turns
+              WHERE org_id = ?1 AND conversation_id = ?2 AND id = ?3",
+            params![org, conversation, turn],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    match found {
+        Some(_) => Ok(()),
+        None => Err(StoreError::Domain(poph_types::DomainError::NotFound {
+            entity: "turn",
+            id: turn.to_owned(),
+        })),
+    }
+}
+
 fn attach_turn_refs(
     conn: &rusqlite::Connection,
     org: &str,
@@ -1637,11 +1721,11 @@ fn attach_turn_refs(
     let rows = {
         let mut statement = conn.prepare(
             "SELECT seq, external_message_id FROM outbox
-              WHERE org_id = ?1 AND turn_id = ?2
+              WHERE org_id = ?1 AND conversation_id = ?2 AND turn_id = ?3
                 AND external_message_id IS NOT NULL AND external_message_id <> ''
               ORDER BY seq",
         )?;
-        let rows = statement.query_map(params![org, turn], |row| {
+        let rows = statement.query_map(params![org, conversation, turn], |row| {
             Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
         })?;
         rows.collect::<rusqlite::Result<Vec<_>>>()?

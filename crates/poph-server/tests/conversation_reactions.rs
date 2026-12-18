@@ -26,9 +26,7 @@ use poph_store::{
     NewMessage, NewOrg, NewOutboxItem, Origin, Role, Store,
 };
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
-use poph_types::{
-    AgentId, ConversationId, HarnessConfig, IntegrationId, MessageId, OrgId, Secret, TurnId,
-};
+use poph_types::{AgentId, ConversationId, HarnessConfig, IntegrationId, MessageId, OrgId, Secret};
 use rand_core::OsRng;
 use reqwest::Client;
 use ring::signature::KeyPair as _;
@@ -493,7 +491,12 @@ impl Scenario {
         peer: &str,
         external_id: &str,
     ) -> MessageId {
-        let turn = TurnId::generate();
+        let turn = self
+            .store
+            .turns()
+            .start(self.org, conversation, None)
+            .expect("starts the turn")
+            .id;
         let (reply, item) = self
             .store
             .messages()
