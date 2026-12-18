@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { setToken } from "../../api/client";
+import { FakeServer } from "../../testing/server";
 import type { Agent } from "../../api/agents";
 import type { Integration } from "../../api/integrations";
 import type { KnowledgeGroup } from "../../api/knowledge";
@@ -10,10 +13,27 @@ import type { Org } from "../../api/client";
 import {
     homeActivities,
     homeCounts,
+    homeData,
     homeReadiness,
     integrationPhone,
+    invalidateHomeData,
+    patchHomeAgentAvatar,
+    useHomeData,
     type HomeData,
 } from "./homeData";
+
+const avatarCache = vi.hoisted(() => ({ invalidate: vi.fn() }));
+
+vi.mock("../../api/agentAvatars", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("../../api/agentAvatars")>();
+    return {
+        ...actual,
+        invalidateAgentAvatar: (orgId: string, agentId: string) => {
+            avatarCache.invalidate(orgId, agentId);
+            actual.invalidateAgentAvatar(orgId, agentId);
+        },
+    };
+});
 
 const NOW = 1_800_000_000_000;
 
@@ -448,5 +468,200 @@ describe("integrationPhone", () => {
         expect(
             integrationPhone(integration({ configuration: { phone: "(11) 99999-8888" } })),
         ).toBe("(11) 99999-8888");
+    });
+});
+
+const avatarAgent = {
+    ...agent,
+    avatar_version: "v1",
+    avatar_border_color: "rose",
+} as Agent;
+
+const otherAgent = {
+    ...agent,
+    id: "agent-2",
+    name: "Leo Attendant",
+    slug: "leo-attendant",
+    avatar_version: "w1",
+    avatar_border_color: "blue",
+} as Agent;
+
+function agentAvatarFrame(id: number, agentId: string, version: unknown, color: unknown): string {
+    return (
+        `id: ${id}\nevent: agent.avatar\ndata: {"seq":${id},"org_id":"${org.id}",` +
+        `"kind":"agent.avatar","payload":{"agent_id":"${agentId}",` +
+        `"avatar_version":${JSON.stringify(version)},"avatar_border_color":${JSON.stringify(color)}}}\n\n`
+    );
+}
+
+function controllableStream() {
+    const encoder = new TextEncoder();
+    let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+        start(next) {
+            controller = next;
+        },
+        cancel() {
+            cancelled = true;
+        },
+    });
+    return {
+        stream,
+        push(frame: string) {
+            act(() => {
+                controller?.enqueue(encoder.encode(frame));
+            });
+        },
+        wasCancelled: () => cancelled,
+    };
+}
+
+function homeServer(stream: ReadableStream<Uint8Array>, agents: Agent[]): FakeServer {
+    return new FakeServer()
+        .respond("GET", "/events", { status: 200, stream })
+        .respond("GET", "/agents?limit=", { status: 200, body: { items: agents } })
+        .respond("GET", "/orgs/", (call) =>
+            call.url.endsWith(`/orgs/${org.id}`)
+                ? { status: 200, body: org }
+                : {
+                      status: 404,
+                      body: { code: "not_found", message: "missing", details: null },
+                  },
+        )
+        .install();
+}
+
+describe("patchHomeAgentAvatar", () => {
+    beforeEach(() => {
+        invalidateHomeData();
+        avatarCache.invalidate.mockClear();
+        setToken("poph_test_token");
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        setToken(null);
+        invalidateHomeData();
+    });
+
+    it("patches the cached agent avatar and keeps the other agents untouched", async () => {
+        const feed = controllableStream();
+        homeServer(feed.stream, [avatarAgent, otherAgent]);
+        const loaded = await homeData(org.id);
+        const untouched = loaded.agents[1];
+
+        expect(patchHomeAgentAvatar(org.id, agent.id, "v2", "teal")).toBe(true);
+
+        const patched = await homeData(org.id);
+        expect(patched).not.toBe(loaded);
+        expect(patched.agents[0]?.avatar_version).toBe("v2");
+        expect(patched.agents[0]?.avatar_border_color).toBe("teal");
+        expect(patched.agents[1]).toBe(untouched);
+    });
+
+    it("is a no-op for an unknown agent, an unchanged avatar and a missing cache entry", async () => {
+        const feed = controllableStream();
+        homeServer(feed.stream, [avatarAgent]);
+        const loaded = await homeData(org.id);
+
+        expect(patchHomeAgentAvatar(org.id, "agent-missing", "v9", "teal")).toBe(false);
+        expect(patchHomeAgentAvatar(org.id, agent.id, "v1", "rose")).toBe(false);
+        expect(await homeData(org.id)).toBe(loaded);
+
+        invalidateHomeData(org.id);
+        expect(patchHomeAgentAvatar(org.id, agent.id, "v2", "teal")).toBe(false);
+    });
+});
+
+describe("useHomeData agent.avatar", () => {
+    beforeEach(() => {
+        invalidateHomeData();
+        avatarCache.invalidate.mockClear();
+        setToken("poph_test_token");
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        setToken(null);
+        invalidateHomeData();
+    });
+
+    it("patches the rendered agent avatar live without a reload", async () => {
+        const feed = controllableStream();
+        const server = homeServer(feed.stream, [avatarAgent]);
+        const { result } = renderHook(() => useHomeData(org.id));
+
+        await waitFor(() => {
+            expect(result.current.data?.agents[0]?.avatar_version).toBe("v1");
+            expect(result.current.data?.agents[0]?.avatar_border_color).toBe("rose");
+        });
+        const before = result.current.data;
+
+        feed.push(agentAvatarFrame(21, agent.id, "v2", "teal"));
+
+        await waitFor(() => {
+            expect(result.current.data?.agents[0]?.avatar_version).toBe("v2");
+            expect(result.current.data?.agents[0]?.avatar_border_color).toBe("teal");
+        });
+        expect(result.current.data).not.toBe(before);
+        expect(avatarCache.invalidate).toHaveBeenCalledWith(org.id, agent.id);
+        expect(server.callsFor("GET", "/events")).toHaveLength(1);
+    });
+
+    it("clears the photo and the ring when the event removes the avatar", async () => {
+        const feed = controllableStream();
+        homeServer(feed.stream, [avatarAgent]);
+        const { result } = renderHook(() => useHomeData(org.id));
+
+        await waitFor(() => {
+            expect(result.current.data?.agents[0]?.avatar_version).toBe("v1");
+        });
+
+        feed.push(agentAvatarFrame(22, agent.id, null, null));
+
+        await waitFor(() => {
+            expect(result.current.data?.agents[0]?.avatar_version).toBeNull();
+            expect(result.current.data?.agents[0]?.avatar_border_color).toBeNull();
+        });
+    });
+
+    it("ignores malformed payloads and unknown agents while still applying the next valid event", async () => {
+        const feed = controllableStream();
+        homeServer(feed.stream, [avatarAgent]);
+        const { result } = renderHook(() => useHomeData(org.id));
+
+        await waitFor(() => {
+            expect(result.current.data?.agents[0]?.avatar_version).toBe("v1");
+        });
+
+        feed.push(agentAvatarFrame(23, agent.id, 4, "teal"));
+        feed.push(agentAvatarFrame(24, "agent-missing", "v9", "teal"));
+        feed.push(agentAvatarFrame(25, agent.id, "v2", "teal"));
+
+        await waitFor(() => {
+            expect(result.current.data?.agents[0]?.avatar_version).toBe("v2");
+            expect(result.current.data?.agents[0]?.avatar_border_color).toBe("teal");
+        });
+        expect(avatarCache.invalidate.mock.calls).toEqual([
+            [org.id, "agent-missing"],
+            [org.id, agent.id],
+        ]);
+    });
+
+    it("cancels the events subscription on unmount", async () => {
+        const feed = controllableStream();
+        homeServer(feed.stream, [avatarAgent]);
+        const { result, unmount } = renderHook(() => useHomeData(org.id));
+
+        await waitFor(() => {
+            expect(result.current.data?.agents[0]?.avatar_version).toBe("v1");
+        });
+
+        unmount();
+
+        await waitFor(() => {
+            expect(feed.wasCancelled()).toBe(true);
+        });
     });
 });
