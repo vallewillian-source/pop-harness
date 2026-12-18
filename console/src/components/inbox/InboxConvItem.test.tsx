@@ -129,6 +129,51 @@ describe("InboxConvItem", () => {
         expect(screen.getByText("2 min")).toBeInTheDocument();
     });
 
+    it("shows no assistant in the preview and owner line without an assistant", () => {
+        const { container } = renderItem(
+            conversation({
+                agent_id: null,
+                agent_name: "Bia",
+                agent: { id: "agent_hidden", name: "Bia" },
+                last_message: {
+                    text: "How can I help?",
+                    at: NOW - 30_000,
+                    origin: "agent",
+                    author_name: "Bia",
+                },
+            }),
+        );
+
+        expect(screen.getByText("No assistant:")).toBeInTheDocument();
+        expect(screen.getByRole("link")).toHaveAttribute(
+            "title",
+            "No assistant · WhatsApp · Reception",
+        );
+        expect(screen.queryByText(/Bia/)).toBeNull();
+        expect(container.querySelector(".poph-conv-item__badge--ai")).toBeNull();
+        const avatar = container.querySelector(".poph-conv-item__avatar") as HTMLElement;
+        expect(avatar.classList.contains("poph-avatar--plain")).toBe(true);
+        expect(avatar.querySelector("img")).toBeNull();
+    });
+
+    it("uses the no-assistant label for typing and the owner line when no agent exists", () => {
+        const { container } = renderItem(
+            conversation({
+                agent_id: null,
+                agent_name: "Bia",
+                agent: { id: "agent_hidden", name: "Bia" },
+            }),
+            { typing: true },
+        );
+
+        expect(screen.getByText("No assistant is typing…")).toBeInTheDocument();
+        expect(screen.getByRole("link")).toHaveAttribute(
+            "title",
+            "No assistant · WhatsApp · Reception",
+        );
+        expect(container.querySelector(".poph-conv-item__badge--ai")).toBeNull();
+    });
+
     it("shows the queue state with the waiting time", () => {
         const { container } = renderItem(
             conversation({

@@ -90,6 +90,7 @@ export const conversation = {
     composerLabel: "Mensagem para o cliente",
     sendFailed: "A mensagem não foi enviada. Tente de novo.",
     actionFailed: "A ação não foi concluída. Tente de novo.",
+    errorWithoutAssistant: "Esta conversa não tem assistente para receber de volta.",
     closedComposerHint: "Esta conversa está encerrada. Reabra para responder.",
     composerClosedPlaceholder: "Conversa encerrada — reabra para responder",
     composerReopenPlaceholder: "Conversa encerrada — escreva para reabrir",

@@ -70,6 +70,7 @@ export const inbox = {
     ownerClosedLine: "Encerrada",
     ownerClosedBy: "Encerrada · {name}",
     ownerAiFallback: "IA",
+    noAssistant: "Sem assistente",
     previewYou: "Você",
     waitingFor: "Esperando há {duration}",
     durationMinutes: "{count} min",

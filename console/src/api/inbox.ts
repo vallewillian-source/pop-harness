@@ -28,7 +28,7 @@ export type InboxCounts = {
 export type InboxConversation = {
     id: string;
     org_id: string;
-    agent_id: string;
+    agent_id: string | null;
     integration_id?: string | null;
     channel: string;
     status: string;

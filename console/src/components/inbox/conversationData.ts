@@ -49,9 +49,24 @@ function managersOthers(role: SessionRole | null): boolean {
 export function conversationAbilities(
     role: SessionRole | null,
     canWrite: boolean,
+    agentId?: string | null,
 ): ConversationAbilities {
     if (!canWrite) return { ...VIEWER_ABILITIES };
-    return { ...WRITER_ABILITIES, canAssignOthers: managersOthers(role) };
+    return {
+        ...WRITER_ABILITIES,
+        canHandback: agentId !== null,
+        canAssignOthers: managersOthers(role),
+    };
+}
+
+export function conversationActionErrorKey(error: unknown): TranslationKey {
+    const record = error as { status?: unknown; code?: unknown } | null;
+    const status = typeof record?.status === "number" ? record.status : 0;
+    const code = typeof record?.code === "string" ? record.code : "";
+    if (status === 409 && code === "conversation_without_assistant") {
+        return "conversation.errorWithoutAssistant";
+    }
+    return "conversation.actionFailed";
 }
 
 export const AUTO_REOPEN_CHANNELS = ["whatsapp", "site", "test"] as const;

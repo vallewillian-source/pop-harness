@@ -102,4 +102,29 @@ describe("conversationMenuActions", () => {
     it("does not offer takeover once a human owns the conversation", () => {
         expect(ids(writer, conversation({ assignee_id: "actor_2" }))).not.toContain("takeover");
     });
+
+    it("hides handback for an assistant-less conversation to every writer role", () => {
+        for (const role of ["operator", "manager", "owner"] as const) {
+            const abilities = conversationAbilities(role, true, null);
+            const item = conversation({
+                agent_id: null,
+                agent_name: null,
+                assignee_id: ACTOR,
+                assignee: { id: ACTOR, name: "Marina" },
+            });
+            const actions = ids(abilities, item);
+            expect(actions).not.toContain("handback");
+            expect(actions).toContain("assign");
+            expect(actions).toContain("close");
+            expect(
+                ids(conversationAbilities(role, true, "agent_1"), conversation({ assignee_id: ACTOR })),
+            ).toContain("handback");
+            expect(
+                ids(
+                    conversationAbilities(role, true),
+                    conversation({ agent_id: null, assignee_id: ACTOR }),
+                ),
+            ).not.toContain("handback");
+        }
+    });
 });

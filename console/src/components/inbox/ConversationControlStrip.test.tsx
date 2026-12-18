@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { clearAgentAvatarCache } from "../../api/agentAvatars";
 import { setToken } from "../../api/client";
 import { setLocale } from "../../i18n";
@@ -67,12 +67,14 @@ function renderStrip(
     agentProps: {
         agentAvatarVersion?: string | null;
         agentAvatarBorderColor?: string | null;
+        agentId?: string | null;
+        agentName?: string;
     } = {},
 ) {
     return render(
         <ConversationControlStrip
             owner={owner}
-            agentName="Bia"
+            agentName={agentProps.agentName ?? "Bia"}
             actorName="Marina Souza"
             departmentName="Reception"
             abilities={ABILITIES}
@@ -80,8 +82,9 @@ function renderStrip(
             onTakeover={vi.fn()}
             onHandback={vi.fn()}
             orgId="org_1"
-            agentId="agent_1"
-            {...agentProps}
+            agentId={agentProps.agentId === undefined ? "agent_1" : agentProps.agentId}
+            agentAvatarVersion={agentProps.agentAvatarVersion}
+            agentAvatarBorderColor={agentProps.agentAvatarBorderColor}
         />,
     );
 }
@@ -148,6 +151,29 @@ describe("conversation control strip agent avatar", () => {
         expect(avatar.style.getPropertyValue("--pop-screen-identity")).toBe(
             "var(--pop-identity-members)",
         );
+        expect(server.callsFor("GET", "/agents/agent_1/avatar")).toHaveLength(0);
+    });
+
+    it("hides handback, the label and the assistant avatar without an assistant", () => {
+        const server = agentServer();
+        const human = renderStrip("human", { agentId: null, agentName: "Bia" });
+        expect(screen.queryByRole("button", { name: "Hand back to AI" })).toBeNull();
+        expect(screen.getByText(/No assistant/)).toBeInTheDocument();
+        expect(screen.queryByText(/Bia/)).toBeNull();
+        expect(
+            stripAvatar(human.container).style.getPropertyValue("--pop-screen-identity"),
+        ).toBe("var(--pop-identity-members)");
+        human.unmount();
+
+        const queue = renderStrip("queue", { agentId: null, agentName: "Bia" });
+        expect(screen.getByText(/No assistant/)).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Take over now" })).toBeInTheDocument();
+        expect(queue.container.querySelector(".poph-conv-strip__avatar")).toBeNull();
+        queue.unmount();
+
+        const ai = renderStrip("ai", { agentId: null, agentName: "Bia" });
+        expect(screen.getByText("No assistant")).toBeInTheDocument();
+        expect(ai.container.querySelector(".poph-conv-strip__avatar")).toBeNull();
         expect(server.callsFor("GET", "/agents/agent_1/avatar")).toHaveLength(0);
     });
 });

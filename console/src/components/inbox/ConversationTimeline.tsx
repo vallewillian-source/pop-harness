@@ -37,7 +37,7 @@ export type ConversationTimelineProps = {
     channel: string | null;
     avatarVersions?: MessageAvatarVersions;
     agentAvatar?: {
-        agentId: string;
+        agentId: string | null;
         avatarVersion: string | null;
         borderColor: string | null;
     };

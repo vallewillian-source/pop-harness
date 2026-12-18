@@ -87,9 +87,13 @@ export function ConversationHeader({
     const resolvedDepartmentId = departmentId ?? conversation.target_department_id ?? "";
     const showDepartment = departmentName.trim() !== "";
     const closed = conversation.status === "closed";
+    const noAssistant = conversation.agent_id === null;
     const peer = formatPhone(conversation.external_peer);
     const subtitle = mobile
-        ? [statusLabel(owner, t), departmentName.trim() === "" ? channelLabel : departmentName]
+        ? [
+              noAssistant ? t("inbox.noAssistant") : statusLabel(owner, t),
+              departmentName.trim() === "" ? channelLabel : departmentName,
+          ]
               .filter((value) => value.trim() !== "")
               .join(" · ")
         : [channelLabel, peer].filter((value) => value.trim() !== "").join(" · ");
@@ -125,7 +129,7 @@ export function ConversationHeader({
     }
 
     const mobileMenu: SofaMenuItemSpec[] = [];
-    if (owner === "human" && abilities.canHandback) {
+    if (owner === "human" && abilities.canHandback && !noAssistant) {
         mobileMenu.push({
             id: "handback",
             label: t("conversation.handback"),
@@ -189,6 +193,11 @@ export function ConversationHeader({
                             />
                         )}
                         <h1 className="poph-conv-head__title">{name === "" ? "—" : name}</h1>
+                        {!mobile && noAssistant && (
+                            <SofaTag tier="quiet" className="poph-conv-head__tag">
+                                {t("inbox.noAssistant")}
+                            </SofaTag>
+                        )}
                         {!mobile && channelLabel !== "" && (
                             <SofaTag tier="quiet" className="poph-conv-head__tag">
                                 {channelLabel.toLocaleUpperCase()}

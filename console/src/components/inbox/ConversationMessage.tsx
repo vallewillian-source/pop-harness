@@ -270,7 +270,7 @@ function MessageHead({
     orgId?: string;
     conversationId?: string;
     photo?: MessageHeadPhoto | null;
-    agentId?: string;
+    agentId?: string | null;
     agentAvatarVersion?: string | null;
     agentAvatarBorderColor?: string | null;
 }) {
@@ -285,15 +285,17 @@ function MessageHead({
     return (
         <div className="poph-conv-msg__head">
             {side === "agent" ? (
-                <AgentAvatar
-                    className="poph-conv-msg__avatar"
-                    name={name === "" ? "?" : name}
-                    size={24}
-                    orgId={orgId ?? ""}
-                    agentId={agentId ?? ""}
-                    avatarVersion={agentAvatarVersion}
-                    borderColor={agentAvatarBorderColor}
-                />
+                agentId === null ? null : (
+                    <AgentAvatar
+                        className="poph-conv-msg__avatar"
+                        name={name === "" ? "?" : name}
+                        size={24}
+                        orgId={orgId ?? ""}
+                        agentId={agentId ?? ""}
+                        avatarVersion={agentAvatarVersion}
+                        borderColor={agentAvatarBorderColor}
+                    />
+                )
             ) : (
                 <SofaAvatar
                     key={avatarSrc ?? "initials"}
@@ -326,7 +328,7 @@ export type ConversationMessageProps = {
     actorName: string;
     channel?: string | null;
     avatarVersions?: MessageAvatarVersions;
-    agentId?: string;
+    agentId?: string | null;
     agentAvatarVersion?: string | null;
     agentAvatarBorderColor?: string | null;
     reactions?: MessageReactionControls;
@@ -569,7 +571,7 @@ export type StreamingMessageProps = {
     agentName: string;
     tools: string[];
     orgId?: string;
-    agentId?: string;
+    agentId?: string | null;
     agentAvatarVersion?: string | null;
     agentAvatarBorderColor?: string | null;
 };

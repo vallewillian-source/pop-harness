@@ -399,6 +399,53 @@ describe("Inbox list", () => {
         expect(screen.queryByRole("menu")).toBeNull();
     });
 
+    it("hides handback in the context menu of an assistant-less conversation", async () => {
+        const withoutAssistant = conversation({
+            id: "conv_na",
+            client_name: "Ana Without",
+            agent_id: null,
+            agent_name: null,
+            status: "transferred",
+            assignee_id: "actor_1",
+            assignee: { id: "actor_1", name: "Marina Souza" },
+        });
+        installPage({ items: [withoutAssistant], counts: COUNTS, next_cursor: null });
+        build();
+
+        await screen.findByText("Ana Without");
+        const row = document.querySelector('[data-conversation-id="conv_na"]') as HTMLElement;
+        fireEvent.contextMenu(row, { clientX: 120, clientY: 140 });
+        const menu = await screen.findByRole("menu", { name: "Conversation actions" });
+        expect(within(menu).queryByRole("menuitem", { name: "Hand back to assistant" })).toBeNull();
+        expect(within(menu).getByRole("menuitem", { name: "Assign" })).toBeInTheDocument();
+        expect(within(menu).getByRole("menuitem", { name: "Close" })).toBeInTheDocument();
+    });
+
+    it("shows the no-assistant error when handback in the context menu answers 409", async () => {
+        const user = userEvent.setup();
+        const server = installPage();
+        server.respond(
+            "POST",
+            "/admin/v1/orgs/org_1/conversations/conv_h1/handback",
+            apiError(409, "conversation_without_assistant", "no assistant"),
+        );
+        server.install();
+        build();
+
+        await screen.findByText("Marina Human");
+        const row = document.querySelector('[data-conversation-id="conv_h1"]') as HTMLElement;
+        fireEvent.contextMenu(row, { clientX: 120, clientY: 140 });
+        const menu = await screen.findByRole("menu", { name: "Conversation actions" });
+        await user.click(within(menu).getByRole("menuitem", { name: "Hand back to assistant" }));
+
+        expect(
+            await screen.findByText("This conversation has no assistant to hand back to."),
+        ).toBeInTheDocument();
+        expect(
+            server.callsFor("POST", "/admin/v1/orgs/org_1/conversations/conv_h1/handback"),
+        ).toHaveLength(1);
+    });
+
     it("moves the selection with the keyboard and opens with Enter", async () => {
         installPage();
         build();

@@ -36,7 +36,10 @@ import { useSession } from "../../session/Session";
 import { ConversationAssignDialog } from "../../components/inbox/ConversationAssignDialog";
 import { ConversationContextMenu } from "../../components/inbox/ConversationContextMenu";
 import { conversationMenuActions, type ConversationMenuActionId } from "../../components/inbox/conversationMenu";
-import { conversationAbilities } from "../../components/inbox/conversationData";
+import {
+    conversationAbilities,
+    conversationActionErrorKey,
+} from "../../components/inbox/conversationData";
 import { InboxConvItem } from "../../components/inbox/InboxConvItem";
 import { InboxFilterDrawer } from "../../components/inbox/InboxFilterDrawer";
 import { InboxListHeader } from "../../components/inbox/InboxListHeader";
@@ -386,8 +389,8 @@ function ExternalInboxList() {
                     await reopenConversation(orgId, conversation.id, conversation.version);
                 }
                 list.reload();
-            } catch {
-                setActionError(t("conversation.actionFailed"));
+            } catch (failure) {
+                setActionError(t(conversationActionErrorKey(failure)));
             }
         },
         [assume, list, orgId, t],
