@@ -3,7 +3,7 @@ use crate::{
     error::{StoreError, TransitionOutcome},
     model::{ChannelIntegration, IntegrationOwner, LIMIT_ACTOR_ID, Page, Status, owner_kind_of},
     repos::{
-        RESERVED_AGENT_SLUGS, column_id, ensure_no_assistant_anchor,
+        RESERVED_AGENT_SLUGS, SLUG_NO_ASSISTANT, column_id, ensure_no_assistant_anchor,
         repoint_conversations_for_integration_agent, require_active,
         require_no_assistant_anchor_available,
     },
@@ -1009,7 +1009,7 @@ fn validation(field: &'static str, reason: &str) -> StoreError {
     })
 }
 
-fn validate_member_actor(actor: &str) -> TransitionOutcome<String> {
+pub(crate) fn validate_member_actor(actor: &str) -> TransitionOutcome<String> {
     let clean = actor.trim();
     if clean.is_empty() || clean.chars().count() > LIMIT_ACTOR_ID {
         return Err(validation(
@@ -1020,11 +1020,10 @@ fn validate_member_actor(actor: &str) -> TransitionOutcome<String> {
     Ok(clean.to_owned())
 }
 
-fn reject_member_department(configuration: &Value) -> TransitionOutcome<()> {
+pub(crate) fn reject_member_department(configuration: &Value) -> TransitionOutcome<()> {
     if configuration
         .as_object()
-        .and_then(|map| map.get(WHATSAPP_DEPARTMENT_FIELD))
-        .is_some_and(|value| !value.is_null())
+        .is_some_and(|map| map.contains_key(WHATSAPP_DEPARTMENT_FIELD))
     {
         return Err(validation(
             "department_id",
@@ -1032,6 +1031,47 @@ fn reject_member_department(configuration: &Value) -> TransitionOutcome<()> {
         ));
     }
     Ok(())
+}
+
+pub(crate) fn validate_stored_member_owner(
+    conn: &Connection,
+    org: &str,
+    agent_id: &str,
+    owner_actor_id: &str,
+    config_json: &str,
+) -> TransitionOutcome<()> {
+    let clean = validate_member_actor(owner_actor_id)?;
+    if clean != owner_actor_id {
+        return Err(validation(
+            "owner_actor_id",
+            "provide the actor id without surrounding spaces",
+        ));
+    }
+    require_active(conn, org, &clean)?;
+    let anchor: bool = conn
+        .query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM agents
+                 WHERE org_id = ?1 AND id = ?2 AND slug = ?3
+                   AND provider = 'internal' AND model = 'internal' AND status = ?4
+            )",
+            params![org, agent_id, SLUG_NO_ASSISTANT, Status::Archived.as_text()],
+            |row| row.get(0),
+        )
+        .map_err(StoreError::from)?;
+    if !anchor {
+        return Err(validation(
+            "agent_id",
+            "a channel owned by a member must use the no-assistant anchor",
+        ));
+    }
+    let configuration: Value = serde_json::from_str(config_json).map_err(|_| {
+        validation(
+            "config_json",
+            "a member-owned channel must carry a JSON object configuration",
+        )
+    })?;
+    reject_member_department(&configuration)
 }
 
 pub(crate) fn channel_integration_in(

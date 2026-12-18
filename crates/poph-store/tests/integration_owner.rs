@@ -495,8 +495,23 @@ fn member_validation_rejects_bad_actor_and_department_without_partial_rows() {
         "a refused creation writes no anchor"
     );
 
+    assert_validation(
+        scenario.member_result(org.id, "user:alice", json!({ "department_id": null })),
+        "department_id",
+    );
+    assert_eq!(
+        scenario.count("SELECT count(*) FROM integrations"),
+        0,
+        "a department key with a null value is refused without writing"
+    );
+    assert_eq!(
+        scenario.count("SELECT count(*) FROM agents"),
+        0,
+        "a refused department key creates no anchor"
+    );
+
     let longest = "u".repeat(200);
-    let accepted = scenario.member(org.id, &longest, json!({ "department_id": null }));
+    let accepted = scenario.member(org.id, &longest, json!({}));
     assert_eq!(accepted.owner_actor_id.as_deref(), Some(longest.as_str()));
     assert_eq!(accepted.owner_kind(), "member");
 
@@ -735,6 +750,26 @@ fn changing_the_agent_of_a_member_channel_releases_the_owner() {
             IntegrationChange {
                 version: second.version,
                 configuration: Some(&json!({ "department_id": department.id.to_string() })),
+                ..IntegrationChange::default()
+            },
+        ),
+        "department_id",
+    );
+    let unchanged = scenario
+        .store()
+        .get_org_integration(org.id, id_of(&second))
+        .expect("reads channel");
+    assert_eq!(unchanged.owner_actor_id.as_deref(), Some("user:bob"));
+    assert_eq!(unchanged.configuration, json!({}));
+    assert_eq!(unchanged.version, second.version);
+
+    assert_validation(
+        scenario.store().update_org_integration(
+            org.id,
+            id_of(&second),
+            IntegrationChange {
+                version: second.version,
+                configuration: Some(&json!({ "department_id": null })),
                 ..IntegrationChange::default()
             },
         ),

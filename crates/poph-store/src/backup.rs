@@ -7,6 +7,7 @@ use rusqlite::{Connection, OptionalExtension, params_from_iter};
 use serde_json::{Map, Value};
 
 use crate::Store;
+use crate::admin_integrations::validate_stored_member_owner;
 use crate::error::{StoreError, TransitionOutcome};
 
 pub const BACKUP_FORMAT: &str = "poph-backup-org";
@@ -528,6 +529,7 @@ fn import(
         }
         report.tables.insert(table.name.to_owned(), stored);
     }
+    validate_imported_integration_owners(conn, org_id)?;
     if !snapshot.tables.contains_key("cases") && snapshot.tables.contains_key("conversations") {
         conn.execute_batch(&format!(r#"INSERT INTO cases
             (id, org_id, conversation_id, agent_id, channel, external_peer, status, opened_at, closed_at, closed_by, closed_reason, version)
@@ -581,6 +583,32 @@ fn import(
         }
     }
     Ok(report)
+}
+
+fn validate_imported_integration_owners(conn: &Connection, org_id: OrgId) -> TransitionOutcome<()> {
+    let org = org_id.to_string();
+    let mut statement = conn.prepare(
+        "SELECT agent_id, owner_actor_id, config_json
+           FROM integrations
+          WHERE org_id = ?1 AND owner_actor_id IS NOT NULL
+          ORDER BY id",
+    )?;
+    let rows = statement.query_map(rusqlite::params![org], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+        ))
+    })?;
+    let mut members = Vec::new();
+    for row in rows {
+        members.push(row?);
+    }
+    drop(statement);
+    for (agent_id, owner_actor_id, config_json) in members {
+        validate_stored_member_owner(conn, &org, &agent_id, &owner_actor_id, &config_json)?;
+    }
+    Ok(())
 }
 
 fn import_destination(

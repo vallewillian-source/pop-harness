@@ -312,16 +312,26 @@ schema reaches version 41 and no table is rebuilt.
 - **Invariant.** `owner_actor_id IS NOT NULL` implies `agent_id` is the `no-assistant` anchor of the org. The store
   enforces it in every write: `create_org_integration` with `IntegrationOwner::Member(actor)` resolves the anchor and
   stores the owner in the same transaction, and the writes that assign an ordinary assistant clear the owner.
-  `update_org_integration` refuses a configuration that would add `department_id` while the owner is set, and
+  `update_org_integration` refuses a configuration that carries `department_id` while the owner is set, and
   `change_integration_agent` refuses a department on a member-owned channel. The migration leaves existing rows `NULL`.
+  Backup import validates the final integrations of the org in its write transaction: every row with
+  `owner_actor_id` set must use the org's actual `no-assistant` anchor, have a valid actor that is not offboarded in
+  the target org, and carry no `department_id` key in `config_json`; otherwise the import is refused and rolled
+  back, including an older snapshot that would overwrite a member-owned integration with an ordinary agent.
 - **Validation of a member owner.** The actor is trimmed and must have 1 to `LIMIT_ACTOR_ID` (200) characters:
   otherwise `DomainError::Validation` with `field = "owner_actor_id"` and
   `reason = "provide 1 to 200 characters"` (the API answers `422`). An offboarded actor is refused by `require_active`
   with `DomainError::Conflict` (`entity = "actor"`, `id = actor`, reason
-  `"the actor was offboarded and waits for a new authenticated session"`; the API answers `409`). A non-null
-  `config_json.department_id` on a member-owned creation is refused with `DomainError::Validation` with
-  `field = "department_id"` and `reason = "a channel owned by a member does not accept a department"` (the API answers
-  `422`). A refused creation writes neither the integration nor the anchor.
+  `"the actor was offboarded and waits for a new authenticated session"`; the API answers `409`). Any
+  `config_json.department_id` key on a member-owned creation or update is refused, including a `null` value, with
+  `DomainError::Validation` with `field = "department_id"` and
+  `reason = "a channel owned by a member does not accept a department"` (the API answers `422`). A refused creation
+  writes neither the integration nor the anchor. Backup import applies the same stored-row checks in the target org:
+  an empty actor, surrounding spaces or more than 200 characters answers `Validation` on `owner_actor_id`, an
+  offboarded actor answers `Conflict` on `actor`, an `agent_id` that is not the `no-assistant` anchor answers
+  `Validation` on `agent_id` (`reason = "a channel owned by a member must use the no-assistant anchor"`), a
+  `department_id` key answers `Validation` on `department_id`, and a malformed configuration answers `Validation` on
+  `config_json`.
 - **Derived owner kind.** `AdminIntegration` and `ChannelIntegration` carry `owner_actor_id` and `owner_kind()`:
   `agent` when the integration has an ordinary assistant, `member` when it has the anchor and an owner, and `none`
   when it has the anchor and no owner.
