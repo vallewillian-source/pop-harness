@@ -12,7 +12,8 @@ use crate::model::{
 use crate::repos::boxes::{COLUMNS_OUTPUT, new_output_item, output_row};
 use crate::repos::conversations::{ReopenOutcome, ReopenSource, reopen_conversation_conn};
 use crate::repos::org_events::{
-    EVENT_CONVERSATION_UPDATED, EVENT_MESSAGE_CREATED, write as write_org_event,
+    EVENT_CONVERSATION_UPDATED, EVENT_MESSAGE_CREATED, MessageEvent, publish_conversation,
+    publish_message, write as write_org_event,
 };
 use crate::repos::reactions::{
     NewChannelRef, conversation_chat, latest_chat_jid, write_channel_ref,
@@ -49,6 +50,22 @@ struct HumanWriteRequest<'a> {
     attachment: Option<(AttachmentId, NewChannelAttachment)>,
     repeat: bool,
     repeat_file_sha256: Option<String>,
+}
+
+fn test_channel_of(
+    conn: &rusqlite::Connection,
+    org: &str,
+    conversation: &str,
+) -> TransitionOutcome<bool> {
+    let channel: Option<String> = conn
+        .query_row(
+            "SELECT channel FROM conversations WHERE org_id = ?1 AND id = ?2",
+            params![org, conversation],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    Ok(channel.as_deref() == Some("test"))
 }
 
 impl Messages<'_> {
@@ -112,7 +129,23 @@ impl Messages<'_> {
                 });
             }
 
-            reopen_for_message(
+            let publish_events = test_channel_of(conn, &text_org, &conversation)?;
+            if publish_events {
+                publish_message(
+                    conn,
+                    &text_org,
+                    MessageEvent {
+                        conversation: &conversation,
+                        message: &id.to_string(),
+                        direction: direction.as_text(),
+                        role: role.as_text(),
+                        origin: origin.as_text(),
+                        author_id: None,
+                    },
+                    now,
+                )?;
+            }
+            let reopened = reopen_for_message(
                 conn,
                 &ReopenWrite {
                     org: &text_org,
@@ -125,6 +158,9 @@ impl Messages<'_> {
                     now,
                 },
             )?;
+            if publish_events && !reopened {
+                publish_conversation(conn, &text_org, &conversation, now)?;
+            }
 
             Ok(Message {
                 id,
@@ -272,6 +308,22 @@ impl Messages<'_> {
             )
             .map_err(StoreError::from)?;
 
+            let publish_events = test_channel_of(conn, &text_org, &conversation)?;
+            if publish_events {
+                publish_message(
+                    conn,
+                    &text_org,
+                    MessageEvent {
+                        conversation: &conversation,
+                        message: &id.to_string(),
+                        direction: direction.as_text(),
+                        role: role.as_text(),
+                        origin: origin.as_text(),
+                        author_id: None,
+                    },
+                    now,
+                )?;
+            }
             let reopened = reopen_for_message(
                 conn,
                 &ReopenWrite {
@@ -285,6 +337,9 @@ impl Messages<'_> {
                     now,
                 },
             )?;
+            if publish_events && !reopened {
+                publish_conversation(conn, &text_org, &conversation, now)?;
+            }
 
             Ok((
                 Message {
