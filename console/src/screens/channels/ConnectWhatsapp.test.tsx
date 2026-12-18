@@ -1,9 +1,15 @@
 import { StrictMode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { invalidateHomeData } from "../../components/shell/homeData";
 import { ConsoleModeProvider } from "../../components/shell/mode";
+import {
+    createExtensionRegistry,
+    ExtensionProvider,
+    type ExtensionRegistry,
+} from "../../extensions/registry";
+import { clearPeopleCache } from "../../hooks/usePeople";
 import { setLocale } from "../../i18n";
 import { channels as ptBRChannels } from "../../i18n/pt-BR/channels";
 import { whatsapp as ptBRWhatsapp } from "../../i18n/pt-BR/whatsapp";
@@ -14,6 +20,16 @@ const access = vi.hoisted(() => ({ canWrite: true }));
 
 vi.mock("../../session/Session", () => ({
     useSession: () => ({ canWrite: access.canWrite, canAdmin: access.canWrite }),
+}));
+
+vi.mock("../../ui/UiConfigProvider", () => ({
+    useUiConfig: () => ({
+        pop_auth: true,
+        auth_mode: "external",
+        token_param: "token",
+        theme: {},
+    }),
+    useUiConfigReady: () => true,
 }));
 
 const ORG = "org_connect_whatsapp";
@@ -38,6 +54,8 @@ function agentFixture() {
 type IntegrationFixture = {
     id: string;
     agent_id: string | null;
+    owner_actor_id?: string | null;
+    owner_kind?: string;
     kind: string;
     status: string;
     connection_state: string;
@@ -96,11 +114,19 @@ function channelIntegration(
         phone?: string;
         departmentId?: string;
         version?: number;
+        ownerActorId?: string;
     } = {},
 ): IntegrationFixture {
     return {
         id,
         agent_id: agentId,
+        owner_actor_id: options.ownerActorId ?? null,
+        owner_kind:
+            options.ownerActorId !== undefined
+                ? "member"
+                : agentId === null
+                  ? "none"
+                  : "agent",
         kind: "whatsapp",
         status: "active",
         connection_state: connectionState,
@@ -113,6 +139,35 @@ function channelIntegration(
                 : { department_id: options.departmentId }),
         },
     };
+}
+
+function memberIntegration(
+    id: string,
+    connectionState: string,
+    ownerActorId: string,
+    options: { phone?: string; version?: number } = {},
+): IntegrationFixture {
+    return channelIntegration(id, null, connectionState, {
+        phone: options.phone,
+        version: options.version,
+        ownerActorId,
+    });
+}
+
+function memberGroup(people: { actorId: string; name: string }[]) {
+    return {
+        department_id: "dept_people",
+        actor_ids: people.map((person) => person.actorId),
+        actors: people.map((person) => ({
+            actor_id: person.actorId,
+            display_name: person.name,
+        })),
+    };
+}
+
+function queryParam(where: string, name: string): string | null {
+    const query = where.includes("?") ? where.slice(where.indexOf("?")) : "";
+    return new URLSearchParams(query).get(name);
 }
 
 function departmentFixture(id: string, name: string, status = "active") {
@@ -154,6 +209,8 @@ type ServeOptions = {
     integrations: IntegrationFixture[];
     agents?: ReturnType<typeof agentFixture>[];
     departments?: ReturnType<typeof departmentFixture>[];
+    members?: unknown[];
+    membersError?: boolean;
     onState?: (call: Call, count: number) => ReturnType<typeof stateBody>;
     onQr?: (call: Call, count: number) => ReturnType<typeof qrBody>;
     onCreate?: (call: Call, count: number) => ReturnType<typeof apiError>;
@@ -163,6 +220,8 @@ function serve({
     integrations,
     agents = [agentFixture()],
     departments = [],
+    members = [],
+    membersError = false,
     onState,
     onQr,
     onCreate,
@@ -194,9 +253,20 @@ function serve({
                     : {};
             const agentId =
                 typeof body["agent_id"] === "string" ? body["agent_id"] : null;
+            const ownerActorId =
+                typeof body["owner_actor_id"] === "string"
+                    ? body["owner_actor_id"]
+                    : null;
             const created: IntegrationFixture = {
                 id: createdCount === 1 ? "int_created" : `int_created_${createdCount}`,
                 agent_id: agentId,
+                owner_actor_id: ownerActorId,
+                owner_kind:
+                    ownerActorId !== null
+                        ? "member"
+                        : agentId === null
+                          ? "none"
+                          : "agent",
                 kind: "whatsapp",
                 status: "active",
                 connection_state: "disconnected",
@@ -248,6 +318,14 @@ function serve({
             status: 200,
             body: { items: departments },
         })
+        .respond("GET", `/admin/v1/orgs/${ORG}/members`, () =>
+            membersError
+                ? apiError(500, "internal_error", "members unavailable")
+                : {
+                      status: 200,
+                      body: { items: members, next_cursor: null },
+                  },
+        )
         .respond("GET", `/admin/v1/orgs/${ORG}`, {
             status: 200,
             body: {
@@ -270,21 +348,36 @@ function Where() {
     return <output data-testid="where">{`${location.pathname}${location.search}`}</output>;
 }
 
-function mountAt(search: string, options: { strict?: boolean } = {}) {
+function mountAt(
+    search: string,
+    options: { strict?: boolean; registry?: ExtensionRegistry } = {},
+) {
+    const routes = (
+        <>
+            <Routes>
+                <Route
+                    path="/orgs/:orgId/channels/whatsapp/connect"
+                    element={<ConnectWhatsapp />}
+                />
+                <Route path="/orgs/:orgId/channels" element={<div />} />
+                <Route path="/orgs/:orgId/inbox" element={<div />} />
+                <Route path="/orgs/:orgId/users" element={<div />} />
+            </Routes>
+            <Where />
+        </>
+    );
     const tree = (
         <MemoryRouter
             initialEntries={[`/orgs/${ORG}/channels/whatsapp/connect${search}`]}
         >
             <ConsoleModeProvider>
-                <Routes>
-                    <Route
-                        path="/orgs/:orgId/channels/whatsapp/connect"
-                        element={<ConnectWhatsapp />}
-                    />
-                    <Route path="/orgs/:orgId/channels" element={<div />} />
-                    <Route path="/orgs/:orgId/inbox" element={<div />} />
-                </Routes>
-                <Where />
+                {options.registry !== undefined ? (
+                    <ExtensionProvider registry={options.registry} humanSession>
+                        {routes}
+                    </ExtensionProvider>
+                ) : (
+                    routes
+                )}
             </ConsoleModeProvider>
         </MemoryRouter>
     );
@@ -301,10 +394,15 @@ async function flushPromises() {
     });
 }
 
+beforeEach(() => {
+    clearPeopleCache();
+});
+
 afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     invalidateHomeData();
+    clearPeopleCache();
     access.canWrite = true;
 });
 
@@ -1468,5 +1566,528 @@ describe("ConnectWhatsapp duplicate number", () => {
             await screen.findByText("Send a real test message"),
         ).toBeInTheDocument();
         expect(screen.queryByRole("alert")).toBeNull();
+    });
+});
+
+describe("ConnectWhatsapp team members", () => {
+    afterEach(() => {
+        act(() => setLocale("en-US"));
+    });
+
+    const ALICE = { actorId: "user:alice", name: "Alice Souza" };
+    const BRUNO = { actorId: "user:bruno", name: "Bruno Lima" };
+
+    it("lists assistants, then team members, then No assistant", async () => {
+        serve({
+            integrations: [],
+            members: [memberGroup([ALICE, BRUNO])],
+        });
+        mountAt("?passo=1");
+
+        const group = await screen.findByRole("group", { name: "Team members" });
+        expect(within(group).getByText("Team members")).toBeInTheDocument();
+        const cards = Array.from(
+            document.querySelectorAll(".poph-ch-wiz__agents .poph-ch-wiz__agent"),
+        );
+        const labels = cards.map((card) => card.textContent ?? "");
+        expect(labels[0]).toContain("Example assistant");
+        expect(labels[labels.length - 3]).toContain("Alice Souza");
+        expect(labels[labels.length - 2]).toContain("Bruno Lima");
+        expect(labels[labels.length - 1]).toContain("No assistant");
+
+        const alice = within(group).getByRole("button", { name: /Alice Souza/ });
+        const avatar = alice.querySelector(".sofa-avatar");
+        expect(avatar).not.toBeNull();
+        expect(avatar?.getAttribute("style") ?? "").toContain("--pop-identity-members");
+        expect(within(group).queryAllByText(/@/)).toHaveLength(0);
+        expect(within(group).queryByRole("searchbox")).toBeNull();
+    });
+
+    it("shows email only when the people source provides it", async () => {
+        const registry = createExtensionRegistry()
+            .peopleSource({
+                id: "proof-people",
+                load: async () => [
+                    { actorId: "user:ana", name: "Ana Souza", email: "ana@example.test" },
+                    { actorId: "user:bruno", name: "Bruno Lima" },
+                ],
+            })
+            .build();
+        serve({ integrations: [] });
+        mountAt("?passo=1", { registry });
+
+        const group = await screen.findByRole("group", { name: "Team members" });
+        const ana = within(group).getByRole("button", { name: /Ana Souza/ });
+        expect(within(ana).getByText("ana@example.test")).toBeInTheDocument();
+        const bruno = within(group).getByRole("button", { name: /Bruno Lima/ });
+        expect(bruno.textContent).not.toContain("@");
+        expect(within(group).getAllByText(/@/)).toHaveLength(1);
+    });
+
+    it("hides the group when there are no people", async () => {
+        serve({ integrations: [], members: [] });
+        mountAt("?passo=1");
+
+        expect(
+            await screen.findByRole("button", { name: /Example assistant/ }),
+        ).toBeInTheDocument();
+        expect(screen.queryByRole("group", { name: "Team members" })).toBeNull();
+        expect(screen.queryByText("Team members")).toBeNull();
+    });
+
+    it("hides the group when the people source fails", async () => {
+        serve({ integrations: [], membersError: true });
+        mountAt("?passo=1");
+
+        expect(
+            await screen.findByRole("button", { name: /Example assistant/ }),
+        ).toBeInTheDocument();
+        await waitFor(() =>
+            expect(screen.queryByRole("group", { name: "Team members" })).toBeNull(),
+        );
+        expect(screen.queryByText("Team members")).toBeNull();
+    });
+
+    it("searches by name and email when there are more than six people", async () => {
+        const registry = createExtensionRegistry()
+            .peopleSource({
+                id: "proof-many-people",
+                load: async () => [
+                    { actorId: "user:ana", name: "Ana Souza", email: "ana@example.test" },
+                    { actorId: "user:bruno", name: "Bruno Lima" },
+                    { actorId: "user:carla", name: "Carla Dias" },
+                    { actorId: "user:diego", name: "Diego Alves" },
+                    {
+                        actorId: "user:erica",
+                        name: "\u00c9rica Nunes",
+                        email: "erica@clinica.example",
+                    },
+                    { actorId: "user:fabio", name: "F\u00e1bio Rocha" },
+                    { actorId: "user:gabriela", name: "Gabriela Pinto" },
+                ],
+            })
+            .build();
+        serve({ integrations: [] });
+        mountAt("?passo=1", { registry });
+
+        const group = await screen.findByRole("group", { name: "Team members" });
+        const search = screen.getByRole("searchbox", {
+            name: "Search by name or email",
+        });
+        expect(within(group).getAllByRole("button")).toHaveLength(7);
+
+        fireEvent.change(search, { target: { value: "fabio" } });
+        expect(
+            within(group).getByRole("button", { name: /\u00e1bio Rocha/ }),
+        ).toBeInTheDocument();
+        expect(within(group).queryByRole("button", { name: /Ana Souza/ })).toBeNull();
+
+        fireEvent.change(search, { target: { value: "ERICA@clinica.example" } });
+        expect(
+            within(group).getByRole("button", { name: /\u00c9rica Nunes/ }),
+        ).toBeInTheDocument();
+        expect(within(group).queryByRole("button", { name: /\u00e1bio Rocha/ })).toBeNull();
+
+        fireEvent.change(search, { target: { value: "unknown-term" } });
+        expect(group.querySelectorAll(".poph-ch-wiz__agent")).toHaveLength(0);
+        expect(within(group).getByText("No person found.")).toBeInTheDocument();
+
+        cleanup();
+        mountAt("?passo=1", { registry });
+        const again = await screen.findByRole("group", { name: "Team members" });
+        const freshSearch = screen.getByRole("searchbox", {
+            name: "Search by name or email",
+        });
+        expect(freshSearch).toHaveValue("");
+        expect(again.querySelectorAll(".poph-ch-wiz__agent")).toHaveLength(7);
+    });
+
+    it("does not show the search with six people", async () => {
+        serve({
+            integrations: [],
+            members: [
+                memberGroup([
+                    { actorId: "user:p1", name: "Person One" },
+                    { actorId: "user:p2", name: "Person Two" },
+                    { actorId: "user:p3", name: "Person Three" },
+                    { actorId: "user:p4", name: "Person Four" },
+                    { actorId: "user:p5", name: "Person Five" },
+                    { actorId: "user:p6", name: "Person Six" },
+                ]),
+            ],
+        });
+        mountAt("?passo=1");
+
+        await screen.findByRole("group", { name: "Team members" });
+        expect(screen.queryByRole("searchbox")).toBeNull();
+    });
+
+    it("selects a member, shows the summary, hides the department and writes owner= in the URL", async () => {
+        serve({
+            integrations: [],
+            members: [memberGroup([ALICE, BRUNO])],
+            departments: [departmentFixture(RECEPTION, "Reception")],
+        });
+        mountAt("?passo=1");
+
+        const alice = await screen.findByRole("button", { name: /Alice Souza/ });
+        fireEvent.click(alice);
+        expect(alice).toHaveAttribute("aria-pressed", "true");
+        expect(
+            screen.getByText(
+                "Conversations go to Alice Souza's Comigo, with no automatic reply.",
+            ),
+        ).toBeInTheDocument();
+        expect(screen.queryByRole("combobox")).toBeNull();
+        expect(screen.getByRole("button", { name: "Next: Connect device" })).toBeEnabled();
+        await waitFor(() => {
+            const where = screen.getByTestId("where").textContent ?? "";
+            expect(queryParam(where, "owner")).toBe("user:alice");
+            expect(queryParam(where, "agente")).toBeNull();
+        });
+
+        const assistant = screen.getByRole("button", { name: /Example assistant/ });
+        fireEvent.click(assistant);
+        expect(assistant).toHaveAttribute("aria-pressed", "true");
+        expect(alice).toHaveAttribute("aria-pressed", "false");
+        await waitFor(() => {
+            const where = screen.getByTestId("where").textContent ?? "";
+            expect(queryParam(where, "owner")).toBeNull();
+            expect(queryParam(where, "agente")).toBe(AGENT);
+        });
+        expect(
+            screen.queryByText(
+                "Conversations go to Alice Souza's Comigo, with no automatic reply.",
+            ),
+        ).toBeNull();
+
+        fireEvent.click(alice);
+        const option = screen.getByRole("button", { name: /No assistant/ });
+        fireEvent.click(option);
+        expect(option).toHaveAttribute("aria-pressed", "true");
+        await waitFor(() => {
+            const where = screen.getByTestId("where").textContent ?? "";
+            expect(queryParam(where, "owner")).toBeNull();
+            expect(queryParam(where, "agente")).toBe("none");
+        });
+        const select = await screen.findByRole("combobox", {
+            name: "Department that receives the conversations",
+        });
+        await waitFor(() => expect(select).toHaveValue(RECEPTION));
+    });
+
+    it("prefills a member from owner= in the URL", async () => {
+        serve({
+            integrations: [],
+            members: [memberGroup([ALICE, BRUNO])],
+        });
+        mountAt("?passo=1&owner=user%3Aalice");
+
+        const alice = await screen.findByRole("button", { name: /Alice Souza/ });
+        await waitFor(() => expect(alice).toHaveAttribute("aria-pressed", "true"));
+        expect(
+            screen.getByText(
+                "Conversations go to Alice Souza's Comigo, with no automatic reply.",
+            ),
+        ).toBeInTheDocument();
+        expect(queryParam(screen.getByTestId("where").textContent ?? "", "owner")).toBe(
+            "user:alice",
+        );
+    });
+
+    it("prefills an owner from an existing integration and uses the fallback name", async () => {
+        serve({
+            integrations: [
+                memberIntegration("int_member_other", "connected", "user:known_owner", {
+                    phone: "5511999990000",
+                }),
+            ],
+            members: [],
+        });
+        mountAt("?passo=1&owner=user%3Aknown_owner");
+
+        expect(
+            await screen.findByText(
+                "Conversations go to known_owner's Comigo, with no automatic reply.",
+            ),
+        ).toBeInTheDocument();
+        expect(screen.queryByRole("combobox")).toBeNull();
+        expect(screen.getByRole("button", { name: "Next: Connect device" })).toBeEnabled();
+    });
+
+    it("ignores an unknown owner in the URL and falls back to the first assistant", async () => {
+        serve({
+            integrations: [],
+            members: [memberGroup([ALICE])],
+        });
+        mountAt("?passo=1&owner=user%3Amissing");
+
+        const assistant = await screen.findByRole("button", { name: /Example assistant/ });
+        await waitFor(() => expect(assistant).toHaveAttribute("aria-pressed", "true"));
+        await waitFor(() =>
+            expect(
+                queryParam(screen.getByTestId("where").textContent ?? "", "owner"),
+            ).toBeNull(),
+        );
+    });
+
+    it("creates a member-owned channel through the org route with owner_actor_id", async () => {
+        const server = serve({
+            integrations: [],
+            members: [memberGroup([ALICE])],
+            departments: [departmentFixture(RECEPTION, "Reception")],
+        });
+        mountAt("?passo=1&novo=1&from=team");
+
+        fireEvent.click(await screen.findByRole("button", { name: /Alice Souza/ }));
+        fireEvent.click(screen.getByRole("button", { name: "Next: Connect device" }));
+
+        const createCalls = () =>
+            server.calls.filter(
+                (call) =>
+                    call.method === "POST" &&
+                    call.url === `/admin/v1/orgs/${ORG}/integrations`,
+            );
+        await waitFor(() => expect(createCalls()).toHaveLength(1));
+        const createCall = createCalls()[0];
+        expect(createCall?.body).toEqual({
+            kind: "whatsapp",
+            status: "active",
+            owner_actor_id: "user:alice",
+            config_json: {},
+        });
+        expect(createCall?.body).not.toHaveProperty("agent_id");
+        await screen.findByRole("img", { name: "Scan the QR code with your phone" });
+        await waitFor(() => {
+            const where = screen.getByTestId("where").textContent ?? "";
+            expect(queryParam(where, "owner")).toBe("user:alice");
+            expect(queryParam(where, "agente")).toBeNull();
+            expect(queryParam(where, "department")).toBeNull();
+            expect(queryParam(where, "integration")).toBe("int_created");
+            expect(queryParam(where, "passo")).toBe("2");
+            expect(queryParam(where, "from")).toBe("team");
+        });
+        const qrCalls = server.callsFor("POST", "/whatsapp/qrcode");
+        expect(qrCalls.length).toBeGreaterThanOrEqual(1);
+        expect(
+            qrCalls.every(
+                (call) =>
+                    call.url ===
+                    `/admin/v1/orgs/${ORG}/integrations/int_created/whatsapp/qrcode`,
+            ),
+        ).toBe(true);
+    });
+
+    it("returns to Team on finish and cancel, including discard", async () => {
+        serve({
+            integrations: [
+                integrationFixture("int_connected", "connected", "5511999990000"),
+            ],
+            onState: () => stateBody("connected", { phone: "5511999990000" }),
+        });
+        mountAt("?integration=int_connected&passo=2&from=team");
+        await screen.findByText("Send a real test message");
+        expect(screen.getByRole("button", { name: "Back to Team" })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Finish and go to Team" }));
+        await waitFor(() =>
+            expect(screen.getByTestId("where").textContent).toBe(`/orgs/${ORG}/users`),
+        );
+        cleanup();
+
+        serve({ integrations: [] });
+        mountAt("?passo=1&agente=" + AGENT + "&from=team");
+        fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+        await waitFor(() =>
+            expect(screen.getByTestId("where").textContent).toBe(`/orgs/${ORG}/users`),
+        );
+        cleanup();
+
+        const server = serve({ integrations: [] });
+        mountAt("?agente=" + AGENT + "&passo=2&from=team");
+        await screen.findByRole("img", { name: "Scan the QR code with your phone" });
+        fireEvent.click(screen.getByRole("button", { name: "Back to Team" }));
+        const dialog = await screen.findByRole("dialog", {
+            name: "Discard this connection?",
+        });
+        fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }));
+        await waitFor(() =>
+            expect(
+                server.callsFor(
+                    "DELETE",
+                    `/admin/v1/orgs/${ORG}/integrations/int_created`,
+                ),
+            ).toHaveLength(1),
+        );
+        await waitFor(() =>
+            expect(screen.getByTestId("where").textContent).toBe(`/orgs/${ORG}/users`),
+        );
+    });
+
+    it("shows the member step 3 with the real test card and opens Comigo", async () => {
+        serve({
+            integrations: [
+                memberIntegration("int_member_done", "connected", "user:alice", {
+                    phone: "5511999990000",
+                }),
+            ],
+            members: [memberGroup([ALICE])],
+            departments: [departmentFixture(RECEPTION, "Reception")],
+            onState: () =>
+                stateBody("connected", { phone: "5511999990000", inbound: "ready" }),
+        });
+        mountAt("?owner=user%3Aalice&integration=int_member_done&passo=3");
+
+        expect(
+            await screen.findByText(
+                "The device is connected for Alice Souza: messages go to Alice Souza's Comigo, with no automatic reply.",
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                "Use another phone and send a message to +55 (11) 99999-0000. It shows up in Alice Souza's Comigo, with no automatic reply.",
+            ),
+        ).toBeInTheDocument();
+        expect(screen.queryByText("Simulation — not sent to WhatsApp")).toBeNull();
+        expect(screen.queryByRole("button", { name: "Send simulation" })).toBeNull();
+        expect(screen.queryByText("The assistant ignores group messages.")).toBeNull();
+        expect(screen.queryByText("Department that receives the conversations")).toBeNull();
+        const personRow = screen.getByText("Person").closest(".poph-ch-wiz__summary-row");
+        expect(personRow?.textContent).toContain("Alice Souza");
+        const situationRow = screen
+            .getByText("Status")
+            .closest(".poph-ch-wiz__summary-row");
+        expect(situationRow?.textContent).toContain(
+            "Receiving messages · no automatic reply",
+        );
+
+        fireEvent.click(screen.getByRole("button", { name: "Open Conversations" }));
+        expect((await screen.findByTestId("where")).textContent).toBe(
+            `/orgs/${ORG}/inbox?scope=mine`,
+        );
+    });
+
+    it("warns on the member step 3 when message receiving is not configured", async () => {
+        serve({
+            integrations: [
+                memberIntegration("int_member_inbound", "connected", "user:alice", {
+                    phone: "5511999990000",
+                }),
+            ],
+            members: [memberGroup([ALICE])],
+            onState: () =>
+                stateBody("connected", {
+                    phone: "5511999990000",
+                    inbound: "not_configured",
+                }),
+        });
+        mountAt("?integration=int_member_inbound&passo=3");
+
+        expect(
+            await screen.findByText("Message receiving is not set up"),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                "This server does not yet receive messages sent to the connected number, so they never reach Comigo. An administrator must set [evolution].webhook_base_url on the server and restart the service.",
+            ),
+        ).toBeInTheDocument();
+    });
+
+    it("shows the member-owned integration for reading only on step 1", async () => {
+        serve({
+            integrations: [
+                memberIntegration("int_member_read", "connected", "user:alice", {
+                    phone: "5511999990000",
+                }),
+            ],
+            members: [memberGroup([ALICE])],
+        });
+        mountAt("?integration=int_member_read&passo=1");
+
+        await waitFor(() => {
+            const locked = document.querySelector(".poph-ch-wiz__locked");
+            expect(locked?.textContent).toContain("Alice Souza");
+            expect(locked?.textContent).toContain(
+                "Conversations go to Alice Souza's Comigo, with no automatic reply.",
+            );
+        });
+        expect(screen.queryByRole("button", { name: /Create new assistant/ })).toBeNull();
+        expect(
+            document.querySelectorAll(".poph-ch-wiz__agents .poph-ch-wiz__agent"),
+        ).toHaveLength(0);
+        expect(screen.queryByRole("combobox")).toBeNull();
+    });
+});
+
+describe("ConnectWhatsapp member duplicate number", () => {
+    afterEach(() => {
+        act(() => setLocale("en-US"));
+    });
+
+    it("names a member holder as {name}'s WhatsApp in the duplicate alert", async () => {
+        serve({
+            integrations: [
+                memberIntegration("int_holder", "connected", "user:alice", {
+                    phone: "+55 (21) 97390-0086",
+                }),
+                channelIntegration("int_new", AGENT, "disconnected"),
+            ],
+            members: [memberGroup([{ actorId: "user:alice", name: "Alice" }])],
+            onState: () =>
+                stateBody("connected", {
+                    phone: "5521973900086",
+                    inbound: "ready",
+                }),
+        });
+        mountAt("?integration=int_new&passo=2");
+
+        const alert = await screen.findByRole("alert", {
+            name: "This number is already in use",
+        });
+        await waitFor(() =>
+            expect(
+                within(alert).getByText(
+                    "+55 (21) 97390-0086 is already connected to Alice's WhatsApp. Each number can have only one assistant.",
+                ),
+            ).toBeInTheDocument(),
+        );
+        expect(within(alert).queryByText(/No assistant/)).toBeNull();
+        expect(
+            within(alert).getByRole("button", { name: "Disconnect this number" }),
+        ).toBeInTheDocument();
+    });
+
+    it("names a member holder in Portuguese and falls back to the actor id", async () => {
+        act(() => setLocale("pt-BR"));
+        serve({
+            integrations: [
+                memberIntegration("int_holder_pt", "connected", "user:mid_9", {
+                    phone: "+55 (21) 97390-0086",
+                }),
+                channelIntegration("int_new_pt", AGENT, "disconnected"),
+            ],
+            members: [],
+            onState: () =>
+                stateBody("connected", {
+                    phone: "5521973900086",
+                    inbound: "ready",
+                }),
+        });
+        mountAt("?integration=int_new_pt&passo=2");
+
+        const alert = await screen.findByRole("alert", {
+            name: ptBRWhatsapp.numberInUseTitle,
+        });
+        await waitFor(() =>
+            expect(
+                within(alert).getByText(
+                    ptBRWhatsapp.numberInUseSameOrg
+                        .replace("{phone}", "+55 (21) 97390-0086")
+                        .replace(
+                            "{channel}",
+                            ptBRWhatsapp.conflictMember.replace("{name}", "mid_9"),
+                        ),
+                ),
+            ).toBeInTheDocument(),
+        );
     });
 });
