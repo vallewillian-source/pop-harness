@@ -12,6 +12,7 @@ import {
     type ExtensionRegistryBuilder,
 } from "../registry";
 import { AcceptInvitationScreen } from "./accept/AcceptInvitationScreen";
+import { directoryPeopleSource } from "./people";
 import { DepartmentPeoplePicker } from "./team/DepartmentPeoplePicker";
 
 export const DIRECTORY_INVITE_ROUTE = "/invite";
@@ -49,7 +50,8 @@ export function registerDirectoryExtension(
         .teamSlot({
             id: DIRECTORY_TEAM_SLOT_ID,
             element: createElement(DepartmentPeoplePicker),
-        });
+        })
+        .peopleSource(directoryPeopleSource);
 }
 
 export function createDirectoryExtension(locale: Locale): ExtensionRegistry {

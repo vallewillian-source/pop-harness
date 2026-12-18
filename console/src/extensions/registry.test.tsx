@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import { FakeServer } from "../testing/server";
 import { DEFAULT_UI_CONFIG, type UiConfig, type UiModuleConfig } from "../ui/config";
 import { UiConfigProvider, useUiConfigReady } from "../ui/UiConfigProvider";
+import { createDirectoryExtension } from "./directory";
 import {
     createExtensionRegistry,
+    EMPTY_EXTENSION_REGISTRY,
     ExtensionProvider,
     ExtensionTeamDepartmentProvider,
     ExtensionTeamSlots,
@@ -38,6 +41,14 @@ function DepartmentProbe() {
                 ? "no department"
                 : `${team.orgId}:${team.department.id}:${team.department.name}`}
         </p>
+    );
+}
+
+function PeopleProbe() {
+    const ready = useUiConfigReady();
+    const { peopleSources } = useExtensions();
+    return (
+        <p>{`${ready ? "ready" : "loading"}:people:${peopleSources.length}`}</p>
     );
 }
 
@@ -98,6 +109,39 @@ describe("extension registry", () => {
         expect(registry.routes.map((route) => route.path)).toEqual(["/alpha", "/zeta"]);
         expect(registry.companyTabs.map((tab) => tab.id)).toEqual(["alpha", "zeta"]);
         expect(registry.teamSlots.map((slot) => slot.id)).toEqual(["alpha", "zeta"]);
+    });
+
+    it("keeps people sources sorted by id and starts empty", () => {
+        expect(EMPTY_EXTENSION_REGISTRY.peopleSources).toEqual([]);
+        expect(createExtensionRegistry().build().peopleSources).toEqual([]);
+
+        const zeta = async () => [];
+        const alpha = async () => [];
+        const registry = createExtensionRegistry()
+            .peopleSource({ id: "zeta", load: zeta })
+            .peopleSource({ id: "alpha", load: alpha })
+            .peopleSource({ id: " middle ", load: zeta })
+            .build();
+
+        expect(registry.peopleSources.map((source) => source.id)).toEqual([
+            "alpha",
+            "middle",
+            "zeta",
+        ]);
+        expect(registry.peopleSources[0]?.load).toBe(alpha);
+        expect(registry.peopleSources[2]?.load).toBe(zeta);
+    });
+
+    it("rejects a duplicate and an empty people source id", () => {
+        const load = async () => [];
+        expect(() =>
+            createExtensionRegistry()
+                .peopleSource({ id: "directory-team", load })
+                .peopleSource({ id: "directory-team", load }),
+        ).toThrow("duplicate people source: directory-team");
+        expect(() =>
+            createExtensionRegistry().peopleSource({ id: " ", load }),
+        ).toThrow("extension people source id must not be empty");
     });
 
     it("rejects a duplicate route", () => {
@@ -275,6 +319,72 @@ describe("extension activation", () => {
         );
 
         expect(await screen.findByText("ready:1:0:0")).toBeInTheDocument();
+    });
+
+    it("activates people sources only with an active registry", async () => {
+        const registry = createExtensionRegistry()
+            .peopleSource({ id: "directory-team", load: async () => [] })
+            .build();
+
+        const active = renderProvider(
+            registry,
+            { ...DEFAULT_UI_CONFIG, pop_auth: true },
+            <PeopleProbe />,
+        );
+        expect(await screen.findByText("ready:people:1")).toBeInTheDocument();
+        active.unmount();
+
+        const inactive = renderProvider(
+            registry,
+            { ...DEFAULT_UI_CONFIG, pop_auth: false },
+            <PeopleProbe />,
+        );
+        expect(await screen.findByText("ready:people:0")).toBeInTheDocument();
+        inactive.unmount();
+
+        renderProvider(
+            registry,
+            { ...DEFAULT_UI_CONFIG, auth_mode: "token+external", pop_auth: true },
+            <PeopleProbe />,
+            false,
+        );
+        expect(await screen.findByText("ready:people:0")).toBeInTheDocument();
+    });
+});
+
+describe("directory extension people source", () => {
+    it("contributes the team endpoint mapped to actor ids", async () => {
+        const server = new FakeServer()
+            .respond("GET", "/v1/directory/team", {
+                status: 200,
+                body: {
+                    people: [
+                        { id: "usr_bruno", name: "Bruno Lima" },
+                        { id: "usr_ana", name: "Ana Souza" },
+                        { id: "usr_ana", name: "Ana Duplicate" },
+                        { id: "user:usr_carla", name: "Carla Member" },
+                        { id: "usr_davi", name: "" },
+                        { id: "", name: "Ghost" },
+                    ],
+                },
+            })
+            .install();
+
+        const registry = createDirectoryExtension("en-US");
+        expect(registry.peopleSources.map((source) => source.id)).toEqual([
+            "directory-team",
+        ]);
+        const source = registry.peopleSources[0];
+        if (source === undefined) throw new Error("missing directory people source");
+        const people = await source.load("org_1");
+
+        expect(people).toEqual([
+            { actorId: "user:usr_ana", name: "Ana Souza" },
+            { actorId: "user:usr_bruno", name: "Bruno Lima" },
+            { actorId: "user:usr_carla", name: "Carla Member" },
+            { actorId: "user:usr_davi", name: "usr_davi" },
+        ]);
+        expect(server.callsFor("GET", "/v1/directory/team")).toHaveLength(1);
     });
 });
 
