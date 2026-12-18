@@ -152,6 +152,7 @@ fn device(store: &Store, ready: &Ready, peer: &str, external_id: &str) -> Receiv
             NewDeviceMessage {
                 integration_id: ready.integration,
                 agent_id: ready.agent,
+                routing: poph_store::InboundRouting::Assistant,
                 channel: "whatsapp".to_owned(),
                 peer: peer.to_owned(),
                 external_id: external_id.to_owned(),
@@ -193,6 +194,7 @@ fn channel(
             NewChannelInboxItem {
                 integration_id: ready.integration,
                 agent_id: ready.agent,
+                routing: poph_store::InboundRouting::Assistant,
                 channel: "whatsapp".to_owned(),
                 external_id: external_id.to_owned(),
                 peer: peer.to_owned(),
@@ -946,6 +948,7 @@ fn device_with(
             NewDeviceMessage {
                 integration_id: integration,
                 agent_id: agent,
+                routing: poph_store::InboundRouting::Assistant,
                 channel: "whatsapp".to_owned(),
                 peer: peer.to_owned(),
                 external_id: external_id.to_owned(),
@@ -2324,6 +2327,7 @@ fn refs_are_recorded_on_every_path_that_knows_a_whatsapp_id() {
             NewChannelInboxItem {
                 integration_id: ready.integration,
                 agent_id: ready.agent,
+                routing: poph_store::InboundRouting::Assistant,
                 channel: "cli".to_owned(),
                 external_id: "MSG-SITE".to_owned(),
                 peer: "site-peer".to_owned(),

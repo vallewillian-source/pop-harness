@@ -211,7 +211,7 @@ the inbound path, the download authorization and the reconciler are in §6.
 | Route | Effect |
 |---|---|
 | `POST …/conversations/{id}/takeover` | `open` → `transferred`, `assignee_id` = actor, version + 1, audit `takeover` |
-| `POST …/conversations/{id}/handback` | `transferred` → `open`, `assignee_id` cleared, version + 1, audit `handback` |
+| `POST …/conversations/{id}/handback` | `transferred` → `open`, `assignee_id` cleared, version + 1, audit `handback`; refused with `409 conversation_without_assistant` on a conversation without an assistant |
 | `POST …/conversations/{id}/assign` | body `{actor_id}` or `{actor_id: null}`; writes `assignee_id` and `assigned_at`, version + 1, audit `assign` |
 
 `takeover` and `handback` require the actor to see the conversation. `assign` follows the authority:
@@ -225,6 +225,14 @@ the inbound path, the download authorization and the reconciler are in §6.
 The assignment routes emit both `conversation.updated` and `assignment.changed` with
 `{conversation_id, status, assignee_id, assigned_at, actor_id}`. The agent answers again only after
 the conversation is `open`; `handback` is what makes that happen.
+
+A conversation of a channel without an assistant arrives directly in the department queue: it is created
+`transferred` with no assignee and the channel's active department, so it appears under the `queue` filter and in
+`department-counts.waiting`, and it never opens a turn. The attendant works it normally (takeover, reply, transfer,
+close and reopen), but `handback` and the manual reopen that would move it to `open` answer
+`409 conversation_without_assistant` and write nothing. Closing it and receiving the next customer message reopens
+the conversation as `transferred` with no assignee; the manual reopen of a closed conversation also returns
+`transferred` instead of `open`. See [`input-and-output.md`](input-and-output.md) §15.
 
 ## 5. Read markers and unread
 

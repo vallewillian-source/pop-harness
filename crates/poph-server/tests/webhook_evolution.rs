@@ -16,9 +16,11 @@ use poph_server::evolution::{
     EvolutionChannel, EvolutionRuntime, Registration, WhatsAppResolver, channels_from_config,
     effective_instance_name, reconcile_webhooks, register_webhook,
 };
-use poph_store::{IntegrationChange, NewAgent, NewOrg, Page, Store};
+use poph_store::{
+    FilterConversations, IntegrationChange, NewAgent, NewDepartment, NewOrg, Page, Store,
+};
 use poph_types::config::{EvolutionConfig, EvolutionInstanceConfig};
-use poph_types::{AgentId, HarnessConfig, IntegrationId, MessageId, OrgId, Secret};
+use poph_types::{AgentId, DepartmentId, HarnessConfig, IntegrationId, MessageId, OrgId, Secret};
 use reqwest::Client;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
@@ -149,6 +151,9 @@ struct Scenario {
     org: OrgId,
     agent: AgentId,
     integration: IntegrationId,
+    anchor: Option<AgentId>,
+    no_assistant_integration: Option<IntegrationId>,
+    department: Option<DepartmentId>,
     downloads: Arc<AtomicUsize>,
     disable: Option<oneshot::Sender<()>>,
 }
@@ -161,6 +166,14 @@ struct Response {
 
 impl Scenario {
     async fn new(label: &str) -> Self {
+        Self::build(label, false).await
+    }
+
+    async fn new_without_assistant(label: &str) -> Self {
+        Self::build(label, true).await
+    }
+
+    async fn build(label: &str, with_no_assistant: bool) -> Self {
         captured_logs();
         let stamp = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
@@ -206,6 +219,34 @@ impl Scenario {
             .id
             .parse()
             .expect("integration id");
+        let (anchor, no_assistant_integration, department) = if with_no_assistant {
+            let department = store
+                .departments()
+                .create(
+                    org,
+                    NewDepartment {
+                        name: "Support".to_owned(),
+                        description: String::new(),
+                    },
+                )
+                .expect("creates the department")
+                .id;
+            let channel = store
+                .create_org_integration(
+                    org,
+                    None,
+                    "whatsapp".to_owned(),
+                    "active".to_owned(),
+                    json!({ "department_id": department.to_string() }),
+                    None,
+                )
+                .expect("creates the channel without an assistant");
+            let integration: IntegrationId =
+                channel.id.parse().expect("no assistant integration id");
+            (Some(channel.agent_id), Some(integration), Some(department))
+        } else {
+            (None, None, None)
+        };
 
         let (url_evo, downloads) = start_fake_evolution().await;
         let evolution_client = EvolutionClient::new(
@@ -215,7 +256,7 @@ impl Scenario {
         )
         .expect("fake Evolution client");
 
-        let channels = vec![
+        let mut channels = vec![
             EvolutionChannel {
                 org,
                 instance: "loja".to_owned(),
@@ -241,6 +282,16 @@ impl Scenario {
                 attachment_limit: ATTACHMENT_CAP,
             },
         ];
+        if let Some(integration) = no_assistant_integration {
+            channels.push(EvolutionChannel {
+                org,
+                instance: "without-assistant".to_owned(),
+                integration,
+                secret: Some(Secret::new(WEBHOOK_SECRET.to_owned())),
+                client: None,
+                attachment_limit: ATTACHMENT_CAP,
+            });
+        }
         let state = ServerState::new(Arc::clone(&store), config)
             .expect("server state")
             .with_evolution_channels(channels);
@@ -268,6 +319,9 @@ impl Scenario {
             org,
             agent,
             integration,
+            anchor,
+            no_assistant_integration,
+            department,
             downloads,
             disable: Some(disable),
         };
@@ -2608,4 +2662,90 @@ async fn device_message_triggers_avatar_refresh_for_contact_and_account() {
     }
     assert_eq!(c.count(&contact_sql), 1, "contact request not triggered");
     assert_eq!(c.count(&account_sql), 1, "account request not triggered");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn webhook_on_no_assistant_channel_lands_in_queue_without_turn_or_outbox() {
+    let c = Scenario::new_without_assistant("no-assistant").await;
+    let integration = c
+        .no_assistant_integration
+        .expect("the channel without assistant");
+    let anchor = c.anchor.expect("the anchor");
+    let department = c.department.expect("the department");
+    let mut body = text_event("MSG-NO-ASSIST-1", "hello without assistant");
+    body["instance"] = json!("without-assistant");
+    body["destination"] = json!("http://harness.test/webhook/evolution/x/without-assistant");
+    let response = c
+        .webhook(
+            "without-assistant",
+            &c.org.to_string(),
+            Some(WEBHOOK_SECRET),
+            body,
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["situation"], "new");
+    no_client_data(&response);
+    assert_eq!(
+        c.pending_count(),
+        0,
+        "the inbox row is inserted already processed"
+    );
+    let conversations = c.conversations();
+    assert_eq!(conversations.len(), 1);
+    let conversation = &conversations[0];
+    assert_eq!(
+        conversation.status,
+        poph_store::ConversationStatus::Transferred
+    );
+    assert_eq!(conversation.agent_id, anchor);
+    assert_eq!(conversation.integration_id, Some(integration));
+    assert_eq!(conversation.target_department, Some(department));
+    assert_eq!(conversation.external_peer.as_deref(), Some(PHONE));
+    let assignment = c
+        .store
+        .conversations()
+        .assignments(c.org, &[conversation.id])
+        .expect("reads the assignment")
+        .remove(&conversation.id)
+        .expect("the conversation has an assignment row");
+    assert_eq!(assignment.assignee_id, None);
+    assert_eq!(assignment.assigned_at, None);
+    let inbox_entry = c.one_row(
+        "SELECT processed_at FROM inbox WHERE external_message_id = ?1",
+        "MSG-NO-ASSIST-1",
+    );
+    assert!(
+        inbox_entry[0].is_some(),
+        "the inbox row is processed on insert"
+    );
+    assert_eq!(c.count("SELECT COUNT(*) FROM turns"), 0);
+    assert_eq!(c.count("SELECT COUNT(*) FROM outbox"), 0);
+    assert_eq!(
+        c.store
+            .messages()
+            .count_rows(c.org, conversation.id)
+            .expect("counts messages"),
+        1
+    );
+    let filter = FilterConversations {
+        queue: true,
+        department: Some(department),
+        ..FilterConversations::default()
+    };
+    let waiting = c
+        .store
+        .conversations()
+        .list_filter(c.org, &filter, Page::with_limit(50))
+        .expect("lists the queue");
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].id, conversation.id);
+    assert_eq!(
+        c.count("SELECT COUNT(*) FROM org_events WHERE kind = 'message.created'"),
+        1
+    );
+    assert_eq!(
+        c.count("SELECT COUNT(*) FROM org_events WHERE kind = 'conversation.updated'"),
+        1
+    );
 }
