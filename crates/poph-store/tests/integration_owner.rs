@@ -783,3 +783,73 @@ fn changing_the_agent_of_a_member_channel_releases_the_owner() {
     assert_eq!(unchanged.configuration, json!({}));
     assert_eq!(unchanged.version, second.version);
 }
+
+#[test]
+fn member_channel_refuses_department_key_in_the_raw_agent_change_overlay() {
+    let scenario = Scenario::new("raw-department");
+    let org = scenario.org("raw-department");
+    let channel = scenario.member(
+        org.id,
+        "user:alice",
+        json!({ "evolution_instance_name": "line" }),
+    );
+    let before = scenario
+        .store()
+        .get_org_integration(org.id, id_of(&channel))
+        .expect("reads channel");
+    let count_org = |table: &str| -> i64 {
+        scenario
+            .connection()
+            .query_row(
+                &format!("SELECT count(*) FROM {table} WHERE org_id = ?1"),
+                [org.id.to_string()],
+                |row| row.get(0),
+            )
+            .expect("counts the rows")
+    };
+    assert_eq!(count_org("departments"), 0);
+    let before_agents = count_org("agents");
+    let before_audit = count_org("audit_log");
+    let before_events = count_org("org_events");
+
+    for overlay in [
+        json!({ "department_id": null }),
+        json!({ "department_id": "019a0000-0000-7000-8000-000000000001" }),
+    ] {
+        assert_validation(
+            scenario.store().change_integration_agent(
+                org.id,
+                id_of(&channel),
+                IntegrationAgentChange {
+                    target: None,
+                    department: None,
+                    expected_version: before.version,
+                    require_disconnected: false,
+                    status: None,
+                    configuration: Some(&overlay),
+                    secrets: None,
+                    actor_kind: "admin_token",
+                    actor_id: "token-1",
+                },
+            ),
+            "department_id",
+        );
+        let after = scenario
+            .store()
+            .get_org_integration(org.id, id_of(&channel))
+            .expect("reads channel");
+        assert_eq!(after.version, before.version);
+        assert_eq!(after.id, before.id);
+        assert_eq!(after.agent_id, before.agent_id);
+        assert_eq!(after.kind, before.kind);
+        assert_eq!(after.status, before.status);
+        assert_eq!(after.connection_state, before.connection_state);
+        assert_eq!(after.has_assistant, before.has_assistant);
+        assert_eq!(after.has_secret, before.has_secret);
+        assert_eq!(after.owner_actor_id, before.owner_actor_id);
+        assert_eq!(after.configuration, before.configuration);
+        assert_eq!(count_org("agents"), before_agents);
+        assert_eq!(count_org("audit_log"), before_audit);
+        assert_eq!(count_org("org_events"), before_events);
+    }
+}

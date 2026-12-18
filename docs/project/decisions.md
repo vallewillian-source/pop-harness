@@ -414,14 +414,15 @@ no table rebuild.
   ordinary assistant of the org and stores no owner; `None` resolves the anchor and stores no owner; `Member(actor)`
   resolves the `no-assistant` anchor and stores `owner_actor_id` in the same write transaction. For a member owner the
   actor is trimmed and must have 1 to `LIMIT_ACTOR_ID` (200) characters (`Validation` on `owner_actor_id`), cannot be
-  offboarded (`require_active`, `Conflict` on `actor`) and cannot carry a non-null `config_json.department_id`
-  (`Validation` on `department_id`); a refused creation writes neither the integration nor the anchor.
+  offboarded (`require_active`, `Conflict` on `actor`) and cannot carry a `config_json.department_id` key,
+  even `null` (`Validation` on `department_id`); a refused creation writes neither the integration nor the anchor.
 - **The owner kind is derived.** `AdminIntegration` and `ChannelIntegration` expose `owner_actor_id` and `owner_kind()`:
   `agent` when the integration has an ordinary assistant, `member` when it has the anchor and an owner, and `none` when
   it has the anchor and no owner. The API JSON exposes the same two fields; the per-agent routes keep their contract.
 - **The invariant lives in the store.** `owner_actor_id IS NOT NULL` implies `agent_id` is the `no-assistant` anchor of
-  the org. A write that assigns an ordinary assistant clears the owner, and a member-owned channel refuses a department
-  in `update_org_integration` and in `change_integration_agent`. The migration leaves existing rows `NULL`.
+  the org. A write that assigns an ordinary assistant clears the owner, and a member-owned channel refuses any
+  `department_id` key (even `null`) in `update_org_integration`, in the raw configuration overlay and in the resulting
+  configuration of `change_integration_agent`. The migration leaves existing rows `NULL`.
 - **The list filters by owner.** `list_org_integrations(org, page, owner)` returns only the integrations whose
   `owner_actor_id` matches `owner` when the filter is given, preserving the org scope, the id ordering and the cursor
   pagination.

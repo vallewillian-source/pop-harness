@@ -601,11 +601,16 @@ impl Store {
                     reason: "the Evolution instance is still connected; disconnect it before changing or removing the explicit instance name".to_owned(),
                 }));
             }
-            if existing.owner_actor_id.is_some() && department.is_some() {
-                return Err(validation(
-                    "department_id",
-                    "a channel owned by a member does not accept a department",
-                ));
+            if existing.owner_actor_id.is_some() {
+                if department.is_some() {
+                    return Err(validation(
+                        "department_id",
+                        "a channel owned by a member does not accept a department",
+                    ));
+                }
+                if let Some(overlay) = configuration.as_ref() {
+                    reject_member_department(overlay)?;
+                }
             }
             let is_whatsapp = canonical_kind(&existing.kind) == WHATSAPP_KIND;
             let target_agent = resolve_agent_target(conn, &text_org, target, now, true)?

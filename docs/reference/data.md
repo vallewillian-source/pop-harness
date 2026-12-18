@@ -313,7 +313,8 @@ schema reaches version 41 and no table is rebuilt.
   enforces it in every write: `create_org_integration` with `IntegrationOwner::Member(actor)` resolves the anchor and
   stores the owner in the same transaction, and the writes that assign an ordinary assistant clear the owner.
   `update_org_integration` refuses a configuration that carries `department_id` while the owner is set, and
-  `change_integration_agent` refuses a department on a member-owned channel. The migration leaves existing rows `NULL`.
+  `change_integration_agent` refuses any `department_id` key in the raw configuration overlay or the resulting
+  configuration of a member-owned channel. The migration leaves existing rows `NULL`.
   Backup import validates the final integrations of the org in its write transaction: every row with
   `owner_actor_id` set must use the org's actual `no-assistant` anchor, have a valid actor that is not offboarded in
   the target org, and carry no `department_id` key in `config_json`; otherwise the import is refused and rolled
