@@ -503,10 +503,16 @@ pub async fn sync_owner_phone(resolver: &WhatsAppResolver, channel: &EvolutionCh
     if digits.is_empty() {
         return false;
     }
-    match resolver
-        .store
-        .set_integration_phone(channel.org, channel.integration, &digits)
-    {
+    let declared = resolver
+        .declared_for_integration(channel.org, channel.integration)
+        .map(|declared| declared.instance.clone());
+    match resolver.store.set_integration_phone_for_instance(
+        channel.org,
+        channel.integration,
+        declared.as_deref(),
+        &channel.instance,
+        &digits,
+    ) {
         Ok(true) => {
             tracing::info!(
                 target: "poph_server::evolution",
@@ -672,8 +678,9 @@ pub async fn receive(
     match decision {
         Decision::Ignored(_) => Ok(Json(json!({"received": true, "effect": "none"}))),
         Decision::State(event) => {
-            let response = receive_state(&state, &channel, &event, event_instance.as_deref())?;
-            if state_label(&event) == Some("connected") {
+            let (response, accepted) =
+                receive_state(&state, &channel, &event, event_instance.as_deref())?;
+            if accepted && state_label(&event) == Some("connected") {
                 sync_owner_phone(&state.whatsapp_resolver(), &channel).await;
                 crate::reaction_sync::on_connected(&state);
             }
@@ -705,13 +712,14 @@ fn receive_state(
     channel: &EvolutionChannel,
     event: &StateEvent,
     event_instance: Option<&str>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<(Json<Value>, bool), ApiError> {
     let Some(text) = state_label(event) else {
-        return Ok(Json(json!({"received": true, "effect": "none"})));
+        return Ok((Json(json!({"received": true, "effect": "none"})), false));
     };
     if event_instance != Some(channel.instance.as_str()) {
-        return Ok(Json(
-            json!({"received": true, "effect": "integration_missing"}),
+        return Ok((
+            Json(json!({"received": true, "effect": "integration_missing"})),
+            false,
         ));
     }
     let declared = state
@@ -733,8 +741,9 @@ fn receive_state(
             instance = %channel.instance,
             "state received for an integration that does not exist in this org; nothing was created"
         );
-        return Ok(Json(
-            json!({"received": true, "effect": "integration_missing"}),
+        return Ok((
+            Json(json!({"received": true, "effect": "integration_missing"})),
+            false,
         ));
     }
     tracing::info!(
@@ -744,7 +753,7 @@ fn receive_state(
         state = text,
         "WhatsApp connection state updated"
     );
-    Ok(Json(json!({"received": true, "effect": "state"})))
+    Ok((Json(json!({"received": true, "effect": "state"})), true))
 }
 
 fn state_label(event: &StateEvent) -> Option<&'static str> {

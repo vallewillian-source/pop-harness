@@ -59,8 +59,9 @@ pub struct IntegrationData {
     #[doc = " Integration status: `active`, `inactive` or `archived`."]
     status: Option<String>,
     #[schema(ignore = true)]
+    #[serde(default, deserialize_with = "present_value")]
     #[doc = " Connection state of the channel. Not allowed at creation."]
-    connection_state: Option<String>,
+    connection_state: Option<Value>,
     #[doc = " Assistant that answers the channel. On the org route, omit or send `null` to connect without an assistant; an agent id attaches an ordinary assistant of the organization. A channel without an assistant answers `agent_id: null`. Changing the assistant is not supported."]
     #[schema(value_type = Option<String>)]
     #[serde(default, deserialize_with = "present_value")]
@@ -370,6 +371,13 @@ fn live_instance_change_conflict() -> ApiError {
     .with_details(json!({ "field": WHATSAPP_INSTANCE_FIELD }))
 }
 
+fn existing_instance_conflict() -> ApiError {
+    ApiError::conflict(
+        "the Evolution instance already exists and is connected or its state could not be verified; disconnect it before reusing the name",
+    )
+    .with_details(json!({ "field": WHATSAPP_INSTANCE_FIELD }))
+}
+
 fn whatsapp_update_guards(
     e: &ServerState,
     org: OrgId,
@@ -564,7 +572,19 @@ async fn provision_whatsapp(e: &ServerState, instance: &str) -> Result<(), ApiEr
         .map_err(|error| super::whatsapp::evolution_error(error, "provision instance"))?;
     match client.create_instance().await {
         Ok(_) => Ok(()),
-        Err(error) if error.instance_already_exists() => Ok(()),
+        Err(error) if error.instance_already_exists() => {
+            let state = client.connection_state().await.map_err(|error| {
+                super::whatsapp::evolution_error(error, "verify existing instance")
+            })?;
+            if matches!(
+                state.trim().to_ascii_lowercase().as_str(),
+                "close" | "closed" | "disconnected"
+            ) {
+                Ok(())
+            } else {
+                Err(existing_instance_conflict())
+            }
+        }
         Err(error) => Err(super::whatsapp::evolution_error(
             error,
             "provision instance",
@@ -1198,8 +1218,19 @@ async fn delete_integration(
     scope: IntegrationScope,
     id: IntegrationId,
 ) -> Result<Json<Value>, ApiError> {
-    let integration = current_integration(&e.store, org, scope, id)?;
-    if whatsapp_kind(&integration.kind) {
+    let first = current_integration(&e.store, org, scope, id)?;
+    let whatsapp = whatsapp_kind(&first.kind);
+    let _guard = if whatsapp {
+        Some(whatsapp_mutation_lock().lock().await)
+    } else {
+        None
+    };
+    let integration = if whatsapp {
+        current_integration(&e.store, org, scope, id)?
+    } else {
+        first
+    };
+    if whatsapp {
         let declared = e
             .evolution_channel_for_integration(org, id)
             .map(|channel| channel.instance.as_str());

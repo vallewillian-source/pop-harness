@@ -1359,12 +1359,16 @@ that the screen does not need to guess the `kind`:
   name and department. Changing or removing a live explicit name (any state other than `disconnected`, such as
   `connected` or `awaiting_scan`) answers `409 conflict` (`details.field: "evolution_instance_name"`) without
   calling Evolution and leaves the configuration intact; after disconnecting, the rename or removal is
-  accepted. The write schema omits `connection_state` on both `POST` and `PATCH`, and sending it is refused
-  with `400 validation_error` (`details.field: "connection_state"`): only the Evolution-verified WhatsApp
+  accepted. The write schema omits `connection_state` on both `POST` and `PATCH`, and sending it (including an
+  explicit JSON `null`) is refused with `400 validation_error` (`details.field: "connection_state"`): only the
+  Evolution-verified WhatsApp
   `qrcode` (pairing), `state` and `disconnect` routes and signed webhook connection events write it, so an
-  ordinary edit cannot manufacture a disconnect. Release and rename are joined with pairing under the same
-  synchronization and the configuration write requires the current state to be `disconnected` in the writer,
-  so a concurrent QR or state read cannot open a name after it is released. `evolution_instance_name`
+  ordinary edit cannot manufacture a disconnect. Release, rename, pairing and deletion are joined under the
+  same synchronization and the configuration write requires the current state to be `disconnected` in the
+  writer, so a concurrent QR, state read or delete cleanup cannot open a name after it is released. Pairing
+  records `awaiting_scan` before it calls Evolution, so a failed or empty pairing reply leaves the name
+  non-releasable until a verified state read, logout or signed state event reconciles it.
+  `evolution_instance_name`
   is parsed, ownership-checked and provisioned only for `kind = whatsapp` on both `POST` and `PATCH`; on a
   manifest plugin it is ordinary plugin configuration and never reaches Evolution nor reserves an instance
   name. In `secrets`, only the names sent change (`""` removes). It is not possible to remove a required secret.
@@ -1516,7 +1520,10 @@ Deleting an integration whose name is shared with a declaration may still skip E
 Creating the integration with this field provisions the instance in Evolution **through the API**
 (`POST /instance/create`) before writing the record — if Evolution fails, the response is
 `502 evolution_refused`/`503 evolution_unavailable` and nothing is
-written, and creating again with the same name is idempotent (the "already in use" refusal is accepted). The
+  written. Creating with a name whose provider instance already exists is accepted only after verifying the
+  provider state is `close`/`closed`/`disconnected`; an open, connecting or unverifiable existing instance is
+  refused with `409 conflict` (`details.field: "evolution_instance_name"`) and nothing is written, so a live or
+  uncertain session from a failed cleanup cannot be adopted. The
 address comes from `[evolution].url_base` and the key from `EVOLUTION_API_KEY` in the environment; without them
 there is no Evolution runtime, the integration is written without provisioning and the three routes answer
 `409 whatsapp_not_configured` until they exist. If a runtime exists but no client can be built for the instance,
@@ -1544,7 +1551,9 @@ Evolution gave one); when registration is not configured the pairing continues w
 `409 integration_not_whatsapp`; Evolution unreachable → `503 evolution_unavailable`; Evolution refusal →
 `502 evolution_refused` (with `details.evolution_status`); unusable Evolution response →
 `502 evolution_invalid_response`; QR or code absent from Evolution's pairing answer →
-`502 evolution_without_qr`. Deleting a `whatsapp` integration logs the device out and deletes the instance.
+`502 evolution_without_qr`. Deleting a `whatsapp` integration resolves and cleans it under the pairing/rename
+synchronization, logs the device out and deletes the instance before removing the row; a cleanup failure still
+removes the row, and any reusable name is protected by the provider-state verification above.
 
 **Pairing body** (optional): `{"number": "5511999998888"}` — 10 to 15 digits only, otherwise
 `422 invalid_number` (`details.field: "number"`). With a number, the route deletes and recreates the instance

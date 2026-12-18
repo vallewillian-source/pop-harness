@@ -392,6 +392,7 @@ async fn qrcode_for(
             }
             (None, None, None, None)
         };
+    write_state(&e, &target, "awaiting_scan")?;
     if target.client.apply_instance_settings().await.is_err() {
         tokio::time::sleep(Duration::from_millis(500)).await;
         target

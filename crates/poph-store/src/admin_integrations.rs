@@ -12,6 +12,25 @@ pub const WHATSAPP_PHONE_FIELD: &str = "phone";
 const WHATSAPP_KIND: &str = "whatsapp";
 const WHATSAPP_INSTANCE_FIELD: &str = "evolution_instance_name";
 
+fn effective_instance_for(
+    configuration: &Value,
+    declared: Option<&str>,
+    integration: &str,
+) -> String {
+    if let Some(name) = configuration
+        .get(WHATSAPP_INSTANCE_FIELD)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+    {
+        return name.to_owned();
+    }
+    if let Some(name) = declared.map(str::trim).filter(|name| !name.is_empty()) {
+        return name.to_owned();
+    }
+    format!("poph-{}", integration.replace('-', "").to_lowercase())
+}
+
 fn canonical_kind(kind: &str) -> String {
     let trimmed = kind.trim();
     if trimmed.eq_ignore_ascii_case(WHATSAPP_KIND) {
@@ -561,18 +580,9 @@ impl Store {
                     "malformed integration row: invalid configuration JSON".to_owned(),
                 )
             })?;
-            let configured = configuration
-                .get(WHATSAPP_INSTANCE_FIELD)
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|name| !name.is_empty());
-            let effective = match configured {
-                Some(name) => name.to_owned(),
-                None => declared.clone().unwrap_or_else(|| {
-                    format!("poph-{}", integration_text.replace('-', "").to_lowercase())
-                }),
-            };
-            if effective != expected_instance {
+            if effective_instance_for(&configuration, declared.as_deref(), &integration_text)
+                != expected_instance
+            {
                 return Ok(false);
             }
             let changed = conn
@@ -614,6 +624,73 @@ impl Store {
             };
             let mut configuration: Value = serde_json::from_str(&current)
                 .unwrap_or_else(|_| Value::Object(Default::default()));
+            if !configuration.is_object() {
+                configuration = Value::Object(Default::default());
+            }
+            if configuration
+                .get(WHATSAPP_PHONE_FIELD)
+                .and_then(Value::as_str)
+                == Some(phone.as_str())
+            {
+                return Ok(false);
+            }
+            if let Some(object) = configuration.as_object_mut() {
+                object.insert(WHATSAPP_PHONE_FIELD.to_owned(), Value::String(phone));
+            }
+            let changed = conn
+                .execute(
+                    "UPDATE integrations SET config_json = ?3, updated_at = ?4
+                      WHERE org_id = ?1 AND id = ?2",
+                    params![org_text, integration_text, configuration.to_string(), now],
+                )
+                .map_err(StoreError::from)?;
+            Ok(changed > 0)
+        })
+    }
+
+    pub fn set_integration_phone_for_instance(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+        declared: Option<&str>,
+        expected_instance: &str,
+        phone: &str,
+    ) -> TransitionOutcome<bool> {
+        let phone = phone.trim();
+        if phone.is_empty() {
+            return Ok(false);
+        }
+        let now = self.now();
+        let org_text = org.to_string();
+        let integration_text = integration.to_string();
+        let declared = declared
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned);
+        let expected_instance = expected_instance.to_owned();
+        let phone = phone.to_owned();
+        self.write(move |conn| {
+            let current: Option<String> = conn
+                .query_row(
+                    "SELECT config_json FROM integrations WHERE org_id = ?1 AND id = ?2",
+                    params![org_text.as_str(), integration_text.as_str()],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(StoreError::from)?;
+            let Some(current) = current else {
+                return Ok(false);
+            };
+            let mut configuration: Value = serde_json::from_str(&current).map_err(|_| {
+                StoreError::Internal(
+                    "malformed integration row: invalid configuration JSON".to_owned(),
+                )
+            })?;
+            if effective_instance_for(&configuration, declared.as_deref(), &integration_text)
+                != expected_instance
+            {
+                return Ok(false);
+            }
             if !configuration.is_object() {
                 configuration = Value::Object(Default::default());
             }
