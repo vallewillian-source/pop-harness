@@ -1352,8 +1352,15 @@ that the screen does not need to guess the `kind`:
   the only ones written; an integration **without** configuration is created as before.
 - With a manifest, the creation is already validated: what the schema requires is charged at once, even if the body
   brings no configuration.
-- `config_json` in the `PATCH` **replaces** the whole configuration; in `secrets`, only the names sent change (`""`
-  removes). It is not possible to remove a required secret.
+- `config_json` in the `PATCH` **replaces** the whole configuration, with one `whatsapp` rule: an omitted
+  `evolution_instance_name` keeps the current explicit name, so a department-only edit carries it forward and
+  cannot release the paired account; an explicit `null` removes it. Changing or removing a live explicit name
+  (any state other than `disconnected`, such as `connected` or `awaiting_scan`) answers `409 conflict`
+  (`details.field: "evolution_instance_name"`) without calling Evolution and leaves the configuration intact;
+  after disconnecting, the rename or removal is accepted. `evolution_instance_name` is parsed,
+  ownership-checked and provisioned only for `kind = whatsapp`; on a manifest plugin it is ordinary plugin
+  configuration and never reaches Evolution nor reserves an instance name. In `secrets`, only the names sent
+  change (`""` removes). It is not possible to remove a required secret.
 - **The secret never comes back:** the response brings `has_secret` and `secrets_filled` (names). The value is
   written encrypted in `integrations.secrets_enc` (AES-256-GCM, key derived by HKDF-SHA256 from `POPH_CIPHER_KEY`)
   and only leaves the process in the plugin handshake.
@@ -1478,11 +1485,21 @@ configured name must match `[A-Za-z0-9_-]{1,120}` (`422 invalid_instance_name`),
 integrations, declared names included (`409 instance_name_taken`), and names starting with `poph-` are reserved
 for the integration that owns the derived name (`422 instance_name_reserved`). A collision with an integration of
 another organization still answers `409 instance_name_taken`, but `details.integration_id` is omitted; it is
-included only when the conflicting integration belongs to the same organization. Stored integrations whose
-effective instance name is shared by more than one owner, or that share it with a different declared integration,
-are ambiguous: creating or editing with that name, inbound resolution and the external operations (pairing, state,
-disconnect and any delete cleanup that would reach Evolution) fail closed with `409 instance_name_taken` and without calling Evolution or
-exposing a foreign identifier; declared instances keep per-org webhook resolution when they are the only owners.
+included only when the conflicting integration belongs to the same organization.
+
+**One distinct owner is required for external access.** An effective instance name must map to exactly one
+distinct owner `(org, integration)` across declared channels and stored rows; a declaration plus a row for the
+same `(org, integration)` is deduplicated and counts as one owner, while declared+declared, declared+stored and
+stored+stored owners are ambiguous. The single-owner rule gates declared clients, runtime fallback, webhook
+registration, pairing, QR, state, disconnect and any delete cleanup that would reach Evolution. Ambiguity fails
+closed without calling Evolution or exposing a foreign identifier: admin operations (creating or editing with that
+name, pairing, state, disconnect and delete cleanup that would reach Evolution) answer redacted
+`409 instance_name_taken` (`details.integration_id` omitted), while the inbound Evolution webhook withholds the
+channel and answers opaque `404`, without confirming whether the name exists. A failing ownership scan is not an
+empty owner list: reading the stored integrations fails closed before provisioning or any Evolution call (admin
+routes propagate the store error; inbound resolution withholds the channel), so an unreadable competitor is never
+treated as absent. Deleting an integration whose name is shared with a declaration may still skip Evolution
+cleanup (`details.evolution: "skipped_declared"`) without any external call.
 Creating the integration with this field provisions the instance in Evolution **through the API**
 (`POST /instance/create`) before writing the record — if Evolution fails, the response is
 `502 evolution_refused`/`503 evolution_unavailable` and nothing is
@@ -1709,7 +1726,9 @@ nonce
 `POST /webhook/evolution/{org_id}/{instance}` **is not part of** the administrative API: it uses no administration
 token, does not appear in the OpenAPI (`/admin/v1/openapi.json`) and stays outside the inventory above and the
 isolation and audit tests generated from it. Whoever authenticates is the webhook secret of each instance, in the
-`X-Evolution-Webhook-Secret` header. Full behaviour in `docs/guides/whatsapp-evolution.md`, section "Message intake".
+`X-Evolution-Webhook-Secret` header. An ambiguous effective instance name or a failed ownership scan withholds the
+channel and answers opaque `404` (the admin routes answer redacted `409 instance_name_taken` for ambiguity and
+propagate store failures instead). Full behaviour in `docs/guides/whatsapp-evolution.md`, section "Message intake".
 
 ## Matrix Application Service: the routes Synapse calls
 

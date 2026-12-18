@@ -14,7 +14,7 @@ use poph_evolution::{ConfigEvolution, EvolutionClient, EvolutionError};
 use poph_files::{Content, FileError};
 use poph_store::{
     InboundRouting, NewChannelAttachment, NewChannelInboxItem, NewDeviceMessage, Received,
-    ReceivedFromDevice, ReceivedWithMessage, Store, WhatsAppIntegration,
+    ReceivedFromDevice, ReceivedWithMessage, Store, TransitionOutcome, WhatsAppIntegration,
 };
 use poph_types::config::MEDIA_DEFAULT_MAX_FILE_BYTES;
 use poph_types::metrics::{MediaOutcome, MediaUploadSource};
@@ -87,44 +87,27 @@ pub(crate) struct InstanceOwner {
     pub integration: IntegrationId,
 }
 
-fn add_owner(
-    owners: &mut BTreeMap<String, Vec<InstanceOwner>>,
-    name: String,
-    owner: InstanceOwner,
-) {
+type InstanceOwners = BTreeMap<String, Vec<InstanceOwner>>;
+
+fn add_owner(owners: &mut InstanceOwners, name: String, owner: InstanceOwner) {
     let entry = owners.entry(name).or_default();
     if !entry.contains(&owner) {
         entry.push(owner);
     }
 }
 
-fn declared_owner(declared: &[EvolutionChannel], name: &str, owner: InstanceOwner) -> bool {
-    declared.iter().any(|channel| {
-        channel.instance == name
-            && channel.org == owner.org
-            && channel.integration == owner.integration
-    })
+fn only_owner(owners: &InstanceOwners, name: &str) -> Option<InstanceOwner> {
+    let list = owners.get(name)?;
+    (list.len() == 1).then_some(list[0])
 }
 
-fn owned_safely(
-    owners: &BTreeMap<String, Vec<InstanceOwner>>,
-    declared: &[EvolutionChannel],
+fn unique_owner(
+    owners: &InstanceOwners,
     name: &str,
     org: OrgId,
     integration: IntegrationId,
 ) -> bool {
-    let Some(list) = owners.get(name) else {
-        return false;
-    };
-    let target = InstanceOwner { org, integration };
-    if !list.contains(&target) {
-        return false;
-    }
-    if list.len() == 1 {
-        return true;
-    }
-    list.iter()
-        .all(|owner| declared_owner(declared, name, *owner))
+    only_owner(owners, name) == Some(InstanceOwner { org, integration })
 }
 
 pub fn whatsapp_instance_name(configuration: &Value) -> Option<&str> {
@@ -206,22 +189,9 @@ impl WhatsAppResolver {
             .find(|channel| channel.org == org && channel.integration == integration)
     }
 
-    fn whatsapp_rows(&self) -> Vec<WhatsAppIntegration> {
-        match self.store.list_whatsapp_integrations() {
-            Ok(rows) => rows,
-            Err(error) => {
-                tracing::warn!(
-                    target: "poph_server::evolution",
-                    reason = %error,
-                    "could not list WhatsApp integrations from the database"
-                );
-                Vec::new()
-            }
-        }
-    }
-
-    fn instance_owners_by_name(&self) -> BTreeMap<String, Vec<InstanceOwner>> {
-        let mut owners: BTreeMap<String, Vec<InstanceOwner>> = BTreeMap::new();
+    fn scan(&self) -> TransitionOutcome<(InstanceOwners, Vec<WhatsAppIntegration>)> {
+        let rows = self.store.list_whatsapp_integrations()?;
+        let mut owners: InstanceOwners = BTreeMap::new();
         for channel in &self.declared {
             add_owner(
                 &mut owners,
@@ -232,7 +202,7 @@ impl WhatsAppResolver {
                 },
             );
         }
-        for row in self.whatsapp_rows() {
+        for row in &rows {
             let declared = self.declared_for_integration(row.org_id, row.id);
             let name = effective_instance_name(
                 &row.config_json,
@@ -248,28 +218,22 @@ impl WhatsAppResolver {
                 },
             );
         }
-        owners
+        Ok((owners, rows))
     }
 
-    pub(crate) fn instance_owners(&self, name: &str) -> Vec<InstanceOwner> {
-        self.instance_owners_by_name()
-            .remove(name)
-            .unwrap_or_default()
+    pub(crate) fn instance_owners(&self, name: &str) -> TransitionOutcome<Vec<InstanceOwner>> {
+        let (mut owners, _) = self.scan()?;
+        Ok(owners.remove(name).unwrap_or_default())
     }
 
-    pub(crate) fn owns_instance_safely(
+    pub(crate) fn owns_instance_uniquely(
         &self,
         name: &str,
         org: OrgId,
         integration: IntegrationId,
-    ) -> bool {
-        owned_safely(
-            &self.instance_owners_by_name(),
-            &self.declared,
-            name,
-            org,
-            integration,
-        )
+    ) -> TransitionOutcome<bool> {
+        let (owners, _) = self.scan()?;
+        Ok(unique_owner(&owners, name, org, integration))
     }
 
     fn build_channel(
@@ -311,29 +275,32 @@ impl WhatsAppResolver {
 
     pub fn by_instance(&self, org: &str, name: &str) -> Option<EvolutionChannel> {
         let org_id: OrgId = org.parse().ok()?;
-        let owners = self.instance_owners_by_name();
-        let name_owners = owners.get(name)?;
-        let declared_owners: Vec<InstanceOwner> = self
-            .declared
-            .iter()
-            .filter(|channel| channel.instance == name)
-            .map(|channel| InstanceOwner {
-                org: channel.org,
-                integration: channel.integration,
-            })
-            .collect();
+        let (owners, rows) = match self.scan() {
+            Ok(scan) => scan,
+            Err(error) => {
+                tracing::warn!(
+                    target: "poph_server::evolution",
+                    reason = %error,
+                    "could not scan WhatsApp ownership while resolving an inbound webhook"
+                );
+                return None;
+            }
+        };
+        let owner = only_owner(&owners, name)?;
         if let Some(channel) = self
             .declared
             .iter()
             .find(|channel| channel.org == org_id && channel.instance == name)
         {
-            if !name_owners
-                .iter()
-                .all(|owner| declared_owners.contains(owner))
+            if owner
+                != (InstanceOwner {
+                    org: org_id,
+                    integration: channel.integration,
+                })
             {
                 return None;
             }
-            let archived = self.whatsapp_rows().iter().any(|row| {
+            let archived = rows.iter().any(|row| {
                 row.org_id == org_id && row.id == channel.integration && is_archived(&row.status)
             });
             if archived {
@@ -341,10 +308,10 @@ impl WhatsAppResolver {
             }
             return Some(channel.clone());
         }
-        if name_owners.len() != 1 {
+        if owner.org != org_id {
             return None;
         }
-        for row in self.whatsapp_rows() {
+        for row in &rows {
             if row.org_id != org_id || is_archived(&row.status) {
                 continue;
             }
@@ -354,11 +321,8 @@ impl WhatsAppResolver {
                 declared.map(|channel| channel.instance.as_str()),
                 row.id,
             );
-            if effective == name
-                && name_owners[0].org == row.org_id
-                && name_owners[0].integration == row.id
-            {
-                return Some(self.build_channel(&row, declared));
+            if effective == name && row.id == owner.integration {
+                return Some(self.build_channel(row, declared));
             }
         }
         None
@@ -369,11 +333,29 @@ impl WhatsAppResolver {
         org: OrgId,
         integration: IntegrationId,
     ) -> Option<EvolutionChannel> {
-        let owners = self.instance_owners_by_name();
-        for row in self.whatsapp_rows() {
+        match self.by_integration_checked(org, integration) {
+            Ok(channel) => channel,
+            Err(error) => {
+                tracing::warn!(
+                    target: "poph_server::evolution",
+                    reason = %error,
+                    "could not scan WhatsApp ownership while resolving an integration"
+                );
+                None
+            }
+        }
+    }
+
+    pub(crate) fn by_integration_checked(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+    ) -> TransitionOutcome<Option<EvolutionChannel>> {
+        let (owners, rows) = self.scan()?;
+        for row in &rows {
             if row.org_id == org && row.id == integration {
                 if is_archived(&row.status) {
-                    return None;
+                    return Ok(None);
                 }
                 let declared = self.declared_for_integration(org, integration);
                 let effective = effective_instance_name(
@@ -381,22 +363,30 @@ impl WhatsAppResolver {
                     declared.map(|channel| channel.instance.as_str()),
                     row.id,
                 );
-                if !owned_safely(&owners, &self.declared, &effective, org, integration) {
-                    return None;
+                if !unique_owner(&owners, &effective, org, integration) {
+                    return Ok(None);
                 }
-                return Some(self.build_channel(&row, declared));
+                return Ok(Some(self.build_channel(row, declared)));
             }
         }
-        self.declared_for_integration(org, integration)
-            .filter(|channel| {
-                owned_safely(&owners, &self.declared, &channel.instance, org, integration)
-            })
-            .cloned()
+        Ok(self
+            .declared_for_integration(org, integration)
+            .filter(|channel| unique_owner(&owners, &channel.instance, org, integration))
+            .cloned())
     }
 
     pub fn all(&self) -> Vec<EvolutionChannel> {
-        let owners = self.instance_owners_by_name();
-        let rows = self.whatsapp_rows();
+        let (owners, rows) = match self.scan() {
+            Ok(scan) => scan,
+            Err(error) => {
+                tracing::warn!(
+                    target: "poph_server::evolution",
+                    reason = %error,
+                    "could not scan WhatsApp ownership while listing channels"
+                );
+                return Vec::new();
+            }
+        };
         let mut channels = Vec::new();
         let mut emitted: Vec<(OrgId, IntegrationId)> = Vec::new();
         for declared in &self.declared {
@@ -421,13 +411,7 @@ impl WhatsAppResolver {
             emitted.push((row.org_id, row.id));
         }
         channels.retain(|channel| {
-            owned_safely(
-                &owners,
-                &self.declared,
-                &channel.instance,
-                channel.org,
-                channel.integration,
-            )
+            unique_owner(&owners, &channel.instance, channel.org, channel.integration)
         });
         channels
     }
@@ -1183,4 +1167,135 @@ fn unavailable() -> ApiError {
         "unavailable",
         "could not write now; Evolution must resend the delivery",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use poph_store::{NewAgent, NewOrg, Store};
+    use poph_types::AgentId;
+
+    #[test]
+    fn ownership_scan_propagates_store_failure_for_declared_owner() {
+        let folder = std::env::temp_dir().join(format!(
+            "poph-evolution-scan-{}-{}",
+            std::process::id(),
+            AgentId::generate()
+        ));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("test folder");
+        let store = Arc::new(
+            Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
+                .expect("opens the store"),
+        );
+        let org = store
+            .orgs()
+            .create(NewOrg {
+                name: "Org A".to_owned(),
+                slug: "org-a".to_owned(),
+                config_json: String::new(),
+            })
+            .expect("org A")
+            .id;
+        let agent = store
+            .agents()
+            .create(
+                org,
+                NewAgent {
+                    name: "Attendant A".to_owned(),
+                    slug: "attendant-a".to_owned(),
+                    ..NewAgent::default()
+                },
+            )
+            .expect("agent A")
+            .id;
+        let declared_id: IntegrationId = store
+            .create_integration_with_config(
+                org,
+                agent,
+                "whatsapp".to_owned(),
+                "active".to_owned(),
+                json!({}),
+                None,
+            )
+            .expect("declared integration")
+            .id
+            .parse()
+            .expect("declared id");
+        let competitor_org = store
+            .orgs()
+            .create(NewOrg {
+                name: "Org B".to_owned(),
+                slug: "org-b".to_owned(),
+                config_json: String::new(),
+            })
+            .expect("org B")
+            .id;
+        let competitor_agent = store
+            .agents()
+            .create(
+                competitor_org,
+                NewAgent {
+                    name: "Attendant B".to_owned(),
+                    slug: "attendant-b".to_owned(),
+                    ..NewAgent::default()
+                },
+            )
+            .expect("agent B")
+            .id;
+        store
+            .create_integration_with_config(
+                competitor_org,
+                competitor_agent,
+                "whatsapp".to_owned(),
+                "active".to_owned(),
+                json!({"evolution_instance_name": "declared-scan"}),
+                None,
+            )
+            .expect("stored competitor");
+        let connection = rusqlite::Connection::open(store.harness_path()).expect("database");
+        connection
+            .execute(
+                "ALTER TABLE integrations RENAME TO integrations_unavailable",
+                [],
+            )
+            .expect("hide integrations table");
+        drop(connection);
+        drop(store);
+        let store = Arc::new(
+            Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
+                .expect("opens the store again"),
+        );
+        let resolver = WhatsAppResolver::new(
+            Arc::clone(&store),
+            vec![EvolutionChannel {
+                org,
+                instance: "declared-scan".to_owned(),
+                integration: declared_id,
+                secret: None,
+                client: None,
+                attachment_limit: 0,
+            }],
+            None,
+            None,
+            None,
+        );
+        assert!(resolver.instance_owners("declared-scan").is_err());
+        assert!(
+            resolver
+                .owns_instance_uniquely("declared-scan", org, declared_id)
+                .is_err()
+        );
+        assert!(
+            resolver
+                .by_instance(&org.to_string(), "declared-scan")
+                .is_none()
+        );
+        assert!(resolver.by_integration_checked(org, declared_id).is_err());
+        assert!(resolver.by_integration(org, declared_id).is_none());
+        assert!(resolver.all().is_empty());
+        drop(resolver);
+        drop(store);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
 }

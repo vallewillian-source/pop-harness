@@ -6,7 +6,10 @@ use crate::{
     auth::Identity,
     cipher::CipherKey,
     error::{ApiError, id_from_url as parse_path_id},
-    evolution::{WHATSAPP_INSTANCE_FIELD, WHATSAPP_INSTANCE_MAX, effective_instance_name},
+    evolution::{
+        WHATSAPP_INSTANCE_FIELD, WHATSAPP_INSTANCE_MAX, effective_instance_name,
+        whatsapp_instance_name,
+    },
     manifests::{ManifestFailure, validate_object},
     state::ServerState,
 };
@@ -326,21 +329,62 @@ fn set_department(configuration: &mut Value, department: DepartmentId) {
     }
 }
 
-fn whatsapp_configuration(
-    configuration: Option<&Value>,
-    department: Option<DepartmentId>,
-) -> Result<Value, ApiError> {
-    let instance = whatsapp_instance(configuration)?;
+fn whatsapp_configuration_for(instance: Option<&str>, department: Option<DepartmentId>) -> Value {
     match (instance, department) {
-        (Some(instance), Some(department)) => Ok(json!({
+        (Some(instance), Some(department)) => json!({
             WHATSAPP_INSTANCE_FIELD: instance,
             WHATSAPP_DEPARTMENT_FIELD: department.to_string(),
-        })),
-        (Some(instance), None) => Ok(json!({ WHATSAPP_INSTANCE_FIELD: instance })),
+        }),
+        (Some(instance), None) => json!({ WHATSAPP_INSTANCE_FIELD: instance }),
         (None, Some(department)) => {
-            Ok(json!({ WHATSAPP_DEPARTMENT_FIELD: department.to_string() }))
+            json!({ WHATSAPP_DEPARTMENT_FIELD: department.to_string() })
         }
-        (None, None) => Ok(empty_object()),
+        (None, None) => empty_object(),
+    }
+}
+
+enum RequestedInstance {
+    Omitted,
+    Removed,
+    Named(String),
+}
+
+fn requested_instance_update(configuration: Option<&Value>) -> Result<RequestedInstance, ApiError> {
+    let Some(object) = configuration.and_then(Value::as_object) else {
+        return Ok(RequestedInstance::Omitted);
+    };
+    match object.get(WHATSAPP_INSTANCE_FIELD) {
+        None => Ok(RequestedInstance::Omitted),
+        Some(Value::Null) => Ok(RequestedInstance::Removed),
+        Some(_) => whatsapp_instance(configuration)?
+            .map(RequestedInstance::Named)
+            .ok_or_else(|| invalid_instance_name("must be text")),
+    }
+}
+
+fn live_instance_change_conflict() -> ApiError {
+    ApiError::conflict(
+        "disconnect the current Evolution instance before renaming or removing `evolution_instance_name`",
+    )
+    .with_details(json!({ "field": WHATSAPP_INSTANCE_FIELD }))
+}
+
+fn set_explicit_instance(configuration: &mut Value, instance: Option<&str>) {
+    if !configuration.is_object() {
+        *configuration = empty_object();
+    }
+    if let Some(map) = configuration.as_object_mut() {
+        match instance {
+            Some(name) => {
+                map.insert(
+                    WHATSAPP_INSTANCE_FIELD.to_owned(),
+                    Value::String(name.to_owned()),
+                );
+            }
+            None => {
+                map.remove(WHATSAPP_INSTANCE_FIELD);
+            }
+        }
     }
 }
 
@@ -443,7 +487,7 @@ fn check_instance_name(
     }
     let resolver = e.whatsapp_resolver();
     let mut conflict = None;
-    for owner in resolver.instance_owners(name) {
+    for owner in resolver.instance_owners(name)? {
         if Some(owner.integration) == owner_integration {
             continue;
         }
@@ -717,7 +761,7 @@ async fn create_integration(
             )
         }
         None if whatsapp && !sent_secrets(&d.secrets) => (
-            whatsapp_configuration(d.config_json.as_ref(), department)?,
+            whatsapp_configuration_for(instance.as_deref(), department),
             None,
         ),
         None if send => return Err(without_manifest()),
@@ -818,33 +862,58 @@ async fn update_integration(
         return Err(ApiError::invalid("nothing to change"));
     }
     let status = validate_status(d.status)?;
-    let instance = whatsapp_instance(d.config_json.as_ref())?;
     let existing = current_integration(&e.store, org, scope, id)?;
+    let is_whatsapp = whatsapp_kind(&existing.kind);
+    let old_explicit = is_whatsapp
+        .then(|| whatsapp_instance_name(&existing.configuration).map(str::to_owned))
+        .flatten();
+    let mut desired_explicit = old_explicit.clone();
+    let mut provision_instance = None;
+    if is_whatsapp && sent_configuration(&d.config_json) {
+        match requested_instance_update(d.config_json.as_ref())? {
+            RequestedInstance::Omitted => {}
+            RequestedInstance::Removed => desired_explicit = None,
+            RequestedInstance::Named(name) => {
+                desired_explicit = Some(name.clone());
+                provision_instance = Some(name);
+            }
+        }
+        if old_explicit.is_some()
+            && desired_explicit != old_explicit
+            && !existing
+                .connection_state
+                .trim()
+                .eq_ignore_ascii_case("disconnected")
+        {
+            return Err(live_instance_change_conflict());
+        }
+    }
     let current = touches_configuration.then_some(&existing);
     let mut department = None;
-    if let Some(current) = current
-        && whatsapp_kind(&current.kind)
-        && sent_configuration(&d.config_json)
-    {
+    if is_whatsapp && touches_configuration && sent_configuration(&d.config_json) {
         let requested = whatsapp_department(d.config_json.as_ref())?;
-        validate_department(e, org, current.has_assistant, requested)?;
+        validate_department(e, org, existing.has_assistant, requested)?;
         department = requested;
     }
-    if whatsapp_kind(&existing.kind) && instance.is_none() {
+    if is_whatsapp {
         let declared = e
             .evolution_channel_for_integration(org, id)
             .map(|channel| channel.instance.as_str());
-        if touches_configuration {
-            let prospective = effective_instance_name(&empty_object(), declared, id);
+        let current_name = effective_instance_name(&existing.configuration, declared, id);
+        if !e
+            .whatsapp_resolver()
+            .owns_instance_uniquely(&current_name, org, id)?
+        {
+            return Err(instance_name_conflict(&current_name));
+        }
+        if touches_configuration
+            && sent_configuration(&d.config_json)
+            && provision_instance.is_none()
+        {
+            let prospective = desired_explicit
+                .clone()
+                .unwrap_or_else(|| effective_instance_name(&empty_object(), declared, id));
             check_instance_name(e, org, &prospective, Some(id))?;
-        } else {
-            let current_name = effective_instance_name(&existing.configuration, declared, id);
-            if !e
-                .whatsapp_resolver()
-                .owns_instance_safely(&current_name, org, id)
-            {
-                return Err(instance_name_conflict(&current_name));
-            }
         }
     }
     let prepared = match current {
@@ -855,13 +924,26 @@ async fn update_integration(
                     Some(new) => Some(merge_secrets(e, new, current.encrypted_secrets.as_deref())?),
                 };
                 let mut prepared = prepare(e, &manifest, d.config_json.as_ref(), secrets)?;
-                if whatsapp_kind(&current.kind) {
+                if is_whatsapp && sent_configuration(&d.config_json) {
                     apply_department(&mut prepared.configuration, department);
+                    match prepared.configuration.as_mut() {
+                        Some(configuration) => {
+                            set_explicit_instance(configuration, desired_explicit.as_deref())
+                        }
+                        None => {
+                            let mut configuration = empty_object();
+                            set_explicit_instance(&mut configuration, desired_explicit.as_deref());
+                            prepared.configuration = Some(configuration);
+                        }
+                    }
                 }
                 Some(prepared)
             }
-            None if whatsapp_kind(&current.kind) && !sent_secrets(&d.secrets) => Some(Prepared {
-                configuration: Some(whatsapp_configuration(d.config_json.as_ref(), department)?),
+            None if is_whatsapp && !sent_secrets(&d.secrets) => Some(Prepared {
+                configuration: Some(whatsapp_configuration_for(
+                    desired_explicit.as_deref(),
+                    department,
+                )),
                 secrets: None,
             }),
             None => return Err(without_manifest()),
@@ -869,11 +951,9 @@ async fn update_integration(
         None => None,
     };
     let mut name_guard = None;
-    if let Some(instance) = instance.as_deref() {
-        if current.is_some_and(|current| whatsapp_kind(&current.kind)) {
-            name_guard = Some(instance_name_lock().lock().await);
-            check_instance_name(e, org, instance, Some(id))?;
-        }
+    if let Some(instance) = provision_instance.as_deref() {
+        name_guard = Some(instance_name_lock().lock().await);
+        check_instance_name(e, org, instance, Some(id))?;
         provision_whatsapp(e, instance).await?;
     }
     let (configuration, secrets) = match prepared {
@@ -955,9 +1035,19 @@ async fn remove_evolution(
         if declared_shares {
             evolution_outcome = Some("skipped_declared");
         } else {
-            let client = e
-                .whatsapp_resolver()
-                .by_integration(org, id)
+            let resolved = match e.whatsapp_resolver().by_integration_checked(org, id) {
+                Ok(channel) => channel,
+                Err(error) => {
+                    tracing::warn!(
+                        target: "poph_server::integrations",
+                        instance = %instance,
+                        reason = %error,
+                        "could not scan WhatsApp ownership while deleting the integration"
+                    );
+                    return Some("failed");
+                }
+            };
+            let client = resolved
                 .filter(|channel| channel.instance == instance)
                 .and_then(|channel| channel.client)
                 .filter(|client| client.instance() == instance)
@@ -1014,11 +1104,9 @@ async fn delete_integration(
             .evolution_channels
             .iter()
             .any(|channel| channel.instance == instance);
-        if !declared_shares
-            && !e
-                .whatsapp_resolver()
-                .owns_instance_safely(&instance, org, id)
-        {
+        let owners = e.whatsapp_resolver().instance_owners(&instance)?;
+        let unique = owners.len() == 1 && owners[0].org == org && owners[0].integration == id;
+        if !declared_shares && !unique {
             return Err(instance_name_conflict(&instance));
         }
     }
