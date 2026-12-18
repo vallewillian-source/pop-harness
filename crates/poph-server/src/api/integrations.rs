@@ -378,19 +378,51 @@ fn existing_instance_conflict() -> ApiError {
     .with_details(json!({ "field": WHATSAPP_INSTANCE_FIELD }))
 }
 
-fn whatsapp_update_guards(
-    e: &ServerState,
+struct WhatsappUpdateCheck<'a> {
     org: OrgId,
     id: IntegrationId,
-    existing: &AdminIntegration,
-    desired_explicit: Option<&str>,
+    existing: &'a AdminIntegration,
+    desired_explicit: Option<&'a str>,
     send_configuration: bool,
     check_prospective: bool,
+    version: u64,
+    initial_effective: Option<&'a str>,
+}
+
+fn whatsapp_update_guards(
+    e: &ServerState,
+    check: WhatsappUpdateCheck<'_>,
 ) -> Result<bool, ApiError> {
+    let WhatsappUpdateCheck {
+        org,
+        id,
+        existing,
+        desired_explicit,
+        send_configuration,
+        check_prospective,
+        version,
+        initial_effective,
+    } = check;
+    if existing.version != version {
+        return Err(ApiError::version_conflict(
+            "integration",
+            &id.to_string(),
+            version,
+            existing.version,
+        ));
+    }
     let declared = e
         .evolution_channel_for_integration(org, id)
         .map(|channel| channel.instance.as_str());
     let current_name = effective_instance_name(&existing.configuration, declared, id);
+    if initial_effective.is_some_and(|initial| current_name != initial) {
+        return Err(ApiError::version_conflict(
+            "integration",
+            &id.to_string(),
+            version,
+            existing.version,
+        ));
+    }
     if !e
         .whatsapp_resolver()
         .owns_instance_uniquely(&current_name, org, id)?
@@ -941,6 +973,14 @@ async fn update_integration(
     }
     let status = validate_status(d.status)?;
     let existing = current_integration(&e.store, org, scope, id)?;
+    if existing.version != version {
+        return Err(ApiError::version_conflict(
+            "integration",
+            &id.to_string(),
+            version,
+            existing.version,
+        ));
+    }
     let is_whatsapp = whatsapp_kind(&existing.kind);
     let old_explicit = is_whatsapp
         .then(|| whatsapp_instance_name(&existing.configuration).map(str::to_owned))
@@ -1047,12 +1087,16 @@ async fn update_integration(
             let fresh = current_integration(&e.store, org, scope, id)?;
             whatsapp_update_guards(
                 e,
-                org,
-                id,
-                &fresh,
-                desired_explicit.as_deref(),
-                send_configuration,
-                false,
+                WhatsappUpdateCheck {
+                    org,
+                    id,
+                    existing: &fresh,
+                    desired_explicit: desired_explicit.as_deref(),
+                    send_configuration,
+                    check_prospective: false,
+                    version,
+                    initial_effective: current_effective.as_deref(),
+                },
             )?;
             drop(pre_guard);
         }
@@ -1065,12 +1109,16 @@ async fn update_integration(
         let fresh = current_integration(&e.store, org, scope, id)?;
         require_disconnect = whatsapp_update_guards(
             e,
-            org,
-            id,
-            &fresh,
-            desired_explicit.as_deref(),
-            send_configuration,
-            true,
+            WhatsappUpdateCheck {
+                org,
+                id,
+                existing: &fresh,
+                desired_explicit: desired_explicit.as_deref(),
+                send_configuration,
+                check_prospective: true,
+                version,
+                initial_effective: current_effective.as_deref(),
+            },
         )?;
     }
     let (configuration, secrets) = match prepared {

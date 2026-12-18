@@ -12,6 +12,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use poph_evolution::webhook::SECRET_HEADER;
+use poph_server::CipherKey;
 use poph_server::ServerState;
 use poph_server::evolution::{EvolutionChannel, EvolutionRuntime};
 use poph_store::{
@@ -101,6 +102,7 @@ struct EvoState {
     state_override: Option<String>,
     fail_state: bool,
     webhook_requests: usize,
+    webhook_instances: Vec<String>,
 }
 
 type GateSignal = Arc<tokio::sync::Notify>;
@@ -335,10 +337,11 @@ async fn apply_settings(Path(_instance): Path<String>) -> (StatusCode, Json<Valu
 
 async fn set_webhook(
     State(evo): State<FakeEvolution>,
-    Path(_instance): Path<String>,
+    Path(instance): Path<String>,
 ) -> (StatusCode, Json<Value>) {
     evo.with(|state| {
         state.webhook_requests += 1;
+        state.webhook_instances.push(instance);
         (StatusCode::OK, Json(json!({"status": "SUCCESS"})))
     })
 }
@@ -393,6 +396,7 @@ struct Scenario {
     declared: Vec<(OrgId, IntegrationId, String)>,
     config: HarnessConfig,
     evolution_url: String,
+    cipher: Option<CipherKey>,
     evo: FakeEvolution,
     disable: Option<oneshot::Sender<()>>,
 }
@@ -406,15 +410,31 @@ enum Declaration {
 
 impl Scenario {
     async fn new(label: &str) -> Self {
-        Self::new_inner(label, None, false).await
+        Self::new_inner(label, None, false, false).await
+    }
+
+    async fn new_with_webhook(label: &str) -> Self {
+        Self::new_inner(label, None, false, true).await
     }
 
     async fn new_with_shared_declaration(label: &str, shared: &str) -> Self {
-        Self::new_inner(label, Some(Declaration::Shared(shared.to_owned())), false).await
+        Self::new_inner(
+            label,
+            Some(Declaration::Shared(shared.to_owned())),
+            false,
+            false,
+        )
+        .await
     }
 
     async fn new_with_declared(label: &str, name: &str) -> Self {
-        Self::new_inner(label, Some(Declaration::Single(name.to_owned())), false).await
+        Self::new_inner(
+            label,
+            Some(Declaration::Single(name.to_owned())),
+            false,
+            false,
+        )
+        .await
     }
 
     async fn new_with_declared_secret(label: &str, name: &str, secret: &str) -> Self {
@@ -422,22 +442,30 @@ impl Scenario {
             label,
             Some(Declaration::Secret(name.to_owned(), secret.to_owned())),
             false,
+            false,
         )
         .await
     }
 
     async fn new_with_foreign_declaration(label: &str, name: &str) -> Self {
-        Self::new_inner(label, Some(Declaration::Foreign(name.to_owned())), false).await
+        Self::new_inner(
+            label,
+            Some(Declaration::Foreign(name.to_owned())),
+            false,
+            false,
+        )
+        .await
     }
 
     async fn new_with_whatsapp_manifest(label: &str) -> Self {
-        Self::new_inner(label, None, true).await
+        Self::new_inner(label, None, true, false).await
     }
 
     async fn new_inner(
         label: &str,
         declaration: Option<Declaration>,
         whatsapp_manifest: bool,
+        webhook: bool,
     ) -> Self {
         let stamp = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
@@ -466,7 +494,7 @@ impl Scenario {
         }];
         config.evolution = Some(EvolutionConfig {
             url_base: url.clone(),
-            webhook_base_url: None,
+            webhook_base_url: webhook.then(|| "http://harness.test".to_owned()),
             instances: Vec::new(),
         });
         config.plugins.integrations.push(DeclaredPlugin {
@@ -477,6 +505,7 @@ impl Scenario {
         config.validate().expect("valid configuration");
         let stored_config = config.clone();
         let evolution_url = url.clone();
+        let cipher = webhook.then(|| CipherKey::derive("csa04-fix8-cipher").expect("cipher key"));
 
         let store = Arc::new(Store::open(&config).expect("opens the database"));
         let org_a = store
@@ -585,6 +614,9 @@ impl Scenario {
                 EvolutionRuntime::new(url, Secret::new(EVO_KEY.to_owned()))
                     .expect("evolution runtime"),
             );
+        if let Some(key) = &cipher {
+            state = state.with_encryption_key(Some(key.clone()));
+        }
         let mut declared = Vec::new();
         if let Some(declaration) = declaration {
             let (name, targets, secret) = match declaration {
@@ -657,6 +689,7 @@ impl Scenario {
             declared,
             config: stored_config,
             evolution_url,
+            cipher,
             evo,
             disable: Some(disable),
         };
@@ -676,6 +709,9 @@ impl Scenario {
                 EvolutionRuntime::new(self.evolution_url.clone(), Secret::new(EVO_KEY.to_owned()))
                     .expect("evolution runtime"),
             );
+        }
+        if let Some(key) = &self.cipher {
+            state = state.with_encryption_key(Some(key.clone()));
         }
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -809,6 +845,42 @@ async fn spawned_delete(client: Client, url: String, token: String) -> (StatusCo
         .send()
         .await
         .expect("integration delete");
+    let status = response.status();
+    let raw = response.text().await.unwrap_or_default();
+    (status, raw)
+}
+
+async fn spawned_post(
+    client: Client,
+    url: String,
+    token: String,
+    body: Value,
+) -> (StatusCode, String) {
+    let response = client
+        .post(url)
+        .bearer_auth(token)
+        .json(&body)
+        .send()
+        .await
+        .expect("integration post");
+    let status = response.status();
+    let raw = response.text().await.unwrap_or_default();
+    (status, raw)
+}
+
+async fn spawned_qr(
+    client: Client,
+    url: String,
+    token: String,
+    version: u64,
+) -> (StatusCode, String) {
+    let response = client
+        .post(url)
+        .bearer_auth(token)
+        .header("If-Match", version.to_string())
+        .send()
+        .await
+        .expect("qrcode request");
     let status = response.status();
     let raw = response.text().await.unwrap_or_default();
     (status, raw)
@@ -4513,8 +4585,29 @@ async fn empty_pairing_with_provider_open_blocks_release_and_adoption() {
 
 #[tokio::test]
 async fn offline_runtime_refuses_deferred_explicit_name_across_restart() {
-    let mut c = Scenario::new("offline-restart").await;
+    let mut c = Scenario::new_with_webhook("offline-restart").await;
     let name = "offline-open-x";
+    let control = "offline-control";
+    let control_created = c
+        .ask(
+            Method::POST,
+            &c.org_integrations(c.org_a),
+            &c.token_a,
+            Some(json!({
+                "kind": "whatsapp",
+                "status": "active",
+                "agent_id": c.agent_a.to_string(),
+                "config_json": {"evolution_instance_name": control},
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(
+        control_created.status,
+        StatusCode::CREATED,
+        "{}",
+        control_created.raw
+    );
     let created = c
         .ask(
             Method::POST,
@@ -4584,6 +4677,13 @@ async fn offline_runtime_refuses_deferred_explicit_name_across_restart() {
     let before = evolution_calls(&c);
     let fetch_before = c.evo.read(|state| state.fetch_requests);
     let webhook_before = c.evo.read(|state| state.webhook_requests);
+    let webhook_registered_before = c.evo.read(|state| {
+        state
+            .webhook_instances
+            .iter()
+            .filter(|instance| instance.as_str() == name)
+            .count()
+    });
     let refused = c
         .ask(
             Method::POST,
@@ -4621,16 +4721,53 @@ async fn offline_runtime_refuses_deferred_explicit_name_across_restart() {
     assert!(listed.body["items"].as_array().expect("items").is_empty());
 
     c.restart(true).await;
-    tokio::time::sleep(Duration::from_millis(250)).await;
+    let started = Instant::now();
+    loop {
+        if c.evo.read(|state| {
+            state
+                .webhook_instances
+                .iter()
+                .any(|instance| instance == control)
+        }) {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "the eligible control channel webhook did not register on restart"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let after_restart = evolution_calls(&c);
     assert_eq!(
-        evolution_calls(&c),
-        before,
+        (
+            after_restart.0,
+            after_restart.1,
+            after_restart.2,
+            after_restart.3,
+            after_restart.5,
+            after_restart.6,
+            after_restart.7
+        ),
+        (
+            before.0, before.1, before.2, before.3, before.5, before.6, before.7
+        ),
         "runtime restart did not reconcile the unowned name"
     );
     assert_eq!(
         c.evo.read(|state| state.webhook_requests),
-        webhook_before,
-        "no webhook was registered for the refused deferred name"
+        webhook_before + 1,
+        "only the eligible control channel registered its webhook"
+    );
+    assert_eq!(
+        c.evo.read(|state| {
+            state
+                .webhook_instances
+                .iter()
+                .filter(|instance| instance.as_str() == name)
+                .count()
+        }),
+        webhook_registered_before,
+        "the refused deferred name was not registered on restart"
     );
     assert_eq!(
         c.evo.read(|state| state.fetch_requests),
@@ -4812,6 +4949,18 @@ async fn existing_instance_verification_errors_are_redacted_conflict() {
 async fn unchanged_explicit_name_patch_skips_provisioning() {
     let c = Scenario::new("unchanged-name").await;
     let name = "unchanged-x";
+    let new_department = c
+        .store
+        .departments()
+        .create(
+            c.org_a,
+            NewDepartment {
+                name: "Sales".to_owned(),
+                description: String::new(),
+            },
+        )
+        .expect("new department")
+        .id;
     let created = c
         .ask(
             Method::POST,
@@ -4865,7 +5014,7 @@ async fn unchanged_explicit_name_patch_skips_provisioning() {
             Some(json!({
                 "config_json": {
                     "evolution_instance_name": name,
-                    "department_id": c.department_a.to_string(),
+                    "department_id": new_department.to_string(),
                 },
             })),
             Some(1),
@@ -4879,7 +5028,7 @@ async fn unchanged_explicit_name_patch_skips_provisioning() {
     );
     assert_eq!(
         edited.body["configuration"]["department_id"],
-        c.department_a.to_string()
+        new_department.to_string()
     );
     assert_eq!(edited.body["connection_state"], "connected");
     assert_eq!(evolution_calls(&c), before);
@@ -5126,4 +5275,245 @@ async fn waiting_rename_with_failed_pairing_reply_is_rejected() {
         .await;
     assert_eq!(state.status, StatusCode::OK, "{}", state.raw);
     assert_eq!(state.body["connection_state"], "disconnected");
+}
+
+async fn assert_premature_binding_rejected(label: &str, include_instance_name: bool) {
+    let c = Scenario::new(label).await;
+    let name = "premature-x";
+    let first_hold = "premature-hold-one";
+    let second_hold = "premature-hold-two";
+    let created = c
+        .ask(
+            Method::POST,
+            &c.org_integrations(c.org_a),
+            &c.token_a,
+            Some(json!({
+                "kind": "whatsapp",
+                "status": "active",
+                "agent_id": null,
+                "config_json": {
+                    "evolution_instance_name": name,
+                    "department_id": c.department_a.to_string(),
+                },
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.raw);
+    let id: IntegrationId = created.body["id"]
+        .as_str()
+        .expect("integration id")
+        .parse()
+        .expect("integration id");
+    let first = c
+        .ask(
+            Method::POST,
+            &c.org_integrations(c.org_a),
+            &c.token_a,
+            Some(json!({
+                "kind": "whatsapp",
+                "status": "active",
+                "agent_id": c.agent_a.to_string(),
+                "config_json": {"evolution_instance_name": first_hold},
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(first.status, StatusCode::CREATED, "{}", first.raw);
+    let first_id: IntegrationId = first.body["id"]
+        .as_str()
+        .expect("integration id")
+        .parse()
+        .expect("integration id");
+    let second = c
+        .ask(
+            Method::POST,
+            &c.org_integrations(c.org_a),
+            &c.token_a,
+            Some(json!({
+                "kind": "whatsapp",
+                "status": "active",
+                "agent_id": c.agent_a.to_string(),
+                "config_json": {"evolution_instance_name": second_hold},
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(second.status, StatusCode::CREATED, "{}", second.raw);
+    let second_id: IntegrationId = second.body["id"]
+        .as_str()
+        .expect("integration id")
+        .parse()
+        .expect("integration id");
+
+    let (first_entered, first_release) = c.evo.block_next_connect(first_hold);
+    let first_qr_url = format!("{}{}", c.base, c.org_whatsapp(c.org_a, first_id, "qrcode"));
+    let first_qr = tokio::spawn(spawned_qr(
+        c.client.clone(),
+        first_qr_url,
+        c.token_a.clone(),
+        1,
+    ));
+    first_entered.notified().await;
+
+    let removal = tokio::spawn(spawned_patch(
+        c.client.clone(),
+        format!("{}{}", c.base, c.org_integration(c.org_a, id)),
+        c.token_a.clone(),
+        json!({
+            "config_json": {
+                "evolution_instance_name": null,
+                "department_id": c.department_a.to_string(),
+            },
+        }),
+        1,
+    ));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    let (second_entered, second_release) = c.evo.block_next_connect(second_hold);
+    let second_qr_url = format!("{}{}", c.base, c.org_whatsapp(c.org_a, second_id, "qrcode"));
+    let second_qr = tokio::spawn(spawned_qr(
+        c.client.clone(),
+        second_qr_url,
+        c.token_a.clone(),
+        1,
+    ));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let retained = if include_instance_name {
+        json!({
+            "config_json": {
+                "evolution_instance_name": name,
+                "department_id": c.department_a.to_string(),
+            },
+        })
+    } else {
+        json!({
+            "config_json": {"department_id": c.department_a.to_string()},
+        })
+    };
+    let premature = tokio::spawn(spawned_patch(
+        c.client.clone(),
+        format!("{}{}", c.base, c.org_integration(c.org_a, id)),
+        c.token_a.clone(),
+        retained,
+        2,
+    ));
+
+    let (premature_status, premature_raw) = tokio::time::timeout(Duration::from_secs(2), premature)
+        .await
+        .expect("the premature edit is rejected without waiting for the released binding")
+        .expect("premature patch task");
+    assert_eq!(
+        premature_status,
+        StatusCode::PRECONDITION_FAILED,
+        "{premature_raw}"
+    );
+    let premature_body: Value = serde_json::from_str(&premature_raw).unwrap_or(Value::Null);
+    assert_eq!(code(&premature_body), "version_conflict");
+
+    first_release.notify_one();
+    let (first_status, first_raw) = first_qr.await.expect("first qr task");
+    assert_eq!(first_status, StatusCode::OK, "{first_raw}");
+    let (removal_status, removal_raw) = tokio::time::timeout(Duration::from_secs(5), removal)
+        .await
+        .expect("removal queued before the second pairing")
+        .expect("removal task");
+    assert_eq!(removal_status, StatusCode::OK, "{removal_raw}");
+    let removal_body: Value = serde_json::from_str(&removal_raw).unwrap_or(Value::Null);
+    assert_eq!(removal_body["version"], 2);
+    assert!(
+        removal_body["configuration"]
+            .get("evolution_instance_name")
+            .is_none(),
+        "{removal_raw}"
+    );
+    second_entered.notified().await;
+
+    let (create_entered, create_release) = c.evo.block_next_create(name);
+    let claim = tokio::spawn(spawned_post(
+        c.client.clone(),
+        format!("{}{}", c.base, c.org_integrations(c.org_b)),
+        c.token_b.clone(),
+        json!({
+            "kind": "whatsapp",
+            "status": "active",
+            "agent_id": c.agent_b.to_string(),
+            "config_json": {"evolution_instance_name": name},
+        }),
+    ));
+    create_entered.notified().await;
+
+    second_release.notify_one();
+    let (second_status, second_raw) = second_qr.await.expect("second qr task");
+    assert_eq!(second_status, StatusCode::OK, "{second_raw}");
+
+    create_release.notify_one();
+    let (claim_status, claim_raw) = claim.await.expect("claim task");
+    assert_eq!(claim_status, StatusCode::CREATED, "{claim_raw}");
+    let claim_body: Value = serde_json::from_str(&claim_raw).unwrap_or(Value::Null);
+    assert_eq!(claim_body["configuration"]["evolution_instance_name"], name);
+    let claim_id: IntegrationId = claim_body["id"]
+        .as_str()
+        .expect("integration id")
+        .parse()
+        .expect("integration id");
+
+    let shown = c
+        .ask(
+            Method::GET,
+            &c.org_integration(c.org_a, id),
+            &c.token_a,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(shown.status, StatusCode::OK, "{}", shown.raw);
+    assert_eq!(shown.body["version"], 2);
+    assert!(
+        shown.body["configuration"]
+            .get("evolution_instance_name")
+            .is_none(),
+        "{}",
+        shown.raw
+    );
+    assert_eq!(
+        shown.body["configuration"]["department_id"],
+        c.department_a.to_string()
+    );
+    let rows = c
+        .store
+        .list_whatsapp_integrations()
+        .expect("lists whatsapp rows");
+    let named_owners = rows
+        .iter()
+        .filter(|row| {
+            row.config_json
+                .get("evolution_instance_name")
+                .and_then(Value::as_str)
+                == Some(name)
+        })
+        .count();
+    assert_eq!(named_owners, 1, "exactly the new owner holds the name");
+    let claim_state = c
+        .ask(
+            Method::GET,
+            &c.org_whatsapp(c.org_b, claim_id, "state"),
+            &c.token_b,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(claim_state.status, StatusCode::OK, "{}", claim_state.raw);
+    assert_eq!(claim_state.body["connection_state"], "disconnected");
+}
+
+#[tokio::test]
+async fn premature_same_name_patch_does_not_restore_released_binding() {
+    assert_premature_binding_rejected("premature-same-name", true).await;
+}
+
+#[tokio::test]
+async fn premature_omitted_name_patch_does_not_restore_released_binding() {
+    assert_premature_binding_rejected("premature-omitted-name", false).await;
 }
