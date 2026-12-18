@@ -5,8 +5,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use poph_store::{
-    Conversation, Direction, NewAgent, NewChannelAttachment, NewChannelInboxItem, NewConversation,
-    NewMessage, NewOrg, NewOutboxItem, Org, OrgEvent, Origin, Role, Store,
+    Conversation, ConversationStatus, Direction, NewAgent, NewChannelAttachment,
+    NewChannelInboxItem, NewConversation, NewMessage, NewOrg, NewOutboxItem, Org, OrgEvent, Origin,
+    Role, Store, StoreError,
 };
 use poph_types::{AgentId, ConversationId, IntegrationId, OrgId, TurnId};
 use serde_json::Value;
@@ -704,6 +705,217 @@ fn test_customer_and_agent_writes_publish_independently() {
             "message.created",
             "conversation.updated",
         ]
+    );
+}
+
+#[test]
+fn agent_reply_replay_after_admin_close_is_a_no_op() {
+    let c = Scenario::new("agent-replay-closed");
+    let (org, agent) = c.org_and_agent("agent-replay-closed");
+    let conversation = c.conversation(&org, agent, "test");
+    c.advance();
+    let turn = c
+        .store()
+        .turns()
+        .start(org.id, conversation.id, Some(agent))
+        .expect("starts the turn");
+    let (message, item) = c
+        .store()
+        .messages()
+        .write_with_output(
+            org.id,
+            agent_reply(conversation.id, turn.id, "agent reply"),
+            text_output(conversation.id, turn.id, "agent reply"),
+        )
+        .expect("writes the agent reply");
+    c.advance();
+    c.close_by_admin(&org, &conversation);
+    let after_close = c.last_seq(org.id);
+    c.advance();
+
+    let (replayed_message, replayed_item) = c
+        .store()
+        .messages()
+        .write_with_output(
+            org.id,
+            agent_reply(conversation.id, turn.id, "agent reply"),
+            text_output(conversation.id, turn.id, "agent reply"),
+        )
+        .expect("replays the agent reply");
+
+    assert_eq!(replayed_item.id, item.id);
+    assert_eq!(replayed_message.id, message.id);
+    assert_eq!(
+        c.store()
+            .messages()
+            .count_rows(org.id, conversation.id)
+            .expect("counts messages"),
+        1
+    );
+    assert_eq!(
+        c.store()
+            .outbox()
+            .count_turn(org.id, turn.id)
+            .expect("counts outbox"),
+        1
+    );
+    assert_eq!(
+        c.store()
+            .conversations()
+            .get(org.id, conversation.id)
+            .expect("reads the conversation")
+            .status,
+        ConversationStatus::Closed
+    );
+    assert!(
+        c.events_since(org.id, after_close, conversation.id)
+            .is_empty()
+    );
+}
+
+#[test]
+fn agent_reply_replay_while_open_is_a_no_op() {
+    let c = Scenario::new("agent-replay-open");
+    let (org, agent) = c.org_and_agent("agent-replay-open");
+    let conversation = c.conversation(&org, agent, "test");
+    c.advance();
+    let turn = c
+        .store()
+        .turns()
+        .start(org.id, conversation.id, Some(agent))
+        .expect("starts the turn");
+    let (message, item) = c
+        .store()
+        .messages()
+        .write_with_output(
+            org.id,
+            agent_reply(conversation.id, turn.id, "agent reply"),
+            text_output(conversation.id, turn.id, "agent reply"),
+        )
+        .expect("writes the agent reply");
+    let after_write = c.last_seq(org.id);
+    c.advance();
+
+    let (replayed_message, replayed_item) = c
+        .store()
+        .messages()
+        .write_with_output(
+            org.id,
+            agent_reply(conversation.id, turn.id, "agent reply"),
+            text_output(conversation.id, turn.id, "agent reply"),
+        )
+        .expect("replays the agent reply");
+
+    assert_eq!(replayed_item.id, item.id);
+    assert_eq!(replayed_message.id, message.id);
+    assert_eq!(
+        c.store()
+            .messages()
+            .count_rows(org.id, conversation.id)
+            .expect("counts messages"),
+        1
+    );
+    assert_eq!(
+        c.store()
+            .conversations()
+            .get(org.id, conversation.id)
+            .expect("reads the conversation")
+            .status,
+        ConversationStatus::Open
+    );
+    assert!(
+        c.events_since(org.id, after_write, conversation.id)
+            .is_empty()
+    );
+}
+
+#[test]
+fn foreign_org_turn_and_seq_fails_without_returning_other_org_outbox() {
+    let c = Scenario::new("foreign-turn-scope");
+    let (org_a, agent_a) = c.org_and_agent("foreign-a");
+    let (org_b, agent_b) = c.org_and_agent("foreign-b");
+    let conversation_a = c.conversation(&org_a, agent_a, "test");
+    let conversation_b = c.conversation(&org_b, agent_b, "test");
+    let turn = c
+        .store()
+        .turns()
+        .start(org_a.id, conversation_a.id, Some(agent_a))
+        .expect("starts the turn");
+    let (_message_a, item_a) = c
+        .store()
+        .messages()
+        .write_with_output(
+            org_a.id,
+            agent_reply(conversation_a.id, turn.id, "agent reply"),
+            text_output(conversation_a.id, turn.id, "agent reply"),
+        )
+        .expect("writes the agent reply");
+    let after_a = c.last_seq(org_a.id);
+    let after_b = c.last_seq(org_b.id);
+
+    let error = c
+        .store()
+        .messages()
+        .write_with_output(
+            org_b.id,
+            agent_reply(conversation_b.id, turn.id, "agent reply"),
+            text_output(conversation_b.id, turn.id, "agent reply"),
+        )
+        .expect_err("a foreign org turn and seq must fail");
+    assert!(matches!(error, StoreError::Internal(_)));
+
+    assert_eq!(
+        c.store()
+            .messages()
+            .count_rows(org_b.id, conversation_b.id)
+            .expect("counts messages"),
+        0
+    );
+    assert!(
+        c.store()
+            .outbox()
+            .list_pending(org_b.id, 10)
+            .expect("lists pending")
+            .is_empty()
+    );
+    assert!(
+        c.events_since(org_b.id, after_b, conversation_b.id)
+            .is_empty()
+    );
+    assert!(
+        c.events_since(org_a.id, after_a, conversation_a.id)
+            .is_empty()
+    );
+    let pending_a = c
+        .store()
+        .outbox()
+        .list_pending(org_a.id, 10)
+        .expect("lists pending");
+    assert_eq!(pending_a.len(), 1);
+    assert_eq!(pending_a[0].id, item_a.id);
+    assert_eq!(pending_a[0].org_id, org_a.id);
+
+    let conversation_a2 = c.conversation(&org_a, agent_a, "test");
+    let error = c
+        .store()
+        .messages()
+        .write_with_output(
+            org_a.id,
+            agent_reply(conversation_a2.id, turn.id, "agent reply"),
+            text_output(conversation_a2.id, turn.id, "agent reply"),
+        )
+        .expect_err("a foreign conversation turn and seq must fail");
+    assert!(matches!(error, StoreError::Internal(_)));
+    assert_eq!(
+        c.store()
+            .messages()
+            .count_rows(org_a.id, conversation_a2.id)
+            .expect("counts messages"),
+        0
+    );
+    assert!(
+        c.events_since(org_a.id, after_a, conversation_a2.id)
+            .is_empty()
     );
 }
 

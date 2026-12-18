@@ -398,6 +398,38 @@ impl Messages<'_> {
             }
             let conversation = conversation_id.to_string();
             let text_turn = output_turn.to_string();
+            let existing = conn
+                .query_row(
+                    &format!(
+                        "SELECT {COLUMNS_OUTPUT}, message_id FROM outbox
+                          WHERE org_id = ?1 AND conversation_id = ?2 AND turn_id = ?3 AND seq = ?4"
+                    ),
+                    params![&text_org, &conversation, &text_turn, i64::from(seq)],
+                    |row| Ok((output_row(row)?, row.get::<_, Option<String>>(12)?)),
+                )
+                .optional()
+                .map_err(StoreError::from)?;
+            if let Some((item, message_id)) = existing {
+                let message = match message_id {
+                    Some(message_id) => conn
+                        .query_row(
+                            &format!(
+                                "SELECT {COLUMNS} FROM messages
+                                  WHERE org_id = ?1 AND conversation_id = ?2 AND id = ?3"
+                            ),
+                            params![&text_org, &conversation, &message_id],
+                            row,
+                        )
+                        .optional()
+                        .map_err(StoreError::from)?,
+                    None => None,
+                };
+                return message.map(|message| (message, item)).ok_or_else(|| {
+                    StoreError::Internal(
+                        "the outbox item already exists, but its message was not found".to_owned(),
+                    )
+                });
+            }
             let message_inserted = conn
                 .execute(
                     "INSERT OR IGNORE INTO messages
@@ -443,8 +475,11 @@ impl Messages<'_> {
 
             let item = if inseriu == 0 {
                 conn.query_row(
-                    &format!("SELECT {COLUMNS_OUTPUT} FROM outbox WHERE turn_id = ?1 AND seq = ?2"),
-                    params![&text_turn, i64::from(seq)],
+                    &format!(
+                        "SELECT {COLUMNS_OUTPUT} FROM outbox
+                          WHERE org_id = ?1 AND conversation_id = ?2 AND turn_id = ?3 AND seq = ?4"
+                    ),
+                    params![&text_org, &conversation, &text_turn, i64::from(seq)],
                     output_row,
                 )
                 .optional()
