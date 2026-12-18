@@ -670,7 +670,7 @@ function ConnectionRow({
                             <SofaTag tier="default">{t("channels.noAssistant")}</SofaTag>
                         )}
                         {connection.department !== null && (
-                            <span className="poph-ch-card__hint">
+                            <span className="poph-ch-card__connection-department">
                                 {t("channels.departmentLabel", {
                                     department: connection.department.name,
                                 })}
@@ -678,7 +678,7 @@ function ConnectionRow({
                         )}
                     </div>
                 </div>
-                {compact ? (
+                {compact && (
                     <SofaMenu
                         align="end"
                         label={t("channels.columnActions")}
@@ -692,57 +692,58 @@ function ConnectionRow({
                             </SofaIconButton>
                         }
                     />
-                ) : (
-                    <div className="poph-ch-card__connection-actions">
-                        {pending ? (
-                            <>
+                )}
+            </div>
+            {!compact && (
+                <div className="poph-ch-card__connection-actions">
+                    {pending ? (
+                        <>
+                            <SofaButton
+                                variant="primary"
+                                size="sm"
+                                onClick={() => onReconnect(connection)}
+                            >
+                                {t("channels.continueConnection")}
+                            </SofaButton>
+                            <SofaButton
+                                variant="subtle"
+                                size="sm"
+                                onClick={() => onDiscard(connection)}
+                            >
+                                {t("channels.discardConnection")}
+                            </SofaButton>
+                        </>
+                    ) : (
+                        <>
+                            {!connection.connected && (
                                 <SofaButton
                                     variant="primary"
                                     size="sm"
                                     onClick={() => onReconnect(connection)}
                                 >
-                                    {t("channels.continueConnection")}
+                                    {t("channels.reconnect")}
                                 </SofaButton>
+                            )}
+                            <SofaButton
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => onManage(connection)}
+                            >
+                                {t("channels.manage")}
+                            </SofaButton>
+                            {connection.connected && (
                                 <SofaButton
                                     variant="subtle"
                                     size="sm"
-                                    onClick={() => onDiscard(connection)}
+                                    onClick={() => onDisconnect?.(connection)}
                                 >
-                                    {t("channels.discardConnection")}
+                                    {t("whatsapp.disconnect")}
                                 </SofaButton>
-                            </>
-                        ) : (
-                            <>
-                                {!connection.connected && (
-                                    <SofaButton
-                                        variant="primary"
-                                        size="sm"
-                                        onClick={() => onReconnect(connection)}
-                                    >
-                                        {t("channels.reconnect")}
-                                    </SofaButton>
-                                )}
-                                <SofaButton
-                                    variant="secondary"
-                                    size="sm"
-                                    onClick={() => onManage(connection)}
-                                >
-                                    {t("channels.manage")}
-                                </SofaButton>
-                                {connection.connected && (
-                                    <SofaButton
-                                        variant="subtle"
-                                        size="sm"
-                                        onClick={() => onDisconnect?.(connection)}
-                                    >
-                                        {t("whatsapp.disconnect")}
-                                    </SofaButton>
-                                )}
-                            </>
-                        )}
-                    </div>
-                )}
-            </div>
+                            )}
+                        </>
+                    )}
+                </div>
+            )}
             {conflict !== null && (
                 <div className="poph-ch-card__conflict" role="alert">
                     <SofaBanner tone="danger" title={t("whatsapp.numberInUseTitle")}>

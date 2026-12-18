@@ -250,11 +250,11 @@
 
 .poph-ch-card__connection-actions {
     display: flex;
-    flex: none;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: flex-start;
     gap: 6px;
+    min-width: 0;
 }
 
 .poph-ch-card__conflict {
@@ -270,6 +270,13 @@
 .poph-ch-card__connection-phone {
     font-size: 13px;
     font-weight: var(--poph-weight-semibold);
+    line-height: 17px;
+    white-space: nowrap;
+}
+
+.poph-ch-card__connection-department {
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
+    font-size: 12px;
     line-height: 17px;
 }
 
