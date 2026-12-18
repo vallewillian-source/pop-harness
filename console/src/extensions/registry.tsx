@@ -49,16 +49,29 @@ export type ExtensionTeamDepartment = {
     };
 };
 
+export type Person = {
+    actorId: string;
+    name: string;
+    email?: string;
+};
+
+export type PeopleSource = {
+    id: string;
+    load(orgId: string): Promise<Person[]>;
+};
+
 export type ExtensionRegistry = {
     routes: readonly ExtensionRoute[];
     companyTabs: readonly ExtensionCompanyTab[];
     teamSlots: readonly ExtensionTeamSlot[];
+    peopleSources: readonly PeopleSource[];
 };
 
 export const EMPTY_EXTENSION_REGISTRY: ExtensionRegistry = {
     routes: [],
     companyTabs: [],
     teamSlots: [],
+    peopleSources: [],
 };
 
 const COMPANY_TAB_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -77,6 +90,7 @@ export type ExtensionRegistryBuilder = {
     route(contribution: ExtensionRoute): ExtensionRegistryBuilder;
     companyTab(contribution: ExtensionCompanyTab): ExtensionRegistryBuilder;
     teamSlot(contribution: ExtensionTeamSlot): ExtensionRegistryBuilder;
+    peopleSource(contribution: PeopleSource): ExtensionRegistryBuilder;
     build(): ExtensionRegistry;
 };
 
@@ -84,6 +98,7 @@ export function createExtensionRegistry(): ExtensionRegistryBuilder {
     const routes: ExtensionRoute[] = [];
     const companyTabs: ExtensionCompanyTab[] = [];
     const teamSlots: ExtensionTeamSlot[] = [];
+    const peopleSources: PeopleSource[] = [];
 
     const builder: ExtensionRegistryBuilder = {
         route(contribution) {
@@ -116,6 +131,14 @@ export function createExtensionRegistry(): ExtensionRegistryBuilder {
             teamSlots.push({ ...contribution, id });
             return builder;
         },
+        peopleSource(contribution) {
+            const id = requireText("people source", contribution.id);
+            if (peopleSources.some((entry) => entry.id === id)) {
+                throw new Error(`duplicate people source: ${id}`);
+            }
+            peopleSources.push({ ...contribution, id });
+            return builder;
+        },
         build() {
             return {
                 routes: [...routes].sort((left, right) => compareText(left.path, right.path)),
@@ -123,6 +146,9 @@ export function createExtensionRegistry(): ExtensionRegistryBuilder {
                     compareText(left.id, right.id),
                 ),
                 teamSlots: [...teamSlots].sort((left, right) =>
+                    compareText(left.id, right.id),
+                ),
+                peopleSources: [...peopleSources].sort((left, right) =>
                     compareText(left.id, right.id),
                 ),
             };
