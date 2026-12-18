@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Page } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 import { expect, test, type E2eOrg } from "../fixtures";
 import { t } from "../fixtures/i18n";
 import {
@@ -174,6 +174,11 @@ async function fetchAvatarBytes(
 }
 
 type TokenLogin = (page: Page, token: string) => Promise<void>;
+
+type OperatorLogin = (
+    role: "operator",
+    user: { sub: string; name: string },
+) => Promise<BrowserContext>;
 
 async function openEditor(
     page: Page,
@@ -499,14 +504,16 @@ interface LiveSurfaces {
 }
 
 async function openLiveSurfaces(
-    secondContext: import("@playwright/test").BrowserContext,
+    loginAs: OperatorLogin,
     harness: { baseUrl: string },
     org: E2eOrg,
     seeded: Seeded,
     conversationId: string,
 ): Promise<LiveSurfaces> {
+    const contextFor = async () =>
+        loginAs("operator", { sub: seeded.operatorSub, name: seeded.operatorName });
     const convSide = new AgentIdentityPage(
-        await secondContext.newPage(),
+        await (await contextFor()).newPage(),
         harness.baseUrl,
     );
     await convSide.gotoConversation(org.id, conversationId);
@@ -515,7 +522,7 @@ async function openLiveSurfaces(
     await convSide.expectConversationRing("rose");
 
     const homeSide = new AgentIdentityPage(
-        await secondContext.newPage(),
+        await (await contextFor()).newPage(),
         harness.baseUrl,
     );
     await homeSide.gotoHome(org.id);
@@ -526,7 +533,7 @@ async function openLiveSurfaces(
     await homeSide.expectHomeRing(seeded.agentName, "rose");
 
     const listSide = new AgentIdentityPage(
-        await secondContext.newPage(),
+        await (await contextFor()).newPage(),
         harness.baseUrl,
     );
     await listSide.gotoAgentsList(org.id);
@@ -547,12 +554,8 @@ test("[AGT-04] propagates the avatar live to a second context on the open conver
     tokenLogin,
 }) => {
     const setup = await seedLiveSetup(page, harness, org, tokenLogin);
-    const operatorContext = await loginAs("operator", {
-        sub: setup.seeded.operatorSub,
-        name: setup.seeded.operatorName,
-    });
     const surfaces = await openLiveSurfaces(
-        operatorContext,
+        loginAs,
         harness,
         org,
         setup.seeded,
@@ -586,14 +589,9 @@ test("[AGT-04] propagates the avatar live to a second context open on Home and t
     loginAs,
     tokenLogin,
 }) => {
-    test.fail();
     const setup = await seedLiveSetup(page, harness, org, tokenLogin);
-    const operatorContext = await loginAs("operator", {
-        sub: setup.seeded.operatorSub,
-        name: setup.seeded.operatorName,
-    });
     const surfaces = await openLiveSurfaces(
-        operatorContext,
+        loginAs,
         harness,
         org,
         setup.seeded,
