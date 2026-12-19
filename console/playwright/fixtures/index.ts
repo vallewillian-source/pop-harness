@@ -15,11 +15,22 @@ import type {
 import type { E2eOrgMembership, E2eUser, MintExtra } from "../stubs/identity";
 import type { LlmRecord } from "../stubs/llm";
 import {
+    installDirectoryRoutes,
+    type DirectoryInvitationSeed,
+    type DirectoryMemberSeed,
+} from "../stubs/directory";
+import {
+    installPushStub,
+    type PushDeliveryRecord,
+    type PushStubOptions,
+} from "../stubs/push";
+import {
     bridgePost,
     e2eOutDir,
     readRunJson,
     type RunIdentity,
     type RunLlm,
+    type RunPush,
     type RunSink,
 } from "./bridge";
 import { t } from "./i18n";
@@ -79,6 +90,23 @@ export interface LlmClient {
 
 export type SinkClient = Omit<EvolutionSink, "stop">;
 
+export interface PushSinkClient {
+    url: string;
+    reset(endpoint?: string): Promise<void>;
+    records(endpoint?: string): Promise<PushDeliveryRecord[]>;
+    counts(): Promise<Record<string, number>>;
+    count(endpoint: string): Promise<number>;
+}
+
+export interface LoginOptions {
+    baseUrl?: string;
+    org?: E2eOrg;
+    directoryMembers?: DirectoryMemberSeed[];
+    directoryInvitations?: DirectoryInvitationSeed[];
+    pushEndpoint?: string;
+    pushPermission?: PushStubOptions["permission"];
+}
+
 export interface IdentityClient {
     issuer: string;
     audience: string;
@@ -98,6 +126,7 @@ export interface IsolatedHarnessOptions {
     modelsDir?: string | null;
     assistant?: boolean;
     plugins?: boolean;
+    popAuth?: boolean;
 }
 
 export type IsolatedHarness = Harness & { api: ApiClient };
@@ -107,9 +136,10 @@ export interface E2eFixtures {
     api: ApiClient;
     llm: LlmClient;
     sink: SinkClient;
+    pushSink: PushSinkClient;
     identity: IdentityClient;
     org: E2eOrg;
-    loginAs(role: E2eRole, user?: Partial<E2eUser>): Promise<BrowserContext>;
+    loginAs(role: E2eRole, user?: Partial<E2eUser>, options?: LoginOptions): Promise<BrowserContext>;
     tokenLogin(page: Page, token: string): Promise<void>;
     isolatedHarness(options?: IsolatedHarnessOptions): Promise<IsolatedHarness>;
     prefs(context: BrowserContext, value: ConsolePrefs): Promise<void>;
@@ -126,6 +156,7 @@ interface BootRun {
     llm: RunLlm;
     sink: RunSink;
     identity: RunIdentity;
+    push: RunPush;
 }
 
 function bootRun(): BootRun {
@@ -141,6 +172,7 @@ function bootRun(): BootRun {
         llm: run.llm as RunLlm,
         sink: run.sink as RunSink,
         identity: run.identity as RunIdentity,
+        push: run.push as RunPush,
     };
 }
 
@@ -187,6 +219,59 @@ function llmClient(run: BootRun): LlmClient {
     };
 }
 
+function pushSinkClient(run: BootRun): PushSinkClient {
+    const base = run.push.url.replace(/\/+$/, "");
+    const query = (endpoint: string | undefined): string =>
+        endpoint === undefined || endpoint.trim() === ""
+            ? ""
+            : `?endpoint=${encodeURIComponent(endpoint.trim())}`;
+    return {
+        url: base,
+        reset: async (endpoint) => {
+            const init: RequestInit = {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify(endpoint === undefined ? {} : { endpoint }),
+                signal: AbortSignal.timeout(15_000),
+            };
+            const response = await fetch(`${base}/__e2e/push/reset`, init);
+            if (!response.ok) {
+                throw new Error(`push sink reset answered HTTP ${response.status}`);
+            }
+        },
+        records: async (endpoint) => {
+            const response = await fetch(`${base}/__e2e/push/records${query(endpoint)}`, {
+                signal: AbortSignal.timeout(15_000),
+            });
+            if (!response.ok) {
+                throw new Error(`push sink records answered HTTP ${response.status}`);
+            }
+            const body = (await response.json()) as { records?: PushDeliveryRecord[] };
+            return Array.isArray(body.records) ? body.records : [];
+        },
+        counts: async () => {
+            const response = await fetch(`${base}/__e2e/push/counts`, {
+                signal: AbortSignal.timeout(15_000),
+            });
+            if (!response.ok) {
+                throw new Error(`push sink counts answered HTTP ${response.status}`);
+            }
+            const body = (await response.json()) as { counts?: Record<string, number> };
+            return body.counts ?? {};
+        },
+        count: async (endpoint) => {
+            const response = await fetch(`${base}/__e2e/push/records${query(endpoint)}`, {
+                signal: AbortSignal.timeout(15_000),
+            });
+            if (!response.ok) {
+                throw new Error(`push sink count answered HTTP ${response.status}`);
+            }
+            const body = (await response.json()) as { records?: PushDeliveryRecord[] };
+            return Array.isArray(body.records) ? body.records.length : 0;
+        },
+    };
+}
+
 function mediaPayload(options: InboundMediaOptions): Record<string, unknown> {
     const { bytes, ...rest } = options;
     const payload: Record<string, unknown> = { ...rest };
@@ -208,6 +293,15 @@ function sinkClient(run: BootRun): SinkClient {
             return (await bridgePost(bridgeUrl, "/__e2e/bridge/sink/webhook", {
                 instance,
             })) as WebhookCapture;
+        },
+        connectionUpdate: async (instance, state) => {
+            await bridgePost(bridgeUrl, "/__e2e/bridge/sink/connection", { instance, state });
+        },
+        setOwnerNumber: async (instance, number) => {
+            await bridgePost(bridgeUrl, "/__e2e/bridge/sink/owner", { instance, number });
+        },
+        setProfilePicture: async (contact, url) => {
+            await bridgePost(bridgeUrl, "/__e2e/bridge/sink/profile-picture", { contact, url });
         },
         outbound: async (instance) => {
             return (await bridgePost(bridgeUrl, "/__e2e/bridge/sink/outbound", {
@@ -270,6 +364,9 @@ export const test = base.extend<E2eFixtures>({
     sink: async ({}, use) => {
         await use(sinkClient(bootRun()));
     },
+    pushSink: async ({}, use) => {
+        await use(pushSinkClient(bootRun()));
+    },
     identity: async ({}, use) => {
         const run = bootRun();
         const client: IdentityClient = {
@@ -314,12 +411,24 @@ export const test = base.extend<E2eFixtures>({
     loginAs: async ({ browser, org, api }, use) => {
         const run = bootRun();
         const contexts: BrowserContext[] = [];
-        const loginAs = async (role: E2eRole, overrides?: Partial<E2eUser>): Promise<BrowserContext> => {
-            const user = userForRole(role, org.tenant, overrides);
+        const loginAs = async (
+            role: E2eRole,
+            overrides?: Partial<E2eUser>,
+            options: LoginOptions = {},
+        ): Promise<BrowserContext> => {
+            const targetOrg = options.org ?? org;
+            const targetBaseUrl = options.baseUrl ?? run.baseUrl;
+            const targetApi =
+                options.org !== undefined || options.baseUrl !== undefined ? new ApiClient(targetBaseUrl) : api;
+            const user = userForRole(role, targetOrg.tenant, overrides);
             const memberships: E2eOrgMembership[] = [
-                { tenant: org.tenant, name: org.name, roles: user.roles.length > 0 ? [...user.roles] : [role] },
+                {
+                    tenant: targetOrg.tenant,
+                    name: targetOrg.name,
+                    roles: user.roles.length > 0 ? [...user.roles] : [role],
+                },
             ];
-            const state = { expired: false, activeTenant: org.tenant };
+            const state = { expired: false, activeTenant: targetOrg.tenant };
             const rolesFor = (tenant: string): string[] => {
                 const found = memberships.find((item) => item.tenant === tenant);
                 return found ? [...found.roles] : [role];
@@ -422,8 +531,25 @@ export const test = base.extend<E2eFixtures>({
                     }),
                 });
             });
+            await installDirectoryRoutes(context, {
+                organizationId: targetOrg.id,
+                signedIn: {
+                    sub: user.sub,
+                    name: user.name,
+                    email: user.email,
+                    roles: rolesFor(targetOrg.tenant),
+                },
+                members: options.directoryMembers,
+                invitations: options.directoryInvitations,
+            });
+            if (options.pushEndpoint !== undefined) {
+                await installPushStub(context, {
+                    endpoint: options.pushEndpoint,
+                    permission: options.pushPermission,
+                });
+            }
             const warmToken = await mintFor(state.activeTenant);
-            await api.request("GET", `/admin/v1/orgs/${org.id}/members`, warmToken);
+            await targetApi.request("GET", `/admin/v1/orgs/${targetOrg.id}/members`, warmToken);
             return context;
         };
         await use(loginAs);
@@ -459,6 +585,7 @@ export const test = base.extend<E2eFixtures>({
                 assistant: options.assistant ?? true,
                 plugins: options.plugins ?? false,
                 outDir: run.outDir,
+                popAuth: options.popAuth === true,
             });
             started.push(instance);
             return { ...instance, api: new ApiClient(instance.baseUrl) };

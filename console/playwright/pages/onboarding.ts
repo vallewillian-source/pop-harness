@@ -278,12 +278,74 @@ export class WhatsappPage {
         return this.page.getByRole("button", { name: t("whatsapp.finish") });
     }
 
+    finishToTeamButton(): Locator {
+        return this.page.getByRole("button", { name: t("whatsapp.finishToTeam") });
+    }
+
+    backToTeamButton(): Locator {
+        return this.page.getByRole("button", { name: t("whatsapp.backToTeam") });
+    }
+
+    cancelButton(): Locator {
+        return this.page.getByRole("button", { name: t("whatsapp.cancel"), exact: true });
+    }
+
+    teamMembersGroup(): Locator {
+        return this.page.getByRole("group", { name: t("whatsapp.teamMembers") });
+    }
+
+    memberOption(name: string): Locator {
+        return this.teamMembersGroup().getByRole("button", {
+            name: new RegExp(escapeRegExp(name)),
+        });
+    }
+
+    agentOption(name: string): Locator {
+        return this.page
+            .locator(".poph-ch-wiz__agent:not(.poph-ch-wiz__agent--no-assistant)")
+            .filter({ hasText: name })
+            .first();
+    }
+
+    connectedMemberBanner(name: string): Locator {
+        return this.page.getByText(t("whatsapp.connectedTextMember", { name })).first();
+    }
+
+    testRealText(text: string): Locator {
+        return this.page.getByText(text, { exact: true });
+    }
+
+    openConversationsButton(): Locator {
+        return this.page.getByRole("button", { name: t("whatsapp.openConversations") });
+    }
+
+    conflictAlert(): Locator {
+        return this.page.getByRole("alert").filter({ hasText: t("whatsapp.numberInUseTitle") }).first();
+    }
+
+    disconnectDuplicateButton(): Locator {
+        return this.conflictAlert().getByRole("button", {
+            name: t("whatsapp.numberInUseDisconnect"),
+            exact: true,
+        });
+    }
+
+    memberSelectionSummary(name: string): Locator {
+        return this.page.getByText(t("whatsapp.memberSummary", { name }), { exact: true }).first();
+    }
+
     async expectQrVisible(timeout = 60_000): Promise<void> {
         await expect(this.qrImage()).toBeVisible({ timeout });
     }
 
     async expectConnected(timeout = 60_000): Promise<void> {
         await expect(this.testHeading()).toBeVisible({ timeout });
+        await expect(this.finishButton()).toBeVisible({ timeout });
+    }
+
+    async expectMemberConnected(name: string, timeout = 60_000): Promise<void> {
+        await expect(this.testHeading()).toBeVisible({ timeout });
+        await expect(this.connectedMemberBanner(name)).toBeVisible({ timeout });
         await expect(this.finishButton()).toBeVisible({ timeout });
     }
 }

@@ -22,6 +22,7 @@ export interface PophTomlOptions {
     assistant: boolean;
     assistantInstructionsFile: string | null;
     pluginProgram: string | null;
+    popAuth?: boolean;
 }
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -127,7 +128,7 @@ export function buildPophToml(options: PophTomlOptions): string {
     lines.push("");
     lines.push("[auth]");
     lines.push('mode = "token+external"');
-    lines.push("pop_auth = false");
+    lines.push(`pop_auth = ${options.popAuth === true ? "true" : "false"}`);
     lines.push("");
     lines.push("[auth.external]");
     lines.push(`issuer = ${tomlString(options.issuer)}`);

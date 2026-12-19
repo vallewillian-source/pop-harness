@@ -26,6 +26,10 @@ export interface RunIdentity {
     jwksFile: string;
 }
 
+export interface RunPush {
+    url: string;
+}
+
 export interface RuntimeRun {
     booted: boolean;
     reason?: string;
@@ -41,6 +45,7 @@ export interface RuntimeRun {
     llm?: RunLlm;
     sink?: RunSink;
     identity?: RunIdentity;
+    push?: RunPush;
     bridgeUrl?: string;
 }
 
@@ -93,7 +98,7 @@ export function readRunJson(outDir: string): RuntimeRun {
             `e2e stack did not boot: ${parsed.reason ?? "unknown reason"}; pass --binary <poph> to scripts/console-e2e.sh`,
         );
     }
-    if (!parsed.baseUrl || !parsed.globalToken || !parsed.llm || !parsed.sink || !parsed.identity || !parsed.bridgeUrl || !parsed.binary) {
+    if (!parsed.baseUrl || !parsed.globalToken || !parsed.llm || !parsed.sink || !parsed.identity || !parsed.push || !parsed.bridgeUrl || !parsed.binary) {
         throw new Error("e2e run record is incomplete; rerun the suite so global setup rewrites it");
     }
     return parsed;

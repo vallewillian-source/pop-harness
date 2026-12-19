@@ -147,6 +147,87 @@ export class ChannelsPage {
         await expect(this.siteDrawer()).toBeHidden({ timeout: 15_000 });
     }
 
+    addOtherNumberButton(): Locator {
+        return this.page.getByRole("button", { name: t("channels.addOtherNumber") }).first();
+    }
+
+    startWhatsappButton(): Locator {
+        return this.page.getByRole("button", { name: t("channels.connect"), exact: true }).first();
+    }
+
+    async startWhatsappConnection(timeout = 30_000): Promise<void> {
+        await expect(
+            this.page.getByRole("heading", { name: t("shell.navChannels"), exact: true }),
+        ).toBeVisible({ timeout });
+        const other = this.addOtherNumberButton();
+        if (await other.isVisible().catch(() => false)) {
+            await other.click();
+            return;
+        }
+        const start = this.startWhatsappButton();
+        if (await start.isVisible().catch(() => false)) {
+            await start.click();
+            return;
+        }
+        await expect(this.connectChannelButton()).toBeVisible({ timeout });
+        await this.connectChannelButton().click();
+        await this.connectMenuItem(t("channels.connectWhatsapp")).click();
+    }
+
+    async isMobileLayout(): Promise<boolean> {
+        return this.page.evaluate(() => window.matchMedia("(max-width: 780px)").matches);
+    }
+
+    memberOwnerName(name: string): Locator {
+        return this.page
+            .locator(".poph-ch-member__name:visible, .poph-ch-card__mobile-line:visible")
+            .filter({ hasText: name })
+            .first();
+    }
+
+    agentOwnerChip(name: string): Locator {
+        return this.page
+            .locator(".poph-ch-agent:visible, .poph-ch-card__mobile-line:visible")
+            .filter({ hasText: name })
+            .first();
+    }
+
+    noOwnerChip(): Locator {
+        return this.page
+            .locator(".poph-ch-owner-warning:visible, .poph-ch-card__mobile-line:visible")
+            .filter({ hasText: t("channels.noOwner") })
+            .first();
+    }
+
+    chooseOwnerButton(): Locator {
+        return this.page.getByRole("button", { name: t("channels.chooseOwner"), exact: true }).first();
+    }
+
+    answeredBySelect(): Locator {
+        return this.whatsappDrawer().getByRole("combobox", {
+            name: t("channels.answeredBy"),
+        });
+    }
+
+    drawerSaveButton(): Locator {
+        return this.whatsappDrawer().getByRole("button", { name: t("whatsapp.save"), exact: true });
+    }
+
+    drawerSavedNotice(): Locator {
+        return this.whatsappDrawer().getByText(t("whatsapp.saved"), { exact: true });
+    }
+
+    changeOwnerDialog(): Locator {
+        return this.page.getByRole("dialog", { name: t("channels.changeOwnerTitle") });
+    }
+
+    changeOwnerConfirmButton(): Locator {
+        return this.changeOwnerDialog().getByRole("button", {
+            name: t("channels.changeOwnerConfirm"),
+            exact: true,
+        });
+    }
+
     whatsappDrawer(): Locator {
         return this.page.getByRole("dialog").filter({ hasText: t("whatsapp.deviceConnected") }).first();
     }

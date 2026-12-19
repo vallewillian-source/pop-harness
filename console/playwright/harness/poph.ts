@@ -24,6 +24,7 @@ import {
     type LocalStackSnapshot,
 } from "./guards";
 import { getFreePort } from "./ports";
+import { vapidKeys } from "../stubs/push";
 
 export interface HarnessOptions {
     binary: string;
@@ -37,6 +38,7 @@ export interface HarnessOptions {
     assistant: boolean;
     plugins: boolean;
     outDir: string;
+    popAuth?: boolean;
     env?: Record<string, string>;
 }
 
@@ -82,6 +84,9 @@ const MANAGED_ENV_NAMES = new Set([
     "POPH_MEDIA_SIGNING_KEY",
     "POPH_MEDIA_S3_ACCESS_KEY",
     "POPH_MEDIA_S3_SECRET_KEY",
+    "POPH_VAPID_PRIVATE_KEY",
+    "POPH_VAPID_PUBLIC_KEY",
+    "POPH_VAPID_SUBJECT",
     "POPH_CONFIG",
     "POPH_CLUSTER",
     "POPH_CLUSTER_SECRET",
@@ -151,9 +156,13 @@ function childEnvironment(llmKeyEnv: string): Record<string, string> {
             env[name] = value;
         }
     }
+    const vapid = vapidKeys();
     env.POPH_CIPHER_KEY = disposableSecret();
     env.EVOLUTION_API_KEY = disposableSecret();
     env.POPH_MEDIA_SIGNING_KEY = disposableSecret();
+    env.POPH_VAPID_PRIVATE_KEY = vapid.privateKey;
+    env.POPH_VAPID_PUBLIC_KEY = vapid.publicKey;
+    env.POPH_VAPID_SUBJECT = vapid.subject;
     env[llmKeyEnv] = disposableSecret();
     return env;
 }
@@ -407,6 +416,7 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
             assistant: options.assistant,
             assistantInstructionsFile,
             pluginProgram,
+            popAuth: options.popAuth === true,
         });
         writeFileSync(configPath, toml, { mode: 0o600 });
     }
