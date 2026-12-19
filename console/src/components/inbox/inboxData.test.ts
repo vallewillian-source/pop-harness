@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { InboxConversation, InboxPage, InboxQuery } from "../../api/inbox";
 import { clearPeopleCache } from "../../hooks/usePeople";
 import { FakeServer } from "../../testing/server";
+import { listStructure } from "../../api/structure";
 
 const api = vi.hoisted(() => ({
     listConversations: vi.fn(),
@@ -15,6 +16,18 @@ vi.mock("../../api/inbox", () => ({
     loadDepartmentCounts: (...args: unknown[]) => api.loadDepartmentCounts(...args),
     markConversationRead: (...args: unknown[]) => api.markConversationRead(...args),
 }));
+
+const integrationApi = vi.hoisted(() => ({
+    listOrgIntegrations: vi.fn(),
+}));
+
+vi.mock("../../api/integrations", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("../../api/integrations")>();
+    return {
+        ...actual,
+        listOrgIntegrations: (...args: unknown[]) => integrationApi.listOrgIntegrations(...args),
+    };
+});
 
 vi.mock("../../api/structure", () => ({
     listStructure: vi.fn(async () => []),
@@ -31,6 +44,8 @@ import {
     memberLineOwnerId,
     partitionInbox,
     useInboxConversations,
+    useInboxDepartments,
+    useInboxWhatsappNumbers,
     useMemberLineOwner,
     viaNumberFor,
     whatsappNumberMap,
@@ -666,5 +681,115 @@ describe("whatsapp number map for the Inbox", () => {
         expect(
             viaNumberFor({ ...conversation("conv_1"), integration_id: "int_missing" }, multiple),
         ).toBeUndefined();
+    });
+});
+
+describe("inbox config entities refresh", () => {
+    const START = new Date("2026-12-19T12:00:00Z");
+    const missingDepartment = {
+        id: "dep_new",
+        org_id: "org_1",
+        name: "Support",
+        description: "",
+        status: "active",
+        created_at: 1,
+        updated_at: 1,
+        version: 1,
+    };
+    const integration = (id: string, phone: string) => ({
+        id,
+        agent_id: "agent_1",
+        kind: "whatsapp",
+        status: "active",
+        connection_state: "connected",
+        version: 1,
+        "has_secret": true,
+        configuration: { phone },
+    });
+
+    async function flush() {
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+            for (let step = 0; step < 10; step += 1) {
+                await Promise.resolve();
+            }
+        });
+    }
+
+    beforeEach(() => {
+        vi.useFakeTimers();
+        vi.setSystemTime(START);
+        vi.mocked(listStructure).mockReset();
+        integrationApi.listOrgIntegrations.mockReset();
+        api.listConversations.mockReset();
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it("refetches departments once for an unknown referenced id and throttles focus", async () => {
+        vi.mocked(listStructure)
+            .mockResolvedValueOnce([])
+            .mockResolvedValue([missingDepartment] as never);
+        api.listConversations.mockResolvedValue(
+            page([{ ...conversation("conv_1"), target_department_id: "dep_new" }], 0),
+        );
+
+        const { result } = renderHook(() => ({
+            list: useInboxConversations("org_1", EMPTY_INBOX_FILTERS),
+            departments: useInboxDepartments("org_1"),
+        }));
+        await flush();
+
+        expect(vi.mocked(listStructure)).toHaveBeenCalledTimes(2);
+        expect(result.current.departments.map((item) => item.id)).toContain("dep_new");
+        expect(result.current.list.items).toHaveLength(1);
+        await flush();
+        expect(vi.mocked(listStructure)).toHaveBeenCalledTimes(2);
+
+        await act(async () => {
+            window.dispatchEvent(new Event("focus"));
+        });
+        expect(vi.mocked(listStructure)).toHaveBeenCalledTimes(2);
+
+        await act(async () => {
+            vi.setSystemTime(new Date(START.getTime() + 30_000));
+            window.dispatchEvent(new Event("focus"));
+        });
+        await flush();
+        expect(vi.mocked(listStructure)).toHaveBeenCalledTimes(3);
+    });
+
+    it("refetches WhatsApp numbers once for an unknown referenced id", async () => {
+        integrationApi.listOrgIntegrations
+            .mockResolvedValueOnce([integration("int_1", "5521973900086")])
+            .mockResolvedValue([
+                integration("int_1", "5521973900086"),
+                integration("int_new", "5511999999999"),
+            ]);
+        api.listConversations.mockResolvedValue(
+            page(
+                [
+                    {
+                        ...conversation("conv_1"),
+                        channel: "whatsapp",
+                        integration_id: "int_new",
+                    },
+                ],
+                0,
+            ),
+        );
+
+        const { result } = renderHook(() => ({
+            list: useInboxConversations("org_1", EMPTY_INBOX_FILTERS),
+            numbers: useInboxWhatsappNumbers("org_1"),
+        }));
+        await flush();
+
+        expect(integrationApi.listOrgIntegrations).toHaveBeenCalledTimes(2);
+        expect(result.current.numbers.get("int_new")).toBe("+55 (11) 99999-9999");
+        await flush();
+        expect(integrationApi.listOrgIntegrations).toHaveBeenCalledTimes(2);
     });
 });
