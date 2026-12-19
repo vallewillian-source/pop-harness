@@ -102,7 +102,7 @@ pub struct PushService {
     key_pair: EcdsaKeyPair,
     random: SystemRandom,
     public_key: String,
-    test_limits: Mutex<HashMap<(OrgId, String), Instant>>,
+    test_limits: Mutex<HashMap<String, Instant>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -212,8 +212,8 @@ impl PushService {
                 .targets(event.org_id, conversation)
             {
                 Ok(targets) => targets,
-                Err(error) => {
-                    log_event_store_failure(event.seq, &error);
+                Err(_error) => {
+                    log_event_store_failure(event.seq);
                     continue;
                 }
             };
@@ -257,11 +257,12 @@ impl PushService {
                 Ok(_) => report.delivered += 1,
                 Err(PushError::Expired(_)) => {
                     report.failed += 1;
-                    if let Err(error) = store
+                    if store
                         .push_subscriptions()
                         .remove_endpoint(job.org_id, &job.target.subscription.endpoint)
+                        .is_err()
                     {
-                        log_target_store_failure(job.event_seq, "prune", &job.target, &error);
+                        log_target_store_failure(job.event_seq, "prune", &job.target);
                     }
                 }
                 Err(error) => {
@@ -290,7 +291,7 @@ impl PushService {
                 reason: "not_registered",
             }));
         };
-        let key = (org, actor.to_owned());
+        let key = actor.to_owned();
         let now = Instant::now();
         {
             let mut limits = self
@@ -318,16 +319,16 @@ impl PushService {
                 reason: "ok",
             })),
             Err(PushError::Expired(status)) => {
-                if let Err(error) = store
+                if store
                     .push_subscriptions()
                     .remove_for_actor_by_endpoint(org, actor, endpoint)
+                    .is_err()
                 {
                     tracing::warn!(
                         target: "poph_server::push",
                         status = u64::from(status),
                         host = %host,
                         reason = %"store",
-                        error = %error,
                         "Web Push test subscription prune failed"
                     );
                 }
@@ -339,7 +340,7 @@ impl PushService {
             }
             Err(error) => {
                 let (status, reason) = test_failure(&error);
-                log_test_failure(&host, status, reason, &error);
+                log_test_failure(&host, status, reason);
                 Ok(TestPushOutcome::Result(TestPushResult {
                     delivered: false,
                     status,
@@ -502,21 +503,19 @@ fn test_failure(error: &PushError) -> (Option<u16>, &'static str) {
     }
 }
 
-fn log_test_failure(host: &str, status: Option<u16>, reason: &str, error: &PushError) {
+fn log_test_failure(host: &str, status: Option<u16>, reason: &str) {
     match status {
         Some(status) => tracing::warn!(
             target: "poph_server::push",
             status = u64::from(status),
             host = %host,
             reason = %reason,
-            error = %error,
             "Web Push test delivery failed"
         ),
         None => tracing::warn!(
             target: "poph_server::push",
             host = %host,
             reason = %reason,
-            error = %error,
             "Web Push test delivery failed"
         ),
     }
@@ -554,22 +553,16 @@ fn log_delivery_failure(event_seq: u64, target: &PushTarget, error: &PushError) 
     }
 }
 
-fn log_event_store_failure(event_seq: u64, error: &StoreError) {
+fn log_event_store_failure(event_seq: u64) {
     tracing::warn!(
         target: "poph_server::push",
         event = event_seq,
         reason = %"store",
-        error = %error,
         "Web Push event skipped after a store error"
     );
 }
 
-fn log_target_store_failure(
-    event_seq: u64,
-    step: &'static str,
-    target: &PushTarget,
-    error: &StoreError,
-) {
+fn log_target_store_failure(event_seq: u64, step: &'static str, target: &PushTarget) {
     let host = push_host(&target.subscription.endpoint);
     tracing::warn!(
         target: "poph_server::push",
@@ -577,7 +570,6 @@ fn log_target_store_failure(
         step = %step,
         host = %host,
         reason = %"store",
-        error = %error,
         "Web Push target operation failed"
     );
 }
@@ -585,7 +577,7 @@ fn log_target_store_failure(
 fn decode(value: &str, label: &str) -> Result<Vec<u8>, PushError> {
     URL_SAFE_NO_PAD
         .decode(value)
-        .map_err(|error| PushError::Config(format!("the VAPID {label} is not base64url: {error}")))
+        .map_err(|_| PushError::Config(format!("the VAPID {label} is not base64url")))
 }
 
 fn encrypt(p256dh: &str, auth: &str, payload: &[u8]) -> Result<Vec<u8>, PushError> {
@@ -643,7 +635,7 @@ fn encrypt(p256dh: &str, auth: &str, payload: &[u8]) -> Result<Vec<u8>, PushErro
 fn decode_subscription(value: &str, label: &str) -> Result<Vec<u8>, PushError> {
     URL_SAFE_NO_PAD
         .decode(value)
-        .map_err(|error| PushError::Subscription(format!("{label} is not base64url: {error}")))
+        .map_err(|_| PushError::Subscription(format!("{label} is not base64url")))
 }
 
 struct KeyLength(usize);

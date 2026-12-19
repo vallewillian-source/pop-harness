@@ -19,6 +19,7 @@ use poph_store::{
     NewInboxItemWithMessage, NewOrg, NewPushSubscription, Org, Store,
 };
 use poph_types::Sensitive;
+use poph_types::config::GlobalTokenConfig;
 use poph_types::{ConversationId, DepartmentId, HarnessConfig, IntegrationId, MessageId, OrgId};
 use rand_core::OsRng;
 use reqwest::{Client, Method};
@@ -33,6 +34,7 @@ const VAPID_PRIVATE: &str = "IQ9Ur0ykXoHS9gzfYX0aBjy9lvdrjx_PFUXmie9YRcY";
 const VAPID_PUBLIC: &str =
     "BMjQIp55pdbU8pfCBKyXcZjlmER_mXt5LqNrN1hrXbdBS5EnhIbMu3Au-RV53iIpztzNXkGI56BFB1udQ8Bq_H4";
 const CUSTOMER_TEXT: &str = "the customer wrote a private detail";
+const GLOBAL_TOKEN: &str = "pophg_teste-global-ncx02";
 
 fn hash_argon2(value: &str) -> String {
     let salt = SaltString::generate(&mut OsRng);
@@ -1818,4 +1820,209 @@ async fn test_push_classifies_failures_prunes_expired_and_logs_without_endpoint(
         .map(|item| item.path.clone())
         .collect();
     assert_eq!(paths, ["/push/gone", "/push/reject-path", "/push/fail"]);
+}
+
+#[tokio::test]
+async fn test_push_rate_limit_is_per_actor_across_orgs() {
+    let mut c = Scenario::new("test-push-actor-limit");
+    c.config.admin.global_tokens = vec![GlobalTokenConfig {
+        label: "operator".to_owned(),
+        hash: hash_argon2(GLOBAL_TOKEN),
+    }];
+    c.config.validate().expect("valid configuration");
+    let org_a = c.org("limit-a");
+    let org_b = c.org("limit-b");
+    let (token_other, _) = c.token(org_b.id, "other");
+    let (push_base, capture) = push_server().await;
+    let base = serve(c.push_state()).await;
+    let subscriber = Subscriber::new();
+    let endpoint_a = endpoint(&push_base, "global-a");
+    let endpoint_b = endpoint(&push_base, "global-b");
+    let endpoint_other = endpoint(&push_base, "other");
+    for (org, token, endpoint) in [
+        (org_a.id, GLOBAL_TOKEN, &endpoint_a),
+        (org_b.id, GLOBAL_TOKEN, &endpoint_b),
+        (org_b.id, token_other.as_str(), &endpoint_other),
+    ] {
+        let response = request(
+            &base,
+            Method::POST,
+            &format!("/admin/v1/orgs/{org}/push/subscriptions"),
+            token,
+            Some(subscriber.body(endpoint)),
+        )
+        .await;
+        assert_eq!(
+            response.status,
+            reqwest::StatusCode::CREATED,
+            "{}",
+            response.text
+        );
+    }
+
+    let first = request(
+        &base,
+        Method::POST,
+        &format!("/admin/v1/orgs/{}/push/test", org_a.id),
+        GLOBAL_TOKEN,
+        Some(json!({ "endpoint": endpoint_a })),
+    )
+    .await;
+    assert_eq!(first.status, reqwest::StatusCode::OK, "{}", first.text);
+    assert_eq!(
+        first.json,
+        json!({ "delivered": true, "status": 201, "reason": "ok" })
+    );
+    let first_at = Instant::now();
+
+    let blocked = request(
+        &base,
+        Method::POST,
+        &format!("/admin/v1/orgs/{}/push/test", org_b.id),
+        GLOBAL_TOKEN,
+        Some(json!({ "endpoint": endpoint_b })),
+    )
+    .await;
+    assert_eq!(
+        blocked.status,
+        reqwest::StatusCode::TOO_MANY_REQUESTS,
+        "the same actor must be limited across organizations: {}",
+        blocked.text
+    );
+    assert_eq!(blocked.json["code"], "rate_limited");
+    assert_eq!(capture.requests.lock().expect("capture").len(), 1);
+
+    let other = request(
+        &base,
+        Method::POST,
+        &format!("/admin/v1/orgs/{}/push/test", org_b.id),
+        &token_other,
+        Some(json!({ "endpoint": endpoint_other })),
+    )
+    .await;
+    assert_eq!(other.status, reqwest::StatusCode::OK, "{}", other.text);
+    assert_eq!(
+        other.json,
+        json!({ "delivered": true, "status": 201, "reason": "ok" })
+    );
+    assert_eq!(capture.requests.lock().expect("capture").len(), 2);
+
+    let elapsed = first_at.elapsed();
+    if elapsed < Duration::from_secs(10) {
+        tokio::time::sleep(Duration::from_secs(10) - elapsed).await;
+    }
+    let after = request(
+        &base,
+        Method::POST,
+        &format!("/admin/v1/orgs/{}/push/test", org_b.id),
+        GLOBAL_TOKEN,
+        Some(json!({ "endpoint": endpoint_b })),
+    )
+    .await;
+    assert_eq!(
+        after.status,
+        reqwest::StatusCode::OK,
+        "after 10 seconds the actor may test again: {}",
+        after.text
+    );
+    assert_eq!(
+        after.json,
+        json!({ "delivered": true, "status": 201, "reason": "ok" })
+    );
+    let paths: Vec<String> = capture
+        .requests
+        .lock()
+        .expect("capture")
+        .iter()
+        .map(|item| item.path.clone())
+        .collect();
+    assert_eq!(paths, ["/push/global-a", "/push/other", "/push/global-b"]);
+}
+
+#[tokio::test]
+async fn test_push_logs_omit_raw_key_decoding_errors() {
+    let c = Scenario::new("test-push-redaction");
+    let org = c.org("test-push-redaction");
+    let (token_auth, actor_auth) = c.token(org.id, "bad-auth");
+    let (token_p256dh, actor_p256dh) = c.token(org.id, "bad-p256dh");
+    let (push_base, capture) = push_server().await;
+    let base = serve(c.push_state()).await;
+    let subscriber = Subscriber::new();
+    let valid_p256dh = subscriber.p256dh.clone();
+    let valid_auth = URL_SAFE_NO_PAD.encode(&subscriber.auth);
+    let endpoint_auth = endpoint(&push_base, "bad-auth");
+    let endpoint_p256dh = endpoint(&push_base, "bad-p256dh");
+    c.store
+        .push_subscriptions()
+        .register(
+            org.id,
+            &actor_auth,
+            NewPushSubscription {
+                endpoint: endpoint_auth.clone(),
+                p256dh: valid_p256dh.clone(),
+                auth: "AAA!".to_owned(),
+            },
+        )
+        .expect("registers malformed auth");
+    c.store
+        .push_subscriptions()
+        .register(
+            org.id,
+            &actor_p256dh,
+            NewPushSubscription {
+                endpoint: endpoint_p256dh.clone(),
+                p256dh: "AAA!".to_owned(),
+                auth: valid_auth.clone(),
+            },
+        )
+        .expect("registers malformed p256dh");
+
+    let (logs, guard) = capture_logs();
+    let bad_auth = request(
+        &base,
+        Method::POST,
+        &format!("/admin/v1/orgs/{}/push/test", org.id),
+        &token_auth,
+        Some(json!({ "endpoint": endpoint_auth })),
+    )
+    .await;
+    let bad_p256dh = request(
+        &base,
+        Method::POST,
+        &format!("/admin/v1/orgs/{}/push/test", org.id),
+        &token_p256dh,
+        Some(json!({ "endpoint": endpoint_p256dh })),
+    )
+    .await;
+    drop(guard);
+
+    for response in [&bad_auth, &bad_p256dh] {
+        assert_eq!(
+            response.status,
+            reqwest::StatusCode::OK,
+            "{}",
+            response.text
+        );
+        assert_eq!(
+            response.json,
+            json!({ "delivered": false, "status": null, "reason": "unreachable" })
+        );
+        assert!(!response.text.contains("AAA!"), "{}", response.text);
+    }
+    assert!(
+        capture.requests.lock().expect("capture").is_empty(),
+        "malformed keys must fail before sending"
+    );
+    let text = logs.text();
+    assert!(text.contains("host=127.0.0.1"), "{text}");
+    assert!(text.contains("reason=unreachable"), "{text}");
+    assert!(!text.contains("error="), "raw error field logged: {text}");
+    assert!(!text.contains("Invalid symbol"), "{text}");
+    assert!(!text.contains("offset"), "{text}");
+    assert!(!text.contains("AAA!"), "{text}");
+    assert!(!text.contains("base64"), "{text}");
+    assert!(!text.contains("p256dh"), "{text}");
+    assert!(!text.contains("auth"), "{text}");
+    assert!(!text.contains(&valid_p256dh), "{text}");
+    assert!(!text.contains(&valid_auth), "{text}");
 }
