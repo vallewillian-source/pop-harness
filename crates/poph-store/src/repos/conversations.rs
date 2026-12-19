@@ -2130,7 +2130,16 @@ pub(crate) fn reopen_conversation_conn(
             ReopenSource::Customer { .. }
             | ReopenSource::Device { .. }
             | ReopenSource::Manual { .. } => {
-                member_owner_of_integration(conn, org, integration_id.as_deref())?
+                let owner = member_owner_of_integration(conn, org, integration_id.as_deref())?;
+                if owner.is_some() {
+                    owner
+                } else {
+                    super::boxes::active_member_owner(
+                        conn,
+                        org,
+                        previous_assignee.as_deref(),
+                    )?
+                }
             }
             ReopenSource::Agent { .. } => None,
         };

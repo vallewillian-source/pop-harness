@@ -1426,7 +1426,7 @@ async fn anchor_conversation_refuses_handback_and_works_with_a_human() {
         reopened.text
     );
     assert_eq!(reopened.json["status"], "transferred");
-    assert_eq!(reopened.json["assignee_id"], Value::Null);
+    assert_eq!(reopened.json["assignee_id"], actor);
 
     let _ = disable.send(());
 }
