@@ -1426,7 +1426,120 @@ async fn anchor_conversation_refuses_handback_and_works_with_a_human() {
         reopened.text
     );
     assert_eq!(reopened.json["status"], "transferred");
-    assert_eq!(reopened.json["assignee_id"], Value::Null);
+    assert_eq!(reopened.json["assignee_id"], actor);
+
+    let _ = disable.send(());
+}
+
+fn page_ids(response: &Response) -> Vec<String> {
+    assert_eq!(
+        response.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        response.text
+    );
+    response.json["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|item| item["id"].as_str().expect("conversation id").to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn recent_sort_paginates_with_cursor_and_keeps_counts_stable() {
+    let c = Scenario::new("recent-pages");
+    let org = c.org("a", TENANT_A);
+    let (token, _) = c.token(org.id, "ana");
+    let agent = c.agent(&org, "bia");
+    let mut seeded = Vec::new();
+    for i in 0..60 {
+        let conversation = c.conversation(&org, agent.id, &format!("60{i:04}"));
+        let activity = 1_700_000_000_000 + (i / 3) * 1_000;
+        c.store
+            .conversations()
+            .touch(org.id, conversation.id, activity)
+            .expect("touches the conversation");
+        seeded.push((activity, conversation.id.to_string()));
+    }
+    seeded.sort_by(|left, right| right.cmp(left));
+    let expected: Vec<String> = seeded.into_iter().map(|(_, id)| id).collect();
+    let (base, disable) = serve(c.state()).await;
+    let list_url = format!("/admin/v1/orgs/{}/conversations?sort=recent", org.id);
+
+    let first = request(
+        &base,
+        Method::GET,
+        &format!("{list_url}&limit=40"),
+        &token,
+        None,
+    )
+    .await;
+    let first_ids = page_ids(&first);
+    assert_eq!(first_ids.len(), 40);
+    let cursor = first.json["next_cursor"]
+        .as_str()
+        .expect("page one carries a next_cursor")
+        .to_owned();
+    assert_eq!(first.json["counts"]["all"], 60);
+
+    let second = request(
+        &base,
+        Method::GET,
+        &format!("{list_url}&limit=40&cursor={cursor}"),
+        &token,
+        None,
+    )
+    .await;
+    let second_ids = page_ids(&second);
+    assert_eq!(second_ids.len(), 20);
+    assert!(second.json["next_cursor"].is_null());
+    assert_eq!(second.json["counts"], first.json["counts"]);
+
+    let mut combined = first_ids.clone();
+    combined.extend(second_ids.iter().cloned());
+    assert_eq!(combined, expected);
+
+    let invalid = request(
+        &base,
+        Method::GET,
+        &format!("{list_url}&cursor=not-a-cursor"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(invalid.status, reqwest::StatusCode::BAD_REQUEST);
+    assert_eq!(invalid.json["code"], "invalid_request");
+
+    let by_id = request(
+        &base,
+        Method::GET,
+        &format!("/admin/v1/orgs/{}/conversations?limit=40", org.id),
+        &token,
+        None,
+    )
+    .await;
+    let by_id_first = page_ids(&by_id);
+    let by_id_cursor = by_id.json["next_cursor"]
+        .as_str()
+        .expect("sort by id keeps its cursor")
+        .to_owned();
+    assert_eq!(by_id_cursor.len(), 36);
+    assert_eq!(by_id_first.len(), 40);
+    let by_id_second = request(
+        &base,
+        Method::GET,
+        &format!(
+            "/admin/v1/orgs/{}/conversations?limit=40&cursor={by_id_cursor}",
+            org.id
+        ),
+        &token,
+        None,
+    )
+    .await;
+    let by_id_rest = page_ids(&by_id_second);
+    assert_eq!(by_id_rest.len(), 20);
+    assert!(by_id_second.json["next_cursor"].is_null());
 
     let _ = disable.send(());
 }

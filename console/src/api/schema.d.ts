@@ -7644,9 +7644,11 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                /** @description `next_cursor` of the previous page: last id without `sort`, or the opaque cursor of `sort=recent` */
                 cursor?: string;
                 external_peer?: string;
                 status?: string;
+                /** @description `recent` orders by last activity, newest first, with cursor pagination */
                 sort?: string;
                 last_activity_before?: number;
                 assignee?: string;

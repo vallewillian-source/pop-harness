@@ -797,9 +797,10 @@ Rules:
   does not appear in any filter.
 - Without `sort`: order of ascending id, with `limit` and `cursor` as before. A `limit` outside 1 to 200 is
   adjusted, not refused.
-- With `sort=recent`: **it does not use a cursor**. `limit` (default 50, from 1 to 200) is the only control, and
-  `next_cursor` always comes out `null`. Sending `cursor` with a value or a `limit` outside the range returns `400`;
-  an empty `cursor` is the same as not sending it.
+- With `sort=recent`: `limit` (default 50, from 1 to 200) and `cursor` paginate by the same order, a keyset on
+  activity and id. `next_cursor` is an opaque cursor for the next page and comes out `null` when there are no more
+  rows; an empty `cursor` is the same as not sending it. An invalid `cursor` or a `limit` outside the range returns
+  `400`. The `counts` object is the same on every page.
 - The `400` errors bring a short message and do not repeat the value that was received.
 - The `client_identifier` of the Matrix room is the `external_peer` without leading or trailing spaces, or the id of
   the conversation when `external_peer` is empty. To find the history of a customer from the room, use that same
@@ -818,8 +819,8 @@ GET …/conversations?status=open&sort=recent&limit=100&last_activity_before=176
 to find a live stalled conversation and close it (the cut itself belongs to `pop-api`, which decides how long
 inactivity is).
 
-Tests: `crates/poph-server/tests/conversations_filters.rs` (filters, order, `limit`, refused cursor and invalid
-values), `crates/poph-server/tests/conversations_transfer.rs` (cut by last activity) and
+Tests: `crates/poph-server/tests/conversations_filters.rs` (filters, order, `limit`, cursor and invalid
+values), `crates/poph-server/tests/conversations_inbox.rs` (recent cursor pages), `crates/poph-server/tests/conversations_transfer.rs` (cut by last activity) and
 `crates/poph-store/tests/conversation_filters.rs` (query plan and identifier). The index that sustains the filter by
 customer is in `docs/reference/data.md`, section 4 (migration `0015`).
 
