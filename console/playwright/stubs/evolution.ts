@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
+import { deflateSync } from "node:zlib";
 
 export type OutboundRecord = {
     kind: string;
@@ -65,6 +66,9 @@ export type EvolutionSink = {
         document(instance: string, options?: InboundMediaOptions): Promise<void>;
         reaction(instance: string, options: InboundReactionOptions): Promise<void>;
     };
+    connectionUpdate?(instance: string, state: string): Promise<void>;
+    setOwnerNumber?(instance: string, number: string): Promise<void>;
+    setProfilePicture?(contact: string, url: string | null): Promise<void>;
     stop(): Promise<void>;
 };
 
@@ -79,6 +83,7 @@ const DOCUMENT_BASE64 = Buffer.from("%PDF-1.4\n%%EOF\n").toString("base64");
 type InstanceState = {
     name: string;
     state: "connecting" | "open" | "close";
+    ownerJid: string;
     webhook?: WebhookCapture & { events: string[] };
     settings?: Record<string, unknown>;
     outbound: OutboundRecord[];
@@ -133,9 +138,97 @@ function sendJson(response: ServerResponse, status: number, value: unknown): voi
     response.end(body);
 }
 
+const CRC_TABLE = (() => {
+    const table = new Uint32Array(256);
+    for (let index = 0; index < 256; index += 1) {
+        let value = index;
+        for (let bit = 0; bit < 8; bit += 1) {
+            value = (value & 1) === 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+        }
+        table[index] = value >>> 0;
+    }
+    return table;
+})();
+
+function crc32(bytes: Uint8Array): number {
+    let crc = 0xffffffff;
+    for (const byte of bytes) {
+        crc = (CRC_TABLE[(crc ^ byte) & 0xff] ?? 0) ^ (crc >>> 8);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length, 0);
+    const typeBytes = Buffer.from(type, "ascii");
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(Buffer.concat([typeBytes, data])), 0);
+    return Buffer.concat([length, typeBytes, data, crc]);
+}
+
+function profilePicturePng(name: string): Buffer {
+    const width = 8;
+    const height = 8;
+    let hash = 2166136261;
+    for (const character of name) {
+        hash ^= character.charCodeAt(0);
+        hash = Math.imul(hash, 16777619) >>> 0;
+    }
+    const red = hash & 0xff;
+    const green = (hash >>> 8) & 0xff;
+    const blue = (hash >>> 16) & 0xff;
+    const raw = Buffer.alloc((width * 3 + 1) * height);
+    for (let y = 0; y < height; y += 1) {
+        const row = y * (width * 3 + 1);
+        raw[row] = 0;
+        for (let x = 0; x < width; x += 1) {
+            const offset = row + 1 + x * 3;
+            raw[offset] = red;
+            raw[offset + 1] = green;
+            raw[offset + 2] = blue;
+        }
+    }
+    const header = Buffer.alloc(13);
+    header.writeUInt32BE(width, 0);
+    header.writeUInt32BE(height, 4);
+    header[8] = 8;
+    header[9] = 2;
+    header[10] = 0;
+    header[11] = 0;
+    header[12] = 0;
+    const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    return Buffer.concat([
+        signature,
+        pngChunk("IHDR", header),
+        pngChunk("IDAT", deflateSync(raw)),
+        pngChunk("IEND", Buffer.alloc(0)),
+    ]);
+}
+
+function pictureKeys(contact: string): string[] {
+    const raw = contact.trim();
+    if (raw === "") {
+        return [];
+    }
+    const keys = [raw.toLowerCase()];
+    const phoneLike = raw.includes("@") || /^[0-9+() .-]+$/.test(raw);
+    if (phoneLike) {
+        const digits = raw.includes("@")
+            ? ((raw.split("@")[0] ?? "").split(":")[0] ?? "").replace(/\D/g, "")
+            : raw.replace(/\D/g, "");
+        if (digits !== "") {
+            keys.push(digits, `${digits}@s.whatsapp.net`);
+        }
+    }
+    return [...new Set(keys)];
+}
+
 export async function startEvolutionSink(): Promise<EvolutionSink> {
     const apiKey = `e2e-evolution-${randomBytes(16).toString("hex")}`;
     const instances = new Map<string, InstanceState>();
+    const profilePictures = new Map<string, string | null>();
+    const renderedPictures = new Map<string, Buffer>();
     let counter = 0;
 
     function nextId(): string {
@@ -151,6 +244,7 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
         const created: InstanceState = {
             name,
             state: "connecting",
+            ownerJid: OWNER_JID,
             outbound: [],
             reactions: [],
             mediaByMessageId: new Map(),
@@ -204,6 +298,27 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
             return;
         }
 
+        if (
+            segments[0] === "__e2e" &&
+            segments[1] === "evolution" &&
+            segments[2] === "picture" &&
+            method === "GET"
+        ) {
+            const name = segments.slice(3).join("/") || "default";
+            let image = renderedPictures.get(name);
+            if (image === undefined) {
+                image = profilePicturePng(name);
+                renderedPictures.set(name, image);
+            }
+            response.writeHead(200, {
+                "content-type": "image/png",
+                "content-length": String(image.length),
+                "cache-control": "no-store",
+            });
+            response.end(image);
+            return;
+        }
+
         if (request.headers.apikey !== apiKey) {
             sendJson(response, 401, { error: "unauthorized", message: "invalid apikey" });
             return;
@@ -247,10 +362,10 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
                 [...instances.values()].map((state) => ({
                     instance: {
                         instanceName: state.name,
-                        ownerJid: OWNER_JID,
+                        ownerJid: state.ownerJid,
                         connectionState: state.state,
                     },
-                    ownerJid: OWNER_JID,
+                    ownerJid: state.ownerJid,
                     connectionState: state.state,
                 })),
             );
@@ -371,15 +486,28 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
         if (section === "chat" && action === "findContacts" && method === "POST" && target) {
             ensureInstance(target);
             const where = asRecord(body.where);
+            const remoteJid = asString(where.remoteJid);
+            const configured = pictureOf(remoteJid);
+            if (configured === null) {
+                sendJson(response, 200, [{ remoteJid }]);
+                return;
+            }
             sendJson(response, 200, [
-                { remoteJid: asString(where.remoteJid), profilePicUrl: PROFILE_PICTURE_URL },
+                { remoteJid, profilePicUrl: configured ?? PROFILE_PICTURE_URL },
             ]);
             return;
         }
 
         if (section === "chat" && action === "fetchProfilePictureUrl" && method === "POST" && target) {
             ensureInstance(target);
-            sendJson(response, 200, { profilePictureUrl: PROFILE_PICTURE_URL });
+            const configured = pictureOf(asString(body.number));
+            if (configured === null) {
+                sendJson(response, 200, {});
+                return;
+            }
+            sendJson(response, 200, {
+                profilePictureUrl: configured ?? PROFILE_PICTURE_URL,
+            });
             return;
         }
 
@@ -596,8 +724,61 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
         await postInbound(instance, built);
     }
 
+    function pictureOf(contact: string): string | null | undefined {
+        for (const key of pictureKeys(contact)) {
+            if (profilePictures.has(key)) {
+                return profilePictures.get(key) ?? null;
+            }
+        }
+        return undefined;
+    }
+
     async function open(instance: string): Promise<void> {
-        ensureInstance(instance).state = "open";
+        const created = ensureInstance(instance);
+        created.state = "open";
+        if (created.webhook !== undefined && created.webhook.url !== "") {
+            await postInbound(instance, {
+                event: "connection.update",
+                instance,
+                data: { state: "open" },
+            });
+        }
+    }
+
+    async function connectionUpdate(instance: string, state: string): Promise<void> {
+        const created = ensureInstance(instance);
+        const lowered = state.trim().toLowerCase();
+        if (lowered === "open" || lowered === "connected") {
+            created.state = "open";
+        } else if (lowered === "close" || lowered === "closed" || lowered === "disconnected") {
+            created.state = "close";
+        } else if (lowered === "connecting") {
+            created.state = "connecting";
+        }
+        await postInbound(instance, {
+            event: "connection.update",
+            instance,
+            data: { state },
+        });
+    }
+
+    async function setOwnerNumber(instance: string, number: string): Promise<void> {
+        const trimmed = number.trim();
+        if (trimmed === "") {
+            throw new Error("owner number cannot be empty");
+        }
+        ensureInstance(instance).ownerJid = jidForNumber(trimmed);
+    }
+
+    async function setProfilePicture(contact: string, url: string | null): Promise<void> {
+        const keys = pictureKeys(contact);
+        if (keys.length === 0) {
+            throw new Error("profile picture needs a contact");
+        }
+        const stored = url === null || url.trim() === "" ? null : url.trim();
+        for (const key of keys) {
+            profilePictures.set(key, stored);
+        }
     }
 
     async function webhook(instance: string): Promise<WebhookCapture> {
@@ -632,6 +813,9 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
             document: inboundDocument,
             reaction: inboundReaction,
         },
+        connectionUpdate,
+        setOwnerNumber,
+        setProfilePicture,
         stop,
     };
 }

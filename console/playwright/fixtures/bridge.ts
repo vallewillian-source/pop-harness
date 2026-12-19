@@ -201,6 +201,11 @@ interface MintPayload {
 interface SinkPayload {
     instance?: string;
     options?: Record<string, unknown>;
+    state?: unknown;
+    number?: unknown;
+    contact?: unknown;
+    jid?: unknown;
+    url?: unknown;
 }
 
 function parseJson(body: Buffer): Record<string, unknown> {
@@ -242,6 +247,26 @@ export async function startRuntimeBridge(deps: BridgeDeps): Promise<BridgeServer
                     }, 10);
                     return;
                 }
+                if (path === "/__e2e/bridge/sink/profile-picture") {
+                    const contact =
+                        typeof payload.contact === "string"
+                            ? payload.contact
+                            : typeof payload.jid === "string"
+                              ? payload.jid
+                              : "";
+                    if (contact === "") {
+                        sendJson(response, 400, { error: "profile picture needs a contact" });
+                        return;
+                    }
+                    if (deps.sink.setProfilePicture === undefined) {
+                        sendJson(response, 500, { error: "the sink has no profile picture control" });
+                        return;
+                    }
+                    const url = typeof payload.url === "string" ? payload.url : null;
+                    await deps.sink.setProfilePicture(contact, url);
+                    sendJson(response, 200, { ok: true });
+                    return;
+                }
                 const instance = typeof payload.instance === "string" ? payload.instance : "";
                 if (instance === "") {
                     sendJson(response, 400, { error: "bridge call needs an instance" });
@@ -259,6 +284,39 @@ export async function startRuntimeBridge(deps: BridgeDeps): Promise<BridgeServer
                 }
                 if (path === "/__e2e/bridge/sink/outbound") {
                     sendJson(response, 200, await deps.sink.outbound(instance));
+                    return;
+                }
+                if (path === "/__e2e/bridge/sink/connection") {
+                    const state = typeof payload.state === "string" ? payload.state : "";
+                    if (state === "") {
+                        sendJson(response, 400, { error: "connection update needs a state" });
+                        return;
+                    }
+                    if (deps.sink.connectionUpdate === undefined) {
+                        sendJson(response, 500, { error: "the sink has no connection update control" });
+                        return;
+                    }
+                    await deps.sink.connectionUpdate(instance, state);
+                    sendJson(response, 200, { ok: true });
+                    return;
+                }
+                if (path === "/__e2e/bridge/sink/owner") {
+                    const number =
+                        typeof payload.number === "string"
+                            ? payload.number
+                            : typeof payload.number === "number"
+                              ? String(payload.number)
+                              : "";
+                    if (number === "") {
+                        sendJson(response, 400, { error: "owner control needs a number" });
+                        return;
+                    }
+                    if (deps.sink.setOwnerNumber === undefined) {
+                        sendJson(response, 500, { error: "the sink has no owner control" });
+                        return;
+                    }
+                    await deps.sink.setOwnerNumber(instance, number);
+                    sendJson(response, 200, { ok: true });
                     return;
                 }
                 if (path === "/__e2e/bridge/sink/inbound/text") {
