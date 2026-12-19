@@ -58,6 +58,7 @@ import {
 } from "./organization";
 import { eraseFragment, readFragmentToken } from "./externalLogin";
 import { useUiConfig, useUiConfigReady } from "../ui/UiConfigProvider";
+import { removePushSubscriptionForSignOut } from "../notifications/registration";
 
 const KEY = "poph-console.sessao";
 
@@ -267,6 +268,40 @@ export function writeLastOrgId(orgId: string): void {
     }
 }
 
+function orgIdFromRoute(current: Session): string | null {
+    const location = globalThis.location as { pathname?: unknown } | undefined;
+    const pathname = typeof location?.pathname === "string" ? location.pathname : "";
+    const segments = pathname.split("/").filter(Boolean);
+    if (segments[0] !== "orgs" || segments[1] === undefined) return null;
+    let candidate = segments[1];
+    try {
+        candidate = decodeURIComponent(candidate);
+    } catch {
+        candidate = segments[1];
+    }
+    const matched = current.orgs.find(
+        (org) => org.id === candidate || org.external_tenant_id === candidate,
+    );
+    return matched?.id ?? null;
+}
+
+function signOutOrgId(current: Session): string | null {
+    const route = orgIdFromRoute(current);
+    if (route !== null) return route;
+    const tenant = readActiveTenant();
+    if (tenant !== null) {
+        const active = findActiveOrg(current.orgs, tenant);
+        if (active !== undefined) return active.id;
+    }
+    const tokenOrg = decodeTokenOrgId(current.token);
+    if (tokenOrg !== null) {
+        const active = findActiveOrg(current.orgs, tokenOrg);
+        if (active !== undefined) return active.id;
+    }
+    if (current.orgs.length === 1) return current.orgs[0]?.id ?? null;
+    return null;
+}
+
 export function resolveDefaultOrgPath(orgs: Org[]): string {
     const saved = readLastOrgId();
     if (saved !== null && orgs.some((org) => org.id === saved)) return `/orgs/${saved}`;
@@ -306,6 +341,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const token = getToken();
         if (current !== null && current.kind === "human" && token !== null) {
             void logoutHumanSession(token);
+        }
+        const orgId = current === null ? null : signOutOrgId(current);
+        if (orgId !== null && token !== null) {
+            void removePushSubscriptionForSignOut(orgId, { token });
         }
         setToken(null);
         clearAvatarCache();
