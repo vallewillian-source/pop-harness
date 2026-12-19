@@ -1060,7 +1060,7 @@ required by the authorization middleware); a non-participant of an internal conv
 `GET …/events` is a `text/event-stream` over `org_events`. The `id:` is the monotonic `seq`; `after` (query) and
 `Last-Event-ID` (header) are cursors, and the stream resumes after the greater of the two. The kinds are
 `message.created`, `conversation.updated`, `assignment.changed`, `read.updated`, `message.reactions` and
-`conversation.avatar`; the data is `{seq, org_id, conversation_id, kind, payload, created_at}`. The feed applies the visibility of the actor, sends a
+`conversation.avatar`; the data is `{seq, org_id, conversation_id, kind, payload, created_at}`. The feed applies the visibility of the actor (an org token and a manager identity — `admin`/`platform` level or a `write` role with the `manager` role — see every event; any other operator keeps the restricted feed), sends a
 keep-alive every 15 seconds and answers `422` for an invalid cursor. An open stream also ends when the external
 actor that opened it was offboarded: every poll tick reads that actor's cutoff once, and when the token's `iat` is
 older than the stored cutoff the server closes the connection before delivering an event appended after the cut;
@@ -2156,6 +2156,15 @@ The Case is the record of a service. It and the flow executions that run in it s
   the engine metadata (key, type and node).
 
 A Case of another org or nonexistent answers `404` on the three routes. A token of another org answers `403`.
+The visibility of the linked conversation applies to Cases: `GET …/cases` filters a Case of a conversation the
+actor cannot see **before pagination**, and detail, events, flow-run actions, execution abandon and close answer
+`404` instead of exposing it; the flow-run list filters it out and the flow-run detail answers `404`. A standalone
+Case with no linked conversation stays visible. For channels without a member owner, the existing department rule
+still shows Cases transferred to a department to its department members and assignee; a member-line conversation
+stays private to its channel owner and current assignee. The conversation mutation routes (`transfer`, `close`,
+`reopen`, `assign`, `read`, `takeover`,
+`handback` and the human message) also answer `404` before any state change for a conversation outside the
+visibility of §2 of [`inbox.md`](../concepts/inbox.md).
 
 ### Human actions of the attendant
 All of them require `If-Match`. The first three also require `idempotency_key`. Repeating the same key creates no

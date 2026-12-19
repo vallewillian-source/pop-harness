@@ -173,6 +173,28 @@ pub(crate) fn member_line_sql(conversation: &str, actor: &str) -> MemberLineSql 
     }
 }
 
+pub(crate) fn operator_visibility_sql(
+    conversation: &str,
+    actor: &str,
+    departments: Option<&str>,
+) -> String {
+    let member = member_line_sql(conversation, actor);
+    let scope = match departments {
+        Some(departments) => format!(
+            "({conversation}.target_department_id IS NULL
+              OR {conversation}.target_department_id IN ({departments}))"
+        ),
+        None => format!("{conversation}.target_department_id IS NULL"),
+    };
+    format!(
+        "(COALESCE({conversation}.assignee_id = {actor}, 0)
+          OR {owned}
+          OR (NOT {hidden} AND {scope}))",
+        owned = member.owned_by_actor,
+        hidden = member.owned_by_other,
+    )
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OrderConversations {
     #[default]
@@ -361,26 +383,20 @@ fn push_visibility(
     values.push(ValueSql::Text(visibility.actor_id.clone()));
     let position = values.len();
     let actor = format!("?{position}");
-    let member = member_line_sql("conversations", &actor);
-    let scope = if visibility.departments.is_empty() {
-        "target_department_id IS NULL".to_owned()
+    let departments = if visibility.departments.is_empty() {
+        None
     } else {
         let mut marks = Vec::with_capacity(visibility.departments.len());
         for department in &visibility.departments {
             values.push(ValueSql::Text(department.to_string()));
             marks.push(format!("?{}", values.len()));
         }
-        format!(
-            "(target_department_id IS NULL OR target_department_id IN ({}))",
-            marks.join(", ")
-        )
+        Some(marks.join(", "))
     };
-    conditions.push(format!(
-        "(assignee_id = {actor}
-          OR {owned}
-          OR (NOT {hidden} AND {scope}))",
-        owned = member.owned_by_actor,
-        hidden = member.owned_by_other,
+    conditions.push(operator_visibility_sql(
+        "conversations",
+        &actor,
+        departments.as_deref(),
     ));
 }
 
@@ -1424,14 +1440,11 @@ impl Conversations<'_> {
                 format!("d.id IN ({})", membership_marks.join(", "))
             };
             let actor = format!("?{actor_position}");
-            let member = member_line_sql("c", &actor);
-            let visible = format!(
-                "(c.assignee_id = {actor}
-                  OR {owned}
-                  OR (NOT {hidden} AND ({membership})))",
-                owned = member.owned_by_actor,
-                hidden = member.owned_by_other,
+            let departments = format!(
+                "SELECT department_id FROM department_memberships
+                  WHERE org_id = ?1 AND actor_id = {actor}"
             );
+            let visible = operator_visibility_sql("c", &actor, Some(&departments));
             format!(
                 "SELECT d.id,
                         COALESCE(SUM(CASE WHEN {visible}

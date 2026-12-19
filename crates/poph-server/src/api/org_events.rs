@@ -6,7 +6,7 @@
 #![doc = ""]
 #![doc = "The feed also ends when the actor that opened it was offboarded: every poll tick reads the actor's cutoff from `actor_offboarding_state` once (never once per event) and closes the stream when the identity's `iat` is older than the stored cutoff, before any event appended after the cut is delivered. A reconnect with the same token answers `401` because the authentication applies the same rule."]
 #![doc = ""]
-#![doc = "The feed is scoped to the organization in the path and to the visibility of the authenticated actor: an org token and an identity at the `admin` level see every event of the org; any other actor sees events of conversations assigned to it, of conversations of a member-owned channel it owns, of conversations in a department it belongs to and of internal conversations it participates in. A conversation of a member-owned channel owned by another actor is visible only when assigned to it. Events without a conversation are visible to the whole organization. An identity from another organization receives `403` before the stream opens."]
+#![doc = "The feed is scoped to the organization in the path and to the visibility of the authenticated actor: an org token and any manager identity (an `admin`/`platform` level, or a role at `write` with the `manager` role) see every event of the org; any other actor sees events of conversations assigned to it, of conversations of a member-owned channel it owns, of conversations in a department it belongs to and of internal conversations it participates in. A conversation of a member-owned channel owned by another actor is visible only when assigned to it. Events without a conversation are visible to the whole organization. An identity from another organization receives `403` before the stream opens."]
 use std::collections::VecDeque;
 use std::time::Duration;
 
@@ -20,10 +20,10 @@ use axum::routing::get;
 use futures::stream;
 use poph_store::OrgEvent;
 use poph_types::OrgId;
-use poph_types::config::AuthLevel;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::members::{Authority, authority_of};
 use super::orgs::OrgPath;
 use crate::auth::Identity;
 use crate::error::ApiError;
@@ -67,29 +67,8 @@ fn scoped_org(identity: &Identity, raw: &str) -> Result<OrgId, ApiError> {
     Ok(org)
 }
 
-fn sees_whole_org(state: &ServerState, identity: &Identity) -> bool {
-    match identity {
-        Identity::Token { .. } => true,
-        Identity::External {
-            roles, platform, ..
-        } => {
-            *platform
-                || roles.iter().any(|role| {
-                    matches!(
-                        state.config.auth.external.levels.get(role),
-                        Some(AuthLevel::Admin | AuthLevel::Platform)
-                    )
-                })
-        }
-    }
-}
-
 fn viewer(state: &ServerState, identity: &Identity) -> Option<String> {
-    if sees_whole_org(state, identity) {
-        None
-    } else {
-        Some(identity.actor_id())
-    }
+    (authority_of(state, identity) != Authority::Manager).then(|| identity.actor_id())
 }
 
 #[derive(Debug, Clone)]

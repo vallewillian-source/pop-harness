@@ -56,7 +56,13 @@ department, does not see it anywhere. Channels without an owner keep the rules a
 | Manager, admin or org token | visible | `200` | visible | existing target rules |
 
 The same rule gates the `all` and `mine` counters, the department counters, the operation snapshot, the single
-read (`404` outside it), attachments, files, reactions, avatars and the SSE feed.
+read (`404` outside it), attachments, files, reactions, avatars and the SSE feed. It also gates every
+conversation mutation (`transfer`, `close`, `reopen`, `assign`, `read`, `takeover`, `handback` and the human
+message) and the Cases linked to conversations: a second operator gets `404` before any state change, response,
+conversation load, event or audit row, and the Case list filters those private Cases before pagination. A
+standalone Case (no linked conversation) stays visible. For channels without a member owner, Cases whose
+conversation was transferred to a department remain visible to its department members and to its assignee as the
+existing department rule says; a member-line conversation stays private to its channel owner and current assignee.
 
 The queue is a filter, not a table: `queue=true` selects `status = 'transferred'`,
 `assignee_id IS NULL` and a `target_department_id` that is not null. `GET /conversations` also accepts

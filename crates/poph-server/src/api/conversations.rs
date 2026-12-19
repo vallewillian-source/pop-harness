@@ -1068,6 +1068,9 @@ pub async fn reopen(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let id = parse_path_id::<ConversationId>(&c.conversation_id)?;
+    let current = e.store.conversations().get(org, id)?;
+    let visibility = visibility_of(&e, org, &ident)?;
+    require_visible(&e, org, &visibility, &current)?;
     let version = super::if_match_version(&headers, "conversation")?;
     let conversation =
         e.store
@@ -1092,6 +1095,9 @@ pub async fn close(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let id = parse_path_id::<ConversationId>(&c.conversation_id)?;
+    let current = e.store.conversations().get(org, id)?;
+    let visibility = visibility_of(&e, org, &ident)?;
+    require_visible(&e, org, &visibility, &current)?;
     let version = super::if_match_version(&headers, "conversation")?;
     let conversation = e
         .store
@@ -1123,6 +1129,9 @@ pub async fn transfer(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let id = parse_path_id::<ConversationId>(&c.conversation_id)?;
+    let current = e.store.conversations().get(org, id)?;
+    let visibility = visibility_of(&e, org, &ident)?;
+    require_visible(&e, org, &visibility, &current)?;
     let Json(data) = body.map_err(|_| {
         ApiError::invalid("invalid JSON body: use {\"department_id\": ..., \"reason\": ...}")
     })?;

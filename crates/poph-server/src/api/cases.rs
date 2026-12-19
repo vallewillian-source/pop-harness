@@ -14,8 +14,8 @@ use poph_flows::engine::{
 use poph_flows::ir::Destination;
 use poph_flows::{Data, Ir, Limits, RuleEvaluator, RuleLimits};
 use poph_store::{
-    Execution, ExecutionStart, ExecutionStep, FlowRevision, RecordEvent, RecordFilter, StoreError,
-    TransitionExtras,
+    Case, Execution, ExecutionStart, ExecutionStep, FlowRevision, RecordEvent, RecordFilter,
+    StoreError, TransitionExtras,
 };
 use poph_types::{
     ActionActor, AgentId, ClosedBy, DomainError, EventActor, ExecutionId, FlowId, OrgId, RecordId,
@@ -25,6 +25,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 
+use super::conversations::require_visible;
+use super::members::visibility_of;
 use super::{ListJson, PageQuery, if_match_version, next_cursor};
 use crate::case_service::{case_json, detail, event_json, execution_json};
 use crate::{
@@ -34,6 +36,20 @@ use crate::{
     flow_transition::{state_for_database, transition_engine},
     state::ServerState,
 };
+
+pub(crate) fn require_case_visible(
+    e: &ServerState,
+    ident: &Identity,
+    org: OrgId,
+    case: &Case,
+) -> Result<(), ApiError> {
+    let Some(conversation_id) = case.conversation_id else {
+        return Ok(());
+    };
+    let conversation = e.store.conversations().get(org, conversation_id)?;
+    let visibility = visibility_of(e, org, ident)?;
+    require_visible(e, org, &visibility, &conversation)
+}
 
 const REASON_CLOSING_BY_API: &str = "closed by the administrator";
 
@@ -105,7 +121,12 @@ pub async fn list(
         cursor: q.cursor.clone(),
     }
     .page()?;
-    let cases = e.store.cases().list(org, &filter, page)?;
+    let visibility = visibility_of(&e, org, &ident)?;
+    let restriction = visibility.restriction();
+    let cases = e
+        .store
+        .cases()
+        .list_visible(org, &filter, page, restriction.as_ref())?;
     let next_cursor = next_cursor(&cases, page.limit, |case| case.id.to_string());
     let no_assistant_anchor = e.store.agents().no_assistant_anchor(org)?;
     let items: Vec<Value> = cases
@@ -140,6 +161,8 @@ pub async fn show(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let case_id = parse_path_id::<RecordId>(&c.case_id)?;
+    let case = e.store.cases().get(org, case_id)?;
+    require_case_visible(&e, &ident, org, &case)?;
     let body = detail(&e.store, org, case_id)?;
     Ok(Json(body))
 }
@@ -172,6 +195,8 @@ pub async fn events(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let case_id = parse_path_id::<RecordId>(&c.case_id)?;
+    let case = e.store.cases().get(org, case_id)?;
+    require_case_visible(&e, &ident, org, &case)?;
     let limit = q.limit.unwrap_or(LIMIT_DEFAULT_EVENT).clamp(1, 200);
     let after = seq_cursor(q.cursor.as_deref())?;
     let events = e.store.cases().events(org, case_id, after, limit)?;
@@ -309,6 +334,8 @@ pub async fn start_flow(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let case_id = parse_path_id::<RecordId>(&c.case_id)?;
+    let case = e.store.cases().get(org, case_id)?;
+    require_case_visible(&e, &ident, org, &case)?;
     let version = if_match_version(&h, "case")?;
     let Json(data) = body.map_err(|_| {
         ApiError::invalid("invalid JSON body: use {\"flow_id\": ..., \"idempotency_key\": ...}")
@@ -325,7 +352,6 @@ pub async fn start_flow(
             Json(execution_response(&e, org, &already_open, true, &[])?),
         ));
     }
-    let case = e.store.cases().get(org, case_id)?;
     if case.status == RecordStatus::Closed {
         return Err(domain(DomainError::RecordClosed {
             id: case_id.to_string(),
@@ -426,6 +452,8 @@ pub async fn apply_action(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let case_id = parse_path_id::<RecordId>(&c.case_id)?;
+    let case = e.store.cases().get(org, case_id)?;
+    require_case_visible(&e, &ident, org, &case)?;
     let run = execution_id(&c.run_id)?;
     let version = if_match_version(&h, "flow execution")?;
     let Json(data) = body.map_err(|_| {
@@ -442,7 +470,6 @@ pub async fn apply_action(
     {
         return Ok(Json(execution_response(&e, org, &current, true, &[])?));
     }
-    let case = e.store.cases().get(org, case_id)?;
     if case.status == RecordStatus::Closed {
         return Err(domain(DomainError::RecordClosed {
             id: case_id.to_string(),
@@ -539,6 +566,8 @@ pub async fn abandon(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let case_id = parse_path_id::<RecordId>(&c.case_id)?;
+    let case = e.store.cases().get(org, case_id)?;
+    require_case_visible(&e, &ident, org, &case)?;
     let run = execution_id(&c.run_id)?;
     let version = if_match_version(&h, "flow execution")?;
     let Json(data) = body.map_err(|_| {
@@ -552,7 +581,6 @@ pub async fn abandon(
     {
         return Ok(Json(execution_response(&e, org, &current, true, &[])?));
     }
-    let case = e.store.cases().get(org, case_id)?;
     if case.status == RecordStatus::Closed {
         return Err(domain(DomainError::RecordClosed {
             id: case_id.to_string(),
@@ -635,8 +663,9 @@ pub async fn close(
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
     let case_id = parse_path_id::<RecordId>(&c.case_id)?;
-    let expected = if_match_version(&h, "case")?;
     let case = e.store.cases().get(org, case_id)?;
+    require_case_visible(&e, &ident, org, &case)?;
+    let expected = if_match_version(&h, "case")?;
     if case.status == RecordStatus::Closed {
         return Err(domain(DomainError::RecordClosed {
             id: case_id.to_string(),

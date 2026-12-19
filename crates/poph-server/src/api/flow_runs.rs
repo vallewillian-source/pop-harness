@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
 
+use super::cases::require_case_visible;
+use super::members::visibility_of;
 use super::{ListJson, next_cursor};
 use crate::auth::Identity;
 use crate::error::{ApiError, id_from_url as parse_path_id};
@@ -259,7 +261,9 @@ pub async fn list(
                 .with_details(serde_json::json!({ "field": "cursor", "value": text }))
         })?),
     };
-    let runs = state.store.executions().list_by_flow(
+    let visibility = visibility_of(&state, org, &identity)?;
+    let restriction = visibility.restriction();
+    let runs = state.store.executions().list_by_flow_visible(
         org,
         flow,
         &filter,
@@ -267,6 +271,7 @@ pub async fn list(
             after: after.map(|id| id.as_uuid()),
             limit,
         },
+        restriction.as_ref(),
     )?;
     let next_cursor = next_cursor(&runs, limit, |run| run.execution.id.to_string());
     let items: Vec<RunSummaryJson> = runs
@@ -320,6 +325,7 @@ pub async fn show(
         ));
     }
     let case = state.store.cases().get(org, execution.case_id)?;
+    require_case_visible(&state, &identity, org, &case)?;
     let graph = graph_of(&revision.definition_json);
     let limit = query.limit.unwrap_or(LIMIT_DEFAULT).clamp(1, LIMIT_MAXIMUM);
     let event_after = event_cursor(query.event_cursor.as_deref())?;

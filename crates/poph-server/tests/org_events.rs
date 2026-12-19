@@ -107,6 +107,7 @@ fn external_config(jwks_file: PathBuf) -> ExternalAuthConfig {
         levels: BTreeMap::from([
             ("viewer".to_owned(), AuthLevel::Read),
             ("operator".to_owned(), AuthLevel::Write),
+            ("manager".to_owned(), AuthLevel::Write),
             ("admin".to_owned(), AuthLevel::Admin),
         ]),
         ..ExternalAuthConfig::default()
@@ -543,28 +544,31 @@ async fn feed_filters_events_by_the_visibility_of_the_actor() {
     );
 
     let admin = c.external(TENANT_A, "bia", &["admin"]);
-    let mut wide = connect(&base, &admin, org, None, None).await;
-    let mut everything = Vec::new();
-    for _ in 0..5 {
-        everything.push(wide.next_event().await);
+    let manager = c.external(TENANT_A, "caio", &["manager"]);
+    for token in [&admin, &manager] {
+        let mut wide = connect(&base, token.as_str(), org, None, None).await;
+        let mut everything = Vec::new();
+        for _ in 0..5 {
+            everything.push(wide.next_event().await);
+        }
+        let all: Vec<String> = everything
+            .iter()
+            .map(|event| {
+                event["conversation_id"]
+                    .as_str()
+                    .expect("conversation")
+                    .to_owned()
+            })
+            .collect();
+        assert!(all.contains(&in_first.id.to_string()));
+        assert!(all.contains(&in_second.id.to_string()));
+        assert!(all.contains(&assigned.id.to_string()));
+        assert!(
+            wide.event_within(Duration::from_millis(700))
+                .await
+                .is_none()
+        );
     }
-    let all: Vec<String> = everything
-        .iter()
-        .map(|event| {
-            event["conversation_id"]
-                .as_str()
-                .expect("conversation")
-                .to_owned()
-        })
-        .collect();
-    assert!(all.contains(&in_first.id.to_string()));
-    assert!(all.contains(&in_second.id.to_string()));
-    assert!(all.contains(&assigned.id.to_string()));
-    assert!(
-        wide.event_within(Duration::from_millis(700))
-            .await
-            .is_none()
-    );
     let _ = disable.send(());
 }
 
@@ -1283,9 +1287,10 @@ async fn member_line_events_reach_only_the_owner_assignee_and_managers() {
     let bob = c.external(TENANT_A, "bob", &["operator"]);
     let carol = c.external(TENANT_A, "carol", &["operator"]);
     let admin = c.external(TENANT_A, "admin", &["admin"]);
+    let manager = c.external(TENANT_A, "manager", &["manager"]);
     let org_token = c.token(org, "org");
     let mut carol_feed = connect(&base, &carol, org, None, None).await;
-    for token in [&alice, &bob, &admin, &org_token] {
+    for token in [&alice, &bob, &admin, &manager, &org_token] {
         let mut feed = connect(&base, token.as_str(), org, None, None).await;
         let mut events = Vec::new();
         for _ in 0..4 {

@@ -16,7 +16,7 @@ use poph_store::{
     NewDepartment, NewMessage, NewOrg, Org, Origin, Role, Store,
 };
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
-use poph_types::{AgentId, DepartmentId, HarnessConfig, IntegrationId, OrgId};
+use poph_types::{AgentId, ConversationId, DepartmentId, HarnessConfig, IntegrationId, OrgId};
 use rand_core::OsRng;
 use reqwest::Client;
 use ring::signature::KeyPair as _;
@@ -369,16 +369,31 @@ struct Response {
 }
 
 async fn request(base: &str, path: &str, token: &str) -> Response {
+    send(base, reqwest::Method::GET, path, token, None, None).await
+}
+
+async fn send(
+    base: &str,
+    method: reqwest::Method,
+    path: &str,
+    token: &str,
+    body: Option<Value>,
+    if_match: Option<&str>,
+) -> Response {
     let client = Client::builder()
         .timeout(Duration::from_secs(20))
         .build()
         .expect("HTTP client");
-    let response = client
-        .get(format!("{base}{path}"))
-        .bearer_auth(token)
-        .send()
-        .await
-        .expect("HTTP request");
+    let mut call = client
+        .request(method, format!("{base}{path}"))
+        .bearer_auth(token);
+    if let Some(payload) = body {
+        call = call.json(&payload);
+    }
+    if let Some(version) = if_match {
+        call = call.header("If-Match", version);
+    }
+    let response = call.send().await.expect("HTTP request");
     let status = response.status();
     let text = response.text().await.unwrap_or_default();
     let json = serde_json::from_str(&text).unwrap_or(Value::Null);
@@ -1448,6 +1463,400 @@ async fn conversation_json_reports_the_member_channel_owner() {
     assert_eq!(
         item_of(&list, &member_conversation.id.to_string())["channel_owner_actor_id"],
         "user:alice"
+    );
+
+    let _ = disable.send(());
+}
+
+fn audit_count(
+    path: &std::path::Path,
+    org: OrgId,
+    action: &str,
+    conversation: ConversationId,
+) -> i64 {
+    let conn = rusqlite::Connection::open(path).expect("opens database");
+    conn.query_row(
+        "SELECT COUNT(*) FROM audit_log
+          WHERE org_id = ?1 AND action = ?2 AND entity_id = ?3",
+        rusqlite::params![org.to_string(), action, conversation.to_string()],
+        |row| row.get(0),
+    )
+    .expect("counts audit rows")
+}
+
+fn message_count(path: &std::path::Path, conversation: ConversationId) -> i64 {
+    let conn = rusqlite::Connection::open(path).expect("opens database");
+    conn.query_row(
+        "SELECT COUNT(*) FROM messages WHERE conversation_id = ?1",
+        rusqlite::params![conversation.to_string()],
+        |row| row.get(0),
+    )
+    .expect("counts messages")
+}
+
+#[tokio::test]
+async fn member_line_mutations_are_hidden_from_other_operators() {
+    let c = Scenario::new("member-mutations");
+    let org = c.org("a", TENANT_A);
+    let channel = c
+        .store
+        .create_org_integration(
+            org.id,
+            IntegrationOwner::Member("user:alice".to_owned()),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({}),
+            None,
+        )
+        .expect("creates the member-owned channel");
+    let integration: IntegrationId = channel.id.parse().expect("integration id");
+    let make = |peer: &str| {
+        c.store
+            .conversations()
+            .create(
+                org.id,
+                NewConversation {
+                    agent_id: channel.agent_id,
+                    integration_id: Some(integration),
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some(peer.to_owned()),
+                    target_department: None,
+                },
+            )
+            .expect("creates the conversation")
+    };
+    let transferred = make("5511000000101");
+    let closed = make("5511000000102");
+    let support = c.department(&org, "Support");
+    c.store
+        .conversations()
+        .assign_audited(
+            org.id,
+            transferred.id,
+            Some("user:alice".to_owned()),
+            "user:manager".to_owned(),
+        )
+        .expect("assigns the owner");
+    c.store
+        .conversations()
+        .assign_audited(
+            org.id,
+            closed.id,
+            Some("user:bob".to_owned()),
+            "user:manager".to_owned(),
+        )
+        .expect("assigns bob");
+    c.message(
+        &org,
+        &transferred,
+        "private customer detail",
+        MessageKind::Client,
+        None,
+    );
+    c.message(
+        &org,
+        &closed,
+        "another private detail",
+        MessageKind::Client,
+        None,
+    );
+    let alice = c.external(TENANT_A, "alice", &["operator"]);
+    let bob = c.external(TENANT_A, "bob", &["operator"]);
+    let carol = c.external(TENANT_A, "carol", &["operator"]);
+    let manager = c.external(TENANT_A, "manager", &["manager"]);
+    let org_token = c.token(org.id, "org");
+    let (base, disable) = serve(c.state()).await;
+    let action = |conversation: &Conversation, suffix: &str| {
+        format!(
+            "/admin/v1/orgs/{}/conversations/{}/{suffix}",
+            org.id, conversation.id
+        )
+    };
+
+    let transfer_audits = audit_count(c.store.harness_path(), org.id, "transfer", transferred.id);
+    let transfer_messages = message_count(c.store.harness_path(), transferred.id);
+    let before_transfer = c
+        .store
+        .conversations()
+        .get(org.id, transferred.id)
+        .expect("reads the conversation");
+    let blocked_transfer = send(
+        &base,
+        reqwest::Method::POST,
+        &action(&transferred, "transfer"),
+        &carol,
+        Some(json!({ "reason": "test" })),
+        None,
+    )
+    .await;
+    assert_eq!(
+        blocked_transfer.status,
+        reqwest::StatusCode::NOT_FOUND,
+        "{}",
+        blocked_transfer.text
+    );
+    assert_eq!(blocked_transfer.json["code"], "not_found");
+    assert!(!blocked_transfer.text.contains("private customer detail"));
+    let after_transfer = c
+        .store
+        .conversations()
+        .get(org.id, transferred.id)
+        .expect("reads the conversation");
+    assert_eq!(after_transfer, before_transfer);
+    assert_eq!(
+        c.store
+            .conversations()
+            .assignments(org.id, std::slice::from_ref(&transferred.id))
+            .expect("reads assignments")
+            .get(&transferred.id)
+            .and_then(|assignment| assignment.assignee_id.clone())
+            .as_deref(),
+        Some("user:alice")
+    );
+    assert_eq!(
+        audit_count(c.store.harness_path(), org.id, "transfer", transferred.id),
+        transfer_audits
+    );
+    assert_eq!(
+        message_count(c.store.harness_path(), transferred.id),
+        transfer_messages
+    );
+
+    let before_close = c
+        .store
+        .conversations()
+        .get(org.id, closed.id)
+        .expect("reads the conversation");
+    let close_audits = audit_count(c.store.harness_path(), org.id, "close", closed.id);
+    let blocked_close = send(
+        &base,
+        reqwest::Method::POST,
+        &action(&closed, "close"),
+        &carol,
+        None,
+        Some(&before_close.version.to_string()),
+    )
+    .await;
+    assert_eq!(
+        blocked_close.status,
+        reqwest::StatusCode::NOT_FOUND,
+        "{}",
+        blocked_close.text
+    );
+    assert_eq!(
+        c.store
+            .conversations()
+            .get(org.id, closed.id)
+            .expect("reads the conversation"),
+        before_close
+    );
+    assert_eq!(
+        audit_count(c.store.harness_path(), org.id, "close", closed.id),
+        close_audits
+    );
+
+    for (suffix, body) in [
+        ("assign", Some(json!({ "actor_id": "user:carol" }))),
+        ("read", Some(json!({}))),
+        ("takeover", None),
+        ("handback", None),
+    ] {
+        let response = send(
+            &base,
+            reqwest::Method::POST,
+            &action(&transferred, suffix),
+            &carol,
+            body,
+            None,
+        )
+        .await;
+        assert_eq!(
+            response.status,
+            reqwest::StatusCode::NOT_FOUND,
+            "{suffix}: {}",
+            response.text
+        );
+        assert_eq!(
+            c.store
+                .conversations()
+                .get(org.id, transferred.id)
+                .expect("reads the conversation"),
+            before_transfer
+        );
+    }
+
+    let owner_transfer = send(
+        &base,
+        reqwest::Method::POST,
+        &action(&transferred, "transfer"),
+        &alice,
+        Some(json!({ "reason": "hand to support", "department_id": support.id.to_string() })),
+        None,
+    )
+    .await;
+    assert_eq!(
+        owner_transfer.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        owner_transfer.text
+    );
+    assert_eq!(owner_transfer.json["status"], "transferred");
+    assert_eq!(
+        owner_transfer.json["target_department_id"],
+        support.id.to_string()
+    );
+    assert_eq!(owner_transfer.json["channel_owner_actor_id"], "user:alice");
+
+    let assignee_close = send(
+        &base,
+        reqwest::Method::POST,
+        &action(&closed, "close"),
+        &bob,
+        None,
+        Some(&before_close.version.to_string()),
+    )
+    .await;
+    assert_eq!(
+        assignee_close.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        assignee_close.text
+    );
+    let closed_after = c
+        .store
+        .conversations()
+        .get(org.id, closed.id)
+        .expect("reads the conversation");
+    let reopen_audits = audit_count(c.store.harness_path(), org.id, "reopen", closed.id);
+    let blocked_reopen = send(
+        &base,
+        reqwest::Method::POST,
+        &action(&closed, "reopen"),
+        &carol,
+        None,
+        Some(&closed_after.version.to_string()),
+    )
+    .await;
+    assert_eq!(
+        blocked_reopen.status,
+        reqwest::StatusCode::NOT_FOUND,
+        "{}",
+        blocked_reopen.text
+    );
+    assert_eq!(
+        c.store
+            .conversations()
+            .get(org.id, closed.id)
+            .expect("reads the conversation"),
+        closed_after
+    );
+    assert_eq!(
+        audit_count(c.store.harness_path(), org.id, "reopen", closed.id),
+        reopen_audits
+    );
+    let owner_reopen = send(
+        &base,
+        reqwest::Method::POST,
+        &action(&closed, "reopen"),
+        &alice,
+        None,
+        Some(&closed_after.version.to_string()),
+    )
+    .await;
+    assert_eq!(
+        owner_reopen.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        owner_reopen.text
+    );
+    assert_eq!(owner_reopen.json["status"], "transferred");
+    assert_eq!(owner_reopen.json["assignee_id"], "user:alice");
+    let owner_close_version = c
+        .store
+        .conversations()
+        .get(org.id, closed.id)
+        .expect("reads the conversation")
+        .version;
+    let owner_close = send(
+        &base,
+        reqwest::Method::POST,
+        &action(&closed, "close"),
+        &alice,
+        None,
+        Some(&owner_close_version.to_string()),
+    )
+    .await;
+    assert_eq!(
+        owner_close.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        owner_close.text
+    );
+
+    let assignee_conversation = make("5511000000105");
+    let assignee_assign = send(
+        &base,
+        reqwest::Method::POST,
+        &action(&assignee_conversation, "assign"),
+        &manager,
+        Some(json!({ "actor_id": "user:bob" })),
+        None,
+    )
+    .await;
+    assert_eq!(
+        assignee_assign.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        assignee_assign.text
+    );
+    let assignee_transfer = send(
+        &base,
+        reqwest::Method::POST,
+        &action(&assignee_conversation, "transfer"),
+        &bob,
+        Some(json!({ "reason": "reassigned to support" })),
+        None,
+    )
+    .await;
+    assert_eq!(
+        assignee_transfer.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        assignee_transfer.text
+    );
+    assert_eq!(assignee_transfer.json["status"], "transferred");
+
+    let manager_conversation = make("5511000000103");
+    let manager_close = send(
+        &base,
+        reqwest::Method::POST,
+        &action(&manager_conversation, "close"),
+        &manager,
+        None,
+        Some(&manager_conversation.version.to_string()),
+    )
+    .await;
+    assert_eq!(
+        manager_close.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        manager_close.text
+    );
+    let token_conversation = make("5511000000104");
+    let token_transfer = send(
+        &base,
+        reqwest::Method::POST,
+        &action(&token_conversation, "transfer"),
+        &org_token,
+        Some(json!({ "reason": "admin transfer" })),
+        None,
+    )
+    .await;
+    assert_eq!(
+        token_transfer.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        token_transfer.text
     );
 
     let _ = disable.send(());
