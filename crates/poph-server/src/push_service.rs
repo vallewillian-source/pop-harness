@@ -1,5 +1,6 @@
 use std::collections::HashMap;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -15,7 +16,7 @@ use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 
 use crate::ServerState;
-use crate::notification_rules::decide;
+use crate::notification_rules::{decide, test_notification};
 
 pub const ENV_PRIVATE_KEY: &str = "POPH_VAPID_PRIVATE_KEY";
 pub const ENV_PUBLIC_KEY: &str = "POPH_VAPID_PUBLIC_KEY";
@@ -28,6 +29,7 @@ const MAX_IN_FLIGHT: usize = 8;
 const MAX_TOPIC_LENGTH: usize = 32;
 const RECORD_SIZE: u32 = 4096;
 const VAPID_LIFETIME_SECONDS: u64 = 60 * 60;
+const TEST_INTERVAL: Duration = Duration::from_secs(10);
 
 #[derive(Debug, thiserror::Error)]
 pub enum PushError {
@@ -42,7 +44,7 @@ pub enum PushError {
     #[error("the push service answered {0}")]
     Rejected(u16),
     #[error("the push subscription is gone")]
-    Expired,
+    Expired(u16),
     #[error("the push service could not be reached: {0}")]
     Transport(String),
     #[error("store: {0}")]
@@ -100,6 +102,7 @@ pub struct PushService {
     key_pair: EcdsaKeyPair,
     random: SystemRandom,
     public_key: String,
+    test_limits: Mutex<HashMap<(OrgId, String), Instant>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,6 +110,19 @@ pub struct DispatchReport {
     pub cursor: u64,
     pub delivered: usize,
     pub failed: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TestPushResult {
+    pub delivered: bool,
+    pub status: Option<u16>,
+    pub reason: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TestPushOutcome {
+    Result(TestPushResult),
+    RateLimited,
 }
 
 impl std::fmt::Debug for PushService {
@@ -157,6 +173,7 @@ impl PushService {
             key_pair,
             random,
             public_key: URL_SAFE_NO_PAD.encode(&public),
+            test_limits: Mutex::new(HashMap::new()),
         })
     }
 
@@ -237,8 +254,8 @@ impl PushService {
         futures::pin_mut!(deliveries);
         while let Some((job, result)) = deliveries.next().await {
             match result {
-                Ok(()) => report.delivered += 1,
-                Err(PushError::Expired) => {
+                Ok(_) => report.delivered += 1,
+                Err(PushError::Expired(_)) => {
                     report.failed += 1;
                     if let Err(error) = store
                         .push_subscriptions()
@@ -256,12 +273,88 @@ impl PushService {
         Ok(report)
     }
 
+    pub async fn send_test(
+        &self,
+        store: &Store,
+        org: OrgId,
+        actor: &str,
+        endpoint: &str,
+    ) -> Result<TestPushOutcome, PushError> {
+        let Some(subscription) = store
+            .push_subscriptions()
+            .find_for_actor_by_endpoint(org, actor, endpoint)?
+        else {
+            return Ok(TestPushOutcome::Result(TestPushResult {
+                delivered: false,
+                status: None,
+                reason: "not_registered",
+            }));
+        };
+        let key = (org, actor.to_owned());
+        let now = Instant::now();
+        {
+            let mut limits = self
+                .test_limits
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            limits.retain(|_, at| now.duration_since(*at) < TEST_INTERVAL);
+            if limits.contains_key(&key) {
+                return Ok(TestPushOutcome::RateLimited);
+            }
+            limits.insert(key, now);
+        }
+        let target = PushTarget {
+            subscription,
+            channel: String::new(),
+            department: None,
+            assignee_id: None,
+        };
+        let payload = test_notification(org);
+        let host = push_host(&target.subscription.endpoint);
+        match self.deliver(&target, &payload, "test").await {
+            Ok(status) => Ok(TestPushOutcome::Result(TestPushResult {
+                delivered: true,
+                status: Some(status),
+                reason: "ok",
+            })),
+            Err(PushError::Expired(status)) => {
+                if let Err(error) = store
+                    .push_subscriptions()
+                    .remove_for_actor_by_endpoint(org, actor, endpoint)
+                {
+                    tracing::warn!(
+                        target: "poph_server::push",
+                        status = u64::from(status),
+                        host = %host,
+                        reason = %"store",
+                        error = %error,
+                        "Web Push test subscription prune failed"
+                    );
+                }
+                Ok(TestPushOutcome::Result(TestPushResult {
+                    delivered: false,
+                    status: Some(status),
+                    reason: "expired",
+                }))
+            }
+            Err(error) => {
+                let (status, reason) = test_failure(&error);
+                log_test_failure(&host, status, reason, &error);
+                Ok(TestPushOutcome::Result(TestPushResult {
+                    delivered: false,
+                    status,
+                    reason,
+                }))
+            }
+        }
+    }
+
     async fn deliver(
         &self,
         target: &PushTarget,
         notification: &Value,
         topic: &str,
-    ) -> Result<(), PushError> {
+    ) -> Result<u16, PushError> {
         let payload = serde_json::to_vec(notification)
             .map_err(|error| PushError::Crypto(error.to_string()))?;
         let body = encrypt(
@@ -288,10 +381,10 @@ impl PushService {
             .map_err(transport_error)?;
         let status = response.status();
         if status.is_success() {
-            return Ok(());
+            return Ok(status.as_u16());
         }
         if status == reqwest::StatusCode::NOT_FOUND || status == reqwest::StatusCode::GONE {
-            return Err(PushError::Expired);
+            return Err(PushError::Expired(status.as_u16()));
         }
         Err(PushError::Rejected(status.as_u16()))
     }
@@ -372,6 +465,7 @@ fn status_reason(status: u16) -> &'static str {
 fn status_code(error: &PushError) -> Option<u16> {
     match error {
         PushError::Rejected(status) => Some(*status),
+        PushError::Expired(status) => Some(*status),
         _ => None,
     }
 }
@@ -386,8 +480,45 @@ fn failure_reason(error: &PushError) -> &'static str {
         PushError::Crypto(_) => "crypto_failed",
         PushError::Config(_) => "configuration",
         PushError::Store(_) => "store",
-        PushError::Expired => "expired",
+        PushError::Expired(_) => "expired",
         PushError::Disabled => "disabled",
+    }
+}
+
+fn test_failure(error: &PushError) -> (Option<u16>, &'static str) {
+    match error {
+        PushError::Rejected(status) if matches!(status, 400 | 401 | 403 | 413) => {
+            (Some(*status), "rejected")
+        }
+        PushError::Rejected(status) if (400..=499).contains(status) => (Some(*status), "rejected"),
+        PushError::Rejected(status) => (Some(*status), "unreachable"),
+        PushError::Expired(status) => (Some(*status), "expired"),
+        PushError::Transport(_) => (None, "unreachable"),
+        PushError::Subscription(_) => (None, "unreachable"),
+        PushError::Crypto(_) => (None, "unreachable"),
+        PushError::Config(_) => (None, "unreachable"),
+        PushError::Store(_) => (None, "unreachable"),
+        PushError::Disabled => (None, "unreachable"),
+    }
+}
+
+fn log_test_failure(host: &str, status: Option<u16>, reason: &str, error: &PushError) {
+    match status {
+        Some(status) => tracing::warn!(
+            target: "poph_server::push",
+            status = u64::from(status),
+            host = %host,
+            reason = %reason,
+            error = %error,
+            "Web Push test delivery failed"
+        ),
+        None => tracing::warn!(
+            target: "poph_server::push",
+            host = %host,
+            reason = %reason,
+            error = %error,
+            "Web Push test delivery failed"
+        ),
     }
 }
 

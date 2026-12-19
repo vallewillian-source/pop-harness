@@ -13,7 +13,7 @@ use axum::http::{HeaderMap, StatusCode, Uri};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use poph_server::ServerState;
-use poph_server::push_service::{PushService, PushSettings};
+use poph_server::push_service::{PushService, PushSettings, TestPushOutcome};
 use poph_store::{
     Agent, Conversation, IntegrationOwner, NewAgent, NewConversation, NewDepartment,
     NewInboxItemWithMessage, NewOrg, NewPushSubscription, Org, Store,
@@ -214,6 +214,7 @@ async fn record(
     let status = match path.as_str() {
         "/push/gone" => StatusCode::GONE,
         "/push/reject-path" => StatusCode::PAYLOAD_TOO_LARGE,
+        "/push/fail" => StatusCode::INTERNAL_SERVER_ERROR,
         _ => StatusCode::CREATED,
     };
     capture.requests.lock().expect("capture").push(Captured {
@@ -486,6 +487,39 @@ async fn push_is_off_without_vapid_keys() {
     .await;
     assert_eq!(created.status, reqwest::StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(created.json["code"], "push_disabled");
+
+    let endpoint = "https://push.example.test/1";
+    let lookup = request(
+        &base,
+        Method::POST,
+        &format!("/admin/v1/orgs/{}/push/subscriptions/lookup", org.id),
+        &token,
+        Some(json!({ "endpoint": endpoint })),
+    )
+    .await;
+    assert_eq!(lookup.status, reqwest::StatusCode::OK, "{}", lookup.text);
+    assert_eq!(lookup.json, json!({ "registered": false, "id": null }));
+
+    let removed = request(
+        &base,
+        Method::POST,
+        &format!("/admin/v1/orgs/{}/push/subscriptions/remove", org.id),
+        &token,
+        Some(json!({ "endpoint": endpoint })),
+    )
+    .await;
+    assert_eq!(removed.status, reqwest::StatusCode::NO_CONTENT);
+
+    let tested = request(
+        &base,
+        Method::POST,
+        &format!("/admin/v1/orgs/{}/push/test", org.id),
+        &token,
+        Some(json!({ "endpoint": endpoint })),
+    )
+    .await;
+    assert_eq!(tested.status, reqwest::StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(tested.json["code"], "push_disabled");
 }
 
 #[tokio::test]
@@ -676,7 +710,6 @@ async fn member_line_push_targets_the_owner_and_assignee_without_department_pref
     let service = state.push.clone().expect("push service");
     let mut subscriber_alice = Subscriber::new();
     let mut subscriber_bob = Subscriber::new();
-    let subscriber_carol = Subscriber::new();
 
     let endpoint_alice = endpoint(&push_base, "alice");
     let endpoint_bob = endpoint(&push_base, "bob");
@@ -1336,4 +1369,452 @@ async fn delivery_failure_logs_status_host_and_reason_only() {
     );
     assert!(!text.contains(VAPID_PUBLIC), "public key leaked: {text}");
     assert!(!text.contains(VAPID_PRIVATE), "private key leaked: {text}");
+}
+
+#[tokio::test]
+async fn lookup_and_remove_are_scoped_to_the_calling_actor_and_org() {
+    let c = Scenario::new("lookup-remove");
+    let org_a = c.org("lookup-a");
+    let org_b = c.org("lookup-b");
+    let (token_ana, _) = c.token(org_a.id, "ana");
+    let (token_bia, _) = c.token(org_a.id, "bia");
+    let (token_carol, _) = c.token(org_b.id, "carol");
+    let base = serve(c.push_state()).await;
+    let subscriber = Subscriber::new();
+    let endpoint_a = "https://push.example.test/ana-capability";
+    let endpoint_b = "https://push.example.test/bia-capability";
+
+    let created_a = request(
+        &base,
+        Method::POST,
+        &format!("/admin/v1/orgs/{}/push/subscriptions", org_a.id),
+        &token_ana,
+        Some(subscriber.body(endpoint_a)),
+    )
+    .await;
+    assert_eq!(
+        created_a.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        created_a.text
+    );
+    let id_a = created_a.json["id"].as_str().expect("id").to_owned();
+    let created_b = request(
+        &base,
+        Method::POST,
+        &format!("/admin/v1/orgs/{}/push/subscriptions", org_a.id),
+        &token_bia,
+        Some(subscriber.body(endpoint_b)),
+    )
+    .await;
+    assert_eq!(
+        created_b.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        created_b.text
+    );
+    let created_c = request(
+        &base,
+        Method::POST,
+        &format!("/admin/v1/orgs/{}/push/subscriptions", org_b.id),
+        &token_carol,
+        Some(subscriber.body(endpoint_a)),
+    )
+    .await;
+    assert_eq!(
+        created_c.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        created_c.text
+    );
+
+    let lookup = |org: OrgId, token: String, endpoint: &'static str| {
+        let base = base.clone();
+        async move {
+            request(
+                &base,
+                Method::POST,
+                &format!("/admin/v1/orgs/{org}/push/subscriptions/lookup"),
+                &token,
+                Some(json!({ "endpoint": endpoint })),
+            )
+            .await
+        }
+    };
+    let own = lookup(org_a.id, token_ana.clone(), endpoint_a).await;
+    assert_eq!(own.status, reqwest::StatusCode::OK, "{}", own.text);
+    assert_eq!(own.json, json!({ "registered": true, "id": id_a }));
+    assert!(
+        !own.text.contains("push.example.test"),
+        "endpoint leaked: {}",
+        own.text
+    );
+    let other_actor = lookup(org_a.id, token_bia.clone(), endpoint_a).await;
+    assert_eq!(other_actor.json, json!({ "registered": false, "id": null }));
+    let other_org = lookup(org_b.id, token_carol.clone(), endpoint_b).await;
+    assert_eq!(other_org.json, json!({ "registered": false, "id": null }));
+
+    let remove = |org: OrgId, token: String, endpoint: &'static str| {
+        let base = base.clone();
+        async move {
+            request(
+                &base,
+                Method::POST,
+                &format!("/admin/v1/orgs/{org}/push/subscriptions/remove"),
+                &token,
+                Some(json!({ "endpoint": endpoint })),
+            )
+            .await
+        }
+    };
+    let cross_actor = remove(org_a.id, token_bia.clone(), endpoint_a).await;
+    assert_eq!(cross_actor.status, reqwest::StatusCode::NO_CONTENT);
+    let own_after_cross = lookup(org_a.id, token_ana.clone(), endpoint_a).await;
+    assert_eq!(
+        own_after_cross.json["registered"], true,
+        "another actor removed the owner's row"
+    );
+    let carol_after_cross = lookup(org_b.id, token_carol.clone(), endpoint_a).await;
+    assert_eq!(carol_after_cross.json["registered"], true);
+
+    let own_remove = remove(org_a.id, token_ana.clone(), endpoint_a).await;
+    assert_eq!(own_remove.status, reqwest::StatusCode::NO_CONTENT);
+    let gone = lookup(org_a.id, token_ana.clone(), endpoint_a).await;
+    assert_eq!(gone.json, json!({ "registered": false, "id": null }));
+    let repeated = remove(org_a.id, token_ana.clone(), endpoint_a).await;
+    assert_eq!(repeated.status, reqwest::StatusCode::NO_CONTENT);
+    let carol_after = lookup(org_b.id, token_carol.clone(), endpoint_a).await;
+    assert_eq!(
+        carol_after.json["registered"], true,
+        "removal crossed the organization boundary"
+    );
+
+    let anonymous = request(
+        &base,
+        Method::POST,
+        &format!("/admin/v1/orgs/{}/push/subscriptions/lookup", org_a.id),
+        "",
+        Some(json!({ "endpoint": endpoint_a })),
+    )
+    .await;
+    assert_eq!(anonymous.status, reqwest::StatusCode::UNAUTHORIZED);
+    let foreign = request(
+        &base,
+        Method::POST,
+        &format!("/admin/v1/orgs/{}/push/subscriptions/remove", org_a.id),
+        &token_carol,
+        Some(json!({ "endpoint": endpoint_a })),
+    )
+    .await;
+    assert_eq!(foreign.status, reqwest::StatusCode::FORBIDDEN);
+
+    let malformed = request(
+        &base,
+        Method::POST,
+        &format!("/admin/v1/orgs/{}/push/subscriptions/lookup", org_a.id),
+        &token_ana,
+        Some(json!({ "endpoint": "secret-token-not-a-url" })),
+    )
+    .await;
+    assert_eq!(malformed.status, reqwest::StatusCode::BAD_REQUEST);
+    assert!(
+        !malformed.text.contains("secret-token-not-a-url"),
+        "endpoint leaked: {}",
+        malformed.text
+    );
+    let long_endpoint = format!("https://push.example.test/{}", "a".repeat(2100));
+    let oversized = request(
+        &base,
+        Method::POST,
+        &format!("/admin/v1/orgs/{}/push/subscriptions/lookup", org_a.id),
+        &token_ana,
+        Some(json!({ "endpoint": long_endpoint })),
+    )
+    .await;
+    assert_eq!(oversized.status, reqwest::StatusCode::BAD_REQUEST);
+    assert!(
+        !oversized.text.contains("push.example.test"),
+        "{}",
+        oversized.text
+    );
+}
+
+#[tokio::test]
+async fn test_push_delivers_kind_test_and_is_rate_limited() {
+    let c = Scenario::new("test-push");
+    let org = c.org("test-push");
+    let (token_ana, _) = c.token(org.id, "ana");
+    let (token_bia, _) = c.token(org.id, "bia");
+    let (token_carol, _) = c.token(org.id, "carol");
+    let (push_base, capture) = push_server().await;
+    let base = serve(c.push_state()).await;
+    let mut subscriber_ana = Subscriber::new();
+    let mut subscriber_bia = Subscriber::new();
+    let endpoint_ana = endpoint(&push_base, "ana");
+    let endpoint_bia = endpoint(&push_base, "bia");
+    for (token, subscriber, endpoint) in [
+        (&token_ana, &subscriber_ana, &endpoint_ana),
+        (&token_bia, &subscriber_bia, &endpoint_bia),
+    ] {
+        let response = request(
+            &base,
+            Method::POST,
+            &format!("/admin/v1/orgs/{}/push/subscriptions", org.id),
+            token,
+            Some(subscriber.body(endpoint)),
+        )
+        .await;
+        assert_eq!(
+            response.status,
+            reqwest::StatusCode::CREATED,
+            "{}",
+            response.text
+        );
+    }
+
+    let tested = request(
+        &base,
+        Method::POST,
+        &format!("/admin/v1/orgs/{}/push/test", org.id),
+        &token_ana,
+        Some(json!({ "endpoint": endpoint_ana })),
+    )
+    .await;
+    assert_eq!(tested.status, reqwest::StatusCode::OK, "{}", tested.text);
+    assert_eq!(
+        tested.json,
+        json!({ "delivered": true, "status": 201, "reason": "ok" })
+    );
+    assert!(
+        !tested.text.contains("push.example.test") && !tested.text.contains(&push_base),
+        "endpoint leaked: {}",
+        tested.text
+    );
+    let captured = capture.requests.lock().expect("capture").clone();
+    assert_eq!(captured.len(), 1);
+    assert_eq!(captured[0].path, "/push/ana");
+    let notification = subscriber_ana.decrypt(&captured[0]);
+    assert_eq!(notification["kind"], "test");
+    assert_eq!(notification["version"], 1);
+    assert_eq!(notification["org_id"], org.id.to_string());
+    assert_eq!(notification["url"], format!("/orgs/{}/inbox", org.id));
+    assert_eq!(notification["conversation_id"], Value::Null);
+    assert_eq!(notification["department"], Value::Null);
+    assert_eq!(notification["channel"], Value::Null);
+    assert_eq!(notification["title"], "Test notification");
+    assert_eq!(notification["body"], "This is a test");
+    let encoded = serde_json::to_string(&notification).expect("serializes");
+    assert!(!encoded.contains(&push_base), "endpoint leaked: {encoded}");
+
+    let throttled = request(
+        &base,
+        Method::POST,
+        &format!("/admin/v1/orgs/{}/push/test", org.id),
+        &token_ana,
+        Some(json!({ "endpoint": endpoint_ana })),
+    )
+    .await;
+    assert_eq!(
+        throttled.status,
+        reqwest::StatusCode::TOO_MANY_REQUESTS,
+        "{}",
+        throttled.text
+    );
+    assert_eq!(throttled.json["code"], "rate_limited");
+    assert_eq!(capture.requests.lock().expect("capture").len(), 1);
+
+    let other_actor = request(
+        &base,
+        Method::POST,
+        &format!("/admin/v1/orgs/{}/push/test", org.id),
+        &token_bia,
+        Some(json!({ "endpoint": endpoint_bia })),
+    )
+    .await;
+    assert_eq!(
+        other_actor.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        other_actor.text
+    );
+    assert_eq!(
+        other_actor.json,
+        json!({ "delivered": true, "status": 201, "reason": "ok" })
+    );
+    let captured = capture.requests.lock().expect("capture").clone();
+    assert_eq!(captured.len(), 2);
+    assert_eq!(captured[1].path, "/push/bia");
+    let notification = subscriber_bia.decrypt(&captured[1]);
+    assert_eq!(notification["kind"], "test");
+    assert_eq!(notification["url"], format!("/orgs/{}/inbox", org.id));
+
+    let not_registered = request(
+        &base,
+        Method::POST,
+        &format!("/admin/v1/orgs/{}/push/test", org.id),
+        &token_carol,
+        Some(json!({ "endpoint": endpoint_ana })),
+    )
+    .await;
+    assert_eq!(
+        not_registered.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        not_registered.text
+    );
+    assert_eq!(
+        not_registered.json,
+        json!({ "delivered": false, "status": null, "reason": "not_registered" })
+    );
+    assert_eq!(capture.requests.lock().expect("capture").len(), 2);
+
+    let anonymous = request(
+        &base,
+        Method::POST,
+        &format!("/admin/v1/orgs/{}/push/test", org.id),
+        "",
+        Some(json!({ "endpoint": endpoint_ana })),
+    )
+    .await;
+    assert_eq!(anonymous.status, reqwest::StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn test_push_classifies_failures_prunes_expired_and_logs_without_endpoint() {
+    let c = Scenario::new("test-push-failures");
+    let org = c.org("test-push-failures");
+    let (push_base, capture) = push_server().await;
+    let state = c.push_state();
+    let service = state.push.clone().expect("push service");
+    let subscriber = Subscriber::new();
+
+    let expired_endpoint = format!("{push_base}/push/gone");
+    register(
+        &c.store,
+        org.id,
+        "user:expired",
+        &subscriber,
+        &expired_endpoint,
+    );
+    let outcome = service
+        .send_test(&c.store, org.id, "user:expired", &expired_endpoint)
+        .await
+        .expect("test dispatch");
+    assert_eq!(
+        outcome,
+        TestPushOutcome::Result(poph_server::push_service::TestPushResult {
+            delivered: false,
+            status: Some(410),
+            reason: "expired",
+        })
+    );
+    assert!(
+        c.store
+            .push_subscriptions()
+            .find_for_actor_by_endpoint(org.id, "user:expired", &expired_endpoint)
+            .expect("lookup")
+            .is_none(),
+        "expired subscription was not pruned"
+    );
+
+    let rejected_endpoint = format!("{push_base}/push/reject-path?secret=CANARY-TEST-QUERY");
+    register(
+        &c.store,
+        org.id,
+        "user:rejected",
+        &subscriber,
+        &rejected_endpoint,
+    );
+    let (logs, guard) = capture_logs();
+    let outcome = service
+        .send_test(&c.store, org.id, "user:rejected", &rejected_endpoint)
+        .await
+        .expect("test dispatch");
+    drop(guard);
+    assert_eq!(
+        outcome,
+        TestPushOutcome::Result(poph_server::push_service::TestPushResult {
+            delivered: false,
+            status: Some(413),
+            reason: "rejected",
+        })
+    );
+    assert!(
+        c.store
+            .push_subscriptions()
+            .find_for_actor_by_endpoint(org.id, "user:rejected", &rejected_endpoint)
+            .expect("lookup")
+            .is_some(),
+        "rejected subscription must stay in place"
+    );
+    let text = logs.text();
+    assert!(text.contains("status=413"), "{text}");
+    assert!(text.contains("host=127.0.0.1"), "{text}");
+    assert!(text.contains("reason=rejected"), "{text}");
+    assert!(
+        !text.contains("reject-path"),
+        "endpoint path leaked: {text}"
+    );
+    assert!(
+        !text.contains("CANARY-TEST-QUERY"),
+        "endpoint query leaked: {text}"
+    );
+    assert!(!text.contains(VAPID_PUBLIC), "public key leaked: {text}");
+    assert!(!text.contains(VAPID_PRIVATE), "private key leaked: {text}");
+
+    let failing_endpoint = format!("{push_base}/push/fail");
+    register(
+        &c.store,
+        org.id,
+        "user:failing",
+        &subscriber,
+        &failing_endpoint,
+    );
+    let outcome = service
+        .send_test(&c.store, org.id, "user:failing", &failing_endpoint)
+        .await
+        .expect("test dispatch");
+    assert_eq!(
+        outcome,
+        TestPushOutcome::Result(poph_server::push_service::TestPushResult {
+            delivered: false,
+            status: Some(500),
+            reason: "unreachable",
+        })
+    );
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("ephemeral port");
+    let address = listener.local_addr().expect("address");
+    drop(listener);
+    let closed_endpoint = format!("http://{address}/push/closed");
+    register(
+        &c.store,
+        org.id,
+        "user:closed",
+        &subscriber,
+        &closed_endpoint,
+    );
+    let outcome = service
+        .send_test(&c.store, org.id, "user:closed", &closed_endpoint)
+        .await
+        .expect("test dispatch");
+    assert_eq!(
+        outcome,
+        TestPushOutcome::Result(poph_server::push_service::TestPushResult {
+            delivered: false,
+            status: None,
+            reason: "unreachable",
+        })
+    );
+
+    let paths: Vec<String> = capture
+        .requests
+        .lock()
+        .expect("capture")
+        .iter()
+        .map(|item| item.path.clone())
+        .collect();
+    assert_eq!(paths, ["/push/gone", "/push/reject-path", "/push/fail"]);
 }
