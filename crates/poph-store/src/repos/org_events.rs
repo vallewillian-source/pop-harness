@@ -190,6 +190,16 @@ pub(crate) fn publish_conversation(
     conversation: &str,
     now: i64,
 ) -> TransitionOutcome<()> {
+    publish_conversation_with_previous(conn, org, conversation, None, now)
+}
+
+pub(crate) fn publish_conversation_with_previous(
+    conn: &rusqlite::Connection,
+    org: &str,
+    conversation: &str,
+    previous_assignee: Option<&str>,
+    now: i64,
+) -> TransitionOutcome<()> {
     let found: Option<(String, Option<String>, Option<String>)> = conn
         .query_row(
             "SELECT status, assignee_id, target_department_id FROM conversations
@@ -202,12 +212,21 @@ pub(crate) fn publish_conversation(
     let Some((status, assignee, department)) = found else {
         return Ok(());
     };
-    let payload = serde_json::json!({
-        "conversation_id": conversation,
-        "status": status,
-        "assignee_id": assignee,
-        "target_department_id": department,
-    });
+    let payload = match previous_assignee {
+        Some(previous) => serde_json::json!({
+            "conversation_id": conversation,
+            "status": status,
+            "assignee_id": assignee,
+            "target_department_id": department,
+            "previous_assignee_id": previous,
+        }),
+        None => serde_json::json!({
+            "conversation_id": conversation,
+            "status": status,
+            "assignee_id": assignee,
+            "target_department_id": department,
+        }),
+    };
     write(
         conn,
         org,

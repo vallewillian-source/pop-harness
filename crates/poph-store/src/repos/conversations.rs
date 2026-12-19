@@ -2196,6 +2196,7 @@ pub(crate) fn reopen_conversation_conn(
                 "assignee_id": final_assignee,
                 "assigned_at": final_assigned_at,
                 "actor_id": actor_id,
+                "previous_assignee_id": &previous_assignee,
             })
             .to_string();
             write_org_event(
@@ -2222,6 +2223,7 @@ pub(crate) fn repoint_conversations_for_integration_agent(
     target_agent: &str,
     to_no_assistant: bool,
     owner_actor_id: Option<&str>,
+    previous_owner_actor_id: Option<&str>,
     department: Option<DepartmentId>,
     now: i64,
     actor_id: &str,
@@ -2289,6 +2291,14 @@ pub(crate) fn repoint_conversations_for_integration_agent(
         if !differs {
             continue;
         }
+        let assignment_changed = new_assignee != assignee_id || new_assigned_at != assigned_at;
+        let previous_assignee = if assignment_changed {
+            assignee_id
+                .clone()
+                .or_else(|| previous_owner_actor_id.map(str::to_owned))
+        } else {
+            None
+        };
         conn.execute(
             "UPDATE conversations
                 SET agent_id = ?3, status = ?4, assignee_id = ?5, assigned_at = ?6,
@@ -2313,14 +2323,21 @@ pub(crate) fn repoint_conversations_for_integration_agent(
             params![org, id, target_agent],
         )
         .map_err(StoreError::from)?;
-        super::org_events::publish_conversation(conn, org, &id, now)?;
-        if new_assignee != assignee_id || new_assigned_at != assigned_at {
+        super::org_events::publish_conversation_with_previous(
+            conn,
+            org,
+            &id,
+            previous_assignee.as_deref(),
+            now,
+        )?;
+        if assignment_changed {
             let assignment_detail = serde_json::json!({
                 "conversation_id": &id,
                 "status": &new_status,
                 "assignee_id": &new_assignee,
                 "assigned_at": new_assigned_at,
                 "actor_id": actor_id,
+                "previous_assignee_id": &previous_assignee,
             })
             .to_string();
             write_org_event(
