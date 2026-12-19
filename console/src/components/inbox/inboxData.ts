@@ -742,6 +742,12 @@ export function useInboxConversations(
     };
 }
 
+export function refreshInboxDepartments(orgId: string): void {
+    const entry = departmentResources.get(orgId);
+    if (entry === undefined || entry.pending !== null) return;
+    void fetchDepartments(orgId, entry);
+}
+
 export function useInboxDepartments(orgId: string): Department[] {
     const [departments, setDepartments] = useState<Department[]>(
         () => departmentResources.get(orgId)?.value ?? [],

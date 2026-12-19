@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { InboxRightPanel } from "./InboxRightPanel";
+import { useInboxDepartments } from "./inboxData";
+import type { Department } from "../../api/structure";
 import type { InboxConversation } from "../../api/inbox";
 import type { ConversationAbilities } from "./conversationData";
 import { clearPeopleCache } from "../../hooks/usePeople";
@@ -78,7 +80,12 @@ function conversation(): InboxConversation {
 
 function installMembers() {
     let members = ["user_2"];
+    let departments = DEPARTMENTS;
     const server = new FakeServer()
+        .respond("GET", "/departments", () => ({
+            status: 200,
+            body: { items: departments },
+        }))
         .respond("GET", "/members", () => ({
             status: 200,
             body: {
@@ -105,16 +112,19 @@ function installMembers() {
         setMembers(next: string[]) {
             members = next;
         },
+        setDepartments(next: Department[]) {
+            departments = next;
+        },
     };
 }
 
-function renderPanel() {
+function renderPanel(departments: Department[] = DEPARTMENTS) {
     return render(
         <InboxRightPanel
             orgId={ORG}
             conversation={conversation()}
             channelLabel="WhatsApp"
-            departments={DEPARTMENTS}
+            departments={departments}
             owner="ai"
             abilities={ABILITIES}
             actorId="actor_1"
@@ -127,6 +137,29 @@ function renderPanel() {
             onAssign={vi.fn()}
             onTransferDepartment={vi.fn()}
         />,
+    );
+}
+
+function PanelWithDepartments() {
+    const departments = useInboxDepartments(ORG);
+    return (
+        <InboxRightPanel
+            orgId={ORG}
+            conversation={conversation()}
+            channelLabel="WhatsApp"
+            departments={departments}
+            owner="ai"
+            abilities={ABILITIES}
+            actorId="actor_1"
+            attachments={[]}
+            busy={false}
+            lastEventId={42}
+            lastOutboxState={null}
+            onClose={vi.fn()}
+            onReopen={vi.fn()}
+            onAssign={vi.fn()}
+            onTransferDepartment={vi.fn()}
+        />
     );
 }
 
@@ -167,5 +200,30 @@ describe("inbox right panel member options refresh", () => {
 
         await waitFor(() => expect(server.callsFor("GET", "/members")).toHaveLength(2));
         expect(await screen.findByRole("option", { name: "user_4" })).toBeInTheDocument();
+    });
+
+    it("refetches department options when the department select opens", async () => {
+        const { server, setDepartments } = installMembers();
+        render(<PanelWithDepartments />);
+        await screen.findByRole("option", { name: "Reception" });
+        expect(server.callsFor("GET", "/departments")).toHaveLength(1);
+
+        setDepartments([
+            ...DEPARTMENTS,
+            {
+                id: "dep_3",
+                org_id: ORG,
+                name: "Billing",
+                description: "",
+                status: "active",
+                created_at: 1,
+                updated_at: 1,
+                version: 1,
+            },
+        ]);
+        fireEvent.focus(screen.getByLabelText("Department"));
+
+        await waitFor(() => expect(server.callsFor("GET", "/departments")).toHaveLength(2));
+        expect(await screen.findByRole("option", { name: "Billing" })).toBeInTheDocument();
     });
 });
