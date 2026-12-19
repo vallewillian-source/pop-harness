@@ -299,3 +299,128 @@ export async function streamOrgEvents(
         await wait(delayMs, signal);
     }
 }
+
+export type OrgEventStreamStatus = "connecting" | "open" | "retrying" | "failed";
+
+export type OrgEventStreamRetryInfo = {
+    attempt: number;
+    delayMs: number;
+    error: unknown;
+};
+
+export type OrgEventStreamSubscriber = {
+    onEvent: (event: OrgEvent) => void;
+    onOpen?: () => void;
+    onRetry?: (info: OrgEventStreamRetryInfo) => void;
+    onFailure?: (error: Error) => void;
+    maxDelayMs?: number;
+    delay?: StreamDelay;
+};
+
+type OrgEventStreamEntry = {
+    org: string;
+    subscribers: Set<OrgEventStreamSubscriber>;
+    controller: AbortController | null;
+    cursor: number | null;
+    status: OrgEventStreamStatus;
+    error: Error | null;
+    maxDelayMs?: number;
+    delay?: StreamDelay;
+};
+
+const orgEventStreams = new Map<string, OrgEventStreamEntry>();
+
+function streamFailure(value: unknown): Error {
+    return value instanceof Error ? value : new Error(String(value));
+}
+
+function subscriberList(entry: OrgEventStreamEntry): OrgEventStreamSubscriber[] {
+    return [...entry.subscribers];
+}
+
+function startOrgEventStream(entry: OrgEventStreamEntry): void {
+    if (entry.subscribers.size === 0) return;
+    const controller = new AbortController();
+    entry.controller = controller;
+    entry.status = "connecting";
+    const isCurrent = () => entry.controller === controller && !controller.signal.aborted;
+    void streamOrgEvents(entry.org, {
+        cursor: entry.cursor,
+        signal: controller.signal,
+        maxDelayMs: entry.maxDelayMs,
+        delay: entry.delay,
+        onOpen: () => {
+            if (!isCurrent()) return;
+            entry.status = "open";
+            entry.error = null;
+            for (const subscriber of subscriberList(entry)) subscriber.onOpen?.();
+        },
+        onRetry: (info) => {
+            if (!isCurrent()) return;
+            entry.status = "retrying";
+            if (info.error !== null) entry.error = streamFailure(info.error);
+            for (const subscriber of subscriberList(entry)) subscriber.onRetry?.(info);
+        },
+        onEvent: (event) => {
+            if (!isCurrent()) return;
+            entry.cursor = event.id;
+            for (const subscriber of subscriberList(entry)) subscriber.onEvent(event);
+        },
+    }).catch((failure: unknown) => {
+        if (!isCurrent()) return;
+        const error = streamFailure(failure);
+        entry.status = "failed";
+        entry.error = error;
+        for (const subscriber of subscriberList(entry)) subscriber.onFailure?.(error);
+    });
+}
+
+export function subscribeOrgEventStream(
+    org: string,
+    subscriber: OrgEventStreamSubscriber,
+): () => void {
+    let entry = orgEventStreams.get(org);
+    if (entry === undefined) {
+        entry = {
+            org: org,
+            subscribers: new Set(),
+            controller: null,
+            cursor: null,
+            status: "connecting",
+            error: null,
+            maxDelayMs: subscriber.maxDelayMs,
+            delay: subscriber.delay,
+        };
+        orgEventStreams.set(org, entry);
+    }
+    const shared = entry;
+    shared.subscribers.add(subscriber);
+    if (shared.controller === null) {
+        startOrgEventStream(shared);
+    } else if (shared.status === "open") {
+        subscriber.onOpen?.();
+    } else if (shared.status === "retrying") {
+        subscriber.onRetry?.({ attempt: 0, delayMs: 0, error: shared.error });
+    } else if (shared.status === "failed") {
+        subscriber.onFailure?.(shared.error ?? new Error("event stream failed"));
+    }
+
+    let active = true;
+    return () => {
+        if (!active) return;
+        active = false;
+        shared.subscribers.delete(subscriber);
+        if (shared.subscribers.size > 0) return;
+        shared.controller?.abort();
+        shared.controller = null;
+        if (orgEventStreams.get(org) === shared) orgEventStreams.delete(org);
+    };
+}
+
+export function reconnectOrgEventStream(org: string): void {
+    const entry = orgEventStreams.get(org);
+    if (entry === undefined || entry.subscribers.size === 0) return;
+    entry.controller?.abort();
+    entry.controller = null;
+    startOrgEventStream(entry);
+}

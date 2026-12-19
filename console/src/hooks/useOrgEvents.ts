@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     ORG_EVENT_MESSAGE_CREATED,
     ORG_EVENT_READ_UPDATED,
-    streamOrgEvents,
+    reconnectOrgEventStream,
+    subscribeOrgEventStream,
     type OrgEvent,
     type StreamDelay,
 } from "../api/events";
@@ -101,25 +102,23 @@ export function useOrgEvents(
 ): OrgEventsSnapshot {
     const settings = useRef(options);
     settings.current = options;
+    const chosenOrg = org ?? null;
+    const orgRef = useRef(chosenOrg);
+    orgRef.current = chosenOrg;
 
     const [state, setState] = useState<State>(() =>
-        emptyState(org ?? null, options.initialUnread ?? {}),
+        emptyState(chosenOrg, options.initialUnread ?? {}),
     );
-    const [generation, setGeneration] = useState(0);
-    const stateRef = useRef(state);
-    stateRef.current = state;
 
     useEffect(() => {
         const chosen = org ?? null;
         const initial = settings.current.initialUnread ?? {};
-        const current = stateRef.current;
-        const cursor = current.org === chosen ? current.lastEventId : null;
         setState((previous) =>
             previous.org === chosen ? previous : emptyState(chosen, initial),
         );
         if (chosen === null) return;
 
-        const controller = new AbortController();
+        const unreadController = new AbortController();
         const limit = Math.max(1, settings.current.eventLimit ?? MAX_KEPT_EVENTS);
         const scoped = (change: (previous: State) => State) => {
             setState((previous) => (previous.org === chosen ? change(previous) : previous));
@@ -128,7 +127,7 @@ export function useOrgEvents(
         if (settings.current.loadUnread !== false) {
             void loadUnreadCounts(chosen)
                 .then((counts) => {
-                    if (controller.signal.aborted) return;
+                    if (unreadController.signal.aborted) return;
                     scoped((previous) => ({
                         ...previous,
                         unread: mergeUnread(previous.unread, counts),
@@ -137,9 +136,7 @@ export function useOrgEvents(
                 .catch(() => undefined);
         }
 
-        void streamOrgEvents(chosen, {
-            cursor: cursor,
-            signal: controller.signal,
+        const unsubscribe = subscribeOrgEventStream(chosen, {
             maxDelayMs: settings.current.maxDelayMs,
             delay: settings.current.delay,
             onOpen: () => {
@@ -168,21 +165,25 @@ export function useOrgEvents(
                 }));
                 settings.current.onEvent?.(event);
             },
-        }).catch((failure: unknown) => {
-            if (controller.signal.aborted) return;
-            scoped((previous) => ({
-                ...previous,
-                status: "failed",
-                error: failureOf(failure),
-            }));
+            onFailure: (failure) => {
+                scoped((previous) => ({
+                    ...previous,
+                    status: "failed",
+                    error: failure,
+                }));
+            },
         });
 
-        return () => controller.abort();
-    }, [org, generation]);
+        return () => {
+            unreadController.abort();
+            unsubscribe();
+        };
+    }, [org]);
 
     const reconnect = useCallback(() => {
-        if (stateRef.current.org === null) return;
-        setGeneration((value) => value + 1);
+        const chosen = orgRef.current;
+        if (chosen === null) return;
+        reconnectOrgEventStream(chosen);
     }, []);
 
     const resetUnread = useCallback((conversationId?: string) => {
