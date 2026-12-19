@@ -9,6 +9,7 @@ One Rust binary, backed by SQLite. No Redis, no Postgres, no agent framework.
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](LICENSE)
 [![Rust 1.100](https://img.shields.io/badge/rust-1.100-orange.svg)](rust-toolchain.toml)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+[![Featured on Product Hunt](https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1370500&theme=neutral)](https://www.producthunt.com/posts/pop-harness)
 
 [Quick start](#quick-start) ·
 [What it does](#what-it-does) ·
