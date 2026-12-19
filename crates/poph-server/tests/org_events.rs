@@ -15,11 +15,12 @@ use futures::{Stream, StreamExt};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_server::ServerState;
 use poph_store::{
-    Agent, AvatarAges, AvatarChange, AvatarImage, AvatarKey, AvatarSource, Conversation, Direction,
-    EVENT_CONVERSATION_AVATAR, IntegrationOwner, NewAdapterMessage, NewAdapterTurn, NewAgent,
-    NewChannelInboxItem, NewConversation, NewDepartment, NewDeviceMessage, NewInboxItemWithMessage,
-    NewMessage, NewOrg, NewOutboxItem, Origin, Role, SiteOutcome, SiteReply, SiteSubmission,
-    SiteTurnKey, Store,
+    Agent, AvatarAges, AvatarChange, AvatarImage, AvatarKey, AvatarSource, Conversation,
+    ConversationVisibility, Direction, EVENT_CONVERSATION_AVATAR, FilterConversations,
+    IntegrationOwner, NewAdapterMessage, NewAdapterTurn, NewAgent, NewChannelInboxItem,
+    NewConversation, NewDepartment, NewDeviceMessage, NewInboxItemWithMessage,
+    NewInternalConversation, NewMessage, NewOrg, NewOutboxItem, Origin, Page, ParticipantRemoval,
+    Role, SiteOutcome, SiteReply, SiteSubmission, SiteTurnKey, Store,
 };
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
 use poph_types::{AgentId, DepartmentId, HarnessConfig, IntegrationId, MessageId, OrgId};
@@ -1410,6 +1411,260 @@ async fn member_line_events_reach_only_the_owner_assignee_and_managers() {
             .event_within(Duration::from_millis(700))
             .await
             .is_none()
+    );
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn transfer_to_another_department_reaches_the_previous_assignee_only() {
+    let c = Scenario::new("transfer-visibility-loss");
+    let org = c.org("a", Some(TENANT_A));
+    let agent = c.agent(org, "bia");
+    let first = c.department(org, "first");
+    let second = c.department(org, "second");
+    c.member(org, first, "user:bia");
+    let conversation = c.conversation(org, agent.id, "5511", Some(first));
+    c.store
+        .conversations()
+        .takeover_audited(org, conversation.id, "user:bia".to_owned())
+        .expect("takes the conversation");
+    let filter = FilterConversations {
+        visibility: Some(ConversationVisibility {
+            actor_id: "user:bia".to_owned(),
+            departments: vec![first],
+        }),
+        ..FilterConversations::default()
+    };
+    let visible_before = c
+        .store
+        .conversations()
+        .list_filter(org, &filter, Page::with_limit(50))
+        .expect("lists the conversations");
+    assert_eq!(visible_before.len(), 1);
+    let after = c
+        .store
+        .org_events()
+        .list_since(org, None, 1000)
+        .expect("reads the events")
+        .last()
+        .map(|event| event.seq)
+        .unwrap_or(0);
+    let (base, disable) = serve(c.state()).await;
+    let bia = c.external(TENANT_A, "bia", &["operator"]);
+    let caio = c.external(TENANT_A, "caio", &["operator"]);
+    let mut bia_feed = connect(&base, &bia, org, Some(after), None).await;
+    let mut caio_feed = connect(&base, &caio, org, Some(after), None).await;
+    c.store
+        .conversations()
+        .transfer(
+            org,
+            conversation.id,
+            Some(second),
+            Some("user:manager".to_owned()),
+            "{}".to_owned(),
+        )
+        .expect("transfers the conversation");
+    let event = bia_feed
+        .event_within(Duration::from_secs(5))
+        .await
+        .expect("the previous assignee receives the transfer event");
+    assert_eq!(event["kind"], "assignment.changed");
+    assert_eq!(event["conversation_id"], conversation.id.to_string());
+    assert_eq!(event["payload"]["previous_assignee_id"], "user:bia");
+    assert!(event["payload"]["assignee_id"].is_null());
+    assert_eq!(event["payload"]["target_department_id"], second.to_string());
+    assert!(
+        caio_feed
+            .event_within(Duration::from_millis(700))
+            .await
+            .is_none(),
+        "an unrelated operator receives nothing"
+    );
+    let visible_after = c
+        .store
+        .conversations()
+        .list_filter(org, &filter, Page::with_limit(50))
+        .expect("lists the conversations");
+    assert!(
+        visible_after.is_empty(),
+        "the previous assignee no longer sees the conversation"
+    );
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn internal_removal_and_leave_reach_the_actor_who_left() {
+    let c = Scenario::new("internal-visibility-loss");
+    let org = c.org("a", Some(TENANT_A));
+    let participants = vec!["user:bob".to_owned(), "user:carol".to_owned()];
+    let group = c
+        .store
+        .internal_chat()
+        .create(
+            org,
+            NewInternalConversation {
+                title: Some("Team"),
+                created_by: "user:alice",
+                participant_ids: &participants,
+            },
+        )
+        .expect("creates the internal group");
+    let conversation = group.id;
+    let after = c
+        .store
+        .org_events()
+        .list_since(org, None, 1000)
+        .expect("reads the events")
+        .last()
+        .map(|event| event.seq)
+        .unwrap_or(0);
+    let (base, disable) = serve(c.state()).await;
+    let bob = c.external(TENANT_A, "bob", &["operator"]);
+    let carol = c.external(TENANT_A, "carol", &["operator"]);
+    let dave = c.external(TENANT_A, "dave", &["operator"]);
+    let mut bob_feed = connect(&base, &bob, org, Some(after), None).await;
+    let mut carol_feed = connect(&base, &carol, org, Some(after), None).await;
+    let mut dave_feed = connect(&base, &dave, org, Some(after), None).await;
+
+    let removal = c
+        .store
+        .internal_chat()
+        .remove_participant(org, conversation, "user:alice", false, "user:carol")
+        .expect("removes the participant");
+    assert_eq!(removal, ParticipantRemoval::Removed);
+    let removed = carol_feed
+        .event_within(Duration::from_secs(5))
+        .await
+        .expect("the removed participant receives the removal event");
+    assert_eq!(removed["kind"], "conversation.updated");
+    assert_eq!(removed["conversation_id"], conversation.to_string());
+    assert_eq!(removed["payload"]["channel"], "internal");
+    assert_eq!(removed["payload"]["actor_id"], "user:alice");
+    assert_eq!(removed["payload"]["removed_id"], "user:carol");
+    let remaining = bob_feed
+        .event_within(Duration::from_secs(5))
+        .await
+        .expect("a remaining participant receives the removal event");
+    assert_eq!(remaining["payload"]["removed_id"], "user:carol");
+    assert!(
+        dave_feed
+            .event_within(Duration::from_millis(700))
+            .await
+            .is_none(),
+        "a third non-participant receives nothing"
+    );
+
+    c.store
+        .internal_chat()
+        .leave(org, conversation, "user:bob")
+        .expect("leaves the internal group");
+    let left = bob_feed
+        .event_within(Duration::from_secs(5))
+        .await
+        .expect("the participant who left receives their own leave event");
+    assert_eq!(left["kind"], "conversation.updated");
+    assert_eq!(left["conversation_id"], conversation.to_string());
+    assert_eq!(left["payload"]["actor_id"], "user:bob");
+    assert!(left["payload"].get("removed_id").is_none());
+    assert_eq!(left["payload"]["participants"], json!(["user:alice"]));
+    assert!(
+        dave_feed
+            .event_within(Duration::from_millis(700))
+            .await
+            .is_none(),
+        "a third non-participant receives nothing"
+    );
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn member_line_visibility_loss_reaches_the_previous_assignee_only() {
+    let c = Scenario::new("member-visibility-loss");
+    let org = c.org("a", Some(TENANT_A));
+    let agent = c.agent(org, "bia");
+    let channel = c
+        .store
+        .create_org_integration(
+            org,
+            IntegrationOwner::Member("user:alice".to_owned()),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({}),
+            None,
+        )
+        .expect("creates the member-owned channel");
+    let integration: IntegrationId = channel.id.parse().expect("integration id");
+    let support = c.department(org, "support");
+    c.member(org, support, "user:carol");
+    let conversation = c
+        .store
+        .conversations()
+        .create(
+            org,
+            NewConversation {
+                agent_id: agent.id,
+                integration_id: Some(integration),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511999990100".to_owned()),
+                target_department: Some(support),
+            },
+        )
+        .expect("creates the member-line conversation");
+    c.store
+        .conversations()
+        .assign_audited(
+            org,
+            conversation.id,
+            Some("user:bob".to_owned()),
+            "user:manager".to_owned(),
+        )
+        .expect("assigns the conversation");
+    let after = c
+        .store
+        .org_events()
+        .list_since(org, None, 1000)
+        .expect("reads the events")
+        .last()
+        .map(|event| event.seq)
+        .unwrap_or(0);
+    let (base, disable) = serve(c.state()).await;
+    let bob = c.external(TENANT_A, "bob", &["operator"]);
+    let carol = c.external(TENANT_A, "carol", &["operator"]);
+    let mut bob_feed = connect(&base, &bob, org, Some(after), None).await;
+    let mut carol_feed = connect(&base, &carol, org, Some(after), None).await;
+    c.store
+        .conversations()
+        .assign_audited(
+            org,
+            conversation.id,
+            Some("user:dave".to_owned()),
+            "user:manager".to_owned(),
+        )
+        .expect("reassigns the conversation");
+    let mut events = Vec::new();
+    for _ in 0..2 {
+        events.push(
+            bob_feed
+                .event_within(Duration::from_secs(5))
+                .await
+                .expect("the previous assignee receives the reassignment events"),
+        );
+    }
+    assert_eq!(
+        kinds(&events),
+        ["conversation.updated", "assignment.changed"]
+    );
+    for event in &events {
+        assert_eq!(event["conversation_id"], conversation.id.to_string());
+        assert_eq!(event["payload"]["previous_assignee_id"], "user:bob");
+        assert_eq!(event["payload"]["assignee_id"], "user:dave");
+    }
+    assert!(
+        carol_feed
+            .event_within(Duration::from_millis(700))
+            .await
+            .is_none(),
+        "a third operator in the department receives nothing"
     );
     let _ = disable.send(());
 }

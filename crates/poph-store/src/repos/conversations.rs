@@ -631,22 +631,17 @@ impl Conversations<'_> {
         } else {
             "{}".to_owned()
         };
-        let event_detail = serde_json::json!({
-            "conversation_id": &text_id,
-            "status": status,
-            "assignee_id": assignee,
-        })
-        .to_string();
         self.0.write(move |conn| {
-            let situation: Option<(String, String)> = conn
+            let situation: Option<(String, String, Option<String>)> = conn
                 .query_row(
-                    "SELECT status, agent_id FROM conversations WHERE org_id = ?1 AND id = ?2",
+                    "SELECT status, agent_id, assignee_id FROM conversations
+                      WHERE org_id = ?1 AND id = ?2",
                     params![text_org, text_id],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
                 )
                 .optional()
                 .map_err(StoreError::from)?;
-            let Some((situation, agent_id)) = situation else {
+            let Some((situation, agent_id, previous_assignee)) = situation else {
                 return super::require::<()>(None, "conversation", &text_id);
             };
             if situation == closed {
@@ -663,6 +658,13 @@ impl Conversations<'_> {
                     },
                 ));
             }
+            let event_detail = serde_json::json!({
+                "conversation_id": &text_id,
+                "status": status,
+                "assignee_id": &assignee,
+                "previous_assignee_id": &previous_assignee,
+            })
+            .to_string();
             conn.execute(
                 "UPDATE conversations
                     SET status = ?3, assignee_id = ?4, assigned_at = ?5,
@@ -778,6 +780,7 @@ impl Conversations<'_> {
                 "assignee_id": &for_write,
                 "assigned_at": assigned_at,
                 "actor_id": &actor,
+                "previous_assignee_id": &previous,
             })
             .to_string();
             write_org_event(

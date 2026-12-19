@@ -1324,12 +1324,13 @@ fn existing_writers_publish_one_message_event_per_message() {
         [
             "message.created",
             "conversation.updated",
+            "turn.started",
             "message.created",
             "conversation.updated",
         ]
     );
     assert_message_event(&test_events[0], test_conversation.id, &first.id.to_string());
-    assert_agent_message_event(&test_events[2], test_conversation.id, &reply.id.to_string());
+    assert_agent_message_event(&test_events[3], test_conversation.id, &reply.id.to_string());
 
     let (site, _) = c
         .store()
