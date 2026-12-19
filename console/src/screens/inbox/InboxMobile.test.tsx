@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ConversationView } from "./ConversationView";
@@ -287,8 +287,7 @@ describe("Inbox mobile at 320", () => {
 });
 
 describe("Inbox PWA banners", () => {
-    it("shows and dismisses the install and push banners", async () => {
-        const user = userEvent.setup();
+    it("shows the install banner and the compact permission strip", async () => {
         vi.stubGlobal("Notification", {
             permission: "default",
             requestPermission: vi.fn(async () => "default"),
@@ -308,22 +307,23 @@ describe("Inbox PWA banners", () => {
             await screen.findByText("Install the app on this device for quick access and alerts."),
         ).toBeInTheDocument();
         expect(
-            screen.getByText("Enable notifications for queue and assignment alerts."),
+            screen.getByRole("region", { name: "Turn on alerts?" }),
         ).toBeInTheDocument();
+        expect(screen.queryByText("Queue and assignment alerts on this device.")).toBeNull();
 
-        const dismissals = screen.getAllByRole("button", { name: "Dismiss notice" });
-        expect(dismissals).toHaveLength(2);
-        for (const dismissal of dismissals) await user.click(dismissal);
+        fireEvent.click(screen.getByRole("button", { name: "Dismiss notice" }));
+        fireEvent.click(screen.getByRole("button", { name: "Not now" }));
 
         await waitFor(() => {
             expect(
                 screen.queryByText("Install the app on this device for quick access and alerts."),
             ).toBeNull();
-            expect(
-                screen.queryByText("Enable notifications for queue and assignment alerts."),
-            ).toBeNull();
+            expect(screen.queryByRole("region", { name: "Turn on alerts?" })).toBeNull();
         });
         expect(window.localStorage.getItem("poph-console.pwa-install-dismissed")).toBe("true");
-        expect(window.localStorage.getItem("poph-console.pwa-push-dismissed")).toBe("true");
+        expect(
+            window.localStorage.getItem(`poph-console.notifications.prompt.${ORG}`),
+        ).not.toBeNull();
+        expect(window.localStorage.getItem(`poph-console.notifications.${ORG}`)).toBeNull();
     });
 });

@@ -994,15 +994,6 @@
     margin: 8px 12px 0;
 }
 
-.poph-pwa-banner .sofa-banner__action .sofa-button {
-    min-height: 44px;
-}
-
-.poph-pwa-banner .sofa-banner__dismiss.sofa-icon-button {
-    min-width: 44px;
-    min-height: 44px;
-}
-
 .poph-inbox-filter__label.sofa-button {
     min-height: 44px;
     white-space: nowrap;

@@ -3,6 +3,7 @@ import { inbox as ptBRInbox } from "./pt-BR/inbox";
 import { conversation as ptBRConversation } from "./pt-BR/conversation";
 import { internal as ptBRInternal } from "./pt-BR/internal";
 import { pwa as ptBRPwa } from "./pt-BR/pwa";
+import { notifications as ptBRNotifications } from "./pt-BR/notifications";
 import { client as ptBRClient } from "./pt-BR/client";
 import { common as ptBRCommon } from "./pt-BR/common";
 import { files as ptBRFiles } from "./pt-BR/files";
@@ -52,6 +53,7 @@ import { inbox as enUSInbox } from "./en-US/inbox";
 import { conversation as enUSConversation } from "./en-US/conversation";
 import { internal as enUSInternal } from "./en-US/internal";
 import { pwa as enUSPwa } from "./en-US/pwa";
+import { notifications as enUSNotifications } from "./en-US/notifications";
 import { client as enUSClient } from "./en-US/client";
 import { common as enUSCommon } from "./en-US/common";
 import { files as enUSFiles } from "./en-US/files";
@@ -147,6 +149,7 @@ export const ptBR = {
     conversation: ptBRConversation,
     internal: ptBRInternal,
     pwa: ptBRPwa,
+    notifications: ptBRNotifications,
     documentTitle: ptBRDocumentTitle,
 };
 
@@ -199,6 +202,7 @@ export const enUS = {
     conversation: enUSConversation,
     internal: enUSInternal,
     pwa: enUSPwa,
+    notifications: enUSNotifications,
     documentTitle: enUSDocumentTitle,
 };
 

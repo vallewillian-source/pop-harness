@@ -60,7 +60,8 @@ import {
 import { ListEmptyState } from "../../components/inbox/ListEmptyState";
 import { IconInbox } from "../../components/shell/icons";
 import { useIsMobile } from "../../components/inbox/responsive";
-import { InstallBanner, PushBanner } from "../../components/pwa/PwaBanners";
+import { InstallBanner } from "../../components/pwa/PwaBanners";
+import { NotificationPrompt } from "../../components/notifications/NotificationPrompt";
 import {
     EMPTY_INBOX_FILTERS,
     INBOX_CHANNELS,
@@ -790,7 +791,7 @@ function ExternalInboxList() {
             )}
             <InboxFeedBanner status={feed.status} onReconnect={feed.reconnect} />
             {mobile && <InstallBanner />}
-            <PushBanner orgId={orgId} />
+            {mobile && <NotificationPrompt orgId={orgId} variant="strip" />}
             <InboxListHeader
                 title={panelTitle}
                 seal={
