@@ -64,24 +64,23 @@ test("[IN-01] A creates a direct internal conversation and B's internal list sho
     expect(created.id).not.toBe("");
 });
 
-test("[IN-02] A posts an internal message and B's list and open view update live @reactivity", async ({
+test("[IN-02] A posts an internal message and M's list and B's open view update live @reactivity", async ({
     world,
     actors,
 }) => {
-    const target = await actors.a.api.internalCreate(["b"]);
-    const other = await actors.c.api.internalCreate(["b"]);
-    const listContext = await actors.b.newContext();
-    await listContext.gotoInternal(other.id);
-    await waitForThread(listContext, actors.c.name);
-    await expect(listContext.ui.internalRow(actors.a.name)).toBeVisible({ timeout: SETUP_TIMEOUT });
+    const title = t("internal.groupFallback");
+    const target = await actors.a.api.internalCreate(["b", "m"]);
+    await actors.m.gotoInternal();
+    await waitForInternalList(actors.m);
+    await expect(actors.m.ui.internalRow(title)).toBeVisible({ timeout: SETUP_TIMEOUT });
     await actors.b.gotoInternal(target.id);
-    await waitForThread(actors.b, actors.a.name);
+    await waitForThread(actors.b, title);
     const text = `IN-02 message ${world.suffix}`;
     await actors.a.api.internalPost(target.id, text);
-    await expect(listContext.ui.internalRowPreview(actors.a.name)).toContainText(text, {
+    await expect(actors.m.ui.internalRowPreview(title)).toContainText(text, {
         timeout: LIVE_TIMEOUT,
     });
-    await expect(listContext.ui.internalRowUnread(actors.a.name)).toHaveText("1", {
+    await expect(actors.m.ui.internalRowUnread(title)).toHaveText("1", {
         timeout: LIVE_TIMEOUT,
     });
     await expect(actors.b.ui.internalMessageItem(text)).toBeVisible({ timeout: LIVE_TIMEOUT });
@@ -111,9 +110,7 @@ test("[IN-03] A posts an internal file and B's open view shows the file bubble l
 
 test(
     "[IN-04] B reads an internal conversation and B's other list clears unread while A stays unchanged @reactivity",
-    { annotation: { type: "issue", description: "new" } },
     async ({ world, actors }) => {
-        test.fail();
         const target = await actors.a.api.internalCreate(["b"]);
         const text = `IN-04 message ${world.suffix}`;
         const message = await actors.a.api.internalPost(target.id, text);
@@ -205,9 +202,7 @@ test("[IN-06] A adds M to the internal group and M's list and B's view update li
 
 test(
     "[IN-07] A removes C from the internal group and C loses the conversation live while B sees the system line @reactivity",
-    { annotation: { type: "issue", description: "H3" } },
     async ({ world, actors }) => {
-        test.fail();
         const title = `IN-07 Group ${world.suffix}`;
         const group = await actors.a.api.internalCreate(["b", "c"], { title });
         const cRecorder = await actors.c.createRecorder();
@@ -243,9 +238,7 @@ test(
 
 test(
     "[IN-08] B leaves the internal group and B's other list drops it live while A sees the system line @reactivity",
-    { annotation: { type: "issue", description: "H3" } },
     async ({ world, actors }) => {
-        test.fail();
         const title = `IN-08 Group ${world.suffix}`;
         const group = await actors.a.api.internalCreate(["b", "c"], { title });
         const aRecorder = await actors.a.createRecorder();

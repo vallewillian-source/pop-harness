@@ -491,7 +491,6 @@ test("[AI-01] inbound to W1 makes the stub assistant reply live in the view and 
     world,
     actors,
 }, testInfo) => {
-    markExpectedFailure(testInfo, "new");
     const a = actors.a;
     const aList = await a.newContext();
     const b = actors.b;
@@ -542,7 +541,6 @@ test("[AI-02] slow reply streams in the view and shows the list typing chip duri
     world,
     actors,
 }, testInfo) => {
-    markExpectedFailure(testInfo, "H7");
     const a = actors.a;
     const b = actors.b;
     const recorderA = await a.createRecorder();
@@ -624,13 +622,13 @@ test("[AI-04] AI transfer moves the row to the target department queue and updat
     world,
     actors,
 }, testInfo) => {
-    markExpectedFailure(testInfo, "H3");
     const a = actors.a;
     const m = actors.m;
     const recorderA = await a.createRecorder();
     const recorderM = await m.createRecorder();
     try {
         const contact = world.contact("c1");
+        const d1 = world.departments.d1;
         const d2 = world.departments.d2;
         const warm = `ai04 warm ${world.suffix}`;
         await world.inbound("w1", contact, { text: warm });
@@ -644,6 +642,39 @@ test("[AI-04] AI transfer moves the row to the target department queue and updat
         const marker = `ai04 transfer ${world.suffix}`;
         await world.inbound("w1", contact, { text: `E2E:TRANSFER ${marker}` });
         const outcomes: CheckOutcome[] = [];
+        let removalSeq = 0;
+        await recordCheck(
+            outcomes,
+            "A recorder receives the removal event for the conversation",
+            async () => {
+                const removal = await recorderA.waitFor(
+                    "conversation.updated",
+                    (event) =>
+                        event.conversation_id === conversationId &&
+                        event.payload.status === "transferred" &&
+                        textOf(event.payload.previous_target_department_id) === d1.id,
+                    5_000,
+                );
+                removalSeq = removal.seq;
+            },
+        );
+        await recordCheck(
+            outcomes,
+            "A recorder receives no message.created for the conversation after removal",
+            async () => {
+                expect(removalSeq).toBeGreaterThan(0);
+                await recorderA.noEvent(
+                    (event) =>
+                        event.seq > removalSeq &&
+                        event.conversation_id === conversationId &&
+                        event.kind === "message.created",
+                    1_500,
+                );
+            },
+        );
+        await recordCheck(outcomes, "A view shows the access-lost state", () =>
+            expect(a.ui.accessDenied()).toBeVisible({ timeout: 5_000 }),
+        );
         await recordCheck(outcomes, "M row appears in the target department queue", () =>
             expect(rowLinkIn(m, "queue", contact.name)).toBeVisible({ timeout: 5_000 }),
         );
@@ -663,28 +694,6 @@ test("[AI-04] AI transfer moves the row to the target department queue and updat
         await recordCheck(outcomes, "M shell D2 department count becomes 1", () =>
             expect(m.ui.shellDepartmentCount(d2.name)).toHaveText("1", { timeout: 5_000 }),
         );
-        await recordCheck(outcomes, "A view control strip shows the queue state", () =>
-            expect(a.ui.controlStripWithOwner("queue")).toBeVisible({ timeout: 5_000 }),
-        );
-        await recordCheck(outcomes, "A view control strip badge shows IN QUEUE", () =>
-            expect(a.ui.controlStripBadge()).toHaveText(t("conversation.stripQueuedBadge"), {
-                timeout: 5_000,
-            }),
-        );
-        await recordCheck(outcomes, "A view header shows the target department", () =>
-            expect(a.ui.headerTag(d2.name.toUpperCase())).toBeVisible({ timeout: 5_000 }),
-        );
-        await recordCheck(outcomes, "A panel department select shows the target department", () =>
-            expect(a.ui.panelDepartmentSelect()).toHaveValue(d2.id, { timeout: 5_000 }),
-        );
-        await recordCheck(outcomes, "A panel owner card shows the queue title", () =>
-            expect(a.ui.panelOwnerValue()).toHaveText(t("conversation.ownerQueue"), {
-                timeout: 5_000,
-            }),
-        );
-        await recordCheck(outcomes, "A panel owner status names the target department", () =>
-            expect(a.ui.panelOwnerStatus()).toContainText(d2.name, { timeout: 5_000 }),
-        );
         await assertOutcomes(testInfo, "ai04-checks", outcomes);
     } finally {
         await attachRecorder(testInfo, "recorder-a", recorderA);
@@ -703,7 +712,6 @@ test("[AI-06] summary update refreshes the panel context and the list preview fa
     world,
     actors,
 }, testInfo) => {
-    markExpectedFailure(testInfo, "H9");
     const a = actors.a;
     const b = actors.b;
     const recorderA = await a.createRecorder();
@@ -777,7 +785,6 @@ test("[AI-07] agent file reply appears as an agent bubble with the file and in t
     world,
     actors,
 }, testInfo) => {
-    markExpectedFailure(testInfo, "new");
     const a = actors.a;
     const recorderA = await a.createRecorder();
     try {
@@ -1142,34 +1149,32 @@ test("[SY-04] re-pointing W1 to another assistant updates rows, header and panel
     await expect.soft(a.ui.panelOwnerValue()).toHaveText(newName, { timeout: 5_000 });
 });
 
-test("[SY-05] owner change moves W3 member-line conversations from A to B with privacy @reactivity", async ({
+test("[SY-05] owner change keeps assigned conversations with A and moves an unassigned one to B with privacy @reactivity", async ({
     world,
     actors,
 }) => {
     const a = actors.a;
     const b = actors.b;
-    const contact = world.contact("c2");
-    await world.inbound("w3", contact, { text: `sy05 warm ${world.suffix}` });
-    const found = await expect
-        .poll(
-            async () => {
-                const conversation = await world.findConversation(contact, { line: "w3" });
-                return conversation?.id ?? "";
-            },
-            { timeout: 15_000 },
-        )
-        .not.toBe("");
-    void found;
-    const conversation = await world.findConversation(contact, { line: "w3" });
-    const conversationId = requireText(conversation?.id, "w3 conversation id");
-    const aRecorder = await a.createRecorder();
+    const keptContact = world.contact("c1");
+    const movedContact = world.contact("c2");
+    const recorderA = await a.createRecorder();
     try {
+        await world.inbound("w3", keptContact, { text: `sy05 kept ${world.suffix}` });
+        const keptId = await waitConversation(world, keptContact, "w3");
+        await world.inbound("w3", movedContact, { text: `sy05 moved ${world.suffix}` });
+        const movedId = await waitConversation(world, movedContact, "w3");
+        await world.actions.assign("m", movedId, null);
+        const keptBefore = await world.actions.conversation("m", keptId);
+        expect(keptBefore.assignee_id).toBe(a.actorId);
+        const movedBefore = await world.actions.conversation("m", movedId);
+        expect(movedBefore.assignee_id).toBeNull();
         await openInbox(a);
-        await a.ui.tabMine().click();
-        await expect(a.ui.row(contact.name)).toBeVisible({ timeout: 5_000 });
+        await expect(a.ui.row(keptContact.name)).toBeVisible({ timeout: 5_000 });
+        await expect(a.ui.row(movedContact.name)).toBeVisible({ timeout: 5_000 });
         await openInbox(b);
         await b.ui.tabMine().click();
-        await expect(b.ui.row(contact.name)).toHaveCount(0, { timeout: 5_000 });
+        await expect(b.ui.row(keptContact.name)).toHaveCount(0, { timeout: 5_000 });
+        await expect(b.ui.row(movedContact.name)).toHaveCount(0, { timeout: 5_000 });
         const integrationId = world.integrations.w3.integrationId;
         const detail = await httpJson(
             world.baseUrl,
@@ -1186,24 +1191,59 @@ test("[SY-05] owner change moves W3 member-line conversations from A to B with p
             { owner_actor_id: b.actorId },
             { "if-match": String(version) },
         );
-        if (patched.status < 200 || patched.status >= 300) {
-            test.skip(
-                true,
-                `MCH-08 not merged: PATCH integration owner_actor_id answered HTTP ${patched.status} ${textOf(patched.body.code)}`,
-            );
-            return;
-        }
-        await expect.soft(a.ui.row(contact.name)).toHaveCount(0, { timeout: 5_000 });
-        await expect.soft(b.ui.row(contact.name)).toBeVisible({ timeout: 5_000 });
-        await expect.soft(b.ui.rowOwnerBadge(contact.name, "mine")).toBeVisible({ timeout: 5_000 });
-        const leaked = aRecorder.events.filter(
+        expect(patched.status, patched.text).toBe(200);
+        const removal = await recorderA.waitFor(
+            "assignment.changed",
             (event) =>
-                event.conversation_id === conversationId &&
-                event.seq > (aRecorder.mark() ?? 0),
+                event.conversation_id === movedId &&
+                event.payload.assignee_id === b.actorId &&
+                event.payload.previous_assignee_id === a.actorId,
+            5_000,
         );
-        expect(leaked, JSON.stringify(leaked)).toHaveLength(0);
+        const removalUpdated = await recorderA.waitFor(
+            "conversation.updated",
+            (event) =>
+                event.conversation_id === movedId &&
+                event.payload.assignee_id === b.actorId &&
+                event.payload.previous_assignee_id === a.actorId,
+            5_000,
+        );
+        const quietAfter = Math.max(removal.seq, removalUpdated.seq);
+        await expect(a.ui.row(keptContact.name)).toBeVisible({ timeout: 5_000 });
+        await expect(a.ui.rowOwnerBadge(keptContact.name, "mine")).toBeVisible({
+            timeout: 5_000,
+        });
+        await expect(a.ui.row(movedContact.name)).toHaveCount(0, { timeout: 5_000 });
+        await expect(b.ui.row(movedContact.name)).toBeVisible({ timeout: 5_000 });
+        await expect(b.ui.rowOwnerBadge(movedContact.name, "mine")).toBeVisible({
+            timeout: 5_000,
+        });
+        await expect(b.ui.row(keptContact.name)).toHaveCount(0, { timeout: 5_000 });
+        const movedText = `sy05 moved live ${world.suffix}`;
+        await world.inbound("w3", movedContact, { text: movedText });
+        await expect(b.ui.rowPreview(movedContact.name)).toContainText(movedText, {
+            timeout: 5_000,
+        });
+        await recorderA.noEvent(
+            (event) => event.seq > quietAfter && event.conversation_id === movedId,
+            1_200,
+        );
+        const visibleAfterRemoval = recorderA.events.filter(
+            (event) =>
+                event.conversation_id === movedId &&
+                event.seq >= removal.seq &&
+                event.seq <= quietAfter,
+        );
+        expect(
+            visibleAfterRemoval.every(
+                (event) =>
+                    event.kind === "conversation.updated" ||
+                    event.kind === "assignment.changed",
+            ),
+            JSON.stringify(visibleAfterRemoval),
+        ).toBe(true);
     } finally {
-        await aRecorder.stop().catch(() => undefined);
+        await recorderA.stop().catch(() => undefined);
     }
 });
 
