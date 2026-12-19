@@ -18,7 +18,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use futures::{Stream, StreamExt};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
-use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient};
+use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient, SECRET_HEADER};
 use poph_server::ServerState;
 use poph_server::evolution::EvolutionChannel;
 use poph_store::{
@@ -313,6 +313,9 @@ impl Scenario {
             .id
             .parse()
             .expect("integration id");
+        store
+            .set_integration_connection_state(org, integration, "connected")
+            .expect("marks the integration connected");
         let unconnected: IntegrationId = store
             .create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned())
             .expect("creates the unconnected integration")
@@ -2096,6 +2099,123 @@ async fn reaction_events_reach_only_the_visible_readers() {
     }
     let assigned_event = assigned_event.expect("the revision 2 reaction event");
     assert_eq!(assigned_event["payload"]["message_id"], message.to_string());
+
+    let _ = disable.send(());
+}
+
+async fn deliver_connection_state(
+    base: &str,
+    org: OrgId,
+    instance: &str,
+    state: &str,
+) -> (StatusCode, Value, String) {
+    let response = Client::new()
+        .post(format!("{base}/webhook/evolution/{org}/{instance}"))
+        .header(SECRET_HEADER, WEBHOOK_SECRET)
+        .json(&json!({
+            "event": "connection.update",
+            "instance": instance,
+            "apikey": EVOLUTION_KEY,
+            "data": { "state": state }
+        }))
+        .send()
+        .await
+        .expect("connection webhook request");
+    let status = response.status();
+    let text = response.text().await.unwrap_or_default();
+    let json = serde_json::from_str(&text).unwrap_or(Value::Null);
+    (status, json, text)
+}
+
+#[tokio::test]
+async fn disconnected_channel_refuses_reaction_until_reconnected() {
+    let c = Scenario::new("disconnected-send").await;
+    let (conversation, message) = c.seed_inbound(c.integration, PEER, "WA-MSG-DISCONNECTED-SEND");
+    let token = c.org_token(c.org, "op-one");
+    let (base, disable) = serve(c.state()).await;
+    let path = reaction_path(c.org, conversation, message);
+
+    let connected = call(
+        &base,
+        "PUT",
+        &path,
+        Some(&token),
+        Some(json!({ "emoji": "👍" })),
+    )
+    .await;
+    assert_eq!(connected.status, StatusCode::OK, "{}", connected.text);
+    assert_eq!(connected.json["revision"], 1);
+    assert_eq!(c.fake.call_count(), 1);
+
+    let (status, body, text) = deliver_connection_state(&base, c.org, "loja", "disconnected").await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!(body["effect"], "state", "{text}");
+    let stored = c
+        .store
+        .get_org_integration(c.org, c.integration)
+        .expect("reads the integration");
+    assert_eq!(stored.connection_state, "disconnected");
+
+    let refused = call(
+        &base,
+        "PUT",
+        &path,
+        Some(&token),
+        Some(json!({ "emoji": "❤️" })),
+    )
+    .await;
+    assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.text);
+    assert_eq!(refused.json["code"], "channel_disconnected");
+    assert_eq!(c.fake.call_count(), 1, "the sink receives no reaction");
+    assert_eq!(
+        c.dirty_chats(PEER),
+        0,
+        "the refused send marks no dirty chat"
+    );
+
+    let refused_delete = call(&base, "DELETE", &path, Some(&token), None).await;
+    assert_eq!(
+        refused_delete.status,
+        StatusCode::CONFLICT,
+        "{}",
+        refused_delete.text
+    );
+    assert_eq!(refused_delete.json["code"], "channel_disconnected");
+    assert_eq!(c.fake.call_count(), 1, "the sink receives no removal");
+    assert_eq!(c.dirty_chats(PEER), 0, "the refusal marks no dirty chat");
+
+    let kept = c
+        .store
+        .reactions()
+        .reactions_for(c.org, conversation, &[message])
+        .expect("reads the stored reactions")
+        .remove(&message)
+        .expect("a view for the message");
+    assert_eq!(kept.reactions_revision, 1);
+    assert_eq!(kept.reactions[0].emoji, "👍");
+
+    let (status, body, text) = deliver_connection_state(&base, c.org, "loja", "open").await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!(body["effect"], "state", "{text}");
+    let stored = c
+        .store
+        .get_org_integration(c.org, c.integration)
+        .expect("reads the integration");
+    assert_eq!(stored.connection_state, "connected");
+
+    let reconnected = call(
+        &base,
+        "PUT",
+        &path,
+        Some(&token),
+        Some(json!({ "emoji": "❤️" })),
+    )
+    .await;
+    assert_eq!(reconnected.status, StatusCode::OK, "{}", reconnected.text);
+    assert_eq!(reconnected.json["revision"], 2);
+    let calls = c.fake.calls();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[1]["reaction"], "❤️");
 
     let _ = disable.send(());
 }
