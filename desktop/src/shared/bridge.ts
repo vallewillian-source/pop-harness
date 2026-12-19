@@ -59,6 +59,31 @@ export type BridgeResponses = {
     locale: Locale;
 };
 
+export const CONSOLE_HOST_VERSION = 1;
+
+export const CONSOLE_HOST_CHANNELS = {
+    isSupported: "console-host:is-supported",
+    notify: "console-host:notify",
+    activate: "console-host:activate",
+} as const;
+
+export type ConsoleHostChannel = (typeof CONSOLE_HOST_CHANNELS)[keyof typeof CONSOLE_HOST_CHANNELS];
+
+export type ConsoleHostNotification = {
+    title: string;
+    body: string;
+    tag: string;
+    url: string;
+    silent?: boolean;
+};
+
+export interface ConsoleHostBridge {
+    readonly version: typeof CONSOLE_HOST_VERSION;
+    isSupported(): Promise<boolean>;
+    notify(input: ConsoleHostNotification): Promise<boolean>;
+    onActivate(callback: (path: string) => void): () => void;
+}
+
 export interface DesktopBridge {
     getServer(): Promise<ServerState>;
     testServer(input: string): Promise<ProbeResult>;
@@ -71,5 +96,6 @@ export interface DesktopBridge {
 declare global {
     interface Window {
         desktop?: DesktopBridge;
+        consoleHost?: ConsoleHostBridge;
     }
 }

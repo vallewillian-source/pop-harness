@@ -1,5 +1,6 @@
-import { BrowserWindow, WebContentsView } from "electron";
+import { BrowserWindow, Notification, WebContentsView } from "electron";
 import type { Rect } from "./geometry.js";
+import type { NativeNotification, NativeNotificationOptions, NotificationBackend } from "./notifications.js";
 import type {
     CreatedView,
     CreatedWindow,
@@ -52,6 +53,7 @@ export function createElectronWindowFactory(): WindowFactory {
                         win.restore();
                     }
                 },
+                flashFrame: (flag: boolean) => win.flashFrame(flag),
                 isMinimized: () => win.isMinimized(),
                 isVisible: () => win.isVisible(),
                 isDestroyed: () => win.isDestroyed(),
@@ -106,6 +108,36 @@ export function createElectronWindowFactory(): WindowFactory {
             };
             rawViews.set(view, rawView);
             return { view, contents: rawView.webContents };
+        },
+    };
+}
+
+export function createElectronNotificationFactory(): NotificationBackend {
+    return {
+        isSupported: () => Notification.isSupported(),
+        create(options: NativeNotificationOptions): NativeNotification {
+            const notification = new Notification({
+                title: options.title,
+                body: options.body,
+                silent: options.silent,
+                ...(options.icon === undefined ? {} : { icon: options.icon }),
+            });
+            return {
+                onClick: (listener: () => void) => {
+                    notification.on("click", listener);
+                },
+                onClose: (listener: () => void) => {
+                    notification.on("close", listener);
+                },
+                show: () => notification.show(),
+                close: () => {
+                    try {
+                        notification.close();
+                    } catch {
+                        void 0;
+                    }
+                },
+            };
         },
     };
 }

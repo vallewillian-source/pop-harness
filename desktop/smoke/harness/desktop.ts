@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { _electron as electron, expect, type ElectronApplication, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { notifierLogPath } from "../fake-notifier.mjs";
 import { closeTrackedApp, trackApp } from "./test";
 
 export { closeTrackedApp };
@@ -32,6 +33,10 @@ export const serverHost = (): string => new URL(serverOrigin()).host;
 export const tempRoot = (): string => requireEnv("POPH_SMOKE_TEMP_ROOT");
 export const openLogPath = (): string => requireEnv("POPH_SMOKE_OPEN_LOG");
 export const pophStatePath = (): string => requireEnv("POPH_SMOKE_STATE");
+
+export function smokeNotifierLogPath(): string {
+    return notifierLogPath(tempRoot());
+}
 
 export function delay(ms: number): Promise<void> {
     return new Promise((resolvePromise) => {
@@ -79,6 +84,7 @@ export function electronEnv(): Record<string, string> {
     env["LC_ALL"] = "en_US.UTF-8";
     env["PATH"] = `${requireEnv("POPH_SMOKE_FAKE_BIN")}:${env["PATH"] ?? ""}`;
     env["POPH_SMOKE_OPEN_LOG"] = openLogPath();
+    env["POPH_SMOKE_FAKE_NOTIFIER_LOG"] = notifierLogPath(tempRoot());
     const electronTmp = join(tempRoot(), "electron-tmp");
     mkdirSync(electronTmp, { recursive: true });
     env["TMPDIR"] = electronTmp;

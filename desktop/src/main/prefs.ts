@@ -1,5 +1,10 @@
 export type ContentRole = "local" | "remote" | "popup";
 
+export type PreloadPaths = {
+    desktop: string | null;
+    consoleHost: string | null;
+};
+
 export type HardenedWebPreferences = {
     contextIsolation: true;
     nodeIntegration: false;
@@ -12,7 +17,14 @@ export type HardenedWebPreferences = {
     preload?: string;
 };
 
-export function buildWebPreferences(role: ContentRole, preloadPath: string | null): HardenedWebPreferences {
+function requirePreloadPath(value: string | null, message: string): string {
+    if (typeof value !== "string" || value.trim() === "") {
+        throw new Error(message);
+    }
+    return value;
+}
+
+export function buildWebPreferences(role: ContentRole, paths: PreloadPaths): HardenedWebPreferences {
     const base: HardenedWebPreferences = {
         contextIsolation: true,
         nodeIntegration: false,
@@ -24,10 +36,16 @@ export function buildWebPreferences(role: ContentRole, preloadPath: string | nul
         spellcheck: true,
     };
     if (role === "local") {
-        if (typeof preloadPath !== "string" || preloadPath.trim() === "") {
-            throw new Error("Local content requires a preload path");
-        }
-        return { ...base, preload: preloadPath };
+        return {
+            ...base,
+            preload: requirePreloadPath(paths.desktop, "Local content requires a preload path"),
+        };
+    }
+    if (role === "remote") {
+        return {
+            ...base,
+            preload: requirePreloadPath(paths.consoleHost, "Remote content requires a console-host preload path"),
+        };
     }
     return base;
 }
@@ -48,6 +66,6 @@ export function buildPopupWindowOptions(backgroundColor: string): PopupWindowOpt
         height: 768,
         autoHideMenuBar: true,
         backgroundColor,
-        webPreferences: buildWebPreferences("popup", null),
+        webPreferences: buildWebPreferences("popup", { desktop: null, consoleHost: null }),
     };
 }

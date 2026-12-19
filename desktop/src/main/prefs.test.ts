@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { buildPopupWindowOptions, buildWebPreferences, type HardenedWebPreferences } from "./prefs.js";
 
+const desktopPreload = "/app/out/preload/connect.js";
+const consoleHostPreload = "/app/out/preload/console-host.js";
+
 function expectHardened(preferences: HardenedWebPreferences): void {
     expect(preferences.contextIsolation).toBe(true);
     expect(preferences.nodeIntegration).toBe(false);
@@ -12,28 +15,42 @@ function expectHardened(preferences: HardenedWebPreferences): void {
 }
 
 describe("buildWebPreferences", () => {
-    it("attaches the preload only to local content", () => {
-        const local = buildWebPreferences("local", "/app/out/preload/connect.js");
+    it("attaches the desktop preload only to local content", () => {
+        const local = buildWebPreferences("local", {
+            desktop: desktopPreload,
+            consoleHost: consoleHostPreload,
+        });
         expectHardened(local);
-        expect(local.preload).toBe("/app/out/preload/connect.js");
+        expect(local.preload).toBe(desktopPreload);
     });
 
-    it("never attaches a preload to remote content", () => {
-        const remote = buildWebPreferences("remote", "/app/out/preload/connect.js");
+    it("attaches the console-host preload only to remote content", () => {
+        const remote = buildWebPreferences("remote", {
+            desktop: desktopPreload,
+            consoleHost: consoleHostPreload,
+        });
         expectHardened(remote);
-        expect("preload" in remote).toBe(false);
-        expect(remote.preload).toBeUndefined();
+        expect(remote.preload).toBe(consoleHostPreload);
     });
 
     it("never attaches a preload to popup content", () => {
-        const popup = buildWebPreferences("popup", "/app/out/preload/connect.js");
+        const popup = buildWebPreferences("popup", {
+            desktop: desktopPreload,
+            consoleHost: consoleHostPreload,
+        });
         expectHardened(popup);
         expect("preload" in popup).toBe(false);
+        expect(popup.preload).toBeUndefined();
     });
 
-    it("requires a preload path for local content", () => {
-        expect(() => buildWebPreferences("local", null)).toThrow();
-        expect(() => buildWebPreferences("local", "")).toThrow();
+    it("requires the desktop preload path for local content", () => {
+        expect(() => buildWebPreferences("local", { desktop: null, consoleHost: consoleHostPreload })).toThrow();
+        expect(() => buildWebPreferences("local", { desktop: "", consoleHost: consoleHostPreload })).toThrow();
+    });
+
+    it("requires the console-host preload path for remote content", () => {
+        expect(() => buildWebPreferences("remote", { desktop: desktopPreload, consoleHost: null })).toThrow();
+        expect(() => buildWebPreferences("remote", { desktop: desktopPreload, consoleHost: "  " })).toThrow();
     });
 });
 

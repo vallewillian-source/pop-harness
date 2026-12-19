@@ -131,10 +131,14 @@ Without them the build produces unsigned local artifacts.
   `nodeIntegration: false`, `sandbox: true`, `webviewTag: false`, `navigateOnDragDrop: false`,
   `allowRunningInsecureContent: false`, `webSecurity: true`. A global `web-contents-created` guard
   denies `<webview>` attachment.
-- **No preload on remote content.** The preload (`desktop/src/preload/connect.ts`) that exposes
-  `window.desktop` is attached only to the local `app://` pages. The Console is loaded in a
-  `WebContentsView` with no preload. Every IPC handler first checks that `event.senderFrame.url` is
-  one of the app's own `app://local/*` pages and refuses anything else.
+- **Narrow preload per content role.** The preload (`desktop/src/preload/connect.ts`) that exposes
+  `window.desktop` is attached only to the local `app://` pages. Remote Console content in the
+  `WebContentsView` gets the separate sandboxed `console-host` preload
+  (`desktop/src/preload/console-host.ts`), which exposes only `window.consoleHost` (`version: 1`,
+  `isSupported`, `notify`, `onActivate`) and nothing else: no `window.desktop`, no `require` and
+  no `process`. Popup windows get no preload. Every `desktop:` IPC handler first checks that
+  `event.senderFrame.url` is one of the app's own `app://local/*` pages and refuses anything else;
+  the `console-host:` handlers check the top frame and configured server origin.
 - **Navigation allowlist.** Main-frame navigation and redirects are allowed only to the configured
   server origin and, when `ui-config.login_url` is non-empty, to that origin. Other `http(s)`,
   `mailto:` and `tel:` targets are passed to the OS opener (`shell.openExternal`); other schemes
@@ -178,9 +182,32 @@ Without them the build produces unsigned local artifacts.
   is no longer there and the installation token must be entered again; account sessions still
   persist through the refresh cookie. This is the current D6 parity position and remains open for
   a later change.
-- **Notifications.** Desktop notifications and Web Push are not delivered by the Electron shell in
-  this delivery; the Console's unread count in the window title and its chime still work. A native
-  notification bridge is future work.
+- **Native notifications.** The desktop app uses a narrow main-process bridge instead of Web Push.
+  The remote preload exposes `window.consoleHost` version 1: `version` (`1`),
+  `isSupported(): Promise<boolean>`, `notify({title, body, tag, url, silent}): Promise<boolean>` and
+  `onActivate(callback): () => void`. The main process accepts `console-host:is-supported` and
+  `console-host:notify` only from the top frame whose origin equals the configured server origin;
+  iframe senders, other origins and local app pages are refused. `notify` validates title
+  (≤ 120 characters), body (≤ 240 characters), tag (`^[A-Za-z0-9:_-]{1,64}$`) and url (a
+  same-origin path starting with a single `/`; `//host`, absolute URLs and other schemes are
+  refused), allows at most 10 notifications per 10 s per sender, uses only the bundled product icon
+  (`icons/icon.png` from the profile resources) and replaces any live notification with the same
+  tag. The Console builds the localized title and body; the bridge adds no customer data.
+- **Notification clicks.** Clicking a notification restores, shows and focuses the window, calls
+  `app.focus({ steal: true })` on macOS and `flashFrame` on Windows, then sends
+  `console-host:activate` with the validated path to that notification's `webContents` only. The
+  Console listens through `consoleHost.onActivate` and routes the path in-app.
+- **Platform setup.** Windows calls `app.setAppUserModelId(profile.appId)` at startup so toasts match
+  the NSIS shortcut AUMID (the `appId` in `product.json`). Linux relies on the `desktopName` already
+  generated from `executableName`. macOS needs no additional entitlement for a non-sandboxed app;
+  the system asks for notification permission the first time the app shows a notification (System
+  Settings ▸ Notifications changes it later).
+- **Smoke fake notifier.** The local smoke suite uses an environment-guarded fake notification
+  backend. A smoke environment variable selects a JSON-lines log sink; the fake is active only
+  when that variable is set and the app is unpacked or launched with the explicit
+  `--pop-smoke-notifier` flag, so a packaged build ignores it and a web page cannot enable it.
+  The fake records `show`, `click` and `close` entries and exposes a main-process click simulator
+  only to the smoke driver.
 
 ## Local smoke suite
 
@@ -204,6 +231,9 @@ bash desktop/scripts/smoke.sh --poph <poph-binary> [--app <unpacked dir>] [--out
   `GET /admin/v1/ui-config` with a string `product_name`.
 - A fake `xdg-open` (and `open`) is prepended to `PATH`; it only appends its arguments to a log
   file, so external links never open the user's browser. The log is copied to `<out>/opener.log`.
+- The smoke passes the fake-notifier log variable to every unpacked launch so the fake
+  notification backend records JSON lines; DSK-13 copies the sink to `<out>/notifier.log`. A
+  packaged build ignores the variable unless `--pop-smoke-notifier` is passed explicitly.
 - The fixed-mode check copies `desktop/products/test-fixed` to a temporary directory and replaces
   `server.url` with the disposable server origin; the committed profile is never modified.
 - Every spec runs with its own `--pop-user-data` directory under a temporary root, on `DISPLAY`
@@ -223,6 +253,7 @@ Outputs under `--out` (default `desktop/smoke/.output/`, gitignored):
   (`dsk-03-login-*.png`) and offline (`dsk-06-offline-*.png`).
 - `fuses.txt` — `@electron/fuses read` output for the packaged executable of the unpacked app.
 - `opener.log` — external URLs that the fake opener recorded.
+- `notifier.log` — fake notification `show`, `click` and `close` records written by DSK-13.
 - `poph/poph-<port>.log` — migration and server log of the disposable `poph`.
 
 ### How the smoke launches the app
@@ -247,10 +278,11 @@ fuses in `fuses.txt`.
 | DSK-06 | Stopping the server and reloading shows the offline page; Dark/Light screenshots; offline **Change server** opens the connect page and **Cancel** returns to offline; restarting the server recovers through the 10 s automatic retry. |
 | DSK-07 | `window.open` and a `target="_blank"` foreign link create no new `BrowserWindow` and reach the fake `xdg-open` log. |
 | DSK-08 | `location.href` and a same-tab link to a foreign origin stay on the Console origin and reach the fake opener; `file:` is denied without opening anything. |
-| DSK-09 | The remote Console page has `window.desktop === undefined`, `require === undefined` and `process === undefined`; the local page has `window.desktop`. |
+| DSK-09 | The remote Console has `window.consoleHost` with exactly `version`, `isSupported`, `notify` and `onActivate` (version `1`), and `window.desktop`, `require` and `process` are `undefined`; the local page has `window.desktop` and no `window.consoleHost`. |
 | DSK-10 | Renderers run sandboxed. On Linux the probe checks that the app has no `no-sandbox` switch, main `argv` has no `--no-sandbox`, and every renderer (`webContents.getOSProcessId()`) has `/proc/<pid>/status` with `NoNewPrivs: 1`, `Seccomp: 2`, a nested `NSpid`, `CapEff: 0000000000000000`, and `/proc/<pid>/cmdline` with `--enable-sandbox` and without `--no-sandbox`. On macOS/Windows it checks `app.getAppMetrics()` reports `sandboxed: true` for the renderer processes (`ProcessMetric.sandboxed` is not populated on Linux). |
 | DSK-11 | A temporary copy of `desktop/products/test-fixed` pointing at the disposable server opens the Console directly, with no connect page, no **Server** menu and no `change-server` menu item; the user agent carries `(test-fixed)`. |
 | DSK-12 | Signing in with the disposable global token reaches the Console (`/orgs`, Companies); after relaunch with the same user data the login screen is back and `sessionStorage` is empty (D6 parity). |
+| DSK-13 | `window.consoleHost.notify` from the remote Console writes a `show` record to the fake notifier sink with the bundled icon and rejects an off-origin URL; a simulated click writes a `click` record and sends the path to the page through `consoleHost.onActivate`. |
 
 The smoke never starts, stops or reconfigures another server, never opens the user's browser, and
 keeps its files inside the temporary root and the output directory.
@@ -284,6 +316,6 @@ keeps its files inside the temporary root and the output directory.
 
 ## Not included
 
-No auto-update, publishing or signing credentials, native notifications, web-hosted address screen,
+No auto-update, publishing or signing credentials, web-hosted address screen,
 multiple saved servers or multi-window multi-server support. macOS and Windows targets are
 configured and documented here but are built on their own hosts, not on Linux.

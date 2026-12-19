@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-const EXPECTED_IDS = Array.from({ length: 12 }, (_value, index) => `DSK-${String(index + 1).padStart(2, "0")}`);
+const EXPECTED_IDS = Array.from({ length: 13 }, (_value, index) => `DSK-${String(index + 1).padStart(2, "0")}`);
 
 function fail(message) {
     process.stderr.write(`smoke check: ${message}\n`);

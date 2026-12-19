@@ -44,6 +44,7 @@ export interface WindowLike {
     show(): void;
     focus(): void;
     restore(): void;
+    flashFrame(flag: boolean): void;
     isMinimized(): boolean;
     isVisible(): boolean;
     isDestroyed(): boolean;
@@ -89,6 +90,7 @@ export type CreateWindowOptions = {
 export type WindowManagerDeps = {
     factory: WindowFactory;
     preloadPath: string;
+    consoleHostPreloadPath: string;
     platform: NodeJS.Platform;
     onContentsCreated?: (contents: unknown, role: WindowRole) => void;
 };
@@ -120,7 +122,10 @@ export class WindowManager {
 
     createWindow(options: CreateWindowOptions): void {
         const bounds = chooseInitialBounds(options.bounds, options.workAreas, options.primaryWorkArea);
-        const localPreferences = buildWebPreferences("local", this.deps.preloadPath);
+        const localPreferences = buildWebPreferences("local", {
+            desktop: this.deps.preloadPath,
+            consoleHost: this.deps.consoleHostPreloadPath,
+        });
         const created = this.deps.factory.createWindow({
             width: bounds.width,
             height: bounds.height,
@@ -246,7 +251,10 @@ export class WindowManager {
         if (this.remoteView !== null) {
             return this.remoteView;
         }
-        const remotePreferences = buildWebPreferences("remote", null);
+        const remotePreferences = buildWebPreferences("remote", {
+            desktop: this.deps.preloadPath,
+            consoleHost: this.deps.consoleHostPreloadPath,
+        });
         const created = this.deps.factory.createView({ webPreferences: remotePreferences });
         const view = created.view;
         this.remoteView = view;
@@ -312,6 +320,14 @@ export class WindowManager {
         }
         window.show();
         window.focus();
+    }
+
+    flashFrame(flag: boolean = true): void {
+        const window = this.window;
+        if (window === null || window.isDestroyed()) {
+            return;
+        }
+        window.flashFrame(flag);
     }
 
     setBackgroundColor(color: string): void {

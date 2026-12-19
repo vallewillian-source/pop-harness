@@ -12,13 +12,20 @@ import {
 } from "electron";
 import { join } from "node:path";
 import { APP_ORIGIN, APP_SCHEME } from "./constants.js";
-import { createElectronWindowFactory } from "./electron-adapter.js";
+import { createElectronNotificationFactory, createElectronWindowFactory } from "./electron-adapter.js";
 import { GuardInstaller, installSessionGuards, type PermissionSession } from "./guard-wiring.js";
 import type { GuardContext } from "./guards.js";
 import { registerIpcHandlers } from "./ipc-handlers.js";
 import { resolveLocale } from "./locale.js";
 import { loadProfileLogo } from "./logo.js";
 import { autoHideMenuBarFor, installMenu, type MenuTarget } from "./menu.js";
+import {
+    configureAppUserModelId,
+    ConsoleNotifications,
+    createFakeNotificationBackend,
+    resolveFakeNotifierLogPath,
+    resolveNotificationIcon,
+} from "./notifications.js";
 import { parsePopUserDataArg, loadProductProfile } from "./product-loader.js";
 import { createAppProtocolHandler } from "./protocol-app.js";
 import { probeServer, type ProbeFetch } from "./probe.js";
@@ -56,6 +63,7 @@ async function main(): Promise<void> {
         return;
     }
     app.setName(product.profile.productName);
+    configureAppUserModelId(process.platform, product.profile.appId, (appId) => app.setAppUserModelId(appId));
     const userDataOverride = parsePopUserDataArg(argv);
     if (userDataOverride !== null) {
         app.setPath("userData", userDataOverride);
@@ -135,6 +143,7 @@ async function main(): Promise<void> {
     const initialSettings = store.load();
     const rendererRoot = join(app.getAppPath(), "out", "renderer");
     const preloadPath = join(app.getAppPath(), "out", "preload", "connect.js");
+    const consoleHostPreloadPath = join(app.getAppPath(), "out", "preload", "console-host.js");
     const appProtocolHandler = createAppProtocolHandler(rendererRoot);
     protocol.handle(APP_SCHEME, (request) => appProtocolHandler(request));
 
@@ -151,6 +160,7 @@ async function main(): Promise<void> {
     const manager = new WindowManager({
         factory,
         preloadPath,
+        consoleHostPreloadPath,
         platform: process.platform,
         onContentsCreated: (contents, role) => {
             guardInstaller.install(contents as object);
@@ -196,6 +206,27 @@ async function main(): Promise<void> {
         retry: () => shellController.retry(),
         localeValue: () => shellController.localeValue(),
     });
+    const fakeNotifierPath = resolveFakeNotifierLogPath({
+        env: process.env,
+        isPackaged: app.isPackaged,
+        argv,
+    });
+    const fakeNotifier = fakeNotifierPath === null ? null : createFakeNotificationBackend(fakeNotifierPath);
+    if (fakeNotifier !== null) {
+        (globalThis as unknown as Record<string, unknown>)["__pophSmokeNotifier"] = {
+            click: (tag: string) => fakeNotifier.click(tag),
+        };
+    }
+    const notifications = new ConsoleNotifications({
+        backend: fakeNotifier ?? createElectronNotificationFactory(),
+        getServerOrigin: () => (controller === null ? null : controller.guardContext().serverOrigin),
+        presentWindow: () => manager.present(),
+        focusApp: () => app.focus({ steal: true }),
+        flashWindow: () => manager.flashFrame(true),
+        platform: process.platform,
+        iconPath: resolveNotificationIcon(product.profileDir),
+    });
+    notifications.register(ipcMain);
 
     nativeTheme.on("updated", () => {
         manager.setBackgroundColor(themeBackgroundColor(nativeTheme.shouldUseDarkColors));
