@@ -23,6 +23,7 @@ jobs:
     outputs:
       rust: ${{ steps.changes.outputs.rust }}
       console: ${{ steps.changes.outputs.console }}
+      desktop: ${{ steps.changes.outputs.desktop }}
       docs_only: ${{ steps.changes.outputs.docs_only }}
     steps:
       - uses: actions/checkout@v4
@@ -37,7 +38,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
-            printf 'rust=true\nconsole=true\ndocs_only=false\n' | tee classified.txt >> "$GITHUB_OUTPUT"
+            printf 'rust=true\nconsole=true\ndesktop=true\ndocs_only=false\n' | tee classified.txt >> "$GITHUB_OUTPUT"
           else
             if [ -n "${BASE}" ]; then git fetch --no-tags --depth=1 origin "${BASE}" || true; fi
             bash scripts/ci-changes.sh --classify "${BASE:-}" | tee classified.txt >> "$GITHUB_OUTPUT"
@@ -184,9 +185,35 @@ jobs:
       - name: Console OpenAPI client
         run: bash console/scripts/verify-api.sh
 
+  desktop:
+    name: Desktop
+    needs: lint
+    if: needs.lint.outputs.desktop == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.18
+          cache: pnpm
+          cache-dependency-path: desktop/pnpm-lock.yaml
+      - name: Desktop dependencies
+        run: pnpm --dir desktop install --frozen-lockfile
+      - name: Desktop type check
+        run: bash desktop/scripts/typecheck.sh
+      - name: Desktop tests
+        run: bash desktop/scripts/test.sh
+
   ci-result:
     name: CI result
-    needs: [lint, repo-gates, clippy, tests, doctests, slow, console]
+    needs: [lint, repo-gates, clippy, tests, doctests, slow, console, desktop]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -200,6 +227,7 @@ jobs:
           DOCTESTS: ${{ needs.doctests.result }}
           SLOW: ${{ needs.slow.result }}
           CONSOLE: ${{ needs.console.result }}
+          DESKTOP: ${{ needs.desktop.result }}
         run: |
           failed=""
           check() {
@@ -215,6 +243,7 @@ jobs:
           check doctests "${DOCTESTS}"
           check slow "${SLOW}"
           check console "${CONSOLE}"
+          check desktop "${DESKTOP}"
           if [ -n "${failed}" ]; then
             echo "CI result: failed:${failed}"
             exit 1

@@ -73,6 +73,7 @@ EXCLUDED_PREFIXES = (
     "bench/runs/gate/",
     "console/src/i18n/pt-BR/",
     "console/dist/",
+    "desktop/src/i18n/pt-BR/",
     "data/",
     "node_modules/",
     "target/",

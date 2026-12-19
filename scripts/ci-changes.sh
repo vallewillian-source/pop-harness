@@ -23,6 +23,7 @@ fi
 
 rust="false"
 console="false"
+desktop="false"
 docs_only="true"
 seen="false"
 
@@ -34,6 +35,10 @@ while IFS= read -r path; do
     case "${path}" in
         console/*)
             console="true"
+            docs_only="false"
+            ;;
+        desktop/*)
+            desktop="true"
             docs_only="false"
             ;;
         crates/poph-server/src/api/*)
@@ -61,7 +66,8 @@ done <<< "${files}"
 if [ "${seen}" = "false" ]; then
     rust="true"
     console="true"
+    desktop="true"
     docs_only="false"
 fi
 
-printf 'rust=%s\nconsole=%s\ndocs_only=%s\n' "${rust}" "${console}" "${docs_only}"
+printf 'rust=%s\nconsole=%s\ndesktop=%s\ndocs_only=%s\n' "${rust}" "${console}" "${desktop}" "${docs_only}"

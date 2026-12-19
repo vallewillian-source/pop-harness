@@ -11,7 +11,8 @@ documentation, the product text the binary prints (error messages, log text, the
 data) and every published name (tables, columns, indexes, triggers, routes, `operationId`s, JSON fields,
 `poph.toml` keys, CLI commands and flags, environment variables, metric names, plugin protocol terms and the
 words of the flow language). The only Portuguese allowed is the Console translation catalogue,
-`console/src/i18n/pt-BR/`, the model-facing prompt locale catalogues under `crates/*/src/locales/`,
+`console/src/i18n/pt-BR/`, the desktop translation catalogue, `desktop/src/i18n/pt-BR/`, the
+model-facing prompt locale catalogues under `crates/*/src/locales/`,
 their fixtures under `crates/*/tests/fixtures/locales/` and `console/src/i18n/prompt/` (Portuguese and
 Spanish product text for the assistant model lives only in those paths), plus the data sets that are not product text and are listed in
 `scripts/check-english.py` as `EXCEPTION_PATHS` or `EXCLUDED_PREFIXES`: the rename dictionaries and the
