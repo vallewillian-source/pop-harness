@@ -709,6 +709,7 @@ fn test_customer_and_agent_writes_publish_independently() {
         [
             "message.created",
             "conversation.updated",
+            "turn.started",
             "message.created",
             "conversation.updated",
         ]
