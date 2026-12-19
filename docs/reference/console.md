@@ -1094,37 +1094,101 @@ channels screen; the Inbox itself never reads the Matrix module.
 - The internal chat lives in the same shell and the same styles as the Inbox conversation, without the customer
  header, without an agent tag and without the takeover/handback controls.
 
-### PWA and Web Push
+### PWA, Web Push and notifications
 
 - `console/public/manifest.webmanifest` and `console/public/sw.js` are served by the Harness with the Console; the
- service worker caches the shell and receives the push event. The app is installable and has no native build.
-- `main.tsx` registers the service worker at boot. `enablePush` in `console/src/api/push.ts` reads
- `GET …/push/key`, asks the browser for the permission and sends the subscription (`endpoint`, `p256dh`, `auth`) to
- `POST …/push/subscriptions`; `enabled: false` leaves push off. `disablePush` calls
- `DELETE …/push/subscriptions/{id}` and unsubscribes the browser.
-- **Desktop push opt-in.** The push banner appears on the mobile and on the desktop Inbox; the install banner stays
- mobile-only. The account menu of an organization (not the global menu) carries a **Notifications** entry whose state
- is `Enabled` (permission granted and a subscription registered for the organization), `Blocked by the browser`
- (permission denied), `Off` (not yet enabled or permission granted without a subscription) or `Not supported by this
- browser` (no `Notification` API or no service worker). Selecting it while off calls `enablePush` and stores the
- subscription identifier in `sessionStorage` under `poph-console.push-subscription.<org>`; selecting it while enabled
- calls `disablePush` with that identifier. Because the API has no route to list subscriptions, an unknown identifier
- is recovered by registering the current browser subscription once to learn its server identifier before removing it.
- The blocked and unsupported states are disabled with their label.
+ app is installable and has no native build. The service worker has no fetch handler and does not cache the shell:
+ `main.tsx` registers it at boot, and it only handles `push`, `notificationclick`, `pushsubscriptionchange` and
+ `message`. On install it calls `skipWaiting()` and on activate it calls `clients.claim()`.
+- **Notification core (`console/src/notifications/`).** Capability detection is pure and classifies the Console as
+ `desktop-app` (the Electron `window.consoleHost` bridge is present), `insecure` (`isSecureContext` is false),
+ `unsupported` (no `Notification`), `page-only` (no service worker, no `PushManager`, or the server has Web Push
+ off) or `push` (all present). A browser hint (`brave` through `navigator.brave`, `safari`, `firefox` including Zen,
+ `chromium`, `ios-browser` when iOS is not standalone, `unknown`) selects the guidance copy only.
+- **Permission request.** `requestNotificationPermission` calls `Notification.requestPermission` synchronously as
+ the first statement of the click handler, supporting both the Promise and the callback signatures, so Firefox,
+ Zen and Safari see a user gesture. `observeNotificationPermission` listens to the `notifications` permission
+ status when `navigator.permissions.query` is available and re-reads the permission on `visibilitychange`
+ otherwise.
+- **Registration lifecycle.** `registerForPush` reads `GET …/push/key` (with `enabled: false` push is off and the
+ Console stays in `page-only`), waits for `navigator.serviceWorker.ready`, reuses an existing subscription only
+ when its `applicationServerKey` matches the server key, and otherwise calls `unsubscribe()` and subscribes with
+ the current key; it sends `{endpoint, keys: {p256dh, auth}}` to `POST …/push/subscriptions` and then confirms
+ the real state with `POST …/push/subscriptions/lookup` (`{registered, id}`). Subscribe failures are classified as
+ `push-service-unavailable` (an `AbortError` or push-service error, carrying the `brave` hint when Brave is
+ detected), `denied`, `network` or `server-disabled`. Registration reconciles on Shell mount, organization switch,
+ `visibilitychange` when the device preference is `on` and permission is `granted`, and when the service worker
+ posts `subscription-changed`. The per-device preference lives in `localStorage` under
+ `poph-console.notifications.<org>` (`on`/`off`); an unset preference is not auto-subscribed even when permission
+ is already granted. Disabling for an organization writes `off` and calls `POST …/push/subscriptions/remove` for
+ the current endpoint, which removes only this organization's row and never calls `unsubscribe()` on the
+ browser-level subscription shared by other organizations.
+- **Sign-out.** `Session.signOut` calls `POST …/push/subscriptions/remove` for the current organization and
+ endpoint, best-effort with a 2 s budget, before clearing the token; the next actor who signs in on the device
+ inherits no subscription row.
+- **Permission prompt.** `NotificationPrompt` is rendered only on the Inbox route after the session is ready, and
+ only when permission is `default` or `granted` with the device preference unset and not snoozed; it never shows
+ on `insecure`, `unsupported` or denied states. On desktop it is a compact floating card anchored above the
+ account area of the sidebar rail (at most 320 px wide, 12 px padding, 13 px text, 16 px bell icon, one-line title,
+ one sentence, primary **Enable** and ghost **Not now**, 32 px buttons on pointer); on the mobile breakpoint it is
+ a single-row inline strip at the top of the Inbox list (at most 56 px tall, 44 px touch targets). **Enable** calls
+ `enable()` synchronously from the click, **Not now** snoozes the prompt for 14 days under
+ `poph-console.notifications.prompt.<org>`, and `Esc` closes it and returns focus to the element that opened it.
+- **Settings dialog.** The account menu of an organization (not the global menu) carries a **Notifications** entry
+ labelled with the short state (`Active`, `Blocked`, `Insecure address`, `Off`, `Not supported`); selecting it
+ opens the small `SofaModal` from `console/src/components/notifications/NotificationSettingsDialog.tsx`. The body
+ shows a `SofaStatusDot` with the status label and one sentence; a **Notifications on this device** switch (or
+ **Notifications in this app** in Electron) bound to the per-device preference; a **Sound** switch; a **Send test
+ notification** button with result feedback; and a contextual guidance block. The device switch is disabled while
+ the permission is denied or the state is `insecure` or `unsupported`. In `push` mode the test button calls
+ `POST …/push/test` with the current endpoint and reports `ok`, `expired`, `rejected`, `unreachable` or
+ `not_registered`; in `page-only` and `desktop-app` states it presents the notification locally.
+- **Guidance per state.** The dialog explains how to allow notifications in each browser family (Chrome, Firefox,
+ Brave, Safari), the Brave `brave://settings/privacy` **Use Google services for push messaging** setting, the
+ Safari Sites notification settings, the secure-address requirement (`https` or `localhost`), the iOS Home Screen
+ requirement, `page-only` (works while the Console is open), an administrator turning off server delivery, and the
+ native desktop app behaviour.
+- **Web Push payload and localization.** The server payload carries `version`, `kind` (`message.created`,
+ `assignment.changed` or `test`), an English fallback `title`/`body`, `org_id`, `conversation_id`, `department`,
+ `channel` and `url`; it never carries the customer name or the message text. The Console posts the localized
+ `pwa.pushTitleMessage`, `pwa.pushBodyMessage`, `pwa.pushTitleAssigned` and `pwa.pushBodyAssigned` templates to
+ the service worker as a `notification-templates` message on boot and on locale change; the worker accepts the
+ message only from a same-origin window client, validates the keys and lengths (at most 200 characters each), and
+ stores the record in Cache Storage `poph-console-notifications-v1`. On `push` the worker builds the title and body
+ from the stored templates with `{department}` and `{channel}` substitution, falling back to the payload title and
+ body, sets the tag and `renotify`, and uses the manifest icon. If a focused and visible same-origin Console window
+ exists it shows then immediately closes the notification, except for `kind: "test"`, which always stays visible.
+ On `notificationclick` it focuses an existing same-origin window and posts `{type: "notification-click", url}` so
+ the page routes in-app, or calls `openWindow` with a same-origin URL when none exists. On
+ `pushsubscriptionchange` it resubscribes with the old `applicationServerKey` when present and posts
+ `{type: "subscription-changed"}` to the open clients.
+- **Alert orchestration (`useConsoleNotifications`, mounted in the Shell).** Fresh organization events are
+ prefiltered (`message.created` inbound on a customer channel or any internal message not authored by the actor;
+ `assignment.changed` to the actor by someone else; events older than 60 s are ignored) and each candidate asks
+ `GET …/notifications/events/{seq}` once through a queue that dedupes by `seq`, keeps at most four requests in
+ flight and drops in-flight work on organization switch. When the decision is `notify: true`, the same rule drives
+ both the chime and the OS notification. The 200 ms Web Audio chime plays while Sound is on and audio has been
+ unlocked by the first user gesture, at most once per conversation per 10 seconds; the choice lives in `localStorage`
+ under `poph-console.inbox-sound` (`on`/`off`) and defaults to on. The OS notification is presented only when the
+ document is hidden or unfocused, the device preference for the organization is not `off`, and no active Web Push
+ subscription covers this device (the Electron bridge always presents when hidden or unfocused). Presentation uses
+ `window.consoleHost.notify` in the desktop app, `registration.showNotification` with a service worker, otherwise
+ `new Notification`, with tag `conversation:<id>` and `silent` when the chime played; clicking routes to
+ `/orgs/{org}/inbox/{conversation}` through the `notification-click` message or `consoleHost.onActivate`. The
+ title and body are built in the Console locale from the `pwa.*` templates. A browser without `AudioContext` stays
+ silent without throwing.
+- **Electron notifications.** The desktop app does not use Web Push; the remote Console receives the narrow
+ `window.consoleHost` bridge and sends notifications through the main process (`Notification`), including when the
+ window is minimized or unfocused. Details are in [`docs/guides/desktop-app.md`](../guides/desktop-app.md).
+- The notification body is the department and the channel only; the title is "New message" or "New assignment". The
+ customer name and the message text never enter the notification. Clicking it opens
+ `/orgs/{org}/inbox/{conversation}`.
+- The browser and platform matrix, the manual test steps and the expected result per browser are in
+ [`docs/guides/notifications.md`](../guides/notifications.md).
 - **Tab title count.** The document title carries a `(N) ` prefix where N is the number of unread conversations
  assigned to the current actor that are not closed; zero keeps the unchanged title. The shell refreshes the count
  from the same organization event feed (`message.created`, `read.updated`, `assignment.changed`,
  `conversation.updated`), on organization switch and when entering the Inbox, and clears it when the shell leaves.
-- **Sound and chime.** An inbound `message.created` for a conversation assigned to the current actor that is not
- closed plays a 200 ms Web Audio chime when the tab is hidden or the open conversation is a different one; with the
- Inbox list open and no conversation selected it also chimes. The chime plays only after the first user gesture
- unlocks audio, at most once per conversation per 10 seconds, never for the actor's own message, never for a
- conversation unknown to the initial assigned list and live events, and never for stale replayed events. The account
- menu's **Sound** entry toggles it; the choice lives in `localStorage` under `poph-console.inbox-sound` (`on`/`off`)
- and defaults to on when absent. A browser without `AudioContext` stays silent without throwing.
-- The notification body is the department and the channel only; the title is "New message" or "New assignment". The
- customer name and the message text never enter the notification. Clicking it opens
- `/orgs/{org}/inbox/{conversation}`.
 - With `[matrix]` absent from the server configuration the Inbox and the PWA work exactly the same; the Channels
  screen is the only place that mentions the optional Matrix/Element integration, and it reads the org state with
  `connected: null` when the instance has no module.

@@ -38,7 +38,15 @@ Around the instance the suite starts:
   disposable per-run VAPID keys (`POPH_VAPID_PRIVATE_KEY`, `POPH_VAPID_PUBLIC_KEY`,
   `POPH_VAPID_SUBJECT` = `mailto:e2e@e2e.invalid`), so `GET /admin/v1/orgs/{org}/push/key` answers
   `enabled: true`; a browser context opened with a `pushEndpoint` option gets a fake P-256 push
-  subscription through an init script, and the Console registers it in the real Harness;
+  subscription through an init script, and the Console registers it in the real Harness. The same stub
+  records whether `Notification.requestPermission` ran synchronously in the click handler (and during
+  user activation), counts `subscribe` and `unsubscribe` calls, replaces `Notification` with a page
+  recorder, records Web Audio chime starts through a fake `AudioContext`, exposes `navigator.brave`,
+  can make `subscribe` reject with an `AbortError`, can remove `PushManager` and the service worker
+  registration (`page-only`), can set `isSecureContext` to false and can control `document.hidden`,
+  `document.visibilityState` and `document.hasFocus`. `decryptPushPayload` decrypts a captured
+  `aes128gcm` record in Node with the subscription private key so a spec can assert the payload
+  `kind`, `org_id`, `conversation_id` and `url` (the sink itself never decrypts);
 - a local runtime bridge (`fixtures/bridge.ts`) that exposes control routes for minting JWTs, sink
   operations and shutdown;
 - the real embedding model from the suite's private cache when present, or a model-less mode for the
@@ -47,21 +55,27 @@ Around the instance the suite starts:
 The main harness keeps `[auth].pop_auth = false`: the existing specs sign in through `/login/token`, and
 the Team screen only renders with `pop_auth = true` and a human session. `specs/channel-owners.spec.ts`
 (OWN-01..OWN-10) therefore boots its own isolated harness per worker with `popAuth: true` over the same
-run stubs and opens human contexts against it through the shared fixture. The directory routes are also
-registered for every `loginAs` context on the main harness, so the people source still resolves there.
+run stubs and opens human contexts against it through the shared fixture. `specs/notifications.spec.ts`
+(NOT-01..NOT-10) boots the same isolated harness with `popAuth: true` and a shared push sink, uses a
+unique fake endpoint per case, resets the sink for that endpoint before the case and opens human contexts
+through `loginAs`. The directory routes are also registered for every `loginAs` context on the main
+harness, so the people source still resolves there.
 
 The suite lives under `console/playwright/`: `specs/` holds one file per area, `pages/` the page objects,
 `fixtures/` the test fixtures and shared helpers, `harness/` the runtime launcher and seed builders,
-`stubs/` the local doubles, and `assets/` the binary upload fixtures. The 167 bracketed IDs are written
+`stubs/` the local doubles, and `assets/` the binary upload fixtures. The 177 bracketed IDs are written
 in square brackets at the start of their test titles (for example `[AUTH-01]`): the 80 reactivity cases
 (`WA`, `HU`, `AI`/`SY`, `IN` and `XS`; see [Reactivity catalog](#reactivity-catalog)), `[RCV-SMOKE]`
-and the other 86 tags. Tests carry tags such as `@smoke`, `@matrix`, `@slow`, `@whatsapp-sink`,
-`@human` and `@reactivity`. `specs/channel-owners.spec.ts` covers OWN-01..OWN-10 (directory stub,
-member-owned channels, Team actions, notifications and the assistant-channel regression) across all
-four projects; `specs/reactivity-*.spec.ts` holds the reactivity catalog. `specs/contract.spec.ts`
-checks the Playwright configuration without a browser; `specs/foundation.spec.ts`,
-`specs/harness.spec.ts`, `specs/stub-llm.spec.ts` and `specs/stub-identity-evolution.spec.ts` prove the
-platform and stubs.
+and the other 96 tags, including the 10 notification cases (`NOT-01`..`NOT-10`; see
+[Notifications catalog](#notifications-catalog)). Tests carry tags such as `@smoke`, `@matrix`, `@slow`,
+`@whatsapp-sink`, `@human`, `@reactivity` and `@notifications`. `specs/channel-owners.spec.ts` covers
+OWN-01..OWN-10 (directory stub, member-owned channels, Team actions, notifications and the
+assistant-channel regression; OWN-04 enables notifications through the compact prompt and confirms the
+registration with the server lookup route) across all four projects; `specs/notifications.spec.ts`
+holds the notification catalog. `specs/reactivity-*.spec.ts` holds the reactivity catalog.
+`specs/contract.spec.ts` checks the Playwright configuration without a browser;
+`specs/foundation.spec.ts`, `specs/harness.spec.ts`, `specs/stub-llm.spec.ts` and
+`specs/stub-identity-evolution.spec.ts` prove the platform and stubs.
 
 ## Running it
 
@@ -365,6 +379,31 @@ A `desktop-light` run with `--grep "@reactivity"` therefore has 3 skipped cases,
 | XS-15 | A hidden tab updates the title count and stays current on return without reload. |
 | XS-16 | An idle stream beyond keep-alive still delivers the next event without reconnect storm. |
 
+## Notifications catalog
+
+`specs/notifications.spec.ts` proves the Console notification flow end to end on its isolated `popAuth: true`
+harness with the local push sink, and on the isolated harness only. All 10 cases carry `@notifications` and
+are written as `[NOT-01]`..`[NOT-10]` at the start of the title. Each case creates its own organization,
+uses a unique fake endpoint and resets that endpoint in the sink before running, so the cases do not share
+server rows or push deliveries. The spec derives its expected texts from the Console translation catalogue
+through `fixtures/i18n.ts` and never repeats localized product text. The push stub records the permission
+request inside the click gesture, models Brave `AbortError` and insecure/page-only contexts, records
+`Notification` construction and Web Audio chimes, and controls `document.hidden`/focus; the sink decrypts
+the captured `aes128gcm` body when a case needs the payload `kind`, `org_id`, `conversation_id` or `url`.
+
+| ID | Case |
+| --- | --- |
+| NOT-01 | The compact prompt appears on the Inbox (desktop card at most 320 px wide and mobile strip at most 56 px tall); **Enable** calls `Notification.requestPermission` synchronously in the click gesture, subscribes once and registers the endpoint at the server (`lookup.registered: true`). |
+| NOT-02 | The settings dialog reports the active state; **Send test notification** reaches the push sink once with `kind: "test"` and shows the success feedback. |
+| NOT-03 | With the page hidden, an inbound message for the actor produces exactly one encrypted Web Push at the sink (`kind: "message.created"` with the direct conversation url, no private text) and no page `Notification` or service-worker notification; the chime still plays. |
+| NOT-04 | In page-only mode (no `PushManager`, no registration), an inbound message while hidden shows exactly one stubbed `Notification` with the localized title and body and plays the chime; while focused, only the chime plays and the notification count does not grow. |
+| NOT-05 | With `navigator.brave` present and `subscribe` rejecting with `AbortError`, the prompt hides, no subscription stays active and the dialog shows "On while the Console is open" with the Brave push setting guidance and the page-only guidance. |
+| NOT-06 | With permission denied, the Inbox shows no prompt, the dialog shows the blocked state, the Chrome permission guidance and a disabled device switch. |
+| NOT-07 | Turning the device switch off removes only the calling actor's subscription row in this organization (another organization's row for the same endpoint stays) and never calls `unsubscribe()` on the browser subscription. |
+| NOT-08 | Signing out removes the actor's subscription row through the standalone removal route without unsubscribing the browser; another actor signing in on the same endpoint finds no registration and performs no `subscribe`. |
+| NOT-09 | A non-target operator on another actor's member line receives `{notify: false}` from the decision route for the real event sequence and an unknown sequence, while the target receives `notify: true`; the operator's page shows no `Notification` and plays no chime. |
+| NOT-10 | With `isSecureContext` false, the Inbox shows no prompt and the dialog shows the insecure-address state, the secure-address guidance and a disabled device switch. |
+
 ## Environment variables
 
 | Variable | Meaning |
@@ -422,8 +461,9 @@ The runner prints the output directory and its HTML and JSON report paths. A rep
 - `results.json` — the Playwright JSON report: `stats` with `expected`, `unexpected`, `flaky`, `skipped`
   and `duration`, and `suites` → `specs` → `tests` with `projectName`, test title, status and per-result
   duration. Test titles carry the `[ID]` tags; count distinct bracketed IDs in the results to verify
-  catalog coverage (167 IDs today: 80 reactivity cases, `[RCV-SMOKE]` and 86 other tags, with
-  `INB-05a` and `INB-05b` covering `INB-05`).
+  catalog coverage (177 IDs today: 80 reactivity cases, `[RCV-SMOKE]` and 96 other tags, with
+  `INB-05a` and `INB-05b` covering `INB-05`). Case titles in `specs/notifications.spec.ts` also carry
+  the `@notifications` tag and are selected with `--grep '@notifications'`.
 - `run.json` — run metadata: `baseUrl`, `globalToken` (disposable, per-run), `dataDir`, `logFile`,
   `binary`, `binarySha256`, `harnessSha`, `outDir`, `startedAt`, and the `llm`, `sink`, `identity` and
   `bridgeUrl` endpoints.
@@ -461,7 +501,12 @@ component tests and the contract/API checks.
   mobile projects.
 - Web Push assertions count encrypted POSTs at the local sink and check the `aes128gcm` headers and body
   shape; the sink never decrypts the payload, and the fake browser subscription is installed through a
-  Playwright init script rather than a real push service.
+  Playwright init script rather than a real push service. The notifications spec decrypts a captured
+  body in the test process with the subscription private key to check the payload fields, and simulates
+  browser differences (permission gesture, Brave `AbortError`, page-only, insecure context, visibility
+  and focus) through the same init script and `Notification`/`AudioContext` recorders rather than real
+  browser builds, so the browser/platform matrix in `docs/guides/notifications.md` remains the manual
+  proof for Chrome, Firefox, Zen, Brave, Safari and the desktop apps.
 - Knowledge-base and product-search tests need the embedding model in the suite cache; only the `KB-04`
   embedded harness intentionally runs without it.
 - The optional external LLM mode expects an endpoint reachable at `POPH_E2E_LLM_URL`; the harness sends
