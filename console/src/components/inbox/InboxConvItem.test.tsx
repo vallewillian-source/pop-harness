@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { clearAvatarCache } from "../../api/avatars";
 import { setToken } from "../../api/client";
 import type { InboxConversation } from "../../api/inbox";
+import { clearPeopleCache } from "../../hooks/usePeople";
 import { FakeServer } from "../../testing/server";
 import { InboxConvItem } from "./InboxConvItem";
 
@@ -55,14 +56,34 @@ beforeEach(() => {
         value: revokeObjectURL,
     });
     clearAvatarCache();
+    clearPeopleCache();
     setToken("poph_test_token");
 });
 
 afterEach(() => {
     clearAvatarCache();
+    clearPeopleCache();
     setToken(null);
     vi.unstubAllGlobals();
 });
+
+function peopleServer(people: Array<{ actor_id: string; display_name: string }> = []) {
+    return new FakeServer()
+        .respond("GET", "/admin/v1/orgs/org_1/members", {
+            status: 200,
+            body: {
+                items: [
+                    {
+                        department_id: "dep_1",
+                        actor_ids: people.map((person) => person.actor_id),
+                        actors: people,
+                    },
+                ],
+                next_cursor: null,
+            },
+        })
+        .install();
+}
 
 type ItemOptions = {
     selected?: boolean;
@@ -174,6 +195,142 @@ describe("InboxConvItem", () => {
             "No assistant · WhatsApp · Reception",
         );
         expect(container.querySelector(".poph-conv-item__badge--ai")).toBeNull();
+    });
+
+    it("shows the member WhatsApp label instead of no assistant for a member line", async () => {
+        peopleServer([{ actor_id: "user:alice", display_name: "Alice Prado" }]);
+        const { container } = renderItem(
+            conversation({
+                agent_id: null,
+                channel_owner_actor_id: "user:alice",
+                agent_name: "Bia",
+                agent: { id: "agent_hidden", name: "Bia" },
+                last_message: {
+                    text: "How can I help?",
+                    at: NOW - 30_000,
+                    origin: "agent",
+                    author_name: "Bia",
+                },
+            }),
+            { typing: true },
+        );
+
+        expect(
+            await screen.findByText("Alice Prado's WhatsApp is typing…"),
+        ).toBeInTheDocument();
+        expect(screen.getByRole("link")).toHaveAttribute(
+            "title",
+            "Alice Prado's WhatsApp · WhatsApp · Reception",
+        );
+        expect(screen.queryByText(/No assistant/)).toBeNull();
+        expect(container.querySelector(".poph-conv-item__badge--ai")).toBeNull();
+    });
+
+    it("shows the member WhatsApp label as the last message author", async () => {
+        peopleServer([{ actor_id: "user:alice", display_name: "Alice Prado" }]);
+        renderItem(
+            conversation({
+                agent_id: null,
+                channel_owner_actor_id: "user:alice",
+                agent_name: null,
+                last_message: {
+                    text: "How can I help?",
+                    at: NOW - 30_000,
+                    origin: "agent",
+                    author_name: "Bia",
+                },
+            }),
+        );
+
+        expect(await screen.findByText("Alice Prado's WhatsApp:")).toBeInTheDocument();
+        expect(screen.getByText("How can I help?")).toBeInTheDocument();
+        expect(screen.getByRole("link")).toHaveAttribute(
+            "title",
+            "Alice Prado's WhatsApp · WhatsApp · Reception",
+        );
+        expect(screen.queryByText(/No assistant/)).toBeNull();
+    });
+
+    it("keeps the human owner grammar and via number on an assigned member line", async () => {
+        peopleServer([{ actor_id: "user:alice", display_name: "Alice Prado" }]);
+        const { container } = renderItem(
+            conversation({
+                agent_id: null,
+                channel_owner_actor_id: "user:alice",
+                agent_name: null,
+                status: "transferred",
+                owner_type: "human",
+                assignee_id: "user:alice",
+                assignee: { id: "user:alice", name: "Alice Prado" },
+                last_message: {
+                    text: "Sure, I can help.",
+                    at: NOW - 30_000,
+                    origin: "human",
+                    author_name: "Alice Prado",
+                },
+            }),
+            { viaNumber: "+55 (21) 97390-0086" },
+        );
+
+        await waitFor(() => {
+            expect(screen.getByRole("link")).toHaveAttribute(
+                "title",
+                "With Alice Prado · WhatsApp · via +55 (21) 97390-0086 · Reception",
+            );
+        });
+        expect(screen.getByText("via +55 (21) 97390-0086")).toBeInTheDocument();
+        expect(screen.getByText("Alice Prado's WhatsApp")).toHaveClass(
+            "poph-conv-item__member",
+        );
+        expect(screen.queryByText(/No assistant/)).toBeNull();
+        expect(container.querySelector(".poph-conv-item__badge--human")).not.toBeNull();
+    });
+
+    it("falls back to the actor id when the member person is unknown", async () => {
+        const server = peopleServer([
+            { actor_id: "user:alice", display_name: "Alice Prado" },
+        ]);
+        renderItem(
+            conversation({
+                agent_id: null,
+                channel_owner_actor_id: "user:ghost.ops",
+                agent_name: null,
+            }),
+        );
+
+        await waitFor(() => {
+            expect(server.callsFor("GET", "/members")).toHaveLength(1);
+        });
+        expect(screen.getByRole("link")).toHaveAttribute(
+            "title",
+            "ghost.ops's WhatsApp · WhatsApp · Reception",
+        );
+        expect(screen.queryByText(/No assistant/)).toBeNull();
+    });
+
+    it("falls back to the actor id when the people request fails", async () => {
+        const server = new FakeServer()
+            .respond("GET", "/admin/v1/orgs/org_1/members", {
+                status: 500,
+                body: { code: "internal", message: "members unavailable" },
+            })
+            .install();
+        renderItem(
+            conversation({
+                agent_id: null,
+                channel_owner_actor_id: "user:ghost",
+                agent_name: null,
+            }),
+        );
+
+        await waitFor(() => {
+            expect(server.callsFor("GET", "/members")).toHaveLength(1);
+        });
+        expect(screen.getByRole("link")).toHaveAttribute(
+            "title",
+            "ghost's WhatsApp · WhatsApp · Reception",
+        );
+        expect(screen.queryByText(/No assistant/)).toBeNull();
     });
 
     it("shows the queue state with the waiting time", () => {

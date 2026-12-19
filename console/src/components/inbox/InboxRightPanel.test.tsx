@@ -5,6 +5,7 @@ import { InboxRightPanel } from "./InboxRightPanel";
 import { ConsoleModeProvider } from "../shell/mode";
 import type { InboxConversation } from "../../api/inbox";
 import type { ConversationAbilities } from "./conversationData";
+import { clearPeopleCache } from "../../hooks/usePeople";
 import { FakeServer } from "../../testing/server";
 import { setLocale } from "../../i18n";
 
@@ -88,13 +89,25 @@ function conversation(overrides: Partial<InboxConversation> = {}): InboxConversa
     };
 }
 
-function install(): FakeServer {
+function install(
+    people: Array<{ actor_id: string; display_name: string }> = [],
+): FakeServer {
     const server = new FakeServer();
     server
         .respond("GET", "/members", {
             status: 200,
             body: {
-                items: [{ department_id: "dep_1", actor_ids: ["actor_1", "user_2"] }],
+                items: [
+                    {
+                        department_id: "dep_1",
+                        actor_ids: [
+                            "actor_1",
+                            "user_2",
+                            ...people.map((person) => person.actor_id),
+                        ],
+                        actors: people,
+                    },
+                ],
                 next_cursor: null,
             },
         })
@@ -140,10 +153,12 @@ function renderPanel(
 beforeEach(() => {
     setLocale("en-US");
     window.localStorage.clear();
+    clearPeopleCache();
     vi.stubGlobal("scrollTo", vi.fn());
 });
 
 afterEach(() => {
+    clearPeopleCache();
     vi.unstubAllGlobals();
 });
 
@@ -450,6 +465,106 @@ describe("inbox right panel", () => {
         expect(
             view.container.querySelector(".poph-inbox-panel__owner .sofa-avatar"),
         ).toBeNull();
+    });
+
+    it("shows the member owner row with a member avatar and the member WhatsApp label", async () => {
+        install([{ actor_id: "user:alice", display_name: "Alice Prado" }]);
+        const { view } = renderPanel({
+            owner: "human",
+            viaNumber: "+55 (21) 97390-0086",
+            conversation: conversation({
+                agent_id: null,
+                agent_name: null,
+                channel_owner_actor_id: "user:alice",
+                status: "transferred",
+                owner_type: "human",
+                assignee_id: "user:alice",
+                target_department_id: null,
+            }),
+        });
+
+        expect(
+            await screen.findByText("Alice Prado", {
+                selector: ".poph-inbox-panel__owner-value",
+            }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText("Alice Prado's WhatsApp", {
+                selector: ".poph-inbox-panel__owner-status",
+            }),
+        ).toBeInTheDocument();
+        expect(screen.queryByText("No assistant")).toBeNull();
+        const avatar = view.container.querySelector(
+            ".poph-inbox-panel__owner .sofa-avatar",
+        ) as HTMLElement;
+        expect(avatar).not.toBeNull();
+        expect(avatar.style.getPropertyValue("--pop-screen-identity")).toBe(
+            "var(--pop-identity-members)",
+        );
+        expect(screen.getByText("WhatsApp · via +55 (21) 97390-0086")).toBeInTheDocument();
+        expect(screen.getByLabelText("Responsible")).toHaveValue("user:alice");
+        expect(screen.getByRole("option", { name: "Alice Prado" })).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Transfer" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "End conversation" })).toBeInTheDocument();
+    });
+
+    it("falls back to the actor id when the member person is unknown", async () => {
+        install();
+        renderPanel({
+            owner: "human",
+            conversation: conversation({
+                agent_id: null,
+                agent_name: null,
+                channel_owner_actor_id: "user:ghost",
+                status: "transferred",
+                owner_type: "human",
+                assignee_id: "user:ghost",
+            }),
+        });
+
+        await screen.findByRole("option", { name: "user_2" });
+        expect(
+            screen.getByText("ghost", { selector: ".poph-inbox-panel__owner-value" }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText("ghost's WhatsApp", { selector: ".poph-inbox-panel__owner-status" }),
+        ).toBeInTheDocument();
+        expect(screen.queryByText("No assistant")).toBeNull();
+    });
+
+    it("falls back to the actor id when the people request fails", async () => {
+        const server = new FakeServer()
+            .respond("GET", "/members", {
+                status: 500,
+                body: { code: "internal", message: "members unavailable" },
+            })
+            .respond("GET", "/assistant/threads?limit=50", {
+                status: 200,
+                body: { items: [], next_cursor: null },
+            })
+            .install();
+        renderPanel({
+            owner: "human",
+            conversation: conversation({
+                agent_id: null,
+                agent_name: null,
+                channel_owner_actor_id: "user:ghost",
+                status: "transferred",
+                owner_type: "human",
+                assignee_id: "user:ghost",
+            }),
+        });
+
+        expect(
+            screen.getByText("ghost", { selector: ".poph-inbox-panel__owner-value" }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText("ghost's WhatsApp", { selector: ".poph-inbox-panel__owner-status" }),
+        ).toBeInTheDocument();
+        await waitFor(() => {
+            expect(server.callsFor("GET", "/members").length).toBeGreaterThanOrEqual(1);
+        });
+        expect(screen.queryByText("No assistant")).toBeNull();
     });
 });
 

@@ -21,7 +21,7 @@ import { formatPhone } from "../../i18n/format";
 import { useInboxPanelOptional, type InboxPanelTab } from "../../screens/inbox/InboxWorkspace";
 import { AgentAvatar } from "../agents/AgentAvatar";
 import { AssistantPanel, type AssistantPanelProps } from "../assistant";
-import { ownerKind, sameActor } from "./inboxData";
+import { ownerKind, sameActor, useMemberLineOwner } from "./inboxData";
 import {
     departmentMembers,
     membersPath,
@@ -153,6 +153,9 @@ export function InboxRightPanel({
     viaNumber,
 }: InboxRightPanelProps) {
     const { translate: t, formatDate, formatTime } = useI18n();
+    const memberOwner = useMemberLineOwner(conversation);
+    const memberLabel =
+        memberOwner === null ? null : t("inbox.memberWhatsapp", { name: memberOwner.name });
     const panel = useInboxPanelOptional();
     const [localTab, setLocalTab] = useState<RightTab>("details");
     const tab = panel?.tab ?? localTab;
@@ -191,14 +194,22 @@ export function InboxRightPanel({
             options.push({ value, label: t("conversation.assignSelf") });
         }
         if (assignee !== "" && !isSelf(assignee) && !members.some((m) => sameActor(m, assignee))) {
-            options.push({ value: assignee, label: personLabel(assignee) });
+            const label =
+                memberOwner !== null && sameActor(assignee, memberOwner.actorId)
+                    ? memberOwner.name
+                    : personLabel(assignee);
+            options.push({ value: assignee, label });
         }
         for (const member of members) {
             if (isSelf(member) || options.some((option) => sameActor(option.value, member))) continue;
-            options.push({ value: member, label: personLabel(member) });
+            const label =
+                memberOwner !== null && sameActor(member, memberOwner.actorId)
+                    ? memberOwner.name
+                    : personLabel(member);
+            options.push({ value: member, label });
         }
         return options;
-    }, [actorId, assignee, members, t]);
+    }, [actorId, assignee, memberOwner, members, t]);
 
     const agentName = conversation.agent_name?.trim() ?? "";
     const noAssistant = conversation.agent_id === null;
@@ -212,6 +223,14 @@ export function InboxRightPanel({
         avatar: { name: string; identity: "agents" | "members" } | null;
         tone: "queue" | "closed" | null;
     } => {
+        if (memberOwner !== null) {
+            return {
+                title: memberOwner.name,
+                status: memberLabel ?? t("inbox.memberWhatsapp", { name: memberOwner.name }),
+                avatar: { name: memberOwner.name, identity: "members" },
+                tone: null,
+            };
+        }
         switch (kind) {
             case "human-you":
                 return {
@@ -336,22 +355,20 @@ export function InboxRightPanel({
                         </h3>
                         <div className="poph-inbox-panel__owner" data-kind={kind}>
                             {ownerInfo.avatar !== null ? (
-                                kind === "ai" ? (
-                                    conversation.agent_id === null ? null : (
-                                        <AgentAvatar
-                                            name={ownerInfo.avatar.name}
-                                            size={32}
-                                            orgId={orgId}
-                                            agentId={conversation.agent_id}
-                                            avatarVersion={conversation.agent_avatar_version}
-                                            borderColor={conversation.agent_avatar_border_color}
-                                        />
-                                    )
+                                ownerInfo.avatar.identity === "agents" ? (
+                                    <AgentAvatar
+                                        name={ownerInfo.avatar.name}
+                                        size={32}
+                                        orgId={orgId}
+                                        agentId={conversation.agent_id ?? ""}
+                                        avatarVersion={conversation.agent_avatar_version}
+                                        borderColor={conversation.agent_avatar_border_color}
+                                    />
                                 ) : (
                                     <SofaAvatar
                                         name={ownerInfo.avatar.name}
                                         size={32}
-                                        identity="members"
+                                        identity={ownerInfo.avatar.identity}
                                     />
                                 )
                             ) : (

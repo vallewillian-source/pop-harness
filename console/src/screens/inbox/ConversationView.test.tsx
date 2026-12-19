@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { clearAvatarCache } from "../../api/avatars";
 import { setToken } from "../../api/client";
 import { clearAttachmentSources } from "../../hooks/useAttachmentSource";
+import { clearPeopleCache } from "../../hooks/usePeople";
 import { ConversationView } from "./ConversationView";
 import { FakeServer, apiError, type Call } from "../../testing/server";
 
@@ -124,6 +125,7 @@ type ServerOptions = {
     conversationProvider?: () => Record<string, unknown>;
     messages?: Array<Record<string, unknown>>;
     turns?: Array<Record<string, unknown>>;
+    people?: Array<{ actor_id: string; display_name: string }>;
     unread?: number;
     readStatus?: number;
     showStatus?: number;
@@ -144,6 +146,23 @@ type ServerOptions = {
 
 function install(options: ServerOptions = {}) {
     const server = new FakeServer();
+    const members =
+        options.people === undefined
+            ? MEMBERS
+            : {
+                  items: [
+                      {
+                          department_id: "dep_1",
+                          actor_ids: [
+                              "actor_1",
+                              "user_2",
+                              ...options.people.map((person) => person.actor_id),
+                          ],
+                          actors: options.people,
+                      },
+                  ],
+                  next_cursor: null,
+              };
     server
         .respond("GET", `/conversations/${CONVERSATION}/turns`, {
             status: 200,
@@ -236,7 +255,7 @@ function install(options: ServerOptions = {}) {
             },
         })
         .respond("GET", "/departments", { status: 200, body: DEPARTMENTS })
-        .respond("GET", "/members", { status: 200, body: MEMBERS })
+        .respond("GET", "/members", { status: 200, body: members })
         .respond("GET", "/assistant/threads?limit=50", {
             status: 200,
             body: { items: [], next_cursor: null },
@@ -295,6 +314,7 @@ beforeEach(() => {
     });
     clearAvatarCache();
     clearAttachmentSources();
+    clearPeopleCache();
     setToken("poph_test_token");
     currentSession = {
         token: "poph_teste",
@@ -316,6 +336,7 @@ beforeEach(() => {
 afterEach(() => {
     clearAvatarCache();
     clearAttachmentSources();
+    clearPeopleCache();
     setToken(null);
     vi.unstubAllGlobals();
 });
@@ -1152,6 +1173,94 @@ describe("conversation view", () => {
             screen.getByText("No assistant", { selector: ".poph-conv-head__tag" }),
         ).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "Hand back to AI" })).toBeNull();
+    });
+
+    it("shows a member-line conversation as the owner's WhatsApp without no assistant or handback", async () => {
+        const server = install({
+            people: [{ actor_id: "user:alice", display_name: "Alice Prado" }],
+            conversation: conversation({
+                status: "transferred",
+                agent_id: null,
+                agent_name: null,
+                channel_owner_actor_id: "user:alice",
+                assignee_id: "user:alice",
+                target_department_id: null,
+                owner_type: "human",
+                integration_id: "int_1",
+            }),
+            messages: [
+                message({ text: "What does the check-up cost?" }),
+                message({
+                    id: "msg_2",
+                    direction: "out",
+                    role: "assistant",
+                    origin: "human",
+                    author_id: "user:alice",
+                    author_name: "Alice Prado",
+                    text: "I can help with the appointment.",
+                    created_at: 1_700_000_120_000,
+                }),
+            ],
+        });
+        server.respond("GET", `/admin/v1/orgs/${ORG}/integrations`, {
+            status: 200,
+            body: {
+                items: [
+                    {
+                        id: "int_1",
+                        agent_id: null,
+                        kind: "whatsapp",
+                        status: "active",
+                        connection_state: "connected",
+                        version: 1,
+                        has_secret: true,
+                        configuration: { phone: "5521973900086" },
+                    },
+                    {
+                        id: "int_2",
+                        agent_id: "agent_1",
+                        kind: "whatsapp",
+                        status: "active",
+                        connection_state: "connected",
+                        version: 1,
+                        has_secret: true,
+                        configuration: { phone: "+5511999999999" },
+                    },
+                ],
+                next_cursor: null,
+            },
+        });
+        const { container } = build();
+
+        expect(
+            await screen.findByRole("heading", { level: 1, name: "Ana Paula" }),
+        ).toBeInTheDocument();
+        expect(
+            await screen.findByText("Alice Prado's WhatsApp", {
+                selector: ".poph-conv-head__tag",
+            }),
+        ).toBeInTheDocument();
+        expect(
+            await screen.findByText("Alice Prado", {
+                selector: ".poph-inbox-panel__owner-value",
+            }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText("Alice Prado's WhatsApp", {
+                selector: ".poph-inbox-panel__owner-status",
+            }),
+        ).toBeInTheDocument();
+        expect(container.querySelector(".poph-inbox-panel__owner .sofa-avatar")).not.toBeNull();
+        expect(container.querySelector(".poph-conv-strip__text")?.textContent).toContain(
+            "Alice Prado's WhatsApp",
+        );
+        expect(
+            await screen.findByText("WhatsApp · via +55 (21) 97390-0086"),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/No assistant/)).toBeNull();
+        expect(screen.queryByRole("button", { name: "Hand back to AI" })).toBeNull();
+        expect(screen.queryByRole("menuitem", { name: "Hand back to assistant" })).toBeNull();
+        expect(screen.getByRole("textbox", { name: "Message to the customer" })).toBeEnabled();
     });
 });
 

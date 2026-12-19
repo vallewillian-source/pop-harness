@@ -19,6 +19,7 @@ import {
     conversationName,
     conversationTimestamp,
     ownerKind,
+    useMemberLineOwner,
     waitingMinutes,
     type InboxOwnerKind,
 } from "./inboxData";
@@ -56,6 +57,7 @@ function previewAuthor(
     conversation: InboxConversation,
     actorName: string,
     t: Translate,
+    noAssistantLabel: string,
 ): { author: string | null; text: string } {
     const last = conversation.last_message;
     const text = last?.text?.trim() ?? "";
@@ -67,7 +69,7 @@ function previewAuthor(
     if (origin === "client" || origin === "system") return { author: null, text };
     if (origin === "agent") {
         if (conversation.agent_id === null) {
-            return { author: t("inbox.noAssistant"), text };
+            return { author: noAssistantLabel, text };
         }
         const name =
             last?.author_name?.trim() ||
@@ -102,6 +104,9 @@ export function InboxConvItem({
     viaNumber,
 }: InboxConvItemProps) {
     const { translate: t } = useI18n();
+    const memberOwner = useMemberLineOwner(conversation);
+    const memberLabel =
+        memberOwner === null ? null : t("inbox.memberWhatsapp", { name: memberOwner.name });
     const avatarSrc = useAvatarSource({
         orgId: conversation.org_id,
         conversationId: conversation.id,
@@ -118,10 +123,11 @@ export function InboxConvItem({
         viaNumber === undefined || viaNumber === ""
             ? ""
             : t("inbox.viaNumber", { phone: viaNumber });
-    const preview = previewAuthor(conversation, actorName, t);
     const noAssistant = conversation.agent_id === null;
+    const noAssistantLabel = memberLabel ?? t("inbox.noAssistant");
+    const preview = previewAuthor(conversation, actorName, t, noAssistantLabel);
     const agentName = noAssistant
-        ? t("inbox.noAssistant")
+        ? noAssistantLabel
         : conversation.agent?.name?.trim() ||
           conversation.agent_name?.trim() ||
           t("inbox.ownerAiFallback");
@@ -131,7 +137,16 @@ export function InboxConvItem({
     const closedBy =
         conversation.closed_by?.name?.trim() || conversation.closed_by_name?.trim() || "";
     const waiting = owner === "queue" ? waitingMinutes(conversation, now) : null;
-    const ownerLine = ownerWord(owner, agentName, assigneeName, waiting, closedBy, noAssistant, t);
+    const ownerLine = ownerWord(
+        owner,
+        agentName,
+        assigneeName,
+        waiting,
+        closedBy,
+        noAssistant,
+        noAssistantLabel,
+        t,
+    );
     const details = [ownerLine, channelName, viaLine, departmentName]
         .filter((value): value is string => value !== undefined && value !== "")
         .join(" · ");
@@ -229,6 +244,11 @@ export function InboxConvItem({
                             </SofaCountChip>
                         )}
                     </span>
+                    {memberLabel !== null && (
+                        <span className="poph-conv-item__via poph-conv-item__member">
+                            {memberLabel}
+                        </span>
+                    )}
                     {viaLine !== "" && (
                         <span className="poph-conv-item__via">{viaLine}</span>
                     )}
@@ -275,11 +295,14 @@ function ownerWord(
     waiting: number | null,
     closedBy: string,
     noAssistant: boolean,
+    noAssistantLabel: string,
     t: Translate,
 ): string {
     switch (owner) {
         case "ai":
-            return noAssistant ? t("inbox.noAssistant") : t("inbox.ownerAiLine", { name: agentName });
+            return noAssistant
+                ? noAssistantLabel
+                : t("inbox.ownerAiLine", { name: agentName });
         case "human-you":
             return t("inbox.ownerYouLine");
         case "human-other":

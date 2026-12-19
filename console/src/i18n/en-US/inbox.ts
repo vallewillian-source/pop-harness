@@ -73,6 +73,7 @@ export const inbox: Record<keyof typeof ptBRInbox, string> = {
     ownerClosedBy: "Closed · {name}",
     ownerAiFallback: "AI",
     noAssistant: "No assistant",
+    memberWhatsapp: "{name}'s WhatsApp",
     previewYou: "You",
     waitingFor: "Waiting {duration}",
     durationMinutes: "{count} min",
