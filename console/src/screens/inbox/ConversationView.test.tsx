@@ -124,6 +124,11 @@ type ServerOptions = {
     conversation?: Record<string, unknown>;
     conversationProvider?: () => Record<string, unknown>;
     messages?: Array<Record<string, unknown>>;
+    messagesFor?: (call: Call) => {
+        items: Array<Record<string, unknown>>;
+        next_cursor: string | null;
+    };
+    reactions?: (call: Call) => { status: number; body: unknown };
     turns?: Array<Record<string, unknown>>;
     people?: Array<{ actor_id: string; display_name: string }>;
     unread?: number;
@@ -168,10 +173,18 @@ function install(options: ServerOptions = {}) {
             status: 200,
             body: { items: options.turns ?? [], next_cursor: null },
         })
-        .respond("GET", `/conversations/${CONVERSATION}/messages`, {
+        .respond("GET", `/conversations/${CONVERSATION}/messages`, (call) => ({
             status: 200,
-            body: { items: options.messages ?? MESSAGES, next_cursor: null },
-        })
+            body:
+                options.messagesFor !== undefined
+                    ? options.messagesFor(call)
+                    : { items: options.messages ?? MESSAGES, next_cursor: null },
+        }))
+        .respond("GET", `/conversations/${CONVERSATION}/reactions`, (call) =>
+            options.reactions !== undefined
+                ? options.reactions(call)
+                : { status: 400, body: apiError(400, "validation", "no reactions").body },
+        )
         .respond("POST", `/conversations/${CONVERSATION}/messages`, (call) => {
             if (options.sendStatus !== undefined) {
                 return apiError(
@@ -1016,6 +1029,171 @@ describe("conversation view", () => {
         expect(screen.getByRole("button", { name: "Reopen" })).toBeInTheDocument();
         expect(messageCalls(server)).toBeGreaterThan(messagesBefore);
     });
+
+    it("refreshes can_react of loaded messages when the conversation closes and reopens", async () => {
+        const encoder = new TextEncoder();
+        let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+        const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+                streamController = controller;
+            },
+        });
+        const loaded = [
+            message({
+                id: "msg_1",
+                text: "First customer message",
+                can_react: true,
+                reactions: [],
+                reactions_revision: 0,
+            }),
+            message({
+                id: "msg_2",
+                direction: "out",
+                role: "assistant",
+                origin: "agent",
+                author_name: "Bia",
+                text: "Agent reply",
+                created_at: 1_700_000_120_000,
+                can_react: true,
+                reactions: [],
+                reactions_revision: 0,
+            }),
+        ];
+        const newMessage = message({
+            id: "msg_3",
+            direction: "out",
+            role: "assistant",
+            origin: "agent",
+            author_name: "Bia",
+            text: "New agent reply",
+            created_at: 1_700_000_420_000,
+            can_react: true,
+            reactions: [],
+            reactions_revision: 0,
+        });
+        let current = conversation({ status: "open", assignee_id: null, version: 3 });
+        let pending: Array<Record<string, unknown>> = [];
+        let includeLoadedAtCursor = false;
+        const server = install({
+            conversationProvider: () => current,
+            events: stream,
+            messagesFor: (call) => {
+                const cursor = new URL(call.url, "http://localhost").searchParams.get("cursor");
+                if (cursor === null) return { items: loaded, next_cursor: null };
+                return {
+                    items: pending.filter((item) =>
+                        includeLoadedAtCursor
+                            ? String(item.id) >= cursor
+                            : String(item.id) > cursor,
+                    ),
+                    next_cursor: null,
+                };
+            },
+            reactions: (call) => {
+                const request = new URL(call.url, "http://localhost");
+                const ids = (request.searchParams.get("message_ids") ?? "")
+                    .split(",")
+                    .filter((id) => id !== "");
+                return {
+                    status: 200,
+                    body: {
+                        items: ids.map((id) => ({
+                            message_id: id,
+                            reactions: [],
+                            reactions_revision: 0,
+                            can_react: current.status !== "closed",
+                        })),
+                    },
+                };
+            },
+        });
+        const { container } = build();
+
+        expect(await screen.findByText("First customer message")).toBeInTheDocument();
+        const triggers = () =>
+            Array.from(container.querySelectorAll<HTMLButtonElement>(".poph-reaction-trigger"));
+        const reactionCalls = () =>
+            server.callsFor("GET", `/conversations/${CONVERSATION}/reactions`);
+        await waitFor(() => {
+            expect(triggers()).toHaveLength(2);
+            expect(
+                triggers().every((trigger) => trigger.getAttribute("data-can-react") === "true"),
+            ).toBe(true);
+        });
+
+        current = conversation({ status: "closed", assignee_id: null, version: 4 });
+        act(() => {
+            streamController?.enqueue(
+                encoder.encode(
+                    'id: 70\nevent: conversation.updated\ndata: {"seq":70,"conversation_id":"conv_1","kind":"conversation.updated","payload":{"conversation_id":"conv_1","status":"closed"}}\n\n',
+                ),
+            );
+        });
+        await waitFor(() => expect(detailCalls(server)).toBe(2));
+        await waitFor(() => expect(reactionCalls()).toHaveLength(1));
+        await waitFor(() => {
+            expect(triggers()).toHaveLength(2);
+            expect(
+                triggers().every((trigger) => trigger.getAttribute("aria-disabled") === "true"),
+            ).toBe(true);
+            expect(
+                triggers().every((trigger) => trigger.getAttribute("data-can-react") === null),
+            ).toBe(true);
+        });
+
+        current = conversation({ status: "open", assignee_id: null, version: 5 });
+        act(() => {
+            streamController?.enqueue(
+                encoder.encode(
+                    'id: 71\nevent: conversation.updated\ndata: {"seq":71,"conversation_id":"conv_1","kind":"conversation.updated","payload":{"conversation_id":"conv_1","status":"open"}}\n\n',
+                ),
+            );
+        });
+        await waitFor(() => expect(detailCalls(server)).toBe(3));
+        await waitFor(() => expect(reactionCalls()).toHaveLength(2));
+        await waitFor(() => {
+            expect(triggers()).toHaveLength(2);
+            expect(
+                triggers().every(
+                    (trigger) =>
+                        trigger.getAttribute("data-can-react") === "true" &&
+                        trigger.getAttribute("aria-disabled") === null,
+                ),
+            ).toBe(true);
+        });
+
+        pending = [newMessage];
+        const beforeNew = messageCalls(server);
+        act(() => {
+            streamController?.enqueue(
+                encoder.encode(
+                    'id: 72\nevent: message.created\ndata: {"seq":72,"conversation_id":"conv_1","kind":"message.created","payload":{"conversation_id":"conv_1","message_id":"msg_3"}}\n\n',
+                ),
+            );
+        });
+        expect(await screen.findByText("New agent reply")).toBeInTheDocument();
+        await waitFor(() => expect(messageCalls(server)).toBeGreaterThan(beforeNew));
+        await waitFor(() => expect(triggers()).toHaveLength(3));
+        expect(screen.getAllByText("New agent reply")).toHaveLength(1);
+
+        includeLoadedAtCursor = true;
+        const beforeRepeat = messageCalls(server);
+        act(() => {
+            streamController?.enqueue(
+                encoder.encode(
+                    'id: 73\nevent: message.created\ndata: {"seq":73,"conversation_id":"conv_1","kind":"message.created","payload":{"conversation_id":"conv_1","message_id":"msg_3"}}\n\n',
+                ),
+            );
+        });
+        await waitFor(() => expect(messageCalls(server)).toBeGreaterThan(beforeRepeat));
+        await waitFor(() => {
+            expect(triggers()).toHaveLength(3);
+            expect(screen.getAllByText("New agent reply")).toHaveLength(1);
+        });
+        expect(container.querySelectorAll('[data-message-id="msg_1"]')).toHaveLength(1);
+        expect(container.querySelectorAll('[data-message-id="msg_2"]')).toHaveLength(1);
+        expect(container.querySelectorAll('[data-message-id="msg_3"]')).toHaveLength(1);
+    }, 15_000);
 
     it("ignores a conversation.updated event for another conversation", async () => {
         const encoder = new TextEncoder();
