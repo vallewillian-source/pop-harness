@@ -30,6 +30,7 @@ export type OrgEventsSnapshot = {
     unreadTotal: number;
     status: OrgEventsStatus;
     error: Error | null;
+    openGeneration: number;
     reconnect: () => void;
     resetUnread: (conversationId?: string) => void;
     seedUnread: (counts: Record<string, number>) => void;
@@ -42,6 +43,7 @@ type State = {
     unread: Record<string, number>;
     status: OrgEventsStatus;
     error: Error | null;
+    openGeneration: number;
 };
 
 export function unreadAfterEvent(
@@ -77,6 +79,7 @@ function emptyState(org: string | null, unread: Record<string, number>): State {
         unread: { ...unread },
         status: org === null ? "idle" : "connecting",
         error: null,
+        openGeneration: 0,
     };
 }
 
@@ -140,7 +143,12 @@ export function useOrgEvents(
             maxDelayMs: settings.current.maxDelayMs,
             delay: settings.current.delay,
             onOpen: () => {
-                scoped((previous) => ({ ...previous, status: "open", error: null }));
+                scoped((previous) => ({
+                    ...previous,
+                    status: "open",
+                    error: null,
+                    openGeneration: previous.openGeneration + 1,
+                }));
             },
             onRetry: (info) => {
                 scoped((previous) => ({
@@ -220,6 +228,7 @@ export function useOrgEvents(
         unreadTotal: unreadTotal,
         status: visible.status,
         error: visible.error,
+        openGeneration: visible.openGeneration,
         reconnect: reconnect,
         resetUnread: resetUnread,
         seedUnread: seedUnread,

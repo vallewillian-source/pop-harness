@@ -115,8 +115,9 @@ export type OrgEventsStreamOptions = {
     delay?: StreamDelay;
 };
 
-export function eventsPath(org: string): string {
-    return `/admin/v1/orgs/${encodeURIComponent(org)}/events`;
+export function eventsPath(org: string, startAtHead: boolean = false): string {
+    const path = `/admin/v1/orgs/${encodeURIComponent(org)}/events`;
+    return startAtHead ? `${path}?from=head` : path;
 }
 
 export function backoffDelay(attempt: number, maxDelayMs: number = MAX_RETRY_MS): number {
@@ -265,7 +266,7 @@ export async function streamOrgEvents(
         try {
             const headers = new Headers();
             if (cursor !== null) headers.set("last-event-id", String(cursor));
-            const response = await requestFlow(eventsPath(org), {
+            const response = await requestFlow(eventsPath(org, cursor === null), {
                 method: "GET",
                 headers: headers,
                 signal: signal,

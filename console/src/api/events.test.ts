@@ -317,8 +317,9 @@ describe("agent.avatar events", () => {
 });
 
 describe("paths and backoff", () => {
-    it("encodes the organization in the feed path", () => {
+    it("encodes the organization in the feed path and adds the head start option", () => {
         expect(eventsPath("a/b")).toBe("/admin/v1/orgs/a%2Fb/events");
+        expect(eventsPath("org_1", true)).toBe("/admin/v1/orgs/org_1/events?from=head");
     });
 
     it("doubles the delay up to the ceiling", () => {
@@ -386,6 +387,7 @@ describe("streamOrgEvents", () => {
         });
 
         const [call] = server.callsFor("GET", "/admin/v1/orgs/org_1/events");
+        expect(call?.url).toContain("?from=head");
         expect(call?.headers["authorization"]).toBe("Bearer token_human");
         expect(call?.headers["accept"]).toBe("text/event-stream");
         expect(call?.headers["last-event-id"]).toBeUndefined();
@@ -429,7 +431,9 @@ describe("streamOrgEvents", () => {
 
         const calls = server.callsFor("GET", "/admin/v1/orgs/org_1/events");
         expect(calls).toHaveLength(2);
+        expect(calls[0]?.url).toContain("?from=head");
         expect(calls[0]?.headers["last-event-id"]).toBeUndefined();
+        expect(calls[1]?.url).not.toContain("from=head");
         expect(calls[1]?.headers["last-event-id"]).toBe("5");
     });
 

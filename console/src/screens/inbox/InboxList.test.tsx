@@ -972,6 +972,36 @@ describe("Inbox list", () => {
         expect(server.callsFor("GET", "/admin/v1/orgs/org_1/events")).toHaveLength(2);
     });
 
+    it("refreshes the list once when the event stream opens again", async () => {
+        let events = 0;
+        const server = new FakeServer()
+            .respond("GET", "/admin/v1/orgs/org_1/conversations", () => ({
+                status: 200,
+                body: PAGE,
+            }))
+            .respond("GET", "/admin/v1/orgs/org_1/departments", { status: 200, body: DEPARTMENTS })
+            .respond("GET", "/admin/v1/orgs/org_1/events", () => {
+                events += 1;
+                return events === 1
+                    ? { status: 200, stream: textStream([]) }
+                    : { status: 200, stream: openStream() };
+            })
+            .install();
+        build();
+
+        expect(await screen.findByText("Ana Old")).toBeInTheDocument();
+        await waitFor(
+            () =>
+                expect(server.callsFor("GET", "/admin/v1/orgs/org_1/events")).toHaveLength(2),
+            { timeout: 3000 },
+        );
+        await waitFor(() =>
+            expect(server.callsFor("GET", "/admin/v1/orgs/org_1/conversations")).toHaveLength(2),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        expect(server.callsFor("GET", "/admin/v1/orgs/org_1/conversations")).toHaveLength(2);
+    });
+
     it("patches list avatars from conversation.avatar events without refetching or moving scroll and clears on null", async () => {
         const encoder = new TextEncoder();
         let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;

@@ -230,6 +230,11 @@ function ExternalInboxList() {
         },
         [],
     );
+    const openGeneration = feed.openGeneration;
+    useEffect(() => {
+        if (!openGeneration || openGeneration <= 1) return;
+        refreshList();
+    }, [openGeneration, refreshList]);
 
     const actorId = session?.user?.id ?? null;
     const actorName = session?.user?.display_name ?? "";

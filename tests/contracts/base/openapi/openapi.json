@@ -13421,6 +13421,14 @@
             }
           },
           {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "in": "header",
             "name": "Last-Event-ID",
             "required": false,

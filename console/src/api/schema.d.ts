@@ -9098,6 +9098,7 @@ export interface operations {
         parameters: {
             query?: {
                 after?: number;
+                from?: string;
             };
             header?: {
                 "Last-Event-ID"?: string | null;

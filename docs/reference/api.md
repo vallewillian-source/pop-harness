@@ -1058,7 +1058,9 @@ required by the authorization middleware); a non-participant of an internal conv
 ### Organization events
 
 `GET …/events` is a `text/event-stream` over `org_events`. The `id:` is the monotonic `seq`; `after` (query) and
-`Last-Event-ID` (header) are cursors, and the stream resumes after the greater of the two. The kinds are
+`Last-Event-ID` (header) are cursors, and the stream resumes after the greater of the two. With `from=head`
+and no cursor the stream starts at the current head and delivers only new events; any other `from` value is
+`422`. The kinds are
 `message.created`, `conversation.updated`, `assignment.changed`, `read.updated`, `message.reactions` and
 `conversation.avatar`; the data is `{seq, org_id, conversation_id, kind, payload, created_at}`. The feed applies the visibility of the actor (an org token and a manager identity — `admin`/`platform` level or a `write` role with the `manager` role — see every event; any other operator keeps the restricted feed), sends a
 keep-alive every 15 seconds and answers `422` for an invalid cursor. An open stream also ends when the external

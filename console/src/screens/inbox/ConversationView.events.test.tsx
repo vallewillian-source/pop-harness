@@ -96,9 +96,16 @@ function message(overrides: Record<string, unknown> = {}) {
 let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
 let detailMode: { status: number; body: Record<string, unknown> };
 
+type EventsResponse = {
+    status: number;
+    stream?: ReadableStream<Uint8Array>;
+    body?: unknown;
+};
+
 type InstallOptions = {
     eventsStatus?: number;
     turns?: Array<Record<string, unknown>>;
+    events?: () => EventsResponse;
 };
 
 function install(options: InstallOptions = {}) {
@@ -132,10 +139,13 @@ function install(options: InstallOptions = {}) {
             status: 200,
             body: { items: [], next_cursor: null },
         })
-        .respond("GET", "/events", {
-            status: options.eventsStatus ?? 200,
-            body: options.eventsStatus === undefined ? undefined : {},
-            stream: options.eventsStatus === undefined ? stream : undefined,
+        .respond("GET", "/events", () => {
+            if (options.events) return options.events();
+            return {
+                status: options.eventsStatus ?? 200,
+                body: options.eventsStatus === undefined ? undefined : {},
+                stream: options.eventsStatus === undefined ? stream : undefined,
+            };
         })
         .respond("GET", `/conversations/${CONVERSATION}/avatar`, {
             status: 404,
@@ -166,6 +176,14 @@ function detailCalls(server: FakeServer): number {
     return server.calls.filter(
         (call) =>
             call.method === "GET" && call.url.endsWith(`/conversations/${CONVERSATION}`),
+    ).length;
+}
+
+function messageCalls(server: FakeServer): number {
+    return server.calls.filter(
+        (call) =>
+            call.method === "GET" &&
+            call.url.includes(`/conversations/${CONVERSATION}/messages`),
     ).length;
 }
 
@@ -256,6 +274,40 @@ describe("conversation view events", () => {
         expect(await screen.findByText("IN QUEUE")).toBeInTheDocument();
         expect(screen.getByText("Waiting for an attendant in the department")).toBeInTheDocument();
         expect(screen.queryByText("HUMAN MODE")).toBeNull();
+    }, 15_000);
+
+    it("reloads the detail and messages once when the event stream opens again", async () => {
+        let events = 0;
+        const server = install({
+            events: () => {
+                events += 1;
+                if (events === 1) {
+                    return {
+                        status: 200,
+                        stream: new ReadableStream<Uint8Array>({
+                            start(controller) {
+                                controller.close();
+                            },
+                        }),
+                    };
+                }
+                return {
+                    status: 200,
+                    stream: new ReadableStream<Uint8Array>({
+                        start() {},
+                    }),
+                };
+            },
+        });
+        build();
+
+        expect(await screen.findByText("HUMAN MODE")).toBeInTheDocument();
+        await waitFor(() => expect(events).toBe(2), { timeout: 3000 });
+        await waitFor(() => expect(detailCalls(server)).toBe(2));
+        await waitFor(() => expect(messageCalls(server)).toBe(2));
+        await delay(150);
+        expect(detailCalls(server)).toBe(2);
+        expect(messageCalls(server)).toBe(2);
     }, 15_000);
 
     it("shows the denied state when the assignment reload answers 403", async () => {
