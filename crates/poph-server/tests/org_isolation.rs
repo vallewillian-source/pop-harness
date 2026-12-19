@@ -377,7 +377,10 @@ impl Org {
     }
 
     fn path(&self, model: &str, org_id: &str) -> String {
-        let mut path = model.replace("{org_id}", org_id).replace("{number}", "1");
+        let mut path = model
+            .replace("{org_id}", org_id)
+            .replace("{number}", "1")
+            .replace("{seq}", "1");
         for (display_name, value) in self.params() {
             path = path.replace(&format!("{{{display_name}}}"), &value);
         }
@@ -1000,6 +1003,11 @@ fn cases() -> Vec<IsolationCase> {
         ),
         isolation_case("get", "/admin/v1/orgs/{org_id}/departments", Empty),
         isolation_case("get", "/admin/v1/orgs/{org_id}/events", Empty),
+        isolation_case(
+            "get",
+            "/admin/v1/orgs/{org_id}/notifications/events/{seq}",
+            Empty,
+        ),
         isolation_case("get", "/admin/v1/orgs/{org_id}/push/key", Empty),
         isolation_case(
             "post",
@@ -1007,6 +1015,21 @@ fn cases() -> Vec<IsolationCase> {
             Json(
                 r#"{"endpoint":"https://push.example.test/1","keys":{"p256dh":"BMjQIp55pdbU8pfCBKyXcZjlmER_mXt5LqNrN1hrXbdBS5EnhIbMu3Au-RV53iIpztzNXkGI56BFB1udQ8Bq_H4","auth":"q83vEjRWeJq83vEjRWeJqA"}}"#,
             ),
+        ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/push/subscriptions/lookup",
+            Json(r#"{"endpoint":"https://push.example.test/lookup"}"#),
+        ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/push/subscriptions/remove",
+            Json(r#"{"endpoint":"https://push.example.test/lookup"}"#),
+        ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/push/test",
+            Json(r#"{"endpoint":"https://push.example.test/lookup"}"#),
         ),
         isolation_case(
             "delete",

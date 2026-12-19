@@ -1,4 +1,5 @@
 use poph_types::{ConversationId, OrgId, PushSubscriptionId};
+use rusqlite::OptionalExtension;
 use rusqlite::params;
 
 use super::conversations::member_line_sql;
@@ -111,6 +112,129 @@ impl PushSubscriptions<'_> {
         })
     }
 
+    pub fn find_for_actor_by_endpoint(
+        &self,
+        org: OrgId,
+        actor: &str,
+        endpoint: &str,
+    ) -> TransitionOutcome<Option<PushSubscription>> {
+        let text_org = org.to_string();
+        let actor = actor.to_owned();
+        let endpoint = endpoint.to_owned();
+        self.0.read(move |conn| {
+            conn.query_row(
+                &format!(
+                    "SELECT {COLUMNS} FROM push_subscriptions
+                      WHERE org_id = ?1 AND actor_id = ?2 AND endpoint = ?3"
+                ),
+                params![text_org, actor, endpoint],
+                subscription_row,
+            )
+            .optional()
+            .map_err(StoreError::from)
+        })
+    }
+
+    pub fn remove_for_actor_by_endpoint(
+        &self,
+        org: OrgId,
+        actor: &str,
+        endpoint: &str,
+    ) -> TransitionOutcome<bool> {
+        let text_org = org.to_string();
+        let actor = actor.to_owned();
+        let endpoint = endpoint.to_owned();
+        self.0.write(move |conn| {
+            conn.execute(
+                "DELETE FROM push_subscriptions
+                  WHERE org_id = ?1 AND actor_id = ?2 AND endpoint = ?3",
+                params![text_org, actor, endpoint],
+            )
+            .map(|deleted| deleted > 0)
+            .map_err(StoreError::from)
+        })
+    }
+
+    pub fn target_for_actor(
+        &self,
+        org: OrgId,
+        conversation: ConversationId,
+        actor: &str,
+    ) -> TransitionOutcome<Option<PushTarget>> {
+        let text_org = org.to_string();
+        let text_conversation = conversation.to_string();
+        let actor = actor.to_owned();
+        let query_actor = actor.clone();
+        let found = self.0.read(move |conn| {
+            let member = member_line_sql("c", "?3");
+            conn.query_row(
+                &format!(
+                    "SELECT c.channel, c.assignee_id, d.name
+                       FROM conversations c
+                       LEFT JOIN departments d
+                         ON d.org_id = c.org_id AND d.id = c.target_department_id
+                      WHERE c.org_id = ?1 AND c.id = ?2
+                        AND (c.status <> 'closed' OR c.channel = 'internal')
+                        AND (c.assignee_id = ?3
+                             OR {owned}
+                             OR (NOT {hidden}
+                                 AND (c.target_department_id IN (
+                                          SELECT department_id FROM department_memberships
+                                           WHERE org_id = ?1 AND actor_id = ?3)
+                                      OR (c.channel = 'internal' AND EXISTS (
+                                          SELECT 1 FROM conversation_participants p
+                                           WHERE p.conversation_id = c.id
+                                             AND p.actor_id = ?3)))))
+                      LIMIT 1",
+                    owned = member.owned_by_actor,
+                    hidden = member.owned_by_other,
+                ),
+                params![text_org, text_conversation, query_actor],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                        row.get::<_, Option<String>>(2)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(StoreError::from)
+        })?;
+        Ok(found.map(|(channel, assignee_id, department)| PushTarget {
+            subscription: PushSubscription {
+                id: PushSubscriptionId::generate(),
+                org_id: org,
+                actor_id: actor,
+                endpoint: String::new(),
+                p256dh: String::new(),
+                auth: String::new(),
+                created_at: 0,
+            },
+            channel,
+            department,
+            assignee_id,
+        }))
+    }
+
+    pub fn event_by_seq(&self, org: OrgId, seq: u64) -> TransitionOutcome<Option<OrgEvent>> {
+        let Ok(seq) = i64::try_from(seq) else {
+            return Ok(None);
+        };
+        let text_org = org.to_string();
+        self.0.read(move |conn| {
+            conn.query_row(
+                "SELECT seq, org_id, conversation_id, kind, payload, created_at
+                   FROM org_events
+                  WHERE org_id = ?1 AND seq = ?2",
+                params![text_org, seq],
+                event_row,
+            )
+            .optional()
+            .map_err(StoreError::from)
+        })
+    }
+
     pub fn targets(
         &self,
         org: OrgId,
@@ -128,7 +252,7 @@ impl PushSubscriptions<'_> {
                    LEFT JOIN departments d
                      ON d.org_id = c.org_id AND d.id = c.target_department_id
                   WHERE s.org_id = ?1
-                    AND c.status <> 'closed'
+                    AND (c.status <> 'closed' OR c.channel = 'internal')
                     AND (c.assignee_id = s.actor_id
                          OR {owned}
                          OR (NOT {hidden}

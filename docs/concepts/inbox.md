@@ -542,11 +542,18 @@ to the actor; repeating the same endpoint updates the keys instead of creating a
 |---|---|
 | `GET …/push/key` | public VAPID key (`{enabled, public_key}`); `enabled: false` when the server has no key pair |
 | `POST …/push/subscriptions` | body `{endpoint, keys: {p256dh, auth}}`; `201`, or `503 push_disabled` without a key pair |
+| `POST …/push/subscriptions/lookup` | body `{endpoint}`; `{registered, id}` for the calling actor in this organization |
+| `POST …/push/subscriptions/remove` | body `{endpoint}`; removes the calling actor's subscription for the endpoint; `204`, also when absent |
+| `POST …/push/test` | body `{endpoint}`; sends one test notification (`kind: "test"`, `url` to the Console inbox) to the calling actor's subscription; `{delivered, status, reason}` with `ok`, `expired`, `rejected`, `unreachable` or `not_registered`; `429` once per actor every 10 seconds and `503 push_disabled` without a key pair |
 | `DELETE …/push/subscriptions/{id}` | removes the subscription of the actor; `204`, `404` for another actor |
+| `GET …/notifications/events/{seq}` | `{notify: false}` or `{notify: true, notification: {...}}` for the event and the calling actor, with the same target rule and payload as Web Push; works without VAPID and answers `{notify: false}` for an event of another organization, an unknown sequence, a non-notifying kind or a non-target actor |
 
 The targets of a conversation are its assignee, the owner of its member-owned channel, the members of its
-target department and the internal-chat participants. The notification carries the department and the
-channel, or only the channel when there is no department, never the customer name or the message text.
+target department and the internal-chat participants. A closed conversation is excluded; an internal-chat
+conversation carries the closed status in its row and stays eligible through its participants. The endpoint is
+a capability URL: it travels only in request bodies, never in paths, logs or error messages. The notification
+carries the department and the channel, or only the channel when there is no department, never the customer
+name or the message text.
 A customer-channel event triggers it only for an inbound message not written by the subscriber; an
 internal-chat message triggers it for any participant except its author, and an assignment triggers it
 only for the new assignee and never for the actor who made the change; returning a conversation to the

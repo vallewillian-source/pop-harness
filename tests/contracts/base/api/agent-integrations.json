@@ -5,6 +5,8 @@
       {
         "id": "<uuid>",
         "agent_id": "<uuid>",
+        "owner_kind": "agent",
+        "owner_actor_id": null,
         "kind": "whatsapp",
         "status": "active",
         "connection_state": "disconnected",

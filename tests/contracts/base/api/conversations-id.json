@@ -5,6 +5,7 @@
     "org_id": "<uuid>",
     "agent_id": "<uuid>",
     "integration_id": null,
+    "channel_owner_actor_id": null,
     "channel": "whatsapp",
     "external_peer": "5521000000000",
     "status": "open",
@@ -20,7 +21,7 @@
       "origin": "agent",
       "author_name": "Ana"
     },
-    "unread": 2,
+    "unread": 1,
     "last_read_message_id": null,
     "client_name": null,
     "agent_name": "Ana",

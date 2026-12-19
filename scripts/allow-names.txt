@@ -896,6 +896,7 @@ name	loaded_agents	published json field: loaded_agents
 name	log	published toml key: log
 name	login_url	published json field: login_url
 name	logo_url	published json field: logo_url
+name	lookup	published route: lookup
 name	lower	published route: lower
 name	LowerEditJson	published openapi schema: LowerEditJson
 name	LowerOpJson	published openapi schema: LowerOpJson
@@ -985,6 +986,8 @@ name	node_kind	published json field: node_kind
 name	NodeCountJson	published openapi schema: NodeCountJson
 name	None	flow language word, frozen by P6
 name	not_	flow language word, frozen by P6
+name	notification_decision	published operation id: notification_decision
+name	notifications	published route: notifications
 name	notify_whatsapp	flow language word, frozen by P6
 name	number	published column: number
 name	occurred_at	published plugin protocol: occurred_at
@@ -1251,7 +1254,10 @@ name	push	published route: push
 name	push_key	published operation id: push_key
 name	push_removed	published column: push_removed
 name	push_subscribe	published operation id: push_subscribe
+name	push_subscription_lookup	published operation id: push_subscription_lookup
+name	push_subscription_remove	published operation id: push_subscription_remove
 name	push_subscriptions	published table: push_subscriptions
+name	push_test	published operation id: push_test
 name	push_unsubscribe	published operation id: push_unsubscribe
 name	qrcode	published route: qrcode
 name	quantity	published column: quantity
@@ -1294,6 +1300,7 @@ name	reload	published route: reload
 name	reload_cluster	published operation id: reload_cluster
 name	remote	published cli flag: remote
 name	remote_jid	published column: remote_jid
+name	remove	published route: remove
 name	removed	published json field: removed
 name	reopen	published route: reopen
 name	reply_message_id	published column: reply_message_id

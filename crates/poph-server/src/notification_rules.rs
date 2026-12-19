@@ -98,6 +98,20 @@ pub(crate) fn decide(event: &OrgEvent, payload: &Value, target: &PushTarget) -> 
     Some(notification(event.org_id, conversation, target, kind))
 }
 
+pub(crate) fn test_notification(org: OrgId) -> Value {
+    json!({
+        "version": 1,
+        "kind": "test",
+        "title": "Test notification",
+        "body": "This is a test",
+        "org_id": org.to_string(),
+        "conversation_id": null,
+        "department": null,
+        "channel": null,
+        "url": format!("/orgs/{org}/inbox"),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

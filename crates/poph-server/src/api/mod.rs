@@ -36,6 +36,7 @@ mod manifests;
 mod matrix;
 pub mod matrix_as;
 mod members;
+mod notifications;
 mod org_events;
 mod orgs;
 mod pagination;
@@ -466,6 +467,7 @@ pub fn router(state: ServerState) -> Router {
         .merge(members::routes())
         .merge(department_invites::routes())
         .merge(org_events::routes())
+        .merge(notifications::routes())
         .merge(push::routes())
         .with_state(state.clone())
         .layer(axum::middleware::from_fn_with_state(
@@ -691,7 +693,8 @@ pub fn document() -> utoipa::openapi::OpenApi {
         flow_publication::status,
         cases::list, cases::show, cases::events, cases::start_flow, cases::apply_action,
         cases::abandon, cases::close,
-        push::key, push::subscribe, push::unsubscribe,
+        push::key, push::subscribe, push::unsubscribe, push::lookup, push::remove_by_endpoint, push::send_test,
+        notifications::decision,
         adapter_chat::create,
         adapter_chat::show,
         adapter_chat::write_message,
@@ -848,6 +851,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         (name = "usage", description = "Aggregated token usage"),
         (name = "analytics", description = "Aggregated reading of the interaction: counters and active executions per node"),
         (name = "adapter-conversations", description = "Conversations of trusted adapters: e-mail and POP Bot, with an optional Case"),
+        (name = "push", description = "Web Push subscriptions and notification decisions"),
     ),
     modifiers(&SecurityScheme)
 )]
