@@ -181,20 +181,202 @@ export function viaNumberFor(
     return numbers.get(integrationId);
 }
 
+const CONFIG_REFRESH_INTERVAL_MS = 30_000;
+
+type ResourceEntry<T> = {
+    value: T | null;
+    hydrated: boolean;
+    fetchedAt: number;
+    pending: Promise<void> | null;
+    listeners: Set<() => void>;
+    requested: Set<string>;
+};
+
+function createResourceEntry<T>(): ResourceEntry<T> {
+    return {
+        value: null,
+        hydrated: false,
+        fetchedAt: 0,
+        pending: null,
+        listeners: new Set(),
+        requested: new Set(),
+    };
+}
+
+const departmentResources = new Map<string, ResourceEntry<Department[]>>();
+const numberResources = new Map<string, ResourceEntry<Map<string, string>>>();
+const departmentReferences = new Map<string, Map<string, number>>();
+const numberReferences = new Map<string, Map<string, number>>();
+
+function notifyResource<T>(entry: ResourceEntry<T>): void {
+    for (const listener of entry.listeners) listener();
+}
+
+function addReferenceCounts(
+    registry: Map<string, Map<string, number>>,
+    orgId: string,
+    ids: readonly string[],
+): () => void {
+    const unique = Array.from(new Set(ids.filter((id) => id !== "")));
+    if (unique.length === 0) return () => undefined;
+    let counts = registry.get(orgId);
+    if (counts === undefined) {
+        counts = new Map<string, number>();
+        registry.set(orgId, counts);
+    }
+    const added: string[] = [];
+    for (const id of unique) {
+        const current = counts.get(id) ?? 0;
+        counts.set(id, current + 1);
+        if (current === 0) added.push(id);
+    }
+    return () => {
+        const active = registry.get(orgId);
+        if (active === undefined) return;
+        for (const id of added) {
+            const current = active.get(id) ?? 0;
+            if (current <= 1) active.delete(id);
+            else active.set(id, current - 1);
+        }
+        if (active.size === 0) registry.delete(orgId);
+    };
+}
+
+function referencedIds(registry: Map<string, Map<string, number>>, orgId: string): string[] {
+    const counts = registry.get(orgId);
+    return counts === undefined ? [] : Array.from(counts.keys());
+}
+
+function fetchDepartments(orgId: string, entry: ResourceEntry<Department[]>): Promise<void> {
+    if (entry.pending !== null) return entry.pending;
+    const startedAt = Date.now();
+    let pending: Promise<void> | null = null;
+    pending = listStructure("department", orgId)
+        .then((items) => {
+            if (entry.pending !== pending) return;
+            entry.value = items.filter((item) => item.status !== "archived");
+            entry.hydrated = true;
+            entry.fetchedAt = startedAt;
+        })
+        .catch(() => {
+            if (entry.pending !== pending) return;
+            if (entry.value === null) entry.value = [];
+            entry.fetchedAt = startedAt;
+        })
+        .finally(() => {
+            if (entry.pending !== pending) return;
+            entry.pending = null;
+            if (entry.listeners.size === 0) return;
+            checkMissingDepartments(orgId, entry);
+            notifyResource(entry);
+        });
+    entry.pending = pending;
+    return pending;
+}
+
+function fetchNumbers(orgId: string, entry: ResourceEntry<Map<string, string>>): Promise<void> {
+    if (entry.pending !== null) return entry.pending;
+    const startedAt = Date.now();
+    let pending: Promise<void> | null = null;
+    pending = listOrgIntegrations(orgId)
+        .then((items) => {
+            if (entry.pending !== pending) return;
+            entry.value = whatsappNumberMap(items);
+            entry.hydrated = true;
+            entry.fetchedAt = startedAt;
+        })
+        .catch(() => {
+            if (entry.pending !== pending) return;
+            if (entry.value === null) entry.value = new Map();
+            entry.fetchedAt = startedAt;
+        })
+        .finally(() => {
+            if (entry.pending !== pending) return;
+            entry.pending = null;
+            if (entry.listeners.size === 0) return;
+            checkMissingNumbers(orgId, entry);
+            notifyResource(entry);
+        });
+    entry.pending = pending;
+    return pending;
+}
+
+function checkMissingDepartments(orgId: string, entry: ResourceEntry<Department[]>): void {
+    if (entry.value === null || !entry.hydrated || entry.pending !== null) return;
+    const known = new Set(entry.value.map((item) => item.id));
+    const refs = new Set(referencedIds(departmentReferences, orgId));
+    for (const id of Array.from(entry.requested)) {
+        if (!refs.has(id) || known.has(id)) entry.requested.delete(id);
+    }
+    if (entry.listeners.size === 0) return;
+    const missing = Array.from(refs).filter((id) => !known.has(id) && !entry.requested.has(id));
+    if (missing.length === 0) return;
+    for (const id of missing) entry.requested.add(id);
+    void fetchDepartments(orgId, entry);
+}
+
+function checkMissingNumbers(orgId: string, entry: ResourceEntry<Map<string, string>>): void {
+    if (entry.value === null || !entry.hydrated || entry.pending !== null) return;
+    const refs = new Set(referencedIds(numberReferences, orgId));
+    for (const id of Array.from(entry.requested)) {
+        if (!refs.has(id) || entry.value.has(id)) entry.requested.delete(id);
+    }
+    if (entry.listeners.size === 0) return;
+    const missing = Array.from(refs).filter(
+        (id) => !entry.value!.has(id) && !entry.requested.has(id),
+    );
+    if (missing.length === 0) return;
+    for (const id of missing) entry.requested.add(id);
+    void fetchNumbers(orgId, entry);
+}
+
+function addDepartmentReferences(orgId: string, ids: readonly string[]): () => void {
+    const release = addReferenceCounts(departmentReferences, orgId, ids);
+    const entry = departmentResources.get(orgId);
+    if (entry !== undefined) checkMissingDepartments(orgId, entry);
+    return release;
+}
+
+function addNumberReferences(orgId: string, ids: readonly string[]): () => void {
+    const release = addReferenceCounts(numberReferences, orgId, ids);
+    const entry = numberResources.get(orgId);
+    if (entry !== undefined) checkMissingNumbers(orgId, entry);
+    return release;
+}
+
+function updateResourceOnFocus<T>(
+    orgId: string,
+    entry: ResourceEntry<T>,
+    fetch: (orgId: string, entry: ResourceEntry<T>) => Promise<void>,
+): void {
+    if (entry.pending !== null) return;
+    if (Date.now() - entry.fetchedAt < CONFIG_REFRESH_INTERVAL_MS) return;
+    void fetch(orgId, entry);
+}
+
 export function useInboxWhatsappNumbers(orgId: string): WhatsappNumberMap {
-    const [numbers, setNumbers] = useState<Map<string, string>>(() => new Map());
+    const [numbers, setNumbers] = useState<Map<string, string>>(
+        () => numberResources.get(orgId)?.value ?? new Map(),
+    );
     useEffect(() => {
-        let alive = true;
-        setNumbers(new Map());
-        listOrgIntegrations(orgId)
-            .then((items) => {
-                if (alive) setNumbers(whatsappNumberMap(items));
-            })
-            .catch(() => {
-                if (alive) setNumbers(new Map());
-            });
+        const existing = numberResources.get(orgId);
+        const entry = existing ?? createResourceEntry<Map<string, string>>();
+        if (existing === undefined) numberResources.set(orgId, entry);
+        const listener = () => setNumbers(entry.value ?? new Map());
+        entry.listeners.add(listener);
+        listener();
+        if (entry.value === null && entry.pending === null) void fetchNumbers(orgId, entry);
+        const onFocus = () => updateResourceOnFocus(orgId, entry, fetchNumbers);
+        const onVisibility = () => {
+            if (document.visibilityState === "visible") onFocus();
+        };
+        window.addEventListener("focus", onFocus);
+        document.addEventListener("visibilitychange", onVisibility);
         return () => {
-            alive = false;
+            entry.listeners.delete(listener);
+            window.removeEventListener("focus", onFocus);
+            document.removeEventListener("visibilitychange", onVisibility);
+            if (entry.listeners.size === 0) numberResources.delete(orgId);
         };
     }, [orgId]);
     return numbers;
@@ -418,6 +600,15 @@ export function useInboxConversations(
     const [loadingMore, setLoadingMore] = useState(false);
     const [error, setError] = useState<unknown>(null);
     const [tick, setTick] = useState(0);
+    const references = useMemo(() => collectConversationReferences(state.items), [state.items]);
+    useEffect(() => {
+        const releaseDepartments = addDepartmentReferences(orgId, references.departments);
+        const releaseNumbers = addNumberReferences(orgId, references.numbers);
+        return () => {
+            releaseDepartments();
+            releaseNumbers();
+        };
+    }, [orgId, references]);
     const signature = JSON.stringify(query);
     const requestSeq = useRef(0);
     const refreshSeq = useRef(0);
@@ -552,23 +743,68 @@ export function useInboxConversations(
 }
 
 export function useInboxDepartments(orgId: string): Department[] {
-    const [departments, setDepartments] = useState<Department[]>([]);
-
+    const [departments, setDepartments] = useState<Department[]>(
+        () => departmentResources.get(orgId)?.value ?? [],
+    );
     useEffect(() => {
-        let active = true;
-        listStructure("department", orgId)
-            .then((items) => {
-                if (!active) return;
-                setDepartments(items.filter((item) => item.status !== "archived"));
-            })
-            .catch(() => {
-                if (!active) return;
-                setDepartments([]);
-            });
+        const existing = departmentResources.get(orgId);
+        const entry = existing ?? createResourceEntry<Department[]>();
+        if (existing === undefined) departmentResources.set(orgId, entry);
+        const listener = () => setDepartments(entry.value ?? []);
+        entry.listeners.add(listener);
+        listener();
+        if (entry.value === null && entry.pending === null) void fetchDepartments(orgId, entry);
+        const onFocus = () => updateResourceOnFocus(orgId, entry, fetchDepartments);
+        const onVisibility = () => {
+            if (document.visibilityState === "visible") onFocus();
+        };
+        window.addEventListener("focus", onFocus);
+        document.addEventListener("visibilitychange", onVisibility);
         return () => {
-            active = false;
+            entry.listeners.delete(listener);
+            window.removeEventListener("focus", onFocus);
+            document.removeEventListener("visibilitychange", onVisibility);
+            if (entry.listeners.size === 0) departmentResources.delete(orgId);
         };
     }, [orgId]);
-
     return departments;
+}
+
+export function useInboxConversationReferences(
+    orgId: string,
+    conversation: InboxConversation | null,
+): void {
+    const departmentId = conversation?.target_department_id ?? "";
+    const numberId =
+        conversation !== null && conversation.channel === "whatsapp"
+            ? (conversation.integration_id ?? "")
+            : "";
+    useEffect(() => {
+        const releaseDepartments = addDepartmentReferences(orgId, [departmentId]);
+        const releaseNumbers = addNumberReferences(orgId, [numberId]);
+        return () => {
+            releaseDepartments();
+            releaseNumbers();
+        };
+    }, [orgId, departmentId, numberId]);
+}
+
+function collectConversationReferences(items: readonly InboxConversation[]): {
+    departments: string[];
+    numbers: string[];
+} {
+    const departments = new Set<string>();
+    const numbers = new Set<string>();
+    for (const item of items) {
+        const departmentId = item.target_department_id;
+        if (typeof departmentId === "string" && departmentId !== "") {
+            departments.add(departmentId);
+        }
+        if (item.channel !== "whatsapp") continue;
+        const integrationId = item.integration_id;
+        if (typeof integrationId === "string" && integrationId !== "") {
+            numbers.add(integrationId);
+        }
+    }
+    return { departments: Array.from(departments), numbers: Array.from(numbers) };
 }

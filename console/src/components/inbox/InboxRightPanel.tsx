@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     IconCheck,
     IconClock,
@@ -21,7 +21,12 @@ import { formatPhone } from "../../i18n/format";
 import { useInboxPanelOptional, type InboxPanelTab } from "../../screens/inbox/InboxWorkspace";
 import { AgentAvatar } from "../agents/AgentAvatar";
 import { AssistantPanel, type AssistantPanelProps } from "../assistant";
-import { ownerKind, sameActor, useMemberLineOwner } from "./inboxData";
+import {
+    ownerKind,
+    sameActor,
+    useInboxConversationReferences,
+    useMemberLineOwner,
+} from "./inboxData";
 import {
     departmentMembers,
     membersPath,
@@ -153,6 +158,7 @@ export function InboxRightPanel({
     viaNumber,
 }: InboxRightPanelProps) {
     const { translate: t, formatDate, formatTime } = useI18n();
+    useInboxConversationReferences(orgId, conversation);
     const memberOwner = useMemberLineOwner(conversation);
     const memberLabel =
         memberOwner === null ? null : t("inbox.memberWhatsapp", { name: memberOwner.name });
@@ -167,24 +173,42 @@ export function InboxRightPanel({
     const closed = owner === "closed";
     const assignee = conversation.assignee_id ?? "";
     const peer = formatPhone(conversation.external_peer);
-
-    useEffect(() => {
+    const membersSeq = useRef(0);
+    const membersPending = useRef(false);
+    const loadMembers = useCallback(() => {
+        const seq = membersSeq.current + 1;
+        membersSeq.current = seq;
         if (!abilities.canAssignOthers) {
+            membersPending.current = false;
             setMembers([]);
             return;
         }
-        let active = true;
+        membersPending.current = true;
         request<MembersPage>(membersPath(orgId))
             .then((page) => {
-                if (active) setMembers(departmentMembers(page, conversation.target_department_id));
+                if (membersSeq.current !== seq) return;
+                membersPending.current = false;
+                setMembers(departmentMembers(page, conversation.target_department_id));
             })
             .catch(() => {
-                if (active) setMembers([]);
+                if (membersSeq.current !== seq) return;
+                membersPending.current = false;
+                setMembers([]);
             });
-        return () => {
-            active = false;
-        };
     }, [orgId, abilities.canAssignOthers, conversation.target_department_id]);
+
+    useEffect(() => {
+        loadMembers();
+        return () => {
+            membersSeq.current += 1;
+            membersPending.current = false;
+        };
+    }, [loadMembers]);
+
+    const refreshMembersOnOpen = () => {
+        if (membersPending.current) return;
+        loadMembers();
+    };
 
     const assigneeOptions = useMemo(() => {
         const options: Array<{ value: string; label: string }> = [];
@@ -399,6 +423,8 @@ export function InboxRightPanel({
                                     <SofaSelect
                                         value={conversation.target_department_id ?? ""}
                                         disabled={busy || !abilities.canTakeover}
+                                        onFocus={refreshMembersOnOpen}
+                                        onPointerDown={refreshMembersOnOpen}
                                         onChange={(event) => {
                                             const next = event.target.value;
                                             if (next !== (conversation.target_department_id ?? "")) {
@@ -423,6 +449,8 @@ export function InboxRightPanel({
                                             busy ||
                                             !(abilities.canAssignSelf || abilities.canAssignOthers)
                                         }
+                                        onFocus={refreshMembersOnOpen}
+                                        onPointerDown={refreshMembersOnOpen}
                                         onChange={(event) => {
                                             const next = event.target.value;
                                             if (next !== assignee) {
