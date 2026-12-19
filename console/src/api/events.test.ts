@@ -13,7 +13,9 @@ import {
     parseOrgEventFrame,
     parseReactionEvent,
     readOrgEvents,
+    reconnectOrgEventStream,
     streamOrgEvents,
+    subscribeOrgEventStream,
     type OrgEvent,
 } from "./events";
 import { FakeServer, textStream } from "../testing/server";
@@ -470,3 +472,196 @@ describe("streamOrgEvents", () => {
         expect(server.callsFor("GET", "/events")).toHaveLength(1);
     });
 });
+
+type ManualStream = {
+    stream: ReadableStream<Uint8Array>;
+    push: (frame: string) => void;
+    cancelled: () => boolean;
+};
+
+function manualStream(): ManualStream {
+    let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+        start(value) {
+            controller = value;
+        },
+        cancel() {
+            cancelled = true;
+        },
+    });
+    return {
+        stream,
+        push: (frame) => controller?.enqueue(encoder.encode(frame)),
+        cancelled: () => cancelled,
+    };
+}
+
+function messageFrame(id: number, conversation: string): string {
+    return `id: ${id}\nevent: message.created\ndata: {"conversation_id":"${conversation}","direction":"in"}\n\n`;
+}
+
+async function waitForCondition(condition: () => boolean): Promise<void> {
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+        if (condition()) return;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    throw new Error("condition not met");
+}
+
+describe("shared org event stream", () => {
+    it("opens one connection for subscribers of the same org and closes it on the last unsubscribe", async () => {
+        const source = manualStream();
+        const server = new FakeServer()
+            .respond("GET", "/events", { status: 200, stream: source.stream })
+            .install();
+        const first: OrgEvent[] = [];
+        const second: OrgEvent[] = [];
+        const leaveFirst = subscribeOrgEventStream("org_1", {
+            delay: immediate,
+            onEvent: (item) => first.push(item),
+        });
+        const leaveSecond = subscribeOrgEventStream("org_1", {
+            delay: immediate,
+            onEvent: (item) => second.push(item),
+        });
+
+        await waitForCondition(() => server.callsFor("GET", "/events").length === 1);
+        source.push(messageFrame(1, "conv_a"));
+        await waitForCondition(() => first.length === 1 && second.length === 1);
+        expect(first.map((item) => item.id)).toEqual([1]);
+        expect(second.map((item) => item.id)).toEqual([1]);
+
+        leaveFirst();
+        source.push(messageFrame(2, "conv_a"));
+        await waitForCondition(() => second.length === 2);
+        expect(first.map((item) => item.id)).toEqual([1]);
+        expect(source.cancelled()).toBe(false);
+        expect(server.callsFor("GET", "/events")).toHaveLength(1);
+
+        leaveSecond();
+        await waitForCondition(() => source.cancelled());
+        expect(server.callsFor("GET", "/events")).toHaveLength(1);
+    });
+
+    it("restarts the shared stream on reconnect from the last delivered event", async () => {
+        const streams = [manualStream(), manualStream()];
+        let request = 0;
+        const server = new FakeServer()
+            .respond("GET", "/events", () => {
+                const source = streams[Math.min(request, 1)]!;
+                request += 1;
+                return { status: 200, stream: source.stream };
+            })
+            .install();
+        const opened: number[] = [];
+        const received: number[] = [];
+        const leaveFirst = subscribeOrgEventStream("org_1", {
+            delay: immediate,
+            onOpen: () => opened.push(1),
+            onEvent: (item) => received.push(item.id),
+        });
+        const leaveSecond = subscribeOrgEventStream("org_1", {
+            delay: immediate,
+            onOpen: () => opened.push(2),
+            onEvent: (item) => received.push(item.id),
+        });
+
+        await waitForCondition(() => opened.includes(1) && opened.includes(2));
+        sourcePush(streams[0]!, 3);
+        await waitForCondition(() => received.length === 2);
+        expect(opened).toContain(2);
+
+        reconnectOrgEventStream("org_1");
+        await waitForCondition(() => server.callsFor("GET", "/events").length === 2);
+        const calls = server.callsFor("GET", "/events");
+        expect(calls[1]?.headers["last-event-id"]).toBe("3");
+        await waitForCondition(() => streams[0]!.cancelled());
+
+        sourcePush(streams[1]!, 4);
+        await waitForCondition(() => received.length === 4);
+        expect(received).toEqual([3, 3, 4, 4]);
+
+        leaveFirst();
+        leaveSecond();
+        await waitForCondition(() => streams[1]!.cancelled());
+    });
+
+    it("keeps one registry per organization and notifies a late subscriber of the open status", async () => {
+        const firstOrg = manualStream();
+        const secondOrg = manualStream();
+        const server = new FakeServer()
+            .respond("GET", "/orgs/org_1/events", { status: 200, stream: firstOrg.stream })
+            .respond("GET", "/orgs/org_2/events", { status: 200, stream: secondOrg.stream })
+            .install();
+        const firstReceived: number[] = [];
+        const secondReceived: number[] = [];
+        const leaveFirst = subscribeOrgEventStream("org_1", {
+            delay: immediate,
+            onEvent: (item) => firstReceived.push(item.id),
+        });
+        const leaveSecond = subscribeOrgEventStream("org_2", {
+            delay: immediate,
+            onEvent: (item) => secondReceived.push(item.id),
+        });
+
+        await waitForCondition(
+            () =>
+                server.callsFor("GET", "/orgs/org_1/events").length === 1 &&
+                server.callsFor("GET", "/orgs/org_2/events").length === 1,
+        );
+        let lateOpened = false;
+        const lateReceived: number[] = [];
+        const leaveLate = subscribeOrgEventStream("org_1", {
+            delay: immediate,
+            onOpen: () => {
+                lateOpened = true;
+            },
+            onEvent: (item) => lateReceived.push(item.id),
+        });
+        await waitForCondition(() => lateOpened);
+        expect(server.callsFor("GET", "/orgs/org_1/events")).toHaveLength(1);
+
+        firstOrg.push(messageFrame(1, "conv_a"));
+        await waitForCondition(() => firstReceived.length === 1 && lateReceived.length === 1);
+        expect(secondReceived).toEqual([]);
+
+        leaveFirst();
+        expect(firstOrg.cancelled()).toBe(false);
+        leaveLate();
+        await waitForCondition(() => firstOrg.cancelled());
+        expect(secondOrg.cancelled()).toBe(false);
+        leaveSecond();
+        await waitForCondition(() => secondOrg.cancelled());
+    });
+
+    it("reports a terminal failure to every subscriber", async () => {
+        const server = new FakeServer()
+            .respond("GET", "/events", {
+                status: 401,
+                body: { code: "unauthorized", message: "no" },
+            })
+            .install();
+        const failures: unknown[] = [];
+        const leaveFirst = subscribeOrgEventStream("org_1", {
+            delay: immediate,
+            onEvent: () => undefined,
+            onFailure: (error) => failures.push(error),
+        });
+        const leaveSecond = subscribeOrgEventStream("org_1", {
+            delay: immediate,
+            onEvent: () => undefined,
+            onFailure: (error) => failures.push(error),
+        });
+
+        await waitForCondition(() => failures.length === 2);
+        expect(failures[0]).toBeInstanceOf(ApiError);
+        expect(server.callsFor("GET", "/events")).toHaveLength(1);
+        leaveFirst();
+        leaveSecond();
+    });
+});
+
+function sourcePush(source: ManualStream, id: number): void {
+    source.push(messageFrame(id, "conv_a"));
+}
