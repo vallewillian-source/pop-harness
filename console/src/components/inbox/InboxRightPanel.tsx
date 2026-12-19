@@ -24,6 +24,7 @@ import { AssistantPanel, type AssistantPanelProps } from "../assistant";
 import {
     conversationName,
     ownerKind,
+    refreshInboxDepartments,
     sameActor,
     useInboxConversationReferences,
     useMemberLineOwner,
@@ -210,6 +211,11 @@ export function InboxRightPanel({
     const refreshMembersOnOpen = () => {
         if (membersPending.current) return;
         loadMembers();
+    };
+
+    const refreshDepartmentOptionsOnOpen = () => {
+        refreshMembersOnOpen();
+        refreshInboxDepartments(orgId);
     };
 
     const assigneeOptions = useMemo(() => {
@@ -425,8 +431,8 @@ export function InboxRightPanel({
                                     <SofaSelect
                                         value={conversation.target_department_id ?? ""}
                                         disabled={busy || !abilities.canTakeover}
-                                        onFocus={refreshMembersOnOpen}
-                                        onPointerDown={refreshMembersOnOpen}
+                                        onFocus={refreshDepartmentOptionsOnOpen}
+                                        onPointerDown={refreshDepartmentOptionsOnOpen}
                                         onChange={(event) => {
                                             const next = event.target.value;
                                             if (next !== (conversation.target_department_id ?? "")) {
