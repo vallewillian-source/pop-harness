@@ -268,12 +268,34 @@ export function writeLastOrgId(orgId: string): void {
     }
 }
 
+function orgIdFromRoute(current: Session): string | null {
+    const location = globalThis.location as { pathname?: unknown } | undefined;
+    const pathname = typeof location?.pathname === "string" ? location.pathname : "";
+    const segments = pathname.split("/").filter(Boolean);
+    if (segments[0] !== "orgs" || segments[1] === undefined) return null;
+    let candidate = segments[1];
+    try {
+        candidate = decodeURIComponent(candidate);
+    } catch {
+        candidate = segments[1];
+    }
+    const matched = current.orgs.find(
+        (org) => org.id === candidate || org.external_tenant_id === candidate,
+    );
+    return matched?.id ?? null;
+}
+
 function signOutOrgId(current: Session): string | null {
-    const stored = readLastOrgId();
-    if (stored !== null && current.orgs.some((org) => org.id === stored)) return stored;
-    const tenant = readActiveTenant() ?? decodeTokenOrgId(current.token);
+    const route = orgIdFromRoute(current);
+    if (route !== null) return route;
+    const tenant = readActiveTenant();
     if (tenant !== null) {
         const active = findActiveOrg(current.orgs, tenant);
+        if (active !== undefined) return active.id;
+    }
+    const tokenOrg = decodeTokenOrgId(current.token);
+    if (tokenOrg !== null) {
+        const active = findActiveOrg(current.orgs, tokenOrg);
         if (active !== undefined) return active.id;
     }
     if (current.orgs.length === 1) return current.orgs[0]?.id ?? null;
@@ -310,6 +332,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const renewRef = useRef<Promise<string | null> | null>(null);
     const navigationPendingRef = useRef(false);
     const signOutCleanupRef = useRef<Promise<void> | null>(null);
+    const sessionGenerationRef = useRef(0);
 
     useEffect(() => {
         sessionRef.current = session;
@@ -319,10 +342,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const current = sessionRef.current;
         if (current === null && signOutCleanupRef.current !== null) return;
         const token = getToken();
-        if (current !== null && current.kind === "human" && token !== null) {
-            void logoutHumanSession(token);
-        }
+        const human = current !== null && current.kind === "human";
         const orgId = current === null ? null : signOutOrgId(current);
+        sessionGenerationRef.current += 1;
+        const generation = sessionGenerationRef.current;
         clearAvatarCache();
         saveToTab(null);
         clearActiveTenant();
@@ -330,13 +353,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         navigationPendingRef.current = false;
         sessionRef.current = null;
         setSession(null);
-        if (orgId === null) {
-            setToken(null);
-            return;
-        }
-        const cleanup = removePushSubscriptionForSignOut(orgId)
+        const removal =
+            orgId !== null && token !== null
+                ? removePushSubscriptionForSignOut(orgId, { token })
+                : Promise.resolve(false);
+        const cleanup = removal
             .catch(() => false)
             .then(() => {
+                if (sessionGenerationRef.current !== generation) return;
+                if (human && token !== null) void logoutHumanSession(token);
                 if (getToken() === token) setToken(null);
             });
         signOutCleanupRef.current = cleanup;
@@ -422,6 +447,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
                 const step = await refreshForTabStep();
                 if (step.navigated) return null;
                 navigationPendingRef.current = false;
+                sessionGenerationRef.current += 1;
                 setToken(step.auth.access_token);
                 setSession((current) => {
                     if (current === null || current.kind !== "human") return current;
@@ -453,6 +479,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (!clean) {
             throw new ApiError(400, "empty_token", translate("login.emptyToken"));
         }
+        sessionGenerationRef.current += 1;
         setToken(clean);
         clearAvatarCache();
         clearActiveTenant();
@@ -473,6 +500,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }, []);
 
     const adoptHuman = useCallback(async (auth: HumanAuth) => {
+        sessionGenerationRef.current += 1;
         setToken(auth.access_token);
         clearAvatarCache();
         clearActiveTenant();
@@ -636,6 +664,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
                 if (!alive.current) return;
                 if (sessionRef.current !== null) return;
                 if (step.navigated) return;
+                sessionGenerationRef.current += 1;
                 setToken(step.auth.access_token);
                 const orgs = await loadOrgs();
                 if (!alive.current || sessionRef.current !== null) return;

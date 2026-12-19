@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "../api/client";
+import { ApiError, setToken } from "../api/client";
 import { base64UrlToBytes } from "../api/push";
 import { FakeServer, apiError } from "../testing/server";
 import {
     classifyRegistrationError,
-    currentPushEndpoint,
-    existingServiceWorkerRegistration,
+    readCurrentPushEndpoint,
+    readServiceWorkerRegistration,
     reconcilePushRegistration,
     registerForPush,
     removePushRegistration,
@@ -48,10 +48,13 @@ function fakeRegistration(
     existing: FakeSubscription | null,
     subscribeResult: FakeSubscription | (() => FakeSubscription),
 ) {
-    const subscribe = vi.fn(async () =>
-        typeof subscribeResult === "function" ? subscribeResult() : subscribeResult,
-    );
-    const getSubscription = vi.fn(async () => existing);
+    let current = existing;
+    const subscribe = vi.fn(async () => {
+        const result = typeof subscribeResult === "function" ? subscribeResult() : subscribeResult;
+        current = result;
+        return result;
+    });
+    const getSubscription = vi.fn(async () => current);
     const registration = {
         pushManager: { subscribe, getSubscription },
     } as unknown as ServiceWorkerRegistration;
@@ -513,6 +516,37 @@ describe("removePushRegistration", () => {
         expect(outcome).toEqual({ ok: false, reason: "network" });
         expect(existing.unsubscribe).not.toHaveBeenCalled();
     });
+
+    it("reports an error instead of absence when the service worker read rejects", async () => {
+        const container = {
+            getRegistration: vi.fn(async () => {
+                throw new Error("read failed");
+            }),
+        } as unknown as ServiceWorkerContainer;
+        const server = new FakeServer().install();
+
+        const outcome = await removePushRegistration(ORG, { serviceWorker: container });
+
+        expect(outcome).toEqual({ ok: false, reason: "push-service-unavailable" });
+        expect(server.calls).toHaveLength(0);
+    });
+
+    it("reports an error instead of absence when the subscription read rejects", async () => {
+        const registration = {
+            pushManager: {
+                getSubscription: vi.fn(async () => {
+                    throw new Error("read failed");
+                }),
+            },
+        } as unknown as ServiceWorkerRegistration;
+        const { container } = fakeContainer(registration);
+        const server = new FakeServer().install();
+
+        const outcome = await removePushRegistration(ORG, { serviceWorker: container });
+
+        expect(outcome).toEqual({ ok: false, reason: "push-service-unavailable" });
+        expect(server.calls).toHaveLength(0);
+    });
 });
 
 describe("removePushSubscriptionForSignOut", () => {
@@ -525,12 +559,12 @@ describe("removePushSubscriptionForSignOut", () => {
             ["install"]();
 
         await expect(
-            removePushSubscriptionForSignOut(ORG, { serviceWorker: container }),
+            removePushSubscriptionForSignOut(ORG, { serviceWorker: container, token: "outgoing-token" }),
         ).resolves.toBe(true);
         expect(existing.unsubscribe).not.toHaveBeenCalled();
-        expect(server.callsFor("POST", "/push/subscriptions/remove")[0]?.body).toEqual({
-            endpoint: ENDPOINT,
-        });
+        const [call] = server.callsFor("POST", "/push/subscriptions/remove");
+        expect(call?.body).toEqual({ endpoint: ENDPOINT });
+        expect(call?.headers["authorization"]).toBe("Bearer outgoing-token");
     });
 
     it("resolves false when there is no subscription or the budget runs out", async () => {
@@ -545,13 +579,50 @@ describe("removePushSubscriptionForSignOut", () => {
             getRegistration: vi.fn(() => new Promise<ServiceWorkerRegistration | undefined>(() => undefined)),
         } as unknown as ServiceWorkerContainer;
         await expect(
-            removePushSubscriptionForSignOut(ORG, { serviceWorker: hanging, budgetMs: 20 }),
+            removePushSubscriptionForSignOut(ORG, {
+                serviceWorker: hanging,
+                budgetMs: 20,
+                token: "budget-token",
+            }),
         ).resolves.toBe(false);
     });
 
-    it("resolves false for a missing organization", async () => {
+    it("binds the removal to the token active when the cleanup starts", async () => {
+        setToken("original-token");
+        try {
+            const existing = browserSubscription();
+            const { registration } = fakeRegistration(existing, existing);
+            let releaseRead: () => void = () => undefined;
+            const readGate = new Promise<ServiceWorkerRegistration>((resolve) => {
+                releaseRead = () => resolve(registration);
+            });
+            const container = {
+                getRegistration: vi.fn(async () => await readGate),
+            } as unknown as ServiceWorkerContainer;
+            const server = new FakeServer()
+                .respond("POST", "/push/subscriptions/remove", { status: 204 })
+                ["install"]();
+            const cleanup = removePushSubscriptionForSignOut(ORG, { serviceWorker: container });
+            setToken("replacement-token");
+            releaseRead();
+            await expect(cleanup).resolves.toBe(true);
+            const [call] = server.callsFor("POST", "/push/subscriptions/remove");
+            expect(call?.headers["authorization"]).toBe("Bearer original-token");
+        } finally {
+            setToken(null);
+        }
+    });
+
+    it("resolves false for a missing organization or a missing token", async () => {
+        const existing = browserSubscription();
+        const { registration } = fakeRegistration(existing, existing);
+        const { container } = fakeContainer(registration);
+        new FakeServer().install();
         await expect(removePushSubscriptionForSignOut(null)).resolves.toBe(false);
         await expect(removePushSubscriptionForSignOut("")).resolves.toBe(false);
+        await expect(
+            removePushSubscriptionForSignOut(ORG, { serviceWorker: container, token: null }),
+        ).resolves.toBe(false);
     });
 });
 
@@ -583,9 +654,151 @@ describe("service worker helpers", () => {
         const { registration } = fakeRegistration(existing, existing);
         const { container } = fakeContainer(registration);
 
-        await expect(existingServiceWorkerRegistration(container)).resolves.toBe(registration);
-        await expect(currentPushEndpoint(container)).resolves.toBe(ENDPOINT);
-        await expect(existingServiceWorkerRegistration(undefined)).resolves.toBeNull();
-        await expect(currentPushEndpoint(undefined)).resolves.toBeNull();
+        await expect(readServiceWorkerRegistration(container)).resolves.toEqual({
+            status: "found",
+            registration,
+        });
+        await expect(readCurrentPushEndpoint(container)).resolves.toEqual({
+            status: "found",
+            endpoint: ENDPOINT,
+            subscription: existing,
+        });
+        await expect(readServiceWorkerRegistration(undefined)).resolves.toEqual({
+            status: "absent",
+        });
+        await expect(readCurrentPushEndpoint(undefined)).resolves.toEqual({
+            status: "absent",
+        });
+    });
+
+    it("distinguishes read errors from absence", async () => {
+        const failingRegistration = {
+            getRegistration: vi.fn(async () => {
+                throw new Error("registration lookup failed");
+            }),
+        } as unknown as ServiceWorkerContainer;
+        await expect(readServiceWorkerRegistration(failingRegistration)).resolves.toMatchObject({
+            status: "error",
+        });
+
+        const registration = {
+            pushManager: {
+                getSubscription: vi.fn(async () => {
+                    throw new Error("subscription lookup failed");
+                }),
+            },
+        } as unknown as ServiceWorkerRegistration;
+        const container = fakeContainer(registration).container;
+        await expect(readCurrentPushEndpoint(container)).resolves.toMatchObject({
+            status: "error",
+        });
+    });
+});
+
+describe("stale write cancellation and serialization", () => {
+    it("cancels a reconcile when the preference turns off before the service worker is ready", async () => {
+        window.localStorage.setItem(notificationPreferenceKey(ORG), "on");
+        const created = browserSubscription();
+        const { registration, subscribe, getSubscription } = fakeRegistration(null, created);
+        let releaseReady: () => void = () => undefined;
+        const ready = new Promise<ServiceWorkerRegistration>((resolve) => {
+            releaseReady = () => resolve(registration);
+        });
+        const container = {
+            ready,
+            getRegistration: vi.fn(async () => registration),
+            register: vi.fn(),
+        } as unknown as ServiceWorkerContainer;
+        const server = new FakeServer();
+        keyRoute(server);
+        lookupRoute(server, { registered: true, id: "sub-1" });
+        upsertRoute(server);
+        server.install();
+
+        const pending = reconcilePushRegistration(ORG, {
+            permission: "granted",
+            serviceWorker: container,
+            hint: "chromium",
+        });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(server.callsFor("GET", "/push/key")).toHaveLength(1);
+        window.localStorage.setItem(notificationPreferenceKey(ORG), "off");
+        releaseReady();
+
+        await expect(pending).resolves.toEqual({ ok: false, reason: "cancelled" });
+        expect(subscribe).not.toHaveBeenCalled();
+        expect(getSubscription).not.toHaveBeenCalled();
+        expect(server.calls.map((call) => `${call.method} ${call.url}`)).toEqual([
+            `GET /admin/v1/orgs/${ORG}/push/key`,
+        ]);
+    });
+
+    it("serializes removal behind an in-flight upsert and suppresses the stale lookup", async () => {
+        window.localStorage.setItem(notificationPreferenceKey(ORG), "on");
+        const created = browserSubscription();
+        const { registration } = fakeRegistration(null, created);
+        const { container } = fakeContainer(registration);
+        const server = new FakeServer();
+        keyRoute(server);
+        lookupRoute(server, { registered: true, id: "sub-1" });
+        server.respond("POST", "/push/subscriptions", {
+            status: 201,
+            body: {
+                id: "sub-1",
+                org_id: ORG,
+                actor_id: "user:alice",
+                endpoint: ENDPOINT,
+                created_at: 1700000000000,
+            },
+        });
+        server.respond("POST", "/push/subscriptions/remove", { status: 204 });
+        server.install();
+        const innerFetch = globalThis.fetch;
+        let releaseUpsert: () => void = () => undefined;
+        let markUpsertStarted: () => void = () => undefined;
+        const upsertStarted = new Promise<void>((resolve) => {
+            markUpsertStarted = resolve;
+        });
+        const upsertGate = new Promise<void>((resolve) => {
+            releaseUpsert = resolve;
+        });
+        const order: string[] = [];
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+                const url =
+                    typeof input === "string"
+                        ? input
+                        : input instanceof URL
+                          ? input.toString()
+                          : input.url;
+                const method = (init?.method ?? "GET").toUpperCase();
+                order.push(`${method} ${url.split("/").pop()}`);
+                if (method === "POST" && url.endsWith(`/admin/v1/orgs/${ORG}/push/subscriptions`)) {
+                    markUpsertStarted();
+                    await upsertGate;
+                }
+                return innerFetch(input, init);
+            }),
+        );
+
+        const reconcilePromise = reconcilePushRegistration(ORG, {
+            permission: "granted",
+            serviceWorker: container,
+            hint: "chromium",
+        });
+        await upsertStarted;
+        window.localStorage.setItem(notificationPreferenceKey(ORG), "off");
+        const removePromise = removePushRegistration(ORG, {
+            serviceWorker: container,
+            hint: "chromium",
+        });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(order.filter((entry) => entry.endsWith(" remove"))).toHaveLength(0);
+        releaseUpsert();
+
+        await expect(reconcilePromise).resolves.toEqual({ ok: false, reason: "cancelled" });
+        await expect(removePromise).resolves.toEqual({ ok: true, removed: true });
+        expect(order).toEqual(["GET key", "POST subscriptions", "POST remove"]);
     });
 });

@@ -86,9 +86,9 @@ async function renewSession(): Promise<string | null> {
     return refreshing;
 }
 
-function authorization(headers: Headers): Headers {
-    if (currentToken !== null) {
-        headers.set("authorization", `Bearer ${currentToken}`);
+function authorization(headers: Headers, token: string | null = currentToken): Headers {
+    if (token !== null) {
+        headers.set("authorization", `Bearer ${token}`);
     } else {
         headers.delete("authorization");
     }
@@ -104,6 +104,7 @@ function networkMessage(error: unknown): string {
 
 export type RequestOptions = {
     "closeSession"?: boolean;
+    token?: string | null;
 };
 
 export async function request<T>(
@@ -117,11 +118,13 @@ export async function request<T>(
     }
     headers.set("accept", "application/json");
 
+    const boundToken = options.token !== undefined;
+    const authToken = boundToken ? (options.token ?? null) : currentToken;
     const send = async (): Promise<Response> => {
         try {
             return await fetch(`${BASE}${path}`, {
                 ...init,
-                headers: authorization(headers),
+                headers: authorization(headers, authToken),
             });
         } catch (error) {
             throw new ApiError(0, "network", networkMessage(error));
@@ -130,6 +133,7 @@ export async function request<T>(
 
     let response = await send();
     if (
+        !boundToken &&
         response.status === 401 &&
         (options["closeSession"] ?? true) &&
         currentToken !== null
@@ -146,7 +150,11 @@ export async function request<T>(
 
     const body = readBody(await response.text());
     if (!response.ok) {
-        throw responseError(response, body, options["closeSession"] ?? true);
+        throw responseError(
+            response,
+            body,
+            boundToken ? false : (options["closeSession"] ?? true),
+        );
     }
 
     return body as T;

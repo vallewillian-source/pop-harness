@@ -93,6 +93,9 @@ describe("tag and path", () => {
         expect(notificationPath(null)).toBe("/");
         expect(notificationPath("//evil.example/path")).toBe("/");
         expect(notificationPath("https://evil.example/path")).toBe("/");
+        expect(notificationPath("/\\outside.example/x")).toBe("/");
+        expect(notificationPath("/\\evil")).toBe("/");
+        expect(notificationPath("/\\console.example/path")).toBe("/");
         const sameOrigin = `${window.location.origin}/orgs/org-1/inbox/conv-1`;
         expect(notificationPath(sameOrigin)).toBe("/orgs/org-1/inbox/conv-1");
     });

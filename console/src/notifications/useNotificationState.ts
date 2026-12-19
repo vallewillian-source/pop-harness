@@ -16,8 +16,8 @@ import {
     type DeviceNotificationPreference,
 } from "./preferences";
 import {
-    currentPushEndpoint,
-    existingServiceWorkerRegistration,
+    readCurrentPushEndpoint,
+    readServiceWorkerRegistration,
     reconcilePushRegistration,
     registerForPush,
     removePushRegistration,
@@ -29,7 +29,8 @@ export type NotificationFailureReason =
     | RegistrationFailureReason
     | "denied"
     | "dismissed"
-    | "not_supported";
+    | "not_supported"
+    | "cancelled";
 
 export type EnableResult = {
     ok: boolean;
@@ -102,7 +103,13 @@ export function useNotificationState(
     optionsRef.current = options;
     const serverEnabledRef = useRef<boolean | null>(null);
     const pushUnavailableRef = useRef(false);
-    const reconcileFlightRef = useRef<{ org: string; promise: Promise<ReconcileOutcome> } | null>(null);
+    const generationRef = useRef(0);
+    const removalPendingRef = useRef<string | null>(null);
+    const reconcileFlightRef = useRef<{
+        org: string;
+        generation: number;
+        promise: Promise<ReconcileOutcome>;
+    } | null>(null);
     const [permission, setPermission] = useState<NotificationPermission>(() =>
         currentNotificationPermission(options.notification),
     );
@@ -115,6 +122,12 @@ export function useNotificationState(
     const [failure, setFailure] = useState<NotificationFailureReason | null>(null);
     const [busy, setBusy] = useState(false);
 
+    const bumpGeneration = useCallback((): number => {
+        generationRef.current += 1;
+        reconcileFlightRef.current = null;
+        return generationRef.current;
+    }, []);
+
     const applyServerEnabled = useCallback((value: boolean | null) => {
         serverEnabledRef.current = value;
         setServerEnabled(value);
@@ -126,8 +139,8 @@ export function useNotificationState(
     }, []);
 
     const reportOutcome = useCallback(
-        (org: string, outcome: ReconcileOutcome) => {
-            if (activeOrgRef.current !== org) return;
+        (org: string, generation: number, outcome: ReconcileOutcome) => {
+            if (activeOrgRef.current !== org || generationRef.current !== generation) return;
             if (outcome.ok) {
                 setRegistered(outcome.registered);
                 setFailure(null);
@@ -137,7 +150,7 @@ export function useNotificationState(
                 }
                 return;
             }
-            if (outcome.reason === "not-enabled") return;
+            if (outcome.reason === "not-enabled" || outcome.reason === "cancelled") return;
             setRegistered(false);
             setFailure(outcome.reason);
             if (outcome.reason === "server-disabled") applyServerEnabled(false);
@@ -147,23 +160,35 @@ export function useNotificationState(
     );
 
     const runReconcile = useCallback(
-        async (org: string): Promise<ReconcileOutcome> => {
+        async (org: string, generation: number): Promise<ReconcileOutcome> => {
+            if (generationRef.current !== generation || activeOrgRef.current !== org) {
+                return { ok: false, reason: "cancelled" };
+            }
             const currentFlight = reconcileFlightRef.current;
-            if (currentFlight !== null && currentFlight.org === org) {
+            if (
+                currentFlight !== null &&
+                currentFlight.org === org &&
+                currentFlight.generation === generation
+            ) {
                 return currentFlight.promise;
             }
             const opts = optionsRef.current;
+            const isCancelled = () =>
+                generationRef.current !== generation ||
+                activeOrgRef.current !== org ||
+                readNotificationPreference(org, opts.storage) !== "on";
             const promise = (async (): Promise<ReconcileOutcome> => {
                 const outcome = await reconcilePushRegistration(org, {
                     serviceWorker: opts.serviceWorker,
                     hint: detectCapability().hint,
                     storage: opts.storage,
                     notification: opts.notification,
+                    isCancelled,
                 });
-                reportOutcome(org, outcome);
+                reportOutcome(org, generation, outcome);
                 return outcome;
             })();
-            reconcileFlightRef.current = { org, promise };
+            reconcileFlightRef.current = { org, generation, promise };
             try {
                 return await promise;
             } finally {
@@ -175,9 +200,37 @@ export function useNotificationState(
         [reportOutcome],
     );
 
+    const runRemoval = useCallback(
+        async (
+            org: string,
+            generation: number,
+        ): Promise<{ ok: true; removed: boolean } | { ok: false; reason: RegistrationFailureReason }> => {
+            const opts = optionsRef.current;
+            const outcome = await removePushRegistration(org, {
+                serviceWorker: opts.serviceWorker,
+                hint: detectCapability().hint,
+            });
+            if (activeOrgRef.current !== org || generationRef.current !== generation) {
+                return outcome;
+            }
+            if (outcome.ok) {
+                removalPendingRef.current = null;
+                setRegistered(false);
+                setFailure(null);
+            } else {
+                removalPendingRef.current = org;
+                setFailure(outcome.reason);
+            }
+            return outcome;
+        },
+        [],
+    );
+
     useEffect(() => {
         activeOrgRef.current = orgId ?? null;
+        const generation = bumpGeneration();
         const opts = optionsRef.current;
+        setBusy(false);
         if (!orgId) {
             setPreference("unset");
             setPermission(currentNotificationPermission(opts.notification));
@@ -196,27 +249,36 @@ export function useNotificationState(
         applyPushUnavailable(false);
         applyServerEnabled(null);
         let cancelled = false;
+        const alive = () => !cancelled && activeOrgRef.current === orgId;
         const disposePermission = observeNotificationPermission(
             (next) => {
-                if (cancelled || activeOrgRef.current !== orgId) return;
+                if (!alive()) return;
                 setPermission(next);
                 if (
                     next === "granted" &&
                     readNotificationPreference(orgId, optionsRef.current.storage) === "on" &&
                     detectCapability(true).state === "push"
                 ) {
-                    void runReconcile(orgId);
+                    void runReconcile(orgId, generationRef.current);
                 }
             },
             { notifications: opts.notification, permissions: opts.permissions },
         );
         const onVisibility = () => {
-            if (cancelled || activeOrgRef.current !== orgId) return;
+            if (!alive()) return;
             if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-            if (readNotificationPreference(orgId, optionsRef.current.storage) !== "on") return;
+            const currentPreference = readNotificationPreference(
+                orgId,
+                optionsRef.current.storage,
+            );
+            if (currentPreference === "off" && removalPendingRef.current === orgId) {
+                void runRemoval(orgId, generationRef.current);
+                return;
+            }
+            if (currentPreference !== "on") return;
             if (currentNotificationPermission(optionsRef.current.notification) !== "granted") return;
             if (detectCapability(true).state !== "push") return;
-            void runReconcile(orgId);
+            void runReconcile(orgId, generationRef.current);
         };
         if (typeof document !== "undefined") {
             document.addEventListener("visibilitychange", onVisibility);
@@ -227,29 +289,42 @@ export function useNotificationState(
         if (!willReconcile && browserCanPush) {
             fetchPushKey(orgId)
                 .then((key) => {
-                    if (cancelled || activeOrgRef.current !== orgId) return;
+                    if (!alive()) return;
                     applyServerEnabled(key.enabled && key.public_key !== null && key.public_key !== "");
                 })
                 .catch(() => undefined);
         }
         if (willReconcile) {
-            void runReconcile(orgId);
+            void runReconcile(orgId, generation);
+        } else if (initialPreference === "off" && removalPendingRef.current === orgId) {
+            void runRemoval(orgId, generationRef.current);
         }
         return () => {
             cancelled = true;
+            generationRef.current += 1;
+            reconcileFlightRef.current = null;
             disposePermission();
             if (typeof document !== "undefined") {
                 document.removeEventListener("visibilitychange", onVisibility);
             }
         };
-    }, [orgId, applyPushUnavailable, applyServerEnabled, runReconcile]);
+    }, [orgId, bumpGeneration, applyPushUnavailable, applyServerEnabled, runReconcile, runRemoval]);
 
     const reconcile = useCallback(async (): Promise<ReconcileOutcome> => {
         const org = activeOrgRef.current;
         if (!org) return { ok: false, reason: "not-enabled" };
         setPermission(currentNotificationPermission(optionsRef.current.notification));
-        return runReconcile(org);
-    }, [runReconcile]);
+        const generation = generationRef.current;
+        const preference = readNotificationPreference(org, optionsRef.current.storage);
+        if (preference === "off" && removalPendingRef.current === org) {
+            const outcome = await runRemoval(org, generation);
+            if (outcome.ok) {
+                return { ok: true, endpoint: "", id: null, registered: false };
+            }
+            return outcome;
+        }
+        return runReconcile(org, generation);
+    }, [runReconcile, runRemoval]);
 
     const enable = useCallback(async (): Promise<EnableResult> => {
         const org = activeOrgRef.current;
@@ -267,8 +342,10 @@ export function useNotificationState(
                 hint,
             };
         }
+        const generation = bumpGeneration();
         if (capabilityBefore.state === "desktop-app") {
             writeNotificationPreference(org, "on", opts.storage);
+            removalPendingRef.current = null;
             setPreference("on");
             setFailure(null);
             return {
@@ -290,12 +367,12 @@ export function useNotificationState(
         }
         const pendingPermission = requestNotificationPermission(opts.notification);
         const nextPermission = await pendingPermission;
-        if (activeOrgRef.current !== org) {
+        if (activeOrgRef.current !== org || generationRef.current !== generation) {
             return {
                 ok: false,
                 state: capabilityBefore.state,
                 registered: false,
-                reason: "dismissed",
+                reason: "cancelled",
                 hint,
             };
         }
@@ -312,6 +389,7 @@ export function useNotificationState(
             };
         }
         writeNotificationPreference(org, "on", opts.storage);
+        removalPendingRef.current = null;
         setPreference("on");
         setFailure(null);
         if (capabilityBefore.state === "page-only") {
@@ -327,18 +405,27 @@ export function useNotificationState(
         }
         setBusy(true);
         try {
+            const isCancelled = () =>
+                generationRef.current !== generation ||
+                activeOrgRef.current !== org ||
+                readNotificationPreference(org, opts.storage) !== "on";
             const outcome = await registerForPush(org, {
                 serviceWorker: opts.serviceWorker,
                 hint,
                 storage: opts.storage,
                 notification: opts.notification,
+                isCancelled,
             });
-            if (activeOrgRef.current !== org) {
+            if (
+                activeOrgRef.current !== org ||
+                generationRef.current !== generation ||
+                (!outcome.ok && outcome.reason === "cancelled")
+            ) {
                 return {
                     ok: false,
                     state: capabilityBefore.state,
                     registered: false,
-                    reason: "dismissed",
+                    reason: "cancelled",
                     hint,
                 };
             }
@@ -385,18 +472,20 @@ export function useNotificationState(
                 hint: outcome.hint ?? hint,
             };
         } finally {
-            setBusy(false);
+            if (activeOrgRef.current === org && generationRef.current === generation) {
+                setBusy(false);
+            }
         }
-    }, [applyPushUnavailable, applyServerEnabled]);
+    }, [applyPushUnavailable, applyServerEnabled, bumpGeneration]);
 
     const disable = useCallback(async (): Promise<DisableResult> => {
         const org = activeOrgRef.current;
         const opts = optionsRef.current;
         if (!org) return { ok: false, removed: false, reason: "not_supported" };
+        const generation = bumpGeneration();
         writeNotificationPreference(org, "off", opts.storage);
         setPreference("off");
         setRegistered(false);
-        setFailure(null);
         const capability = detectCapability(
             serverEnabledRef.current !== false && !pushUnavailableRef.current,
         );
@@ -405,30 +494,22 @@ export function useNotificationState(
             capability.state === "insecure" ||
             capability.state === "unsupported"
         ) {
+            removalPendingRef.current = null;
+            setFailure(null);
             return { ok: true, removed: false, reason: null };
         }
-        const outcome = await removePushRegistration(org, {
-            serviceWorker: opts.serviceWorker,
-            hint: capability.hint,
-        });
-        if (activeOrgRef.current !== org) {
-            return {
-                ok: outcome.ok,
-                removed: outcome.ok ? outcome.removed : false,
-                reason: outcome.ok ? null : outcome.reason,
-            };
+        const outcome = await runRemoval(org, generation);
+        if (outcome.ok) {
+            return { ok: true, removed: outcome.removed, reason: null };
         }
-        if (!outcome.ok) {
-            setFailure(outcome.reason);
-            return { ok: false, removed: false, reason: outcome.reason };
-        }
-        return { ok: true, removed: outcome.removed, reason: null };
-    }, []);
+        return { ok: false, removed: false, reason: outcome.reason };
+    }, [bumpGeneration, runRemoval]);
 
     const sendTest = useCallback(
         async (copy?: TestNotificationCopy): Promise<TestNotificationResult> => {
             const org = activeOrgRef.current;
             const opts = optionsRef.current;
+            const generation = generationRef.current;
             const capability = detectCapability(
                 serverEnabledRef.current !== false && !pushUnavailableRef.current,
             );
@@ -455,9 +536,8 @@ export function useNotificationState(
                     if (bridge !== null) environment.bridge = bridge;
                 }
                 if (environment.registration === undefined) {
-                    environment.registration = await existingServiceWorkerRegistration(
-                        opts.serviceWorker,
-                    );
+                    const read = await readServiceWorkerRegistration(opts.serviceWorker);
+                    if (read.status === "found") environment.registration = read.registration;
                 }
                 const presented = await presentNotification(
                     {
@@ -480,10 +560,16 @@ export function useNotificationState(
                 };
             };
             if (capability.state === "push") {
-                const endpoint = await currentPushEndpoint(opts.serviceWorker);
-                if (endpoint !== null) {
+                const read = await readCurrentPushEndpoint(opts.serviceWorker);
+                if (activeOrgRef.current !== org || generationRef.current !== generation) {
+                    return { ok: false, channel: "none", status: null, reason: "unavailable" };
+                }
+                if (read.status === "error") {
+                    return { ok: false, channel: "push", status: null, reason: "unavailable" };
+                }
+                if (read.status === "found") {
                     try {
-                        const result = await sendTestPush(org, endpoint);
+                        const result = await sendTestPush(org, read.endpoint);
                         return {
                             ok: result.delivered,
                             channel: "push",
@@ -493,7 +579,12 @@ export function useNotificationState(
                     } catch (error) {
                         if (error instanceof ApiError) {
                             if (error.status === 503 || error.code === "push_disabled") {
-                                applyServerEnabled(false);
+                                if (
+                                    activeOrgRef.current === org &&
+                                    generationRef.current === generation
+                                ) {
+                                    applyServerEnabled(false);
+                                }
                                 return {
                                     ok: false,
                                     channel: "push",

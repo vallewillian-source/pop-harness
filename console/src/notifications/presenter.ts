@@ -85,13 +85,15 @@ export function notificationTag(
 
 export function notificationPath(url?: string | null): string {
     if (typeof url !== "string" || url === "") return "/";
-    if (url.startsWith("/") && !url.startsWith("//")) return url;
+    const origin = globalThis.location?.origin ?? "http://localhost";
     try {
-        const origin = globalThis.location?.origin ?? "http://localhost";
         const parsed = new URL(url, origin);
         if (parsed.origin !== origin) return "/";
         const path = `${parsed.pathname}${parsed.search}${parsed.hash}`;
-        return path.startsWith("/") && !path.startsWith("//") ? path : "/";
+        if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
+            return "/";
+        }
+        return path;
     } catch {
         return "/";
     }

@@ -28,6 +28,8 @@ type BrowserOptions = {
     userAgent?: string;
     brave?: boolean;
     subscribeError?: unknown;
+    holdReady?: boolean;
+    existingSubscription?: boolean;
 };
 
 type ShownNotification = {
@@ -80,12 +82,6 @@ function setupBrowser(options: BrowserOptions = {}) {
         }
     }
     const unsubscribe = vi.fn(async () => true);
-    let current: {
-        endpoint: string;
-        options: { applicationServerKey: ArrayBuffer };
-        unsubscribe: ReturnType<typeof vi.fn>;
-        toJSON: () => unknown;
-    } | null = null;
     const makeSubscription = () => ({
         endpoint: ENDPOINT,
         options: { applicationServerKey: base64UrlToBytes(VAPID_PUBLIC).buffer },
@@ -95,6 +91,12 @@ function setupBrowser(options: BrowserOptions = {}) {
             keys: { p256dh: "p256dh-value", auth: "auth-value" },
         }),
     });
+    let current: {
+        endpoint: string;
+        options: { applicationServerKey: ArrayBuffer };
+        unsubscribe: ReturnType<typeof vi.fn>;
+        toJSON: () => unknown;
+    } | null = options.existingSubscription ? makeSubscription() : null;
     const subscribe = vi.fn(async () => {
         if (options.subscribeError !== undefined) throw options.subscribeError;
         current = makeSubscription();
@@ -106,8 +108,14 @@ function setupBrowser(options: BrowserOptions = {}) {
     } as unknown as ServiceWorkerRegistration;
     const getRegistration = vi.fn(async () => registration);
     const register = vi.fn(async () => registration);
+    let releaseReady: () => void = () => undefined;
+    const ready = options.holdReady
+        ? new Promise<ServiceWorkerRegistration>((resolve) => {
+              releaseReady = () => resolve(registration);
+          })
+        : Promise.resolve(registration);
     const serviceWorker = {
-        ready: Promise.resolve(registration),
+        ready,
         getRegistration,
         register,
     };
@@ -135,6 +143,7 @@ function setupBrowser(options: BrowserOptions = {}) {
         getRegistration,
         register,
         serviceWorker,
+        releaseReady: () => releaseReady(),
         setPermission(value: NotificationPermission) {
             permission = value;
         },
@@ -150,6 +159,7 @@ function pushServer(
         keyEnabled?: boolean;
         registered?: boolean;
         upsertStatus?: number;
+        testStatus?: number;
         testResponse?: { delivered: boolean; status: number | null; reason: string };
     } = {},
 ) {
@@ -169,10 +179,17 @@ function pushServer(
                 : { registered: true, id: "sub-1" },
     });
     server.respond("POST", "/push/subscriptions/remove", { status: 204 });
-    server.respond("POST", "/push/test", {
-        status: 200,
-        body: options.testResponse ?? { delivered: true, status: 201, reason: "ok" },
-    });
+    if (options.testStatus !== undefined && options.testStatus >= 400) {
+        server.respond("POST", "/push/test", {
+            status: options.testStatus,
+            body: { code: "push_disabled", message: "off" },
+        });
+    } else {
+        server.respond("POST", "/push/test", {
+            status: 200,
+            body: options.testResponse ?? { delivered: true, status: 201, reason: "ok" },
+        });
+    }
     if (options.upsertStatus !== undefined && options.upsertStatus >= 400) {
         server.respond("POST", "/push/subscriptions", {
             status: options.upsertStatus,
@@ -719,5 +736,186 @@ describe("sendTest", () => {
             url: "/",
             silent: false,
         });
+    });
+});
+
+describe("stale and failing asynchronous operations", () => {
+    it("does not write after disable while a reconcile waits for the service worker", async () => {
+        window.localStorage.setItem(notificationPreferenceKey(ORG), "on");
+        const browser = setupBrowser({
+            permission: "granted",
+            holdReady: true,
+            existingSubscription: true,
+        });
+        const server = pushServer();
+        const { result } = renderHook(() => useNotificationState(ORG));
+        await waitFor(() => expect(server.callsFor("GET", "/push/key")).toHaveLength(1));
+        let disableOutcome: unknown;
+        await act(async () => {
+            disableOutcome = await result.current.disable();
+        });
+        expect(disableOutcome).toEqual({ ok: true, removed: true, reason: null });
+        const afterDisable = server.calls.map((call) => `${call.method} ${call.url}`);
+        expect(afterDisable).toEqual([
+            `GET /admin/v1/orgs/${ORG}/push/key`,
+            `POST /admin/v1/orgs/${ORG}/push/subscriptions/remove`,
+        ]);
+        await act(async () => {
+            browser.releaseReady();
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        expect(server.calls.map((call) => `${call.method} ${call.url}`)).toEqual(afterDisable);
+        expect(browser.subscribe).not.toHaveBeenCalled();
+        expect(callsEnding(server, "POST", "/push/subscriptions")).toHaveLength(0);
+        expect(result.current.preference).toBe("off");
+        expect(result.current.registered).toBe(false);
+        expect(result.current.failure).toBeNull();
+    });
+
+    it("cancels the previous organization reconcile after an organization switch", async () => {
+        window.localStorage.setItem(notificationPreferenceKey("org_1"), "on");
+        window.localStorage.setItem(notificationPreferenceKey("org_2"), "on");
+        const browser = setupBrowser({ permission: "granted", holdReady: true });
+        const server = pushServer();
+        const { result, rerender } = renderHook(
+            ({ org }: { org: string | null }) => useNotificationState(org),
+            { initialProps: { org: "org_1" as string | null } },
+        );
+        await waitFor(() =>
+            expect(server.callsFor("GET", "/orgs/org_1/push/key")).toHaveLength(1),
+        );
+        rerender({ org: "org_2" });
+        await waitFor(() =>
+            expect(server.callsFor("GET", "/orgs/org_2/push/key")).toHaveLength(1),
+        );
+        await act(async () => {
+            browser.releaseReady();
+        });
+        await waitFor(() => expect(result.current.registered).toBe(true));
+        await waitFor(() =>
+            expect(callsEnding(server, "POST", "/push/subscriptions/lookup").filter((call) =>
+                call.url.includes("/orgs/org_2/"),
+            )).toHaveLength(1),
+        );
+        const upserts = callsEnding(server, "POST", "/push/subscriptions");
+        expect(upserts.filter((call) => call.url.includes("/orgs/org_1/"))).toHaveLength(0);
+        expect(upserts.filter((call) => call.url.includes("/orgs/org_2/"))).toHaveLength(1);
+        const lookups = callsEnding(server, "POST", "/push/subscriptions/lookup");
+        expect(lookups.filter((call) => call.url.includes("/orgs/org_1/"))).toHaveLength(0);
+        expect(result.current.serverEnabled).toBe(true);
+    });
+
+    it("keeps a removal read failure from the service worker until a retry removes the row", async () => {
+        window.localStorage.setItem(notificationPreferenceKey(ORG), "on");
+        const browser = setupBrowser({ permission: "granted" });
+        const server = pushServer();
+        const { result } = renderHook(() => useNotificationState(ORG));
+        await waitFor(() => expect(result.current.registered).toBe(true));
+        browser.getRegistration.mockRejectedValueOnce(new Error("registration read failed"));
+        let outcome: unknown;
+        await act(async () => {
+            outcome = await result.current.disable();
+        });
+        expect(outcome).toEqual({
+            ok: false,
+            removed: false,
+            reason: "push-service-unavailable",
+        });
+        expect(result.current.preference).toBe("off");
+        expect(result.current.failure).toBe("push-service-unavailable");
+        expect(callsEnding(server, "POST", "/push/subscriptions/remove")).toHaveLength(0);
+        await act(async () => {
+            document.dispatchEvent(new Event("visibilitychange"));
+        });
+        await waitFor(() =>
+            expect(callsEnding(server, "POST", "/push/subscriptions/remove")).toHaveLength(1),
+        );
+        await waitFor(() => expect(result.current.failure).toBeNull());
+        expect(result.current.registered).toBe(false);
+    });
+
+    it("keeps a removal read failure from the subscription until reconcile retries", async () => {
+        window.localStorage.setItem(notificationPreferenceKey(ORG), "on");
+        const browser = setupBrowser({ permission: "granted" });
+        const server = pushServer();
+        const { result } = renderHook(() => useNotificationState(ORG));
+        await waitFor(() => expect(result.current.registered).toBe(true));
+        browser.getSubscription.mockRejectedValueOnce(new Error("subscription read failed"));
+        let outcome: unknown;
+        await act(async () => {
+            outcome = await result.current.disable();
+        });
+        expect(outcome).toEqual({
+            ok: false,
+            removed: false,
+            reason: "push-service-unavailable",
+        });
+        expect(result.current.preference).toBe("off");
+        expect(result.current.failure).toBe("push-service-unavailable");
+        expect(callsEnding(server, "POST", "/push/subscriptions/remove")).toHaveLength(0);
+        let reconciled: unknown;
+        await act(async () => {
+            reconciled = await result.current.reconcile();
+        });
+        expect(reconciled).toEqual({ ok: true, endpoint: "", id: null, registered: false });
+        expect(result.current.failure).toBeNull();
+        expect(callsEnding(server, "POST", "/push/subscriptions/remove")).toHaveLength(1);
+    });
+
+    it("does not let a late test push 503 mutate the next organization state", async () => {
+        window.localStorage.setItem(notificationPreferenceKey(ORG), "on");
+        const browser = setupBrowser({ permission: "granted" });
+        pushServer({ testStatus: 503 });
+        const innerFetch = globalThis.fetch;
+        let releaseTest: () => void = () => undefined;
+        let markTestStarted: () => void = () => undefined;
+        const testStarted = new Promise<void>((resolve) => {
+            markTestStarted = resolve;
+        });
+        const testGate = new Promise<void>((resolve) => {
+            releaseTest = resolve;
+        });
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+                const url =
+                    typeof input === "string"
+                        ? input
+                        : input instanceof URL
+                          ? input.toString()
+                          : input.url;
+                const method = (init?.method ?? "GET").toUpperCase();
+                if (method === "POST" && url.endsWith("/push/test")) {
+                    markTestStarted();
+                    await testGate;
+                }
+                return innerFetch(input, init);
+            }),
+        );
+        const { result, rerender } = renderHook(
+            ({ org }: { org: string | null }) => useNotificationState(org),
+            { initialProps: { org: ORG as string | null } },
+        );
+        await waitFor(() => expect(result.current.registered).toBe(true));
+        let testPromise: Promise<unknown> = Promise.resolve();
+        act(() => {
+            testPromise = result.current.sendTest({ title: "Test", body: "Body" });
+        });
+        await testStarted;
+        rerender({ org: "org_2" });
+        await waitFor(() => expect(result.current.serverEnabled).toBe(true));
+        expect(result.current.state).toBe("push");
+        releaseTest();
+        await act(async () => {
+            expect(await testPromise).toEqual({
+                ok: false,
+                channel: "push",
+                status: 503,
+                reason: "server_disabled",
+            });
+        });
+        expect(result.current.serverEnabled).toBe(true);
+        expect(result.current.state).toBe("push");
+        expect(browser.subscribe).toHaveBeenCalledOnce();
     });
 });

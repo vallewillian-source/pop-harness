@@ -1,4 +1,4 @@
-import { ApiError } from "../api/client";
+import { ApiError, getToken } from "../api/client";
 import {
     base64UrlToBytes,
     fetchPushKey,
@@ -27,7 +27,8 @@ export type RegistrationFailureReason =
 
 export type RegistrationOutcome =
     | { ok: true; endpoint: string; id: string | null; registered: boolean }
-    | { ok: false; reason: RegistrationFailureReason; hint?: BrowserHint };
+    | { ok: false; reason: RegistrationFailureReason; hint?: BrowserHint }
+    | { ok: false; reason: "cancelled" };
 
 export type ReconcileOutcome =
     | RegistrationOutcome
@@ -37,6 +38,16 @@ export type RemoveOutcome =
     | { ok: true; removed: boolean }
     | { ok: false; reason: RegistrationFailureReason };
 
+export type ServiceWorkerRead =
+    | { status: "found"; registration: ServiceWorkerRegistration }
+    | { status: "absent" }
+    | { status: "error"; error: unknown };
+
+export type PushEndpointRead =
+    | { status: "found"; endpoint: string; subscription: PushSubscription }
+    | { status: "absent" }
+    | { status: "error"; error: unknown };
+
 export type RegistrationOptions = {
     serviceWorker?: ServiceWorkerContainer;
     hint?: BrowserHint;
@@ -44,7 +55,42 @@ export type RegistrationOptions = {
     permission?: NotificationPermission;
     notification?: NotificationPermissionSource | null;
     readyTimeoutMs?: number;
+    isCancelled?: () => boolean;
 };
+
+const orgWriteQueues = new Map<string, Promise<void>>();
+
+function enqueueOrgWrite<T>(org: string, task: () => Promise<T>): Promise<T> {
+    const previous = orgWriteQueues.get(org) ?? Promise.resolve();
+    const run = previous.then(task, task);
+    const gate = run.then(
+        () => undefined,
+        () => undefined,
+    );
+    orgWriteQueues.set(org, gate);
+    void gate.then(() => {
+        if (orgWriteQueues.get(org) === gate) orgWriteQueues.delete(org);
+    });
+    return run;
+}
+
+type WriteResult<T> = { written: true; value: T } | { written: false };
+
+function writeIfActive<T>(
+    org: string,
+    isCancelled: () => boolean,
+    action: () => Promise<T>,
+): Promise<WriteResult<T>> {
+    return enqueueOrgWrite<WriteResult<T>>(org, async () => {
+        if (isCancelled()) return { written: false };
+        const value = await action();
+        return { written: true, value };
+    });
+}
+
+function cancelledOutcome(): { ok: false; reason: "cancelled" } {
+    return { ok: false, reason: "cancelled" };
+}
 
 function failureHint(hint: BrowserHint): { hint?: BrowserHint } {
     return hint === "brave" ? { hint: "brave" } : {};
@@ -104,15 +150,19 @@ function containerOf(options: RegistrationOptions): ServiceWorkerContainer | und
     return options.serviceWorker ?? globalThis.navigator?.serviceWorker;
 }
 
-export async function existingServiceWorkerRegistration(
+export async function readServiceWorkerRegistration(
     container: ServiceWorkerContainer | null | undefined = globalThis.navigator?.serviceWorker,
-): Promise<ServiceWorkerRegistration | null> {
-    if (!container || typeof container.getRegistration !== "function") return null;
+): Promise<ServiceWorkerRead> {
+    if (!container || typeof container.getRegistration !== "function") {
+        return { status: "absent" };
+    }
     try {
         const registration = await container.getRegistration();
-        return registration ?? null;
-    } catch {
-        return null;
+        return registration === null || registration === undefined
+            ? { status: "absent" }
+            : { status: "found", registration };
+    } catch (error) {
+        return { status: "error", error };
     }
 }
 
@@ -136,20 +186,32 @@ export async function waitForServiceWorkerRegistration(
             if (timer !== null) clearTimeout(timer);
         }
     }
-    return existingServiceWorkerRegistration(container);
+    const read = await readServiceWorkerRegistration(container);
+    return read.status === "found" ? read.registration : null;
 }
 
-export async function currentPushEndpoint(
+export async function readCurrentPushEndpoint(
     container: ServiceWorkerContainer | null | undefined = globalThis.navigator?.serviceWorker,
-): Promise<string | null> {
-    const registration = await existingServiceWorkerRegistration(container);
-    const pushManager = registration?.pushManager;
-    if (!pushManager || typeof pushManager.getSubscription !== "function") return null;
+): Promise<PushEndpointRead> {
+    const read = await readServiceWorkerRegistration(container);
+    if (read.status !== "found") return read;
+    const pushManager = read.registration.pushManager;
+    if (!pushManager || typeof pushManager.getSubscription !== "function") {
+        return { status: "absent" };
+    }
     try {
         const subscription = await pushManager.getSubscription();
-        return subscription?.endpoint ?? null;
-    } catch {
-        return null;
+        if (
+            subscription === null ||
+            subscription === undefined ||
+            typeof subscription.endpoint !== "string" ||
+            subscription.endpoint === ""
+        ) {
+            return { status: "absent" };
+        }
+        return { status: "found", endpoint: subscription.endpoint, subscription };
+    } catch (error) {
+        return { status: "error", error };
     }
 }
 
@@ -159,16 +221,21 @@ export async function registerForPush(
 ): Promise<RegistrationOutcome> {
     const container = containerOf(options);
     const hint = options.hint ?? detectCapability().hint;
+    const isCancelled = () => options.isCancelled?.() === true;
+    if (isCancelled()) return cancelledOutcome();
     let key: PushKeyStatus;
     try {
         key = await fetchPushKey(org);
     } catch (error) {
+        if (isCancelled()) return cancelledOutcome();
         return { ok: false, ...classifyRegistrationError(error, hint) };
     }
+    if (isCancelled()) return cancelledOutcome();
     if (!key.enabled || key.public_key === null || key.public_key === "") {
         return { ok: false, reason: "server-disabled" };
     }
     const registration = await waitForServiceWorkerRegistration(container, options.readyTimeoutMs);
+    if (isCancelled()) return cancelledOutcome();
     if (registration === null) return pushServiceUnavailable(hint);
     try {
         const pushManager = registration.pushManager;
@@ -180,6 +247,7 @@ export async function registerForPush(
             return pushServiceUnavailable(hint);
         }
         const existing = await pushManager.getSubscription();
+        if (isCancelled()) return cancelledOutcome();
         if (existing !== null && existing !== undefined) {
             const matches = sameApplicationServerKey(
                 existing.options?.applicationServerKey ?? null,
@@ -187,6 +255,7 @@ export async function registerForPush(
             );
             if (matches) {
                 const found = await lookupPushSubscription(org, existing.endpoint);
+                if (isCancelled()) return cancelledOutcome();
                 if (found.registered) {
                     return {
                         ok: true,
@@ -195,32 +264,44 @@ export async function registerForPush(
                         registered: true,
                     };
                 }
-                const saved = await registerPushSubscription(org, subscriptionPayload(existing));
+                const write = await writeIfActive(org, isCancelled, () =>
+                    registerPushSubscription(org, subscriptionPayload(existing)),
+                );
+                if (!write.written || isCancelled()) return cancelledOutcome();
                 const confirmed = await lookupPushSubscription(org, existing.endpoint);
+                if (isCancelled()) return cancelledOutcome();
                 return {
                     ok: true,
                     endpoint: existing.endpoint,
-                    id: confirmed.id ?? found.id ?? saved.id,
+                    id: confirmed.id ?? found.id ?? write.value.id,
                     registered: confirmed.registered,
                 };
             }
+            if (isCancelled()) return cancelledOutcome();
             await Promise.resolve()
                 .then(() => existing.unsubscribe())
                 .catch(() => undefined);
+            if (isCancelled()) return cancelledOutcome();
         }
         const subscription = await pushManager.subscribe({
             userVisibleOnly: true,
             applicationServerKey: base64UrlToBytes(key.public_key),
         });
-        const saved = await registerPushSubscription(org, subscriptionPayload(subscription));
+        if (isCancelled()) return cancelledOutcome();
+        const write = await writeIfActive(org, isCancelled, () =>
+            registerPushSubscription(org, subscriptionPayload(subscription)),
+        );
+        if (!write.written || isCancelled()) return cancelledOutcome();
         const confirmed = await lookupPushSubscription(org, subscription.endpoint);
+        if (isCancelled()) return cancelledOutcome();
         return {
             ok: true,
             endpoint: subscription.endpoint,
-            id: confirmed.id ?? saved.id,
+            id: confirmed.id ?? write.value.id,
             registered: confirmed.registered,
         };
     } catch (error) {
+        if (isCancelled()) return cancelledOutcome();
         return { ok: false, ...classifyRegistrationError(error, hint) };
     }
 }
@@ -229,12 +310,15 @@ export async function reconcilePushRegistration(
     org: string,
     options: RegistrationOptions = {},
 ): Promise<ReconcileOutcome> {
-    const permission = options.permission ?? currentNotificationPermission(options.notification);
-    const preference = readNotificationPreference(org, options.storage);
-    if (permission !== "granted" || preference !== "on") {
-        return { ok: false, reason: "not-enabled" };
-    }
-    return registerForPush(org, options);
+    const active = (): boolean => {
+        if (options.isCancelled?.() === true) return false;
+        const permission =
+            options.permission ?? currentNotificationPermission(options.notification);
+        if (permission !== "granted") return false;
+        return readNotificationPreference(org, options.storage) === "on";
+    };
+    if (!active()) return { ok: false, reason: "not-enabled" };
+    return registerForPush(org, { ...options, isCancelled: () => !active() });
 }
 
 export async function removePushRegistration(
@@ -242,10 +326,14 @@ export async function removePushRegistration(
     options: RegistrationOptions = {},
 ): Promise<RemoveOutcome> {
     const hint = options.hint ?? detectCapability().hint;
-    const endpoint = await currentPushEndpoint(containerOf(options));
-    if (endpoint === null) return { ok: true, removed: false };
+    const read = await readCurrentPushEndpoint(containerOf(options));
+    if (read.status === "error") {
+        const classified = classifyRegistrationError(read.error, hint);
+        return { ok: false, reason: classified.reason };
+    }
+    if (read.status === "absent") return { ok: true, removed: false };
     try {
-        await removePushSubscriptionByEndpoint(org, endpoint);
+        await enqueueOrgWrite(org, () => removePushSubscriptionByEndpoint(org, read.endpoint));
         return { ok: true, removed: true };
     } catch (error) {
         const classified = classifyRegistrationError(error, hint);
@@ -255,9 +343,15 @@ export async function removePushRegistration(
 
 export function removePushSubscriptionForSignOut(
     org: string | null | undefined,
-    options: { serviceWorker?: ServiceWorkerContainer; budgetMs?: number } = {},
+    options: {
+        serviceWorker?: ServiceWorkerContainer;
+        budgetMs?: number;
+        token?: string | null;
+    } = {},
 ): Promise<boolean> {
     if (typeof org !== "string" || org === "") return Promise.resolve(false);
+    const token = options.token === undefined ? getToken() : options.token;
+    if (token === null || token === "") return Promise.resolve(false);
     const budget = options.budgetMs ?? SIGN_OUT_CLEANUP_BUDGET_MS;
     const container = options.serviceWorker ?? globalThis.navigator?.serviceWorker;
     return new Promise<boolean>((resolve) => {
@@ -272,13 +366,16 @@ export function removePushSubscriptionForSignOut(
         timer = setTimeout(() => finish(false), budget);
         void (async () => {
             try {
-                const endpoint = await currentPushEndpoint(container);
+                const read = await readCurrentPushEndpoint(container);
                 if (settled) return;
-                if (endpoint === null) {
+                if (read.status !== "found") {
                     finish(false);
                     return;
                 }
-                await removePushSubscriptionByEndpoint(org, endpoint, { closeSession: false });
+                await removePushSubscriptionByEndpoint(org, read.endpoint, {
+                    closeSession: false,
+                    token,
+                });
                 finish(true);
             } catch {
                 finish(false);
