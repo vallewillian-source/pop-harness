@@ -2,7 +2,7 @@
 #![doc = ""]
 #![doc = "`GET /admin/v1/orgs/{org_id}/events` opens a `text/event-stream` subscription for one organization. Each frame carries the monotonic `seq` in `id:` and the event kind in `event:`; the kinds are `message.created`, `conversation.updated`, `assignment.changed`, `read.updated`, `message.reactions` and `conversation.avatar`. The `conversation.avatar` payload is `{\"kind\":\"contact\",\"version\":\"...\"}` only, with `version` null when the picture was replaced by absent. The `data:` line is the stored event as JSON: `{\"seq\":42,\"org_id\":\"...\",\"conversation_id\":\"...\",\"kind\":\"message.created\",\"payload\":{...},\"created_at\":1700000000000}`."]
 #![doc = ""]
-#![doc = "`after` (query) and `Last-Event-ID` (header) are cursors: the stream resumes after the greater of the two, so a reconnection delivers what was missed without repeating a delivered event. `from=head` (query) starts at the current head of the organization log when no cursor is supplied, so the first frame is the next new event and the stored history is not replayed; with a cursor the stream still resumes after it. The stream polls the append-only log while it is open, sends a keep-alive comment every 15 seconds and ends when the client disconnects."]
+#![doc = "`after` (query) and `Last-Event-ID` (header) are cursors: the stream resumes after the greater of the two, so a reconnection delivers what was missed without repeating a delivered event. `from=head` (query) starts at the current head of the organization log when no cursor is supplied, so the first frame is the next new event and the stored history is not replayed; with a cursor the stream still resumes after it. Every `200` response carries `x-org-events-cursor` with the effective starting cursor of the stream (the head when `from=head` starts without a cursor, or the greater query and header cursor), so a client that receives no event before a drop can reconnect with `Last-Event-ID` set to that value and replay everything written after it. The stream polls the append-only log while it is open, sends a keep-alive comment every 15 seconds and ends when the client disconnects."]
 #![doc = ""]
 #![doc = "The feed also ends when the actor that opened it was offboarded: every poll tick reads the actor's cutoff from `actor_offboarding_state` once (never once per event) and closes the stream when the identity's `iat` is older than the stored cutoff, before any event appended after the cut is delivered. A reconnect with the same token answers `401` because the authentication applies the same rule."]
 #![doc = ""]
@@ -122,7 +122,7 @@ fn revoked(state: &ServerState, offboarding: Option<&Offboarding>) -> bool {
     }
 }
 
-#[utoipa::path(operation_id = "org_events", get, path="/admin/v1/orgs/{org_id}/events", tag="conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("after"=Option<i64>, Query), ("from"=Option<String>, Query), ("Last-Event-ID"=Option<String>, Header)), responses((status=200, description="Organization events over SSE", body=String, content_type="text/event-stream"), (status=403, description="Identity from another organization", body=crate::ErrorResponse), (status=422, description="Invalid cursor", body=crate::ErrorResponse)))]
+#[utoipa::path(operation_id = "org_events", get, path="/admin/v1/orgs/{org_id}/events", tag="conversations", security(("bearer"=[])), params(("org_id"=String, Path), ("after"=Option<i64>, Query), ("from"=Option<String>, Query), ("Last-Event-ID"=Option<String>, Header)), responses((status=200, description="Organization events over SSE", body=String, content_type="text/event-stream", headers(("x-org-events-cursor" = String, description="Effective starting cursor of the stream: the head when `from=head` starts without a cursor, or the greater of `after` and `Last-Event-ID`"))), (status=403, description="Identity from another organization", body=crate::ErrorResponse), (status=422, description="Invalid cursor", body=crate::ErrorResponse)))]
 pub async fn events(
     State(state): State<ServerState>,
     identity: Identity,
@@ -154,6 +154,8 @@ pub async fn events(
     } else {
         after
     };
+    let starting_cursor =
+        HeaderValue::from_str(&after.to_string()).map_err(|_| ApiError::internal())?;
     let viewer = viewer(&state, &identity);
     let offboarding = offboarding_of(&identity, org);
     let initial = state.store.org_events().list_visible_since(
@@ -213,6 +215,10 @@ pub async fn events(
     response.headers_mut().insert(
         HeaderName::from_static("x-accel-buffering"),
         HeaderValue::from_static("no"),
+    );
+    response.headers_mut().insert(
+        HeaderName::from_static("x-org-events-cursor"),
+        starting_cursor,
     );
     Ok(response)
 }

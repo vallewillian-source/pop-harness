@@ -1061,7 +1061,10 @@ required by the authorization middleware); a non-participant of an internal conv
 `GET …/events` is a `text/event-stream` over `org_events`. The `id:` is the monotonic `seq`; `after` (query) and
 `Last-Event-ID` (header) are cursors, and the stream resumes after the greater of the two. With `from=head`
 and no cursor the stream starts at the current head and delivers only new events; any other `from` value is
-`422`. The kinds are
+`422`. Every `200` response carries `x-org-events-cursor` with the effective starting cursor of the stream (the
+head when `from=head` starts without a cursor, or the greater of `after` and `Last-Event-ID`), so a client
+that receives no event before a drop reconnects with `Last-Event-ID` set to that value and replays everything
+written after it. The kinds are
 `message.created`, `conversation.updated`, `assignment.changed`, `read.updated`, `message.reactions` and
 `conversation.avatar`; the data is `{seq, org_id, conversation_id, kind, payload, created_at}`. The feed applies the visibility of the actor (an org token and a manager identity — `admin`/`platform` level or a `write` role with the `manager` role — see every event; any other operator keeps the restricted feed), sends a
 keep-alive every 15 seconds and answers `422` for an invalid cursor. An open stream also ends when the external

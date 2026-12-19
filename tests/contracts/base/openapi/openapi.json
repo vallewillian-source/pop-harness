@@ -13451,7 +13451,15 @@
                 }
               }
             },
-            "description": "Organization events over SSE"
+            "description": "Organization events over SSE",
+            "headers": {
+              "x-org-events-cursor": {
+                "description": "Effective starting cursor of the stream: the head when `from=head` starts without a cursor, or the greater of `after` and `Last-Event-ID`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
             "content": {

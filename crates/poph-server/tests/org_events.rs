@@ -276,13 +276,21 @@ async fn serve(state: ServerState) -> (String, oneshot::Sender<()>) {
 struct SseClient {
     stream: Pin<Box<dyn Stream<Item = reqwest::Result<Bytes>> + Send>>,
     buffer: Vec<u8>,
+    cursor: u64,
 }
 
 impl SseClient {
     fn new(response: reqwest::Response) -> Self {
+        let cursor = response
+            .headers()
+            .get("x-org-events-cursor")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<u64>().ok())
+            .expect("the response carries the starting cursor header");
         Self {
             stream: Box::pin(response.bytes_stream()),
             buffer: Vec::new(),
+            cursor,
         }
     }
 
@@ -1762,6 +1770,101 @@ async fn head_start_skips_history_and_reconnect_still_replays_after_last_event_i
         .await
         .expect("request");
     assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn head_start_exposes_its_cursor_and_reconnect_replays_after_it() {
+    let c = Scenario::new("head-cursor");
+    let org = c.org("a", None);
+    let token = c.token(org, "inbox");
+    let agent = c.agent(org, "bia");
+    let conversation = c.conversation(org, agent.id, "5511", None);
+    read_conversation(&c, org, conversation.clone(), "user:1");
+    read_conversation(&c, org, conversation.clone(), "user:2");
+    let history_seqs: Vec<u64> = c
+        .store
+        .org_events()
+        .list_since(org, None, 100)
+        .expect("reads the history")
+        .iter()
+        .map(|event| event.seq)
+        .collect();
+    assert_eq!(history_seqs.len(), 2);
+
+    let (base, disable) = serve(c.state()).await;
+    let mut head = connect_from(&base, &token, org, Some("head"), None).await;
+    let head_cursor = head.cursor;
+    assert_eq!(
+        head_cursor,
+        *history_seqs.last().expect("second history event"),
+        "the head start advertises the current head as its starting cursor"
+    );
+    assert!(
+        head.event_within(Duration::from_millis(700))
+            .await
+            .is_none(),
+        "the head start delivers no stored event"
+    );
+    drop(head);
+
+    read_conversation(&c, org, conversation.clone(), "user:3");
+    read_conversation(&c, org, conversation.clone(), "user:4");
+    let missed: Vec<u64> = c
+        .store
+        .org_events()
+        .list_since(org, Some(head_cursor), 100)
+        .expect("reads the missed events")
+        .iter()
+        .map(|event| event.seq)
+        .collect();
+    assert_eq!(missed.len(), 2);
+
+    let mut resumed = connect_from(&base, &token, org, None, Some(head_cursor)).await;
+    assert_eq!(
+        resumed.cursor, head_cursor,
+        "the resumed stream advertises the last event identifier it resumes after"
+    );
+    let first = resumed.next_event().await;
+    let second = resumed.next_event().await;
+    assert_eq!(first["seq"].as_u64(), Some(missed[0]));
+    assert_eq!(second["seq"].as_u64(), Some(missed[1]));
+    assert!(
+        resumed
+            .event_within(Duration::from_millis(700))
+            .await
+            .is_none(),
+        "the replay stops at the last missed event"
+    );
+    drop(resumed);
+
+    let mut full = connect_from(&base, &token, org, None, None).await;
+    assert_eq!(
+        full.cursor, 0,
+        "a stream without cursors advertises zero as its starting cursor"
+    );
+    let mut replayed = Vec::new();
+    for _ in 0..history_seqs.len() {
+        replayed.push(full.next_event().await);
+    }
+    let replayed_seqs: Vec<u64> = replayed
+        .iter()
+        .map(|event| event["seq"].as_u64().expect("sequence"))
+        .collect();
+    assert_eq!(
+        replayed_seqs, history_seqs,
+        "without the head option and without a cursor the feed still replays the whole history"
+    );
+    drop(full);
+
+    let mut after = connect(&base, &token, org, Some(head_cursor), None).await;
+    assert_eq!(
+        after.cursor, head_cursor,
+        "an explicit after cursor is advertised as the starting cursor"
+    );
+    let first_after = after.next_event().await;
+    assert_eq!(first_after["seq"].as_u64(), Some(missed[0]));
+    drop(after);
     let _ = disable.send(());
 }
 

@@ -9115,6 +9115,8 @@ export interface operations {
             /** @description Organization events over SSE */
             200: {
                 headers: {
+                    /** @description Effective starting cursor of the stream: the head when `from=head` starts without a cursor, or the greater of `after` and `Last-Event-ID` */
+                    "x-org-events-cursor"?: string;
                     [name: string]: unknown;
                 };
                 content: {
