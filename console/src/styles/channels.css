@@ -208,6 +208,77 @@
     background: var(--pop-identity-agents);
 }
 
+.poph-ch-member {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 24px;
+    padding: 0 8px 0 2px;
+    border-radius: 6px;
+    background: var(--pop-surface-panel-chip, var(--poph-surface-hover));
+    color: var(--poph-text-primary);
+    font-size: 11.5px;
+    font-weight: var(--poph-weight-semibold);
+}
+
+.poph-ch-member .sofa-avatar {
+    flex: none;
+    border-radius: var(--poph-radius-avatar-sm);
+}
+
+.poph-ch-member__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.poph-ch-owner-warning-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.poph-ch-owner-warning {
+    display: inline-flex;
+    align-items: center;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 6px;
+    background: var(--pop-warn-soft, var(--pop-accent-soft));
+    color: var(--pop-warn-text);
+    font-size: 11.5px;
+    font-weight: var(--poph-weight-semibold);
+    white-space: nowrap;
+}
+
+.poph-ch-owner-action {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--pop-accent-deep, var(--poph-accent-ink));
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: var(--poph-weight-semibold);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
+
+.poph-ch-owner-action:hover {
+    color: var(--poph-accent-hover);
+}
+
+.poph-ch-owner-action:focus-visible {
+    outline: 2px solid var(--poph-accent-ink, var(--pop-accent));
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+
+.poph-ch-tech__owner--none {
+    color: var(--pop-warn-text);
+}
+
 .poph-ch-card__connections {
     display: flex;
     flex-direction: column;
@@ -1273,6 +1344,21 @@
     color: var(--pop-info-strong, var(--poph-text-secondary));
     font-size: 12px;
     line-height: 17px;
+}
+
+.poph-ch-drawer__member {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    color: var(--poph-text-secondary);
+    font-size: 12px;
+    line-height: 17px;
+}
+
+.poph-ch-drawer__member .sofa-avatar {
+    flex: none;
+    border-radius: var(--poph-radius-avatar-sm);
 }
 
 .poph-ch-drawer__hint {

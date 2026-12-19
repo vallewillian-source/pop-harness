@@ -163,6 +163,27 @@ describe("homeCounts", () => {
         expect(homeCounts(value)).toEqual({ agents: 1, knowledge: 1, channels: 1 });
     });
 
+    it("counts a connected member-owned WhatsApp channel", () => {
+        const value = data({
+            integrations: [
+                integration({
+                    id: "a",
+                    agent_id: null,
+                    owner_kind: "member",
+                    owner_actor_id: "user:alice",
+                }),
+                integration({
+                    id: "b",
+                    agent_id: null,
+                    owner_kind: "member",
+                    owner_actor_id: "user:alice",
+                    connection_state: "disconnected",
+                }),
+            ],
+        });
+        expect(homeCounts(value)).toEqual({ agents: 1, knowledge: 1, channels: 1 });
+    });
+
     it("is zero without data", () => {
         expect(homeCounts(null)).toEqual({ agents: 0, knowledge: 0, channels: 0 });
     });
@@ -329,6 +350,25 @@ describe("homeReadiness", () => {
         expect(readiness.done.channel).toBe(true);
         expect(readiness.pending).not.toContain("channel");
     });
+
+    it("marks the channel step done for a member-owned connected WhatsApp", () => {
+        const readiness = homeReadiness(
+            data({
+                integrations: [
+                    integration({
+                        agent_id: null,
+                        owner_kind: "member",
+                        owner_actor_id: "user:alice",
+                        connection_state: "connected",
+                        configuration: { phone: "5521973900086" },
+                    }),
+                ],
+            }),
+        );
+        expect(readiness.channelConnected).toBe(true);
+        expect(readiness.done.channel).toBe(true);
+        expect(readiness.pending).not.toContain("channel");
+    });
 });
 
 describe("whatsappIntegration", () => {
@@ -406,6 +446,38 @@ describe("homeActivities", () => {
         );
         const channel = activities.find((item) => item.kind === "channel");
         expect(channel?.subject).toBe("+55 (21) 97390-0086");
+    });
+
+    it("records a member-owned channel with the resolved member name and actor id", () => {
+        const base = data({
+            groups: [],
+            products: [],
+            tests: {},
+            conversations: [],
+            integrations: [
+                integration({
+                    id: "int_member",
+                    agent_id: null,
+                    owner_kind: "member",
+                    owner_actor_id: "user:alice",
+                    connection_state: "connected",
+                    configuration: { phone: "5521973900086" },
+                }),
+            ],
+        });
+        const named = homeActivities(
+            base,
+            undefined,
+            (actorId) => (actorId === "user:alice" ? "Alice Souza" : ""),
+        ).find((item) => item.kind === "channel");
+        expect(named?.agentId).toBeUndefined();
+        expect(named?.agentName).toBe("Alice Souza");
+        expect(named?.memberActorId).toBe("user:alice");
+        expect(named?.subject).toBe("+55 (21) 97390-0086");
+
+        const fallback = homeActivities(base).find((item) => item.kind === "channel");
+        expect(fallback?.agentName).toBe("alice");
+        expect(fallback?.memberActorId).toBe("user:alice");
     });
 
     it("records an assistant-less channel without agentId and with the localized label", () => {

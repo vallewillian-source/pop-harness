@@ -13,7 +13,8 @@ import type { Agent } from "../../api/agents";
 import type { Department } from "../../api/structure";
 import { setLocale } from "../../i18n";
 import { channels as ptBRChannels } from "../../i18n/pt-BR/channels";
-import type { WhatsappConnection } from "./channelData";
+import { whatsapp as ptBRWhatsapp } from "../../i18n/pt-BR/whatsapp";
+import type { ChannelOwner, WhatsappConnection } from "./channelData";
 import { EssentialChannels } from "./EssentialChannels";
 
 const ORG = "org_channels_cards";
@@ -56,6 +57,7 @@ function connection(id: string, phone: string, state = "connected"): WhatsappCon
         },
         agent,
         department: null,
+        owner: { kind: "agent", agent },
         phone,
         instance: `instance_${id}`,
         state,
@@ -85,6 +87,40 @@ function assistantLessConnection(
         },
         agent: null,
         department,
+        owner: { kind: "none", department },
+        phone,
+        instance: `instance_${id}`,
+        state,
+        connected: state === "connected",
+    };
+}
+
+function memberConnection(
+    id: string,
+    phone: string,
+    name = "Alice Souza",
+    state = "connected",
+): WhatsappConnection {
+    const owner: ChannelOwner = {
+        kind: "member",
+        person: { actorId: "user:alice", name },
+    };
+    return {
+        integration: {
+            id,
+            agent_id: null,
+            owner_kind: "member",
+            owner_actor_id: "user:alice",
+            kind: "whatsapp",
+            status: "active",
+            connection_state: state,
+            version: 1,
+            has_secret: true,
+            configuration: { phone },
+        },
+        agent: null,
+        department: null,
+        owner,
         phone,
         instance: `instance_${id}`,
         state,
@@ -106,6 +142,10 @@ function pendingConnection(id: string, assistant: Agent | null = agent): Whatsap
         },
         agent: assistant,
         department: null,
+        owner:
+            assistant === null
+                ? { kind: "none", department: null }
+                : { kind: "agent", agent: assistant },
         phone: "",
         instance: `instance_${id}`,
         state: "connecting",
@@ -208,14 +248,19 @@ describe("EssentialChannels phone display", () => {
 });
 
 describe("EssentialChannels assistant-less channels", () => {
-    it("shows the no-assistant tag and department without an assistant chip", () => {
-        mount([assistantLessConnection("int_less", "5521973900086")]);
+    it("shows the no-owner warning chip, choose owner and department without an assistant chip", () => {
+        const onManage = vi.fn();
+        mount([assistantLessConnection("int_less", "5521973900086")], vi.fn(), {
+            onManageWhatsapp: onManage,
+        });
 
-        expect(screen.getByText("No assistant")).toBeInTheDocument();
+        expect(screen.getByText("No owner")).toBeInTheDocument();
         expect(screen.getByText("Department: Reception")).toBeInTheDocument();
         expect(document.querySelector(".poph-ch-agent")).toBeNull();
         expect(screen.queryByRole("button", { name: /Example assistant/ })).toBeNull();
         expect(screen.queryByTestId("where")).toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: "Choose owner" }));
+        expect(onManage).toHaveBeenCalledTimes(1);
     });
 
     it("shows the assistant-less channel in the formatted mobile line with the department", () => {
@@ -224,11 +269,11 @@ describe("EssentialChannels assistant-less channels", () => {
         expect(
             document.querySelector(".poph-ch-card__mobile-line")?.textContent,
         ).toBe(
-            "+55 (21) 97390-0086 · No assistant · Department: Reception",
+            "+55 (21) 97390-0086 · No owner · Department: Reception",
         );
     });
 
-    it("lists mixed channels with the no-assistant tag, department and the assistant tag", () => {
+    it("lists mixed channels with the no-owner chip, department and the assistant tag", () => {
         mount([
             connection("int_1", "5521973900086"),
             assistantLessConnection("int_less", "+5511999999999"),
@@ -237,15 +282,16 @@ describe("EssentialChannels assistant-less channels", () => {
         expect(screen.getByText("+55 (21) 97390-0086")).toBeInTheDocument();
         expect(screen.getByText("+55 (11) 99999-9999")).toBeInTheDocument();
         expect(screen.getByText("Example assistant")).toBeInTheDocument();
-        expect(screen.getByText("No assistant")).toBeInTheDocument();
+        expect(screen.getByText("No owner")).toBeInTheDocument();
         expect(screen.getByText("Department: Reception")).toBeInTheDocument();
     });
 
-    it("shows the assistant-less tag in Brazilian Portuguese", () => {
+    it("shows the no-owner chip in Brazilian Portuguese", () => {
         act(() => setLocale("pt-BR"));
         mount([assistantLessConnection("int_less", "5521973900086")]);
 
-        expect(screen.getByText(ptBRChannels.noAssistant)).toBeInTheDocument();
+        expect(screen.getByText(ptBRChannels.noOwner)).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: ptBRChannels.chooseOwner })).toBeInTheDocument();
         expect(
             screen.getByText(
                 ptBRChannels.departmentLabel.replace("{department}", "Reception"),
@@ -284,7 +330,7 @@ describe("EssentialChannels several numbers", () => {
         expect(within(connectionRow("int_1")).getByText("Example assistant")).toBeInTheDocument();
         expect(within(connectionRow("int_1")).getByRole("button", { name: "Manage" })).toBeInTheDocument();
         expect(within(connectionRow("int_1")).getByRole("button", { name: "Disconnect WhatsApp" })).toBeInTheDocument();
-        expect(within(connectionRow("int_less")).getByText("No assistant")).toBeInTheDocument();
+        expect(within(connectionRow("int_less")).getByText("No owner")).toBeInTheDocument();
         expect(within(connectionRow("int_less")).getByText("Department: Reception")).toBeInTheDocument();
         expect(screen.queryByText("You can add other numbers whenever you want.")).toBeNull();
         expect(screen.getByRole("button", { name: "Another number" })).toBeInTheDocument();
@@ -339,6 +385,89 @@ describe("EssentialChannels several numbers", () => {
             within(connectionRow("int_b")).getByRole("button", { name: "Disconnect this number" }),
         );
         expect(onDisconnect).toHaveBeenCalledWith(second);
+    });
+});
+
+describe("EssentialChannels member-owned channels", () => {
+    it("shows the member chip with the avatar and name without an assistant chip", () => {
+        mount([memberConnection("int_member", "5521973900086")]);
+
+        expect(screen.getByText("Alice Souza")).toBeInTheDocument();
+        expect(document.querySelector(".poph-ch-agent")).toBeNull();
+        const avatar = document.querySelector(".poph-ch-member .sofa-avatar");
+        expect(avatar).not.toBeNull();
+        expect(avatar?.getAttribute("style") ?? "").toContain("--pop-identity-members");
+        expect(
+            document.querySelector(".poph-ch-card__mobile-line")?.textContent,
+        ).toBe("+55 (21) 97390-0086 · Alice Souza");
+        expect(screen.queryByRole("button", { name: "Choose owner" })).toBeNull();
+    });
+
+    it("shows the member chip and choose owner in the several-number rows", () => {
+        const onManage = vi.fn();
+        mount(
+            [
+                memberConnection("int_member", "5521973900086"),
+                assistantLessConnection("int_less", "+5511999999999"),
+            ],
+            vi.fn(),
+            { onManageWhatsapp: onManage },
+        );
+
+        expect(within(connectionRow("int_member")).getByText("Alice Souza")).toBeInTheDocument();
+        expect(
+            within(connectionRow("int_member")).queryByText("No owner"),
+        ).toBeNull();
+        expect(within(connectionRow("int_member")).queryByRole("button", { name: "Choose owner" })).toBeNull();
+        expect(within(connectionRow("int_less")).getByText("No owner")).toBeInTheDocument();
+        fireEvent.click(
+            within(connectionRow("int_less")).getByRole("button", { name: "Choose owner" }),
+        );
+        expect(onManage).toHaveBeenCalledTimes(1);
+        expect(onManage.mock.calls[0]?.[0]?.integration.id).toBe("int_less");
+    });
+
+    it("names a member holder in the duplicate-number warning and disconnects only that row", () => {
+        const onDisconnect = vi.fn();
+        const member = memberConnection("int_member", "5521973900086");
+        const assistant = connection("int_assistant", "+5521973900086");
+        mount([member, assistant], vi.fn(), { onDisconnect });
+
+        expect(
+            within(connectionRow("int_assistant")).getByText(
+                "+55 (21) 97390-0086 is already connected to Alice Souza's WhatsApp. Each number can have only one assistant.",
+            ),
+        ).toBeInTheDocument();
+        expect(
+            within(connectionRow("int_member")).getByText(
+                "+55 (21) 97390-0086 is already connected to Example assistant. Each number can have only one assistant.",
+            ),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/already connected to No assistant/)).toBeNull();
+
+        fireEvent.click(
+            within(connectionRow("int_member")).getByRole("button", { name: "Disconnect this number" }),
+        );
+        expect(onDisconnect).toHaveBeenCalledWith(member);
+        expect(onDisconnect).toHaveBeenCalledTimes(1);
+    });
+
+    it("renders the member duplicate warning in Brazilian Portuguese", () => {
+        act(() => setLocale("pt-BR"));
+        mount([
+            memberConnection("int_member", "5521973900086"),
+            connection("int_assistant", "+5521973900086"),
+        ]);
+
+        const expected = ptBRWhatsapp.numberInUseSameOrg
+            .replace("{phone}", "+55 (21) 97390-0086")
+            .replace(
+                "{channel}",
+                ptBRChannels.memberLineName.replace("{name}", "Alice Souza"),
+            );
+        expect(
+            within(connectionRow("int_assistant")).getByText(expected),
+        ).toBeInTheDocument();
     });
 });
 
@@ -421,7 +550,7 @@ describe("EssentialChannels multi-number row layout", () => {
             within(connectionRow("int_2")).getByText("Example assistant"),
         ).toBeInTheDocument();
         expect(
-            within(connectionRow("int_less")).getByText("No assistant"),
+            within(connectionRow("int_less")).getByText("No owner"),
         ).toBeInTheDocument();
         expect(
             within(connectionRow("int_less")).getByText("Department: Reception"),

@@ -8,6 +8,7 @@ import {
     IconPlay,
     IconPlus,
     IconRefresh,
+    SofaAvatar,
     SofaBanner,
     SofaButton,
     SofaCard,
@@ -28,10 +29,11 @@ import { formatPhone } from "../../i18n/format";
 import { IconGlobe } from "../shell/icons";
 import { useMediaQuery } from "../inbox/responsive";
 import type { I18n } from "../../i18n/types";
-import type { SiteConnection, WhatsappConnection } from "./channelData";
+import type { ChannelOwner, SiteConnection, WhatsappConnection } from "./channelData";
 import {
     findConnectedNumberConflict,
     isUnfinishedConnection,
+    ownerName,
     relativeMoment,
     whatsappPhone,
 } from "./channelData";
@@ -152,7 +154,17 @@ export function EssentialChannels({
         );
         if (holder === null) return null;
         const other = whatsappChannels.find((item) => item.integration.id === holder.id);
-        return { channelName: other?.agent?.name ?? t("channels.noAssistant") };
+        if (other !== undefined && other.owner.kind === "member") {
+            return {
+                channelName: t("channels.memberLineName", {
+                    name: other.owner.person.name,
+                }),
+            };
+        }
+        if (other !== undefined && other.owner.kind === "agent") {
+            return { channelName: other.owner.agent.name };
+        }
+        return { channelName: t("channels.noAssistant") };
     };
 
     const openAgent = (agent: Agent) => {
@@ -236,10 +248,8 @@ export function EssentialChannels({
                     {whatsappChannels.length === 1 && first !== undefined && !firstPending && (
                         <WhatsappDetails
                             connection={first}
-                            onOpenAgent={() => {
-                                if (first.agent === null) return;
-                                openAgent(first.agent);
-                            }}
+                            onOpenAgent={openAgent}
+                            onChooseOwner={() => onManageWhatsapp(first)}
                         />
                     )}
 
@@ -661,14 +671,11 @@ function ConnectionRow({
                         </SofaStatusIndicator>
                     )}
                     <div className="poph-ch-card__connection-meta">
-                        {connection.agent !== null ? (
-                            <AgentChip
-                                name={connection.agent.name}
-                                onClick={() => onOpenAgent(connection.agent!)}
-                            />
-                        ) : (
-                            <SofaTag tier="default">{t("channels.noAssistant")}</SofaTag>
-                        )}
+                        <OwnerChip
+                            owner={connection.owner}
+                            onOpenAgent={onOpenAgent}
+                            onChooseOwner={() => onManage(connection)}
+                        />
                         {connection.department !== null && (
                             <span className="poph-ch-card__connection-department">
                                 {t("channels.departmentLabel", {
@@ -772,9 +779,11 @@ function ConnectionRow({
 function WhatsappDetails({
     connection,
     onOpenAgent,
+    onChooseOwner,
 }: {
     connection: WhatsappConnection;
-    onOpenAgent: () => void;
+    onOpenAgent: (agent: Agent) => void;
+    onChooseOwner: () => void;
 }) {
     const { translate: t } = useI18n();
     const stopped = !connection.connected;
@@ -782,7 +791,7 @@ function WhatsappDetails({
         <>
             <p className="poph-ch-card__mobile-line">
                 {formatPhone(connection.phone) || t("whatsapp.noPhone")} ·{" "}
-                {connection.agent?.name ?? t("channels.noAssistant")}
+                {ownerName(connection.owner) ?? t("channels.noOwner")}
                 {connection.department !== null
                     ? ` · ${t("channels.departmentLabel", {
                           department: connection.department.name,
@@ -797,12 +806,12 @@ function WhatsappDetails({
                 </span>
             </div>
             <div className="poph-ch-detail__row">
-                <span className="poph-ch-detail__label">{t("channels.assistantLabel")}</span>
-                {connection.agent !== null ? (
-                    <AgentChip name={connection.agent.name} onClick={onOpenAgent} />
-                ) : (
-                    <SofaTag tier="default">{t("channels.noAssistant")}</SofaTag>
-                )}
+                <span className="poph-ch-detail__label">{t("channels.answeredBy")}</span>
+                <OwnerChip
+                    owner={connection.owner}
+                    onOpenAgent={onOpenAgent}
+                    onChooseOwner={onChooseOwner}
+                />
             </div>
             {connection.department !== null && (
                 <div className="poph-ch-detail__row">
@@ -842,6 +851,37 @@ function AgentChip({ name, onClick }: { name: string; onClick: () => void }) {
             <span className="poph-ch-agent__dot" aria-hidden="true" />
             {name}
         </button>
+    );
+}
+
+function OwnerChip({
+    owner,
+    onOpenAgent,
+    onChooseOwner,
+}: {
+    owner: ChannelOwner;
+    onOpenAgent: (agent: Agent) => void;
+    onChooseOwner: () => void;
+}) {
+    const { translate: t } = useI18n();
+    if (owner.kind === "agent") {
+        return <AgentChip name={owner.agent.name} onClick={() => onOpenAgent(owner.agent)} />;
+    }
+    if (owner.kind === "member") {
+        return (
+            <span className="poph-ch-member">
+                <SofaAvatar name={owner.person.name} size={24} identity="members" />
+                <span className="poph-ch-member__name">{owner.person.name}</span>
+            </span>
+        );
+    }
+    return (
+        <span className="poph-ch-owner-warning-group">
+            <span className="poph-ch-owner-warning">{t("channels.noOwner")}</span>
+            <button type="button" className="poph-ch-owner-action" onClick={onChooseOwner}>
+                {t("channels.chooseOwner")}
+            </button>
+        </span>
     );
 }
 

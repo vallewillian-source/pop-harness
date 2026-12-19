@@ -37,8 +37,36 @@ function connection(phone: string, assistant: Agent | null = agent): WhatsappCon
         },
         agent: assistant,
         department: null,
+        owner:
+            assistant === null
+                ? { kind: "none", department: null }
+                : { kind: "agent", agent: assistant },
         phone,
         instance: "instance_1",
+        state: "connected",
+        connected: true,
+    };
+}
+
+function memberConnection(phone: string, name = "Alice Souza"): WhatsappConnection {
+    return {
+        integration: {
+            id: "int_member",
+            agent_id: null,
+            owner_kind: "member",
+            owner_actor_id: "user:alice",
+            kind: "whatsapp",
+            status: "active",
+            connection_state: "connected",
+            version: 1,
+            has_secret: true,
+            configuration: { phone },
+        },
+        agent: null,
+        department: null,
+        owner: { kind: "member", person: { actorId: "user:alice", name } },
+        phone,
+        instance: "instance_member",
         state: "connected",
         connected: true,
     };
@@ -109,5 +137,38 @@ describe("DisconnectDialog title", () => {
         expect(
             screen.getByText(ptBRWhatsapp.disconnectBulletNoAssistant),
         ).toBeInTheDocument();
+    });
+
+    it("names the member owner in the first bullet without assistant wording", () => {
+        mount(memberConnection("5521973900086"));
+
+        expect(
+            screen.getByText(
+                "Messages to this number will stop reaching Alice Souza's Comigo right away.",
+            ),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/Assistant .* will stop answering/)).toBeNull();
+        expect(
+            screen.getByText("The other numbers keep working."),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText("To answer again, you will need to scan a new QR code on the phone."),
+        ).toBeInTheDocument();
+    });
+
+    it("shows the member bullet in Brazilian Portuguese", () => {
+        act(() => setLocale("pt-BR"));
+        mount(memberConnection("5521973900086"));
+
+        expect(
+            screen.getByText(
+                ptBRWhatsapp.disconnectBulletMember.replace("{name}", "Alice Souza"),
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByText(
+                ptBRWhatsapp.disconnectBulletOne.replace("{agent}", "Alice Souza"),
+            ),
+        ).toBeNull();
     });
 });

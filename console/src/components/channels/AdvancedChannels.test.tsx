@@ -39,6 +39,38 @@ function connection(
         },
         agent: assistant,
         department: null,
+        owner:
+            assistant === null
+                ? { kind: "none", department: null }
+                : { kind: "agent", agent: assistant },
+        phone,
+        instance: `instance_${id}`,
+        state: "connected",
+        connected: true,
+    };
+}
+
+function memberConnection(
+    id: string,
+    phone: string,
+    name = "Alice Souza",
+): WhatsappConnection {
+    return {
+        integration: {
+            id,
+            agent_id: null,
+            owner_kind: "member",
+            owner_actor_id: "user:alice",
+            kind: "whatsapp",
+            status: "active",
+            connection_state: "connected",
+            version: 1,
+            has_secret: true,
+            configuration: { phone },
+        },
+        agent: null,
+        department: null,
+        owner: { kind: "member", person: { actorId: "user:alice", name } },
         phone,
         instance: `instance_${id}`,
         state: "connected",
@@ -59,7 +91,7 @@ function mount(
     return render(
         <AdvancedChannels
             orgId={ORG}
-            rows={channels.map((item) => ({ integration: item.integration, agent: item.agent }))}
+            rows={channels}
             whatsappChannels={channels}
             sites={[]}
             matrix={null}
@@ -93,12 +125,22 @@ describe("AdvancedChannels WhatsApp card", () => {
         expect(screen.getAllByText("whatsapp").length).toBeGreaterThan(0);
     });
 
-    it("shows the no-assistant label in the assistant column and card", () => {
+    it("shows the no-owner label in the owner column and card", () => {
         mount([connection("int_less", "5521973900086", null)]);
 
-        expect(screen.getByText("No assistant")).toBeInTheDocument();
-        expect(screen.getByText("No assistant · connected")).toBeInTheDocument();
+        expect(screen.getByText("OWNER")).toBeInTheDocument();
+        expect(screen.getAllByText("No owner").length).toBe(1);
+        expect(screen.getByText("No owner · connected")).toBeInTheDocument();
         expect(screen.queryByText("Example assistant")).toBeNull();
+    });
+
+    it("shows the member name in the owner column and card without No owner", () => {
+        mount([memberConnection("int_member", "5521973900086")]);
+
+        expect(screen.getByText("Alice Souza")).toBeInTheDocument();
+        expect(screen.getByText("Alice Souza · connected")).toBeInTheDocument();
+        expect(screen.queryByText("No owner")).toBeNull();
+        expect(screen.queryByText("No assistant")).toBeNull();
     });
 });
 
@@ -112,7 +154,7 @@ describe("AdvancedChannels multiple numbers", () => {
         expect(screen.getByText("+55 (21) 97390-0086")).toBeInTheDocument();
         expect(screen.getByText("+55 (11) 99999-9999")).toBeInTheDocument();
         expect(screen.getByText("Example assistant · connected")).toBeInTheDocument();
-        expect(screen.getByText("No assistant · connected")).toBeInTheDocument();
+        expect(screen.getByText("No owner · connected")).toBeInTheDocument();
         const card = document.querySelector(".poph-ch-adv__cards .poph-ch-adv__card");
         if (!(card instanceof HTMLElement)) throw new Error("missing WhatsApp card");
         const buttons = within(card).getAllByRole("button", { name: "Inspect" });

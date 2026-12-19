@@ -26,6 +26,7 @@ import { ElementDrawer } from "../../components/channels/ElementDrawer";
 import { DisconnectDialog } from "../../components/channels/DisconnectDialog";
 import { SchemaDrawer } from "../../components/channels/SchemaDrawer";
 import {
+    ownerName,
     useChannelsData,
     useMatrixOverview,
     type SiteConnection,
@@ -185,8 +186,8 @@ export function ChannelsScreen() {
     const awaitingMatrix = channels.integrations.length === 0 && matrix.state === null && matrix.loading;
 
     const channelStatus = channels.integrations.map(
-        ({ integration, agent }) =>
-            `${agent?.name ?? t("channels.noAssistant")} · ${integration.kind} · ${integration.connection_state}`,
+        ({ integration, owner }) =>
+            `${ownerName(owner) ?? t("channels.noOwner")} · ${integration.kind} · ${integration.connection_state}`,
     );
     const siteStatus = channels.sites
         .filter((site): site is Exclude<SiteConnection, null> => site !== null)

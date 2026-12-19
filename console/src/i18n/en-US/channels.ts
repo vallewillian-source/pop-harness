@@ -30,6 +30,16 @@ export const channels: Record<keyof typeof ptBR_channels, string> = {
     continueConnection: "Continue",
     discardConnection: "Discard",
     changeAssistant: "Assistant for this number",
+    answeredBy: "Answered by",
+    noOwner: "No owner",
+    chooseOwner: "Choose owner",
+    memberLineName: "{name}'s WhatsApp",
+    changeOwnerTitle: "Change who answers this number?",
+    changeOwnerConfirm: "Confirm change",
+    changeOwnerEffectMember:
+        "Open conversations on this number move to {name}'s Comigo, with no automatic reply.",
+    changeOwnerEffectNoneNoDepartment:
+        "Ongoing conversations stop getting automatic replies and have no department.",
     changeAssistantEffect:
         "Ongoing conversations on this number move to {assistant}.",
     changeAssistantEffectNone:
@@ -99,6 +109,7 @@ export const channels: Record<keyof typeof ptBR_channels, string> = {
     columnRawState: "RAW STATE",
     columnSecret: "SECRET",
     columnAssistant: "ASSISTANT",
+    columnOwner: "OWNER",
     columnVersion: "VERSION",
     columnActions: "ACTIONS",
     schema: "Schema",

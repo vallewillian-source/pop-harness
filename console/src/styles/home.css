@@ -1155,6 +1155,14 @@ a.poph-hm-metric--attention:hover {
     color: var(--poph-text-muted);
 }
 
+.poph-hm-activity__icon--member {
+    background: transparent;
+}
+
+.poph-hm-activity__icon--member .sofa-avatar {
+    border-radius: var(--poph-radius-avatar-sm);
+}
+
 .poph-hm-activity__text {
     display: flex;
     flex-direction: column;

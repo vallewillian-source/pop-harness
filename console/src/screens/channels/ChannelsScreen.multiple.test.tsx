@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { invalidateHomeData } from "../../components/shell/homeData";
 import { ConsoleModeProvider } from "../../components/shell/mode";
+import { clearPeopleCache } from "../../hooks/usePeople";
 import { FakeServer } from "../../testing/server";
 import { ChannelsScreen } from "./ChannelsScreen";
 
@@ -37,6 +38,8 @@ function integration(
         phone?: string | null;
         agentId?: string | null;
         version?: number;
+        ownerKind?: string;
+        ownerActorId?: string | null;
         configuration?: Record<string, unknown>;
     } = {},
 ) {
@@ -44,6 +47,8 @@ function integration(
     return {
         id,
         agent_id: agentId,
+        owner_kind: options.ownerKind,
+        owner_actor_id: options.ownerActorId ?? null,
         kind: "whatsapp",
         status: "active",
         connection_state: options.state ?? "connected",
@@ -61,6 +66,19 @@ function integration(
 
 function serve(integrations: ReturnType<typeof integration>[]) {
     return new FakeServer()
+        .respond("GET", `/admin/v1/orgs/${ORG}/members`, {
+            status: 200,
+            body: {
+                items: [
+                    {
+                        department_id: DEPARTMENT,
+                        actor_ids: ["user:alice"],
+                        actors: [{ actor_id: "user:alice", display_name: "Alice Souza" }],
+                    },
+                ],
+                next_cursor: null,
+            },
+        })
         .respond("GET", `/admin/v1/orgs/${ORG}/integrations`, {
             status: 200,
             body: { items: integrations, next_cursor: null },
@@ -158,6 +176,7 @@ afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
     invalidateHomeData();
+    clearPeopleCache();
 });
 
 describe("Channels screen with several numbers", () => {
@@ -197,6 +216,78 @@ describe("Channels screen with several numbers", () => {
         expect(disconnects).toHaveLength(1);
         expect(disconnects[0]?.url).toContain(`/integrations/int_b/whatsapp/disconnect`);
         expect(disconnects[0]?.headers["if-match"]).toBe("4");
+    });
+
+    it("shows the member chip, names the member holder and disconnects only its own number", async () => {
+        const server = serve([
+            integration("int_member", {
+                agentId: null,
+                ownerKind: "member",
+                ownerActorId: "user:alice",
+                phone: "5521973900086",
+                version: 6,
+            }),
+            integration("int_a", { phone: "+5521973900086", version: 3 }),
+        ]);
+        mount();
+
+        await screen.findByText("Alice Souza");
+        expect(document.querySelector(".poph-ch-member .sofa-avatar")).not.toBeNull();
+        expect(
+            within(row("int_a")).getByText(
+                "+55 (21) 97390-0086 is already connected to Alice Souza's WhatsApp. Each number can have only one assistant.",
+            ),
+        ).toBeInTheDocument();
+        fireEvent.click(
+            within(row("int_member")).getByRole("button", { name: "Disconnect this number" }),
+        );
+        const dialog = await screen.findByRole("dialog", {
+            name: "Disconnect WhatsApp +55 (21) 97390-0086?",
+        });
+        expect(
+            within(dialog).getByText(
+                "Messages to this number will stop reaching Alice Souza's Comigo right away.",
+            ),
+        ).toBeInTheDocument();
+        fireEvent.click(within(dialog).getByRole("button", { name: "Disconnect WhatsApp" }));
+
+        await waitFor(() => {
+            expect(
+                server.callsFor(
+                    "POST",
+                    `/admin/v1/orgs/${ORG}/integrations/int_member/whatsapp/disconnect`,
+                ),
+            ).toHaveLength(1);
+        });
+        expect(
+            server.callsFor(
+                "POST",
+                `/admin/v1/orgs/${ORG}/integrations/int_a/whatsapp/disconnect`,
+            ),
+        ).toHaveLength(0);
+    });
+
+    it("shows No owner with Choose owner and opens the drawer for that channel", async () => {
+        serve([
+            integration("int_ownerless", {
+                agentId: null,
+                ownerKind: "none",
+                phone: "+5511999999999",
+                configuration: {
+                    phone: "+5511999999999",
+                    department_id: DEPARTMENT,
+                },
+            }),
+            integration("int_a", { phone: "5521973900086" }),
+        ]);
+        mount();
+
+        await screen.findByText("No owner");
+        fireEvent.click(within(row("int_ownerless")).getByRole("button", { name: "Choose owner" }));
+        const drawer = await screen.findByRole("dialog");
+        expect(
+            within(drawer).getByRole("combobox", { name: "Answered by" }),
+        ).toBeInTheDocument();
     });
 
     it("continues an unfinished connection through the integration route", async () => {

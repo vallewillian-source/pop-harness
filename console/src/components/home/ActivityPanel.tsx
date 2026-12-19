@@ -8,6 +8,7 @@ import {
     IconTag,
     IconUser,
     IconUsers,
+    SofaAvatar,
     SofaCard,
 } from "@sofacoding/sofa-ui";
 import type { HomeActivity } from "../shell/homeData";
@@ -155,7 +156,25 @@ export function ActivityPanel({ orgId, activities }: ActivityPanelProps) {
                         key={activity.id}
                         onClick={() => navigate(destination(activity))}
                     >
-                        <span className="poph-hm-activity__icon">{iconFor(activity.kind)}</span>
+                        <span
+                            className={`poph-hm-activity__icon${
+                                activity.memberActorId !== undefined
+                                    ? " poph-hm-activity__icon--member"
+                                    : ""
+                            }`}
+                        >
+                            {activity.memberActorId !== undefined &&
+                            activity.agentName !== undefined &&
+                            activity.agentName !== "" ? (
+                                <SofaAvatar
+                                    name={activity.agentName}
+                                    size={24}
+                                    identity="members"
+                                />
+                            ) : (
+                                iconFor(activity.kind)
+                            )}
+                        </span>
                         <span className="poph-hm-activity__text">
                             <span className="poph-hm-activity__row-title">
                                 {rowTitle(activity)}

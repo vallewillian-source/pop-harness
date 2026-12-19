@@ -18,6 +18,7 @@ import { getCapabilities, type Capabilities } from "../../api/capabilities";
 import { request, type Org } from "../../api/client";
 import { formatPhone } from "../../i18n/format";
 import { translate } from "../../i18n";
+import { personNameFallback } from "../../api/people";
 
 export const HOME_ACTIVITY_LIMIT = 3;
 
@@ -77,12 +78,31 @@ export type HomeActivity = {
     at: number;
     agentId?: string;
     agentName?: string;
+    memberActorId?: string;
     subject?: string;
     messageCount?: number;
     conversationId?: string;
     departmentName?: string;
     clientName?: string;
 };
+
+export type IntegrationOwnerKind = "agent" | "member" | "none";
+
+export function integrationOwnerKind(item: Integration): IntegrationOwnerKind {
+    const declared = item.owner_kind;
+    if (declared === "agent" || declared === "member" || declared === "none") return declared;
+    const ownerId = typeof item.owner_actor_id === "string" ? item.owner_actor_id.trim() : "";
+    if (ownerId !== "") return "member";
+    return item.agent_id === null || item.agent_id === undefined || item.agent_id.trim() === ""
+        ? "none"
+        : "agent";
+}
+
+export function memberOwnerActorId(item: Integration): string | null {
+    if (integrationOwnerKind(item) !== "member") return null;
+    const ownerId = typeof item.owner_actor_id === "string" ? item.owner_actor_id.trim() : "";
+    return ownerId === "" ? null : ownerId;
+}
 
 export function homeCounts(data: HomeData | null): HomeCounts {
     if (!data) return { agents: 0, knowledge: 0, channels: 0 };
@@ -164,6 +184,7 @@ function latestTestState(tests: TestConversation[]): string | null {
 export function homeActivities(
     data: HomeData | null,
     t: typeof translate = translate,
+    memberName: (actorId: string) => string = personNameFallback,
 ): HomeActivity[] {
     if (!data) return [];
     const events: HomeActivity[] = [];
@@ -192,7 +213,12 @@ export function homeActivities(
     }
     const byAgent = new Map<string, Integration[]>();
     const assistantLess: Integration[] = [];
+    const memberOwned: Integration[] = [];
     for (const integration of data.integrations) {
+        if (memberOwnerActorId(integration) !== null) {
+            memberOwned.push(integration);
+            continue;
+        }
         const agentId = integration.agent_id;
         if (agentId === null || agentId === undefined) {
             assistantLess.push(integration);
@@ -244,6 +270,20 @@ export function homeActivities(
             kind: "channel",
             at: data.org.updated_at,
             agentName: t("home.channelNoAssistant"),
+            subject: integrationPhone(integration),
+        });
+    }
+    for (const integration of memberOwned) {
+        if (integration.kind !== "whatsapp" || !integrationConnected(integration)) continue;
+        const actorId = memberOwnerActorId(integration);
+        if (actorId === null) continue;
+        const resolved = memberName(actorId).trim();
+        events.push({
+            id: `channel-${integration.id}`,
+            kind: "channel",
+            at: data.org.updated_at,
+            agentName: resolved !== "" ? resolved : personNameFallback(actorId),
+            memberActorId: actorId,
             subject: integrationPhone(integration),
         });
     }

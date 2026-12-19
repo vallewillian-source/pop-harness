@@ -3,13 +3,17 @@ import { cleanup, renderHook } from "@testing-library/react";
 import type { Agent } from "../../api/agents";
 import type { Integration } from "../../api/integrations";
 import type { Department } from "../../api/structure";
+import type { Person } from "../../extensions/registry";
 import type { HomeData } from "../shell/homeData";
 import {
+    channelOwner,
     integrationDepartment,
     isConnected,
     isSiteKind,
     isUnfinishedConnection,
     isWhatsappKind,
+    ownerName,
+    resolveChannelPerson,
     siteUrl,
     useChannelsData,
     whatsappInstance,
@@ -18,6 +22,16 @@ import {
 import { siteHref, snippetFor } from "./EssentialChannels";
 
 const state = vi.hoisted(() => ({ data: null as HomeData | null }));
+const peopleState = vi.hoisted(() => ({ people: [] as Person[] }));
+
+vi.mock("../../hooks/usePeople", () => ({
+    usePeople: () => ({
+        people: peopleState.people,
+        loading: false,
+        error: null,
+        refresh: vi.fn(),
+    }),
+}));
 
 vi.mock("../shell/homeData", async (importOriginal) => {
     const actual = await importOriginal<typeof import("../shell/homeData")>();
@@ -149,6 +163,115 @@ describe("site embed", () => {
         expect(snippetFor("https://chat.auroraclinic.example/", "bia-attendant")).toBe(
             '<script src="https://chat.auroraclinic.example/widget.js"\n  data-assistant="bia-attendant" async></script>',
         );
+    });
+});
+
+describe("channelData owner union", () => {
+    afterEach(() => {
+        cleanup();
+        state.data = null;
+        peopleState.people = [];
+    });
+
+    it("derives agent, member and none owners from owner_kind and legacy fields", () => {
+        peopleState.people = [{ actorId: "user:alice", name: "Alice Souza" }];
+        state.data = homeData({
+            integrations: [
+                integration({
+                    id: "int_agent",
+                    agent_id: agent.id,
+                    connection_state: "connected",
+                }),
+                integration({
+                    id: "int_member",
+                    agent_id: null,
+                    owner_kind: "member",
+                    owner_actor_id: "user:alice",
+                    connection_state: "connected",
+                }),
+                integration({
+                    id: "int_legacy_member",
+                    agent_id: null,
+                    owner_actor_id: "user:alice",
+                    connection_state: "connected",
+                }),
+                integration({
+                    id: "int_none",
+                    agent_id: null,
+                    configuration: { department_id: department.id },
+                    connection_state: "connected",
+                }),
+            ],
+        });
+
+        const { result } = renderHook(() => useChannelsData(ORG));
+        const byId = new Map(
+            result.current.integrations.map((item) => [item.integration.id, item]),
+        );
+
+        expect(byId.get("int_agent")?.owner).toEqual({ kind: "agent", agent });
+        expect(byId.get("int_member")?.owner).toEqual({
+            kind: "member",
+            person: { actorId: "user:alice", name: "Alice Souza" },
+        });
+        expect(byId.get("int_legacy_member")?.owner).toEqual({
+            kind: "member",
+            person: { actorId: "user:alice", name: "Alice Souza" },
+        });
+        expect(byId.get("int_none")?.owner).toEqual({
+            kind: "none",
+            department,
+        });
+        expect(result.current.whatsappChannels.find((item) => item.integration.id === "int_member")?.owner).toEqual({
+            kind: "member",
+            person: { actorId: "user:alice", name: "Alice Souza" },
+        });
+    });
+
+    it("falls back to the actor id name when the member is missing from the people list", () => {
+        peopleState.people = [];
+        state.data = homeData({
+            integrations: [
+                integration({
+                    id: "int_member",
+                    agent_id: null,
+                    owner_kind: "member",
+                    owner_actor_id: "user:ghost",
+                    connection_state: "connected",
+                }),
+            ],
+        });
+
+        const { result } = renderHook(() => useChannelsData(ORG));
+        expect(result.current.whatsappChannels[0]?.owner).toEqual({
+            kind: "member",
+            person: { actorId: "user:ghost", name: "ghost" },
+        });
+    });
+
+    it("keeps the owner union helpers aligned with the derivation", () => {
+        expect(
+            channelOwner(
+                integration({
+                    agent_id: null,
+                    owner_kind: "member",
+                    owner_actor_id: "user:alice",
+                }),
+                null,
+                null,
+                [{ actorId: "user:alice", name: " Alice Souza " }],
+            ),
+        ).toEqual({
+            kind: "member",
+            person: { actorId: "user:alice", name: "Alice Souza" },
+        });
+        expect(resolveChannelPerson("user:alice", [{ actorId: "user:alice", name: " " }])).toEqual({
+            actorId: "user:alice",
+            name: "alice",
+        });
+        expect(
+            ownerName({ kind: "none", department: null }),
+        ).toBeNull();
     });
 });
 

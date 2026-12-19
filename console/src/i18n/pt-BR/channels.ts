@@ -28,6 +28,16 @@ export const channels = {
     continueConnection: "Continuar",
     discardConnection: "Descartar",
     changeAssistant: "Assistente deste número",
+    answeredBy: "Atendido por",
+    noOwner: "Sem responsável",
+    chooseOwner: "Escolher responsável",
+    memberLineName: "WhatsApp de {name}",
+    changeOwnerTitle: "Trocar quem atende este número?",
+    changeOwnerConfirm: "Confirmar troca",
+    changeOwnerEffectMember:
+        "As conversas em andamento deste número passam para {name}, no Comigo dessa pessoa, sem resposta automática.",
+    changeOwnerEffectNoneNoDepartment:
+        "As conversas em andamento deixam de ter resposta automática e ficam sem departamento.",
     changeAssistantEffect:
         "As conversas em andamento deste número passam para {assistant}.",
     changeAssistantEffectNone:
@@ -99,6 +109,7 @@ export const channels = {
     columnRawState: "ESTADO BRUTO",
     columnSecret: "SEGREDO",
     columnAssistant: "ASSISTENTE",
+    columnOwner: "RESPONSÁVEL",
     columnVersion: "VERSÃO",
     columnActions: "AÇÕES",
     schema: "Esquema",

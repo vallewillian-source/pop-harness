@@ -12,7 +12,15 @@ import {
     type MatrixState,
 } from "../../api/matrix";
 import { listStructure, type Department } from "../../api/structure";
-import { useHomeData, type UseHomeData } from "../shell/homeData";
+import { personNameFallback } from "../../api/people";
+import type { Person } from "../../extensions/registry";
+import { usePeople } from "../../hooks/usePeople";
+import {
+    integrationOwnerKind,
+    memberOwnerActorId,
+    useHomeData,
+    type UseHomeData,
+} from "../shell/homeData";
 
 export const SITE_KINDS: readonly string[] = [
     "webchat",
@@ -35,16 +43,23 @@ export const CHANNEL_URL_KEYS = [
     "dominio",
 ] as const;
 
+export type ChannelOwner =
+    | { kind: "agent"; agent: Agent }
+    | { kind: "member"; person: Person }
+    | { kind: "none"; department: Department | null };
+
 export type ChannelIntegration = {
     integration: Integration;
     agent: Agent | null;
     department: Department | null;
+    owner: ChannelOwner;
 };
 
 export type WhatsappConnection = {
     integration: Integration;
     agent: Agent | null;
     department: Department | null;
+    owner: ChannelOwner;
     phone: string;
     instance: string;
     state: string;
@@ -144,9 +159,44 @@ export function integrationDepartment(
     return departments.find((department) => department.id === id) ?? null;
 }
 
+export function resolveChannelPerson(actorId: string, people: readonly Person[]): Person {
+    const found = people.find((person) => person.actorId === actorId);
+    const name = found?.name.trim() ?? "";
+    if (found !== undefined && name !== "") {
+        return found.name === name ? found : { ...found, name };
+    }
+    return { actorId, name: personNameFallback(actorId) };
+}
+
+export function channelOwner(
+    integration: Integration,
+    agent: Agent | null,
+    department: Department | null,
+    people: readonly Person[],
+): ChannelOwner {
+    const kind = integrationOwnerKind(integration);
+    if (kind === "agent") {
+        return agent === null ? { kind: "none", department } : { kind: "agent", agent };
+    }
+    if (kind === "member") {
+        const actorId = memberOwnerActorId(integration);
+        return actorId === null
+            ? { kind: "none", department }
+            : { kind: "member", person: resolveChannelPerson(actorId, people) };
+    }
+    return { kind: "none", department };
+}
+
+export function ownerName(owner: ChannelOwner): string | null {
+    if (owner.kind === "agent") return owner.agent.name;
+    if (owner.kind === "member") return owner.person.name;
+    return null;
+}
+
 export function useChannelsData(orgId: string): ChannelData {
     const home = useHomeData(orgId);
     const { data } = home;
+    const { people } = usePeople(orgId);
 
     return useMemo(() => {
         const whatsappChannels: WhatsappConnection[] = [];
@@ -164,7 +214,8 @@ export function useChannelsData(orgId: string): ChannelData {
                     ? null
                     : (agentsById.get(agentId) ?? null);
             const department = integrationDepartment(integration, departments);
-            const item: ChannelIntegration = { integration, agent, department };
+            const owner = channelOwner(integration, agent, department, people);
+            const item: ChannelIntegration = { integration, agent, department, owner };
             integrations.push(item);
             if (isWhatsappKind(integration.kind)) {
                 const phone = whatsappPhone(integration);
@@ -184,7 +235,9 @@ export function useChannelsData(orgId: string): ChannelData {
                 });
             } else if (isSiteKind(integration.kind)) {
                 sites.push({
-                    ...item,
+                    integration,
+                    agent,
+                    department,
                     url: siteUrl(integration),
                 });
             }
@@ -199,7 +252,7 @@ export function useChannelsData(orgId: string): ChannelData {
                 isConnected(integration),
             ).length,
         };
-    }, [data, home]);
+    }, [data, home, people]);
 }
 
 export type MatrixOverview = {

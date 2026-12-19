@@ -193,6 +193,8 @@ export const whatsapp: Record<keyof typeof ptBR_whatsapp, string> = {
         "Assistant {agent} will stop answering customers on this number right away.",
     disconnectBulletNoAssistant:
         "Messages to this number will stop reaching Conversations right away.",
+    disconnectBulletMember:
+        "Messages to this number will stop reaching {name}'s Comigo right away.",
     disconnectBulletTwo: "To answer again, you will need to scan a new QR code on the phone.",
     disconnectCancel: "Cancel",
     disconnectConfirm: "Disconnect WhatsApp",
