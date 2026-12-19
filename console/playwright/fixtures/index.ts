@@ -105,6 +105,7 @@ export interface LoginOptions {
     directoryInvitations?: DirectoryInvitationSeed[];
     pushEndpoint?: string;
     pushPermission?: PushStubOptions["permission"];
+    push?: Omit<PushStubOptions, "endpoint" | "permission">;
 }
 
 export interface IdentityClient {
@@ -544,6 +545,7 @@ export const test = base.extend<E2eFixtures>({
             });
             if (options.pushEndpoint !== undefined) {
                 await installPushStub(context, {
+                    ...(options.push ?? {}),
                     endpoint: options.pushEndpoint,
                     permission: options.pushPermission,
                 });

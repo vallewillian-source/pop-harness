@@ -8,6 +8,7 @@ import {
     userForRole,
     uniquePart,
     type E2eOrg,
+    type IdentityClient,
     type SinkClient,
 } from "../fixtures";
 import type { E2eUser } from "../stubs/identity";
@@ -176,24 +177,35 @@ async function outboundCount(
     return records.filter(match).length;
 }
 
-async function registerNotifications(page: import("@playwright/test").Page, orgId: string): Promise<void> {
-    await page.goto(`${stack().baseUrl}/orgs/${orgId}/inbox`);
-    const banner = page
-        .locator(".poph-pwa-banner")
-        .filter({ has: page.getByRole("button", { name: t("pwa.pushEnable"), exact: true }) })
-        .first();
-    await expect(banner).toBeVisible({ timeout: 30_000 });
-    await banner.getByRole("button", { name: t("pwa.pushEnable"), exact: true }).click();
+async function registerNotifications(
+    page: import("@playwright/test").Page,
+    current: OwnersStackWithHarness,
+    org: E2eOrg,
+    identity: IdentityClient,
+    user: E2eUser,
+    endpoint: string,
+): Promise<void> {
+    await page.goto(`${current.baseUrl}/orgs/${org.id}/inbox`);
+    const prompt = page.locator(".poph-notify-prompt");
+    await expect(prompt).toBeVisible({ timeout: 30_000 });
+    await prompt
+        .getByRole("button", { name: t("notifications.promptEnable"), exact: true })
+        .click();
+    const token = await mintActorToken(identity, org, user);
     await expect
         .poll(
-            () =>
-                page.evaluate(
-                    (id) => sessionStorage.getItem(`poph-console.push-subscription.${id}`),
-                    orgId,
-                ),
+            async () => {
+                const result = await current.api.request<{ registered: boolean }>(
+                    "POST",
+                    `/admin/v1/orgs/${org.id}/push/subscriptions/lookup`,
+                    token,
+                    { endpoint },
+                );
+                return result.registered;
+            },
             { timeout: 20_000 },
         )
-        .not.toBeNull();
+        .toBe(true);
 }
 
 test("[OWN-01] member line from channels, step 3 test card and duplicate number naming @whatsapp-sink @human @matrix", async ({
@@ -421,7 +433,7 @@ test("[OWN-04] owner push subscription receives one encrypted web push and other
         pushPermission: "default",
     });
     const memberPage = await memberContext.newPage();
-    await registerNotifications(memberPage, org.id);
+    await registerNotifications(memberPage, current, org, identity, memberUser(org), ownerEndpoint);
     const otherToken = await mintActorToken(identity, org, operatorUser(org));
     await registerPushSubscriptionViaApi(current, org, otherToken, otherEndpoint);
     const marker = `own04 push ${uniquePart()}`;

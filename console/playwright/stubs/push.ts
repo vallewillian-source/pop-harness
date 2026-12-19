@@ -1,4 +1,12 @@
-import { createHash, generateKeyPairSync, randomBytes, type KeyObject } from "node:crypto";
+import {
+    createDecipheriv,
+    createECDH,
+    createHash,
+    generateKeyPairSync,
+    hkdfSync,
+    randomBytes,
+    type KeyObject,
+} from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { BrowserContext } from "@playwright/test";
@@ -12,6 +20,7 @@ export interface VapidKeys {
 export interface SubscriptionKeys {
     p256dh: string;
     auth: string;
+    privateKey: string;
 }
 
 export interface PushDeliveryRecord {
@@ -33,10 +42,88 @@ export interface PushSink {
     stop(): Promise<void>;
 }
 
+export interface PushStubVisibility {
+    hidden: boolean;
+    focused: boolean;
+}
+
+export interface PushStubFailure {
+    name: string;
+    message: string;
+}
+
+export type PushStubPermission = "granted" | "denied" | "default";
+
 export interface PushStubOptions {
     endpoint: string;
-    permission?: "granted" | "denied" | "default";
+    permission?: PushStubPermission;
+    nextPermission?: PushStubPermission;
+    keys?: SubscriptionKeys;
+    subscribeFailure?: PushStubFailure | null;
+    brave?: boolean;
+    noPushManager?: boolean;
+    noServiceWorkerRegistration?: boolean;
+    insecureContext?: boolean;
+    visibility?: PushStubVisibility;
 }
+
+export interface PushStubPermissionRequest {
+    inClick: boolean;
+    userActivation: boolean;
+    permission: string;
+    at: number;
+}
+
+export interface PushStubNotification {
+    title: string;
+    body: string;
+    tag: string | null;
+    silent: boolean;
+    url: string | null;
+}
+
+export interface PushStubState {
+    permissionRequests: PushStubPermissionRequest[];
+    subscribeCalls: number;
+    unsubscribeCalls: number;
+    notifications: PushStubNotification[];
+    shownNotifications: PushStubNotification[];
+    chimes: Array<{ frequency: number; at: number; start: number }>;
+    templateMessages: unknown[];
+    permission: string;
+    subscriptionActive: boolean;
+}
+
+export interface PushStubVisibilityInput {
+    hidden?: boolean;
+    focused?: boolean;
+}
+
+type BrowserStub = PushStubState & {
+    setVisibility(next: PushStubVisibilityInput): void;
+};
+
+type BrowserSubscription = {
+    endpoint: string;
+    options: { applicationServerKey: unknown };
+    keys: { p256dh: string; auth: string };
+    toJSON(): { endpoint: string; keys: { p256dh: string; auth: string } };
+    unsubscribe(): Promise<boolean>;
+};
+
+type InitPushConfig = {
+    endpoint: string;
+    p256dh: string;
+    auth: string;
+    permission: PushStubPermission;
+    nextPermission: PushStubPermission;
+    subscribeFailure: PushStubFailure | null;
+    brave: boolean;
+    noPushManager: boolean;
+    noServiceWorkerRegistration: boolean;
+    insecureContext: boolean;
+    visibility: PushStubVisibility;
+};
 
 const VAPID_SUBJECT = "mailto:e2e@e2e.invalid";
 
@@ -78,10 +165,75 @@ export function vapidKeys(): VapidKeys {
 
 export function generateSubscriptionKeys(): SubscriptionKeys {
     const pair = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+    const privateJwk = pair.privateKey.export({ format: "jwk" }) as { d?: string };
+    if (typeof privateJwk.d !== "string") {
+        throw new Error("could not export the P-256 private key");
+    }
     return {
         p256dh: uncompressedPublicKey(pair.publicKey),
         auth: randomBytes(16).toString("base64url"),
+        privateKey: privateJwk.d,
     };
+}
+
+function decodeBase64Url(value: string): Buffer {
+    const padding = "=".repeat((4 - (value.length % 4)) % 4);
+    return Buffer.from(value.replace(/-/g, "+").replace(/_/g, "/") + padding, "base64");
+}
+
+function hkdf(salt: Buffer, secret: Buffer, info: Buffer, length: number): Buffer {
+    return Buffer.from(hkdfSync("sha256", secret, salt, info, length));
+}
+
+export function decryptPushPayload(
+    record: PushDeliveryRecord,
+    keys: SubscriptionKeys,
+): Record<string, unknown> {
+    const body = Buffer.from(record.bodyBase64, "base64");
+    if (body.length < 22) {
+        throw new Error("push delivery body is too short for an aes128gcm record");
+    }
+    const salt = body.subarray(0, 16);
+    const idLength = body[20] ?? 0;
+    if (idLength < 1 || 21 + idLength > body.length) {
+        throw new Error("push delivery body carries an invalid key id");
+    }
+    const asPublic = body.subarray(21, 21 + idLength);
+    const recordData = body.subarray(21 + idLength);
+    if (recordData.length <= 16) {
+        throw new Error("push delivery body carries no encrypted payload");
+    }
+    const uaPublic = decodeBase64Url(keys.p256dh);
+    const authSecret = decodeBase64Url(keys.auth);
+    const privateKey = decodeBase64Url(keys.privateKey);
+    const ecdh = createECDH("prime256v1");
+    ecdh.setPrivateKey(privateKey);
+    const shared = ecdh.computeSecret(asPublic);
+    const info = Buffer.concat([
+        Buffer.from("WebPush: info\0", "latin1"),
+        uaPublic,
+        asPublic,
+    ]);
+    const ikm = hkdf(authSecret, shared, info, 32);
+    const cek = hkdf(salt, ikm, Buffer.from("Content-Encoding: aes128gcm\0", "latin1"), 16);
+    const nonce = hkdf(salt, ikm, Buffer.from("Content-Encoding: nonce\0", "latin1"), 12);
+    const tag = recordData.subarray(recordData.length - 16);
+    const ciphertext = recordData.subarray(0, recordData.length - 16);
+    const decipher = createDecipheriv("aes-128-gcm", cek, nonce);
+    decipher.setAuthTag(tag);
+    const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    let end = plaintext.length;
+    while (end > 0 && plaintext[end - 1] === 0x00) {
+        end -= 1;
+    }
+    if (end > 0 && plaintext[end - 1] === 0x02) {
+        end -= 1;
+    }
+    const parsed: unknown = JSON.parse(plaintext.subarray(0, end).toString("utf8"));
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("decrypted push payload is not a JSON object");
+    }
+    return parsed as Record<string, unknown>;
 }
 
 function normalizePath(endpoint: string): string {
@@ -251,18 +403,154 @@ export async function installPushStub(
     context: BrowserContext,
     options: PushStubOptions,
 ): Promise<void> {
-    const keys = generateSubscriptionKeys();
+    const keys = options.keys ?? generateSubscriptionKeys();
     const permission = options.permission ?? "granted";
+    const nextPermission = options.nextPermission ?? "granted";
     await context.addInitScript(
-        (config: { endpoint: string; p256dh: string; auth: string; permission: string }) => {
-            let current: {
-                endpoint: string;
-                keys: { p256dh: string; auth: string };
-                toJSON(): { endpoint: string; keys: { p256dh: string; auth: string } };
-                unsubscribe(): Promise<boolean>;
-            } | null = null;
-            const makeSubscription = () => ({
+        (config: InitPushConfig) => {
+            let inClick = false;
+            window.addEventListener(
+                "click",
+                () => {
+                    inClick = true;
+                },
+                true,
+            );
+            window.addEventListener(
+                "click",
+                () => {
+                    inClick = false;
+                },
+                false,
+            );
+            const visibility = {
+                hidden: config.visibility.hidden === true,
+                focused: config.visibility.focused !== false,
+            };
+            let currentPermission: NotificationPermission =
+                config.permission === "granted" ||
+                config.permission === "denied" ||
+                config.permission === "default"
+                    ? config.permission
+                    : "default";
+            let current: BrowserSubscription | null = null;
+            const stub: BrowserStub = {
+                permissionRequests: [],
+                subscribeCalls: 0,
+                unsubscribeCalls: 0,
+                notifications: [],
+                shownNotifications: [],
+                chimes: [],
+                templateMessages: [],
+                permission: currentPermission,
+                subscriptionActive: false,
+                setVisibility(next) {
+                    if (typeof next?.hidden === "boolean") visibility.hidden = next.hidden;
+                    if (typeof next?.focused === "boolean") visibility.focused = next.focused;
+                    try {
+                        document.dispatchEvent(new Event("visibilitychange"));
+                    } catch {
+                        return;
+                    }
+                },
+            };
+            const urlFromOptions = (options?: NotificationOptions): string | null => {
+                const data = (options as { data?: { url?: unknown } } | undefined)?.data;
+                return data !== undefined && typeof data.url === "string" ? data.url : null;
+            };
+            const recordFromOptions = (
+                title: string,
+                options?: NotificationOptions,
+            ): PushStubNotification => ({
+                title: String(title),
+                body: typeof options?.body === "string" ? options.body : "",
+                tag: typeof options?.tag === "string" ? options.tag : null,
+                silent: options?.silent === true,
+                url: urlFromOptions(options),
+            });
+            const requestPermission = (
+                callback?: (result: NotificationPermission) => void,
+            ): Promise<NotificationPermission> => {
+                const resolved: NotificationPermission =
+                    currentPermission === "default"
+                        ? config.nextPermission === "granted" ||
+                          config.nextPermission === "denied" ||
+                          config.nextPermission === "default"
+                            ? config.nextPermission
+                            : "granted"
+                        : currentPermission;
+                stub.permissionRequests.push({
+                    inClick,
+                    userActivation: Boolean(navigator.userActivation?.isActive),
+                    permission: resolved,
+                    at: Date.now(),
+                });
+                currentPermission = resolved;
+                stub.permission = resolved;
+                if (typeof callback === "function") {
+                    try {
+                        callback(resolved);
+                    } catch {
+                        return Promise.resolve(resolved);
+                    }
+                }
+                return Promise.resolve(resolved);
+            };
+            class NotificationStub {
+                static requestPermission = requestPermission;
+                static permission: NotificationPermission;
+                title: string;
+                body: string;
+                onclick: (() => void) | null = null;
+                constructor(title: string, options?: NotificationOptions) {
+                    const record = recordFromOptions(title, options);
+                    stub.notifications.push(record);
+                    this.title = record.title;
+                    this.body = record.body;
+                }
+                close(): void {
+                    return;
+                }
+            }
+            Object.defineProperty(NotificationStub, "permission", {
+                get: () => currentPermission,
+                configurable: true,
+            });
+            try {
+                Object.defineProperty(globalThis, "Notification", {
+                    value: NotificationStub,
+                    configurable: true,
+                    writable: true,
+                });
+            } catch {
+                return;
+            }
+            const permissionStatus = {
+                addEventListener: () => undefined,
+                removeEventListener: () => undefined,
+                onchange: null,
+            } as unknown as PermissionStatus;
+            Object.defineProperty(permissionStatus, "state", {
+                get: () => (currentPermission === "default" ? "prompt" : currentPermission),
+            });
+            try {
+                const permissions = navigator.permissions;
+                if (permissions !== undefined && typeof permissions.query === "function") {
+                    const original = permissions.query.bind(permissions);
+                    Object.defineProperty(permissions, "query", {
+                        configurable: true,
+                        value: (descriptor: PermissionDescriptor) =>
+                            descriptor?.name === "notifications"
+                                ? Promise.resolve(permissionStatus)
+                                : original(descriptor),
+                    });
+                }
+            } catch {
+                void permissionStatus;
+            }
+            const makeSubscription = (applicationServerKey: unknown): BrowserSubscription => ({
                 endpoint: config.endpoint,
+                options: { applicationServerKey: applicationServerKey ?? null },
                 keys: { p256dh: config.p256dh, auth: config.auth },
                 toJSON() {
                     return {
@@ -271,22 +559,40 @@ export async function installPushStub(
                     };
                 },
                 unsubscribe: async () => {
+                    stub.unsubscribeCalls += 1;
                     current = null;
+                    stub.subscriptionActive = false;
                     return true;
                 },
             });
+            const pushManager = {
+                getSubscription: async () => current,
+                subscribe: async (subscribeOptions?: PushSubscriptionOptionsInit) => {
+                    stub.subscribeCalls += 1;
+                    if (config.subscribeFailure !== null) {
+                        const failure = new Error(config.subscribeFailure.message);
+                        failure.name = config.subscribeFailure.name;
+                        throw failure;
+                    }
+                    current = makeSubscription(subscribeOptions?.applicationServerKey ?? null);
+                    stub.subscriptionActive = true;
+                    return current;
+                },
+            };
             const registration = {
                 scope: "/",
-                active: null,
-                installing: null,
-                waiting: null,
-                pushManager: {
-                    getSubscription: async () => current,
-                    subscribe: async () => {
-                        current = makeSubscription();
-                        return current;
+                active: {
+                    postMessage: (message: unknown) => {
+                        stub.templateMessages.push(message);
                     },
                 },
+                installing: null,
+                waiting: null,
+                pushManager,
+                showNotification: async (title: string, options?: NotificationOptions) => {
+                    stub.shownNotifications.push(recordFromOptions(title, options));
+                },
+                getNotifications: async () => [] as Notification[],
                 update: async () => undefined,
                 unregister: async () => true,
                 addEventListener: () => undefined,
@@ -296,8 +602,10 @@ export async function installPushStub(
                 controller: null,
                 ready: Promise.resolve(registration),
                 register: async () => registration,
-                getRegistration: async () => registration,
-                getRegistrations: async () => [registration],
+                getRegistration: async () =>
+                    config.noServiceWorkerRegistration === true ? null : registration,
+                getRegistrations: async () =>
+                    config.noServiceWorkerRegistration === true ? [] : [registration],
                 addEventListener: () => undefined,
                 removeEventListener: () => undefined,
             };
@@ -316,33 +624,143 @@ export async function installPushStub(
                     return;
                 }
             }
-            let currentPermission = config.permission;
-            const requestPermission = async () => {
-                if (currentPermission === "default") {
-                    currentPermission = "granted";
-                }
-                return currentPermission as NotificationPermission;
-            };
-            const target =
-                typeof globalThis.Notification !== "undefined"
-                    ? globalThis.Notification
-                    : (Object.assign(function Notification() {
-                          return undefined;
-                      }, {}) as unknown as typeof Notification);
-            try {
-                Object.defineProperty(target, "permission", {
-                    get: () => currentPermission,
-                    configurable: true,
-                });
-                target.requestPermission = requestPermission;
-                if (typeof globalThis.Notification === "undefined") {
-                    Object.defineProperty(globalThis, "Notification", {
-                        value: target,
+            if (config.brave) {
+                try {
+                    Object.defineProperty(navigator, "brave", {
+                        value: { isBrave: () => Promise.resolve(true) },
                         configurable: true,
                     });
+                } catch {
+                    void stub;
                 }
+            }
+            if (config.noPushManager) {
+                try {
+                    Object.defineProperty(globalThis, "PushManager", {
+                        value: undefined,
+                        configurable: true,
+                        writable: true,
+                    });
+                } catch {
+                    try {
+                        Object.defineProperty(Object.getPrototypeOf(globalThis) as object, "PushManager", {
+                            value: undefined,
+                            configurable: true,
+                            writable: true,
+                        });
+                    } catch {
+                        void stub;
+                    }
+                }
+            }
+            if (config.insecureContext) {
+                const secureGetter = {
+                    get: () => false,
+                    configurable: true,
+                };
+                try {
+                    Object.defineProperty(globalThis, "isSecureContext", secureGetter);
+                } catch {
+                    try {
+                        Object.defineProperty(
+                            Object.getPrototypeOf(globalThis) as object,
+                            "isSecureContext",
+                            secureGetter,
+                        );
+                    } catch {
+                        void stub;
+                    }
+                }
+            }
+            const installVisibility = (target: object): void => {
+                Object.defineProperty(target, "hidden", {
+                    get: () => visibility.hidden,
+                    configurable: true,
+                });
+                Object.defineProperty(target, "visibilityState", {
+                    get: () => (visibility.hidden ? "hidden" : "visible"),
+                    configurable: true,
+                });
+                Object.defineProperty(target, "hasFocus", {
+                    value: () => visibility.focused,
+                    configurable: true,
+                    writable: true,
+                });
+            };
+            try {
+                installVisibility(Document.prototype);
             } catch {
-                return;
+                try {
+                    installVisibility(document);
+                } catch {
+                    void stub;
+                }
+            }
+            class StubAudioContext {
+                state = "running";
+                currentTime = 0;
+                destination = { connect: () => undefined };
+                resume(): Promise<void> {
+                    return Promise.resolve();
+                }
+                close(): Promise<void> {
+                    return Promise.resolve();
+                }
+                createOscillator(): {
+                    type: string;
+                    frequency: { value: number };
+                    connect: () => undefined;
+                    start: (when?: number) => void;
+                    stop: () => undefined;
+                } {
+                    const frequency = { value: 0 };
+                    return {
+                        type: "sine",
+                        frequency,
+                        connect: () => undefined,
+                        start: (when?: number) => {
+                            stub.chimes.push({
+                                frequency: frequency.value,
+                                at: Date.now(),
+                                start: when ?? 0,
+                            });
+                        },
+                        stop: () => undefined,
+                    };
+                }
+                createGain(): {
+                    gain: {
+                        setValueAtTime: () => undefined;
+                        exponentialRampToValueAtTime: () => undefined;
+                    };
+                    connect: () => undefined;
+                } {
+                    return {
+                        gain: {
+                            setValueAtTime: () => undefined,
+                            exponentialRampToValueAtTime: () => undefined,
+                        },
+                        connect: () => undefined,
+                    };
+                }
+            }
+            try {
+                Object.defineProperty(globalThis, "AudioContext", {
+                    value: StubAudioContext,
+                    configurable: true,
+                    writable: true,
+                });
+            } catch {
+                void stub;
+            }
+            try {
+                Object.defineProperty(globalThis, "__pophPushStub", {
+                    value: stub,
+                    configurable: true,
+                    writable: true,
+                });
+            } catch {
+                void stub;
             }
         },
         {
@@ -350,6 +768,16 @@ export async function installPushStub(
             p256dh: keys.p256dh,
             auth: keys.auth,
             permission,
+            nextPermission,
+            subscribeFailure: options.subscribeFailure ?? null,
+            brave: options.brave === true,
+            noPushManager: options.noPushManager === true,
+            noServiceWorkerRegistration: options.noServiceWorkerRegistration === true,
+            insecureContext: options.insecureContext === true,
+            visibility: {
+                hidden: options.visibility?.hidden === true,
+                focused: options.visibility?.focused !== false,
+            },
         },
     );
 }
