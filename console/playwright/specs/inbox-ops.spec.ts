@@ -710,6 +710,97 @@ test("[INB-11] right-click menu actions per state and role", async ({
     await expectDetail(org.api, operatorToken, org.id, conversationId, "open", null);
 });
 
+test("[INB-14] hovering a queued row and clicking Take over at its center or top edge assigns it to the operator", async ({
+    page,
+    harness,
+    org,
+    identity,
+    loginAs,
+    tokenLogin,
+}) => {
+    const seeded = await seedOps(org);
+    const operatorToken = await operatorTokenFor(identity, org, seeded);
+    const operatorActor = `user:${seeded.operatorSub}`;
+    await tokenLogin(page, seeded.orgToken);
+    const testTab = new TestTabOpsPage(page, harness.baseUrl);
+    await testTab.goto(org.id, seeded.agent.id);
+
+    const centerId = await newTestConversation(page, testTab);
+    await transferWithPreview(
+        testTab,
+        harness.baseUrl,
+        org.id,
+        seeded,
+        centerId,
+        `inb14 center ${uniquePart()}`,
+    );
+    const topId = await newTestConversation(page, testTab);
+    await transferWithPreview(
+        testTab,
+        harness.baseUrl,
+        org.id,
+        seeded,
+        topId,
+        `inb14 top ${uniquePart()}`,
+    );
+
+    const operatorContext = await loginAs("operator", {
+        sub: seeded.operatorSub,
+        name: seeded.operatorName,
+    });
+    const operatorPage = await operatorContext.newPage();
+    const inbox = new InboxOpsPage(operatorPage, harness.baseUrl);
+    await inbox.goto(org.id);
+    await expect(inbox.listRegion()).toBeVisible({ timeout: 30_000 });
+
+    const rowFor = (conversationId: string) =>
+        operatorPage.locator(`li.poph-conv-item[data-conversation-id="${conversationId}"]`);
+    const expectTakenOver = async (conversationId: string): Promise<void> => {
+        await expectDetail(
+            org.api,
+            operatorToken,
+            org.id,
+            conversationId,
+            "transferred",
+            operatorActor,
+        );
+        await expect(
+            operatorPage.locator(
+                `.poph-inbox-group--mine li.poph-conv-item[data-conversation-id="${conversationId}"]`,
+            ),
+        ).toBeVisible({ timeout: 30_000 });
+        await expect(
+            operatorPage.locator(
+                `.poph-inbox-group--queue li.poph-conv-item[data-conversation-id="${conversationId}"]`,
+            ),
+        ).toHaveCount(0);
+        await expect(
+            operatorPage.getByRole("alert").filter({ hasText: t("inbox.assumeFailed") }),
+        ).toHaveCount(0);
+    };
+
+    const centerRow = rowFor(centerId);
+    await expect(centerRow).toBeVisible({ timeout: 30_000 });
+    const centerButton = centerRow.getByRole("button", { name: t("inbox.assume") });
+    await centerRow.hover();
+    await expect(centerButton).toBeVisible({ timeout: 15_000 });
+    await centerButton.click();
+    await expectTakenOver(centerId);
+
+    const topRow = rowFor(topId);
+    await expect(topRow).toBeVisible({ timeout: 30_000 });
+    const topButton = topRow.getByRole("button", { name: t("inbox.assume") });
+    await topRow.hover();
+    await expect(topButton).toBeVisible({ timeout: 15_000 });
+    const box = await topButton.boundingBox();
+    expect(box).not.toBeNull();
+    if (box === null) {
+        return;
+    }
+    await topButton.click({ position: { x: box.width / 2, y: 4 } });
+    await expectTakenOver(topId);
+});
+
 test("[INB-13] department invites in the guest shell can be accepted and refused", async ({
     harness,
     org,

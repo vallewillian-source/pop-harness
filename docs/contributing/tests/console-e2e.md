@@ -63,10 +63,10 @@ harness, so the people source still resolves there.
 
 The suite lives under `console/playwright/`: `specs/` holds one file per area, `pages/` the page objects,
 `fixtures/` the test fixtures and shared helpers, `harness/` the runtime launcher and seed builders,
-`stubs/` the local doubles, and `assets/` the binary upload fixtures. The 177 bracketed IDs are written
+`stubs/` the local doubles, and `assets/` the binary upload fixtures. The 178 bracketed IDs are written
 in square brackets at the start of their test titles (for example `[AUTH-01]`): the 80 reactivity cases
 (`WA`, `HU`, `AI`/`SY`, `IN` and `XS`; see [Reactivity catalog](#reactivity-catalog)), `[RCV-SMOKE]`
-and the other 96 tags, including the 10 notification cases (`NOT-01`..`NOT-10`; see
+and the other 97 tags, including the 10 notification cases (`NOT-01`..`NOT-10`; see
 [Notifications catalog](#notifications-catalog)). Tests carry tags such as `@smoke`, `@matrix`, `@slow`,
 `@whatsapp-sink`, `@human`, `@reactivity` and `@notifications`. `specs/channel-owners.spec.ts` covers
 OWN-01..OWN-10 (directory stub, member-owned channels, Team actions, notifications and the
@@ -461,7 +461,7 @@ The runner prints the output directory and its HTML and JSON report paths. A rep
 - `results.json` — the Playwright JSON report: `stats` with `expected`, `unexpected`, `flaky`, `skipped`
   and `duration`, and `suites` → `specs` → `tests` with `projectName`, test title, status and per-result
   duration. Test titles carry the `[ID]` tags; count distinct bracketed IDs in the results to verify
-  catalog coverage (177 IDs today: 80 reactivity cases, `[RCV-SMOKE]` and 96 other tags, with
+  catalog coverage (178 IDs today: 80 reactivity cases, `[RCV-SMOKE]` and 97 other tags, with
   `INB-05a` and `INB-05b` covering `INB-05`). Case titles in `specs/notifications.spec.ts` also carry
   the `@notifications` tag and are selected with `--grep '@notifications'`.
 - `run.json` — run metadata: `baseUrl`, `globalToken` (disposable, per-run), `dataDir`, `logFile`,
