@@ -352,7 +352,8 @@ fn unread_expression(actor_position: usize, table: &str) -> String {
             SELECT 1 FROM messages m
              WHERE m.org_id = {table}.org_id
                AND m.conversation_id = {table}.id
-               AND (m.author_id IS NULL OR m.author_id <> ?{actor_position})
+               AND (m.direction = 'in'
+                    OR (m.author_id IS NOT NULL AND m.author_id <> ?{actor_position}))
                AND (
                    NOT EXISTS (
                        SELECT 1 FROM conversation_reads r
@@ -881,7 +882,8 @@ impl Conversations<'_> {
                            FROM messages m
                           WHERE m.org_id = c.org_id
                             AND m.conversation_id = c.id
-                            AND (m.author_id IS NULL OR m.author_id <> ?2)
+                            AND (m.direction = 'in'
+                                 OR (m.author_id IS NOT NULL AND m.author_id <> ?2))
                             AND (
                                 cr.conversation_id IS NULL
                                 OR (cr.last_read_message_id IS NOT NULL
