@@ -631,11 +631,19 @@ operates through Evolution and is created with type and situation only.
 ### Channels with several numbers
 
 When the organization has two or more WhatsApp integrations, the Channels card (`/orgs/:org/channels`) shows one
-row per number. Each row carries the formatted number, the connection state, the assistant chip (or "No assistant")
-and its own **Manage** and **Disconnect** actions; **Another number** stays in the footer and the single-number hint
-appears only with exactly one number. On narrow screens the per-row actions move into the row's `···` menu. The
-Advanced view lists one technical line per WhatsApp number (integration id, formatted phone, assistant and raw state)
-and inspects that integration.
+row per number. Each row carries the formatted number, the connection state, the owner chip and its own **Manage**
+and **Disconnect** actions; **Another number** stays in the footer and the single-number hint appears only with
+exactly one number. The owner chip comes from the `owner` union of `channelData` (`{kind: "agent", agent}`,
+`{kind: "member", person}` or `{kind: "none", department}`), derived from the integration's `owner_kind` and
+`owner_actor_id` (falling back to `agent_id` for older payloads): an assistant channel keeps the clickable assistant
+chip that opens its knowledge base; a member-owned channel shows a member chip with `SofaAvatar identity="members"`
+and the member name resolved from `usePeople` (`personNameFallback` when the person is missing); a channel without an
+assistant or owner shows the warning chip "No owner" and the **Choose owner** action, which opens the WhatsApp
+drawer for that channel. The department label stays when the integration has a department. The same owner rule
+applies to the single-number details row (`Answered by`) and to the mobile summary line. On narrow screens the
+per-row actions move into the row's `···` menu. The Advanced view lists one technical line per WhatsApp number
+(integration id, formatted phone, owner and raw state) and its owner column shows the assistant name, the member name
+or "No owner", and inspects that integration.
 
 - **Unfinished connection:** a WhatsApp integration without a phone, not connected and without conversations shows
  "Unfinished connection" with **Continue** (the same ?integration=<id>&passo=2 route as reconnect) and **Discard**
@@ -644,15 +652,25 @@ and inspects that integration.
 - **Duplicate connected number (best-effort UI):** when another connected WhatsApp integration of the organization
  has the same normalized digits, each involved row shows the danger warning "This number is already in use" naming the
  other channel and the **Disconnect this number** action; the warning follows the connect wizard wording and keeps
- both channels in the list until the operator disconnects one.
-- **Disconnect dialog:** names the formatted number and states that the other numbers keep working.
-- **Assistant switch in the panel:** the "Assistant for this number" select lists the active assistants plus "No
- assistant" (with the organisation's active departments when the organization has active departments) and previews
- the effect on ongoing conversations before saving. Saving sends the organisation `PATCH`
- (`{agent_id}` or `{agent_id: null, config_json: {department_id}}`) with `If-Match`; on `412 version_conflict` the
- panel rereads the integration, adopts the fresh version and warns, keeping the operator's choice for the retry.
-- **Home:** Home counts only connected integrations, so unfinished connections stay out; several connected numbers of
- the same assistant appear as separate channel activities without duplicating the assistant.
+ both channels in the list until the operator disconnects one. The holder search covers every connected WhatsApp
+ integration of the organization, member-owned channels included; a member holder is named "{name}'s WhatsApp"
+ (pt-BR "WhatsApp de {name}") with the member's resolved name, "No assistant" stays for an assistant-less holder, and
+ **Disconnect this number** acts only on the row's own integration.
+- **Disconnect dialog:** names the formatted number and states that the other numbers keep working. The first bullet
+ follows the owner: assistant, member (naming the person, without assistant wording) or assistant-less.
+- **Answered by in the panel:** the "Answered by" select lists the active assistants, the team members from
+ `usePeople` (with the current member owner kept even when missing from the list, shown with a member avatar and name)
+ and "No assistant" (with the organisation's active departments when choosing it). It previews the effect on ongoing
+ conversations, and saving a change of owner opens a confirmation explaining where the conversations go. A member
+ selection hides the "Auto answer" switch and the department field, and never sends `status`; member channels have no
+ automatic reply and no department. Saving sends the organisation `PATCH` with `If-Match`: `{owner_actor_id}` for a
+ member, `{agent_id}` for an assistant, and `{agent_id: null, config_json: {department_id}}` for "No assistant"; on
+ `412 version_conflict` the panel rereads the integration, adopts the fresh version and warns, keeping the operator's
+ choice for the retry.
+- **Home:** Home counts only connected integrations, so unfinished connections stay out; member-owned connected
+ channels count as connected and appear in recent activity with the member's name and avatar (from `usePeople`, with
+ `personNameFallback`), while assistant and assistant-less channels keep their existing activity. Several connected
+ numbers of the same assistant appear as separate channel activities without duplicating the assistant.
 
 ## Model and Jev of the agent
 

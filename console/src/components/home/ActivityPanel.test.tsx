@@ -55,4 +55,26 @@ describe("ActivityPanel channel activity", () => {
         expect(within(row).getByText("+55 (21) 97390-0086")).toBeInTheDocument();
         expect(row.textContent).not.toContain("Example assistant");
     });
+
+    it("renders the member avatar and name for a member-owned channel", () => {
+        mount([
+            {
+                id: "channel-int_member",
+                kind: "channel",
+                at: NOW,
+                agentName: "Alice Souza",
+                memberActorId: "user:alice",
+                subject: "+55 (21) 97390-0086",
+            },
+        ]);
+
+        const row = screen.getByRole("button", { name: /WhatsApp connected/ });
+        expect(
+            within(row).getByText("+55 (21) 97390-0086 · Alice Souza"),
+        ).toBeInTheDocument();
+        const avatar = row.querySelector(".poph-hm-activity__icon .sofa-avatar");
+        expect(avatar).not.toBeNull();
+        expect(avatar?.getAttribute("style") ?? "").toContain("--pop-identity-members");
+        expect(row.textContent).not.toContain("No assistant");
+    });
 });

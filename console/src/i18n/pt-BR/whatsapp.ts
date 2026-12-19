@@ -192,6 +192,8 @@ export const whatsapp = {
         "O assistente {agent} deixará de responder clientes neste número na mesma hora.",
     disconnectBulletNoAssistant:
         "As mensagens deste número deixarão de chegar em Conversas na mesma hora.",
+    disconnectBulletMember:
+        "As mensagens deste número deixarão de chegar ao Comigo de {name} na mesma hora.",
     disconnectBulletTwo:
         "Para voltar a atender, será necessário ler um novo QR code no celular.",
     disconnectCancel: "Cancelar",

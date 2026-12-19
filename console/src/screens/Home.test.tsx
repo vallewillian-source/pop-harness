@@ -30,6 +30,19 @@ vi.mock("../api/homeOperation", () => ({
     loadHomeOperation: loader.load,
 }));
 
+const peopleStore = vi.hoisted(() => ({
+    people: [] as { actorId: string; name: string }[],
+}));
+
+vi.mock("../hooks/usePeople", () => ({
+    usePeople: () => ({
+        people: peopleStore.people,
+        loading: false,
+        error: null,
+        refresh: vi.fn(),
+    }),
+}));
+
 import { SessionProvider } from "../session/Session";
 import { setLocale } from "../i18n";
 import { Home } from "./Home";
@@ -184,6 +197,21 @@ function assistantLessChannel() {
         version: 1,
         has_secret: true,
         configuration: { phone: "5521973900086", department_id: "dep_1" },
+    };
+}
+
+function memberChannel(): HomeData["integrations"][number] {
+    return {
+        id: "int_member",
+        agent_id: null,
+        owner_kind: "member",
+        owner_actor_id: "user:alice",
+        kind: "whatsapp",
+        status: "active",
+        connection_state: "connected",
+        version: 1,
+        has_secret: true,
+        configuration: { phone: "5521973900086" },
     };
 }
 
@@ -642,6 +670,49 @@ describe("Home setup stages", () => {
         ).toBeInTheDocument();
         expect(panel?.querySelector("img")).toBeNull();
     });
+
+    it("counts a member-owned channel as connected and shows the member name and avatar in activity", async () => {
+        peopleStore.people = [{ actorId: "user:alice", name: "Alice Souza" }];
+        const data = dataWith(1);
+        data.integrations = [memberChannel()];
+        store.data = data;
+
+        renderHome();
+
+        expect(await screen.findByText("Your support is live")).toBeVisible();
+        expect(
+            screen.getByText(/AI connected · WhatsApp connected · 1 assistant in operation/),
+        ).toBeVisible();
+        const panel = document.querySelector(".poph-hm-activity");
+        expect(panel).not.toBeNull();
+        expect(
+            within(panel as HTMLElement).getByText("WhatsApp connected"),
+        ).toBeInTheDocument();
+        expect(
+            within(panel as HTMLElement).getByText(
+                "+55 (21) 97390-0086 · Alice Souza",
+            ),
+        ).toBeInTheDocument();
+        const avatar = panel?.querySelector(".poph-hm-activity__icon .sofa-avatar");
+        expect(avatar).not.toBeNull();
+        expect(avatar?.getAttribute("style") ?? "").toContain("--pop-identity-members");
+    });
+
+    it("falls back to the actor id name when the member is not in the people list", async () => {
+        peopleStore.people = [];
+        const data = dataWith(1);
+        data.integrations = [memberChannel()];
+        store.data = data;
+
+        renderHome();
+
+        expect(await screen.findByText("Your support is live")).toBeVisible();
+        expect(screen.getByText("+55 (21) 97390-0086 · alice")).toBeInTheDocument();
+    });
+});
+
+afterEach(() => {
+    peopleStore.people = [];
 });
 
 describe("Home proof of life", () => {

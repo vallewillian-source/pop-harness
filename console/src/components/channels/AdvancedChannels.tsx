@@ -14,14 +14,14 @@ import {
     SofaTag,
     type SofaStatusTone,
 } from "@sofacoding/sofa-ui";
-import { getManifest, type Integration, type PluginManifest } from "../../api/integrations";
+import { getManifest, type PluginManifest } from "../../api/integrations";
 import type { MatrixState } from "../../api/matrix";
-import type { Agent } from "../../api/agents";
 import { useI18n } from "../../i18n";
 import { formatPhone } from "../../i18n/format";
-import type { SiteConnection, WhatsappConnection } from "./channelData";
+import type { ChannelIntegration, SiteConnection, WhatsappConnection } from "./channelData";
+import { ownerName } from "./channelData";
 
-type Row = { integration: Integration; agent: Agent | null };
+type Row = ChannelIntegration;
 
 const column = createColumnHelper<Row>();
 
@@ -188,13 +188,19 @@ export function AdvancedChannels({
                     </span>
                 ),
             }),
-            column.accessor((row) => row.agent?.name ?? "", {
-                id: "agent",
-                header: t("channels.columnAssistant"),
+            column.accessor((row) => ownerName(row.owner) ?? t("channels.noOwner"), {
+                id: "owner",
+                header: t("channels.columnOwner"),
                 size: 170,
                 cell: (info) => (
-                    <span className="poph-ch-tech__agent">
-                        {info.getValue() || t("channels.noAssistant")}
+                    <span
+                        className={`poph-ch-tech__agent${
+                            info.row.original.owner.kind === "none"
+                                ? " poph-ch-tech__owner--none"
+                                : ""
+                        }`}
+                    >
+                        {info.getValue()}
                     </span>
                 ),
             }),
@@ -334,7 +340,7 @@ export function AdvancedChannels({
                                     {formatPhone(connection.phone) || t("whatsapp.noPhone")}
                                 </p>
                                 <p className="poph-ch-adv__card-line">
-                                    {`${connection.agent?.name ?? t("channels.noAssistant")} · ${connection.state}`}
+                                    {`${ownerName(connection.owner) ?? t("channels.noOwner")} · ${connection.state}`}
                                 </p>
                                 <SofaButton
                                     variant="subtle"

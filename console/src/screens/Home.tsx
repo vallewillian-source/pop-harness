@@ -8,11 +8,14 @@ import type { TestConversation } from "../api/testChat";
 import {
     homeActivities,
     homeReadiness,
+    integrationOwnerKind,
     useHomeData,
     type HomeData,
     type HomeReadiness,
     type HomeStepId,
 } from "../components/shell/homeData";
+import { usePeople } from "../hooks/usePeople";
+import { personNameFallback } from "../api/people";
 import { HeroStatus, type HeroTone } from "../components/home/HeroStatus";
 import {
     HomeOperation,
@@ -173,7 +176,18 @@ export function Home() {
     const navigate = useNavigate();
     const { translate, locale } = useI18n();
     const { data, loading, error, reload } = useHomeData(orgId);
+    const { people } = usePeople(orgId);
     const operation = useHomeOperation(orgId);
+    const memberName = useMemo(() => {
+        const names = new Map<string, string>();
+        for (const person of people) {
+            const trimmed = person.name.trim();
+            if (trimmed !== "" && !names.has(person.actorId)) {
+                names.set(person.actorId, trimmed);
+            }
+        }
+        return (actorId: string) => names.get(actorId) ?? personNameFallback(actorId);
+    }, [people]);
     const readiness = useMemo(() => homeReadiness(data), [data]);
     const healths = useMemo(() => {
         const entries = new Map<string, AssistantHealth>();
@@ -205,11 +219,14 @@ export function Home() {
     const activities = useMemo(() => {
         if (data === null) return [];
         const hasAssistantLess = data.integrations.some(
-            (item) => item.agent_id === null || item.agent_id === undefined,
+            (item) =>
+                item.agent_id === null ||
+                item.agent_id === undefined ||
+                integrationOwnerKind(item) === "member",
         );
         if (data.agents.length === 0 && !hasAssistantLess) return [];
-        return homeActivities(data, translate);
-    }, [data, translate, locale]);
+        return homeActivities(data, translate, memberName);
+    }, [data, translate, locale, memberName]);
     const base = `/orgs/${encodeURIComponent(orgId)}`;
     const date = pageDateParts(new Date());
     const { dismissed, dismiss } = useHeroDismissed(orgId);
