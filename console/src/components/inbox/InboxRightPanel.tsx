@@ -22,6 +22,7 @@ import { useInboxPanelOptional, type InboxPanelTab } from "../../screens/inbox/I
 import { AgentAvatar } from "../agents/AgentAvatar";
 import { AssistantPanel, type AssistantPanelProps } from "../assistant";
 import {
+    conversationName,
     ownerKind,
     sameActor,
     useInboxConversationReferences,
@@ -172,6 +173,7 @@ export function InboxRightPanel({
     const kind = ownerKind(conversation, actorId);
     const closed = owner === "closed";
     const assignee = conversation.assignee_id ?? "";
+    const contactName = conversationName(conversation);
     const peer = formatPhone(conversation.external_peer);
     const membersSeq = useRef(0);
     const membersPending = useRef(false);
@@ -500,6 +502,10 @@ export function InboxRightPanel({
                             {t("conversation.sectionContact")}
                         </h3>
                         <dl className="poph-inbox-panel__facts">
+                            <div className="poph-inbox-panel__fact">
+                                <dt>{t("conversation.contactName")}</dt>
+                                <dd>{contactName}</dd>
+                            </div>
                             <div className="poph-inbox-panel__fact">
                                 <dt>{t("conversation.contactPeer")}</dt>
                                 <dd>{peer === "" ? "—" : peer}</dd>
