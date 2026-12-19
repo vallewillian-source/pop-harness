@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { InboxConversation, InboxPage } from "../../api/inbox";
+import type { InboxConversation, InboxPage, InboxQuery } from "../../api/inbox";
 import { clearPeopleCache } from "../../hooks/usePeople";
 import { FakeServer } from "../../testing/server";
 
@@ -247,6 +247,185 @@ describe("useInboxConversations refresh", () => {
         });
         expect(result.current.items[0]?.id).toBe("conv_new");
         expect(result.current.counts?.unread).toBe(1);
+    });
+
+    it("keeps the new filter and clears loading when the filter changes while a refresh is in flight", async () => {
+        api.listConversations.mockResolvedValueOnce(page([conversation("conv_a")], 0));
+        const { result, rerender } = renderHook(
+            ({ filters }: { filters: InboxFilters }) =>
+                useInboxConversations("org_1", filters),
+            { initialProps: { filters: EMPTY_INBOX_FILTERS } },
+        );
+        await waitFor(() => expect(result.current.loading).toBe(false));
+        const staleRefresh = result.current.refresh;
+
+        let resolveFiltered: (value: InboxPage) => void = () => undefined;
+        let resolveRefresh: (value: InboxPage) => void = () => undefined;
+        api.listConversations
+            .mockImplementationOnce(
+                () =>
+                    new Promise<InboxPage>((resolve) => {
+                        resolveFiltered = resolve;
+                    }),
+            )
+            .mockImplementationOnce(
+                () =>
+                    new Promise<InboxPage>((resolve) => {
+                        resolveRefresh = resolve;
+                    }),
+            );
+
+        rerender({ filters: { ...EMPTY_INBOX_FILTERS, department: "dep_2" } });
+        await waitFor(() => expect(result.current.loading).toBe(true));
+        act(() => staleRefresh());
+        const refreshQuery = api.listConversations.mock.calls[2]?.[1] as InboxQuery;
+
+        await act(async () => {
+            resolveRefresh(
+                refreshQuery.department === "dep_2"
+                    ? page([conversation("conv_b")], 0)
+                    : page([conversation("conv_a")], 0),
+            );
+        });
+        await act(async () => {
+            resolveFiltered(page([conversation("conv_b")], 0));
+        });
+
+        expect(result.current.items.map((item) => item.id)).toEqual(["conv_b"]);
+        expect(result.current.loading).toBe(false);
+        expect(refreshQuery.department).toBe("dep_2");
+    });
+
+    it("keeps loaded pages and latest counts across a refresh after load more", async () => {
+        const firstPage = Array.from({ length: 40 }, (_, index) =>
+            conversation(`conv_${index + 1}`),
+        );
+        const secondPage = Array.from({ length: 20 }, (_, index) =>
+            conversation(`conv_${index + 41}`),
+        );
+        const allItems = [...firstPage, ...secondPage];
+        const counts = (unread: number) => ({
+            all: 60,
+            queue: 0,
+            mine: 0,
+            ai: 0,
+            unread,
+            closed: 0,
+        });
+        api.listConversations.mockImplementation((_org: string, query: InboxQuery = {}) => {
+            if (query.cursor === "cursor_2") {
+                return Promise.resolve({
+                    items: secondPage,
+                    next_cursor: null,
+                    counts: counts(1),
+                });
+            }
+            if ((query.limit ?? 0) > 40) {
+                return Promise.resolve({
+                    items: allItems,
+                    next_cursor: null,
+                    counts: counts(4),
+                });
+            }
+            return Promise.resolve({
+                items: firstPage,
+                next_cursor: "cursor_2",
+                counts: counts(0),
+            });
+        });
+        const { result } = renderHook(() =>
+            useInboxConversations("org_1", EMPTY_INBOX_FILTERS),
+        );
+        await waitFor(() => expect(result.current.loading).toBe(false));
+        expect(result.current.items).toHaveLength(40);
+        expect(result.current.nextCursor).toBe("cursor_2");
+
+        act(() => result.current.loadMore());
+        await waitFor(() => expect(result.current.items).toHaveLength(60));
+        expect(result.current.items.some((item) => item.id === "conv_55")).toBe(true);
+
+        await act(async () => {
+            result.current.refresh();
+        });
+        const refreshQuery = api.listConversations.mock.calls[2]?.[1] as InboxQuery;
+        expect(result.current.items).toHaveLength(60);
+        expect(result.current.items.some((item) => item.id === "conv_55")).toBe(true);
+        expect(result.current.counts?.unread).toBe(4);
+        expect(result.current.loading).toBe(false);
+        expect(refreshQuery.limit).toBe(60);
+    });
+
+    it("does not overwrite the newer filter result when a stale refresh fires after the change", async () => {
+        api.listConversations
+            .mockResolvedValueOnce(page([conversation("conv_a")], 0))
+            .mockResolvedValueOnce(page([conversation("conv_b")], 0))
+            .mockImplementation((_org: string, query: InboxQuery = {}) =>
+                Promise.resolve(
+                    query.department === "dep_2"
+                        ? page([conversation("conv_b")], 0)
+                        : page([conversation("conv_a")], 0),
+                ),
+            );
+        const { result, rerender } = renderHook(
+            ({ filters }: { filters: InboxFilters }) =>
+                useInboxConversations("org_1", filters),
+            { initialProps: { filters: EMPTY_INBOX_FILTERS } },
+        );
+        await waitFor(() => expect(result.current.loading).toBe(false));
+        const staleRefresh = result.current.refresh;
+
+        rerender({ filters: { ...EMPTY_INBOX_FILTERS, department: "dep_2" } });
+        await waitFor(() =>
+            expect(result.current.items.map((item) => item.id)).toEqual(["conv_b"]),
+        );
+        await waitFor(() => expect(result.current.loading).toBe(false));
+
+        await act(async () => {
+            staleRefresh();
+        });
+        const lastCall = api.listConversations.mock.calls[api.listConversations.mock.calls.length - 1];
+        expect(result.current.items.map((item) => item.id)).toEqual(["conv_b"]);
+        expect(result.current.loading).toBe(false);
+        expect(lastCall?.[1]).toMatchObject({ department: "dep_2" });
+    });
+
+    it("ignores a refresh response from the previous filter that arrives after the new result", async () => {
+        api.listConversations.mockResolvedValueOnce(page([conversation("conv_a")], 0));
+        const { result, rerender } = renderHook(
+            ({ filters }: { filters: InboxFilters }) =>
+                useInboxConversations("org_1", filters),
+            { initialProps: { filters: EMPTY_INBOX_FILTERS } },
+        );
+        await waitFor(() => expect(result.current.loading).toBe(false));
+
+        let resolveOldRefresh: (value: InboxPage) => void = () => undefined;
+        let resolveNewFilter: (value: InboxPage) => void = () => undefined;
+        api.listConversations
+            .mockImplementationOnce(
+                () =>
+                    new Promise<InboxPage>((resolve) => {
+                        resolveOldRefresh = resolve;
+                    }),
+            )
+            .mockImplementationOnce(
+                () =>
+                    new Promise<InboxPage>((resolve) => {
+                        resolveNewFilter = resolve;
+                    }),
+            );
+
+        act(() => result.current.refresh());
+        rerender({ filters: { ...EMPTY_INBOX_FILTERS, department: "dep_2" } });
+        await act(async () => {
+            resolveNewFilter(page([conversation("conv_new")], 0));
+        });
+        expect(result.current.items.map((item) => item.id)).toEqual(["conv_new"]);
+
+        await act(async () => {
+            resolveOldRefresh(page([conversation("conv_old")], 9));
+        });
+        expect(result.current.items.map((item) => item.id)).toEqual(["conv_new"]);
+        expect(result.current.loading).toBe(false);
     });
 });
 

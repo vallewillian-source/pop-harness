@@ -420,11 +420,19 @@ export function useInboxConversations(
     const [tick, setTick] = useState(0);
     const signature = JSON.stringify(query);
     const requestSeq = useRef(0);
+    const refreshSeq = useRef(0);
+    const orgIdRef = useRef(orgId);
+    orgIdRef.current = orgId;
+    const queryRef = useRef(query);
+    queryRef.current = query;
     const signatureRef = useRef(signature);
     signatureRef.current = signature;
+    const itemsRef = useRef(state.items);
+    itemsRef.current = state.items;
 
     useEffect(() => {
         let active = true;
+        refreshSeq.current += 1;
         const seq = requestSeq.current + 1;
         requestSeq.current = seq;
         setLoading(true);
@@ -455,12 +463,14 @@ export function useInboxConversations(
     }, []);
 
     const refresh = useCallback(() => {
-        const seq = requestSeq.current + 1;
-        requestSeq.current = seq;
+        const currentQuery = queryRef.current;
         const expected = signatureRef.current;
-        listConversations(orgId, query)
+        const limit = Math.max(currentQuery.limit ?? INBOX_PAGE_LIMIT, itemsRef.current.length);
+        const seq = refreshSeq.current + 1;
+        refreshSeq.current = seq;
+        listConversations(orgIdRef.current, { ...currentQuery, limit })
             .then((page: InboxPage) => {
-                if (requestSeq.current !== seq) return;
+                if (refreshSeq.current !== seq) return;
                 if (signatureRef.current !== expected) return;
                 setState({
                     items: page.items,
@@ -470,7 +480,7 @@ export function useInboxConversations(
                 setError(null);
             })
             .catch(() => undefined);
-    }, [orgId, query]);
+    }, []);
 
     const loadMore = useCallback(() => {
         if (state.nextCursor === null || loadingMore) return;
