@@ -58,6 +58,7 @@ import {
 } from "./organization";
 import { eraseFragment, readFragmentToken } from "./externalLogin";
 import { useUiConfig, useUiConfigReady } from "../ui/UiConfigProvider";
+import { removePushSubscriptionForSignOut } from "../notifications/registration";
 
 const KEY = "poph-console.sessao";
 
@@ -267,6 +268,18 @@ export function writeLastOrgId(orgId: string): void {
     }
 }
 
+function signOutOrgId(current: Session): string | null {
+    const stored = readLastOrgId();
+    if (stored !== null && current.orgs.some((org) => org.id === stored)) return stored;
+    const tenant = readActiveTenant() ?? decodeTokenOrgId(current.token);
+    if (tenant !== null) {
+        const active = findActiveOrg(current.orgs, tenant);
+        if (active !== undefined) return active.id;
+    }
+    if (current.orgs.length === 1) return current.orgs[0]?.id ?? null;
+    return null;
+}
+
 export function resolveDefaultOrgPath(orgs: Org[]): string {
     const saved = readLastOrgId();
     if (saved !== null && orgs.some((org) => org.id === saved)) return `/orgs/${saved}`;
@@ -296,6 +309,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const switchingRef = useRef(false);
     const renewRef = useRef<Promise<string | null> | null>(null);
     const navigationPendingRef = useRef(false);
+    const signOutCleanupRef = useRef<Promise<void> | null>(null);
 
     useEffect(() => {
         sessionRef.current = session;
@@ -303,11 +317,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
     const signOut = useCallback(() => {
         const current = sessionRef.current;
+        if (current === null && signOutCleanupRef.current !== null) return;
         const token = getToken();
         if (current !== null && current.kind === "human" && token !== null) {
             void logoutHumanSession(token);
         }
-        setToken(null);
+        const orgId = current === null ? null : signOutOrgId(current);
         clearAvatarCache();
         saveToTab(null);
         clearActiveTenant();
@@ -315,6 +330,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         navigationPendingRef.current = false;
         sessionRef.current = null;
         setSession(null);
+        if (orgId === null) {
+            setToken(null);
+            return;
+        }
+        const cleanup = removePushSubscriptionForSignOut(orgId)
+            .catch(() => false)
+            .then(() => {
+                if (getToken() === token) setToken(null);
+            });
+        signOutCleanupRef.current = cleanup;
+        void cleanup.finally(() => {
+            if (signOutCleanupRef.current === cleanup) signOutCleanupRef.current = null;
+        });
     }, []);
 
     useEffect(() => {

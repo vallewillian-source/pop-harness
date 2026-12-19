@@ -962,3 +962,108 @@ describe("active organization", () => {
         expect(server.callsFor("POST", "/v1/auth/switch-org")).toHaveLength(1);
     });
 });
+
+describe("sign-out notification cleanup", () => {
+    function storeServiceWorker(
+        subscription: { endpoint: string; unsubscribe: ReturnType<typeof vi.fn> } | null,
+    ) {
+        const registration = {
+            pushManager: {
+                getSubscription: vi.fn(async () => subscription),
+            },
+        };
+        const container = {
+            getRegistration: vi.fn(async () => registration),
+        };
+        vi.stubGlobal("navigator", { ...globalThis.navigator, serviceWorker: container });
+        return { container, registration, subscription };
+    }
+
+    function storedTokenSession() {
+        window.sessionStorage.setItem(
+            "poph-console.sessao",
+            JSON.stringify({
+                token: "poph_org_token",
+                scope: "org",
+                orgs: ORGS,
+                kind: "token",
+                role: null,
+                level: "admin",
+                user: null,
+            }),
+        );
+    }
+
+    it("removes the current organization subscription by endpoint before clearing the token", async () => {
+        storedTokenSession();
+        window.localStorage.setItem("poph-console.lastOrgId", "org_2");
+        const unsubscribe = vi.fn(async () => true);
+        const { container } = storeServiceWorker({
+            endpoint: "https://push.example.test/subscription/sign-out",
+            unsubscribe,
+        });
+        const order: string[] = [];
+        let releaseRemove: () => void = () => undefined;
+        const removeGate = new Promise<void>((resolve) => {
+            releaseRemove = resolve;
+        });
+        const server = new FakeServer()
+            .respond("POST", "/push/subscriptions/remove", { status: 204 })
+            .install();
+        const innerFetch = globalThis.fetch;
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+                const url =
+                    typeof input === "string"
+                        ? input
+                        : input instanceof URL
+                          ? input.toString()
+                          : input.url;
+                if (url.includes("/push/subscriptions/remove")) {
+                    order.push(`remove-start:${getToken()}`);
+                    await removeGate;
+                    order.push(`remove-done:${getToken()}`);
+                }
+                return innerFetch(input, init);
+            }),
+        );
+        build();
+
+        expect(await screen.findByText("token:none:admin:admin:write")).toBeInTheDocument();
+        await userEvent.click(screen.getByRole("button", { name: "sign out" }));
+        expect(screen.getByTestId("probe")).toHaveTextContent("none");
+        await waitFor(() => expect(order).toContain("remove-start:poph_org_token"));
+        expect(getToken()).toBe("poph_org_token");
+        releaseRemove();
+        await waitFor(() => expect(getToken()).toBeNull());
+        expect(order).toEqual([
+            "remove-start:poph_org_token",
+            "remove-done:poph_org_token",
+        ]);
+        const [call] = server.callsFor("POST", "/push/subscriptions/remove");
+        expect(call?.url).toBe("/admin/v1/orgs/org_2/push/subscriptions/remove");
+        expect(call?.body).toEqual({
+            endpoint: "https://push.example.test/subscription/sign-out",
+        });
+        expect(call?.url).not.toContain("subscription/sign-out");
+        expect(call?.headers["authorization"]).toBe("Bearer poph_org_token");
+        expect(container.getRegistration).toHaveBeenCalledOnce();
+        expect(unsubscribe).not.toHaveBeenCalled();
+        expect(window.sessionStorage.getItem("poph-console.sessao")).toBeNull();
+    });
+
+    it("clears the token without a server call when the current organization has no subscription", async () => {
+        storedTokenSession();
+        window.localStorage.setItem("poph-console.lastOrgId", "org_1");
+        storeServiceWorker(null);
+        const server = new FakeServer().install();
+        build();
+
+        expect(await screen.findByText("token:none:admin:admin:write")).toBeInTheDocument();
+        await userEvent.click(screen.getByRole("button", { name: "sign out" }));
+        expect(screen.getByTestId("probe")).toHaveTextContent("none");
+        await waitFor(() => expect(getToken()).toBeNull());
+        expect(server.callsFor("POST", "/push/subscriptions/remove")).toHaveLength(0);
+    });
+});
