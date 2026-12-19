@@ -105,11 +105,23 @@ export type OrgEvent = {
 
 export type StreamDelay = (delayMs: number, signal: AbortSignal) => Promise<void>;
 
+export const ORG_EVENTS_CURSOR_HEADER = "x-org-events-cursor";
+
+export function parseCursorHeader(response: Response): number | null {
+    const raw = response.headers.get(ORG_EVENTS_CURSOR_HEADER);
+    if (raw === null) return null;
+    const trimmed = raw.trim();
+    if (!/^\d+$/.test(trimmed)) return null;
+    const value = Number(trimmed);
+    return Number.isSafeInteger(value) ? value : null;
+}
+
 export type OrgEventsStreamOptions = {
     cursor?: number | null;
     signal?: AbortSignal;
     onEvent: (event: OrgEvent) => void;
     onOpen?: () => void;
+    onCursor?: (cursor: number) => void;
     onRetry?: (info: { attempt: number; delayMs: number; error: unknown }) => void;
     maxDelayMs?: number;
     delay?: StreamDelay;
@@ -278,6 +290,11 @@ export async function streamOrgEvents(
                     "the event feed answered without a stream",
                 );
             }
+            const startingCursor = parseCursorHeader(response);
+            if (startingCursor !== null && (cursor === null || startingCursor > cursor)) {
+                cursor = startingCursor;
+                options.onCursor?.(cursor);
+            }
             options.onOpen?.();
             await readOrgEvents(
                 response.body,
@@ -357,6 +374,10 @@ function startOrgEventStream(entry: OrgEventStreamEntry): void {
             entry.status = "open";
             entry.error = null;
             for (const subscriber of subscriberList(entry)) subscriber.onOpen?.();
+        },
+        onCursor: (value) => {
+            if (!isCurrent()) return;
+            if (entry.cursor === null || value > entry.cursor) entry.cursor = value;
         },
         onRetry: (info) => {
             if (!isCurrent()) return;

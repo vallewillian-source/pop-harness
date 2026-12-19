@@ -22,6 +22,7 @@ import { FakeServer, textStream } from "../testing/server";
 import { isInternalEvent } from "../components/internal/internalData";
 
 const encoder = new TextEncoder();
+const CURSOR_HEADER = "x-org-events-cursor";
 
 const REAL_INTERNAL_FRAME = [
     "id: 42",
@@ -437,6 +438,127 @@ describe("streamOrgEvents", () => {
         expect(calls[1]?.headers["last-event-id"]).toBe("5");
     });
 
+    it("learns the starting cursor from the header and replays after it when the stream drops before any event", async () => {
+        const server = new FakeServer();
+        let round = 0;
+        server.respond("GET", "/events", () => {
+            round += 1;
+            return round === 1
+                ? {
+                      status: 200,
+                      headers: { [CURSOR_HEADER]: "7" },
+                      stream: textStream([]),
+                  }
+                : {
+                      status: 200,
+                      headers: { [CURSOR_HEADER]: "7" },
+                      stream: heldStream([
+                          'id: 8\nevent: message.created\ndata: {"conversation_id":"conv_1"}\n\n',
+                          'id: 9\nevent: message.created\ndata: {"conversation_id":"conv_1"}\n\n',
+                      ]),
+                  };
+        });
+        server.install();
+
+        const controller = new AbortController();
+        const received: OrgEvent[] = [];
+        const cursors: number[] = [];
+        await streamOrgEvents("org_1", {
+            signal: controller.signal,
+            delay: immediate,
+            onCursor: (value) => cursors.push(value),
+            onEvent: (event) => {
+                received.push(event);
+                if (event.id === 9) controller.abort();
+            },
+        });
+
+        expect(cursors).toEqual([7]);
+        expect(received.map((event) => event.id)).toEqual([8, 9]);
+        const calls = server.callsFor("GET", "/admin/v1/orgs/org_1/events");
+        expect(calls).toHaveLength(2);
+        expect(calls[0]?.url).toContain("?from=head");
+        expect(calls[0]?.headers["last-event-id"]).toBeUndefined();
+        expect(calls[1]?.url).not.toContain("from=head");
+        expect(calls[1]?.headers["last-event-id"]).toBe("7");
+    });
+
+    it("keeps the delivered cursor when the header reports an older value", async () => {
+        const server = new FakeServer();
+        let round = 0;
+        server.respond("GET", "/events", () => {
+            round += 1;
+            return round === 1
+                ? {
+                      status: 200,
+                      headers: { [CURSOR_HEADER]: "10" },
+                      stream: textStream([
+                          'id: 11\nevent: message.created\ndata: {"conversation_id":"conv_1"}\n\n',
+                      ]),
+                  }
+                : {
+                      status: 200,
+                      headers: { [CURSOR_HEADER]: "9" },
+                      stream: heldStream([
+                          'id: 12\nevent: message.created\ndata: {"conversation_id":"conv_1"}\n\n',
+                      ]),
+                  };
+        });
+        server.install();
+
+        const controller = new AbortController();
+        await streamOrgEvents("org_1", {
+            signal: controller.signal,
+            delay: immediate,
+            onEvent: (event) => {
+                if (event.id === 12) controller.abort();
+            },
+        });
+
+        const calls = server.callsFor("GET", "/admin/v1/orgs/org_1/events");
+        expect(calls).toHaveLength(2);
+        expect(calls[1]?.headers["last-event-id"]).toBe("11");
+    });
+
+    it("ignores an invalid cursor header and keeps starting at the head", async () => {
+        const server = new FakeServer();
+        let round = 0;
+        server.respond("GET", "/events", () => {
+            round += 1;
+            return round === 1
+                ? {
+                      status: 200,
+                      headers: { [CURSOR_HEADER]: "not-a-cursor" },
+                      stream: textStream([]),
+                  }
+                : {
+                      status: 200,
+                      headers: { [CURSOR_HEADER]: "-2" },
+                      stream: heldStream([
+                          'id: 3\nevent: message.created\ndata: {"conversation_id":"conv_1"}\n\n',
+                      ]),
+                  };
+        });
+        server.install();
+
+        const controller = new AbortController();
+        const received: OrgEvent[] = [];
+        await streamOrgEvents("org_1", {
+            signal: controller.signal,
+            delay: immediate,
+            onEvent: (event) => {
+                received.push(event);
+                controller.abort();
+            },
+        });
+
+        expect(received.map((event) => event.id)).toEqual([3]);
+        const calls = server.callsFor("GET", "/admin/v1/orgs/org_1/events");
+        expect(calls).toHaveLength(2);
+        expect(calls[1]?.url).toContain("?from=head");
+        expect(calls[1]?.headers["last-event-id"]).toBeUndefined();
+    });
+
     it("cancels the open connection when the signal aborts", async () => {
         let cancelled = false;
         const server = new FakeServer()
@@ -588,6 +710,41 @@ describe("shared org event stream", () => {
 
         leaveFirst();
         leaveSecond();
+        await waitForCondition(() => streams[1]!.cancelled());
+    });
+
+    it("remembers the cursor advertised by the response header for a manual reconnect", async () => {
+        const streams = [manualStream(), manualStream()];
+        let request = 0;
+        const server = new FakeServer()
+            .respond("GET", "/events", () => {
+                const source = streams[Math.min(request, 1)]!;
+                request += 1;
+                return {
+                    status: 200,
+                    headers: { [CURSOR_HEADER]: "4" },
+                    stream: source.stream,
+                };
+            })
+            .install();
+        const opened: number[] = [];
+        const leave = subscribeOrgEventStream("org_1", {
+            delay: immediate,
+            onOpen: () => opened.push(1),
+            onEvent: () => undefined,
+        });
+
+        await waitForCondition(
+            () => opened.length === 1 && server.callsFor("GET", "/events").length === 1,
+        );
+        reconnectOrgEventStream("org_1");
+        await waitForCondition(() => server.callsFor("GET", "/events").length === 2);
+        const calls = server.callsFor("GET", "/events");
+        expect(calls[0]?.url).toContain("?from=head");
+        expect(calls[0]?.headers["last-event-id"]).toBeUndefined();
+        expect(calls[1]?.url).not.toContain("from=head");
+        expect(calls[1]?.headers["last-event-id"]).toBe("4");
+        leave();
         await waitForCondition(() => streams[1]!.cancelled());
     });
 
