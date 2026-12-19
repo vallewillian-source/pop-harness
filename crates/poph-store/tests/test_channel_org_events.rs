@@ -1324,12 +1324,25 @@ fn existing_writers_publish_one_message_event_per_message() {
         [
             "message.created",
             "conversation.updated",
+            "turn.started",
             "message.created",
             "conversation.updated",
         ]
     );
     assert_message_event(&test_events[0], test_conversation.id, &first.id.to_string());
-    assert_agent_message_event(&test_events[2], test_conversation.id, &reply.id.to_string());
+    assert_conversation_event(&test_events[1], test_conversation.id, "open");
+    assert_eq!(
+        payload_keys(&test_events[2]),
+        key_set(&["conversation_id", "turn_id", "state"])
+    );
+    assert_eq!(
+        payload(&test_events[2])["conversation_id"],
+        test_conversation.id.to_string()
+    );
+    assert_eq!(payload(&test_events[2])["turn_id"], turn.id.to_string());
+    assert_eq!(payload(&test_events[2])["state"], "running");
+    assert_agent_message_event(&test_events[3], test_conversation.id, &reply.id.to_string());
+    assert_conversation_event(&test_events[4], test_conversation.id, "open");
 
     let (site, _) = c
         .store()
