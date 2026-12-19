@@ -207,7 +207,10 @@ fn agent_reply_after_customer_inbound_counts_as_one_unread() {
 
     assert_eq!(scenario.unread("user:ana", conversation), 1);
     assert_eq!(scenario.unread_conversations_count("user:ana"), 1);
-    assert_eq!(scenario.unread_conversations("user:ana"), vec![conversation]);
+    assert_eq!(
+        scenario.unread_conversations("user:ana"),
+        vec![conversation]
+    );
 }
 
 #[test]
@@ -251,7 +254,12 @@ fn the_read_marker_still_hides_earlier_messages() {
     scenario
         .store
         .conversations()
-        .mark_read(scenario.org, conversation, "user:ana".to_owned(), Some(first))
+        .mark_read(
+            scenario.org,
+            conversation,
+            "user:ana".to_owned(),
+            Some(first),
+        )
         .expect("marks the first message as read");
 
     assert_eq!(

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use poph_store::{
-    EVENT_READ_UPDATED, Direction, NewAgent, NewConversation, NewMessage, NewOrg, Origin, Role,
+    Direction, EVENT_READ_UPDATED, NewAgent, NewConversation, NewMessage, NewOrg, Origin, Role,
     Store,
 };
 use poph_types::{AgentId, ConversationId, OrgId};

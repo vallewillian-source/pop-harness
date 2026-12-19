@@ -1,8 +1,6 @@
 use std::path::PathBuf;
 
-use poph_store::{
-    EVENT_CONVERSATION_UPDATED, NewAgent, NewConversation, NewOrg, Store,
-};
+use poph_store::{EVENT_CONVERSATION_UPDATED, NewAgent, NewConversation, NewOrg, Store};
 use poph_types::{AgentId, ConversationId, OrgId};
 use serde_json::Value;
 
