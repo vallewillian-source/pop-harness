@@ -995,10 +995,18 @@ impl Conversations<'_> {
                     params![&text_id, &for_write, &stored_marker, now],
                 )
                 .map_err(StoreError::from)?;
+                let channel: String = conn
+                    .query_row(
+                        "SELECT channel FROM conversations WHERE org_id = ?1 AND id = ?2",
+                        params![&text_org, &text_id],
+                        |row| row.get(0),
+                    )
+                    .map_err(StoreError::from)?;
                 let detail = serde_json::json!({
                     "conversation_id": &text_id,
                     "actor_id": &for_write,
                     "last_read_message_id": &stored_marker,
+                    "channel": &channel,
                 })
                 .to_string();
                 write_org_event(
