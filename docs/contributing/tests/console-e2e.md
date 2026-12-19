@@ -27,7 +27,7 @@ Around the instance the suite starts:
 - an Ed25519 identity stub (`stubs/identity.ts`) with a per-run key pair and JWKS file; the fixture
   intercepts the Console's same-origin `/v1/auth/refresh`, `/logout`, `/switch-org` and `/reauthenticate`
   calls per browser context so human sessions carry roles without a running identity service;
-- a directory (pop-auth) stub (`stubs/directory.ts`) installed per browser context by the fixture:
+- a directory stub (`stubs/directory.ts`) installed per browser context by the fixture:
   `/v1/directory/members`, `/v1/directory/team` and `/v1/directory/invitations` serve two seeded people
   (the signed-in user and the seeded `E2E Member`, or `E2E Owner` when the signed-in user is the member)
   with valid `DirectorySnapshot`/`DirectoryMember`/`DirectoryInvitation` shapes, while departments and
@@ -228,7 +228,7 @@ component tests and the contract/API checks.
 - Human sessions are produced by intercepting the Console's same-origin identity routes in Playwright and
   signing JWTs with the suite's Ed25519 key. This proves the Console's consumption contract, not the
   external identity service. The directory stub answers the Team screen and people source with two
-  seeded identities and mutates only its per-context state; it does not contact pop-auth.
+  seeded identities and mutates only its per-context state; it does not contact the identity service.
 - The main harness keeps `pop_auth = false`; Team flows run against a per-worker isolated harness with
   `pop_auth = true` and human sessions. On mobile Channels cards the released-channel state renders the
   `No owner` line in the compact card and opens the owner select through `Manage`; OWN-08 asserts the
