@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
     loadConversation,
+    loadMessageReactions,
     loadMessages,
     loadTurns,
     type ConversationMessage,
@@ -66,6 +67,7 @@ export type ConversationMessagesState = {
     error: unknown;
     reload: () => void;
     refresh: () => void;
+    refreshReactions: () => void;
     loadMore: () => void;
     append: (message: ConversationMessage) => void;
     patchReactions: (patch: MessageReactions) => void;
@@ -95,6 +97,7 @@ export function useConversationMessages(
     loadingMoreRef.current = loadingMore;
     const requestSeq = useRef(0);
     const refreshSeq = useRef(0);
+    const reactionSeq = useRef(0);
 
     useEffect(() => {
         let active = true;
@@ -163,6 +166,29 @@ export function useConversationMessages(
             .catch(() => undefined);
     }, [orgId, conversationId]);
 
+    const refreshReactions = useCallback(() => {
+        const ids = messagesRef.current.map((message) => message.id);
+        if (ids.length === 0) return;
+        const seq = reactionSeq.current + 1;
+        reactionSeq.current = seq;
+        const scopeKey = `${orgId}:${conversationId}`;
+        const request = requestSeq.current;
+        void loadMessageReactions(orgId, conversationId, ids)
+            .then((items) => {
+                if (reactionSeq.current !== seq || requestSeq.current !== request) return;
+                if (scope.current !== scopeKey) return;
+                if (items.length === 0) return;
+                setMessages((previous) => {
+                    let next = previous;
+                    for (const item of items) {
+                        next = patchMessageReactions(next, item);
+                    }
+                    return next;
+                });
+            })
+            .catch(() => undefined);
+    }, [orgId, conversationId]);
+
     const loadMore = useCallback(() => {
         const cursor = nextCursorRef.current;
         if (cursor === null || loadingMoreRef.current) return;
@@ -209,6 +235,7 @@ export function useConversationMessages(
         error,
         reload,
         refresh,
+        refreshReactions,
         loadMore,
         append,
         patchReactions,

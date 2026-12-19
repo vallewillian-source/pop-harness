@@ -126,6 +126,28 @@ export function ConversationView() {
 
     const messages = useConversationMessages(orgId, conversationId);
     const refresh = useCallback(() => messages.refresh(), [messages.refresh]);
+    const refreshReactions = messages.refreshReactions;
+    const syncedStatus = useRef<{ conversationId: string; status: string } | null>(null);
+    const conversationStatus = conversation?.status ?? null;
+    const conversationKey = conversation?.id ?? conversationId;
+
+    useEffect(() => {
+        if (conversationStatus === null) return;
+        const current = syncedStatus.current;
+        if (current === null || current.conversationId !== conversationKey) {
+            syncedStatus.current = {
+                conversationId: conversationKey,
+                status: conversationStatus,
+            };
+            return;
+        }
+        if (current.status === conversationStatus) return;
+        syncedStatus.current = {
+            conversationId: conversationKey,
+            status: conversationStatus,
+        };
+        refreshReactions();
+    }, [conversationKey, conversationStatus, refreshReactions]);
 
     const reactions = useReactions({
         orgId,
