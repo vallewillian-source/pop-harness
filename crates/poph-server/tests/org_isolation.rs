@@ -357,7 +357,6 @@ impl Org {
             ("turn_id", self.site_turn.clone()),
             ("subscription_id", self.token_id.clone()),
             ("operation_id", self.token_id.clone()),
-            ("seq", "1".to_owned()),
             ("kind", "sms".to_owned()),
         ];
         if !self.thread_id.is_empty() {
@@ -378,7 +377,10 @@ impl Org {
     }
 
     fn path(&self, model: &str, org_id: &str) -> String {
-        let mut path = model.replace("{org_id}", org_id).replace("{number}", "1");
+        let mut path = model
+            .replace("{org_id}", org_id)
+            .replace("{number}", "1")
+            .replace("{seq}", "1");
         for (display_name, value) in self.params() {
             path = path.replace(&format!("{{{display_name}}}"), &value);
         }
@@ -1532,9 +1534,6 @@ fn with_query(path: String, query: &str) -> String {
 }
 
 fn has_other_org_id(model: &str, other_org: &Org) -> bool {
-    if model.ends_with("/notifications/events/{seq}") {
-        return false;
-    }
     other_org.params().iter().any(|(display_name, _)| {
         *display_name != "kind" && model.contains(&format!("{{{display_name}}}"))
     })
