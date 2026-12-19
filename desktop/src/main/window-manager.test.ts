@@ -16,8 +16,22 @@ import {
 class FakeView implements ViewLike {
     readonly boundsCalls: Rect[] = [];
     readonly loadedUrls: string[] = [];
+    closed = false;
     private finishListener: (() => void) | null = null;
     private failListener: ((errorCode: number, description: string, url: string, isMainFrame: boolean) => void) | null = null;
+    private titleListener: ((title: string, explicitSet: boolean) => void) | null = null;
+
+    close(): void {
+        this.closed = true;
+    }
+
+    onPageTitleUpdated(listener: (title: string, explicitSet: boolean) => void): void {
+        this.titleListener = listener;
+    }
+
+    emitTitle(title: string): void {
+        this.titleListener?.(title, true);
+    }
 
     setBounds(bounds: Rect): void {
         this.boundsCalls.push(bounds);
@@ -57,16 +71,35 @@ class FakeWindow implements WindowLike {
     visible = false;
     destroyed = false;
     backgroundColor: string;
+    title = "Local Window";
     readonly bounds: WindowBounds;
     contentBounds: Rect = { x: 0, y: 0, width: 1200, height: 800 };
     private readyListener: (() => void) | null = null;
     private resizeListener: (() => void) | null = null;
     private closeListener: (() => void) | null = null;
     private closedListener: (() => void) | null = null;
+    private titleListener: ((title: string) => void) | null = null;
 
     constructor(options: WindowCreateOptions) {
         this.backgroundColor = options.backgroundColor;
         this.bounds = { x: options.x, y: options.y, width: options.width, height: options.height };
+    }
+
+    onTitleUpdated(listener: (title: string) => void): void {
+        this.titleListener = listener;
+    }
+
+    setTitle(title: string): void {
+        this.title = title;
+    }
+
+    getTitle(): string {
+        return this.title;
+    }
+
+    emitTitleUpdate(title: string): void {
+        this.title = title;
+        this.titleListener?.(title);
     }
 
     loadURL(url: string): Promise<void> {
@@ -278,7 +311,7 @@ describe("WindowManager prefs per load", () => {
             backgroundColor: "#ffffff",
             autoHideMenuBar: true,
         });
-        manager.loadRemote("http://127.0.0.1:18491");
+        manager.loadRemote("http://127.0.0.1:43123");
         expect(factory.viewOptions).toHaveLength(1);
         const remotePrefs: HardenedWebPreferences = factory.viewOptions[0]!.webPreferences;
         expect(remotePrefs.contextIsolation).toBe(true);
@@ -295,11 +328,11 @@ describe("WindowManager prefs per load", () => {
         const window = factory.windows[0]!;
         expect(window.loadedUrls).toEqual([]);
         expect(window.childViews).toEqual([factory.views[0]]);
-        expect(factory.views[0]!.loadedUrls).toEqual(["http://127.0.0.1:18491"]);
+        expect(factory.views[0]!.loadedUrls).toEqual(["http://127.0.0.1:43123"]);
         expect(factory.views[0]!.boundsCalls.at(-1)).toEqual({ x: 0, y: 0, width: 1200, height: 800 });
     });
 
-    it("detaches the remote view when returning to local content and reuses it safely", () => {
+    it("detaches and closes the remote view when returning to local content", () => {
         const { factory, manager } = setup();
         manager.createWindow({
             bounds: null,
@@ -309,17 +342,53 @@ describe("WindowManager prefs per load", () => {
             backgroundColor: "#151719",
             autoHideMenuBar: true,
         });
-        manager.loadRemote("http://127.0.0.1:18491");
+        manager.loadRemote("http://127.0.0.1:43123");
         const window = factory.windows[0]!;
         const view = factory.views[0]!;
         expect(window.childViews).toEqual([view]);
         manager.loadLocal("connect");
         expect(window.childViews).toEqual([]);
+        expect(view.closed).toBe(true);
         expect(window.loadedUrls).toEqual(["app://local/connect.html"]);
-        manager.loadRemote("http://127.0.0.1:18491/agents");
-        expect(factory.viewOptions).toHaveLength(1);
-        expect(window.childViews).toEqual([view]);
-        expect(view.loadedUrls).toEqual(["http://127.0.0.1:18491", "http://127.0.0.1:18491/agents"]);
+        manager.loadRemote("http://127.0.0.1:43123/agents");
+        expect(factory.viewOptions).toHaveLength(2);
+        const second = factory.views[1]!;
+        expect(window.childViews).toEqual([second]);
+        expect(second.loadedUrls).toEqual(["http://127.0.0.1:43123/agents"]);
+        expect("preload" in factory.viewOptions[1]!.webPreferences).toBe(false);
+    });
+
+    it("mirrors remote page titles to the native window and restores the local title", () => {
+        const { factory, manager } = setup();
+        manager.createWindow({
+            bounds: null,
+            maximized: false,
+            workAreas: [workArea],
+            primaryWorkArea: workArea,
+            backgroundColor: "#151719",
+            autoHideMenuBar: true,
+        });
+        const window = factory.windows[0]!;
+        expect(window.title).toBe("Local Window");
+        window.emitTitleUpdate("Connect · Local");
+        expect(window.title).toBe("Connect · Local");
+        manager.loadRemote("http://127.0.0.1:43123");
+        const view = factory.views[0]!;
+        view.emitTitle("Agents · Console");
+        expect(window.title).toBe("Agents · Console");
+        view.emitTitle("Agents (3) · Console");
+        expect(window.title).toBe("Agents (3) · Console");
+        window.emitTitleUpdate("Stale local title");
+        expect(window.title).toBe("Agents (3) · Console");
+        manager.loadLocal("offline");
+        expect(window.title).toBe("Stale local title");
+        view.emitTitle("Ignored after close");
+        expect(window.title).toBe("Stale local title");
+        manager.loadRemote("http://127.0.0.1:43123");
+        const second = factory.views[1]!;
+        expect(window.title).toBe("Stale local title");
+        second.emitTitle("Inbox (5) · Console");
+        expect(window.title).toBe("Inbox (5) · Console");
     });
 
     it("updates remote view bounds on resize", () => {
@@ -332,7 +401,7 @@ describe("WindowManager prefs per load", () => {
             backgroundColor: "#151719",
             autoHideMenuBar: true,
         });
-        manager.loadRemote("http://127.0.0.1:18491");
+        manager.loadRemote("http://127.0.0.1:43123");
         factory.windows[0]!.emitResize({ x: 0, y: 0, width: 1500, height: 950 });
         expect(factory.views[0]!.boundsCalls.at(-1)).toEqual({ x: 0, y: 0, width: 1500, height: 950 });
     });
@@ -354,7 +423,7 @@ describe("WindowManager lifecycle", () => {
         window.emitReady();
         window.emitReady();
         expect(window.showCount).toBe(1);
-        manager.loadRemote("http://127.0.0.1:18491");
+        manager.loadRemote("http://127.0.0.1:43123");
         factory.views[0]!.emitFinish();
         expect(window.showCount).toBe(1);
         manager.destroy();
@@ -370,7 +439,7 @@ describe("WindowManager lifecycle", () => {
             backgroundColor: "#151719",
             autoHideMenuBar: true,
         });
-        manager.loadRemote("http://127.0.0.1:18491");
+        manager.loadRemote("http://127.0.0.1:43123");
         factory.views[0]!.emitFinish();
         expect(factory.windows[0]!.showCount).toBe(1);
         factory.windows[0]!.emitReady();
@@ -389,7 +458,7 @@ describe("WindowManager lifecycle", () => {
             backgroundColor: "#151719",
             autoHideMenuBar: true,
         });
-        manager.loadRemote("http://127.0.0.1:18491");
+        manager.loadRemote("http://127.0.0.1:43123");
         factory.views[0]!.emitFail(-105, true);
         factory.views[0]!.emitFail(-3, true);
         factory.views[0]!.emitFail(-105, false);
@@ -436,6 +505,29 @@ describe("WindowManager lifecycle", () => {
         const options = factory.windowOptions[0]!;
         expect(options.width).toBe(1440);
         expect(options.height).toBe(900);
+    });
+
+    it("closes the remote view and notifies when the window closes", () => {
+        const { factory, manager } = setup();
+        let closed = 0;
+        manager.setWindowClosedHandler(() => {
+            closed += 1;
+        });
+        manager.createWindow({
+            bounds: null,
+            maximized: false,
+            workAreas: [workArea],
+            primaryWorkArea: workArea,
+            backgroundColor: "#151719",
+            autoHideMenuBar: true,
+        });
+        manager.loadRemote("http://127.0.0.1:43123");
+        const view = factory.views[0]!;
+        manager.destroy();
+        expect(view.closed).toBe(true);
+        expect(closed).toBe(1);
+        expect(manager.hasWindow()).toBe(false);
+        expect(manager.isDestroyed()).toBe(true);
     });
 
     it("presents a minimized window and updates background color", () => {

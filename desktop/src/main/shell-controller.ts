@@ -8,7 +8,6 @@ import type {
     ServerState,
 } from "../shared/bridge.js";
 import type { ProductProfile } from "../shared/product.js";
-import { isHttpOrigin } from "../shared/product.js";
 import { normalizeServerInput } from "../shared/url.js";
 import { APP_ORIGIN, OFFLINE_RETRY_INTERVAL_MS, type AppPage } from "./constants.js";
 import { isOfflineFailureTrigger, type GuardContext } from "./guards.js";
@@ -50,6 +49,11 @@ export type ShellControllerDeps = {
     appOrigin?: string;
 };
 
+type ProbeCandidate = {
+    origin: string;
+    token: number;
+};
+
 const defaultTimer: TimerApi = {
     setInterval: (callback, ms) => globalThis.setInterval(callback, ms),
     clearInterval: (handle) => {
@@ -68,6 +72,8 @@ export class ShellController {
     private lastOfflineCode: ProbeErrorCode = "unreachable";
     private offlineTimer: unknown = null;
     private probeToken = 0;
+    private testToken = 0;
+    private candidate: ProbeCandidate | null = null;
     private readonly timer: TimerApi;
 
     constructor(private readonly deps: ShellControllerDeps) {
@@ -166,19 +172,35 @@ export class ShellController {
         if (!normalized.ok) {
             return { ok: false, code: "invalid_address" };
         }
+        const token = ++this.testToken;
+        this.candidate = null;
         const result = await this.deps.probe(normalized.origin);
+        if (token !== this.testToken) {
+            return result;
+        }
         if (result.ok) {
             this.loginOrigins.set(normalized.origin, loginUrlOrigin(result.loginUrl));
+            this.candidate = { origin: normalized.origin, token };
+        } else {
+            this.candidate = null;
         }
         return result;
     }
 
     saveServer(origin: string): SaveServerResult {
-        if (!isHttpOrigin(origin)) {
+        const normalized = normalizeServerInput(origin);
+        if (!normalized.ok || normalized.origin !== origin) {
             return { ok: false, code: "invalid_address" };
         }
         if (this.isFixed) {
             return { ok: false, code: "not_prompt_mode" };
+        }
+        if (this.mode !== "connect") {
+            return { ok: false, code: "invalid_address" };
+        }
+        const candidate = this.candidate;
+        if (candidate === null || candidate.origin !== origin || candidate.token !== this.testToken) {
+            return { ok: false, code: "invalid_address" };
         }
         try {
             this.deps.store.setServer(origin);
@@ -186,14 +208,7 @@ export class ShellController {
             return { ok: false, code: "write_failed" };
         }
         this.savedServer = origin;
-        this.effectiveOrigin = origin;
-        this.mode = "remote";
-        this.probeToken += 1;
-        this.stopOfflineTimer();
-        this.canCancel = false;
-        this.returnTarget = null;
-        this.lastOfflineCode = "unreachable";
-        this.deps.surface.loadRemote(origin);
+        this.enterRemote(origin);
         return { ok: true, origin };
     }
 
@@ -224,10 +239,7 @@ export class ShellController {
             if (origin === null) {
                 return;
             }
-            this.effectiveOrigin = origin;
-            this.mode = "remote";
-            this.stopOfflineTimer();
-            this.deps.surface.loadRemote(origin);
+            this.enterRemote(origin);
             return;
         }
         const origin = this.effectiveOrigin ?? (this.isFixed ? this.fixedOrigin() : this.savedServer);
@@ -274,6 +286,9 @@ export class ShellController {
         if (!isOfflineFailureTrigger(errorCode, isMainFrame)) {
             return;
         }
+        if (this.deps.surface.isDestroyed()) {
+            return;
+        }
         if (this.mode !== "remote") {
             return;
         }
@@ -284,26 +299,36 @@ export class ShellController {
         this.enterOffline(origin, "unreachable");
     }
 
+    handleWindowClosed(): void {
+        this.stopOfflineTimer();
+        this.invalidateProbes();
+    }
+
     dispose(): void {
         this.stopOfflineTimer();
+        this.invalidateProbes();
+    }
+
+    private invalidateCandidate(): void {
+        this.testToken += 1;
+        this.candidate = null;
+    }
+
+    private invalidateProbes(): void {
         this.probeToken += 1;
+        this.invalidateCandidate();
     }
 
     private async attemptProbe(origin: string, reloadOfflineOnFailure: boolean): Promise<ProbeResult> {
         const token = ++this.probeToken;
+        this.invalidateCandidate();
         const result = await this.deps.probe(origin);
         if (token !== this.probeToken) {
             return result;
         }
         if (result.ok) {
             this.loginOrigins.set(origin, loginUrlOrigin(result.loginUrl));
-            this.effectiveOrigin = origin;
-            this.mode = "remote";
-            this.stopOfflineTimer();
-            this.canCancel = false;
-            this.returnTarget = null;
-            this.lastOfflineCode = "unreachable";
-            this.deps.surface.loadRemote(origin);
+            this.enterRemote(origin);
             return result;
         }
         this.effectiveOrigin = origin;
@@ -315,10 +340,22 @@ export class ShellController {
         return result;
     }
 
+    private enterRemote(origin: string): void {
+        this.effectiveOrigin = origin;
+        this.mode = "remote";
+        this.invalidateProbes();
+        this.stopOfflineTimer();
+        this.canCancel = false;
+        this.returnTarget = null;
+        this.lastOfflineCode = "unreachable";
+        this.deps.surface.loadRemote(origin);
+    }
+
     private enterConnect(canCancel: boolean, returnTarget: ReturnTarget | null): void {
         this.mode = "connect";
         this.canCancel = canCancel;
         this.returnTarget = returnTarget;
+        this.invalidateProbes();
         this.stopOfflineTimer();
         this.deps.surface.loadLocal("connect");
     }
@@ -329,6 +366,7 @@ export class ShellController {
         this.lastOfflineCode = code;
         this.canCancel = false;
         this.returnTarget = null;
+        this.invalidateProbes();
         this.deps.surface.loadLocal("offline");
         this.startOfflineTimer();
     }

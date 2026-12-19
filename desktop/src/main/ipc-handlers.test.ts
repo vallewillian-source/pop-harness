@@ -16,7 +16,7 @@ const badEvents: Array<{ name: string; event: IpcInvokeEvent }> = [
     { name: "undefined sender frame", event: { senderFrame: undefined } },
     { name: "empty url", event: { senderFrame: { url: "" } } },
     { name: "remote https origin", event: { senderFrame: { url: "https://evil.example/connect.html" } } },
-    { name: "configured server origin", event: { senderFrame: { url: "http://127.0.0.1:18491/connect.html" } } },
+    { name: "configured server origin", event: { senderFrame: { url: "http://127.0.0.1:43123/connect.html" } } },
     { name: "foreign app host", event: { senderFrame: { url: "app://other/connect.html" } } },
     { name: "other app page", event: { senderFrame: { url: "app://local/other.html" } } },
     { name: "app origin root", event: { senderFrame: { url: "app://local/" } } },
@@ -46,7 +46,7 @@ function setup() {
             linuxCategory: "Network",
             server: { mode: "prompt" },
         },
-        server: "http://127.0.0.1:18491",
+        server: "http://127.0.0.1:43123",
         canCancel: true,
         locale: "en-US",
         logoDataUrl: null,
@@ -55,7 +55,7 @@ function setup() {
     const controller: IpcHandlerController = {
         getServerState: vi.fn(() => state),
         testServer: vi.fn(async () => probe),
-        saveServer: vi.fn(() => ({ ok: true as const, origin: "http://127.0.0.1:18491" })),
+        saveServer: vi.fn(() => ({ ok: true as const, origin: "http://127.0.0.1:43123" })),
         cancel: vi.fn(),
         retry: vi.fn(async () => ({ ok: true as const })),
         localeValue: vi.fn(() => "en-US" as const),
@@ -85,7 +85,7 @@ describe("isTrustedSenderFrame", () => {
         undefined,
         {},
         { url: "" },
-        { url: "https://127.0.0.1:18491/connect.html" },
+        { url: "https://127.0.0.1:43123/connect.html" },
         { url: "app://other/connect.html" },
         { url: "app://local/index.html" },
         { url: "app://local/assets/main.js" },
@@ -149,9 +149,9 @@ describe("registerIpcHandlers behavior", () => {
         });
         expect(controller.testServer).not.toHaveBeenCalled();
         await expect(
-            invoke(handlers, IPC_CHANNELS.testServer, { senderFrame: goodFrame }, "127.0.0.1:18491"),
+            invoke(handlers, IPC_CHANNELS.testServer, { senderFrame: goodFrame }, "127.0.0.1:43123"),
         ).resolves.toEqual({ ok: true, productName: "POP Harness", loginUrl: "" });
-        expect(controller.testServer).toHaveBeenCalledWith("127.0.0.1:18491");
+        expect(controller.testServer).toHaveBeenCalledWith("127.0.0.1:43123");
     });
 
     it("saveServer validates argument type and forwards strings", () => {
@@ -162,9 +162,9 @@ describe("registerIpcHandlers behavior", () => {
         });
         expect(controller.saveServer).not.toHaveBeenCalled();
         expect(
-            invoke(handlers, IPC_CHANNELS.saveServer, { senderFrame: goodFrame }, "http://127.0.0.1:18491"),
-        ).toEqual({ ok: true, origin: "http://127.0.0.1:18491" });
-        expect(controller.saveServer).toHaveBeenCalledWith("http://127.0.0.1:18491");
+            invoke(handlers, IPC_CHANNELS.saveServer, { senderFrame: goodFrame }, "http://127.0.0.1:43123"),
+        ).toEqual({ ok: true, origin: "http://127.0.0.1:43123" });
+        expect(controller.saveServer).toHaveBeenCalledWith("http://127.0.0.1:43123");
     });
 
     it("cancel accepts undefined, back and change_server and rejects others", () => {

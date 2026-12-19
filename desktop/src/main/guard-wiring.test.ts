@@ -12,6 +12,11 @@ import type { GuardContext } from "./guards.js";
 class FakeGuardTarget {
     readonly listeners = new Map<string, Array<(...args: unknown[]) => void>>();
     windowOpenHandler: ((details: { url: string }) => WindowOpenHandlerResult) | null = null;
+    currentUrl = "http://127.0.0.1:43123/agents";
+
+    getURL(): string {
+        return this.currentUrl;
+    }
 
     on(event: string, listener: (...args: unknown[]) => void): unknown {
         const list = this.listeners.get(event) ?? [];
@@ -51,7 +56,7 @@ function makeEvent(url: string, isMainFrame = true): NavigableEvent & { prevente
 }
 
 const context: GuardContext = {
-    serverOrigin: "http://127.0.0.1:18491",
+    serverOrigin: "http://127.0.0.1:43123",
     loginOrigin: "https://auth.example.com",
     appOrigin: "app://local",
 };
@@ -85,7 +90,7 @@ describe("GuardInstaller navigation", () => {
         target.emit("will-navigate", appEvent);
         expect(appEvent.prevented).toBe(false);
         expect(opened).toEqual([]);
-        const serverEvent = makeEvent("http://127.0.0.1:18491/");
+        const serverEvent = makeEvent("http://127.0.0.1:43123/");
         target.emit("will-navigate", serverEvent);
         expect(serverEvent.prevented).toBe(true);
         expect(opened).toEqual([]);
@@ -95,7 +100,7 @@ describe("GuardInstaller navigation", () => {
         const { installer, opened } = setup();
         const target = new FakeGuardTarget();
         installer.install(target);
-        const serverEvent = makeEvent("http://127.0.0.1:18491/agents");
+        const serverEvent = makeEvent("http://127.0.0.1:43123/agents");
         target.emit("will-navigate", serverEvent);
         expect(serverEvent.prevented).toBe(false);
         const appEvent = makeEvent("app://local/connect.html");
@@ -126,7 +131,7 @@ describe("GuardInstaller navigation", () => {
             "data:text/html,hello",
             "file:///etc/passwd",
             "about:blank",
-            "blob:http://127.0.0.1:18491/uuid",
+            "blob:http://127.0.0.1:43123/uuid",
         ]) {
             const event = makeEvent(url);
             target.emit("will-frame-navigate", event);
@@ -143,7 +148,7 @@ describe("GuardInstaller navigation", () => {
         target.emit("will-frame-navigate", foreignFrame);
         expect(foreignFrame.prevented).toBe(true);
         expect(opened).toEqual([]);
-        const serverFrame = makeEvent("http://127.0.0.1:18491/embed", false);
+        const serverFrame = makeEvent("http://127.0.0.1:43123/embed", false);
         target.emit("will-frame-navigate", serverFrame);
         expect(serverFrame.prevented).toBe(false);
     });
@@ -180,14 +185,14 @@ describe("GuardInstaller navigation", () => {
         const { installer, opened, setContext } = setup();
         const target = new FakeGuardTarget();
         installer.install(target);
-        const first = makeEvent("http://127.0.0.1:18491/");
+        const first = makeEvent("http://127.0.0.1:43123/");
         target.emit("will-navigate", first);
         expect(first.prevented).toBe(false);
         setContext({ ...context, serverOrigin: "https://new.example.com" });
-        const second = makeEvent("http://127.0.0.1:18491/");
+        const second = makeEvent("http://127.0.0.1:43123/");
         target.emit("will-navigate", second);
         expect(second.prevented).toBe(true);
-        expect(opened).toEqual(["http://127.0.0.1:18491/"]);
+        expect(opened).toEqual(["http://127.0.0.1:43123/"]);
     });
 
     it("deduplicates external opens triggered by paired navigation events", () => {
@@ -201,11 +206,12 @@ describe("GuardInstaller navigation", () => {
 });
 
 describe("GuardInstaller window open", () => {
-    it("allows same-origin blob popups with hardened options and no preload", () => {
+    it("allows same-origin blob popups from the server opener with hardened options and no preload", () => {
         const { installer, opened } = setup();
         const target = new FakeGuardTarget();
+        target.currentUrl = "http://127.0.0.1:43123/agents";
         installer.install(target);
-        const result = target.open("blob:http://127.0.0.1:18491/download");
+        const result = target.open("blob:http://127.0.0.1:43123/download");
         expect(result.action).toBe("allow");
         if (result.action === "allow") {
             const prefs = result.overrideBrowserWindowOptions?.webPreferences;
@@ -221,21 +227,44 @@ describe("GuardInstaller window open", () => {
         expect(opened).toEqual([]);
     });
 
-    it("denies cross-origin blob popups", () => {
+    it("denies same-origin blob popups when the opener is not the server origin", () => {
+        const { installer, opened } = setup();
+        for (const opener of ["https://auth.example.com/login", "app://local/connect.html", "https://evil.example/", ""]) {
+            const target = new FakeGuardTarget();
+            target.currentUrl = opener;
+            installer.install(target);
+            expect(target.open("blob:http://127.0.0.1:43123/download").action).toBe("deny");
+        }
+        expect(opened).toEqual([]);
+    });
+
+    it("denies login-origin and app-origin blob popups even from the server opener", () => {
         const { installer, opened } = setup();
         const target = new FakeGuardTarget();
+        target.currentUrl = "http://127.0.0.1:43123/agents";
         installer.install(target);
+        expect(target.open("blob:https://auth.example.com/download").action).toBe("deny");
+        expect(target.open("blob:app://local/download").action).toBe("deny");
         expect(target.open("blob:https://evil.example/download").action).toBe("deny");
         expect(opened).toEqual([]);
     });
 
-    it("opens foreign links externally and denies the window", () => {
+    it("externalizes allowed links and denies ordinary in-app popups", () => {
         const { installer, opened } = setup();
         const target = new FakeGuardTarget();
         installer.install(target);
+        expect(target.open("http://127.0.0.1:43123/agents").action).toBe("deny");
+        expect(target.open("https://auth.example.com/authorize").action).toBe("deny");
         expect(target.open("https://docs.example.org/help").action).toBe("deny");
         expect(target.open("mailto:help@example.com").action).toBe("deny");
-        expect(opened).toEqual(["https://docs.example.org/help", "mailto:help@example.com"]);
+        expect(target.open("tel:+5511999999999").action).toBe("deny");
+        expect(opened).toEqual([
+            "http://127.0.0.1:43123/agents",
+            "https://auth.example.com/authorize",
+            "https://docs.example.org/help",
+            "mailto:help@example.com",
+            "tel:+5511999999999",
+        ]);
     });
 
     it("denies dangerous schemes in window.open", () => {
@@ -291,12 +320,12 @@ describe("installSessionGuards", () => {
         const { request } = setupSession();
         let granted: boolean | null = null;
         request()(
-            { getURL: () => "http://127.0.0.1:18491/agents" },
+            { getURL: () => "http://127.0.0.1:43123/agents" },
             "notifications",
             (value) => {
                 granted = value;
             },
-            { requestingUrl: "http://127.0.0.1:18491/agents" },
+            { requestingUrl: "http://127.0.0.1:43123/agents" },
         );
         expect(granted).toBe(true);
         request()(
@@ -309,28 +338,37 @@ describe("installSessionGuards", () => {
         );
         expect(granted).toBe(false);
         request()(
-            { getURL: () => "http://127.0.0.1:18491/" },
+            { getURL: () => "http://127.0.0.1:43123/" },
             "media",
             (value) => {
                 granted = value;
             },
-            { requestingUrl: "http://127.0.0.1:18491/" },
+            { requestingUrl: "http://127.0.0.1:43123/" },
         );
         expect(granted).toBe(false);
     });
 
-    it("falls back to the contents URL when details omit requestingUrl", () => {
+    it("fails closed when details omit requestingUrl", () => {
         const { request } = setupSession();
         let granted: boolean | null = null;
         request()(
-            { getURL: () => "http://127.0.0.1:18491/" },
+            { getURL: () => "http://127.0.0.1:43123/" },
             "clipboard-read",
             (value) => {
                 granted = value;
             },
             {},
         );
-        expect(granted).toBe(true);
+        expect(granted).toBe(false);
+        request()(
+            { getURL: () => "http://127.0.0.1:43123/" },
+            "notifications",
+            (value) => {
+                granted = value;
+            },
+            { requestingUrl: "" },
+        );
+        expect(granted).toBe(false);
     });
 
     it("denies every device permission", () => {
@@ -342,9 +380,9 @@ describe("installSessionGuards", () => {
 
     it("checks permissions using the requesting origin", () => {
         const { check } = setupSession();
-        expect(check()(null, "fullscreen", "http://127.0.0.1:18491", {})).toBe(true);
+        expect(check()(null, "fullscreen", "http://127.0.0.1:43123", {})).toBe(true);
         expect(check()(null, "fullscreen", "app://local", {})).toBe(false);
-        expect(check()(null, "geolocation", "http://127.0.0.1:18491", {})).toBe(false);
+        expect(check()(null, "geolocation", "http://127.0.0.1:43123", {})).toBe(false);
         expect(check()(null, "notifications", "https://auth.example.com", {})).toBe(false);
     });
 });

@@ -26,7 +26,7 @@ describe("probeServer", () => {
             return { status: 200, text: async () => "" };
         };
         expect(await probeServer("not-an-origin", { fetch })).toEqual({ ok: false, code: "invalid_address" });
-        expect(await probeServer("http://127.0.0.1:18491/path", { fetch })).toEqual({ ok: false, code: "invalid_address" });
+        expect(await probeServer("http://127.0.0.1:43123/path", { fetch })).toEqual({ ok: false, code: "invalid_address" });
         expect(calls).toBe(0);
     });
 
@@ -63,7 +63,7 @@ describe("probeServer", () => {
             { status: 200, body: "ok" },
             { status: 200, body: JSON.stringify({ product_name: "Console" }) },
         ]);
-        expect(await probeServer("http://127.0.0.1:18491", { fetch })).toEqual({
+        expect(await probeServer("http://127.0.0.1:43123", { fetch })).toEqual({
             ok: true,
             productName: "Console",
             loginUrl: "",
@@ -72,7 +72,7 @@ describe("probeServer", () => {
 
     it("returns not_harness when healthz is not 200", async () => {
         const fetch = scriptedFetch([{ status: 404, body: "missing" }]);
-        expect(await probeServer("http://127.0.0.1:18491", { fetch })).toEqual({ ok: false, code: "not_harness" });
+        expect(await probeServer("http://127.0.0.1:43123", { fetch })).toEqual({ ok: false, code: "not_harness" });
     });
 
     it("returns not_harness when ui-config is not 200", async () => {
@@ -80,7 +80,7 @@ describe("probeServer", () => {
             { status: 200, body: "ok" },
             { status: 404, body: "missing" },
         ]);
-        expect(await probeServer("http://127.0.0.1:18491", { fetch })).toEqual({ ok: false, code: "not_harness" });
+        expect(await probeServer("http://127.0.0.1:43123", { fetch })).toEqual({ ok: false, code: "not_harness" });
     });
 
     it("returns not_harness when ui-config is not JSON", async () => {
@@ -88,7 +88,7 @@ describe("probeServer", () => {
             { status: 200, body: "ok" },
             { status: 200, body: "<html>hello</html>" },
         ]);
-        expect(await probeServer("http://127.0.0.1:18491", { fetch })).toEqual({ ok: false, code: "not_harness" });
+        expect(await probeServer("http://127.0.0.1:43123", { fetch })).toEqual({ ok: false, code: "not_harness" });
     });
 
     it.each([
@@ -101,19 +101,38 @@ describe("probeServer", () => {
             { status: 200, body: "ok" },
             { status: 200, body },
         ]);
-        expect(await probeServer("http://127.0.0.1:18491", { fetch })).toEqual({ ok: false, code: "invalid_response" });
+        expect(await probeServer("http://127.0.0.1:43123", { fetch })).toEqual({ ok: false, code: "invalid_response" });
     });
 
     it("maps connection refused to unreachable", async () => {
         const error = Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("refused"), { code: "ECONNREFUSED" }) });
         const fetch = scriptedFetch([error]);
-        expect(await probeServer("http://127.0.0.1:18491", { fetch })).toEqual({ ok: false, code: "unreachable" });
+        expect(await probeServer("http://127.0.0.1:43123", { fetch })).toEqual({ ok: false, code: "unreachable" });
     });
 
     it("maps certificate errors to tls_error", async () => {
         const error = Object.assign(new Error("request failed"), { code: "CERT_HAS_EXPIRED" });
         const fetch = scriptedFetch([error]);
         expect(await probeServer("https://harness.example.com", { fetch })).toEqual({ ok: false, code: "tls_error" });
+    });
+
+    it("maps Chromium certificate messages without an error code to tls_error", async () => {
+        const fetch = scriptedFetch([new Error("net::ERR_CERT_AUTHORITY_INVALID")]);
+        expect(await probeServer("https://harness.example.com", { fetch })).toEqual({ ok: false, code: "tls_error" });
+        const nested = scriptedFetch([
+            Object.assign(new TypeError("fetch failed"), {
+                cause: new Error("net::ERR_CERT_DATE_INVALID"),
+            }),
+        ]);
+        expect(await probeServer("https://harness.example.com", { fetch: nested })).toEqual({
+            ok: false,
+            code: "tls_error",
+        });
+        const ssl = scriptedFetch([new Error("net::ERR_SSL_PROTOCOL_ERROR")]);
+        expect(await probeServer("https://harness.example.com", { fetch: ssl })).toEqual({
+            ok: false,
+            code: "tls_error",
+        });
     });
 
     it("maps a hanging request to timeout", async () => {
@@ -123,7 +142,7 @@ describe("probeServer", () => {
                     reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
                 });
             });
-        expect(await probeServer("http://127.0.0.1:18491", { fetch, timeoutMs: 25 })).toEqual({
+        expect(await probeServer("http://127.0.0.1:43123", { fetch, timeoutMs: 25 })).toEqual({
             ok: false,
             code: "timeout",
         });
@@ -134,7 +153,7 @@ describe("probeServer", () => {
             { status: 200, body: "ok" },
             Object.assign(new Error("reset"), { code: "ECONNRESET" }),
         ]);
-        expect(await probeServer("http://127.0.0.1:18491", { fetch })).toEqual({ ok: false, code: "unreachable" });
+        expect(await probeServer("http://127.0.0.1:43123", { fetch })).toEqual({ ok: false, code: "unreachable" });
     });
 });
 
@@ -220,6 +239,11 @@ describe("classifyProbeError", () => {
         expect(classifyProbeError({ code: "ETIMEDOUT" })).toBe("timeout");
         expect(classifyProbeError({ code: "ERR_TLS_CERT_ALTNAME_INVALID" })).toBe("tls_error");
         expect(classifyProbeError(new Error("self signed certificate"))).toBe("tls_error");
+        expect(classifyProbeError(new Error("net::ERR_CERT_AUTHORITY_INVALID"))).toBe("tls_error");
+        expect(classifyProbeError(new Error("net::ERR_SSL_PROTOCOL_ERROR"))).toBe("tls_error");
+        expect(
+            classifyProbeError(Object.assign(new TypeError("fetch failed"), { cause: { message: "net::ERR_CERT_REVOKED" } })),
+        ).toBe("tls_error");
         expect(classifyProbeError({ cause: { code: "ENOTFOUND" } })).toBe("unreachable");
         expect(classifyProbeError(new Error("boom"))).toBe("unreachable");
     });
@@ -228,7 +252,7 @@ describe("classifyProbeError", () => {
 describe("loginUrlOrigin", () => {
     it.each([
         ["https://auth.example.com/login?return=%2F", "https://auth.example.com"],
-        ["http://127.0.0.1:8110/v1/auth", "http://127.0.0.1:8110"],
+        ["http://127.0.0.1:43124/v1/auth", "http://127.0.0.1:43124"],
         ["https://auth.example.com:8443/", "https://auth.example.com:8443"],
     ])("extracts the origin of %s", (input, expected) => {
         expect(loginUrlOrigin(input)).toBe(expected);

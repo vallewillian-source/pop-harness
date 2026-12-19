@@ -120,6 +120,7 @@ async function main(): Promise<void> {
         reopenWindow();
     });
     app.on("before-quit", () => {
+        controller?.dispose();
         void session.defaultSession.cookies.flushStore().catch(() => undefined);
     });
     app.on("window-all-closed", () => {
@@ -178,6 +179,9 @@ async function main(): Promise<void> {
     controller = shellController;
     manager.setRemoteFailLoadHandler((errorCode, isMainFrame) => {
         shellController.handleRemoteFailLoad(errorCode, isMainFrame);
+    });
+    manager.setWindowClosedHandler(() => {
+        shellController.handleWindowClosed();
     });
     installMenu(Menu as unknown as MenuTarget, {
         serverMode: product.profile.server.mode,

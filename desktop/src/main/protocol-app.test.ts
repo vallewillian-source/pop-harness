@@ -1,12 +1,13 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { APP_CONTENT_SECURITY_POLICY } from "./constants.js";
 import {
     APP_RESPONSE_HEADERS,
     createAppProtocolHandler,
     isAppOrigin,
+    isInsideRoot,
     resolveAppAsset,
 } from "./protocol-app.js";
 
@@ -91,6 +92,8 @@ describe("resolveAppAsset", () => {
         "app://local/",
         "app://local/assets",
         "app://local/missing.html",
+        "app://local/D:/outside.txt",
+        "app://local/C:outside.txt",
         "not a url",
     ])("refuses %s", (url) => {
         const { root } = makeFixture();
@@ -105,6 +108,29 @@ describe("resolveAppAsset", () => {
             return;
         }
         expect(resolveAppAsset("app://local/leak.txt", root).ok).toBe(false);
+    });
+});
+
+describe("isInsideRoot", () => {
+    const winFlavor = {
+        relative: win32.relative,
+        sep: win32.sep,
+        isAbsolute: win32.isAbsolute,
+    };
+
+    it("rejects a win32 cross-volume candidate", () => {
+        expect(isInsideRoot("C:\\app\\renderer", "D:\\outside.txt", winFlavor)).toBe(false);
+        expect(isInsideRoot("C:\\app\\renderer", "C:\\app\\renderer\\assets\\app.js", winFlavor)).toBe(true);
+        expect(isInsideRoot("C:\\app\\renderer", "C:\\app\\renderer-evil\\app.js", winFlavor)).toBe(false);
+        expect(isInsideRoot("C:\\app\\renderer", "C:\\app\\renderer\\..\\secret.txt", winFlavor)).toBe(false);
+        expect(isInsideRoot("C:\\app\\renderer", "C:\\app\\renderer", winFlavor)).toBe(false);
+        expect(isInsideRoot("C:\\app\\renderer", "\\\\server\\share\\file.txt", winFlavor)).toBe(false);
+    });
+
+    it("checks POSIX containment", () => {
+        expect(isInsideRoot("/app/renderer", "/app/renderer/assets/app.js")).toBe(true);
+        expect(isInsideRoot("/app/renderer", "/app/secret.txt")).toBe(false);
+        expect(isInsideRoot("/app/renderer", "/app/renderer")).toBe(false);
     });
 });
 

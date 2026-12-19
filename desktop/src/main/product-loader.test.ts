@@ -116,7 +116,7 @@ describe("loadProductProfile", () => {
 
     it("loads a valid fixed profile from packaged resources", () => {
         const dir = makeTempDir();
-        const fixed = { ...validProfile, server: { mode: "fixed", url: "http://127.0.0.1:18491" } };
+        const fixed = { ...validProfile, server: { mode: "fixed", url: "http://127.0.0.1:43123" } };
         writeProfile(dir, JSON.stringify(fixed));
         const result = loadProductProfile({
             argv: ["pop-harness"],
@@ -125,7 +125,7 @@ describe("loadProductProfile", () => {
         });
         expect(result.ok).toBe(true);
         if (result.ok) {
-            expect(result.profile.server).toEqual({ mode: "fixed", url: "http://127.0.0.1:18491" });
+            expect(result.profile.server).toEqual({ mode: "fixed", url: "http://127.0.0.1:43123" });
         }
     });
 

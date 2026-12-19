@@ -12,7 +12,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { isHttpOrigin } from "../shared/product.js";
+import { normalizeServerInput } from "../shared/url.js";
 import { normalizeWindowBounds, type WindowBounds } from "./geometry.js";
 
 export const SETTINGS_SCHEMA = 1;
@@ -34,6 +34,14 @@ export function emptySettings(): Settings {
         server: null,
         window: { bounds: null, maximized: false },
     };
+}
+
+function isCanonicalServerOrigin(value: unknown): value is string {
+    if (typeof value !== "string" || value === "") {
+        return false;
+    }
+    const normalized = normalizeServerInput(value);
+    return normalized.ok && normalized.origin === value;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -60,7 +68,7 @@ export function parseSettings(input: unknown): Settings | null {
         return null;
     }
     const server = input["server"];
-    if (server !== null && (typeof server !== "string" || !isHttpOrigin(server))) {
+    if (server !== null && !isCanonicalServerOrigin(server)) {
         return null;
     }
     const windowValue = input["window"];
@@ -184,7 +192,7 @@ export class SettingsStore {
     }
 
     setServer(server: string | null): Settings {
-        if (server !== null && !isHttpOrigin(server)) {
+        if (server !== null && !isCanonicalServerOrigin(server)) {
             throw new Error("Invalid server origin");
         }
         const current = this.load();

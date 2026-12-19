@@ -27,7 +27,7 @@ const fixedProfile: ProductProfile = {
     appId: "com.example.desktop-test",
     productName: "Desktop Test",
     executableName: "desktop-test",
-    server: { mode: "fixed", url: "http://127.0.0.1:18491" },
+    server: { mode: "fixed", url: "http://127.0.0.1:43123" },
 };
 
 class FakeStore implements SettingsPort {
@@ -126,7 +126,7 @@ class FakeTimer implements TimerApi {
     }
 }
 
-const server = "http://127.0.0.1:18491";
+const server = "http://127.0.0.1:43123";
 const probeOk = (loginUrl = ""): ProbeResult => ({ ok: true, productName: "POP Harness", loginUrl });
 const probeFail = (code: "unreachable" | "timeout" | "not_harness" = "unreachable"): ProbeResult => ({ ok: false, code });
 
@@ -291,12 +291,12 @@ describe("ShellController prompt mode", () => {
         });
         expect(await controller.testServer("ftp://example.com")).toEqual({ ok: false, code: "invalid_address" });
         expect(probed).toEqual([]);
-        expect(await controller.testServer("127.0.0.1:18491/")).toEqual({
+        expect(await controller.testServer("127.0.0.1:43123/")).toEqual({
             ok: true,
             productName: "POP Harness",
             loginUrl: "https://auth.example.com/login",
         });
-        expect(probed).toEqual(["http://127.0.0.1:18491"]);
+        expect(probed).toEqual(["http://127.0.0.1:43123"]);
     });
 
     it("saves the server atomically before loading the Console", async () => {
@@ -317,7 +317,12 @@ describe("ShellController prompt mode", () => {
             surface.events.push(`local:${page}`);
         };
         await controller.start();
-        expect(controller.saveServer("http://127.0.0.1:18491/path")).toEqual({ ok: false, code: "invalid_address" });
+        expect(await controller.testServer(server)).toEqual({
+            ok: true,
+            productName: "POP Harness",
+            loginUrl: "",
+        });
+        expect(controller.saveServer("http://127.0.0.1:43123/path")).toEqual({ ok: false, code: "invalid_address" });
         expect(controller.saveServer("ftp://127.0.0.1")).toEqual({ ok: false, code: "invalid_address" });
         expect(store.writes).toEqual([]);
         expect(controller.saveServer(server)).toEqual({ ok: true, origin: server });
@@ -331,6 +336,7 @@ describe("ShellController prompt mode", () => {
     it("returns write_failed without loading the Console when settings cannot be written", async () => {
         const { controller, surface, store } = setup({ savedServer: null });
         await controller.start();
+        await controller.testServer(server);
         store.failOnWrite = true;
         surface.events.length = 0;
         expect(controller.saveServer(server)).toEqual({ ok: false, code: "write_failed" });
@@ -350,6 +356,7 @@ describe("ShellController prompt mode", () => {
                 return origin === server ? probeOk("https://auth.example.com/login") : probeOk();
             },
         });
+        await controller.start();
         await controller.testServer(server);
         expect(controller.saveServer(server)).toEqual({ ok: true, origin: server });
         expect(seen).toEqual([server]);
@@ -358,6 +365,7 @@ describe("ShellController prompt mode", () => {
             loginOrigin: "https://auth.example.com",
             appOrigin: "app://local",
         });
+        controller.cancel("change_server");
         expect(await controller.testServer(other)).toEqual({
             ok: true,
             productName: "POP Harness",
@@ -452,9 +460,9 @@ describe("ShellController prompt mode", () => {
         expect(controller.getServerState().server).toBeNull();
     });
 
-    it("ignores stale probe results after a newer save", async () => {
+    it("rejects saveServer outside connect mode while the startup probe is pending", async () => {
         let resolveStart: (result: ProbeResult) => void = () => undefined;
-        const { controller, surface } = setup({
+        const { controller, surface, store } = setup({
             savedServer: server,
             probe: () =>
                 new Promise<ProbeResult>((resolve) => {
@@ -462,12 +470,202 @@ describe("ShellController prompt mode", () => {
                 }),
         });
         const starting = controller.start();
-        expect(controller.saveServer(server)).toEqual({ ok: true, origin: server });
-        expect(surface.events).toEqual([`remote:${server}`]);
-        resolveStart(probeFail("unreachable"));
+        expect(controller.saveServer(server)).toEqual({ ok: false, code: "invalid_address" });
+        expect(store.writes).toEqual([]);
+        resolveStart(probeOk());
         await starting;
         expect(controller.getMode()).toBe("remote");
         expect(surface.events).toEqual([`remote:${server}`]);
+        expect(controller.saveServer(server)).toEqual({ ok: false, code: "invalid_address" });
+    });
+
+    it("rejects saveServer without a fresh successful probe in connect mode", async () => {
+        let result: ProbeResult = probeFail("unreachable");
+        const { controller, store, surface } = setup({
+            savedServer: null,
+            probe: async () => result,
+        });
+        await controller.start();
+        expect(controller.saveServer(server)).toEqual({ ok: false, code: "invalid_address" });
+        expect(await controller.testServer(server)).toEqual({ ok: false, code: "unreachable" });
+        expect(controller.saveServer(server)).toEqual({ ok: false, code: "invalid_address" });
+        result = probeOk();
+        expect(await controller.testServer(server)).toEqual({
+            ok: true,
+            productName: "POP Harness",
+            loginUrl: "",
+        });
+        result = probeFail("timeout");
+        expect(await controller.testServer(server)).toEqual({ ok: false, code: "timeout" });
+        expect(controller.saveServer(server)).toEqual({ ok: false, code: "invalid_address" });
+        expect(store.writes).toEqual([]);
+        expect(surface.events).toEqual(["local:connect"]);
+    });
+
+    it("rejects saveServer for a different origin or an origin shared/url.ts refuses", async () => {
+        const { controller, store } = setup({
+            savedServer: null,
+            probe: async () => probeOk(),
+        });
+        await controller.start();
+        expect(await controller.testServer(server)).toEqual({
+            ok: true,
+            productName: "POP Harness",
+            loginUrl: "",
+        });
+        expect(controller.saveServer("https://other.example")).toEqual({ ok: false, code: "invalid_address" });
+        expect(controller.saveServer(`${server}/`)).toEqual({ ok: false, code: "invalid_address" });
+        expect(controller.saveServer("https://example.org:0")).toEqual({ ok: false, code: "invalid_address" });
+        expect(controller.saveServer("http://example.org:99999")).toEqual({ ok: false, code: "invalid_address" });
+        expect(controller.saveServer("https://user:pass@example.org")).toEqual({ ok: false, code: "invalid_address" });
+        expect(store.writes).toEqual([]);
+        expect(controller.saveServer(server)).toEqual({ ok: true, origin: server });
+        expect(store.writes).toEqual([server]);
+    });
+
+    it("ignores a stale testServer success after a newer probe starts", async () => {
+        let resolveFirst: (result: ProbeResult) => void = () => undefined;
+        let calls = 0;
+        const other = "https://other.example";
+        const { controller, store } = setup({
+            savedServer: null,
+            probe: (origin) => {
+                calls += 1;
+                if (calls === 1 && origin === server) {
+                    return new Promise<ProbeResult>((resolve) => {
+                        resolveFirst = resolve;
+                    });
+                }
+                return Promise.resolve(probeOk());
+            },
+        });
+        await controller.start();
+        const first = controller.testServer(server);
+        const second = controller.testServer(other);
+        await expect(second).resolves.toEqual({
+            ok: true,
+            productName: "POP Harness",
+            loginUrl: "",
+        });
+        resolveFirst(probeOk());
+        await first;
+        expect(controller.saveServer(server)).toEqual({ ok: false, code: "invalid_address" });
+        expect(controller.saveServer(other)).toEqual({ ok: true, origin: other });
+        expect(store.writes).toEqual([other]);
+    });
+
+    it("ignores stale testServer results after leaving connect mode", async () => {
+        let resolveProbe: (result: ProbeResult) => void = () => undefined;
+        const other = "https://other.example";
+        const { controller, surface } = setup({
+            savedServer: server,
+            probe: (origin) => {
+                if (origin === other) {
+                    return new Promise<ProbeResult>((resolve) => {
+                        resolveProbe = resolve;
+                    });
+                }
+                return Promise.resolve(probeOk());
+            },
+        });
+        await controller.start();
+        controller.openConnectFromMenu();
+        const pending = controller.testServer(other);
+        controller.cancel("back");
+        expect(controller.getMode()).toBe("remote");
+        resolveProbe(probeOk());
+        await pending;
+        controller.openConnectFromMenu();
+        expect(controller.saveServer(other)).toEqual({ ok: false, code: "invalid_address" });
+        expect(surface.events.at(-1)).toBe("local:connect");
+    });
+
+    it("ignores a stale deferred offline retry that succeeds after opening connect", async () => {
+        let resolveRetry: (result: ProbeResult) => void = () => undefined;
+        let calls = 0;
+        const { controller, surface, timer } = setup({
+            savedServer: server,
+            probe: () => {
+                calls += 1;
+                if (calls === 1) {
+                    return Promise.resolve(probeFail("unreachable"));
+                }
+                return new Promise<ProbeResult>((resolve) => {
+                    resolveRetry = resolve;
+                });
+            },
+        });
+        await controller.start();
+        expect(controller.getMode()).toBe("offline");
+        const retrying = controller.retry();
+        controller.cancel("change_server");
+        expect(controller.getMode()).toBe("connect");
+        expect(timer.active()).toHaveLength(0);
+        surface.events.length = 0;
+        resolveRetry(probeOk());
+        await retrying;
+        await flush();
+        expect(controller.getMode()).toBe("connect");
+        expect(surface.events).toEqual([]);
+        expect(timer.active()).toHaveLength(0);
+    });
+
+    it("ignores a stale deferred offline retry that fails after opening connect", async () => {
+        let resolveRetry: (result: ProbeResult) => void = () => undefined;
+        let calls = 0;
+        const { controller, surface, timer } = setup({
+            savedServer: server,
+            probe: () => {
+                calls += 1;
+                if (calls === 1) {
+                    return Promise.resolve(probeFail("unreachable"));
+                }
+                return new Promise<ProbeResult>((resolve) => {
+                    resolveRetry = resolve;
+                });
+            },
+        });
+        await controller.start();
+        const retrying = controller.retry();
+        controller.cancel("change_server");
+        surface.events.length = 0;
+        resolveRetry(probeFail("timeout"));
+        await retrying;
+        await flush();
+        expect(controller.getMode()).toBe("connect");
+        expect(surface.events).toEqual([]);
+        expect(timer.active()).toHaveLength(0);
+    });
+
+    it("stops timers and ignores old probe results when the window closes", async () => {
+        let resolveRetry: (result: ProbeResult) => void = () => undefined;
+        let calls = 0;
+        const { controller, surface, timer } = setup({
+            savedServer: server,
+            probe: () => {
+                calls += 1;
+                if (calls === 1) {
+                    return Promise.resolve(probeFail("unreachable"));
+                }
+                return new Promise<ProbeResult>((resolve) => {
+                    resolveRetry = resolve;
+                });
+            },
+        });
+        await controller.start();
+        const retrying = controller.retry();
+        controller.handleWindowClosed();
+        expect(timer.active()).toHaveLength(0);
+        resolveRetry(probeOk());
+        await retrying;
+        await flush();
+        expect(controller.getMode()).toBe("offline");
+        expect(surface.events).toEqual(["local:offline"]);
+        controller.resume();
+        expect(surface.events).toEqual(["local:offline", "local:offline"]);
+        expect(timer.active()).toHaveLength(1);
+        controller.dispose();
+        expect(timer.active()).toHaveLength(0);
     });
 });
 
@@ -478,18 +676,18 @@ describe("ShellController fixed mode", () => {
             savedServer: "https://evil.example",
         });
         await controller.start();
-        expect(probed).toEqual(["http://127.0.0.1:18491"]);
-        expect(surface.events).toEqual(["remote:http://127.0.0.1:18491"]);
+        expect(probed).toEqual(["http://127.0.0.1:43123"]);
+        expect(surface.events).toEqual(["remote:http://127.0.0.1:43123"]);
         expect(controller.getServerState()).toMatchObject({
-            server: "http://127.0.0.1:18491",
+            server: "http://127.0.0.1:43123",
             canCancel: false,
         });
         expect(store.settings.server).toBe("https://evil.example");
         expect(store.writes).toEqual([]);
         controller.openConnectFromMenu();
         controller.cancel("change_server");
-        expect(surface.events).toEqual(["remote:http://127.0.0.1:18491"]);
-        expect(controller.saveServer("http://127.0.0.1:18491")).toEqual({ ok: false, code: "not_prompt_mode" });
+        expect(surface.events).toEqual(["remote:http://127.0.0.1:43123"]);
+        expect(controller.saveServer("http://127.0.0.1:43123")).toEqual({ ok: false, code: "not_prompt_mode" });
         expect(store.writes).toEqual([]);
     });
 
@@ -503,17 +701,17 @@ describe("ShellController fixed mode", () => {
         await controller.start();
         expect(surface.events).toEqual(["local:offline"]);
         expect(controller.getServerState()).toMatchObject({
-            server: "http://127.0.0.1:18491",
+            server: "http://127.0.0.1:43123",
             canCancel: false,
         });
-        expect(controller.guardContext().serverOrigin).toBe("http://127.0.0.1:18491");
+        expect(controller.guardContext().serverOrigin).toBe("http://127.0.0.1:43123");
         controller.cancel("change_server");
         expect(controller.getMode()).toBe("offline");
         expect(surface.events).toEqual(["local:offline"]);
         result = probeOk();
         expect(await controller.retry()).toEqual({ ok: true });
-        expect(probed).toEqual(["http://127.0.0.1:18491", "http://127.0.0.1:18491"]);
-        expect(surface.events.at(-1)).toBe("remote:http://127.0.0.1:18491");
+        expect(probed).toEqual(["http://127.0.0.1:43123", "http://127.0.0.1:43123"]);
+        expect(surface.events.at(-1)).toBe("remote:http://127.0.0.1:43123");
         expect(timer.active()).toHaveLength(0);
     });
 });

@@ -28,8 +28,10 @@ export type ViewCreateOptions = {
 export interface ViewLike {
     setBounds(bounds: Rect): void;
     loadURL(url: string): Promise<void>;
+    close(): void;
     onDidFinishLoad(listener: () => void): void;
     onDidFailLoad(listener: (errorCode: number, errorDescription: string, url: string, isMainFrame: boolean) => void): void;
+    onPageTitleUpdated(listener: (title: string, explicitSet: boolean) => void): void;
 }
 
 export interface WindowLike {
@@ -38,6 +40,7 @@ export interface WindowLike {
     onResize(listener: () => void): void;
     onClose(listener: () => void): void;
     onClosed(listener: () => void): void;
+    onTitleUpdated(listener: (title: string) => void): void;
     show(): void;
     focus(): void;
     restore(): void;
@@ -50,6 +53,8 @@ export interface WindowLike {
     getNormalBounds(): WindowBounds;
     getContentBounds(): Rect;
     setBackgroundColor(color: string): void;
+    setTitle(title: string): void;
+    getTitle(): string;
     addChildView(view: ViewLike): void;
     removeChildView(view: ViewLike): void;
     destroy(): void;
@@ -93,8 +98,11 @@ export class WindowManager {
     private remoteView: ViewLike | null = null;
     private remoteAttached = false;
     private shown = false;
+    private localTitle = "";
+    private remoteTitle: string | null = null;
     private remoteFailLoadHandler: ((errorCode: number, isMainFrame: boolean) => void) | null = null;
     private windowStateHandler: ((state: WindowState) => void) | null = null;
+    private windowClosedHandler: (() => void) | null = null;
 
     constructor(private readonly deps: WindowManagerDeps) {}
 
@@ -104,6 +112,10 @@ export class WindowManager {
 
     setWindowStateHandler(handler: ((state: WindowState) => void) | null): void {
         this.windowStateHandler = handler;
+    }
+
+    setWindowClosedHandler(handler: (() => void) | null): void {
+        this.windowClosedHandler = handler;
     }
 
     createWindow(options: CreateWindowOptions): void {
@@ -126,9 +138,24 @@ export class WindowManager {
         this.remoteView = null;
         this.remoteAttached = false;
         this.shown = false;
+        this.remoteTitle = null;
+        this.localTitle = window.getTitle();
         this.deps.onContentsCreated?.(created.contents, "local");
         window.onReadyToShow(() => this.showOnce());
         window.onResize(() => this.syncRemoteBounds());
+        window.onTitleUpdated((title: string) => {
+            this.localTitle = title;
+            if (this.window !== window) {
+                return;
+            }
+            if (this.remoteAttached) {
+                if (this.remoteTitle !== null) {
+                    window.setTitle(this.remoteTitle);
+                }
+                return;
+            }
+            window.setTitle(title);
+        });
         window.onClose(() => {
             if (this.windowStateHandler === null || window.isDestroyed()) {
                 return;
@@ -140,11 +167,25 @@ export class WindowManager {
             });
         });
         window.onClosed(() => {
-            if (this.window === window) {
-                this.window = null;
-                this.remoteView = null;
-                this.remoteAttached = false;
-                this.shown = false;
+            if (this.window !== window) {
+                return;
+            }
+            this.window = null;
+            this.remoteAttached = false;
+            this.shown = false;
+            this.localTitle = "";
+            this.remoteTitle = null;
+            const remote = this.remoteView;
+            this.remoteView = null;
+            if (remote !== null) {
+                try {
+                    remote.close();
+                } catch {
+                    void 0;
+                }
+            }
+            if (this.windowClosedHandler !== null) {
+                this.windowClosedHandler();
             }
         });
         if (options.maximized) {
@@ -161,10 +202,8 @@ export class WindowManager {
         if (window === null || window.isDestroyed()) {
             return;
         }
-        if (this.remoteAttached && this.remoteView !== null) {
-            window.removeChildView(this.remoteView);
-            this.remoteAttached = false;
-        }
+        this.closeRemoteView();
+        window.setTitle(this.localTitle);
         void window.loadURL(appPageUrl(page)).catch(() => undefined);
     }
 
@@ -179,7 +218,28 @@ export class WindowManager {
             this.remoteAttached = true;
             this.syncRemoteBounds();
         }
+        if (this.remoteTitle !== null) {
+            window.setTitle(this.remoteTitle);
+        }
         void view.loadURL(url).catch(() => undefined);
+    }
+
+    private closeRemoteView(): void {
+        const view = this.remoteView;
+        if (view === null) {
+            return;
+        }
+        if (this.remoteAttached && this.window !== null && !this.window.isDestroyed()) {
+            this.window.removeChildView(view);
+        }
+        this.remoteAttached = false;
+        this.remoteView = null;
+        this.remoteTitle = null;
+        try {
+            view.close();
+        } catch {
+            void 0;
+        }
     }
 
     private ensureRemoteView(): ViewLike {
@@ -191,10 +251,23 @@ export class WindowManager {
         const view = created.view;
         this.remoteView = view;
         this.deps.onContentsCreated?.(created.contents, "remote");
-        view.onDidFinishLoad(() => this.showOnce());
+        view.onDidFinishLoad(() => {
+            if (this.remoteView === view) {
+                this.showOnce();
+            }
+        });
         view.onDidFailLoad((errorCode, _description, _url, isMainFrame) => {
-            if (this.remoteFailLoadHandler !== null) {
+            if (this.remoteView === view && this.remoteFailLoadHandler !== null) {
                 this.remoteFailLoadHandler(errorCode, isMainFrame);
+            }
+        });
+        view.onPageTitleUpdated((title: string) => {
+            if (this.remoteView !== view) {
+                return;
+            }
+            this.remoteTitle = title;
+            if (this.remoteAttached && this.window !== null && !this.window.isDestroyed()) {
+                this.window.setTitle(title);
             }
         });
         view.setBounds(this.contentBounds());

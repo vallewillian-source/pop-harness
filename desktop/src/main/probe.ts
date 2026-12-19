@@ -46,13 +46,29 @@ function errorCodeOf(error: unknown): string | null {
     return null;
 }
 
-function errorMessageOf(error: unknown): string {
-    if (error instanceof Error) {
-        const cause = (error as { cause?: unknown }).cause;
-        const causeText = cause instanceof Error ? cause.message : "";
-        return `${error.message} ${causeText}`.toLowerCase();
+function collectMessages(error: unknown, depth: number): string[] {
+    if (depth > 4 || error === null || error === undefined) {
+        return [];
     }
-    return String(error).toLowerCase();
+    if (typeof error === "string") {
+        return [error];
+    }
+    if (typeof error !== "object") {
+        return [String(error)];
+    }
+    const record = error as { message?: unknown; cause?: unknown };
+    const parts: string[] = [];
+    if (typeof record.message === "string") {
+        parts.push(record.message);
+    }
+    if (record.cause !== undefined) {
+        parts.push(...collectMessages(record.cause, depth + 1));
+    }
+    return parts;
+}
+
+function errorMessageOf(error: unknown): string {
+    return collectMessages(error, 0).join(" ").toLowerCase();
 }
 
 export function classifyProbeError(error: unknown): ProbeErrorCode {
@@ -81,7 +97,17 @@ export function classifyProbeError(error: unknown): ProbeErrorCode {
         return "tls_error";
     }
     const message = errorMessageOf(error);
-    if (message.includes("certificate") || message.includes("self signed") || message.includes("tls") || message.includes("ssl")) {
+    if (
+        message.includes("err_cert_") ||
+        message.includes("err_ssl_") ||
+        message.includes("err_tls_") ||
+        message.includes("certificate") ||
+        message.includes("self signed") ||
+        message.includes("self-signed") ||
+        message.includes("unable to verify") ||
+        message.includes("tls") ||
+        message.includes("ssl")
+    ) {
         return "tls_error";
     }
     if (message.includes("timed out") || message.includes("timeout")) {

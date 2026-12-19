@@ -63,23 +63,6 @@ function hasCredentials(parsed: URL): boolean {
     return parsed.username !== "" || parsed.password !== "";
 }
 
-function isAllowedServerOrigin(parsed: URL, context: GuardContext): boolean {
-    if (!isHttpOrHttps(parsed)) {
-        return false;
-    }
-    if (hasCredentials(parsed)) {
-        return false;
-    }
-    const origin = parsed.origin;
-    if (context.serverOrigin !== null && origin === context.serverOrigin) {
-        return true;
-    }
-    if (context.loginOrigin !== null && origin === context.loginOrigin) {
-        return true;
-    }
-    return false;
-}
-
 export function decideNavigation(
     targetUrl: string,
     isMainFrame: boolean,
@@ -152,7 +135,37 @@ export function blobOrigin(targetUrl: string): string | null {
     return null;
 }
 
-export function decideWindowOpen(targetUrl: string, context: GuardContext): WindowOpenDecision {
+function originOfOpener(value: string | null): string | null {
+    if (value === null) {
+        return null;
+    }
+    const parsed = parseUrl(value);
+    if (parsed === null) {
+        return null;
+    }
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        if (hasCredentials(parsed)) {
+            return null;
+        }
+        return parsed.origin;
+    }
+    if (parsed.protocol === "blob:") {
+        return blobOrigin(value);
+    }
+    if (parsed.protocol === "app:") {
+        if (hasCredentials(parsed)) {
+            return null;
+        }
+        return `${parsed.protocol}//${parsed.host}`;
+    }
+    return null;
+}
+
+export function decideWindowOpen(
+    targetUrl: string,
+    context: GuardContext,
+    openerUrl: string | null = null,
+): WindowOpenDecision {
     const parsed = parseUrl(targetUrl);
     if (parsed === null) {
         return { action: "deny", reason: "invalid_url" };
@@ -162,10 +175,7 @@ export function decideWindowOpen(targetUrl: string, context: GuardContext): Wind
         if (hasCredentials(parsed)) {
             return { action: "deny", reason: "credentials_in_url" };
         }
-        if (isAllowedServerOrigin(parsed, context)) {
-            return { action: "allow", reason: "server_origin" };
-        }
-        return { action: "external", url: targetUrl, reason: "foreign_http" };
+        return { action: "external", url: targetUrl, reason: "external_http" };
     }
     if (scheme === "mailto:" || scheme === "tel:") {
         return { action: "external", url: targetUrl, reason: "external_scheme" };
@@ -175,16 +185,17 @@ export function decideWindowOpen(targetUrl: string, context: GuardContext): Wind
         if (origin === null) {
             return { action: "deny", reason: "invalid_blob_origin" };
         }
-        if (context.serverOrigin !== null && origin === context.serverOrigin) {
-            return { action: "allow", reason: "same_origin_blob" };
+        if (context.serverOrigin === null || origin !== context.serverOrigin) {
+            return { action: "deny", reason: "blob_not_server_origin" };
         }
-        if (context.loginOrigin !== null && origin === context.loginOrigin) {
-            return { action: "allow", reason: "same_origin_blob" };
+        const openerOrigin = originOfOpener(openerUrl);
+        if (openerOrigin === null) {
+            return { action: "deny", reason: "missing_opener" };
         }
-        if (origin === context.appOrigin) {
-            return { action: "allow", reason: "same_origin_blob" };
+        if (openerOrigin !== context.serverOrigin) {
+            return { action: "deny", reason: "opener_not_server_origin" };
         }
-        return { action: "deny", reason: "cross_origin_blob" };
+        return { action: "allow", reason: "same_origin_blob" };
     }
     return { action: "deny", reason: `blocked_scheme:${scheme}` };
 }

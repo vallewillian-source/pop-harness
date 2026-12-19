@@ -40,6 +40,11 @@ export function createElectronWindowFactory(): WindowFactory {
                 onClosed: (listener: () => void) => {
                     win.on("closed", listener);
                 },
+                onTitleUpdated: (listener: (title: string) => void) => {
+                    win.webContents.on("page-title-updated", (_event, title) => {
+                        listener(title);
+                    });
+                },
                 show: () => win.show(),
                 focus: () => win.focus(),
                 restore: () => {
@@ -56,6 +61,8 @@ export function createElectronWindowFactory(): WindowFactory {
                 getNormalBounds: () => win.getNormalBounds(),
                 getContentBounds: () => win.getContentBounds(),
                 setBackgroundColor: (color: string) => win.setBackgroundColor(color),
+                setTitle: (title: string) => win.setTitle(title),
+                getTitle: () => win.getTitle(),
                 addChildView: (view: ViewLike) => {
                     const raw = rawViews.get(view);
                     if (raw !== undefined) {
@@ -77,6 +84,7 @@ export function createElectronWindowFactory(): WindowFactory {
             const view: ViewLike = {
                 setBounds: (bounds: Rect) => rawView.setBounds(bounds),
                 loadURL: (url: string) => rawView.webContents.loadURL(url),
+                close: () => rawView.webContents.close(),
                 onDidFinishLoad: (listener: () => void) => {
                     rawView.webContents.on("did-finish-load", listener);
                 },
@@ -89,6 +97,11 @@ export function createElectronWindowFactory(): WindowFactory {
                             listener(errorCode, errorDescription, validatedUrl, isMainFrame);
                         },
                     );
+                },
+                onPageTitleUpdated: (listener: (title: string, explicitSet: boolean) => void) => {
+                    rawView.webContents.on("page-title-updated", (_event, title, explicitSet) => {
+                        listener(title, explicitSet);
+                    });
                 },
             };
             rawViews.set(view, rawView);

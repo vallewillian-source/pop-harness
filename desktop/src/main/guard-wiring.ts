@@ -29,6 +29,7 @@ export interface GuardTarget {
     ): unknown;
     on(event: "will-frame-navigate", listener: (event: NavigableEvent) => void): unknown;
     on(event: "will-attach-webview", listener: (event: { preventDefault(): void }) => void): unknown;
+    getURL?(): string;
     setWindowOpenHandler(handler: (details: { url: string }) => WindowOpenHandlerResult): void;
 }
 
@@ -149,7 +150,8 @@ export class GuardInstaller {
             event.preventDefault();
         });
         target.setWindowOpenHandler((details) => {
-            const decision = decideWindowOpen(details.url, this.deps.getContext());
+            const openerUrl = typeof target.getURL === "function" ? target.getURL() : "";
+            const decision = decideWindowOpen(details.url, this.deps.getContext(), openerUrl);
             if (decision.action === "allow") {
                 return {
                     action: "allow",
@@ -184,11 +186,12 @@ export function installSessionGuards(
     if (typeof session.setDevicePermissionHandler === "function") {
         session.setDevicePermissionHandler(() => false);
     }
-    session.setPermissionRequestHandler((contents, permission, callback, details) => {
+    session.setPermissionRequestHandler((_contents, permission, callback, details) => {
         const detailsUrl = details !== null && typeof details === "object" ? details.requestingUrl : undefined;
-        let requestingUrl = typeof detailsUrl === "string" ? detailsUrl : "";
-        if (requestingUrl === "" && contents !== null && typeof contents.getURL === "function") {
-            requestingUrl = contents.getURL();
+        const requestingUrl = typeof detailsUrl === "string" ? detailsUrl : "";
+        if (requestingUrl === "") {
+            callback(false);
+            return;
         }
         callback(decidePermission(permission, requestingUrl, deps.getContext()));
     });

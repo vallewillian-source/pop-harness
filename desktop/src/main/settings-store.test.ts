@@ -26,7 +26,7 @@ afterEach(() => {
 
 const validSettings: Settings = {
     schema: 1,
-    server: "http://127.0.0.1:18491",
+    server: "http://127.0.0.1:43123",
     window: {
         bounds: { x: 10, y: 20, width: 1200, height: 800 },
         maximized: false,
@@ -50,7 +50,7 @@ describe("parseSettings", () => {
         { ...validSettings, schema: 2 },
         { ...validSettings, extra: true },
         { ...validSettings, server: "not a url" },
-        { ...validSettings, server: "http://127.0.0.1:18491/path" },
+        { ...validSettings, server: "http://127.0.0.1:43123/path" },
         { ...validSettings, server: 42 },
         { ...validSettings, window: null },
         { ...validSettings, window: { bounds: null } },
@@ -94,12 +94,12 @@ describe("SettingsStore", () => {
         const filePath = join(dir, "settings.json");
         const store = new SettingsStore(filePath);
         store.load();
-        store.setServer("http://127.0.0.1:18491");
+        store.setServer("http://127.0.0.1:43123");
         store.setWindowState({ bounds: { x: 5, y: 6, width: 1440, height: 900 }, maximized: true });
         const reloaded = new SettingsStore(filePath).load();
         expect(reloaded).toEqual({
             schema: 1,
-            server: "http://127.0.0.1:18491",
+            server: "http://127.0.0.1:43123",
             window: { bounds: { x: 5, y: 6, width: 1440, height: 900 }, maximized: true },
         });
     });
@@ -126,8 +126,10 @@ describe("SettingsStore", () => {
         const dir = makeTempDir();
         const store = new SettingsStore(join(dir, "settings.json"));
         store.load();
-        expect(() => store.setServer("http://127.0.0.1:18491/console")).toThrow();
+        expect(() => store.setServer("http://127.0.0.1:43123/console")).toThrow();
         expect(() => store.setServer("ftp://127.0.0.1")).toThrow();
+        expect(() => store.setServer("https://example.org:0")).toThrow();
+        expect(() => store.setServer("https://example.org/")).toThrow();
     });
 
     it("throws when the settings path cannot be written", () => {

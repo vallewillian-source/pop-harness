@@ -1,5 +1,5 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
-import { extname, join, relative, resolve, sep } from "node:path";
+import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
     APP_CONTENT_SECURITY_POLICY,
     APP_HOST,
@@ -57,24 +57,40 @@ function decodeSegment(segment: string): string | null {
     if (decoded === "." || decoded === "..") {
         return null;
     }
-    if (decoded.includes("/") || decoded.includes("\\") || decoded.includes("\0")) {
+    if (decoded.includes("/") || decoded.includes("\\") || decoded.includes("\0") || decoded.includes(":")) {
         return null;
     }
     return decoded;
 }
 
-function isInsideRoot(root: string, candidate: string): boolean {
-    const rel = relative(root, candidate);
+export type PathFlavor = {
+    relative(from: string, to: string): string;
+    sep: string;
+    isAbsolute(path: string): boolean;
+};
+
+const defaultPathFlavor: PathFlavor = { relative, sep, isAbsolute };
+
+export function isInsideRoot(
+    root: string,
+    candidate: string,
+    pathFlavor: PathFlavor = defaultPathFlavor,
+): boolean {
+    const rel = pathFlavor.relative(root, candidate);
     if (rel === "" || rel === ".") {
         return false;
     }
-    if (rel.startsWith("..") || rel.startsWith(sep)) {
+    if (pathFlavor.isAbsolute(rel)) {
         return false;
     }
-    if (rel.includes(`..${sep}`)) {
+    if (/^[A-Za-z]:/.test(rel)) {
         return false;
     }
-    return !rel.split(sep).some((part) => part === "..");
+    const parts = rel.split(pathFlavor.sep);
+    if (parts.some((part) => part === "" || part === "." || part === "..")) {
+        return false;
+    }
+    return true;
 }
 
 export function resolveAppAsset(requestUrl: string, rendererRoot: string): ResolvedAppAsset {
