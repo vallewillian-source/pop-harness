@@ -1,5 +1,7 @@
-import { contextBridge } from "electron";
+import { contextBridge, ipcRenderer } from "electron";
+import { createDesktopBridge } from "./bridge.js";
 
-const bridge: Record<string, never> = {};
-
-contextBridge.exposeInMainWorld("desktop", bridge);
+contextBridge.exposeInMainWorld(
+    "desktop",
+    createDesktopBridge((channel, ...args) => ipcRenderer.invoke(channel, ...args)),
+);

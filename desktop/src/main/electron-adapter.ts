@@ -1,0 +1,98 @@
+import { BrowserWindow, WebContentsView } from "electron";
+import type { Rect } from "./geometry.js";
+import type {
+    CreatedView,
+    CreatedWindow,
+    ViewCreateOptions,
+    ViewLike,
+    WindowCreateOptions,
+    WindowFactory,
+    WindowLike,
+} from "./window-manager.js";
+
+export function createElectronWindowFactory(): WindowFactory {
+    const rawViews = new WeakMap<ViewLike, WebContentsView>();
+    return {
+        createWindow(options: WindowCreateOptions): CreatedWindow {
+            const win = new BrowserWindow({
+                width: options.width,
+                height: options.height,
+                x: options.x,
+                y: options.y,
+                minWidth: options.minWidth,
+                minHeight: options.minHeight,
+                show: options.show,
+                backgroundColor: options.backgroundColor,
+                autoHideMenuBar: options.autoHideMenuBar,
+                webPreferences: options.webPreferences,
+            });
+            const window: WindowLike = {
+                loadURL: (url: string) => win.loadURL(url),
+                onReadyToShow: (listener: () => void) => {
+                    win.once("ready-to-show", listener);
+                },
+                onResize: (listener: () => void) => {
+                    win.on("resize", listener);
+                },
+                onClose: (listener: () => void) => {
+                    win.on("close", listener);
+                },
+                onClosed: (listener: () => void) => {
+                    win.on("closed", listener);
+                },
+                show: () => win.show(),
+                focus: () => win.focus(),
+                restore: () => {
+                    if (win.isMinimized()) {
+                        win.restore();
+                    }
+                },
+                isMinimized: () => win.isMinimized(),
+                isVisible: () => win.isVisible(),
+                isDestroyed: () => win.isDestroyed(),
+                maximize: () => win.maximize(),
+                isMaximized: () => win.isMaximized(),
+                getBounds: () => win.getBounds(),
+                getNormalBounds: () => win.getNormalBounds(),
+                getContentBounds: () => win.getContentBounds(),
+                setBackgroundColor: (color: string) => win.setBackgroundColor(color),
+                addChildView: (view: ViewLike) => {
+                    const raw = rawViews.get(view);
+                    if (raw !== undefined) {
+                        win.contentView.addChildView(raw);
+                    }
+                },
+                removeChildView: (view: ViewLike) => {
+                    const raw = rawViews.get(view);
+                    if (raw !== undefined) {
+                        win.contentView.removeChildView(raw);
+                    }
+                },
+                destroy: () => win.destroy(),
+            };
+            return { window, contents: win.webContents };
+        },
+        createView(options: ViewCreateOptions): CreatedView {
+            const rawView = new WebContentsView({ webPreferences: options.webPreferences });
+            const view: ViewLike = {
+                setBounds: (bounds: Rect) => rawView.setBounds(bounds),
+                loadURL: (url: string) => rawView.webContents.loadURL(url),
+                onDidFinishLoad: (listener: () => void) => {
+                    rawView.webContents.on("did-finish-load", listener);
+                },
+                onDidFailLoad: (
+                    listener: (errorCode: number, errorDescription: string, url: string, isMainFrame: boolean) => void,
+                ) => {
+                    rawView.webContents.on(
+                        "did-fail-load",
+                        (_event, errorCode, errorDescription, validatedUrl, isMainFrame) => {
+                            listener(errorCode, errorDescription, validatedUrl, isMainFrame);
+                        },
+                    );
+                },
+            };
+            rawViews.set(view, rawView);
+            return { view, contents: rawView.webContents };
+        },
+    };
+}
