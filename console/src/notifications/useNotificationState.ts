@@ -202,7 +202,8 @@ export function useNotificationState(
                 setPermission(next);
                 if (
                     next === "granted" &&
-                    readNotificationPreference(orgId, optionsRef.current.storage) === "on"
+                    readNotificationPreference(orgId, optionsRef.current.storage) === "on" &&
+                    detectCapability(true).state === "push"
                 ) {
                     void runReconcile(orgId);
                 }
@@ -214,13 +215,16 @@ export function useNotificationState(
             if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
             if (readNotificationPreference(orgId, optionsRef.current.storage) !== "on") return;
             if (currentNotificationPermission(optionsRef.current.notification) !== "granted") return;
+            if (detectCapability(true).state !== "push") return;
             void runReconcile(orgId);
         };
         if (typeof document !== "undefined") {
             document.addEventListener("visibilitychange", onVisibility);
         }
-        const willReconcile = initialPreference === "on" && initialPermission === "granted";
-        if (!willReconcile && detectCapability(true).state === "push") {
+        const browserCanPush = detectCapability(true).state === "push";
+        const willReconcile =
+            browserCanPush && initialPreference === "on" && initialPermission === "granted";
+        if (!willReconcile && browserCanPush) {
             fetchPushKey(orgId)
                 .then((key) => {
                     if (cancelled || activeOrgRef.current !== orgId) return;

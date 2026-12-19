@@ -545,6 +545,24 @@ describe("reconcile", () => {
         expect(callsEnding(server, "POST", "/push/subscriptions")).toHaveLength(1);
     });
 
+    it("does not call the push routes when the browser has no PushManager", async () => {
+        window.localStorage.setItem(notificationPreferenceKey(ORG), "on");
+        setupBrowser({ pushManager: false, permission: "granted" });
+        const fetchSpy = vi.fn();
+        vi.stubGlobal("fetch", fetchSpy);
+        const { result } = renderHook(() => useNotificationState(ORG));
+        await act(async () => {
+            await Promise.resolve();
+        });
+        expect(result.current.state).toBe("page-only");
+        expect(result.current.failure).toBeNull();
+        expect(fetchSpy).not.toHaveBeenCalled();
+        await act(async () => {
+            document.dispatchEvent(new Event("visibilitychange"));
+        });
+        expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
     it("skips reconcile when the preference is unset and runs it once enabled", async () => {
         setupBrowser({ permission: "granted" });
         const server = pushServer();
