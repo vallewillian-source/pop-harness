@@ -8763,3 +8763,336 @@ async fn org_patch_owner_change_authz_validation_and_both_null() {
     assert_eq!(released.body["version"], 4);
     assert_eq!(evolution_calls(&c), evo_member);
 }
+
+#[tokio::test]
+async fn org_patch_mixed_target_and_instance_name_is_refused_on_a_derived_line() {
+    let c = Scenario::new("mixed-derived").await;
+    let manager = c.external_token(TENANT_A, "mgr_mixed_derived", &["manager"]);
+    let integration = c
+        .store
+        .create_org_integration(
+            c.org_a,
+            IntegrationOwner::Agent(c.agent_a),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({}),
+            None,
+        )
+        .expect("derived integration");
+    let integration_id: IntegrationId = integration.id.parse().expect("integration id");
+    c.store
+        .set_integration_connection_state(c.org_a, integration_id, "connected")
+        .expect("sets connected");
+    let route = c.org_integration(c.org_a, integration_id);
+    let open = c
+        .store
+        .conversations()
+        .create(
+            c.org_a,
+            NewConversation {
+                agent_id: c.agent_a,
+                integration_id: Some(integration_id),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("derived-open".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("open conversation");
+    let open_before = c
+        .store
+        .conversations()
+        .get(c.org_a, open.id)
+        .expect("open before");
+    let evo_before = evolution_calls(&c);
+    let audits_before = audit_count(&c, c.org_a);
+    let events_before = c
+        .store
+        .org_events()
+        .list_since(c.org_a, None, 1_000)
+        .expect("reads events")
+        .len();
+
+    for body in [
+        json!({
+            "owner_actor_id": "user:bob",
+            "config_json": { "evolution_instance_name": "fresh-unused" },
+        }),
+        json!({
+            "owner_actor_id": "user:bob",
+            "config_json": { "evolution_instance_name": null },
+        }),
+        json!({
+            "agent_id": c.agent_a.to_string(),
+            "config_json": { "evolution_instance_name": "fresh-unused" },
+        }),
+        json!({
+            "owner_actor_id": null,
+            "config_json": {
+                "evolution_instance_name": "fresh-unused",
+                "department_id": c.department_a.to_string(),
+            },
+        }),
+        json!({
+            "agent_id": null,
+            "config_json": {
+                "evolution_instance_name": "fresh-unused",
+                "department_id": c.department_a.to_string(),
+            },
+        }),
+    ] {
+        let response = c
+            .ask(Method::PATCH, &route, &manager, Some(body), Some(1))
+            .await;
+        assert_eq!(
+            response.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            response.raw
+        );
+        assert_eq!(code(&response.body), "validation_error");
+        assert_eq!(response.body["details"]["field"], "evolution_instance_name");
+    }
+    let with_department = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &manager,
+            Some(json!({
+                "owner_actor_id": "user:bob",
+                "config_json": { "department_id": c.department_a.to_string() },
+            })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(
+        with_department.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        with_department.raw
+    );
+    assert_eq!(with_department.body["details"]["field"], "department_id");
+    let assistant_department = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &manager,
+            Some(json!({
+                "agent_id": c.agent_a.to_string(),
+                "config_json": { "department_id": c.department_a.to_string() },
+            })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(
+        assistant_department.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        assistant_department.raw
+    );
+    assert_eq!(
+        assistant_department.body["details"]["field"],
+        "department_id"
+    );
+
+    let live_change = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &manager,
+            Some(json!({
+                "config_json": { "evolution_instance_name": "fresh-unused" },
+            })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(
+        live_change.status,
+        StatusCode::CONFLICT,
+        "{}",
+        live_change.raw
+    );
+    assert_eq!(code(&live_change.body), "conflict");
+    assert_eq!(
+        live_change.body["details"]["field"],
+        "evolution_instance_name"
+    );
+
+    let unchanged = c
+        .store
+        .get_org_integration(c.org_a, integration_id)
+        .expect("reads integration");
+    assert_eq!(unchanged.version, 1);
+    assert_eq!(unchanged.configuration, json!({}));
+    assert_eq!(unchanged.agent_id, c.agent_a);
+    assert_eq!(unchanged.owner_actor_id, None);
+    assert_eq!(
+        c.store
+            .conversations()
+            .get(c.org_a, open.id)
+            .expect("open unchanged"),
+        open_before
+    );
+    assert_eq!(evolution_calls(&c), evo_before);
+    assert_eq!(audit_count(&c, c.org_a), audits_before);
+    assert_eq!(
+        c.store
+            .org_events()
+            .list_since(c.org_a, None, 1_000)
+            .expect("reads events")
+            .len(),
+        events_before
+    );
+
+    c.store
+        .set_integration_connection_state(c.org_a, integration_id, "disconnected")
+        .expect("sets disconnected");
+    let mixed_disconnected = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &manager,
+            Some(json!({
+                "owner_actor_id": "user:bob",
+                "config_json": { "evolution_instance_name": "fresh-unused" },
+            })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(
+        mixed_disconnected.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        mixed_disconnected.raw
+    );
+    assert_eq!(evolution_calls(&c), evo_before);
+    let after_disconnect = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &manager,
+            Some(json!({
+                "config_json": { "evolution_instance_name": "fresh-after-disconnect" },
+            })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(
+        after_disconnect.status,
+        StatusCode::OK,
+        "{}",
+        after_disconnect.raw
+    );
+    assert_eq!(
+        after_disconnect.body["configuration"]["evolution_instance_name"],
+        "fresh-after-disconnect"
+    );
+    assert_eq!(after_disconnect.body["version"], 2);
+    assert!(evolution_calls(&c).0 > evo_before.0);
+}
+
+#[tokio::test]
+async fn org_patch_mixed_target_and_instance_name_is_refused_on_a_declared_line() {
+    let c = Scenario::new_with_declared("mixed-declared", "declared-mixed-line").await;
+    let manager = c.external_token(TENANT_A, "mgr_mixed_declared", &["manager"]);
+    let (declared_org, integration_id, declared_name) = c.declared[0].clone();
+    assert_eq!(declared_org, c.org_a);
+    c.store
+        .set_integration_connection_state(c.org_a, integration_id, "connected")
+        .expect("sets connected");
+    let route = c.org_integration(c.org_a, integration_id);
+    let open = c
+        .store
+        .conversations()
+        .create(
+            c.org_a,
+            NewConversation {
+                agent_id: c.agent_a,
+                integration_id: Some(integration_id),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("declared-open".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("open conversation");
+    let open_before = c
+        .store
+        .conversations()
+        .get(c.org_a, open.id)
+        .expect("open before");
+    let row_before = c
+        .store
+        .get_org_integration(c.org_a, integration_id)
+        .expect("integration before");
+    let evo_before = evolution_calls(&c);
+    let audits_before = audit_count(&c, c.org_a);
+
+    for body in [
+        json!({
+            "owner_actor_id": "user:bob",
+            "config_json": { "evolution_instance_name": "declared-fresh" },
+        }),
+        json!({
+            "owner_actor_id": "user:bob",
+            "config_json": { "evolution_instance_name": declared_name },
+        }),
+        json!({
+            "agent_id": null,
+            "config_json": {
+                "evolution_instance_name": "declared-fresh",
+                "department_id": c.department_a.to_string(),
+            },
+        }),
+    ] {
+        let response = c
+            .ask(Method::PATCH, &route, &manager, Some(body), Some(1))
+            .await;
+        assert_eq!(
+            response.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            response.raw
+        );
+        assert_eq!(code(&response.body), "validation_error");
+        assert_eq!(response.body["details"]["field"], "evolution_instance_name");
+    }
+    let live_change = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &manager,
+            Some(json!({
+                "config_json": { "evolution_instance_name": "declared-fresh" },
+            })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(
+        live_change.status,
+        StatusCode::CONFLICT,
+        "{}",
+        live_change.raw
+    );
+    assert_eq!(code(&live_change.body), "conflict");
+    assert_eq!(
+        live_change.body["details"]["field"],
+        "evolution_instance_name"
+    );
+
+    let unchanged = c
+        .store
+        .get_org_integration(c.org_a, integration_id)
+        .expect("reads integration");
+    assert_eq!(unchanged.version, row_before.version);
+    assert_eq!(unchanged.configuration, row_before.configuration);
+    assert_eq!(unchanged.owner_actor_id, None);
+    assert_eq!(unchanged.agent_id, c.agent_a);
+    assert_eq!(
+        c.store
+            .conversations()
+            .get(c.org_a, open.id)
+            .expect("open unchanged"),
+        open_before
+    );
+    assert_eq!(evolution_calls(&c), evo_before);
+    assert_eq!(audit_count(&c, c.org_a), audits_before);
+}

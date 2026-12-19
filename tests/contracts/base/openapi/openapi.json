@@ -2776,7 +2776,7 @@
         "additionalProperties": false,
         "properties": {
           "agent_id": {
-            "description": "Assistant that answers the channel. On the org route, omit it to keep the current assistant, send `null` for no assistant (with `config_json.department_id` when the organization has active departments), or an active agent id of the organization to change the assistant. A channel without an assistant answers `agent_id: null`. The per-agent route refuses `agent_id`.",
+            "description": "Assistant that answers the channel. On the org `POST`, send an active agent id of the organization, `null` or omit it for no assistant, or `owner_actor_id` instead; `agent_id` and `owner_actor_id` are mutually exclusive only when both are non-null (a `null` value beside a non-null value of the other key is ignored). On the org `PATCH`, omit it to keep the current assistant, send `null` for no assistant (with `config_json.department_id` when the organization has active departments), an active agent id to change the assistant, or combine it with `owner_actor_id` only as both `null` (any other combined value answers `422 validation_error` on `owner_actor_id`); a `PATCH` that changes the owner or the assistant refuses `config_json.evolution_instance_name` (`422 validation_error`). A channel without an assistant answers `agent_id: null`. The per-agent route refuses `agent_id`.",
             "type": [
               "string",
               "null"
@@ -2793,7 +2793,7 @@
             ]
           },
           "owner_actor_id": {
-            "description": "Internal user (`user:<id>`) that owns the channel. On the org `POST` and the org `PATCH`, a string makes the channel member-owned: the value is trimmed and requires 1 to 200 characters, an actor that is not offboarded and the manager authority; `null` on the org `PATCH` releases the owner and leaves the channel ownerless and connected. Mutually exclusive with `agent_id` on `POST` and `PATCH` (both keys may appear together only as `null`, which targets no assistant and no owner); a member-owned channel refuses a `department_id` key in `config_json`. The per-agent routes refuse it.",
+            "description": "Internal user (`user:<id>`) that owns the channel. On the org `POST`, a string makes the channel member-owned: the value is trimmed and requires 1 to 200 characters, an actor that is not offboarded and the manager authority; `null` or omitted leaves it without a member owner, and a non-null value is mutually exclusive with a non-null `agent_id` (a `null` value beside a non-null value of the other key is ignored; both `null` target no assistant and no owner). On the org `PATCH`, a string changes the channel to member-owned under the same rules, `null` releases the owner and leaves the channel ownerless and connected, and `owner_actor_id` may appear together with `agent_id` only as both `null` (both target no assistant and no owner); any other mixed `null`+value or two-value combination answers `422 validation_error` on `owner_actor_id`. A member-owned channel refuses a `department_id` key in `config_json`, and a `PATCH` that changes the owner or the assistant refuses `config_json.evolution_instance_name` (`422 validation_error`). The per-agent routes refuse it.",
             "type": [
               "string",
               "null"
@@ -15505,7 +15505,7 @@
                 }
               }
             },
-            "description": "The member owner was offboarded"
+            "description": "The member owner was offboarded, or a live effective instance name change requires disconnecting first"
           },
           "412": {
             "content": {
@@ -15525,7 +15525,7 @@
                 }
               }
             },
-            "description": "Invalid configuration, department (`department_required`), `agent_id` or `owner_actor_id` (format, type or ambiguous combination with `agent_id`) or a department on a member-owned channel"
+            "description": "Invalid configuration, `evolution_instance_name` (live effective change, or sent together with an owner or assistant change), department (`department_required`), `agent_id` or `owner_actor_id` (format, type or ambiguous combination with `agent_id`) or a department on a member-owned channel"
           }
         },
         "security": [

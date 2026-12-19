@@ -66,11 +66,11 @@ pub struct IntegrationData {
     #[serde(default, deserialize_with = "present_value")]
     #[doc = " Connection state of the channel. Not allowed at creation."]
     connection_state: Option<Value>,
-    #[doc = " Assistant that answers the channel. On the org route, omit it to keep the current assistant, send `null` for no assistant (with `config_json.department_id` when the organization has active departments), or an active agent id of the organization to change the assistant. A channel without an assistant answers `agent_id: null`. The per-agent route refuses `agent_id`."]
+    #[doc = " Assistant that answers the channel. On the org `POST`, send an active agent id of the organization, `null` or omit it for no assistant, or `owner_actor_id` instead; `agent_id` and `owner_actor_id` are mutually exclusive only when both are non-null (a `null` value beside a non-null value of the other key is ignored). On the org `PATCH`, omit it to keep the current assistant, send `null` for no assistant (with `config_json.department_id` when the organization has active departments), an active agent id to change the assistant, or combine it with `owner_actor_id` only as both `null` (any other combined value answers `422 validation_error` on `owner_actor_id`); a `PATCH` that changes the owner or the assistant refuses `config_json.evolution_instance_name` (`422 validation_error`). A channel without an assistant answers `agent_id: null`. The per-agent route refuses `agent_id`."]
     #[schema(value_type = Option<String>)]
     #[serde(default, deserialize_with = "present_value")]
     agent_id: Option<Value>,
-    #[doc = " Internal user (`user:<id>`) that owns the channel. On the org `POST` and the org `PATCH`, a string makes the channel member-owned: the value is trimmed and requires 1 to 200 characters, an actor that is not offboarded and the manager authority; `null` on the org `PATCH` releases the owner and leaves the channel ownerless and connected. Mutually exclusive with `agent_id` on `POST` and `PATCH` (both keys may appear together only as `null`, which targets no assistant and no owner); a member-owned channel refuses a `department_id` key in `config_json`. The per-agent routes refuse it."]
+    #[doc = " Internal user (`user:<id>`) that owns the channel. On the org `POST`, a string makes the channel member-owned: the value is trimmed and requires 1 to 200 characters, an actor that is not offboarded and the manager authority; `null` or omitted leaves it without a member owner, and a non-null value is mutually exclusive with a non-null `agent_id` (a `null` value beside a non-null value of the other key is ignored; both `null` target no assistant and no owner). On the org `PATCH`, a string changes the channel to member-owned under the same rules, `null` releases the owner and leaves the channel ownerless and connected, and `owner_actor_id` may appear together with `agent_id` only as both `null` (both target no assistant and no owner); any other mixed `null`+value or two-value combination answers `422 validation_error` on `owner_actor_id`. A member-owned channel refuses a `department_id` key in `config_json`, and a `PATCH` that changes the owner or the assistant refuses `config_json.evolution_instance_name` (`422 validation_error`). The per-agent routes refuse it."]
     #[schema(value_type = Option<String>)]
     #[serde(default, deserialize_with = "present_value")]
     owner_actor_id: Option<Value>,
@@ -458,7 +458,7 @@ fn requested_instance_update(configuration: Option<&Value>) -> Result<RequestedI
 
 fn live_instance_change_conflict() -> ApiError {
     ApiError::conflict(
-        "disconnect the current Evolution instance before renaming or removing `evolution_instance_name`",
+        "disconnect the current Evolution instance before changing the effective instance name (`evolution_instance_name`)",
     )
     .with_details(json!({ "field": WHATSAPP_INSTANCE_FIELD }))
 }
@@ -525,7 +525,11 @@ fn whatsapp_update_guards(
         return Ok(false);
     }
     let fresh_old = whatsapp_instance_name(&existing.configuration);
-    let release = fresh_old.is_some() && fresh_old != desired_explicit;
+    let desired_effective = desired_explicit
+        .map(str::to_owned)
+        .unwrap_or_else(|| effective_instance_name(&empty_object(), declared, id));
+    let release =
+        current_name != desired_effective || (fresh_old.is_some() && fresh_old != desired_explicit);
     if release
         && !existing
             .connection_state
@@ -535,10 +539,7 @@ fn whatsapp_update_guards(
         return Err(live_instance_change_conflict());
     }
     if check_prospective {
-        let prospective = desired_explicit
-            .map(str::to_owned)
-            .unwrap_or_else(|| effective_instance_name(&empty_object(), declared, id));
-        check_instance_name(e, org, &prospective, Some((org, id)))?;
+        check_instance_name(e, org, &desired_effective, Some((org, id)))?;
     }
     Ok(release)
 }
@@ -1309,14 +1310,29 @@ async fn update_integration(
     if let Some(target) = requested.as_ref() {
         validate_change_target(e, org, id, target, department, version)?;
     }
+    if changing_target
+        && is_whatsapp
+        && d.config_json
+            .as_ref()
+            .and_then(Value::as_object)
+            .is_some_and(|configuration| configuration.contains_key(WHATSAPP_INSTANCE_FIELD))
+    {
+        return Err(unprocessable(
+            WHATSAPP_INSTANCE_FIELD,
+            "changing the owner or the assistant cannot change `evolution_instance_name`",
+        ));
+    }
+    let declared_instance = is_whatsapp
+        .then(|| {
+            e.evolution_channel_for_integration(org, id)
+                .map(|channel| channel.instance.clone())
+        })
+        .flatten();
     let old_explicit = is_whatsapp
         .then(|| whatsapp_instance_name(&existing.configuration).map(str::to_owned))
         .flatten();
     let current_effective = is_whatsapp.then(|| {
-        let declared = e
-            .evolution_channel_for_integration(org, id)
-            .map(|channel| channel.instance.as_str());
-        effective_instance_name(&existing.configuration, declared, id)
+        effective_instance_name(&existing.configuration, declared_instance.as_deref(), id)
     });
     let mut desired_explicit = old_explicit.clone();
     let mut provision_instance = None;
@@ -1331,8 +1347,12 @@ async fn update_integration(
                 }
             }
         }
-        if old_explicit.is_some()
-            && desired_explicit != old_explicit
+        let desired_effective = desired_explicit.clone().unwrap_or_else(|| {
+            effective_instance_name(&empty_object(), declared_instance.as_deref(), id)
+        });
+        let explicit_changed = old_explicit.is_some() && desired_explicit != old_explicit;
+        let effective_changed = current_effective.as_deref() != Some(desired_effective.as_str());
+        if (explicit_changed || effective_changed)
             && !existing
                 .connection_state
                 .trim()
@@ -1343,10 +1363,8 @@ async fn update_integration(
     }
     let current = touches_configuration.then_some(&existing);
     if is_whatsapp {
-        let declared = e
-            .evolution_channel_for_integration(org, id)
-            .map(|channel| channel.instance.as_str());
-        let current_name = effective_instance_name(&existing.configuration, declared, id);
+        let current_name =
+            effective_instance_name(&existing.configuration, declared_instance.as_deref(), id);
         if !e
             .whatsapp_resolver()
             .owns_instance_uniquely(&current_name, org, id)?
@@ -1354,9 +1372,9 @@ async fn update_integration(
             return Err(instance_name_conflict(&current_name));
         }
         if touches_configuration && send_configuration && provision_instance.is_none() {
-            let prospective = desired_explicit
-                .clone()
-                .unwrap_or_else(|| effective_instance_name(&empty_object(), declared, id));
+            let prospective = desired_explicit.clone().unwrap_or_else(|| {
+                effective_instance_name(&empty_object(), declared_instance.as_deref(), id)
+            });
             check_instance_name(e, org, &prospective, Some((org, id)))?;
         }
     }
@@ -1562,7 +1580,7 @@ pub async fn update(
     .await
 }
 
-#[utoipa::path(operation_id = "org_integrations_update", patch,path="/admin/v1/orgs/{org_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=IntegrationData,responses((status=200,description="Integration changed; `agent_id` is `null` when the channel has no assistant. Changing `agent_id` or `owner_actor_id` re-points the non-closed conversations and open Cases of the integration in the same transaction",body=IntegrationJson),(status=403,description="Changing the owner or the assistant of a channel owned by a member, or changing the owner to a member, requires the manager authority",body=crate::error::ErrorResponse),(status=404,description="Integration not found in the org",body=crate::error::ErrorResponse),(status=409,description="The member owner was offboarded",body=crate::error::ErrorResponse),(status=412,description="Conflict",body=crate::error::ErrorResponse),(status=422,description="Invalid configuration, department (`department_required`), `agent_id` or `owner_actor_id` (format, type or ambiguous combination with `agent_id`) or a department on a member-owned channel",body=crate::error::ErrorResponse)))]
+#[utoipa::path(operation_id = "org_integrations_update", patch,path="/admin/v1/orgs/{org_id}/integrations/{integration_id}",tag="integrations",params(("org_id"=String,Path),("integration_id"=String,Path),("If-Match"=String,Header)),security(("bearer"=[])),request_body=IntegrationData,responses((status=200,description="Integration changed; `agent_id` is `null` when the channel has no assistant. Changing `agent_id` or `owner_actor_id` re-points the non-closed conversations and open Cases of the integration in the same transaction",body=IntegrationJson),(status=403,description="Changing the owner or the assistant of a channel owned by a member, or changing the owner to a member, requires the manager authority",body=crate::error::ErrorResponse),(status=404,description="Integration not found in the org",body=crate::error::ErrorResponse),(status=409,description="The member owner was offboarded, or a live effective instance name change requires disconnecting first",body=crate::error::ErrorResponse),(status=412,description="Conflict",body=crate::error::ErrorResponse),(status=422,description="Invalid configuration, `evolution_instance_name` (live effective change, or sent together with an owner or assistant change), department (`department_required`), `agent_id` or `owner_actor_id` (format, type or ambiguous combination with `agent_id`) or a department on a member-owned channel",body=crate::error::ErrorResponse)))]
 pub async fn org_update(
     State(e): State<ServerState>,
     ident: Identity,

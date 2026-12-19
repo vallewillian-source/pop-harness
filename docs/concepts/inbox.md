@@ -274,7 +274,9 @@ assistant, a member of the team and nobody, keeps the same Evolution instance, p
 QR and no Evolution call) and re-points its conversations in the same transaction (body combinations, validation
 and the full contract are in
 [`api.md`](../reference/api.md#org-level-integrations-and-channels-without-an-assistant)). Changing a channel to a
-member owner, or changing the owner or assistant of a member-owned channel, requires the manager authority.
+member owner, or changing the owner or assistant of a member-owned channel, requires the manager authority; a
+`PATCH` that changes the owner or assistant refuses `config_json.evolution_instance_name` (`422 validation_error`),
+so the instance binding cannot change in the same request.
 
 - **A→B:** non-closed conversations of the integration and their open Cases move to B; state, assignee and
   `target_department_id` stay; each altered conversation gets `version + 1` and one `conversation.updated`.
@@ -301,9 +303,12 @@ member owner, or changing the owner or assistant of a member-owned channel, requ
   `transferred` conversations keep their state, assignee and target department.
 - **Closed conversations** are not changed, and their Case stays closed with the old agent. The auto-reopen of
   [`input-and-output.md`](input-and-output.md) §9 only reuses a closed conversation whose agent is still the
-  integration's current agent; after changing the owner or the assistant, the next customer message opens a new
-  conversation. A conversation already pointing to the target owner and state is not rewritten and publishes no
-  event.
+  integration's current agent: after moving the pointer to another assistant or to/from the anchor (`A→B`,
+  `A→none`, `A→member`, `none→A`, `member→A`), the next customer message opens a new conversation, while a
+  same-anchor owner change (`member→other member`, `none→member`, `member→none`) leaves the closed conversation
+  eligible and the next customer message reopens it to the channel's current active owner (or unassigned when no
+  active owner remains). A conversation already pointing to the target owner and state is not rewritten and
+  publishes no event.
 - The write records the `integration_agent_changed` audit row, an `integration.owner_changed` audit row whenever
   `owner_actor_id` changes, and an `integration.updated` organization event; the per-agent routes keep refusing
   `agent_id` and `owner_actor_id`.
