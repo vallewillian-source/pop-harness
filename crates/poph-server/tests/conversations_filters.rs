@@ -270,7 +270,7 @@ async fn client_and_status_filters_stay_inside_org() {
 }
 
 #[tokio::test]
-async fn sort_recent_orders_by_activity_and_returns_null_next_cursor() {
+async fn sort_recent_orders_by_activity_and_paginates_with_cursor() {
     let c = Scenario::new("recente");
     let org = c.org("a");
     let token = c.token(org.id, "a");
@@ -319,7 +319,20 @@ async fn sort_recent_orders_by_activity_and_returns_null_next_cursor() {
         ids_of(&items_of(&two)),
         vec![c3.id.to_string(), c1.id.to_string()]
     );
-    assert!(two.json["next_cursor"].is_null());
+    let cursor = two.json["next_cursor"]
+        .as_str()
+        .expect("limit=2 with three rows leaves one page behind")
+        .to_owned();
+    let rest = request(
+        &base,
+        Method::GET,
+        &format!("{list_url}?sort=recent&limit=2&cursor={cursor}"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(ids_of(&items_of(&rest)), vec![c2.id.to_string()]);
+    assert!(rest.json["next_cursor"].is_null());
 
     let empty_cursor = request(
         &base,
@@ -345,7 +358,7 @@ async fn sort_recent_orders_by_activity_and_returns_null_next_cursor() {
 }
 
 #[tokio::test]
-async fn sort_recent_rejects_cursor_and_out_of_range_limit_with_400() {
+async fn sort_recent_rejects_invalid_cursor_and_out_of_range_limit_with_400() {
     let c = Scenario::new("recente-400");
     let org = c.org("a");
     let token = c.token(org.id, "a");
@@ -354,20 +367,22 @@ async fn sort_recent_rejects_cursor_and_out_of_range_limit_with_400() {
     let (base, disable) = serve(c.state()).await;
     let list_url = list_path(org.id);
 
-    let with_cursor = request(
-        &base,
-        Method::GET,
-        &format!("{list_url}?sort=recent&cursor={}", conversation.id),
-        &token,
-        None,
-    )
-    .await;
-    assert_eq!(
-        with_cursor.status,
-        StatusCode::BAD_REQUEST,
-        "a cursor with sort=recent is refused, not ignored: {}",
-        with_cursor.text
-    );
+    for raw in [conversation.id.to_string(), "not-a-valid-cursor".to_owned()] {
+        let with_cursor = request(
+            &base,
+            Method::GET,
+            &format!("{list_url}?sort=recent&cursor={raw}"),
+            &token,
+            None,
+        )
+        .await;
+        assert_eq!(
+            with_cursor.status,
+            StatusCode::BAD_REQUEST,
+            "an invalid cursor with sort=recent is refused, not ignored: {}",
+            with_cursor.text
+        );
+    }
 
     for limit in ["0", "201"] {
         let outside = request(

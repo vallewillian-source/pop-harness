@@ -401,23 +401,41 @@ fn push_visibility(
     ));
 }
 
+enum ListingAfter {
+    Id(String),
+    Recent { activity_at: i64, id: String },
+}
+
 fn build_listing(
     org: String,
     filter: &FilterConversations,
     order: OrderConversations,
-    after: Option<String>,
+    after: Option<ListingAfter>,
     limit: i64,
 ) -> (String, Vec<ValueSql>) {
     let (mut conditions, mut values) = build_conditions(org, filter, false, false);
     let ordenacao = match order {
         OrderConversations::Id => {
-            if let Some(after) = after {
+            if let Some(ListingAfter::Id(after)) = after {
                 values.push(ValueSql::Text(after));
                 conditions.push(format!("id > ?{}", values.len()));
             }
             "id"
         }
-        OrderConversations::Recent => "COALESCE(last_message_at, created_at) DESC, id DESC",
+        OrderConversations::Recent => {
+            if let Some(ListingAfter::Recent { activity_at, id }) = after {
+                values.push(ValueSql::Integer(activity_at));
+                let activity_position = values.len();
+                values.push(ValueSql::Text(id));
+                let id_position = values.len();
+                conditions.push(format!(
+                    "(COALESCE(last_message_at, created_at) < ?{activity_position}
+                      OR (COALESCE(last_message_at, created_at) = ?{activity_position}
+                          AND id < ?{id_position}))"
+                ));
+            }
+            "COALESCE(last_message_at, created_at) DESC, id DESC"
+        }
     };
     values.push(ValueSql::Integer(limit));
     let origin = if filter.external_peer.is_some() {
@@ -1343,7 +1361,7 @@ impl Conversations<'_> {
         filter: &FilterConversations,
         page: Page,
     ) -> TransitionOutcome<Vec<Conversation>> {
-        let after = page.after.map(|id| id.to_string());
+        let after = page.after.map(|id| ListingAfter::Id(id.to_string()));
         let (sql, values) = build_listing(
             org.to_string(),
             filter,
@@ -1389,7 +1407,7 @@ impl Conversations<'_> {
         counted: &FilterConversations,
         actor: &str,
     ) -> TransitionOutcome<(Vec<Conversation>, InboxCounts)> {
-        let after = page.after.map(|id| id.to_string());
+        let after = page.after.map(|id| ListingAfter::Id(id.to_string()));
         let (list_sql, list_values) = build_listing(
             org.to_string(),
             filter,
@@ -1409,22 +1427,28 @@ impl Conversations<'_> {
         &self,
         org: OrgId,
         filter: &FilterConversations,
+        after: Option<(i64, String)>,
         limit: u32,
         counted: &FilterConversations,
         actor: &str,
-    ) -> TransitionOutcome<(Vec<Conversation>, InboxCounts)> {
+    ) -> TransitionOutcome<(Vec<Conversation>, bool, InboxCounts)> {
+        let limit = i64::from(limit.clamp(1, 200));
         let (list_sql, list_values) = build_listing(
             org.to_string(),
             filter,
             OrderConversations::Recent,
-            None,
-            i64::from(limit.clamp(1, 200)),
+            after.map(|(activity_at, id)| ListingAfter::Recent { activity_at, id }),
+            limit + 1,
         );
         let (count_sql, count_values) = counters_sql(org.to_string(), counted, actor);
         self.0.read(move |conn| {
-            let conversations = query_conn(conn, &list_sql, &list_values)?;
+            let mut conversations = query_conn(conn, &list_sql, &list_values)?;
+            let has_more = i64::try_from(conversations.len()).unwrap_or(i64::MAX) > limit;
+            if has_more {
+                conversations.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+            }
             let counts = counters_from_conn(conn, &count_sql, &count_values)?;
-            Ok((conversations, counts))
+            Ok((conversations, has_more, counts))
         })
     }
 
@@ -2134,11 +2158,7 @@ pub(crate) fn reopen_conversation_conn(
                 if owner.is_some() {
                     owner
                 } else {
-                    super::boxes::active_member_owner(
-                        conn,
-                        org,
-                        previous_assignee.as_deref(),
-                    )?
+                    super::boxes::active_member_owner(conn, org, previous_assignee.as_deref())?
                 }
             }
             ReopenSource::Agent { .. } => None,

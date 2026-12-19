@@ -11050,6 +11050,7 @@
             }
           },
           {
+            "description": "`next_cursor` of the previous page: last id without `sort`, or the opaque cursor of `sort=recent`",
             "in": "query",
             "name": "cursor",
             "required": false,
@@ -11074,6 +11075,7 @@
             }
           },
           {
+            "description": "`recent` orders by last activity, newest first, with cursor pagination",
             "in": "query",
             "name": "sort",
             "required": false,

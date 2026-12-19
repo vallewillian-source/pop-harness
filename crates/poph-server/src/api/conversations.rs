@@ -14,10 +14,12 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use poph_store::{
     AttachmentRecord, AvatarKey, AvatarVersions, ConversationAssignment, ConversationLastMessage,
     ConversationStatus, Direction, FilterConversations, HumanMessage, HumanMessageOutcome,
-    MemberLineAccess, NewHumanMessage, OrderConversations, Origin, Role,
+    MemberLineAccess, NewHumanMessage, OrderConversations, Origin, Page, Role,
 };
 use poph_types::{
     AgentId, AttachmentId, ConversationId, DepartmentId, IntegrationId, MessageId, OrgId, Secret,
@@ -821,7 +823,32 @@ fn query_order(q: &ConversationsQuery) -> Result<OrderConversations, ApiError> {
     }
 }
 
-#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations", tag="conversations", operation_id="conversations_list", security(("bearer"=[])), params(("org_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query), ("external_peer"=Option<String>, Query), ("status"=Option<String>, Query), ("sort"=Option<String>, Query), ("last_activity_before"=Option<i64>, Query), ("assignee"=Option<String>, Query), ("unassigned"=Option<bool>, Query), ("department"=Option<String>, Query), ("channel"=Option<String>, Query), ("q"=Option<String>, Query), ("unread"=Option<bool>, Query), ("queue"=Option<bool>, Query)), responses((status=200, description="Conversations", body=ConversationPage), (status=400, description="Invalid parameter", body=crate::error::ErrorResponse)))]
+enum PageCursor {
+    Id(Page),
+    Recent(Option<String>),
+}
+
+fn decode_recent_cursor(raw: &str) -> Result<Option<(i64, String)>, ApiError> {
+    if raw.is_empty() {
+        return Ok(None);
+    }
+    let invalid = || {
+        ApiError::invalid("invalid cursor: use the `next_cursor` of the previous response")
+            .with_details(json!({ "field": "cursor", "value": raw }))
+    };
+    let bytes = URL_SAFE_NO_PAD.decode(raw).map_err(|_| invalid())?;
+    let text = String::from_utf8(bytes).map_err(|_| invalid())?;
+    let (activity, id) = text.split_once(':').ok_or_else(invalid)?;
+    let activity_at = activity.parse::<i64>().map_err(|_| invalid())?;
+    let id = id.parse::<ConversationId>().map_err(|_| invalid())?;
+    Ok(Some((activity_at, id.to_string())))
+}
+
+fn encode_recent_cursor(activity_at: i64, id: &str) -> String {
+    URL_SAFE_NO_PAD.encode(format!("{activity_at}:{id}"))
+}
+
+#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations", tag="conversations", operation_id="conversations_list", security(("bearer"=[])), params(("org_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query, description = "`next_cursor` of the previous page: last id without `sort`, or the opaque cursor of `sort=recent`"), ("external_peer"=Option<String>, Query), ("status"=Option<String>, Query), ("sort"=Option<String>, Query, description = "`recent` orders by last activity, newest first, with cursor pagination"), ("last_activity_before"=Option<i64>, Query), ("assignee"=Option<String>, Query), ("unassigned"=Option<bool>, Query), ("department"=Option<String>, Query), ("channel"=Option<String>, Query), ("q"=Option<String>, Query), ("unread"=Option<bool>, Query), ("queue"=Option<bool>, Query)), responses((status=200, description="Conversations", body=ConversationPage), (status=400, description="Invalid parameter", body=crate::error::ErrorResponse)))]
 pub async fn list(
     State(e): State<ServerState>,
     ident: Identity,
@@ -835,7 +862,7 @@ pub async fn list(
     filter.visibility = visibility.restriction();
     let counted = counts_filter(&q, &filter);
     let order = query_order(&q)?;
-    let (conversations, counts, next_page) = match order {
+    let (conversations, counts, page_cursor) = match order {
         OrderConversations::Id => {
             let p = PageQuery {
                 limit: q.limit,
@@ -849,26 +876,37 @@ pub async fn list(
                 &counted,
                 &ident.actor_id(),
             )?;
-            (conversations, counts, Some(p))
+            (conversations, counts, PageCursor::Id(p))
         }
         OrderConversations::Recent => {
-            if q.cursor.as_deref().is_some_and(|cursor| !cursor.is_empty()) {
-                return Err(ApiError::invalid(
-                    "sort=recent does not use a cursor: ask only with limit",
-                ));
-            }
             let limit = q.limit.unwrap_or(50);
             if !(1..=200).contains(&limit) {
                 return Err(ApiError::invalid("limit must be between 1 and 200"));
             }
-            let (conversations, counts) = e.store.conversations().list_recents_with_counts(
-                org,
-                &filter,
-                limit,
-                &counted,
-                &ident.actor_id(),
-            )?;
-            (conversations, counts, None)
+            let after = match q.cursor.as_deref() {
+                Some(raw) => decode_recent_cursor(raw)?,
+                None => None,
+            };
+            let (conversations, has_more, counts) =
+                e.store.conversations().list_recents_with_counts(
+                    org,
+                    &filter,
+                    after,
+                    limit,
+                    &counted,
+                    &ident.actor_id(),
+                )?;
+            let cursor = if has_more {
+                conversations.last().map(|last| {
+                    encode_recent_cursor(
+                        last.last_message_at.unwrap_or(last.created_at),
+                        &last.id.to_string(),
+                    )
+                })
+            } else {
+                None
+            };
+            (conversations, counts, PageCursor::Recent(cursor))
         }
     };
     let complements = complements_of(&e, org, &ident.actor_id(), &conversations)?;
@@ -876,11 +914,11 @@ pub async fn list(
         .iter()
         .map(|c| conversation_json(c, &complements))
         .collect();
-    let next_cursor = match next_page {
-        Some(p) => next_cursor(&items, p.limit, |v| {
+    let next_cursor = match page_cursor {
+        PageCursor::Id(p) => next_cursor(&items, p.limit, |v| {
             v["id"].as_str().unwrap_or_default().to_owned()
         }),
-        None => None,
+        PageCursor::Recent(cursor) => cursor,
     };
     Ok(Json(ConversationPage {
         items,
