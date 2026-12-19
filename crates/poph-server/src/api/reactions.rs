@@ -340,6 +340,20 @@ async fn send_change_locked(
             "this message has no channel identification for a reaction",
         ));
     };
+    let connected = match state.store.get_org_integration(org, target.integration_id) {
+        Ok(integration) => integration
+            .connection_state
+            .trim()
+            .eq_ignore_ascii_case("connected"),
+        Err(error) if error.is_not_found() => false,
+        Err(error) => return Err(error.into()),
+    };
+    if !connected {
+        return Err(conflict(
+            "channel_disconnected",
+            "the WhatsApp channel is not connected",
+        ));
+    }
     let channel = state
         .whatsapp_resolver()
         .by_integration(org, target.integration_id);
