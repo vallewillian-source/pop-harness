@@ -1,0 +1,29 @@
+[package]
+name = "poph-mcp"
+description = "POP Harness MCP server core: protocol handler, catalogue, schema derivation, shaping, policy and rate limiting."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+poph-types = { path = "../poph-types" }
+rmcp.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+http = "1"
+base64 = "0.22"
+async-trait = "0.1"
+
+[dev-dependencies]
+rmcp = { workspace = true, features = ["client", "reqwest", "transport-streamable-http-client-reqwest"] }
+axum = { version = "0.8", features = ["macros"] }
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
+tokio-util = "0.7"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
+
+[lints]
+workspace = true
