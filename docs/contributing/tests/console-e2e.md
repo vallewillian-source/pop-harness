@@ -52,13 +52,16 @@ registered for every `loginAs` context on the main harness, so the people source
 
 The suite lives under `console/playwright/`: `specs/` holds one file per area, `pages/` the page objects,
 `fixtures/` the test fixtures and shared helpers, `harness/` the runtime launcher and seed builders,
-`stubs/` the local doubles, and `assets/` the binary upload fixtures. The 167 catalog IDs are written in
-square brackets at the start of their test titles (for example `[AUTH-01]`), and tests carry tags such as
-`@smoke`, `@matrix`, `@whatsapp-sink` and `@human`. `specs/channel-owners.spec.ts` covers OWN-01..OWN-10
-(directory stub, member-owned channels, Team actions, notifications and the assistant-channel regression)
-across all four projects. `specs/contract.spec.ts` checks the Playwright configuration without a browser;
-`specs/foundation.spec.ts`, `specs/harness.spec.ts`, `specs/stub-llm.spec.ts` and
-`specs/stub-identity-evolution.spec.ts` prove the platform and stubs.
+`stubs/` the local doubles, and `assets/` the binary upload fixtures. The 167 bracketed IDs are written
+in square brackets at the start of their test titles (for example `[AUTH-01]`): the 80 reactivity cases
+(`WA`, `HU`, `AI`/`SY`, `IN` and `XS`; see [Reactivity catalog](#reactivity-catalog)), `[RCV-SMOKE]`
+and the other 86 tags. Tests carry tags such as `@smoke`, `@matrix`, `@slow`, `@whatsapp-sink`,
+`@human` and `@reactivity`. `specs/channel-owners.spec.ts` covers OWN-01..OWN-10 (directory stub,
+member-owned channels, Team actions, notifications and the assistant-channel regression) across all
+four projects; `specs/reactivity-*.spec.ts` holds the reactivity catalog. `specs/contract.spec.ts`
+checks the Playwright configuration without a browser; `specs/foundation.spec.ts`,
+`specs/harness.spec.ts`, `specs/stub-llm.spec.ts` and `specs/stub-identity-evolution.spec.ts` prove the
+platform and stubs.
 
 ## Running it
 
@@ -89,7 +92,7 @@ The options are:
 | `--tier smoke\|full\|matrix` | Select the tier (default `full`): `smoke` runs `@smoke` in `desktop-light`; `full` runs every spec in all four projects; `matrix` runs `@matrix` in the three matrix projects. |
 | `--grep <regex>` | Filter test titles. An explicit `--grep` wins over the tier default; when `POPH_E2E_LLM_URL` is set and no `--grep` was given, only `@llm-agnostic` tests run. |
 | `--project <name>` | Run one project: `desktop-light`, `desktop-dark`, `mobile-light` or `mobile-dark`. |
-| `--spec <path>` | Restrict to one spec file. |
+| `--spec <path>` | Restrict to one spec file. With `--project`, pair it with `--grep` because Playwright 1.64 consumes the positional spec; see [Reactivity catalog](#reactivity-catalog). |
 | `--repeat-each <n>` | Repeat each selected test `n` times. |
 | `--workers <n>` | Worker count (default 3; also `POPH_E2E_WORKERS`). |
 | `--headed` | Show the browser. |
@@ -140,6 +143,227 @@ overflow, no `console.error`/`pageerror`, the expected theme attribute and an at
 projects are selected by `grep` instead of `test.skip`, so a full run has no skipped tests. The default
 run keeps `retries: 0`, `fullyParallel: false`, three workers, a 300 s per-test timeout, and retains
 trace and video only on failure.
+
+## Reactivity catalog
+
+The reactivity suite proves that conversation changes reach every authorized viewer live, without a
+reload. Its 81 tests all carry `@reactivity`: the 80 cases are grouped by spec file below, and
+`specs/reactivity-smoke.spec.ts` (`[RCV-SMOKE]`) proves the tooling (the world boots, an inbound
+message reaches A's list live and the recorder captures `message.created`):
+
+| Spec | Cases | Focus |
+| --- | --- | --- |
+| `specs/reactivity-whatsapp.spec.ts` | WA-01..WA-18 | WhatsApp inbound text, media, reactions, echo, connection, avatar, member lines and via number |
+| `specs/reactivity-operator.spec.ts` | HU-01..HU-17 | Operator reply, takeover, handback, assignment, transfer, close/reopen, read and reaction actions |
+| `specs/reactivity-ai-system.spec.ts` | AI-01..AI-08, SY-01..SY-11 | Assistant reply, typing, failure, transfer, summary, file reply and system changes |
+| `specs/reactivity-internal.spec.ts` | IN-01..IN-10 | Internal conversations, groups, membership changes, read state and visibility |
+| `specs/reactivity-cross.spec.ts` | XS-01..XS-16 | Multi-tab streams, replay, filters, paging, org isolation, visibility loss, convergence and clock ticks |
+
+`SY-01` also carries `@slow` (it boots its own isolated harness with auto-close enabled), and
+`XS-13` also carries `@matrix`; no reactivity test is tagged `@smoke`.
+
+### World
+
+Each test starts a fresh `ReactivityWorld` from `harness/reactivity-seed.ts` against the run's real
+harness, with a unique suffix per world:
+
+- **Organizations and departments:** org X and org Y; org X holds departments D1 and D2. D1 has
+  members A and B; D2 has member C.
+- **Actors:** M is a manager in org X; A, B and C are operators in org X (A and B in D1, C in D2); Z
+  is an operator in org Y and also a member of org X. `fixtures/reactivity.ts` authenticates each
+  actor through the identity stub and opens one `BrowserContext` and page per actor (A, B, C, M, Z),
+  each with `ui` (`pages/reactivity.ts` locators), `api` (bound actions) and `createRecorder()`;
+  `newContext()` opens another tab or context for the same actor.
+- **Numbers and assistant:** W1 (`5511999000001`) is a D1 line connected to the seeded assistant
+  `G Assistant <suffix>` (department D1, handoff department D2); W2 (`5511999000002`) is an
+  organization line in D1 without an assistant; W3 (`5511999000003`) is an organization line without a
+  department or assistant, owned by A. Twelve `Contact cN` contacts are seeded; `contact`, `addContact`
+  and `ensureContacts` extend them.
+- **Helpers:** `inbound(line, contact, payload)` posts text, image, document or reaction payloads
+  through the Evolution sink bridge (`fromMe` for device echoes, `pushName`, ids and timestamps);
+  `connectionUpdate(line, state)` posts a connection state; `profilePictureUrl(name)` and
+  `setProfilePicture(contact, url)` serve and point contact avatar URLs through the sink;
+  `seedConversations`, `findConversation`, `enableMatrix`, `tokenFor` and `mintToken` complete the
+  fixtures. `world.actions` (and each actor's `api`) drives assume, handback, assign, transfer, close,
+  reopen, read, reply, react, the internal create/post/add/remove/leave/read calls and the
+  conversation and message queries as the given actor.
+
+### Recorder and failure classes
+
+`harness/sse-recorder.ts` opens a Node SSE client per actor to `GET /admin/v1/orgs/{org}/events` with
+the actor's token, an optional `after` cursor and `Last-Event-ID` on reconnect, and records each frame
+as `{seq, kind, conversation_id, payload, created_at}`. `waitFor(kind, predicate, timeoutMs)` resolves
+the first matching event and `noEvent(predicate, windowMs, {sinceSeq})` fails when a matching event
+arrives; `mark()`, `eventsSince(seq)`, `eventsOfKind(kind)` and `lastEventId` inspect the capture.
+Timeouts list the last captured `seq:kind` entries. The recorder splits server-side from Console-side
+failures:
+
+- **S** — the server writes no event or an incomplete one; the recorder never sees the expected event.
+- **V** — the visibility filter hides the event from a viewer that should receive it; the rightful
+  viewer's recorder misses it, or an unauthorized viewer receives it.
+- **C** — the recorder sees the event but the Console has no handler for it or refetches the wrong
+  data.
+- **R** — race or stale request state: the event arrives, but an in-flight response overwrites newer
+  state or a refresh loses loaded state.
+- **F** — fan-out or connection starvation: multiple streams or blocked streams leave a tab stale, for
+  example a second tab starves while more than one `/events` request runs per tab.
+- **T** — a time-based element with no ticker: waiting minutes or relative times stay frozen between
+  events.
+
+### Running a reactivity group
+
+Build the binary first with `--build-only` (see [Running it](#running-it)); it stores `poph` under
+`$HOME/.cache/pop-harness-console-e2e/bin/<short-sha>/`, where `<short-sha>` is the short HEAD SHA of
+the checkout. The Console bundle is embedded at build time, so rebuild after changing Console code.
+
+Run one group in `desktop-light` with one worker:
+
+```bash
+bash scripts/console-e2e.sh \
+  --binary "$HOME/.cache/pop-harness-console-e2e/bin/<short-sha>/poph" \
+  --project desktop-light \
+  --grep "@reactivity" \
+  --spec console/playwright/specs/reactivity-whatsapp.spec.ts \
+  --workers 1
+```
+
+Pass `--grep "@reactivity"` together with `--spec`: Playwright 1.64 treats the positional spec after
+`--project` as consumed (the runner forwards `--spec` as a positional argument), so the grep keeps the
+selection. The full reactivity suite is `--grep "@reactivity"` without `--spec`:
+
+```bash
+bash scripts/console-e2e.sh --binary "$HOME/.cache/pop-harness-console-e2e/bin/<short-sha>/poph" --grep "@reactivity"
+```
+
+With the default `full` tier and no `--project`, all 80 cases and `[RCV-SMOKE]` run in `desktop-light`;
+the three matrix projects run only `XS-13` (the single `@matrix` case). `--tier smoke` never selects a
+reactivity test.
+
+### Skips and residuals
+
+- `WA-12` is skipped under the PRD §10 fallback: the E2E sink's URL is rejected by the avatar download
+  policy (https-only, no IP literal, no explicit port). Server test
+  `crates/poph-server/tests/conversation_avatars.rs` and Console component tests
+  `console/src/screens/inbox/InboxList.test.tsx` and `ConversationView.test.tsx` cover
+  `conversation.avatar` at the list row (A7) and header (B5); the panel (C1) shows the owner/assistant
+  avatar.
+- `AI-05` is skipped: the LLM stub exposes no marker for the agent's closing tool and the harness boots
+  with `[flows] active=false`, so there is no flow close fixture.
+- `AI-08` is skipped: there is no flow fixture in the E2E tooling and the harness boots with
+  `[flows] active=false`.
+- `SY-09` is the P3 residual marked `test.fail()` (`H11`, assistant rename writes no event): renaming
+  the assistant does not update the row owner name or the header agent name live. As an expected
+  failure it passes the suite while it fails; remove the marker when the event lands.
+
+A `desktop-light` run with `--grep "@reactivity"` therefore has 3 skipped cases, 1 expected failure and
+77 passing tests (the 76 remaining cases plus `[RCV-SMOKE]`).
+
+### Cases
+
+#### WA — WhatsApp inbound
+
+| ID | Case |
+| --- | --- |
+| WA-01 | Inbound text from a new contact appears live in the list, counters and Shell. |
+| WA-02 | Inbound to an existing AI conversation moves it to the top and raises unread. |
+| WA-03 | Inbound to an open conversation auto-reads without adding unread. |
+| WA-04 | Inbound image shows the thumbnail, the panel attachment and the list preview. |
+| WA-05 | Inbound PDF shows the document bubble with download and the panel attachment. |
+| WA-06 | Inbound reaction on an outbound message adds the reaction chip. |
+| WA-07 | Inbound reaction removal clears the reaction chip. |
+| WA-08 | Inbound reaction on a conversation not open yet is present when it opens. |
+| WA-09 | Inbound text to a closed conversation reopens it live across list, view and panel. |
+| WA-10 | Inbound text to a closed assistant-less conversation reopens it to the last assignee. |
+| WA-11 | Inbound `pushName` change updates the row, header and panel contact live. |
+| WA-12 | Contact avatar change updates the row, header and panel live (skipped; see above). |
+| WA-13 | Device echo on a member line appends the outbound bubble and preview without unread. |
+| WA-14 | Connection update changes no inbox element; a reaction shows the disconnected error. |
+| WA-15 | Burst of inbound texts renders every bubble in order and counts unread. |
+| WA-16 | Operator outside the department receives no event and no row for an inbound conversation. |
+| WA-17 | Inbound on a member-owned line appears in the owner's Comigo list, count and title only for the owner. |
+| WA-18 | Inbound on the second number shows the via-number badge and the panel contact number. |
+
+#### HU — Operator actions
+
+| ID | Case |
+| --- | --- |
+| HU-01 | Operator reply stays one bubble and switches the peer view to human handling. |
+| HU-02 | Operator image attachment appears live in the peer view and panel attachments. |
+| HU-03 | Operator sends to a closed conversation and reopens it live for peer and manager. |
+| HU-04 | Operator takeover updates peer list, view, panel and the operator's other context. |
+| HU-05 | Operator hands back to AI and the peer list, view and panel revert live. |
+| HU-06 | Manager assigns an unassigned conversation to an operator and both sides update live. |
+| HU-07 | Manager releases an assigned conversation back to the queue live. |
+| HU-08 | Manager transfers an assigned conversation to another department and every viewer updates live. |
+| HU-09 | Manager transfers an unassigned AI conversation to another department via UI and API. |
+| HU-10 | Operator closes an open conversation and closure reaches peer view, panel and manager list. |
+| HU-11 | Operator reopens a closed conversation and the peer view becomes interactive live. |
+| HU-12 | Mark as read clears the operator unread badge and Shell counter without touching the peer. |
+| HU-13 | Opening a conversation with unread messages clears the other context and Shell live. |
+| HU-14 | Operator reaction appears on the peer view and reaches the channel sink. |
+| HU-15 | Operator removes the reaction and the peer view loses the chip live. |
+| HU-16 | Concurrent takeovers converge both views on the winner without a stale takeover button. |
+| HU-17 | Peer view shows the live close and survives a stale close confirmation. |
+
+#### AI and SY — Assistant and system changes
+
+| ID | Case |
+| --- | --- |
+| AI-01 | Inbound to W1 makes the stub assistant reply live in the view and list preview without unread from the outbound message. |
+| AI-02 | Slow reply streams in the view and shows the list typing chip during the turn. |
+| AI-03 | Failed AI turn clears view and list indicators without stuck typing. |
+| AI-04 | AI transfer moves the row to the target department queue and updates the open view and panel. |
+| AI-05 | Agent closes the conversation through the closing tool or flow close path (skipped; see above). |
+| AI-06 | Summary update refreshes the panel context and the list preview fallback live. |
+| AI-07 | Agent file reply appears as an agent bubble with the file and in the panel attachments. |
+| AI-08 | Flow node transfers the conversation to the target department (skipped; see above). |
+| SY-01 | Auto-close in a dedicated instance closes the conversation and moves the row to Closed (`@slow`). |
+| SY-02 | Inbound reopens an auto-closed conversation live in the list and view. |
+| SY-03 | Assistant avatar change updates the list row owner, header, agent bubbles and panel owner card. |
+| SY-04 | Re-pointing W1 to another assistant updates rows, header and panel owner card live. |
+| SY-05 | Owner change keeps assigned conversations with A and moves an unassigned one to B with privacy. |
+| SY-06 | Offboarding B while owning a conversation moves it to the D1 queue for A. |
+| SY-07 | New department D3 appears in the open panel select and transfer shows it in header and row. |
+| SY-08 | New number W4 connected while the inbox is open shows its via-number badge on inbound. |
+| SY-09 | Assistant rename updates the row owner name and header agent name live (expected failure, P3 residual). |
+| SY-10 | Waiting minutes increase when the browser clock advances with no events. |
+| SY-11 | Relative time changes when the browser clock advances after a new message. |
+
+#### IN — Internal conversations
+
+| ID | Case |
+| --- | --- |
+| IN-01 | A creates a direct internal conversation and B's internal list shows it live. |
+| IN-02 | A posts an internal message and M's list and B's open view update live. |
+| IN-03 | A posts an internal file and B's open view shows the file bubble live. |
+| IN-04 | B reads an internal conversation and B's other list clears unread while A stays unchanged. |
+| IN-05 | A creates an internal group and both B and C see it live. |
+| IN-06 | A adds M to the internal group and M's list and B's view update live. |
+| IN-07 | A removes C from the internal group and C loses the conversation live while B sees the system line. |
+| IN-08 | B leaves the internal group and B's other list drops it live while A sees the system line. |
+| IN-09 | Internal group messages stay invisible to C in the event stream and the list. |
+| IN-10 | Internal message to A leaves A's external counters and external list unchanged. |
+
+#### XS — Cross-cutting scenarios
+
+| ID | Case |
+| --- | --- |
+| XS-01 | Two tabs in one context keep one event stream per tab and update live. |
+| XS-02 | Three tabs in one context stay live and API calls complete under 2 s. |
+| XS-03 | A fresh inbox does not replay old events, refetch twice or inflate unread badges. |
+| XS-04 | Reconnect after a dropped event stream replays missed messages once. |
+| XS-05 | An event for another conversation leaves the open timeline untouched. |
+| XS-06 | A filtered list keeps matching the filter while rows update live. |
+| XS-07 | Changing the filter during an in-flight refresh ends on the new filter. |
+| XS-08 | Refreshing a loaded page two keeps page-2 rows and moves the updated row to top. |
+| XS-09 | Organizations keep their events and list isolated across an org switch. |
+| XS-10 | Losing a conversation by transfer reaches the previous holder and closes the open view. |
+| XS-11 | A transfer into a department reaches that department's queue live. |
+| XS-12 | Messages, image, reaction and status change are all present when opening from another screen. |
+| XS-13 | Mobile list and conversation update live in both directions (`@matrix`). |
+| XS-14 | Every Shell and list counter converges to the server after a scripted sequence. |
+| XS-15 | A hidden tab updates the title count and stays current on return without reload. |
+| XS-16 | An idle stream beyond keep-alive still delivers the next event without reconnect storm. |
 
 ## Environment variables
 
@@ -197,8 +421,9 @@ The runner prints the output directory and its HTML and JSON report paths. A rep
   never opens it automatically).
 - `results.json` — the Playwright JSON report: `stats` with `expected`, `unexpected`, `flaky`, `skipped`
   and `duration`, and `suites` → `specs` → `tests` with `projectName`, test title, status and per-result
-  duration. Test titles carry the `[ID]` tags; count distinct IDs in passed tests to verify catalog
-  coverage (74 IDs, with `INB-05a` and `INB-05b` covering `INB-05`).
+  duration. Test titles carry the `[ID]` tags; count distinct bracketed IDs in the results to verify
+  catalog coverage (167 IDs today: 80 reactivity cases, `[RCV-SMOKE]` and 86 other tags, with
+  `INB-05a` and `INB-05b` covering `INB-05`).
 - `run.json` — run metadata: `baseUrl`, `globalToken` (disposable, per-run), `dataDir`, `logFile`,
   `binary`, `binarySha256`, `harnessSha`, `outDir`, `startedAt`, and the `llm`, `sink`, `identity` and
   `bridgeUrl` endpoints.
