@@ -34,7 +34,7 @@ import { ModeChip } from "./ModeChip";
 import { IconMenu } from "./icons";
 import { useHealth } from "../health";
 import { useOrgEvents } from "../../hooks/useOrgEvents";
-import { openConversationFromPath, useInboxAlerts } from "../../hooks/useInboxAlerts";
+import { useConsoleNotifications } from "../../notifications/useConsoleNotifications";
 import { setUnreadMineCount } from "../../ui/documentTitle";
 import { LegacyShell } from "../Shell";
 import { BrandMark } from "../../ui/BrandMark";
@@ -139,11 +139,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     const menuButton = useRef<HTMLButtonElement>(null);
     const { translate } = useI18n();
     const { pathname } = useLocation();
-    const openConversationId = openConversationFromPath(pathname);
-    useInboxAlerts(orgId, session?.user?.id ?? null, {
-        events: events.events,
-        openConversationId,
-    });
+    useConsoleNotifications(orgId, session?.user?.id ?? null, events.events);
     const [departments, setDepartments] = useState<Department[]>([]);
     const [departmentCounts, setDepartmentCounts] = useState<
         Record<string, DepartmentCount>

@@ -8,6 +8,11 @@ export const pwa: Record<keyof typeof ptBRPwa, string> = {
     pushDenied:
         "Notifications are blocked. Allow them in the browser settings to receive queue and assignment alerts.",
     dismiss: "Dismiss notice",
+    channelWhatsapp: "WhatsApp",
+    channelInternal: "Internal chat",
+    channelSite: "Site chat",
+    channelEmail: "Email",
+    channelGeneric: "Channel",
     pushTitleMessage: "New message · {department} ({channel})",
     pushBodyMessage: "New message in {department} ({channel}). Tap to open.",
     pushTitleAssigned: "Conversation assigned to you",

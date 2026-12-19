@@ -108,10 +108,33 @@ function messageFrame(id: number, conversationId: string, createdAt = Date.now()
     return `id: ${id}\nevent: message.created\ndata: ${envelope}\n\n`;
 }
 
-function createServer(initialMineUnread: number) {
+function decisionResponse(notify: boolean, conversationId: string) {
+    return notify
+        ? {
+              notify: true,
+              notification: {
+                  version: 1,
+                  kind: "message.created",
+                  title: "New message",
+                  body: "Support · WhatsApp",
+                  org_id: ORG,
+                  conversation_id: conversationId,
+                  department: "Support",
+                  channel: "whatsapp",
+                  url: `/orgs/${ORG}/inbox/${conversationId}`,
+              },
+          }
+        : { notify: false };
+}
+
+function createServer(initialMineUnread: number, notify = true) {
     const feed = eventFeed();
     let mineUnread = initialMineUnread;
     const server = new FakeServer()
+        .respond("GET", `/admin/v1/orgs/${ORG}/notifications/events/`, () => ({
+            status: 200,
+            body: decisionResponse(notify, "c1"),
+        }))
         .respond("GET", "/healthz", { status: 200, body: HEALTH })
         .respond("GET", `/admin/v1/orgs/${ORG}/agents`, {
             status: 200,
@@ -250,7 +273,7 @@ afterEach(() => {
 
 describe("shell notifications", () => {
     it("prefixes the title with the unread mine count, refreshes on events and clears on unmount", async () => {
-        const { server, feed, setMineUnread } = createServer(2);
+        const { server, feed, setMineUnread } = createServer(2, false);
         const view = render(tree(`/orgs/${ORG}/inbox`));
 
         await waitFor(() => {
@@ -293,15 +316,6 @@ describe("shell notifications", () => {
         render(tree(`/orgs/${ORG}/inbox/other`));
 
         await waitFor(() => {
-            expect(
-                server.calls.filter(
-                    (call) =>
-                        call.url ===
-                        `/admin/v1/orgs/${ORG}/conversations?limit=200&assignee=me`,
-                ),
-            ).toHaveLength(1);
-        });
-        await waitFor(() => {
             expect(server.callsFor("GET", `/admin/v1/orgs/${ORG}/events`)).toHaveLength(1);
         });
         act(() => {
@@ -317,20 +331,11 @@ describe("shell notifications", () => {
         expect(server.callsFor("GET", `/admin/v1/orgs/${ORG}/events`)).toHaveLength(1);
     });
 
-    it("does not chime for the conversation that is open on screen", async () => {
-        const { server, feed } = createServer(0);
+    it("does not chime when the decision route answers notify false", async () => {
+        const { server, feed } = createServer(0, false);
         const audio = installAudio();
-        render(tree(`/orgs/${ORG}/inbox/c1`));
+        render(tree(`/orgs/${ORG}/inbox/other`));
 
-        await waitFor(() => {
-            expect(
-                server.calls.filter(
-                    (call) =>
-                        call.url ===
-                        `/admin/v1/orgs/${ORG}/conversations?limit=200&assignee=me`,
-                ),
-            ).toHaveLength(1);
-        });
         await waitFor(() => {
             expect(server.callsFor("GET", `/admin/v1/orgs/${ORG}/events`)).toHaveLength(1);
         });
@@ -340,8 +345,13 @@ describe("shell notifications", () => {
         act(() => {
             feed.send(messageFrame(11, "c1"));
         });
+        await waitFor(() => {
+            expect(
+                server.callsFor("GET", `/admin/v1/orgs/${ORG}/notifications/events/11`),
+            ).toHaveLength(1);
+        });
         await act(async () => {
-            await Promise.resolve();
+            for (let index = 0; index < 12; index += 1) await Promise.resolve();
         });
 
         expect(audio.starts).toHaveLength(0);
