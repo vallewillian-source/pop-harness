@@ -553,10 +553,10 @@ only for the new assignee and never for the actor who made the change; returning
 queue sends no push. On a member-owned channel, an operator who is neither the owner nor the assignee
 is not a target even if they belong to a department.
 
-The worker reads `org_events` from its cursor and delivers the targets of each event concurrently, up to
-eight requests in flight per batch, so one slow endpoint does not hold the others. The cursor advances
-per event; a store error is logged and skipped and never causes earlier pushes of the batch to be sent
-again. Each request carries `Urgency: high` and a `Topic` derived from the conversation id (hex without
+The worker reads `org_events` from its cursor and delivers concurrently up to eight requests in flight
+per batch, at most one per endpoint at a time, so a slow endpoint cannot occupy every slot or hold the
+others. The cursor advances per event; a store error is logged and skipped and never causes earlier
+pushes of the batch to be sent again. Each request carries `Urgency: high` and a `Topic` derived from the conversation id (hex without
 dashes, at most 32 URL-safe characters) so push services collapse pending duplicates, and a VAPID JWT
 signed per request with `exp` one hour ahead. Delivery logs carry the HTTP status code and the push
 service host only, with a distinct reason for `400`, `401`, `403`, `413`, `429` and `5xx`, never the

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
@@ -181,7 +182,8 @@ impl PushService {
             delivered: 0,
             failed: 0,
         };
-        let mut jobs = Vec::new();
+        let mut groups: Vec<Vec<DeliveryJob>> = Vec::new();
+        let mut endpoint_groups: HashMap<String, usize> = HashMap::new();
         for event in events {
             report.cursor = report.cursor.max(event.seq);
             let Some(conversation) = event.conversation_id else {
@@ -203,7 +205,16 @@ impl PushService {
                 let Some(notification) = decide(&event, &payload, &target) else {
                     continue;
                 };
-                jobs.push(DeliveryJob {
+                let index = match endpoint_groups.get(&target.subscription.endpoint) {
+                    Some(index) => *index,
+                    None => {
+                        let index = groups.len();
+                        endpoint_groups.insert(target.subscription.endpoint.clone(), index);
+                        groups.push(Vec::new());
+                        index
+                    }
+                };
+                groups[index].push(DeliveryJob {
                     event_seq: event.seq,
                     org_id: event.org_id,
                     topic: topic.clone(),
@@ -212,13 +223,17 @@ impl PushService {
                 });
             }
         }
-        let deliveries = futures::stream::iter(jobs.into_iter().map(|job| async move {
-            let result = self
-                .deliver(&job.target, &job.notification, &job.topic)
-                .await;
-            (job, result)
+        let deliveries = futures::stream::iter(groups.into_iter().map(|group| {
+            futures::stream::iter(group)
+                .then(|job| async move {
+                    let result = self
+                        .deliver(&job.target, &job.notification, &job.topic)
+                        .await;
+                    (job, result)
+                })
+                .boxed()
         }))
-        .buffer_unordered(MAX_IN_FLIGHT);
+        .flatten_unordered(MAX_IN_FLIGHT);
         futures::pin_mut!(deliveries);
         while let Some((job, result)) = deliveries.next().await {
             match result {

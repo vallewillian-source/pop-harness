@@ -1029,7 +1029,9 @@ async fn hanging_endpoint_does_not_delay_other_targets() {
         .push_subscriptions()
         .latest_event_seq()
         .expect("cursor");
-    inbound(&c, org.id, conversation.id);
+    for _ in 0..8 {
+        inbound(&c, org.id, conversation.id);
+    }
     let dispatch =
         tokio::spawn(async move { service.process_pending(store.as_ref(), cursor, 200).await });
     let started = Instant::now();
@@ -1039,22 +1041,23 @@ async fn hanging_endpoint_does_not_delay_other_targets() {
             .lock()
             .expect("capture")
             .iter()
-            .any(|item| item.path == "/push/fast");
-        if arrived {
+            .filter(|item| item.path == "/push/fast")
+            .count();
+        if arrived == 8 {
             break;
         }
-        if started.elapsed() > Duration::from_secs(2) {
+        if started.elapsed() > Duration::from_secs(1) {
             dispatch.abort();
             panic!(
-                "the hanging endpoint delayed the healthy target past the tick budget ({:?})",
+                "the hanging endpoint held the healthy target past one tick: {arrived} of 8 arrived in {:?}",
                 started.elapsed()
             );
         }
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        tokio::time::sleep(Duration::from_millis(5)).await;
     }
     assert!(
-        started.elapsed() < Duration::from_secs(2),
-        "the healthy target took {:?}",
+        started.elapsed() <= Duration::from_secs(1),
+        "the eight healthy targets took {:?}",
         started.elapsed()
     );
     dispatch.abort();
@@ -1137,10 +1140,15 @@ async fn store_error_mid_batch_does_not_duplicate_on_the_next_tick() {
     assert_eq!(first.cursor, after);
     assert_eq!(first.delivered, 1);
     assert_eq!(first.failed, 1);
-    let requests = capture.requests.lock().expect("capture").clone();
-    assert_eq!(requests.len(), 2);
-    assert_eq!(requests[0].path, "/push/ok");
-    assert_eq!(requests[1].path, "/push/gone");
+    let mut paths: Vec<String> = capture
+        .requests
+        .lock()
+        .expect("capture")
+        .iter()
+        .map(|item| item.path.clone())
+        .collect();
+    paths.sort();
+    assert_eq!(paths, ["/push/gone", "/push/ok"]);
     let second = service
         .process_pending(&c.store, first.cursor, 200)
         .await
