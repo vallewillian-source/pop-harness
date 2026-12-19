@@ -209,7 +209,11 @@ fn finalise_publishes_turn_finished_with_final_state() {
     scenario
         .store()
         .turns()
-        .finalise(org, failed.id, TurnFinalization::failed("model unavailable"))
+        .finalise(
+            org,
+            failed.id,
+            TurnFinalization::failed("model unavailable"),
+        )
         .expect("fails the turn");
     let events = scenario.events(org);
     assert_eq!(events.len(), 4);
@@ -261,13 +265,7 @@ fn fail_orphans_publishes_turn_finished_for_each_orphan_it_closes() {
         .filter(|event| event.kind == EVENT_TURN_FINISHED)
         .collect();
     assert_eq!(finished.len(), 2, "one finish event per orphan");
-    assert_turn_event(
-        finished[0],
-        EVENT_TURN_FINISHED,
-        first,
-        orphan.id,
-        "failed",
-    );
+    assert_turn_event(finished[0], EVENT_TURN_FINISHED, first, orphan.id, "failed");
     assert_turn_event(
         finished[1],
         EVENT_TURN_FINISHED,
@@ -326,5 +324,9 @@ fn turn_events_are_conversation_scoped() {
         },
     );
     assert!(failed.is_err(), "finalising an unknown turn fails");
-    assert_eq!(scenario.events(org).len(), 2, "no event for an unknown turn");
+    assert_eq!(
+        scenario.events(org).len(),
+        2,
+        "no event for an unknown turn"
+    );
 }

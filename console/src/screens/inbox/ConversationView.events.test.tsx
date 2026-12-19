@@ -96,7 +96,12 @@ function message(overrides: Record<string, unknown> = {}) {
 let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
 let detailMode: { status: number; body: Record<string, unknown> };
 
-function install() {
+type InstallOptions = {
+    eventsStatus?: number;
+    turns?: Array<Record<string, unknown>>;
+};
+
+function install(options: InstallOptions = {}) {
     const stream = new ReadableStream<Uint8Array>({
         start(controller) {
             streamController = controller;
@@ -106,7 +111,7 @@ function install() {
     server
         .respond("GET", `/conversations/${CONVERSATION}/turns`, {
             status: 200,
-            body: { items: [], next_cursor: null },
+            body: { items: options.turns ?? [], next_cursor: null },
         })
         .respond("GET", `/conversations/${CONVERSATION}/messages`, {
             status: 200,
@@ -127,7 +132,11 @@ function install() {
             status: 200,
             body: { items: [], next_cursor: null },
         })
-        .respond("GET", "/events", { status: 200, stream: stream })
+        .respond("GET", "/events", {
+            status: options.eventsStatus ?? 200,
+            body: options.eventsStatus === undefined ? undefined : {},
+            stream: options.eventsStatus === undefined ? stream : undefined,
+        })
         .respond("GET", `/conversations/${CONVERSATION}/avatar`, {
             status: 404,
             body: { code: "avatar_unavailable", message: "no avatar" },
@@ -170,6 +179,18 @@ function send(frame: string) {
     act(() => {
         streamController?.enqueue(encoder.encode(frame));
     });
+}
+
+function turnEvent(seq: number, kind: string, turnId: string, state: string): string {
+    return `id: ${seq}\nevent: ${kind}\ndata: {"seq":${seq},"org_id":"org_1","conversation_id":"${CONVERSATION}","kind":"${kind}","payload":{"conversation_id":"${CONVERSATION}","turn_id":"${turnId}","state":"${state}"},"created_at":${Date.now()}}\n\n`;
+}
+
+function turnsCalls(server: FakeServer): number {
+    return server.calls.filter(
+        (call) =>
+            call.method === "GET" &&
+            call.url.includes(`/conversations/${CONVERSATION}/turns`),
+    ).length;
 }
 
 function delay(ms: number): Promise<void> {
@@ -282,5 +303,53 @@ describe("conversation view events", () => {
         });
         await delay(350);
         expect(detailCalls(server)).toBe(2);
+    }, 15_000);
+
+    it("shows the running turn indicator from turn events and clears it on turn.finished", async () => {
+        detailMode = {
+            status: 200,
+            body: conversation({ status: "open", assignee_id: null }),
+        };
+        install();
+        build();
+
+        expect(await screen.findByRole("heading", { level: 1, name: "Ana Paula" })).toBeInTheDocument();
+        expect(screen.queryByText("Replying")).toBeNull();
+
+        send(turnEvent(60, "turn.started", "turn_evt_1", "running"));
+
+        expect(await screen.findByText("Replying")).toBeInTheDocument();
+
+        send(turnEvent(61, "turn.finished", "turn_evt_1", "done"));
+
+        await waitFor(() => {
+            expect(screen.queryByText("Replying")).toBeNull();
+        });
+    }, 15_000);
+
+    it("falls back to the turns poll while the event stream is not open", async () => {
+        detailMode = {
+            status: 200,
+            body: conversation({ status: "open", assignee_id: null }),
+        };
+        const server = install({
+            eventsStatus: 500,
+            turns: [
+                {
+                    id: "turn_poll_1",
+                    org_id: ORG,
+                    conversation_id: CONVERSATION,
+                    state: "running",
+                    tools: [],
+                    error: null,
+                    started_at: 1_700_000_000_000,
+                    finished_at: null,
+                },
+            ],
+        });
+        build();
+
+        expect(await screen.findByText("Replying")).toBeInTheDocument();
+        expect(turnsCalls(server)).toBeGreaterThan(0);
     }, 15_000);
 });

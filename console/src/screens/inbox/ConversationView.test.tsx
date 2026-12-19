@@ -649,25 +649,29 @@ describe("conversation view", () => {
     });
 
     it("shows the assistant reply in streaming while the turn runs", async () => {
+        const encoder = new TextEncoder();
+        let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+        const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+                streamController = controller;
+            },
+        });
         install({
             conversation: conversation({ status: "open", assignee_id: null }),
-            turns: [
-                {
-                    id: "turn_9",
-                    org_id: ORG,
-                    conversation_id: CONVERSATION,
-                    state: "running",
-                    tools: ["buscar_produto"],
-                    error: null,
-                    started_at: 1_700_000_000_000,
-                    finished_at: null,
-                },
-            ],
+            events: stream,
         });
         build();
 
+        expect(await screen.findByRole("heading", { level: 1, name: "Ana Paula" })).toBeInTheDocument();
+        act(() => {
+            streamController?.enqueue(
+                encoder.encode(
+                    `id: 90\nevent: turn.started\ndata: {"seq":90,"org_id":"org_1","conversation_id":"${CONVERSATION}","kind":"turn.started","payload":{"conversation_id":"${CONVERSATION}","turn_id":"turn_9","state":"running"},"created_at":${Date.now()}}\n\n`,
+                ),
+            );
+        });
+
         expect(await screen.findByText("Replying")).toBeInTheDocument();
-        expect(screen.getByText("Using buscar_produto…")).toBeInTheDocument();
         expect(screen.getByText("▌")).toBeInTheDocument();
     });
 
