@@ -66,6 +66,7 @@ class FakeWindow implements WindowLike {
     focusCount = 0;
     restoreCount = 0;
     maximizeCount = 0;
+    flashFrameCalls: boolean[] = [];
     maximized = false;
     minimized = false;
     visible = false;
@@ -135,6 +136,10 @@ class FakeWindow implements WindowLike {
     restore(): void {
         this.restoreCount += 1;
         this.minimized = false;
+    }
+
+    flashFrame(flag: boolean): void {
+        this.flashFrameCalls.push(flag);
     }
 
     isMinimized(): boolean {
@@ -255,6 +260,7 @@ function setup() {
     const manager = new WindowManager({
         factory,
         preloadPath: "/app/out/preload/connect.js",
+        consoleHostPreloadPath: "/app/out/preload/console-host.js",
         platform: "linux",
         onContentsCreated: (contents, role) => created.push({ contents, role }),
     });
@@ -301,7 +307,7 @@ describe("WindowManager prefs per load", () => {
         expect(window.loadedUrls).toEqual(["app://local/connect.html", "app://local/offline.html"]);
     });
 
-    it("loads the remote Console in a separate view with no preload", () => {
+    it("loads the remote Console in a separate view with the console-host preload", () => {
         const { factory, created, manager } = setup();
         manager.createWindow({
             bounds: null,
@@ -319,8 +325,7 @@ describe("WindowManager prefs per load", () => {
         expect(remotePrefs.sandbox).toBe(true);
         expect(remotePrefs.webviewTag).toBe(false);
         expect(remotePrefs.navigateOnDragDrop).toBe(false);
-        expect("preload" in remotePrefs).toBe(false);
-        expect(remotePrefs.preload).toBeUndefined();
+        expect(remotePrefs.preload).toBe("/app/out/preload/console-host.js");
         expect(created).toEqual([
             { contents: factory.localContents[0], role: "local" },
             { contents: factory.remoteContents[0], role: "remote" },
@@ -355,7 +360,7 @@ describe("WindowManager prefs per load", () => {
         const second = factory.views[1]!;
         expect(window.childViews).toEqual([second]);
         expect(second.loadedUrls).toEqual(["http://127.0.0.1:43123/agents"]);
-        expect("preload" in factory.viewOptions[1]!.webPreferences).toBe(false);
+        expect(factory.viewOptions[1]!.webPreferences.preload).toBe("/app/out/preload/console-host.js");
     });
 
     it("mirrors remote page titles to the native window and restores the local title", () => {
@@ -551,6 +556,9 @@ describe("WindowManager lifecycle", () => {
         manager.setBackgroundColor("#ffffff");
         expect(window.backgroundColor).toBe("#ffffff");
         expect(manager.hasWindow()).toBe(true);
+        manager.flashFrame(true);
+        manager.flashFrame(false);
+        expect(window.flashFrameCalls).toEqual([true, false]);
         manager.destroy();
         expect(manager.hasWindow()).toBe(false);
         expect(manager.isDestroyed()).toBe(true);
