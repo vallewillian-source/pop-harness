@@ -197,22 +197,102 @@ export function validateProductProfile(input) {
     return { ok: true, profile: input };
 }
 
+const CRC32_TABLE = (() => {
+    const table = new Uint32Array(256);
+    for (let index = 0; index < 256; index += 1) {
+        let value = index;
+        for (let bit = 0; bit < 8; bit += 1) {
+            value = (value & 1) === 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+        }
+        table[index] = value >>> 0;
+    }
+    return table;
+})();
+
+function crc32(buffer) {
+    let crc = 0xffffffff;
+    for (let index = 0; index < buffer.length; index += 1) {
+        const byte = buffer.readUInt8(index);
+        crc = CRC32_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+}
+
 export function parsePngSize(buffer) {
-    if (!Buffer.isBuffer(buffer) || buffer.length < 24) {
+    if (!Buffer.isBuffer(buffer) || buffer.length < 33) {
         return null;
     }
     if (!buffer.subarray(0, 8).equals(PNG_SIGNATURE)) {
         return null;
     }
-    if (buffer.toString("latin1", 12, 16) !== "IHDR") {
+    let offset = 8;
+    let dimensions = null;
+    let sawEnd = false;
+    while (offset + 12 <= buffer.length) {
+        const length = buffer.readUInt32BE(offset);
+        const type = buffer.toString("latin1", offset + 4, offset + 8);
+        const dataEnd = offset + 8 + length;
+        const chunkEnd = dataEnd + 4;
+        if (dataEnd < offset || chunkEnd > buffer.length) {
+            return null;
+        }
+        const expectedCrc = buffer.readUInt32BE(dataEnd);
+        if (crc32(buffer.subarray(offset + 4, dataEnd)) !== expectedCrc) {
+            return null;
+        }
+        if (offset === 8) {
+            if (type !== "IHDR" || length !== 13) {
+                return null;
+            }
+            const width = buffer.readUInt32BE(offset + 8);
+            const height = buffer.readUInt32BE(offset + 12);
+            if (width === 0 || height === 0) {
+                return null;
+            }
+            dimensions = { width, height };
+        }
+        if (type === "IEND") {
+            if (length !== 0 || chunkEnd !== buffer.length) {
+                return null;
+            }
+            sawEnd = true;
+            offset = chunkEnd;
+            break;
+        }
+        offset = chunkEnd;
+    }
+    if (dimensions === null || !sawEnd || offset !== buffer.length) {
         return null;
     }
-    const width = buffer.readUInt32BE(16);
-    const height = buffer.readUInt32BE(20);
-    if (width === 0 || height === 0) {
-        return null;
+    return dimensions;
+}
+
+function isValidDibPayload(payload, width, height) {
+    if (payload.length < 40 || payload.readUInt32LE(0) !== 40) {
+        return false;
     }
-    return { width, height };
+    const dibWidth = payload.readInt32LE(4);
+    const dibHeight = payload.readInt32LE(8);
+    const planes = payload.readUInt16LE(12);
+    const bitCount = payload.readUInt16LE(14);
+    const compression = payload.readUInt32LE(16);
+    const sizeImage = payload.readUInt32LE(20);
+    if (dibWidth !== width || dibHeight !== height * 2) {
+        return false;
+    }
+    if (planes !== 1 || bitCount !== 32 || compression !== 0) {
+        return false;
+    }
+    const xorSize = width * height * 4;
+    const andSize = Math.ceil(width / 32) * 4 * height;
+    const expected = xorSize + andSize;
+    if (payload.length - 40 < expected) {
+        return false;
+    }
+    if (sizeImage !== 0 && sizeImage !== expected) {
+        return false;
+    }
+    return true;
 }
 
 export function parseIcoEntries(buffer) {
@@ -240,8 +320,12 @@ export function parseIcoEntries(buffer) {
         }
         const payload = buffer.subarray(imageOffset, imageOffset + bytesInRes);
         const isPng = payload.length >= 8 && payload.subarray(0, 8).equals(PNG_SIGNATURE);
-        const isDib = payload.length >= 40 && payload.readUInt32LE(0) === 40;
-        if (!isPng && !isDib) {
+        if (isPng) {
+            const pngSize = parsePngSize(payload);
+            if (pngSize === null || pngSize.width !== width || pngSize.height !== height) {
+                return null;
+            }
+        } else if (!isValidDibPayload(payload, width, height)) {
             return null;
         }
         entries.push({ size: width, format: isPng ? "png" : "dib", bytes: bytesInRes });

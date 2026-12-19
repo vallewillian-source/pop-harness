@@ -23,6 +23,8 @@ host is refused unless --dir or --allow-cross is passed.
 The script runs scripts/product-check.mjs, cleans desktop/out, runs build:app and
 then electron-builder with electron-builder.config.mjs. POP_DESKTOP_PRODUCT and
 POP_DESKTOP_OUTPUT are passed to the builder configuration. Nothing is published.
+For Linux installers it verifies the built AppImage launcher and desktop entry
+contain no sandbox bypass and removes the AppImage when the check fails.
 
 Signing and notarization read only from the environment and are never printed:
 CSC_LINK or WIN_CSC_LINK and CSC_KEY_PASSWORD for signing; APPLE_TEAM_ID,
@@ -147,10 +149,61 @@ if [ "$unpacked" -eq 1 ]; then
     builder_args+=(--dir)
 fi
 
+stamp="$(mktemp)"
+trap 'rm -f "$stamp"' EXIT
+
 (
     cd "$desktop"
     pnpm exec electron-builder "${builder_args[@]}"
 )
+
+if [ "$target" = "linux" ] && [ "$unpacked" -ne 1 ]; then
+    appimage_count=0
+    while IFS= read -r image; do
+        [ -n "$image" ] || continue
+        appimage_count=$((appimage_count + 1))
+        extract_dir="$(mktemp -d)"
+        if ! (cd "$extract_dir" && "$image" --appimage-extract AppRun >/dev/null 2>&1) || [ ! -f "$extract_dir/squashfs-root/AppRun" ]; then
+            echo "error: could not extract AppRun from $image" >&2
+            rm -rf "$extract_dir"
+            rm -f "$image"
+            exit 1
+        fi
+        apprun="$extract_dir/squashfs-root/AppRun"
+        if grep -Fq -- '--no-sandbox' "$apprun"; then
+            echo "error: $image AppRun contains a forbidden sandbox bypass flag" >&2
+            rm -rf "$extract_dir"
+            rm -f "$image"
+            exit 1
+        fi
+        if ! grep -Fq -- 'unshare -Ur true' "$apprun"; then
+            echo "error: $image AppRun is not the fail-closed launcher" >&2
+            rm -rf "$extract_dir"
+            rm -f "$image"
+            exit 1
+        fi
+        desktop_dir="$(mktemp -d)"
+        if ! (cd "$desktop_dir" && "$image" --appimage-extract '*.desktop' >/dev/null 2>&1); then
+            echo "error: could not extract the desktop entry from $image" >&2
+            rm -rf "$extract_dir" "$desktop_dir"
+            rm -f "$image"
+            exit 1
+        fi
+        desktop_file="$(find "$desktop_dir/squashfs-root" -maxdepth 1 -name '*.desktop' -print -quit)"
+        if [ -z "$desktop_file" ] || grep -Fq -- '--no-sandbox' "$desktop_file" || ! grep -Fq -- "StartupWMClass=$profile_executable" "$desktop_file"; then
+            echo "error: $image desktop entry failed the launcher check" >&2
+            rm -rf "$extract_dir" "$desktop_dir"
+            rm -f "$image"
+            exit 1
+        fi
+        rm -rf "$extract_dir" "$desktop_dir"
+        printf 'verified launcher %s\n' "$image"
+    done < <(find "$output" -maxdepth 1 -type f -name '*.AppImage' -newer "$stamp" | sort)
+    if [ "$appimage_count" -eq 0 ]; then
+        echo "error: no new AppImage produced in $output" >&2
+        exit 1
+    fi
+fi
 
 file_size() {
     if stat -c %s "$1" >/dev/null 2>&1; then
@@ -177,9 +230,20 @@ if [ -d "$output" ]; then
             builder-*) continue ;;
         esac
         printf 'artifact %s size=%s sha256=%s\n' "$artifact" "$(file_size "$artifact")" "$(sha256_of "$artifact")"
-    done < <(find "$output" -maxdepth 1 -type f | sort)
+    done < <(find "$output" -maxdepth 1 -type f -newer "$stamp" | sort)
     while IFS= read -r directory; do
         [ -n "$directory" ] || continue
+        if [ -z "$(find "$directory" -type f -newer "$stamp" -print -quit)" ]; then
+            continue
+        fi
+        if [ "$target" = "linux" ]; then
+            unpacked_apprun="$directory/AppRun"
+            if [ ! -f "$unpacked_apprun" ] || grep -Fq -- '--no-sandbox' "$unpacked_apprun" || ! grep -Fq -- 'unshare -Ur true' "$unpacked_apprun"; then
+                echo "error: unpacked launcher failed verification: $unpacked_apprun" >&2
+                exit 1
+            fi
+            printf 'verified launcher %s\n' "$unpacked_apprun"
+        fi
         printf 'unpacked %s\n' "$directory"
         for candidate in \
             "$directory/$profile_executable" \

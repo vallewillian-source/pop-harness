@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -122,6 +122,7 @@ type BuilderConfig = {
         entitlements: string;
         entitlementsInherit: string;
         notarize: boolean;
+        identity?: string | null;
     };
     win: { target: TargetSpec[]; appId: string; icon: string };
     nsis: { oneClick: boolean; perMachine: boolean; allowToChangeInstallationDirectory: boolean };
@@ -232,20 +233,28 @@ const EXPECTED_FUSES = {
     onlyLoadAppFromAsar: true,
 };
 
+function expectedExtraResources(productDir: string): Array<{ from: string; to: string }> {
+    return [
+        { from: path.join(productDir, "product.json"), to: "product.json" },
+        { from: path.join(productDir, "icons", "icon.png"), to: "icons/icon.png" },
+        { from: path.join(productDir, "icons", "icon.svg"), to: "icons/icon.svg" },
+    ];
+}
+
 describe("product profile validator parity", () => {
     it("matches shared/product.ts for valid and invalid profiles", async () => {
         const cases: unknown[] = [
             promptProfile,
-            profile({ server: { mode: "fixed", url: "http://127.0.0.1:18491" } }),
+            profile({ server: { mode: "fixed", url: "http://127.0.0.1:1" } }),
             profile({ server: { mode: "fixed", url: "https://example.com" } }),
             profile({ server: { mode: "fixed", url: "https://example.com/" } }),
             profile({ server: { mode: "fixed", url: "ftp://example.com" } }),
             profile({ server: { mode: "fixed" } }),
             profile({ server: { mode: "fixed", url: "" } }),
             profile({ server: { mode: "fixed", url: "http://u:p@example.com" } }),
-            profile({ server: { mode: "prompt", url: "http://127.0.0.1:18491" } }),
-            profile({ server: { mode: "fixed", url: "http://127.0.0.1:18491", extra: true } }),
-            profile({ server: { mode: "auto", url: "http://127.0.0.1:18491" } }),
+            profile({ server: { mode: "prompt", url: "http://127.0.0.1:1" } }),
+            profile({ server: { mode: "fixed", url: "http://127.0.0.1:1", extra: true } }),
+            profile({ server: { mode: "auto", url: "http://127.0.0.1:1" } }),
             profile({ server: "prompt" }),
             profile({ server: null }),
             profile({ server: [] }),
@@ -381,6 +390,62 @@ describe("product-check.mjs", () => {
         expect(corrupt.stderr).toContain("icon-512.png");
     });
 
+    it("rejects truncated PNG headers and inconsistent ICO payloads", async () => {
+        const png = await readFile(path.join(popHarnessDir, "icons", "icon.png"));
+        const ico = await readFile(path.join(popHarnessDir, "icons", "icon.ico"));
+
+        const truncatedPngDir = await tempDir("truncated-png");
+        await copyProfile(truncatedPngDir, popHarnessDir);
+        await writeFile(path.join(truncatedPngDir, "icons", "icon.png"), png.subarray(0, 30));
+        const truncatedPng = await run(process.execPath, [productCheckPath, truncatedPngDir]);
+        expect(truncatedPng.code).toBe(1);
+        expect(truncatedPng.stderr).toContain("invalid_icon");
+        expect(truncatedPng.stderr).toContain("icons/icon.png");
+
+        const truncatedBodyDir = await tempDir("truncated-body");
+        await copyProfile(truncatedBodyDir, popHarnessDir);
+        await writeFile(path.join(truncatedBodyDir, "icons", "icon.png"), png.subarray(0, 64));
+        const truncatedBody = await run(process.execPath, [productCheckPath, truncatedBodyDir]);
+        expect(truncatedBody.code).toBe(1);
+        expect(truncatedBody.stderr).toContain("icons/icon.png");
+
+        const corruptCrcDir = await tempDir("corrupt-crc");
+        await copyProfile(corruptCrcDir, popHarnessDir);
+        const corrupted = Buffer.from(png);
+        const corruptIndex = corrupted.length - 20;
+        corrupted.writeUInt8(corrupted.readUInt8(corruptIndex) ^ 0xff, corruptIndex);
+        await writeFile(path.join(corruptCrcDir, "icons", "icon.png"), corrupted);
+        const corruptCrc = await run(process.execPath, [productCheckPath, corruptCrcDir]);
+        expect(corruptCrc.code).toBe(1);
+        expect(corruptCrc.stderr).toContain("icons/icon.png");
+
+        const mismatchDir = await tempDir("ico-mismatch");
+        await copyProfile(mismatchDir, popHarnessDir);
+        const mismatch = Buffer.from(ico);
+        mismatch.writeUInt8(32, 6);
+        mismatch.writeUInt8(32, 7);
+        await writeFile(path.join(mismatchDir, "icons", "icon.ico"), mismatch);
+        const mismatchResult = await run(process.execPath, [productCheckPath, mismatchDir]);
+        expect(mismatchResult.code).toBe(1);
+        expect(mismatchResult.stderr).toContain("icons/icon.ico");
+
+        const shortIcoDir = await tempDir("ico-truncated");
+        await copyProfile(shortIcoDir, popHarnessDir);
+        await writeFile(path.join(shortIcoDir, "icons", "icon.ico"), ico.subarray(0, 300));
+        const shortIco = await run(process.execPath, [productCheckPath, shortIcoDir]);
+        expect(shortIco.code).toBe(1);
+        expect(shortIco.stderr).toContain("icons/icon.ico");
+
+        const shrunkDir = await tempDir("ico-payload-size");
+        await copyProfile(shrunkDir, popHarnessDir);
+        const shrunk = Buffer.from(ico);
+        shrunk.writeUInt32LE(40, 6 + 8);
+        await writeFile(path.join(shrunkDir, "icons", "icon.ico"), shrunk);
+        const shrunkResult = await run(process.execPath, [productCheckPath, shrunkDir]);
+        expect(shrunkResult.code).toBe(1);
+        expect(shrunkResult.stderr).toContain("icons/icon.ico");
+    });
+
     it("prints usage on a missing argument", async () => {
         const result = await run(process.execPath, [productCheckPath]);
         expect(result.code).toBe(1);
@@ -484,8 +549,10 @@ describe("electron-builder.config.mjs", () => {
             desktopName: "pop-harness.desktop",
             homepage: "https://github.com/vallewillian-source/pop-harness",
         });
-        expect(config.extraResources).toEqual([{ from: path.join(popHarnessDir, "product.json"), to: "product.json" }]);
-        expect(existsSync(config.extraResources[0]?.from ?? "")).toBe(true);
+        expect(config.extraResources).toEqual(expectedExtraResources(popHarnessDir));
+        for (const resource of config.extraResources) {
+            expect(existsSync(resource.from)).toBe(true);
+        }
         expect(config.files).toEqual(["out/**", "package.json"]);
         expect(config.asar).toBe(true);
         expect(config.directories.output).toBe(path.join(desktopDir, "release", "pop-harness"));
@@ -516,10 +583,12 @@ describe("electron-builder.config.mjs", () => {
         expect(config.mac.entitlementsInherit).toBe(entitlementsPath);
         expect(existsSync(config.mac.entitlements)).toBe(true);
         expect(config.mac.notarize).toBe(false);
+        expect(config.mac.identity).toBeNull();
         expect(config.win.target).toEqual([{ target: "nsis", arch: ["x64", "arm64"] }]);
         expect(config.win.appId).toBe("io.github.vallewillian-source.popharness");
         expect(config.win.icon).toBe(path.join(popHarnessDir, "icons", "icon.ico"));
         expect(existsSync(config.win.icon)).toBe(true);
+        expect(Object.keys(config.win).sort()).toEqual(["appId", "icon", "target"]);
         expect(config.nsis).toEqual({
             oneClick: false,
             perMachine: false,
@@ -543,16 +612,48 @@ describe("electron-builder.config.mjs", () => {
             desktopName: "test-fixed.desktop",
             homepage: "https://github.com/vallewillian-source/pop-harness",
         });
+        expect(config.extraResources).toEqual(expectedExtraResources(testFixedDir));
+        for (const resource of config.extraResources) {
+            expect(existsSync(resource.from)).toBe(true);
+        }
+        expect(config.files).toEqual(["out/**", "package.json"]);
+        expect(config.asar).toBe(true);
+        expect(config.electronFuses).toEqual(EXPECTED_FUSES);
+        expect(Object.keys(config.electronFuses).sort()).toEqual(Object.keys(EXPECTED_FUSES).sort());
+        expect(config.publish).toBeNull();
+        expect(config.directories.output).toBe(path.join(desktopDir, "release", "test-fixed"));
+        expect(config.linux.target).toEqual(["AppImage", "rpm", "deb"]);
         expect(config.linux.category).toBe("Utility");
         expect(config.linux.executableName).toBe("test-fixed");
+        expect(config.linux.icon).toBe(path.join(testFixedDir, "icons", "icon.png"));
+        expect(existsSync(config.linux.icon)).toBe(true);
+        expect(config.linux.syncDesktopName).toBe(true);
+        expect(config.linux.executableArgs).toEqual([]);
         expect(config.linux.desktop.entry).toEqual({
             Name: "Test Fixed",
             Comment: "Fixed-mode test profile for the desktop smoke harness",
             StartupWMClass: "test-fixed",
         });
-        expect(config.directories.output).toBe(path.join(desktopDir, "release", "test-fixed"));
+        expect(config.mac.target).toEqual([
+            { target: "dmg", arch: ["x64", "arm64"] },
+            { target: "zip", arch: ["x64", "arm64"] },
+        ]);
+        expect(config.mac.icon).toBe(path.join(testFixedDir, "icons", "icon.icns"));
+        expect(existsSync(config.mac.icon)).toBe(true);
+        expect(config.mac.hardenedRuntime).toBe(true);
+        expect(config.mac.entitlements).toBe(entitlementsPath);
+        expect(config.mac.entitlementsInherit).toBe(entitlementsPath);
+        expect(config.mac.notarize).toBe(false);
+        expect(config.mac.identity).toBeNull();
+        expect(config.win.target).toEqual([{ target: "nsis", arch: ["x64", "arm64"] }]);
         expect(config.win.appId).toBe("io.github.vallewillian-source.pop-harness-test-fixed");
-        expect(config.publish).toBeNull();
+        expect(config.win.icon).toBe(path.join(testFixedDir, "icons", "icon.ico"));
+        expect(existsSync(config.win.icon)).toBe(true);
+        expect(config.nsis).toEqual({
+            oneClick: false,
+            perMachine: false,
+            allowToChangeInstallationDirectory: true,
+        });
     });
 
     it("honours POP_DESKTOP_OUTPUT", async () => {
@@ -597,6 +698,41 @@ describe("electron-builder.config.mjs", () => {
             expect(withTeam.result.stderr).not.toContain(sentinel);
         }
         expect(withTeam.result.stdout).not.toContain("TEAM123456");
+    });
+
+    it("disables macOS identity discovery unless CSC_LINK is provided", async () => {
+        const secret = "csc-link-secret-sentinel";
+        const withoutLink = await loadBuilderConfig({ POP_DESKTOP_PRODUCT: popHarnessDir });
+        expect(withoutLink.result.code).toBe(0);
+        expect(withoutLink.config?.mac.identity).toBeNull();
+        expect(JSON.parse(withoutLink.result.stdout).mac.identity).toBeNull();
+        const withNameOnly = await loadBuilderConfig({
+            POP_DESKTOP_PRODUCT: popHarnessDir,
+            CSC_NAME: "Developer ID Application: Example",
+        });
+        expect(withNameOnly.result.code).toBe(0);
+        expect(withNameOnly.config?.mac.identity).toBeNull();
+        const withBlankLink = await loadBuilderConfig({ POP_DESKTOP_PRODUCT: popHarnessDir, CSC_LINK: "   " });
+        expect(withBlankLink.result.code).toBe(0);
+        expect(withBlankLink.config?.mac.identity).toBeNull();
+        const withLink = await loadBuilderConfig({ POP_DESKTOP_PRODUCT: popHarnessDir, CSC_LINK: secret });
+        expect(withLink.result.code).toBe(0);
+        expect(withLink.config?.mac.identity).toBeUndefined();
+        expect(Object.prototype.hasOwnProperty.call(withLink.config?.mac ?? {}, "identity")).toBe(false);
+        expect(withLink.result.stdout).not.toContain(secret);
+        expect(withLink.result.stderr).not.toContain(secret);
+        expect(withLink.result.stdout).not.toContain("Developer ID");
+        const windowsSigning = await loadBuilderConfig({
+            POP_DESKTOP_PRODUCT: popHarnessDir,
+            WIN_CSC_LINK: secret,
+            WIN_CSC_KEY_PASSWORD: "win-pass-secret-sentinel",
+            CSC_KEY_PASSWORD: "csc-pass-secret-sentinel",
+        });
+        expect(windowsSigning.result.code).toBe(0);
+        expect(windowsSigning.result.stdout).not.toContain(secret);
+        expect(windowsSigning.result.stdout).not.toContain("win-pass-secret-sentinel");
+        expect(windowsSigning.result.stdout).not.toContain("csc-pass-secret-sentinel");
+        expect(Object.keys(windowsSigning.config?.win ?? {}).sort()).toEqual(["appId", "icon", "target"]);
     });
 
     it("does not read APPLE_ID or APPLE_APP_SPECIFIC_PASSWORD without APPLE_TEAM_ID", async () => {
@@ -668,6 +804,60 @@ describe("electron-builder.config.mjs", () => {
     });
 });
 
+describe("AppRun launcher", () => {
+    it("builds a fail-closed launcher without any sandbox bypass", async () => {
+        const script = [
+            `const mod = await import(${JSON.stringify(pathToFileURL(configPath).href)});`,
+            "process.stdout.write(JSON.stringify({ popHarness: mod.buildAppRunScript(\"pop-harness\"), testFixed: mod.buildAppRunScript(\"test-fixed\") }));",
+        ].join("\n");
+        const result = await run(process.execPath, ["--input-type=module", "-e", script], { env: envWith({}) });
+        expect(result.code).toBe(0);
+        const parsed = JSON.parse(result.stdout) as { popHarness: string; testFixed: string };
+        for (const [executable, appRun] of Object.entries({ "pop-harness": parsed.popHarness, "test-fixed": parsed.testFixed })) {
+            expect(appRun).not.toContain("--no-sandbox");
+            expect(appRun).not.toContain("NO_SANDBOX");
+            expect(appRun).toContain("unshare -Ur true");
+            expect(appRun).toContain("exit 1");
+            expect(appRun).toContain(`BIN="\${APPDIR}/${executable}"`);
+            expect(appRun).toContain('exec "$BIN" "$@"');
+            const appRunPath = path.join(await tempDir("apprun-syntax"), "AppRun");
+            await writeFile(appRunPath, appRun);
+            await chmod(appRunPath, 0o755);
+            const syntax = await run("bash", ["-n", appRunPath]);
+            expect(syntax.code).toBe(0);
+        }
+    });
+
+    it("writes the launcher through afterPack on Linux only", async () => {
+        const linuxOut = await tempDir("afterpack-linux");
+        const darwinOut = await tempDir("afterpack-darwin");
+        const script = [
+            `const mod = await import(${JSON.stringify(pathToFileURL(configPath).href)});`,
+            'const fs = await import("node:fs");',
+            'const fsp = await import("node:fs/promises");',
+            "const config = mod.default();",
+            'if (typeof config.afterPack !== "function") { throw new Error("afterPack hook is missing"); }',
+            `const linuxOut = ${JSON.stringify(linuxOut)};`,
+            `const darwinOut = ${JSON.stringify(darwinOut)};`,
+            'await config.afterPack({ electronPlatformName: "linux", appOutDir: linuxOut });',
+            'await config.afterPack({ electronPlatformName: "darwin", appOutDir: darwinOut });',
+            'const appRunPath = linuxOut + "/AppRun";',
+            "const stat = await fsp.stat(appRunPath);",
+            'const content = await fsp.readFile(appRunPath, "utf8");',
+            'process.stdout.write(JSON.stringify({ content, mode: stat.mode & 0o777, darwinExists: fs.existsSync(darwinOut + "/AppRun"), expected: mod.buildAppRunScript("pop-harness") }));',
+        ].join("\n");
+        const result = await run(process.execPath, ["--input-type=module", "-e", script], {
+            env: envWith({ POP_DESKTOP_PRODUCT: popHarnessDir }),
+        });
+        expect(result.code).toBe(0);
+        const parsed = JSON.parse(result.stdout) as { content: string; mode: number; darwinExists: boolean; expected: string };
+        expect(parsed.content).toBe(parsed.expected);
+        expect(parsed.content).not.toContain("--no-sandbox");
+        expect(parsed.mode).toBe(0o755);
+        expect(parsed.darwinExists).toBe(false);
+    });
+});
+
 describe("entitlements.mac.plist", () => {
     it("declares only the hardened runtime entitlements Electron needs", async () => {
         const content = await readFile(entitlementsPath, "utf8");
@@ -708,6 +898,7 @@ describe("build.sh", () => {
         expect(help.stdout).toContain("--allow-cross");
         expect(help.stdout).toContain("refused unless --dir or --allow-cross");
         expect(help.stdout).toContain("Nothing is published");
+        expect(help.stdout).toContain("AppImage");
     });
 
     it("refuses a foreign target without --dir or --allow-cross", async () => {

@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { chmod, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -21,6 +23,52 @@ const MAC_TARGETS = [
 
 const WIN_TARGETS = [{ target: "nsis", arch: ["x64", "arm64"] }];
 
+export function buildAppRunScript(executableName) {
+    return `#!/usr/bin/env bash
+set -euo pipefail
+
+THIS="$0"
+
+if [ -z "\${APPDIR:-}" ]; then
+  resolved="$(dirname "$(readlink -f "$THIS")")"
+  while [ -n "$resolved" ] && [ ! -e "$resolved/AppRun" ]; do
+    resolved="\${resolved%/*}"
+  done
+  APPDIR="$resolved"
+fi
+
+if [ -z "\${APPDIR:-}" ]; then
+  echo "error: could not locate the AppDir (AppRun not found)" >&2
+  exit 1
+fi
+
+export PATH="\${APPDIR}:\${APPDIR}/usr/sbin\${PATH:+:\${PATH}}"
+export XDG_DATA_DIRS="\${APPDIR}/usr/share\${XDG_DATA_DIRS:+:\${XDG_DATA_DIRS}}:/usr/share/gnome:/usr/local/share/:/usr/share/"
+export LD_LIBRARY_PATH="\${APPDIR}/usr/lib\${LD_LIBRARY_PATH:+:\${LD_LIBRARY_PATH}}"
+export GSETTINGS_SCHEMA_DIR="\${APPDIR}/usr/share/glib-2.0/schemas\${GSETTINGS_SCHEMA_DIR:+:\${GSETTINGS_SCHEMA_DIR}}"
+
+if ! command -v unshare >/dev/null 2>&1 || ! unshare -Ur true 2>/dev/null; then
+  echo "error: unprivileged user namespaces are unavailable; the application requires the Chromium sandbox" >&2
+  exit 1
+fi
+
+BIN="\${APPDIR}/${executableName}"
+if [ ! -x "$BIN" ]; then
+  echo "error: executable not found: $BIN" >&2
+  exit 1
+fi
+
+exec "$BIN" "$@"
+`;
+}
+
+export async function writeLinuxAppRun(appOutDir, executableName) {
+    const appRunPath = path.join(appOutDir, "AppRun");
+    await writeFile(appRunPath, buildAppRunScript(executableName), { mode: 0o755 });
+    await chmod(appRunPath, 0o755);
+    return appRunPath;
+}
+
 function resolveNotarize(env) {
     if (!env.APPLE_TEAM_ID) {
         return false;
@@ -36,6 +84,13 @@ function resolveNotarize(env) {
         throw new Error(`APPLE_TEAM_ID is set; notarization requires ${missing.join(" and ")}`);
     }
     return true;
+}
+
+function resolveMacIdentity(env) {
+    if (typeof env.CSC_LINK === "string" && env.CSC_LINK.trim().length > 0) {
+        return undefined;
+    }
+    return null;
 }
 
 function requireProductDir(env) {
@@ -63,6 +118,31 @@ export function createConfig({ env = process.env, desktopDir = DESKTOP_DIR } = {
     const outputDir = resolveOutputDir(env, desktopDir, profile.id);
     const iconsDir = path.join(productDir, "icons");
     const maintainer = `${profile.productName} <${profile.id}@users.noreply.github.com>`;
+    const macIdentity = resolveMacIdentity(env);
+    const iconResources = [
+        {
+            from: path.join(iconsDir, "icon.png"),
+            to: "icons/icon.png",
+        },
+    ];
+    if (existsSync(path.join(iconsDir, "icon.svg"))) {
+        iconResources.push({
+            from: path.join(iconsDir, "icon.svg"),
+            to: "icons/icon.svg",
+        });
+    }
+
+    const mac = {
+        target: MAC_TARGETS,
+        icon: path.join(iconsDir, "icon.icns"),
+        hardenedRuntime: true,
+        entitlements,
+        entitlementsInherit: entitlements,
+        notarize: resolveNotarize(env),
+    };
+    if (macIdentity !== undefined) {
+        mac.identity = macIdentity;
+    }
 
     return {
         appId: profile.appId,
@@ -79,6 +159,7 @@ export function createConfig({ env = process.env, desktopDir = DESKTOP_DIR } = {
                 from: path.join(productDir, "product.json"),
                 to: "product.json",
             },
+            ...iconResources,
         ],
         files: ["out/**", "package.json"],
         asar: true,
@@ -88,6 +169,12 @@ export function createConfig({ env = process.env, desktopDir = DESKTOP_DIR } = {
         },
         electronFuses: { ...ELECTRON_FUSES },
         publish: null,
+        afterPack: async (context) => {
+            if (context.electronPlatformName !== "linux") {
+                return;
+            }
+            await writeLinuxAppRun(context.appOutDir, profile.executableName);
+        },
         linux: {
             target: ["AppImage", "rpm", "deb"],
             category: profile.linuxCategory,
@@ -107,14 +194,7 @@ export function createConfig({ env = process.env, desktopDir = DESKTOP_DIR } = {
                 },
             },
         },
-        mac: {
-            target: MAC_TARGETS,
-            icon: path.join(iconsDir, "icon.icns"),
-            hardenedRuntime: true,
-            entitlements,
-            entitlementsInherit: entitlements,
-            notarize: resolveNotarize(env),
-        },
+        mac,
         win: {
             target: WIN_TARGETS,
             appId: profile.appId,
