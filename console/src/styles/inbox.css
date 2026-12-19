@@ -740,15 +740,16 @@
 
 .poph-conv-item__assume.sofa-button {
     position: absolute;
-    top: 50%;
+    top: 0;
+    bottom: 0;
     right: 10px;
     z-index: 2;
     height: 24px;
+    margin-block: auto;
     padding: 0 10px;
     font-size: 11px;
     opacity: 0;
     pointer-events: none;
-    transform: translateY(-50%);
     transition: opacity 0.12s ease;
 }
 
