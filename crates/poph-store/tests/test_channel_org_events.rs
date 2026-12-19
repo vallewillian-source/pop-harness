@@ -5,9 +5,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use poph_store::{
-    Conversation, ConversationStatus, Direction, NewAgent, NewChannelAttachment,
-    NewChannelInboxItem, NewConversation, NewMessage, NewOrg, NewOutboxItem, Org, OrgEvent, Origin,
-    OutboxItem, Role, Store,
+    Conversation, ConversationStatus, Direction, NewAdapterMessage, NewAdapterTurn, NewAgent,
+    NewChannelAttachment, NewChannelInboxItem, NewConversation, NewHumanMessage, NewMessage,
+    NewOrg, NewOutboxItem, Org, OrgEvent, Origin, OutboxItem, Role, SiteOutcome, SiteReply,
+    SiteSubmission, SiteTurnKey, Store,
 };
 use poph_types::{AgentId, ConversationId, IntegrationId, OrgId, TurnId};
 use serde_json::Value;
@@ -467,11 +468,24 @@ fn reopened_test_conversation_publishes_one_of_each_event() {
 }
 
 #[test]
-fn whatsapp_site_and_internal_writes_publish_no_org_events() {
+fn external_channel_writes_publish_and_internal_assistant_and_cli_do_not() {
     let c = Scenario::new("other-channels");
     let (org, agent) = c.org_and_agent("other-channels");
 
-    for channel in ["whatsapp", "internal"] {
+    let whatsapp = c.conversation(&org, agent, "whatsapp");
+    c.advance();
+    let after = c.last_seq(org.id);
+    let message = c
+        .store()
+        .messages()
+        .write(org.id, customer_message(whatsapp.id, "hello", None))
+        .expect("writes the whatsapp customer message");
+    let events = c.events_since(org.id, after, whatsapp.id);
+    assert_eq!(kinds(&events), ["message.created", "conversation.updated"]);
+    assert_message_event(&events[0], whatsapp.id, &message.id.to_string());
+    assert_conversation_event(&events[1], whatsapp.id, "open");
+
+    for channel in ["internal", "assistant", "cli"] {
         let conversation = c.conversation(&org, agent, channel);
         c.advance();
         let after = c.last_seq(org.id);
@@ -484,23 +498,6 @@ fn whatsapp_site_and_internal_writes_publish_no_org_events() {
             "channel {channel} publishes no org events from write"
         );
     }
-
-    let (site_conversation, _) = c
-        .store()
-        .site_chat()
-        .create(org.id, agent, "site-peer".to_owned())
-        .expect("creates the site conversation");
-    c.advance();
-    let site_after = c.last_seq(org.id);
-    c.store()
-        .messages()
-        .write(org.id, customer_message(site_conversation, "hello", None))
-        .expect("writes the customer message");
-    assert!(
-        c.events_since(org.id, site_after, site_conversation)
-            .is_empty(),
-        "channel site publishes no org events from write"
-    );
 }
 
 #[test]
@@ -628,11 +625,33 @@ fn test_agent_reply_replay_publishes_no_extra_events() {
 }
 
 #[test]
-fn whatsapp_and_internal_agent_replies_publish_no_org_events() {
+fn whatsapp_agent_reply_publishes_and_internal_assistant_and_cli_do_not() {
     let c = Scenario::new("agent-other-channels");
     let (org, agent) = c.org_and_agent("agent-other-channels");
 
-    for channel in ["whatsapp", "internal"] {
+    let whatsapp = c.conversation(&org, agent, "whatsapp");
+    c.advance();
+    let turn = c
+        .store()
+        .turns()
+        .start(org.id, whatsapp.id, Some(agent))
+        .expect("starts the turn");
+    let after = c.last_seq(org.id);
+    let (message, _item) = c
+        .store()
+        .messages()
+        .write_with_output(
+            org.id,
+            agent_reply(whatsapp.id, turn.id, "agent reply"),
+            text_output(whatsapp.id, turn.id, "agent reply"),
+        )
+        .expect("writes the agent reply");
+    let events = c.events_since(org.id, after, whatsapp.id);
+    assert_eq!(kinds(&events), ["message.created", "conversation.updated"]);
+    assert_agent_message_event(&events[0], whatsapp.id, &message.id.to_string());
+    assert_conversation_event(&events[1], whatsapp.id, "open");
+
+    for channel in ["internal", "assistant", "cli"] {
         let conversation = c.conversation(&org, agent, channel);
         c.advance();
         let turn = c
@@ -1195,4 +1214,242 @@ fn attach_turn_refs_links_only_outbox_rows_of_the_same_conversation() {
         )
         .expect("counts owner references");
     assert_eq!(owner_refs, 0);
+}
+
+#[test]
+fn whatsapp_agent_file_reply_publishes_one_message_and_conversation_event() {
+    let c = Scenario::new("whatsapp-file-reply");
+    let (org, agent) = c.org_and_agent("whatsapp-file-reply");
+    let conversation = c.conversation(&org, agent, "whatsapp");
+    c.advance();
+    let after = c.last_seq(org.id);
+    let message = c
+        .store()
+        .messages()
+        .write_with_attachments(
+            org.id,
+            NewMessage {
+                conversation_id: conversation.id,
+                direction: Direction::Outbound,
+                role: Role::Assistant,
+                origin: Origin::Agent,
+                author_name: None,
+                text: String::new(),
+                attachments_json: "[]".to_owned(),
+                external_id: None,
+                turn_id: None,
+            },
+            &[attachment()],
+        )
+        .expect("writes the agent file reply");
+    let events = c.events_since(org.id, after, conversation.id);
+    assert_eq!(kinds(&events), ["message.created", "conversation.updated"]);
+    assert_agent_message_event(&events[0], conversation.id, &message.id.to_string());
+    assert_conversation_event(&events[1], conversation.id, "open");
+    let files = c
+        .store()
+        .messages()
+        .attachments(org.id, message.id)
+        .expect("reads the attachment");
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].name, "note.txt");
+}
+
+#[test]
+fn reopened_whatsapp_conversation_agent_reply_publishes_one_of_each_event() {
+    let c = Scenario::new("whatsapp-agent-reopen");
+    let (org, agent) = c.org_and_agent("whatsapp-agent-reopen");
+    let conversation = c.conversation(&org, agent, "whatsapp");
+    c.advance();
+    let turn = c
+        .store()
+        .turns()
+        .start(org.id, conversation.id, Some(agent))
+        .expect("starts the turn");
+    c.advance();
+    c.close_by_admin(&org, &conversation);
+
+    let after = c.last_seq(org.id);
+    let (message, _item) = c
+        .store()
+        .messages()
+        .write_with_output(
+            org.id,
+            agent_reply(conversation.id, turn.id, "back again"),
+            text_output(conversation.id, turn.id, "back again"),
+        )
+        .expect("writes the agent reply");
+
+    let events = c.events_since(org.id, after, conversation.id);
+    assert_eq!(kinds(&events), ["message.created", "conversation.updated"]);
+    assert_agent_message_event(&events[0], conversation.id, &message.id.to_string());
+    assert_conversation_event(&events[1], conversation.id, "open");
+}
+
+#[test]
+fn existing_writers_publish_one_message_event_per_message() {
+    let c = Scenario::new("no-duplicates");
+    let (org, agent) = c.org_and_agent("no-duplicates");
+
+    let test_conversation = c.conversation(&org, agent, "test");
+    c.advance();
+    let test_after = c.last_seq(org.id);
+    let (first, _) = c
+        .store()
+        .messages()
+        .write_with_attachments_reopened(
+            org.id,
+            customer_message(test_conversation.id, "hello", None),
+            &[],
+        )
+        .expect("writes the test customer message");
+    let turn = c
+        .store()
+        .turns()
+        .start(org.id, test_conversation.id, Some(agent))
+        .expect("starts the test turn");
+    let (reply, _) = c
+        .store()
+        .messages()
+        .write_with_output(
+            org.id,
+            agent_reply(test_conversation.id, turn.id, "reply"),
+            text_output(test_conversation.id, turn.id, "reply"),
+        )
+        .expect("writes the test reply");
+    let test_events = c.events_since(org.id, test_after, test_conversation.id);
+    assert_eq!(
+        kinds(&test_events),
+        [
+            "message.created",
+            "conversation.updated",
+            "message.created",
+            "conversation.updated",
+        ]
+    );
+    assert_message_event(&test_events[0], test_conversation.id, &first.id.to_string());
+    assert_agent_message_event(&test_events[2], test_conversation.id, &reply.id.to_string());
+
+    let (site, _) = c
+        .store()
+        .site_chat()
+        .create(org.id, agent, "site-peer".to_owned())
+        .expect("creates the site conversation");
+    c.advance();
+    let site_after = c.last_seq(org.id);
+    let SiteSubmission::Accepted(_, site_turn) = c
+        .store()
+        .site_chat()
+        .submit(org.id, site, "site-key".to_owned(), "hello".to_owned())
+        .expect("submits the site message")
+    else {
+        panic!("the site message is accepted");
+    };
+    let key = SiteTurnKey {
+        org: org.id,
+        conversation: site,
+        turn: site_turn,
+    };
+    c.store()
+        .site_chat()
+        .claim(key)
+        .expect("claims the site turn");
+    c.store()
+        .site_chat()
+        .finish(
+            key,
+            SiteOutcome::Success(SiteReply {
+                text: "the reply".to_owned(),
+                input_tokens: 1,
+                output_tokens: 2,
+            }),
+        )
+        .expect("finishes the site turn");
+    let site_events = c.events_since(org.id, site_after, site);
+    assert_eq!(
+        kinds(&site_events),
+        [
+            "message.created",
+            "conversation.updated",
+            "message.created",
+            "conversation.updated",
+        ]
+    );
+
+    let (adapter, _) = c
+        .store()
+        .adapter_chat()
+        .create_or_resume(
+            org.id,
+            agent,
+            "email".to_owned(),
+            "adapter-ref".to_owned(),
+            false,
+        )
+        .expect("creates the adapter conversation");
+    c.advance();
+    let adapter_after = c.last_seq(org.id);
+    c.store()
+        .adapter_chat()
+        .write_message(
+            org.id,
+            adapter,
+            NewAdapterMessage {
+                text: "a direct message".to_owned(),
+                direction: Direction::Inbound,
+                role: Role::User,
+                origin: Origin::Human,
+                author_name: Some("ana".to_owned()),
+                external_message_id: None,
+                idempotency_key: "adapter-direct".to_owned(),
+            },
+        )
+        .expect("writes the adapter message");
+    c.store()
+        .adapter_chat()
+        .submit_turn(
+            org.id,
+            adapter,
+            NewAdapterTurn {
+                idempotency_key: "adapter-turn".to_owned(),
+                text: "a turn".to_owned(),
+                author_name: None,
+                external_message_id: None,
+            },
+        )
+        .expect("submits the adapter turn");
+    let adapter_events = c.events_since(org.id, adapter_after, adapter);
+    assert_eq!(
+        kinds(&adapter_events),
+        [
+            "message.created",
+            "conversation.updated",
+            "message.created",
+            "conversation.updated",
+        ]
+    );
+
+    let whatsapp = c.conversation(&org, agent, "whatsapp");
+    c.advance();
+    let human_after = c.last_seq(org.id);
+    c.store()
+        .messages()
+        .register_response_human_message(
+            org.id,
+            whatsapp.id,
+            NewHumanMessage {
+                client_message_id: "human-1",
+                raw_text: "hello",
+                sent_text: "hello",
+                author_id: "user:ana",
+                author_name: "Ana",
+                attachment_ids: &[],
+            },
+        )
+        .expect("writes the human message");
+    let human_events = c.events_since(org.id, human_after, whatsapp.id);
+    assert_eq!(
+        kinds(&human_events),
+        ["message.created", "conversation.updated"]
+    );
 }

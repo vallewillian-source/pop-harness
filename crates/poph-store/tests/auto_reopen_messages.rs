@@ -364,7 +364,7 @@ fn agent_reply_stays_closed_when_same_turn_closed_at_same_tick() {
     assert_eq!(c.reopen_audits(org.id, conversation.id), 0);
     assert_eq!(
         c.updated_events(org.id, conversation.id),
-        updated_after_close
+        updated_after_close + 1
     );
 }
 
