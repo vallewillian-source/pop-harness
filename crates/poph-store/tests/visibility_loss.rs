@@ -2,10 +2,10 @@ use std::path::PathBuf;
 
 use poph_store::{
     ConversationVisibility, EVENT_ASSIGNMENT_CHANGED, EVENT_CONVERSATION_UPDATED,
-    FilterConversations, NewAgent, NewConversation, NewDepartment, NewInternalConversation, NewOrg,
-    OrgEvent, Page, ParticipantRemoval, Store,
+    FilterConversations, IntegrationAgentChange, IntegrationOwner, NewAgent, NewConversation,
+    NewDepartment, NewInternalConversation, NewOrg, OrgEvent, Page, ParticipantRemoval, Store,
 };
-use poph_types::{AgentId, ConversationId, DepartmentId, OrgId};
+use poph_types::{AgentId, ConversationId, DepartmentId, IntegrationId, OrgId};
 use serde_json::Value;
 
 struct Scenario {
@@ -439,5 +439,203 @@ fn internal_removal_and_leave_events_reach_the_actor_who_lost_access() {
     assert!(
         scenario.visible_after("user:dave", before_leave).is_empty(),
         "a third non-participant receives nothing"
+    );
+}
+
+#[test]
+fn repointing_member_line_owner_events_reach_the_previous_owner_only() {
+    let scenario = Scenario::new("repoint");
+    let integration = scenario
+        .store
+        .create_org_integration(
+            scenario.org,
+            IntegrationOwner::Member("user:alice".to_owned()),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            serde_json::json!({}),
+            None,
+        )
+        .expect("creates the member integration");
+    let integration_id: IntegrationId = integration.id.parse().expect("integration id");
+    let conversation = scenario
+        .store
+        .conversations()
+        .create(
+            scenario.org,
+            NewConversation {
+                agent_id: integration.agent_id,
+                integration_id: Some(integration_id),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511999990300".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("creates the conversation")
+        .id;
+    assert!(
+        scenario
+            .visible_conversations("user:alice", Vec::new())
+            .contains(&conversation.to_string()),
+        "the previous owner sees the member-line conversation before the transfer"
+    );
+    let after = scenario.head();
+
+    scenario
+        .store
+        .change_integration_agent(
+            scenario.org,
+            integration_id,
+            IntegrationAgentChange {
+                target: None,
+                owner_target: Some(IntegrationOwner::Member("user:bob".to_owned())),
+                department: None,
+                expected_version: integration.version,
+                require_disconnected: false,
+                status: None,
+                configuration: None,
+                secrets: None,
+                actor_kind: "admin_token",
+                actor_id: "user:manager",
+            },
+        )
+        .expect("changes the member owner");
+
+    let events: Vec<OrgEvent> = scenario
+        .events_after(after)
+        .into_iter()
+        .filter(|event| event.conversation_id == Some(conversation))
+        .collect();
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| event.kind.as_str())
+            .collect::<Vec<_>>(),
+        vec![EVENT_CONVERSATION_UPDATED, EVENT_ASSIGNMENT_CHANGED]
+    );
+    for event in &events {
+        let detail = payload(event);
+        assert_eq!(detail["previous_assignee_id"], "user:alice");
+        assert_eq!(detail["assignee_id"], "user:bob");
+        assert_eq!(detail["status"], "transferred");
+    }
+    assert_eq!(payload(&events[1])["actor_id"], "user:manager");
+
+    let visible: Vec<OrgEvent> = scenario
+        .visible_after("user:alice", after)
+        .into_iter()
+        .filter(|event| event.conversation_id == Some(conversation))
+        .collect();
+    assert_eq!(
+        visible.iter().map(|event| event.seq).collect::<Vec<_>>(),
+        events.iter().map(|event| event.seq).collect::<Vec<_>>(),
+        "the previous owner receives the events that removed the conversation"
+    );
+    let unrelated: Vec<OrgEvent> = scenario
+        .visible_after("user:carol", after)
+        .into_iter()
+        .filter(|event| event.conversation_id == Some(conversation))
+        .collect();
+    assert!(
+        unrelated.is_empty(),
+        "an unrelated operator receives nothing"
+    );
+    assert!(
+        scenario
+            .visible_conversations("user:alice", Vec::new())
+            .is_empty(),
+        "the previous owner no longer sees the conversation"
+    );
+}
+
+#[test]
+fn reopen_events_reach_the_previous_assignee() {
+    let scenario = Scenario::new("reopen");
+    let department = scenario.department("Second line");
+    let conversation = scenario
+        .store
+        .conversations()
+        .create(
+            scenario.org,
+            NewConversation {
+                agent_id: scenario.agent,
+                integration_id: None,
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511999990400".to_owned()),
+                target_department: Some(department),
+            },
+        )
+        .expect("opens the conversation")
+        .id;
+    scenario
+        .store
+        .conversations()
+        .assign_audited(
+            scenario.org,
+            conversation,
+            Some("user:bia".to_owned()),
+            "user:manager".to_owned(),
+        )
+        .expect("assigns the conversation");
+    let current = scenario
+        .store
+        .conversations()
+        .get(scenario.org, conversation)
+        .expect("reads the conversation");
+    let closed = scenario
+        .store
+        .conversations()
+        .close_audited(
+            scenario.org,
+            conversation,
+            current.version,
+            "user:manager".to_owned(),
+        )
+        .expect("closes the conversation");
+    let after = scenario.head();
+
+    scenario
+        .store
+        .conversations()
+        .reopen_audited(
+            scenario.org,
+            conversation,
+            closed.version,
+            "user:ana".to_owned(),
+        )
+        .expect("reopens the conversation");
+
+    let assignment = scenario
+        .events_after(after)
+        .into_iter()
+        .find(|event| {
+            event.conversation_id == Some(conversation) && event.kind == EVENT_ASSIGNMENT_CHANGED
+        })
+        .expect("the reopen publishes assignment.changed");
+    let detail = payload(&assignment);
+    assert_eq!(detail["previous_assignee_id"], "user:bia");
+    assert!(detail["assignee_id"].is_null());
+    assert_eq!(detail["status"], "open");
+    assert_eq!(detail["actor_id"], "user:ana");
+    assert!(
+        scenario
+            .visible_after("user:bia", after)
+            .into_iter()
+            .any(|event| event.seq == assignment.seq),
+        "the previous assignee receives the assignment.changed event"
+    );
+    let unrelated: Vec<OrgEvent> = scenario
+        .visible_after("user:carol", after)
+        .into_iter()
+        .filter(|event| event.conversation_id == Some(conversation))
+        .collect();
+    assert!(
+        unrelated.is_empty(),
+        "an unrelated operator receives nothing"
+    );
+    assert!(
+        scenario
+            .visible_conversations("user:bia", Vec::new())
+            .is_empty(),
+        "the previous assignee no longer sees the conversation"
     );
 }

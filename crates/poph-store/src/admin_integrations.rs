@@ -744,6 +744,7 @@ impl Store {
             }
             let same_target =
                 existing.current_agent == target_agent && existing.owner_actor_id == member_target;
+            let previous_owner_id = existing.owner_actor_id.clone();
             let changed = if same_target {
                 Vec::new()
             } else {
@@ -754,12 +755,12 @@ impl Store {
                     &target_agent,
                     !has_assistant_target,
                     member_target.as_deref(),
+                    previous_owner_id.as_deref(),
                     department,
                     now,
                     &actor_id,
                 )?
             };
-            let previous_owner_id = existing.owner_actor_id.clone();
             let owner_actor_id = member_target.clone();
             let agent_id_text = assistant_target.map(|agent| agent.to_string());
             let department_text = department.map(|id| id.to_string());

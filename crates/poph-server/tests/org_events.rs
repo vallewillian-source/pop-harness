@@ -17,8 +17,8 @@ use poph_server::ServerState;
 use poph_store::{
     Agent, AvatarAges, AvatarChange, AvatarImage, AvatarKey, AvatarSource, Conversation,
     ConversationVisibility, Direction, EVENT_CONVERSATION_AVATAR, FilterConversations,
-    IntegrationOwner, NewAdapterMessage, NewAdapterTurn, NewAgent, NewChannelInboxItem,
-    NewConversation, NewDepartment, NewDeviceMessage, NewInboxItemWithMessage,
+    IntegrationAgentChange, IntegrationOwner, NewAdapterMessage, NewAdapterTurn, NewAgent,
+    NewChannelInboxItem, NewConversation, NewDepartment, NewDeviceMessage, NewInboxItemWithMessage,
     NewInternalConversation, NewMessage, NewOrg, NewOutboxItem, Origin, Page, ParticipantRemoval,
     Role, SiteOutcome, SiteReply, SiteSubmission, SiteTurnKey, Store,
 };
@@ -1762,5 +1762,96 @@ async fn head_start_skips_history_and_reconnect_still_replays_after_last_event_i
         .await
         .expect("request");
     assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn repointing_member_line_owner_reaches_the_previous_owner_only() {
+    let c = Scenario::new("repoint-owner");
+    let org = c.org("a", Some(TENANT_A));
+    let integration = c
+        .store
+        .create_org_integration(
+            org,
+            IntegrationOwner::Member("user:alice".to_owned()),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({}),
+            None,
+        )
+        .expect("creates the member-owned channel");
+    let integration_id: IntegrationId = integration.id.parse().expect("integration id");
+    let conversation = c
+        .store
+        .conversations()
+        .create(
+            org,
+            NewConversation {
+                agent_id: integration.agent_id,
+                integration_id: Some(integration_id),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511999990300".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("creates the member-line conversation");
+    let after = c
+        .store
+        .org_events()
+        .list_since(org, None, 1000)
+        .expect("reads the events")
+        .last()
+        .map(|event| event.seq)
+        .unwrap_or(0);
+    let (base, disable) = serve(c.state()).await;
+    let alice = c.external(TENANT_A, "alice", &["operator"]);
+    let carol = c.external(TENANT_A, "carol", &["operator"]);
+    let mut alice_feed = connect(&base, &alice, org, Some(after), None).await;
+    let mut carol_feed = connect(&base, &carol, org, Some(after), None).await;
+    c.store
+        .change_integration_agent(
+            org,
+            integration_id,
+            IntegrationAgentChange {
+                target: None,
+                owner_target: Some(IntegrationOwner::Member("user:bob".to_owned())),
+                department: None,
+                expected_version: integration.version,
+                require_disconnected: false,
+                status: None,
+                configuration: None,
+                secrets: None,
+                actor_kind: "admin_token",
+                actor_id: "user:manager",
+            },
+        )
+        .expect("changes the member owner");
+    let mut events = Vec::new();
+    for _ in 0..2 {
+        events.push(
+            alice_feed
+                .event_within(Duration::from_secs(5))
+                .await
+                .expect("the previous owner receives the repoint events"),
+        );
+    }
+    assert_eq!(
+        kinds(&events),
+        ["conversation.updated", "assignment.changed"]
+    );
+    for event in &events {
+        assert_eq!(event["conversation_id"], conversation.id.to_string());
+        assert_eq!(event["payload"]["previous_assignee_id"], "user:alice");
+        assert_eq!(event["payload"]["assignee_id"], "user:bob");
+        assert_eq!(event["payload"]["status"], "transferred");
+    }
+    assert_eq!(events[1]["payload"]["actor_id"], "user:manager");
+    while let Some(event) = carol_feed.event_within(Duration::from_millis(700)).await {
+        assert_ne!(
+            event["conversation_id"],
+            conversation.id.to_string(),
+            "an unrelated operator receives nothing about the conversation"
+        );
+    }
     let _ = disable.send(());
 }
