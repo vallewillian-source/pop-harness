@@ -1031,6 +1031,30 @@ fn audit_detail(entry: &poph_store::AuditEntry) -> Value {
     serde_json::from_str(&entry.detail_json).expect("audit detail JSON")
 }
 
+fn assignment_changed_events(c: &Scenario, org: OrgId, id: ConversationId) -> usize {
+    c.store
+        .org_events()
+        .list_since(org, None, 1_000)
+        .expect("reads the org events")
+        .into_iter()
+        .filter(|event| event.conversation_id == Some(id) && event.kind == "assignment.changed")
+        .count()
+}
+
+fn owner_change_audits(c: &Scenario, org: OrgId, id: IntegrationId) -> Vec<poph_store::AuditEntry> {
+    c.store
+        .audit()
+        .list(org, poph_store::Page::with_limit(200))
+        .expect("lists the audit")
+        .into_iter()
+        .filter(|entry| {
+            entry.action == "integration.owner_changed"
+                && entry.entity == "integration"
+                && entry.entity_id.as_deref() == Some(id.to_string().as_str())
+        })
+        .collect()
+}
+
 #[tokio::test]
 async fn assistant_less_whatsapp_flow_through_org_routes() {
     let c = Scenario::new("flow").await;
@@ -7483,28 +7507,6 @@ async fn member_owner_create_requires_manager_and_rejects_invalid_owner_or_depar
         .await;
     assert_eq!(target.status, StatusCode::CREATED, "{}", target.raw);
     let target_id = id_of_body(&target.body);
-    for body in [
-        json!({ "owner_actor_id": "user:bob" }),
-        json!({ "owner_actor_id": null }),
-    ] {
-        let patched = c
-            .ask(
-                Method::PATCH,
-                &c.org_integration(c.org_a, target_id),
-                &manager,
-                Some(body),
-                Some(1),
-            )
-            .await;
-        assert_eq!(
-            patched.status,
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "{}",
-            patched.raw
-        );
-        assert_eq!(code(&patched.body), "validation_error");
-        assert_eq!(patched.body["details"]["field"], "owner_actor_id");
-    }
     let per_agent_patch = c
         .ask(
             Method::PATCH,
@@ -8026,4 +8028,738 @@ async fn unconfigured_member_disconnect_checks_manager_authority_before_target_r
     assert_eq!(after_manager.owner_actor_id.as_deref(), Some("user:alice"));
     assert_eq!(audit_count(&c, c.org_a), audit_before);
     assert_eq!(evolution_calls(&c), evo_before);
+}
+
+#[tokio::test]
+async fn org_patch_owner_change_repoints_conversations_without_calling_evolution() {
+    let c = Scenario::new("owner-change").await;
+    let manager = c.external_token(TENANT_A, "mgr_owner_change", &["manager"]);
+    let integration = c
+        .store
+        .create_org_integration(
+            c.org_a,
+            IntegrationOwner::Agent(c.agent_a),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({
+                "evolution_instance_name": "owner-change-line",
+                "phone": "55219990010",
+            }),
+            None,
+        )
+        .expect("integration");
+    let integration_id: IntegrationId = integration.id.parse().expect("integration id");
+    c.store
+        .set_integration_connection_state(c.org_a, integration_id, "connected")
+        .expect("sets connected");
+    let route = c.org_integration(c.org_a, integration_id);
+
+    let open = c
+        .store
+        .conversations()
+        .create(
+            c.org_a,
+            NewConversation {
+                agent_id: c.agent_a,
+                integration_id: Some(integration_id),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("owner-open".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("open conversation");
+    let queued = c
+        .store
+        .conversations()
+        .create(
+            c.org_a,
+            NewConversation {
+                agent_id: c.agent_a,
+                integration_id: Some(integration_id),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("owner-queued".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("queued conversation");
+    c.store
+        .conversations()
+        .transfer(
+            c.org_a,
+            queued.id,
+            None,
+            Some("user:system".to_owned()),
+            "{}".to_owned(),
+        )
+        .expect("transfers to queue");
+    let assigned = c
+        .store
+        .conversations()
+        .create(
+            c.org_a,
+            NewConversation {
+                agent_id: c.agent_a,
+                integration_id: Some(integration_id),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("owner-assigned".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("assigned conversation");
+    c.store
+        .conversations()
+        .takeover_audited(c.org_a, assigned.id, "user:handler".to_owned())
+        .expect("takeover");
+    let closed = c
+        .store
+        .conversations()
+        .create(
+            c.org_a,
+            NewConversation {
+                agent_id: c.agent_a,
+                integration_id: Some(integration_id),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("owner-closed".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("closed conversation");
+    let closed_version = c
+        .store
+        .conversations()
+        .get(c.org_a, closed.id)
+        .expect("reads closed")
+        .version;
+    c.store
+        .conversations()
+        .close_audited(c.org_a, closed.id, closed_version, "token-close".to_owned())
+        .expect("closes conversation");
+
+    let open_before = c
+        .store
+        .conversations()
+        .get(c.org_a, open.id)
+        .expect("open before");
+    let queued_before = c
+        .store
+        .conversations()
+        .get(c.org_a, queued.id)
+        .expect("queued before");
+    let assigned_before = c
+        .store
+        .conversations()
+        .get(c.org_a, assigned.id)
+        .expect("assigned before");
+    let closed_before = c
+        .store
+        .conversations()
+        .get(c.org_a, closed.id)
+        .expect("closed before");
+    let assigned_assignment_before = c
+        .store
+        .conversations()
+        .assignments(c.org_a, &[assigned.id])
+        .expect("assignment")
+        .remove(&assigned.id)
+        .expect("assignment row");
+    let open_updated_events = conversation_updated_events(&c, c.org_a, open.id);
+    let queued_updated_events = conversation_updated_events(&c, c.org_a, queued.id);
+    let assigned_updated_events = conversation_updated_events(&c, c.org_a, assigned.id);
+    let open_assignment_events = assignment_changed_events(&c, c.org_a, open.id);
+    let queued_assignment_events = assignment_changed_events(&c, c.org_a, queued.id);
+    let assigned_assignment_events = assignment_changed_events(&c, c.org_a, assigned.id);
+    let evo_before = evolution_calls(&c);
+
+    let member = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &manager,
+            Some(json!({ "owner_actor_id": "user:alice" })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(member.status, StatusCode::OK, "{}", member.raw);
+    assert_eq!(member.body["owner_kind"], "member");
+    assert_eq!(member.body["owner_actor_id"], "user:alice");
+    assert!(member.body["agent_id"].is_null(), "{}", member.raw);
+    assert_eq!(member.body["version"], 2);
+    assert_eq!(
+        member.body["configuration"]["evolution_instance_name"],
+        "owner-change-line"
+    );
+    assert_eq!(member.body["configuration"]["phone"], "55219990010");
+    assert_eq!(evolution_calls(&c), evo_before);
+    let anchor = c
+        .store
+        .agents()
+        .no_assistant_anchor(c.org_a)
+        .expect("reads anchor")
+        .expect("anchor exists");
+
+    let open_after = c
+        .store
+        .conversations()
+        .get(c.org_a, open.id)
+        .expect("open after");
+    assert_eq!(open_after.agent_id, anchor);
+    assert_eq!(open_after.status, ConversationStatus::Transferred);
+    assert_eq!(open_after.version, open_before.version + 1);
+    assert_eq!(open_after.target_department, None);
+    let open_assignment_after = c
+        .store
+        .conversations()
+        .assignments(c.org_a, &[open.id])
+        .expect("assignment")
+        .remove(&open.id)
+        .expect("assignment row");
+    assert_eq!(
+        open_assignment_after.assignee_id.as_deref(),
+        Some("user:alice")
+    );
+    assert!(open_assignment_after.assigned_at.is_some());
+    assert_eq!(
+        conversation_updated_events(&c, c.org_a, open.id),
+        open_updated_events + 1
+    );
+    assert_eq!(
+        assignment_changed_events(&c, c.org_a, open.id),
+        open_assignment_events + 1
+    );
+
+    let queued_after = c
+        .store
+        .conversations()
+        .get(c.org_a, queued.id)
+        .expect("queued after");
+    assert_eq!(queued_after.agent_id, anchor);
+    assert_eq!(queued_after.status, ConversationStatus::Transferred);
+    assert_eq!(queued_after.version, queued_before.version + 1);
+    let queued_assignment_after = c
+        .store
+        .conversations()
+        .assignments(c.org_a, &[queued.id])
+        .expect("assignment")
+        .remove(&queued.id)
+        .expect("assignment row");
+    assert_eq!(
+        queued_assignment_after.assignee_id.as_deref(),
+        Some("user:alice")
+    );
+    assert_eq!(
+        conversation_updated_events(&c, c.org_a, queued.id),
+        queued_updated_events + 1
+    );
+    assert_eq!(
+        assignment_changed_events(&c, c.org_a, queued.id),
+        queued_assignment_events + 1
+    );
+
+    let assigned_after = c
+        .store
+        .conversations()
+        .get(c.org_a, assigned.id)
+        .expect("assigned after");
+    assert_eq!(assigned_after.agent_id, anchor);
+    assert_eq!(assigned_after.status, ConversationStatus::Transferred);
+    assert_eq!(assigned_after.version, assigned_before.version + 1);
+    let assigned_assignment_after = c
+        .store
+        .conversations()
+        .assignments(c.org_a, &[assigned.id])
+        .expect("assignment")
+        .remove(&assigned.id)
+        .expect("assignment row");
+    assert_eq!(assigned_assignment_after, assigned_assignment_before);
+    assert_eq!(
+        conversation_updated_events(&c, c.org_a, assigned.id),
+        assigned_updated_events + 1
+    );
+    assert_eq!(
+        assignment_changed_events(&c, c.org_a, assigned.id),
+        assigned_assignment_events
+    );
+
+    let closed_after = c
+        .store
+        .conversations()
+        .get(c.org_a, closed.id)
+        .expect("closed after");
+    assert_eq!(closed_after, closed_before);
+
+    let owner_audits = owner_change_audits(&c, c.org_a, integration_id);
+    assert_eq!(owner_audits.len(), 1);
+    let detail = audit_detail(&owner_audits[0]);
+    assert!(detail["previous_owner_actor_id"].is_null());
+    assert_eq!(detail["owner_actor_id"], "user:alice");
+    assert_eq!(detail["owner_kind"], "member");
+    assert_eq!(detail["conversations_changed"], 3);
+    assert_eq!(agent_change_audits(&c, c.org_a, integration_id).len(), 1);
+
+    let refused_release = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &manager,
+            Some(json!({ "owner_actor_id": null })),
+            Some(2),
+        )
+        .await;
+    assert_eq!(
+        refused_release.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        refused_release.raw
+    );
+    assert_eq!(code(&refused_release.body), "department_required");
+    assert_eq!(
+        c.store
+            .get_org_integration(c.org_a, integration_id)
+            .expect("reads integration")
+            .version,
+        2
+    );
+
+    let released = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &manager,
+            Some(json!({
+                "owner_actor_id": null,
+                "config_json": { "department_id": c.department_a.to_string() },
+            })),
+            Some(2),
+        )
+        .await;
+    assert_eq!(released.status, StatusCode::OK, "{}", released.raw);
+    assert_eq!(released.body["owner_kind"], "none");
+    assert!(released.body["owner_actor_id"].is_null());
+    assert!(released.body["agent_id"].is_null(), "{}", released.raw);
+    assert_eq!(released.body["version"], 3);
+    assert_eq!(
+        released.body["configuration"]["department_id"],
+        c.department_a.to_string()
+    );
+    assert_eq!(evolution_calls(&c), evo_before);
+
+    let back_to_member = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &manager,
+            Some(json!({ "owner_actor_id": "user:bob" })),
+            Some(3),
+        )
+        .await;
+    assert_eq!(
+        back_to_member.status,
+        StatusCode::OK,
+        "{}",
+        back_to_member.raw
+    );
+    assert_eq!(back_to_member.body["owner_kind"], "member");
+    assert_eq!(back_to_member.body["owner_actor_id"], "user:bob");
+    assert_eq!(back_to_member.body["version"], 4);
+    assert!(
+        back_to_member.body["configuration"]
+            .as_object()
+            .expect("configuration object")
+            .get("department_id")
+            .is_none()
+    );
+
+    let as_assistant = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &manager,
+            Some(json!({ "agent_id": c.agent_a.to_string() })),
+            Some(4),
+        )
+        .await;
+    assert_eq!(as_assistant.status, StatusCode::OK, "{}", as_assistant.raw);
+    assert_eq!(as_assistant.body["owner_kind"], "agent");
+    assert!(as_assistant.body["owner_actor_id"].is_null());
+    assert_eq!(as_assistant.body["agent_id"], c.agent_a.to_string());
+    assert_eq!(as_assistant.body["version"], 5);
+    assert_eq!(evolution_calls(&c), evo_before);
+    let open_final = c
+        .store
+        .conversations()
+        .get(c.org_a, open.id)
+        .expect("open final");
+    assert_eq!(open_final.agent_id, c.agent_a);
+    assert_eq!(open_final.status, ConversationStatus::Transferred);
+    let open_final_assignment = c
+        .store
+        .conversations()
+        .assignments(c.org_a, &[open.id])
+        .expect("assignment")
+        .remove(&open.id)
+        .expect("assignment row");
+    assert_eq!(
+        open_final_assignment.assignee_id.as_deref(),
+        Some("user:alice")
+    );
+}
+
+#[tokio::test]
+async fn org_patch_owner_change_authz_validation_and_both_null() {
+    let c = Scenario::new("owner-authz").await;
+    let manager = c.external_token(TENANT_A, "mgr_owner_authz", &["manager"]);
+    let operator = c.external_token(TENANT_A, "oper_owner_authz", &["operator"]);
+    let viewer = c.external_token(TENANT_A, "view_owner_authz", &["viewer"]);
+    let integration = c
+        .store
+        .create_org_integration(
+            c.org_a,
+            IntegrationOwner::Agent(c.agent_a),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({ "evolution_instance_name": "owner-authz-line" }),
+            None,
+        )
+        .expect("integration");
+    let integration_id: IntegrationId = integration.id.parse().expect("integration id");
+    c.store
+        .set_integration_connection_state(c.org_a, integration_id, "connected")
+        .expect("sets connected");
+    let route = c.org_integration(c.org_a, integration_id);
+    let open = c
+        .store
+        .conversations()
+        .create(
+            c.org_a,
+            NewConversation {
+                agent_id: c.agent_a,
+                integration_id: Some(integration_id),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("owner-authz-open".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("open conversation");
+    let open_before = c
+        .store
+        .conversations()
+        .get(c.org_a, open.id)
+        .expect("open before");
+    let evo_before = evolution_calls(&c);
+    let audits_before = audit_count(&c, c.org_a);
+    let events_before = c
+        .store
+        .org_events()
+        .list_since(c.org_a, None, 1_000)
+        .expect("reads events")
+        .len();
+
+    for (label, token) in [("operator", &operator), ("viewer", &viewer)] {
+        for (body, version) in [
+            (json!({ "owner_actor_id": "user:bob" }), 1),
+            (json!({ "owner_actor_id": "user:bob" }), 99),
+        ] {
+            let response = c
+                .ask(Method::PATCH, &route, token, Some(body), Some(version))
+                .await;
+            assert_eq!(
+                response.status,
+                StatusCode::FORBIDDEN,
+                "{label}: {}",
+                response.raw
+            );
+            assert_eq!(code(&response.body), "forbidden", "{label}");
+        }
+    }
+    let unchanged = c
+        .store
+        .get_org_integration(c.org_a, integration_id)
+        .expect("reads integration");
+    assert_eq!(unchanged.version, 1);
+    assert_eq!(unchanged.owner_actor_id, None);
+    assert_eq!(
+        c.store
+            .conversations()
+            .get(c.org_a, open.id)
+            .expect("open unchanged"),
+        open_before
+    );
+    assert_eq!(evolution_calls(&c), evo_before);
+    assert_eq!(audit_count(&c, c.org_a), audits_before);
+    assert_eq!(
+        c.store
+            .org_events()
+            .list_since(c.org_a, None, 1_000)
+            .expect("reads events")
+            .len(),
+        events_before
+    );
+
+    for body in [
+        json!({ "owner_actor_id": "user:bob", "agent_id": c.agent_a.to_string() }),
+        json!({ "owner_actor_id": "user:bob", "agent_id": null }),
+        json!({ "owner_actor_id": null, "agent_id": c.agent_a.to_string() }),
+    ] {
+        let response = c
+            .ask(Method::PATCH, &route, &manager, Some(body), Some(1))
+            .await;
+        assert_eq!(
+            response.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            response.raw
+        );
+        assert_eq!(code(&response.body), "validation_error");
+        assert_eq!(response.body["details"]["field"], "owner_actor_id");
+    }
+    let with_department = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &manager,
+            Some(json!({
+                "owner_actor_id": "user:bob",
+                "config_json": { "department_id": c.department_a.to_string() },
+            })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(
+        with_department.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        with_department.raw
+    );
+    assert_eq!(with_department.body["details"]["field"], "department_id");
+    for invalid in [json!("   "), json!(42)] {
+        let response = c
+            .ask(
+                Method::PATCH,
+                &route,
+                &manager,
+                Some(json!({ "owner_actor_id": invalid })),
+                Some(1),
+            )
+            .await;
+        assert_eq!(
+            response.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            response.raw
+        );
+        assert_eq!(code(&response.body), "validation_error");
+        assert_eq!(response.body["details"]["field"], "owner_actor_id");
+    }
+    c.store
+        .actor_offboarding()
+        .apply(c.org_a, "evt-mch08-offboard", "user:gone", 1_000)
+        .expect("offboards the actor");
+    let audits_after_offboard = audit_count(&c, c.org_a);
+    let offboarded = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &manager,
+            Some(json!({ "owner_actor_id": "user:gone" })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(
+        offboarded.status,
+        StatusCode::CONFLICT,
+        "{}",
+        offboarded.raw
+    );
+    assert_eq!(code(&offboarded.body), "conflict");
+    let stale = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &manager,
+            Some(json!({ "owner_actor_id": "user:bob" })),
+            Some(99),
+        )
+        .await;
+    assert_eq!(
+        stale.status,
+        StatusCode::PRECONDITION_FAILED,
+        "{}",
+        stale.raw
+    );
+    assert_eq!(code(&stale.body), "version_conflict");
+    let unchanged = c
+        .store
+        .get_org_integration(c.org_a, integration_id)
+        .expect("reads integration");
+    assert_eq!(unchanged.version, 1);
+    assert_eq!(unchanged.owner_actor_id, None);
+    assert_eq!(evolution_calls(&c), evo_before);
+    assert_eq!(audit_count(&c, c.org_a), audits_after_offboard);
+    assert_eq!(
+        c.store
+            .conversations()
+            .get(c.org_a, open.id)
+            .expect("open unchanged"),
+        open_before
+    );
+
+    let patched = c
+        .ask(
+            Method::PATCH,
+            &route,
+            &manager,
+            Some(json!({ "owner_actor_id": "user:bob" })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(patched.status, StatusCode::OK, "{}", patched.raw);
+    assert_eq!(patched.body["owner_kind"], "member");
+    assert_eq!(patched.body["owner_actor_id"], "user:bob");
+    assert!(patched.body["agent_id"].is_null(), "{}", patched.raw);
+    assert_eq!(patched.body["version"], 2);
+    assert_eq!(evolution_calls(&c), evo_before);
+
+    let member = c
+        .store
+        .create_org_integration(
+            c.org_a,
+            IntegrationOwner::Member("user:alice".to_owned()),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({ "evolution_instance_name": "owner-authz-member" }),
+            None,
+        )
+        .expect("member integration");
+    let member_id: IntegrationId = member.id.parse().expect("member id");
+    c.store
+        .set_integration_connection_state(c.org_a, member_id, "connected")
+        .expect("sets connected");
+    let member_route = c.org_integration(c.org_a, member_id);
+    let member_open = c
+        .store
+        .conversations()
+        .create(
+            c.org_a,
+            NewConversation {
+                agent_id: member.agent_id,
+                integration_id: Some(member_id),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("owner-authz-member-open".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("member conversation");
+    let member_open_before = c
+        .store
+        .conversations()
+        .get(c.org_a, member_open.id)
+        .expect("member open before");
+    let evo_member = evolution_calls(&c);
+    let audits_member = audit_count(&c, c.org_a);
+
+    for (label, token) in [("operator", &operator), ("viewer", &viewer)] {
+        for body in [
+            json!({ "owner_actor_id": "user:bob" }),
+            json!({
+                "owner_actor_id": null,
+                "config_json": { "department_id": c.department_a.to_string() },
+            }),
+            json!({ "agent_id": c.agent_a.to_string() }),
+            json!({
+                "agent_id": null,
+                "config_json": { "department_id": c.department_a.to_string() },
+            }),
+        ] {
+            let response = c
+                .ask(Method::PATCH, &member_route, token, Some(body), Some(1))
+                .await;
+            assert_eq!(
+                response.status,
+                StatusCode::FORBIDDEN,
+                "{label}: {}",
+                response.raw
+            );
+            assert_eq!(code(&response.body), "forbidden", "{label}");
+        }
+    }
+    let member_unchanged = c
+        .store
+        .get_org_integration(c.org_a, member_id)
+        .expect("reads member");
+    assert_eq!(member_unchanged.version, 1);
+    assert_eq!(
+        member_unchanged.owner_actor_id.as_deref(),
+        Some("user:alice")
+    );
+    assert_eq!(
+        c.store
+            .conversations()
+            .get(c.org_a, member_open.id)
+            .expect("member open unchanged"),
+        member_open_before
+    );
+    assert_eq!(evolution_calls(&c), evo_member);
+    assert_eq!(audit_count(&c, c.org_a), audits_member);
+
+    let both_null = c
+        .ask(
+            Method::PATCH,
+            &member_route,
+            &manager,
+            Some(json!({
+                "agent_id": null,
+                "owner_actor_id": null,
+                "config_json": { "department_id": c.department_a.to_string() },
+            })),
+            Some(1),
+        )
+        .await;
+    assert_eq!(both_null.status, StatusCode::OK, "{}", both_null.raw);
+    assert_eq!(both_null.body["owner_kind"], "none");
+    assert!(both_null.body["owner_actor_id"].is_null());
+    assert!(both_null.body["agent_id"].is_null(), "{}", both_null.raw);
+    assert_eq!(both_null.body["version"], 2);
+    assert_eq!(
+        both_null.body["configuration"]["department_id"],
+        c.department_a.to_string()
+    );
+    let member_open_after = c
+        .store
+        .conversations()
+        .get(c.org_a, member_open.id)
+        .expect("member open after");
+    assert_eq!(member_open_after.status, ConversationStatus::Transferred);
+    assert_eq!(member_open_after.target_department, Some(c.department_a));
+    assert_eq!(evolution_calls(&c), evo_member);
+
+    let re_member = c
+        .ask(
+            Method::PATCH,
+            &member_route,
+            &manager,
+            Some(json!({ "owner_actor_id": "user:alice" })),
+            Some(2),
+        )
+        .await;
+    assert_eq!(re_member.status, StatusCode::OK, "{}", re_member.raw);
+    assert_eq!(re_member.body["owner_kind"], "member");
+    assert_eq!(re_member.body["owner_actor_id"], "user:alice");
+    assert_eq!(re_member.body["version"], 3);
+    let released = c
+        .ask(
+            Method::PATCH,
+            &member_route,
+            &manager,
+            Some(json!({
+                "owner_actor_id": null,
+                "config_json": { "department_id": c.department_a.to_string() },
+            })),
+            Some(3),
+        )
+        .await;
+    assert_eq!(released.status, StatusCode::OK, "{}", released.raw);
+    assert_eq!(released.body["owner_kind"], "none");
+    assert!(released.body["owner_actor_id"].is_null());
+    assert_eq!(released.body["version"], 4);
+    assert_eq!(evolution_calls(&c), evo_member);
 }

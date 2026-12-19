@@ -3308,7 +3308,7 @@ export interface components {
             config_json?: unknown;
             /** @description Integration kind (`whatsapp`, ...). Required at creation and cannot be changed. */
             kind?: string | null;
-            /** @description Internal user (`user:<id>`) that owns the channel. Accepted only on the org `POST`: the value is trimmed and requires 1 to 200 characters, an actor that is not offboarded and the manager authority. Mutually exclusive with a non-null `agent_id` and with a `department_id` key in `config_json`. The per-agent routes and `PATCH` refuse it. */
+            /** @description Internal user (`user:<id>`) that owns the channel. On the org `POST` and the org `PATCH`, a string makes the channel member-owned: the value is trimmed and requires 1 to 200 characters, an actor that is not offboarded and the manager authority; `null` on the org `PATCH` releases the owner and leaves the channel ownerless and connected. Mutually exclusive with `agent_id` on `POST` and `PATCH` (both keys may appear together only as `null`, which targets no assistant and no owner); a member-owned channel refuses a `department_id` key in `config_json`. The per-agent routes refuse it. */
             owner_actor_id?: string | null;
             /** @description Integration secrets, by manifest field name. */
             secrets?: {
@@ -10405,7 +10405,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Integration changed; `agent_id` is `null` when the channel has no assistant. Changing `agent_id` re-points the non-closed conversations and open Cases of the integration in the same transaction */
+            /** @description Integration changed; `agent_id` is `null` when the channel has no assistant. Changing `agent_id` or `owner_actor_id` re-points the non-closed conversations and open Cases of the integration in the same transaction */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10414,7 +10414,7 @@ export interface operations {
                     "application/json": components["schemas"]["IntegrationJson"];
                 };
             };
-            /** @description Changing the assistant of a channel owned by a member requires the manager authority */
+            /** @description Changing the owner or the assistant of a channel owned by a member, or changing the owner to a member, requires the manager authority */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -10432,6 +10432,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description The member owner was offboarded */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Conflict */
             412: {
                 headers: {
@@ -10441,7 +10450,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Invalid configuration, department (`department_required`), `agent_id` or `owner_actor_id` (owner change is not accepted on this route) */
+            /** @description Invalid configuration, department (`department_required`), `agent_id` or `owner_actor_id` (format, type or ambiguous combination with `agent_id`) or a department on a member-owned channel */
             422: {
                 headers: {
                     [name: string]: unknown;

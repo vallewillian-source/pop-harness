@@ -5,7 +5,7 @@ use crate::{
     repos::{
         RESERVED_AGENT_SLUGS, SLUG_NO_ASSISTANT, column_id, ensure_no_assistant_anchor,
         repoint_conversations_for_integration_agent, require_active,
-        require_no_assistant_anchor_available,
+        require_no_assistant_anchor_available, write_org_event,
     },
 };
 use poph_types::{AgentId, AuditId, DepartmentId, DomainError, IntegrationId, OrgId};
@@ -17,6 +17,8 @@ const WHATSAPP_KIND: &str = "whatsapp";
 const WHATSAPP_INSTANCE_FIELD: &str = "evolution_instance_name";
 const WHATSAPP_DEPARTMENT_FIELD: &str = "department_id";
 const ACTION_AGENT_CHANGED: &str = "integration_agent_changed";
+const ACTION_OWNER_CHANGED: &str = "integration.owner_changed";
+const EVENT_INTEGRATION_UPDATED: &str = "integration.updated";
 
 fn effective_instance_for(
     configuration: &Value,
@@ -63,6 +65,7 @@ pub struct IntegrationChange<'a> {
 #[derive(Debug)]
 pub struct IntegrationAgentChange<'a> {
     pub target: Option<AgentId>,
+    pub owner_target: Option<IntegrationOwner>,
     pub department: Option<DepartmentId>,
     pub expected_version: u64,
     pub require_disconnected: bool,
@@ -543,20 +546,34 @@ impl Store {
         department: Option<DepartmentId>,
         expected_version: u64,
     ) -> TransitionOutcome<()> {
+        let owner = match target {
+            Some(agent) => IntegrationOwner::Agent(agent),
+            None => IntegrationOwner::None,
+        };
+        self.validate_integration_change_target(
+            org,
+            integration,
+            &owner,
+            department,
+            expected_version,
+        )
+    }
+
+    pub fn validate_integration_change_target(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+        owner: &IntegrationOwner,
+        department: Option<DepartmentId>,
+        expected_version: u64,
+    ) -> TransitionOutcome<()> {
         let now = self.now();
         let text_org = org.to_string();
         let text_integration = integration.to_string();
+        let owner = owner.clone();
         self.write(move |conn| {
-            validate_agent_change_in(
-                conn,
-                &text_org,
-                &text_integration,
-                target,
-                department,
-                expected_version,
-                now,
-                false,
-            )?;
+            let row = load_integration_in(conn, &text_org, &text_integration, expected_version)?;
+            validate_owner_change_in(conn, &text_org, &row, &owner, department, now, false)?;
             Ok(())
         })
     }
@@ -572,6 +589,7 @@ impl Store {
         let text_integration = integration.to_string();
         let IntegrationAgentChange {
             target,
+            owner_target,
             department,
             expected_version,
             require_disconnected,
@@ -590,7 +608,15 @@ impl Store {
         };
         let actor_kind = actor_kind.to_owned();
         let actor_id = actor_id.to_owned();
-        let clear_owner = target.is_some();
+        let owner = owner_target.unwrap_or(match target {
+            Some(agent) => IntegrationOwner::Agent(agent),
+            None => IntegrationOwner::None,
+        });
+        let assistant_target = match &owner {
+            IntegrationOwner::Agent(agent) => Some(*agent),
+            IntegrationOwner::Member(_) | IntegrationOwner::None => None,
+        };
+        let has_assistant_target = assistant_target.is_some();
         self.write(move |conn| {
             let existing =
                 load_integration_in(conn, &text_org, &text_integration, expected_version)?;
@@ -601,23 +627,28 @@ impl Store {
                     reason: "the Evolution instance is still connected; disconnect it before changing or removing the explicit instance name".to_owned(),
                 }));
             }
-            if existing.owner_actor_id.is_some() {
-                if department.is_some() {
-                    return Err(validation(
-                        "department_id",
-                        "a channel owned by a member does not accept a department",
-                    ));
-                }
-                if let Some(overlay) = configuration.as_ref() {
-                    reject_member_department(overlay)?;
-                }
+            let member_target = match &owner {
+                IntegrationOwner::Member(actor) => Some(validate_member_actor(actor)?),
+                IntegrationOwner::Agent(_) | IntegrationOwner::None => None,
+            };
+            if member_target.is_some()
+                && let Some(overlay) = configuration.as_ref()
+            {
+                reject_member_department(overlay)?;
             }
             let is_whatsapp = canonical_kind(&existing.kind) == WHATSAPP_KIND;
-            let target_agent = resolve_agent_target(conn, &text_org, target, now, true)?
-                .ok_or_else(|| {
-                    StoreError::Internal("the no-assistant anchor was not resolved".to_owned())
-                })?;
-            validate_department_in(conn, &text_org, is_whatsapp, target, department)?;
+            let target_agent = validate_owner_change_in(
+                conn,
+                &text_org,
+                &existing,
+                &owner,
+                department,
+                now,
+                true,
+            )?
+            .ok_or_else(|| {
+                StoreError::Internal("the no-assistant anchor was not resolved".to_owned())
+            })?;
             let previous_slug: Option<String> = conn
                 .query_row(
                     "SELECT slug FROM agents WHERE org_id = ?1 AND id = ?2",
@@ -637,27 +668,27 @@ impl Store {
             if let Some(overlay) = configuration.as_ref() {
                 apply_configuration_overlay(&mut value, overlay, is_whatsapp)?;
                 if is_whatsapp {
-                    adjust_department(&mut value, department, target.is_some());
+                    adjust_department(&mut value, department, has_assistant_target);
                 }
                 final_configuration = Some(value.to_string());
             } else if is_whatsapp {
                 let had_department = value
                     .as_object()
                     .is_some_and(|map| map.contains_key(WHATSAPP_DEPARTMENT_FIELD));
-                adjust_department(&mut value, department, target.is_some());
-                if target.is_none() || had_department {
+                adjust_department(&mut value, department, has_assistant_target);
+                if !has_assistant_target || had_department {
                     final_configuration = Some(value.to_string());
                 }
             }
-            if existing.owner_actor_id.is_some() {
+            if member_target.is_some() {
                 reject_member_department(&value)?;
             }
-            let require_disconnected = i64::from(require_disconnected);
+            let require_disconnected_flag = i64::from(require_disconnected);
             let updated = conn
                 .execute(
                     "UPDATE integrations
                         SET agent_id = ?3,
-                            owner_actor_id = CASE WHEN ?11 THEN NULL ELSE owner_actor_id END,
+                            owner_actor_id = ?11,
                             status = COALESCE(?4, status),
                             config_json = COALESCE(?5, config_json),
                             secrets_enc = CASE WHEN ?6 THEN NULL ELSE COALESCE(?7, secrets_enc) END,
@@ -675,8 +706,8 @@ impl Store {
                         secrets,
                         now,
                         expected_version as i64,
-                        require_disconnected,
-                        clear_owner
+                        require_disconnected_flag,
+                        member_target
                     ],
                 )
                 .map_err(StoreError::from)?;
@@ -690,7 +721,9 @@ impl Store {
                     .optional()
                     .map_err(StoreError::from)?;
                 return Err(StoreError::Domain(match current {
-                    Some((_, state)) if require_disconnected != 0 && state != "disconnected" => {
+                    Some((_, state))
+                        if require_disconnected_flag != 0 && state != "disconnected" =>
+                    {
                         DomainError::Conflict {
                             entity: "integration",
                             id: text_integration.clone(),
@@ -709,8 +742,9 @@ impl Store {
                     },
                 }));
             }
-            let same_agent = existing.current_agent == target_agent;
-            let changed = if same_agent {
+            let same_target =
+                existing.current_agent == target_agent && existing.owner_actor_id == member_target;
+            let changed = if same_target {
                 Vec::new()
             } else {
                 repoint_conversations_for_integration_agent(
@@ -718,36 +752,73 @@ impl Store {
                     &text_org,
                     &text_integration,
                     &target_agent,
-                    target.is_none(),
+                    !has_assistant_target,
+                    member_target.as_deref(),
                     department,
                     now,
+                    &actor_id,
                 )?
             };
+            let previous_owner_id = existing.owner_actor_id.clone();
+            let owner_actor_id = member_target.clone();
+            let agent_id_text = assistant_target.map(|agent| agent.to_string());
+            let department_text = department.map(|id| id.to_string());
+            let changed_count = changed.len();
             let detail = serde_json::json!({
-                "previous_agent_id": previous_agent_id,
-                "agent_id": target.map(|agent| agent.to_string()),
-                "department_id": department.map(|id| id.to_string()),
-                "conversations_changed": changed.len(),
+                "previous_agent_id": &previous_agent_id,
+                "agent_id": &agent_id_text,
+                "department_id": &department_text,
+                "conversations_changed": changed_count,
             });
-            conn.execute(
-                "INSERT INTO audit_log
-                    (id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json,
-                     created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 'integration', ?6, ?7, ?8)",
-                params![
-                    AuditId::generate().to_string(),
-                    text_org,
-                    actor_kind,
-                    actor_id,
-                    ACTION_AGENT_CHANGED,
-                    text_integration,
-                    detail.to_string(),
-                    now
-                ],
-            )
-            .map_err(|error| {
-                StoreError::from_write_with("actor_kind", &[("actor_kind", "actor_kind")], error)
-            })?;
+            insert_integration_audit(
+                conn,
+                &text_org,
+                &actor_kind,
+                &actor_id,
+                ACTION_AGENT_CHANGED,
+                &text_integration,
+                &detail.to_string(),
+                now,
+            )?;
+            if previous_owner_id != owner_actor_id {
+                let owner_detail = serde_json::json!({
+                    "previous_owner_actor_id": &previous_owner_id,
+                    "owner_actor_id": &owner_actor_id,
+                    "owner_kind": owner_kind_of(has_assistant_target, owner_actor_id.as_deref()),
+                    "previous_agent_id": &previous_agent_id,
+                    "agent_id": &agent_id_text,
+                    "department_id": &department_text,
+                    "conversations_changed": changed_count,
+                });
+                insert_integration_audit(
+                    conn,
+                    &text_org,
+                    &actor_kind,
+                    &actor_id,
+                    ACTION_OWNER_CHANGED,
+                    &text_integration,
+                    &owner_detail.to_string(),
+                    now,
+                )?;
+            }
+            let event_detail = serde_json::json!({
+                "integration_id": &text_integration,
+                "owner_kind": owner_kind_of(has_assistant_target, owner_actor_id.as_deref()),
+                "owner_actor_id": &owner_actor_id,
+                "previous_owner_actor_id": &previous_owner_id,
+                "agent_id": &agent_id_text,
+                "previous_agent_id": &previous_agent_id,
+                "department_id": &department_text,
+                "conversations_changed": changed_count,
+            });
+            write_org_event(
+                conn,
+                &text_org,
+                None,
+                EVENT_INTEGRATION_UPDATED,
+                &event_detail.to_string(),
+                now,
+            )?;
             Ok(())
         })?;
         self.get_org_integration(org, integration)
@@ -812,21 +883,72 @@ fn load_integration_in(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn validate_agent_change_in(
+fn validate_owner_change_in(
     conn: &Connection,
     org: &str,
-    integration: &str,
-    target: Option<AgentId>,
+    row: &IntegrationRow,
+    owner: &IntegrationOwner,
     department: Option<DepartmentId>,
-    expected_version: u64,
     now: i64,
     create_anchor: bool,
-) -> TransitionOutcome<(IntegrationRow, Option<String>)> {
-    let row = load_integration_in(conn, org, integration, expected_version)?;
+) -> TransitionOutcome<Option<String>> {
     let is_whatsapp = canonical_kind(&row.kind) == WHATSAPP_KIND;
-    let target_agent = resolve_agent_target(conn, org, target, now, create_anchor)?;
-    validate_department_in(conn, org, is_whatsapp, target, department)?;
-    Ok((row, target_agent))
+    match owner {
+        IntegrationOwner::Agent(agent) => {
+            let target = resolve_agent_target(conn, org, Some(*agent), now, create_anchor)?;
+            validate_department_in(conn, org, is_whatsapp, Some(*agent), department)?;
+            Ok(target)
+        }
+        IntegrationOwner::Member(actor) => {
+            let actor = validate_member_actor(actor)?;
+            if department.is_some() {
+                return Err(validation(
+                    "department_id",
+                    "a channel owned by a member does not accept a department",
+                ));
+            }
+            require_active(conn, org, &actor)?;
+            resolve_agent_target(conn, org, None, now, create_anchor)
+        }
+        IntegrationOwner::None => {
+            let target = resolve_agent_target(conn, org, None, now, create_anchor)?;
+            validate_department_in(conn, org, is_whatsapp, None, department)?;
+            Ok(target)
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn insert_integration_audit(
+    conn: &Connection,
+    org: &str,
+    actor_kind: &str,
+    actor_id: &str,
+    action: &str,
+    integration: &str,
+    detail: &str,
+    now: i64,
+) -> TransitionOutcome<()> {
+    conn.execute(
+        "INSERT INTO audit_log
+            (id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json,
+             created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'integration', ?6, ?7, ?8)",
+        params![
+            AuditId::generate().to_string(),
+            org,
+            actor_kind,
+            actor_id,
+            action,
+            integration,
+            detail,
+            now
+        ],
+    )
+    .map_err(|error| {
+        StoreError::from_write_with("actor_kind", &[("actor_kind", "actor_kind")], error)
+    })?;
+    Ok(())
 }
 
 fn resolve_agent_target(
