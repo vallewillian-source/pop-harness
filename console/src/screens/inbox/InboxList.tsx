@@ -27,9 +27,11 @@ import {
     ORG_EVENT_CONVERSATION_UPDATED,
     ORG_EVENT_MESSAGE_CREATED,
     ORG_EVENT_READ_UPDATED,
+    parseAgentAvatarEvent,
     parseAvatarEvent,
     type OrgEvent,
 } from "../../api/events";
+import { invalidateAgentAvatar } from "../../api/agentAvatars";
 import { useOrgEvents } from "../../hooks/useOrgEvents";
 import { useI18n } from "../../i18n";
 import { useSession } from "../../session/Session";
@@ -82,6 +84,7 @@ const TURN_END_EVENTS = new Set([
     "turn.done",
     "turn.failed",
 ]);
+const CLOCK_TICK_MS = 30_000;
 
 function streamingConversations(events: OrgEvent[]): Set<string> {
     const streaming = new Set<string>();
@@ -171,6 +174,7 @@ function ExternalInboxList() {
     const refreshList = list.refresh;
     const applyListAvatar = list.applyAvatar;
     const applyListEvent = list.applyEvent;
+    const applyListAgentAvatar = list.applyAgentAvatar;
     const eventActorId = session?.user?.id ?? null;
     useEffect(() => {
         const fresh = feed.events.filter((event) => event.id > processedEvent.current);
@@ -180,6 +184,15 @@ function ExternalInboxList() {
             const avatar = parseAvatarEvent(event);
             if (avatar !== null) {
                 applyListAvatar(avatar.conversationId, avatar.kind, avatar.version);
+            }
+            const agentAvatar = parseAgentAvatarEvent(event);
+            if (agentAvatar !== null) {
+                invalidateAgentAvatar(orgId, agentAvatar.agentId);
+                applyListAgentAvatar(
+                    agentAvatar.agentId,
+                    agentAvatar.avatarVersion,
+                    agentAvatar.avatarBorderColor,
+                );
             }
             applyListEvent(event, eventActorId);
         }
@@ -193,7 +206,15 @@ function ExternalInboxList() {
         if (!relevant) return;
         if (refreshTimer.current !== undefined) globalThis.clearTimeout(refreshTimer.current);
         refreshTimer.current = globalThis.setTimeout(() => refreshList(), 200);
-    }, [feed.events, refreshList, applyListAvatar, applyListEvent, eventActorId]);
+    }, [
+        feed.events,
+        refreshList,
+        applyListAvatar,
+        applyListAgentAvatar,
+        applyListEvent,
+        eventActorId,
+        orgId,
+    ]);
     useEffect(
         () => () => {
             if (refreshTimer.current !== undefined) globalThis.clearTimeout(refreshTimer.current);
@@ -203,7 +224,11 @@ function ExternalInboxList() {
 
     const actorId = session?.user?.id ?? null;
     const actorName = session?.user?.display_name ?? "";
-    const now = Date.now();
+    const [now, setNow] = useState(() => Date.now());
+    useEffect(() => {
+        const interval = globalThis.setInterval(() => setNow(Date.now()), CLOCK_TICK_MS);
+        return () => globalThis.clearInterval(interval);
+    }, []);
 
     const departmentNames = useMemo(() => {
         const names = new Map<string, string>();
