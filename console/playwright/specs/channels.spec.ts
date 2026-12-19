@@ -43,6 +43,30 @@ async function seedAgent(
     });
 }
 
+async function expectUnfinishedWhatsapp(
+    channels: ChannelsPage,
+    timeout = 30_000,
+): Promise<void> {
+    await expect(channels.whatsappCard()).toBeVisible({ timeout });
+    await expect(
+        channels.whatsappCard().getByText(t("channels.pendingConnection")).first(),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(
+        channels.whatsappCard().getByText(t("whatsapp.noPhone")).first(),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(
+        channels
+            .whatsappCard()
+            .getByRole("button", { name: t("channels.continueConnection"), exact: true }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(
+        channels
+            .whatsappCard()
+            .getByRole("button", { name: t("channels.discardConnection"), exact: true }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(channels.whatsappReconnectButton()).toHaveCount(0);
+}
+
 async function updateIntegrationViaApi(
     harness: E2eHarness,
     orgId: string,
@@ -85,7 +109,7 @@ test("[CHN-01] channels overview shows whatsapp, website and matrix cards", asyn
     await expect(channels.whatsappHeading()).toBeVisible({ timeout: 30_000 });
     await expect(channels.siteHeading()).toBeVisible({ timeout: 15_000 });
     await expect(channels.matrixHeading()).toBeVisible({ timeout: 15_000 });
-    await channels.expectWhatsappDisconnected();
+    await expectUnfinishedWhatsapp(channels);
     await expect(channels.siteCard().getByText(t("channels.siteNotConfiguredTitle"))).toBeVisible({
         timeout: 15_000,
     });
