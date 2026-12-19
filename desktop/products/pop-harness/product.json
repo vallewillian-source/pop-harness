@@ -1,0 +1,12 @@
+{
+    "schema": 1,
+    "id": "pop-harness",
+    "productName": "POP Harness",
+    "appId": "io.github.vallewillian-source.popharness",
+    "executableName": "pop-harness",
+    "description": "Desktop app for the POP Harness Console",
+    "linuxCategory": "Network",
+    "server": {
+        "mode": "prompt"
+    }
+}
