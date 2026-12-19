@@ -15,3 +15,5 @@ external systems.
   Application Services at once.
 - [Console UI modules](console-modules.md) — configuring an external module for the Console shell: the
   manifest, capabilities, mount contract and host states.
+- [Desktop app](desktop-app.md) — the Electron shell for the Console: product profiles, builds per
+  platform, security model, sessions, local smoke suite and troubleshooting.

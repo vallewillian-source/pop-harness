@@ -14,4 +14,14 @@ pnpm --dir desktop dev -- --pop-product <product-dir>
 
 `.github/workflows/ci.yml` runs the type check and the unit tests in the `Desktop` job; installs skip the Electron binary download (`ELECTRON_SKIP_BINARY_DOWNLOAD=1`).
 
-The user guide is `docs/guides/desktop-app.md` (added by EDC-05).
+## Packaging and smoke
+
+Use a fresh output directory for each installer build (the AppImage verification selects files newer than the build start in that directory):
+
+```bash
+bash scripts/build.sh --product products/pop-harness --linux --output /tmp/pop-harness-release
+bash scripts/build.sh --product products/pop-harness --linux --dir --output /tmp/pop-harness-unpacked
+bash scripts/smoke.sh --poph <poph-binary> [--app <unpacked dir>] [--out <dir>]
+```
+
+The user guide is [`docs/guides/desktop-app.md`](../docs/guides/desktop-app.md): product profiles, builds per platform, signing variables, security model, session behavior, the local smoke suite (DSK-01..DSK-12) and troubleshooting.

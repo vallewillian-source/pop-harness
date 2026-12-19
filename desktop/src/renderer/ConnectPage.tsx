@@ -174,7 +174,7 @@ export function ConnectPage() {
         setCancelFailed(false);
         setRequestFailed(false);
         try {
-            await bridge.cancel("change_server");
+            await bridge.cancel("back");
             cancelled.current = true;
         } catch {
             setCancelFailed(true);

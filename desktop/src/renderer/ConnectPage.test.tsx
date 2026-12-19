@@ -280,25 +280,25 @@ describe("ConnectPage", () => {
         expect(mocks.cancel).not.toHaveBeenCalled();
     });
 
-    it("cancels with change_server when the cancel button is clicked", async () => {
+    it("cancels with back when the cancel button is clicked", async () => {
         const mocks = installBridge(serverState({ canCancel: true, server: "http://127.0.0.1:18491" }));
         render(<ConnectPage />);
         await screen.findByRole("heading", { name: t("connect.title", { product: PRODUCT }) });
         const cancelButton = screen.getByRole("button", { name: t("connect.cancel") });
         fireEvent.click(cancelButton);
         await waitFor(() => {
-            expect(mocks.cancel).toHaveBeenCalledWith("change_server");
+            expect(mocks.cancel).toHaveBeenCalledWith("back");
         });
         expect(mocks.testServer).not.toHaveBeenCalled();
     });
 
-    it("cancels with change_server when Escape is pressed", async () => {
+    it("cancels with back when Escape is pressed", async () => {
         const mocks = installBridge(serverState({ canCancel: true }));
         render(<ConnectPage />);
         await screen.findByRole("heading", { name: t("connect.title", { product: PRODUCT }) });
         fireEvent.keyDown(document, { key: "Escape" });
         await waitFor(() => {
-            expect(mocks.cancel).toHaveBeenCalledWith("change_server");
+            expect(mocks.cancel).toHaveBeenCalledWith("back");
         });
     });
 
