@@ -61,6 +61,7 @@ export const conversation: Record<keyof typeof ptBRConversation, string> = {
     ownerClosedStatus: "Reopen it to reply again",
     transferTitle: "Transfer",
     departmentNone: "No department",
+    contactName: "Contact name",
     contactPeer: "Phone / contact",
     contactChannel: "Channel",
     contactStarted: "Started at",

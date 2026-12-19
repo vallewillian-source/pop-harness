@@ -59,6 +59,7 @@ export const conversation = {
     ownerClosedStatus: "Reabra para voltar a responder",
     transferTitle: "Transferir",
     departmentNone: "Sem departamento",
+    contactName: "Nome do contato",
     contactPeer: "Telefone / contato",
     contactChannel: "Canal",
     contactStarted: "Início do atendimento",

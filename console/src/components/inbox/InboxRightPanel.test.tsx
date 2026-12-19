@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { InboxRightPanel } from "./InboxRightPanel";
 import { ConsoleModeProvider } from "../shell/mode";
@@ -129,25 +129,24 @@ function renderPanel(
         onAssign: vi.fn(),
         onTransferDepartment: vi.fn(),
     };
-    const view = render(
-        <InboxRightPanel
-            orgId={ORG}
-            conversation={conversation()}
-            channelLabel="WhatsApp"
-            departments={DEPARTMENTS}
-            owner="ai"
-            abilities={ABILITIES}
-            actorId="actor_1"
-            attachments={[]}
-            busy={false}
-            lastEventId={42}
-            lastOutboxState={null}
-            {...handlers}
-            {...overrides}
-        />,
-        { wrapper },
-    );
-    return { view, handlers };
+    const base: Parameters<typeof InboxRightPanel>[0] = {
+        orgId: ORG,
+        conversation: conversation(),
+        channelLabel: "WhatsApp",
+        departments: DEPARTMENTS,
+        owner: "ai",
+        abilities: ABILITIES,
+        actorId: "actor_1",
+        attachments: [],
+        busy: false,
+        lastEventId: 42,
+        lastOutboxState: null,
+        ...handlers,
+    };
+    const view = render(<InboxRightPanel {...base} {...overrides} />, { wrapper });
+    const update = (next: Partial<Parameters<typeof InboxRightPanel>[0]>) =>
+        view.rerender(<InboxRightPanel {...base} {...next} />);
+    return { view, handlers, update };
 }
 
 beforeEach(() => {
@@ -396,6 +395,26 @@ describe("inbox right panel", () => {
 
         expect(screen.getByText("+55 (11) 99999-0000")).toBeInTheDocument();
         expect(screen.queryByText("5511999990000")).toBeNull();
+    });
+
+    it("shows the contact name and follows the reloaded conversation", () => {
+        install();
+        const { update } = renderPanel();
+        const section = screen
+            .getByRole("heading", { name: "CONTACT & CHANNEL" })
+            .closest("section");
+        expect(section).not.toBeNull();
+        const contact = section as HTMLElement;
+        expect(within(contact).getByText("Contact name")).toBeInTheDocument();
+        expect(within(contact).getByText("Ana Paula")).toBeInTheDocument();
+
+        update({ conversation: conversation({ client_name: "Ana Paula Renamed" }) });
+        const reloaded = screen
+            .getByRole("heading", { name: "CONTACT & CHANNEL" })
+            .closest("section") as HTMLElement;
+        expect(within(reloaded).getByText("Ana Paula Renamed")).toBeInTheDocument();
+        expect(within(reloaded).queryByText("Ana Paula")).toBeNull();
+        expect(within(reloaded).getByText("+55 (11) 99999-0000")).toBeInTheDocument();
     });
 
     it.each(["123@lid", "120363000000000000@g.us"])("keeps the peer %j as it is", (peer) => {
