@@ -1932,13 +1932,19 @@ impl Conversations<'_> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let summary = summary.to_owned();
+        let now = self.0.now();
         self.0.write(move |conn| {
-            conn.execute(
-                "UPDATE conversations SET summary = ?3 WHERE org_id = ?1 AND id = ?2",
-                params![text_org, text_id, summary],
-            )
-            .map(|_| ())
-            .map_err(StoreError::from)
+            let changed = conn
+                .execute(
+                    "UPDATE conversations SET summary = ?3
+                      WHERE org_id = ?1 AND id = ?2 AND summary IS NOT ?3",
+                    params![text_org, text_id, summary],
+                )
+                .map_err(StoreError::from)?;
+            if changed > 0 {
+                super::org_events::publish_conversation(conn, &text_org, &text_id, now)?;
+            }
+            Ok(())
         })
     }
 
