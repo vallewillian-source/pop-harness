@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use poph_store::{
     ConversationVisibility, EVENT_ASSIGNMENT_CHANGED, EVENT_CONVERSATION_UPDATED,
     FilterConversations, IntegrationAgentChange, IntegrationOwner, NewAgent, NewConversation,
-    NewDepartment, NewInternalConversation, NewOrg, OrgEvent, Page, ParticipantRemoval, Store,
+    NewDepartment, NewInternalConversation, NewOrg, NewOrgEvent, OrgEvent, Page,
+    ParticipantRemoval, Store,
 };
 use poph_types::{AgentId, ConversationId, DepartmentId, IntegrationId, OrgId};
 use serde_json::Value;
@@ -638,4 +639,234 @@ fn reopen_events_reach_the_previous_assignee() {
             .is_empty(),
         "the previous assignee no longer sees the conversation"
     );
+}
+
+#[test]
+fn transfer_between_departments_reaches_the_previous_department_members() {
+    let scenario = Scenario::new("department-transfer");
+    let first = scenario.department("First line");
+    let second = scenario.department("Second line");
+    let third = scenario.department("Other line");
+    scenario
+        .store
+        .department_memberships()
+        .replace(scenario.org, first, &["user:ana".to_owned()])
+        .expect("adds the first line member");
+    scenario
+        .store
+        .department_memberships()
+        .replace(scenario.org, second, &["user:diego".to_owned()])
+        .expect("adds the second line member");
+    scenario
+        .store
+        .department_memberships()
+        .replace(scenario.org, third, &["user:caio".to_owned()])
+        .expect("adds the other line member");
+    let conversation = scenario.conversation(Some(first));
+    scenario
+        .store
+        .conversations()
+        .assign_audited(
+            scenario.org,
+            conversation,
+            Some("user:bia".to_owned()),
+            "user:manager".to_owned(),
+        )
+        .expect("assigns the conversation");
+    assert!(
+        scenario
+            .visible_conversations("user:ana", vec![first])
+            .contains(&conversation.to_string()),
+        "the first line operator sees the conversation before the transfer"
+    );
+    assert!(
+        scenario.events_after(0).iter().all(|event| payload(event)
+            .get("previous_target_department_id")
+            .is_none()),
+        "an assignment carries no previous department"
+    );
+    let after = scenario.head();
+
+    scenario
+        .store
+        .conversations()
+        .transfer_audited(
+            scenario.org,
+            conversation,
+            Some(second),
+            Some("user:manager".to_owned()),
+            "{}".to_owned(),
+        )
+        .expect("transfers the conversation");
+
+    let events = scenario.events_after(after);
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| event.kind.as_str())
+            .collect::<Vec<_>>(),
+        vec![EVENT_CONVERSATION_UPDATED, EVENT_ASSIGNMENT_CHANGED]
+    );
+    for event in &events {
+        assert_eq!(event.conversation_id, Some(conversation));
+        let detail = payload(event);
+        assert_eq!(detail["target_department_id"], second.to_string());
+        assert_eq!(detail["previous_target_department_id"], first.to_string());
+    }
+    assert_eq!(
+        payload(&events[1])["previous_assignee_id"],
+        "user:bia",
+        "the assignment event keeps the previous assignee"
+    );
+    assert!(
+        scenario
+            .visible_conversations("user:ana", vec![first])
+            .is_empty(),
+        "the first line operator no longer sees the conversation"
+    );
+    let ana_visible: Vec<u64> = scenario
+        .visible_after("user:ana", after)
+        .into_iter()
+        .map(|event| event.seq)
+        .collect();
+    assert_eq!(
+        ana_visible,
+        events.iter().map(|event| event.seq).collect::<Vec<_>>(),
+        "the previous department member receives the removal events"
+    );
+    let caio_visible: Vec<OrgEvent> = scenario
+        .visible_after("user:caio", after)
+        .into_iter()
+        .filter(|event| event.conversation_id == Some(conversation))
+        .collect();
+    assert!(
+        caio_visible.is_empty(),
+        "an operator in another department receives nothing"
+    );
+    let bia_visible: Vec<u64> = scenario
+        .visible_after("user:bia", after)
+        .into_iter()
+        .map(|event| event.seq)
+        .collect();
+    assert_eq!(
+        bia_visible,
+        vec![events[1].seq],
+        "the previous assignee still receives the removal event"
+    );
+    let manager_visible: Vec<u64> = scenario
+        .store
+        .org_events()
+        .list_visible_since(scenario.org, None, Some(after), 1000)
+        .expect("reads the manager feed")
+        .into_iter()
+        .map(|event| event.seq)
+        .collect();
+    assert_eq!(
+        manager_visible,
+        events.iter().map(|event| event.seq).collect::<Vec<_>>(),
+        "managers receive every event"
+    );
+
+    let message = scenario
+        .store
+        .org_events()
+        .record(
+            scenario.org,
+            NewOrgEvent {
+                conversation_id: Some(conversation),
+                kind: "message.created",
+                payload: serde_json::json!({
+                    "conversation_id": conversation.to_string(),
+                    "message_id": "message-1",
+                    "direction": "in",
+                    "role": "customer",
+                    "origin": "customer",
+                    "author_id": null,
+                })
+                .to_string(),
+            },
+        )
+        .expect("records a message event");
+    let ana_after_message = scenario.visible_after("user:ana", after);
+    assert!(
+        !ana_after_message
+            .iter()
+            .any(|event| event.seq == message.seq),
+        "the previous department member receives no message event for the conversation"
+    );
+    assert_eq!(
+        ana_after_message
+            .iter()
+            .map(|event| event.seq)
+            .collect::<Vec<_>>(),
+        events.iter().map(|event| event.seq).collect::<Vec<_>>()
+    );
+    assert!(
+        !scenario
+            .visible_after("user:bia", after)
+            .iter()
+            .any(|event| event.seq == message.seq)
+    );
+    assert!(
+        !scenario
+            .visible_after("user:caio", after)
+            .iter()
+            .any(|event| event.seq == message.seq)
+    );
+    let manager_after_message: Vec<u64> = scenario
+        .store
+        .org_events()
+        .list_visible_since(scenario.org, None, Some(after), 1000)
+        .expect("reads the manager feed")
+        .into_iter()
+        .map(|event| event.seq)
+        .collect();
+    assert!(
+        manager_after_message.contains(&message.seq),
+        "managers receive the message event"
+    );
+
+    let after_same_department = scenario.head();
+    scenario
+        .store
+        .conversations()
+        .transfer_audited(
+            scenario.org,
+            conversation,
+            Some(second),
+            Some("user:manager".to_owned()),
+            "{}".to_owned(),
+        )
+        .expect("transfers within the same department");
+    let same_department_events = scenario.events_after(after_same_department);
+    assert!(
+        same_department_events.iter().all(|event| payload(event)
+            .get("previous_target_department_id")
+            .is_none()),
+        "a transfer within the same department carries no previous department"
+    );
+
+    let without_department = scenario.conversation(None);
+    let after_without_department = scenario.head();
+    scenario
+        .store
+        .conversations()
+        .transfer(
+            scenario.org,
+            without_department,
+            Some(first),
+            Some("user:manager".to_owned()),
+            "{}".to_owned(),
+        )
+        .expect("transfers from no department into the first line");
+    let without_department_events = scenario.events_after(after_without_department);
+    assert_eq!(without_department_events.len(), 2);
+    for event in &without_department_events {
+        let detail = payload(event);
+        assert!(
+            detail.get("previous_target_department_id").is_some(),
+            "moving from no department emits the field as null"
+        );
+        assert!(detail["previous_target_department_id"].is_null());
+    }
 }

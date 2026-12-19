@@ -535,7 +535,8 @@ export function ConversationView() {
             <section className="poph-inbox poph-conv">
                 <InboxFeedBanner status={feed.status} onReconnect={feed.reconnect} />
                 <div className="poph-inbox-state">
-                    {detail.error instanceof ApiError && detail.error.status === 403 ? (
+                    {detail.error instanceof ApiError &&
+                    (detail.error.status === 403 || detail.error.status === 404) ? (
                         <InboxDenied onBack={goBack} />
                     ) : (
                         <InboxError

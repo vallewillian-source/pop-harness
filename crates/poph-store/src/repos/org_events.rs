@@ -108,6 +108,11 @@ impl OrgEvents<'_> {
                              AND json_extract(e.payload, '$.actor_id') = ?3)
                          OR {owned}
                          OR (NOT {hidden}
+                             AND e.kind IN ('conversation.updated', 'assignment.changed')
+                             AND json_extract(e.payload, '$.previous_target_department_id')
+                                 IN (SELECT department_id FROM department_memberships
+                                      WHERE org_id = ?1 AND actor_id = ?3))
+                         OR (NOT {hidden}
                              AND (c.target_department_id IN (
                                       SELECT department_id FROM department_memberships
                                        WHERE org_id = ?1 AND actor_id = ?3)
@@ -190,7 +195,7 @@ pub(crate) fn publish_conversation(
     conversation: &str,
     now: i64,
 ) -> TransitionOutcome<()> {
-    publish_conversation_with_previous(conn, org, conversation, None, now)
+    publish_conversation_with_previous(conn, org, conversation, None, None, now)
 }
 
 pub(crate) fn publish_conversation_with_previous(
@@ -198,6 +203,7 @@ pub(crate) fn publish_conversation_with_previous(
     org: &str,
     conversation: &str,
     previous_assignee: Option<&str>,
+    previous_department: Option<Option<&str>>,
     now: i64,
 ) -> TransitionOutcome<()> {
     let found: Option<(String, Option<String>, Option<String>)> = conn
@@ -212,21 +218,18 @@ pub(crate) fn publish_conversation_with_previous(
     let Some((status, assignee, department)) = found else {
         return Ok(());
     };
-    let payload = match previous_assignee {
-        Some(previous) => serde_json::json!({
-            "conversation_id": conversation,
-            "status": status,
-            "assignee_id": assignee,
-            "target_department_id": department,
-            "previous_assignee_id": previous,
-        }),
-        None => serde_json::json!({
-            "conversation_id": conversation,
-            "status": status,
-            "assignee_id": assignee,
-            "target_department_id": department,
-        }),
-    };
+    let mut payload = serde_json::json!({
+        "conversation_id": conversation,
+        "status": status,
+        "assignee_id": assignee,
+        "target_department_id": department,
+    });
+    if let Some(previous) = previous_assignee {
+        payload["previous_assignee_id"] = serde_json::json!(previous);
+    }
+    if let Some(previous) = previous_department {
+        payload["previous_target_department_id"] = serde_json::json!(previous);
+    }
     write(
         conn,
         org,
