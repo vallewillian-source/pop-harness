@@ -994,53 +994,38 @@ describe("sign-out notification cleanup", () => {
         );
     }
 
-    it("removes the current organization subscription by endpoint before clearing the token", async () => {
+    it("sends the removal by endpoint with the captured token without waiting for endpoint resolution", async () => {
         storedTokenSession();
         window.sessionStorage.setItem("poph-console.activeTenant", "org_2");
         const unsubscribe = vi.fn(async () => true);
-        const { container } = storeServiceWorker({
-            endpoint: "https://push.example.test/subscription/sign-out",
-            unsubscribe,
+        const registration = {
+            pushManager: {
+                getSubscription: vi.fn(async () => ({
+                    endpoint: "https://push.example.test/subscription/sign-out",
+                    unsubscribe,
+                })),
+            },
+        };
+        let releaseRead: () => void = () => undefined;
+        const readGate = new Promise<typeof registration>((resolve) => {
+            releaseRead = () => resolve(registration);
         });
-        const order: string[] = [];
-        let releaseRemove: () => void = () => undefined;
-        const removeGate = new Promise<void>((resolve) => {
-            releaseRemove = resolve;
-        });
+        const container = { getRegistration: vi.fn(async () => await readGate) };
+        vi.stubGlobal("navigator", { ...globalThis.navigator, serviceWorker: container });
         const server = new FakeServer()
             .respond("POST", "/push/subscriptions/remove", { status: 204 })
             .install();
-        const innerFetch = globalThis.fetch;
-        vi.stubGlobal(
-            "fetch",
-            vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-                const url =
-                    typeof input === "string"
-                        ? input
-                        : input instanceof URL
-                          ? input.toString()
-                          : input.url;
-                if (url.includes("/push/subscriptions/remove")) {
-                    order.push(`remove-start:${getToken()}`);
-                    await removeGate;
-                    order.push(`remove-done:${getToken()}`);
-                }
-                return innerFetch(input, init);
-            }),
-        );
         build();
 
         expect(await screen.findByText("token:none:admin:admin:write")).toBeInTheDocument();
         await userEvent.click(screen.getByRole("button", { name: "sign out" }));
         expect(screen.getByTestId("probe")).toHaveTextContent("none");
-        await waitFor(() => expect(order).toContain("remove-start:poph_org_token"));
-        expect(getToken()).toBe("poph_org_token");
-        releaseRemove();
-        await waitFor(() => expect(getToken()).toBeNull());
-        expect(order).toEqual([
-            "remove-start:poph_org_token",
-            "remove-done:poph_org_token",
-        ]);
+        expect(getToken()).toBeNull();
+        expect(server.callsFor("POST", "/push/subscriptions/remove")).toHaveLength(0);
+        releaseRead();
+        await waitFor(() =>
+            expect(server.callsFor("POST", "/push/subscriptions/remove")).toHaveLength(1),
+        );
         const [call] = server.callsFor("POST", "/push/subscriptions/remove");
         expect(call?.url).toBe("/admin/v1/orgs/org_2/push/subscriptions/remove");
         expect(call?.body).toEqual({
@@ -1212,16 +1197,27 @@ describe("sign-out notification cleanup", () => {
         expect(getToken()).toBe(TOKEN_B);
     });
 
-    it("removes the push subscription before logging out the human session", async () => {
+    it("logs out immediately without waiting for endpoint resolution and still sends the standalone removal", async () => {
         const location = stubLocation("https://console.example.com/orgs/org_1/inicio");
         window.sessionStorage.setItem(
             "poph-console.sessao",
             JSON.stringify(storedHuman("operator")),
         );
-        storeServiceWorker({
-            endpoint: "https://push.example.test/subscription/human",
-            unsubscribe: vi.fn(async () => true),
+        const unsubscribe = vi.fn(async () => true);
+        const registration = {
+            pushManager: {
+                getSubscription: vi.fn(async () => ({
+                    endpoint: "https://push.example.test/subscription/human",
+                    unsubscribe,
+                })),
+            },
+        };
+        let releaseRead: () => void = () => undefined;
+        const readGate = new Promise<typeof registration>((resolve) => {
+            releaseRead = () => resolve(registration);
         });
+        const container = { getRegistration: vi.fn(async () => await readGate) };
+        vi.stubGlobal("navigator", { ...globalThis.navigator, serviceWorker: container });
         const server = new FakeServer()
             .respond("POST", "/v1/auth/refresh", {
                 status: 200,
@@ -1234,45 +1230,31 @@ describe("sign-out notification cleanup", () => {
             .respond("POST", "/push/subscriptions/remove", { status: 204 })
             .respond("POST", "/v1/auth/logout", { status: 204 })
             .install();
-        const innerFetch = globalThis.fetch;
-        const order: string[] = [];
-        let releaseRemove: () => void = () => undefined;
-        const removeGate = new Promise<void>((resolve) => {
-            releaseRemove = resolve;
-        });
-        vi.stubGlobal(
-            "fetch",
-            vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-                const url =
-                    typeof input === "string"
-                        ? input
-                        : input instanceof URL
-                          ? input.toString()
-                          : input.url;
-                if (url.includes("/push/subscriptions/remove")) {
-                    order.push("remove");
-                    await removeGate;
-                }
-                if (url.endsWith("/v1/auth/logout")) order.push("logout");
-                return innerFetch(input, init);
-            }),
-        );
         build();
 
         expect(await screen.findByText("human:operator:write:limited:write")).toBeInTheDocument();
         await userEvent.click(screen.getByRole("button", { name: "sign out" }));
         expect(screen.getByTestId("probe")).toHaveTextContent("none");
-        await waitFor(() => expect(order).toContain("remove"));
-        expect(order).toEqual(["remove"]);
-        expect(server.callsFor("POST", "/v1/auth/logout")).toHaveLength(0);
-        expect(getToken()).toBe(TOKEN_A);
-        releaseRemove();
-        await waitFor(() => expect(order).toContain("logout"));
-        expect(order).toEqual(["remove", "logout"]);
+        expect(getToken()).toBeNull();
+        await waitFor(() =>
+            expect(server.callsFor("POST", "/v1/auth/logout")).toHaveLength(1),
+        );
+        expect(server.callsFor("POST", "/push/subscriptions/remove")).toHaveLength(0);
+        expect(container.getRegistration).toHaveBeenCalledOnce();
+        releaseRead();
+        await waitFor(() =>
+            expect(server.callsFor("POST", "/push/subscriptions/remove")).toHaveLength(1),
+        );
         const [removeCall] = server.callsFor("POST", "/push/subscriptions/remove");
         expect(removeCall?.headers["authorization"]).toBe(`Bearer ${TOKEN_A}`);
         expect(removeCall?.url).toBe("/admin/v1/orgs/org_1/push/subscriptions/remove");
-        await waitFor(() => expect(getToken()).toBeNull());
+        expect(removeCall?.body).toEqual({
+            endpoint: "https://push.example.test/subscription/human",
+        });
+        const [logoutCall] = server.callsFor("POST", "/v1/auth/logout");
+        expect(logoutCall?.headers["authorization"]).toBe(`Bearer ${TOKEN_A}`);
+        expect(unsubscribe).not.toHaveBeenCalled();
+        expect(window.sessionStorage.getItem("poph-console.sessao")).toBeNull();
         expect(location.assign).not.toHaveBeenCalled();
     });
 

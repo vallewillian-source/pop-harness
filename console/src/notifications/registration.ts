@@ -4,6 +4,7 @@ import {
     fetchPushKey,
     lookupPushSubscription,
     registerPushSubscription,
+    pushSubscriptionRemovePath,
     removePushSubscriptionByEndpoint,
     sameApplicationServerKey,
     subscriptionPayload,
@@ -341,19 +342,47 @@ export async function removePushRegistration(
     }
 }
 
+async function postSignOutRemoval(
+    org: string,
+    token: string,
+    endpoint: string,
+    signal?: AbortSignal,
+): Promise<boolean> {
+    try {
+        const response = await fetch(pushSubscriptionRemovePath(org), {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                accept: "application/json",
+                authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ endpoint }),
+            ...(signal !== undefined ? { signal } : {}),
+        });
+        return response.ok;
+    } catch {
+        return false;
+    }
+}
+
 export function removePushSubscriptionForSignOut(
     org: string | null | undefined,
     options: {
         serviceWorker?: ServiceWorkerContainer;
         budgetMs?: number;
         token?: string | null;
+        endpoint?: string;
     } = {},
 ): Promise<boolean> {
     if (typeof org !== "string" || org === "") return Promise.resolve(false);
     const token = options.token === undefined ? getToken() : options.token;
     if (token === null || token === "") return Promise.resolve(false);
+    if (typeof options.endpoint === "string" && options.endpoint !== "") {
+        return postSignOutRemoval(org, token, options.endpoint);
+    }
     const budget = options.budgetMs ?? SIGN_OUT_CLEANUP_BUDGET_MS;
     const container = options.serviceWorker ?? globalThis.navigator?.serviceWorker;
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
     return new Promise<boolean>((resolve) => {
         let settled = false;
         let timer: ReturnType<typeof setTimeout> | null = null;
@@ -363,7 +392,10 @@ export function removePushSubscriptionForSignOut(
             if (timer !== null) clearTimeout(timer);
             resolve(value);
         };
-        timer = setTimeout(() => finish(false), budget);
+        timer = setTimeout(() => {
+            controller?.abort();
+            finish(false);
+        }, budget);
         void (async () => {
             try {
                 const read = await readCurrentPushEndpoint(container);
@@ -372,11 +404,13 @@ export function removePushSubscriptionForSignOut(
                     finish(false);
                     return;
                 }
-                await removePushSubscriptionByEndpoint(org, read.endpoint, {
-                    closeSession: false,
+                const sent = await postSignOutRemoval(
+                    org,
                     token,
-                });
-                finish(true);
+                    read.endpoint,
+                    controller?.signal,
+                );
+                finish(sent);
             } catch {
                 finish(false);
             }

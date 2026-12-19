@@ -1,4 +1,4 @@
-import { request, type RequestOptions } from "./client";
+import { request } from "./client";
 
 export const SERVICE_WORKER_PATH = "/sw.js";
 export const SERVICE_WORKER_SCOPE = "/";
@@ -128,16 +128,11 @@ export async function lookupPushSubscription(
 export async function removePushSubscriptionByEndpoint(
     org: string,
     endpoint: string,
-    options: RequestOptions = {},
 ): Promise<void> {
-    await request<void>(
-        pushSubscriptionRemovePath(org),
-        {
-            method: "POST",
-            body: JSON.stringify({ endpoint }),
-        },
-        options,
-    );
+    await request<void>(pushSubscriptionRemovePath(org), {
+        method: "POST",
+        body: JSON.stringify({ endpoint }),
+    });
 }
 
 export async function sendTestPush(org: string, endpoint: string): Promise<PushTestResult> {

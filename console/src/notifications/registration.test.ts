@@ -572,7 +572,10 @@ describe("removePushSubscriptionForSignOut", () => {
         const { container } = fakeContainer(registration);
         new FakeServer().install();
         await expect(
-            removePushSubscriptionForSignOut(ORG, { serviceWorker: container }),
+            removePushSubscriptionForSignOut(ORG, {
+                serviceWorker: container,
+                token: "no-subscription-token",
+            }),
         ).resolves.toBe(false);
 
         const hanging = {
@@ -611,6 +614,117 @@ describe("removePushSubscriptionForSignOut", () => {
         } finally {
             setToken(null);
         }
+    });
+
+    it("posts the removal immediately when the endpoint is known synchronously", async () => {
+        const fetchSpy = vi.fn(async () => ({ ok: true }) as Response);
+        vi.stubGlobal("fetch", fetchSpy);
+        const pending = removePushSubscriptionForSignOut(ORG, {
+            token: "sync-token",
+            endpoint: ENDPOINT,
+        });
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+        const [url, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit];
+        expect(url).toBe(`/admin/v1/orgs/${ORG}/push/subscriptions/remove`);
+        expect(new Headers(init.headers).get("authorization")).toBe("Bearer sync-token");
+        expect(JSON.parse(String(init.body))).toEqual({ endpoint: ENDPOINT });
+        await expect(pending).resolves.toBe(true);
+    });
+
+    it("does not wait behind an in-flight reconcile write", async () => {
+        const created = browserSubscription();
+        const { registration } = fakeRegistration(null, created);
+        const { container } = fakeContainer(registration);
+        const server = new FakeServer();
+        keyRoute(server);
+        lookupRoute(server, { registered: true, id: "sub-1" });
+        server.respond("POST", "/push/subscriptions", {
+            status: 201,
+            body: {
+                id: "sub-1",
+                org_id: ORG,
+                actor_id: "user:alice",
+                endpoint: ENDPOINT,
+                created_at: 1700000000000,
+            },
+        });
+        server.respond("POST", "/push/subscriptions/remove", { status: 204 });
+        server.install();
+        const innerFetch = globalThis.fetch;
+        let releaseUpsert: () => void = () => undefined;
+        let markUpsertStarted: () => void = () => undefined;
+        const upsertStarted = new Promise<void>((resolve) => {
+            markUpsertStarted = resolve;
+        });
+        const upsertGate = new Promise<void>((resolve) => {
+            releaseUpsert = resolve;
+        });
+        const order: string[] = [];
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+                const url =
+                    typeof input === "string"
+                        ? input
+                        : input instanceof URL
+                          ? input.toString()
+                          : input.url;
+                const method = (init?.method ?? "GET").toUpperCase();
+                if (method === "POST" && url.endsWith("/push/subscriptions")) {
+                    order.push("upsert");
+                    markUpsertStarted();
+                    await upsertGate;
+                }
+                if (method === "POST" && url.endsWith("/push/subscriptions/remove")) {
+                    order.push("remove");
+                }
+                return innerFetch(input, init);
+            }),
+        );
+
+        const reconcilePromise = registerForPush(ORG, {
+            serviceWorker: container,
+            hint: "chromium",
+        });
+        await upsertStarted;
+        const removal = removePushSubscriptionForSignOut(ORG, {
+            serviceWorker: container,
+            token: "outgoing-token",
+            budgetMs: 500,
+        });
+        await expect(removal).resolves.toBe(true);
+        expect(order).toEqual(["upsert", "remove"]);
+        releaseUpsert();
+        await expect(reconcilePromise).resolves.toMatchObject({ ok: true });
+    });
+
+    it("returns false when the sign-out removal is rejected by the server", async () => {
+        new FakeServer()
+            .respond("POST", "/push/subscriptions/remove", { status: 500 })
+            .install();
+        await expect(
+            removePushSubscriptionForSignOut(ORG, {
+                token: "token",
+                endpoint: ENDPOINT,
+            }),
+        ).resolves.toBe(false);
+    });
+
+    it("caps a hanging endpoint resolution within the budget", async () => {
+        const hanging = {
+            getRegistration: vi.fn(
+                () => new Promise<ServiceWorkerRegistration | undefined>(() => undefined),
+            ),
+        } as unknown as ServiceWorkerContainer;
+        const started = Date.now();
+        await expect(
+            removePushSubscriptionForSignOut(ORG, {
+                serviceWorker: hanging,
+                token: "token",
+                budgetMs: 30,
+            }),
+        ).resolves.toBe(false);
+        expect(Date.now() - started).toBeLessThan(1000);
     });
 
     it("resolves false for a missing organization or a missing token", async () => {
