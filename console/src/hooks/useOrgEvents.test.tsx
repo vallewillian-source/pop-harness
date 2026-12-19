@@ -434,6 +434,43 @@ describe("useOrgEvents", () => {
         await waitFor(() => expect(secondOrgStream.cancelled()).toBe(true));
     });
 
+    it("counts each stream open so consumers resync when the feed reopens", async () => {
+        const first = manualStream();
+        const second = manualStream();
+        let requests = 0;
+        const server = new FakeServer()
+            .respond("GET", "/events", () => {
+                const source = requests === 0 ? first : second;
+                requests += 1;
+                return { status: 200, stream: source.stream };
+            })
+            .install();
+        const { result, unmount } = renderHook(() =>
+            useOrgEvents("org_1", { loadUnread: false, delay: holdUntilAbort() }),
+        );
+
+        await waitFor(() => expect(result.current.status).toBe("open"));
+        expect(result.current.openGeneration).toBe(1);
+        const firstCall = server.callsFor("GET", "/events")[0];
+        expect(firstCall?.url).toContain("?from=head");
+
+        act(() => {
+            first.push(messageFrame(3, "conv_a"));
+        });
+        await waitFor(() => expect(result.current.lastEventId).toBe(3));
+
+        act(() => {
+            result.current.reconnect();
+        });
+
+        await waitFor(() => expect(server.callsFor("GET", "/events")).toHaveLength(2));
+        await waitFor(() => expect(result.current.openGeneration).toBe(2));
+        const secondCall = server.callsFor("GET", "/events")[1];
+        expect(secondCall?.url).not.toContain("from=head");
+        expect(secondCall?.headers["last-event-id"]).toBe("3");
+        unmount();
+    });
+
     it("stays idle with no organization", async () => {
         const server = new FakeServer().install();
         const { result } = renderHook(() => useOrgEvents(null));

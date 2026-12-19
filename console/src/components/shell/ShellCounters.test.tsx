@@ -8,17 +8,25 @@ import { ThemeProvider } from "../../ui/theme";
 import { FakeServer } from "../../testing/server";
 import { Shell } from "./Shell";
 
+type OrgEventsSnapshot = {
+    events: {
+        id: number;
+        kind: string;
+        conversationId: string | null;
+        data: Record<string, unknown>;
+    }[];
+    lastEventId: number | null;
+    unreadTotal: number;
+    openGeneration?: number;
+};
+
 const orgEvents = vi.hoisted(() => ({
     current: {
-        events: [] as {
-            id: number;
-            kind: string;
-            conversationId: string | null;
-            data: Record<string, unknown>;
-        }[],
-        lastEventId: null as number | null,
+        events: [],
+        lastEventId: null,
         unreadTotal: 0,
-    },
+        openGeneration: 0,
+    } as OrgEventsSnapshot,
 }));
 
 vi.mock("../../hooks/useOrgEvents", () => ({
@@ -29,6 +37,7 @@ vi.mock("../../hooks/useOrgEvents", () => ({
         unreadTotal: orgEvents.current.unreadTotal,
         status: "open",
         error: null,
+        openGeneration: orgEvents.current.openGeneration,
         resetUnread: () => undefined,
         seedUnread: () => undefined,
     }),
@@ -214,6 +223,42 @@ describe("console shell department counters", () => {
                 fake.callsFor("GET", "/conversations/department-counts"),
             ).toHaveLength(2),
         );
+    });
+
+    it("refreshes counters and unread once when the event stream opens again", async () => {
+        prepareSession();
+        const fake = server().install();
+        const view = render(tree("/orgs/org_1/inbox"));
+
+        await screen.findByRole("link", { name: /^Reception/ });
+        await waitFor(() =>
+            expect(
+                fake.callsFor("GET", "/conversations/department-counts"),
+            ).toHaveLength(1),
+        );
+        await waitFor(() =>
+            expect(fake.callsFor("GET", "/conversations?limit=1")).toHaveLength(1),
+        );
+
+        orgEvents.current = {
+            events: [],
+            lastEventId: null,
+            unreadTotal: 0,
+            openGeneration: 2,
+        };
+        view.rerender(tree("/orgs/org_1/inbox"));
+
+        await waitFor(() =>
+            expect(
+                fake.callsFor("GET", "/conversations/department-counts"),
+            ).toHaveLength(2),
+        );
+        await waitFor(() =>
+            expect(fake.callsFor("GET", "/conversations?limit=1")).toHaveLength(2),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        expect(fake.callsFor("GET", "/conversations/department-counts")).toHaveLength(2);
+        expect(fake.callsFor("GET", "/conversations?limit=1")).toHaveLength(2);
     });
 
     it("refreshes the counters when the feed reports an assignment", async () => {

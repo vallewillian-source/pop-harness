@@ -325,6 +325,12 @@ export function ConversationView() {
             messages.refresh();
         },
     });
+    const openGeneration = feed.openGeneration;
+    useEffect(() => {
+        if (!openGeneration || openGeneration <= 1) return;
+        reloadDetail();
+        refresh();
+    }, [openGeneration, reloadDetail, refresh]);
 
     const streamOpen = feed.status === "open";
     const turn = useRunningTurn(

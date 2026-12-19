@@ -329,7 +329,25 @@ async fn connect(
     if let Some(after) = after {
         url.push_str(&format!("?after={after}"));
     }
-    let mut call = Client::new().get(&url).bearer_auth(token);
+    connect_url(&url, token, last_event_id).await
+}
+
+async fn connect_from(
+    base: &str,
+    token: &str,
+    org: OrgId,
+    from: Option<&str>,
+    last_event_id: Option<u64>,
+) -> SseClient {
+    let mut url = format!("{base}/admin/v1/orgs/{org}/events");
+    if let Some(from) = from {
+        url.push_str(&format!("?from={from}"));
+    }
+    connect_url(&url, token, last_event_id).await
+}
+
+async fn connect_url(url: &str, token: &str, last_event_id: Option<u64>) -> SseClient {
+    let mut call = Client::new().get(url).bearer_auth(token);
     if let Some(id) = last_event_id {
         call = call.header("Last-Event-ID", id.to_string());
     }
@@ -1666,5 +1684,83 @@ async fn member_line_visibility_loss_reaches_the_previous_assignee_only() {
             .is_none(),
         "a third operator in the department receives nothing"
     );
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn head_start_skips_history_and_reconnect_still_replays_after_last_event_id() {
+    let c = Scenario::new("head-start");
+    let org = c.org("a", None);
+    let token = c.token(org, "inbox");
+    let agent = c.agent(org, "bia");
+    let conversation = c.conversation(org, agent.id, "5511", None);
+    for actor in ["user:1", "user:2", "user:3", "user:4", "user:5"] {
+        read_conversation(&c, org, conversation.clone(), actor);
+    }
+    let history = c
+        .store
+        .org_events()
+        .list_since(org, None, 100)
+        .expect("reads the history");
+    let history_seqs: Vec<u64> = history.iter().map(|event| event.seq).collect();
+    assert_eq!(history_seqs.len(), 5);
+    let fifth = *history_seqs.last().expect("fifth event");
+
+    let (base, disable) = serve(c.state()).await;
+    let mut head = connect_from(&base, &token, org, Some("head"), None).await;
+    assert!(
+        head.event_within(Duration::from_millis(700))
+            .await
+            .is_none(),
+        "the head option skips the stored history"
+    );
+
+    let mut replay = connect_from(&base, &token, org, None, None).await;
+    let mut replayed = Vec::new();
+    for _ in 0..5 {
+        replayed.push(replay.next_event().await);
+    }
+    let replayed_seqs: Vec<u64> = replayed
+        .iter()
+        .map(|event| event["seq"].as_u64().expect("sequence"))
+        .collect();
+    assert_eq!(
+        replayed_seqs, history_seqs,
+        "without the option and without a cursor the feed replays the whole history"
+    );
+    drop(replay);
+
+    read_conversation(&c, org, conversation.clone(), "user:6");
+    let first = head.next_event().await;
+    let sixth = first["seq"].as_u64().expect("sequence");
+    assert!(
+        sixth > fifth,
+        "the first frame after a head start is the next new event: {first}"
+    );
+    assert_eq!(first["kind"], "read.updated");
+    drop(head);
+
+    let mut resumed = connect_from(&base, &token, org, Some("head"), Some(fifth)).await;
+    let missed = resumed.next_event().await;
+    assert_eq!(
+        missed["seq"].as_u64().expect("sequence"),
+        sixth,
+        "Last-Event-ID replays the events after the cursor even with the head option"
+    );
+    assert!(
+        resumed
+            .event_within(Duration::from_millis(700))
+            .await
+            .is_none()
+    );
+    drop(resumed);
+
+    let invalid = Client::new()
+        .get(format!("{base}/admin/v1/orgs/{org}/events?from=beginning"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .expect("request");
+    assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
     let _ = disable.send(());
 }

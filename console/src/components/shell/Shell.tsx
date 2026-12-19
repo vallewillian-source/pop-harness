@@ -327,6 +327,18 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
         },
         [],
     );
+    const openGeneration = events.openGeneration;
+    useEffect(() => {
+        if (!openGeneration || openGeneration <= 1) return;
+        refreshDepartmentCounts();
+        refreshUnreadConversations();
+        refreshUnreadMineConversations();
+    }, [
+        openGeneration,
+        refreshDepartmentCounts,
+        refreshUnreadConversations,
+        refreshUnreadMineConversations,
+    ]);
 
     const sidebarDepartments = useMemo<ShellNavDepartment[]>(() => {
         const names = new Map(
