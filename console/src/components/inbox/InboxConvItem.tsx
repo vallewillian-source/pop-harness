@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import {
     IconBot,
@@ -7,11 +8,14 @@ import {
     SofaAvatar,
     SofaButton,
     SofaCountChip,
+    initialsFrom,
 } from "@sofacoding/sofa-ui";
+import { useAgentAvatarSource } from "../../api/agentAvatars";
 import type { InboxConversation } from "../../api/inbox";
 import { conversationContactAvatarVersion } from "../../api/avatars";
 import { useAvatarSource } from "../../hooks/useAvatarSource";
 import { useI18n } from "../../i18n";
+import { agentRingAccent } from "../agents/agentAvatarColors";
 import {
     channelKey,
     compactDuration,
@@ -50,6 +54,20 @@ export type InboxConvItemProps = {
     ) => boolean;
     viaNumber?: string;
 };
+
+type OwnerAvatarSpec =
+    | {
+          kind: "agent";
+          name: string;
+          orgId: string;
+          agentId: string;
+          version: string | null | undefined;
+          borderColor: string | null | undefined;
+      }
+    | {
+          kind: "member";
+          name: string;
+      };
 
 type Translate = ReturnType<typeof useI18n>["translate"];
 
@@ -147,6 +165,29 @@ export function InboxConvItem({
         noAssistantLabel,
         t,
     );
+    let ownerAvatar: OwnerAvatarSpec | null = null;
+    if (owner === "ai") {
+        if (!noAssistant && conversation.agent_id !== null) {
+            ownerAvatar = {
+                kind: "agent",
+                name: agentName,
+                orgId: conversation.org_id,
+                agentId: conversation.agent_id,
+                version: conversation.agent_avatar_version,
+                borderColor: conversation.agent_avatar_border_color,
+            };
+        } else if (noAssistant && memberOwner !== null) {
+            ownerAvatar = { kind: "member", name: memberOwner.name };
+        }
+    } else if (owner === "human-you" || owner === "human-other") {
+        const ownerName =
+            assigneeName.trim() !== ""
+                ? assigneeName
+                : owner === "human-you"
+                  ? actorName.trim()
+                  : (conversation.assignee_id?.trim() ?? "");
+        ownerAvatar = ownerName === "" ? null : { kind: "member", name: ownerName };
+    }
     const details = [ownerLine, channelName, viaLine, departmentName]
         .filter((value): value is string => value !== undefined && value !== "")
         .join(" · ");
@@ -206,6 +247,7 @@ export function InboxConvItem({
                         <span className="poph-conv-item__name">
                             {name === "" ? "—" : name}
                         </span>
+                        {ownerAvatar !== null && <OwnerAvatar spec={ownerAvatar} />}
                         {waiting !== null ? (
                             <span className="poph-conv-item__wait">
                                 <IconClock size={11} aria-hidden="true" />
@@ -266,6 +308,34 @@ export function InboxConvItem({
                 </SofaButton>
             )}
         </li>
+    );
+}
+
+function OwnerAvatar({ spec }: { spec: OwnerAvatarSpec }) {
+    const isAgent = spec.kind === "agent";
+    const src = useAgentAvatarSource(
+        isAgent ? spec.orgId : "",
+        isAgent ? spec.agentId : "",
+        isAgent ? spec.version : null,
+    );
+    const accent = isAgent
+        ? agentRingAccent(spec.borderColor)
+        : "var(--pop-identity-members)";
+    const style = { "--pop-screen-identity": accent } as CSSProperties;
+    return (
+        <span
+            className={`poph-conv-item__owner-avatar poph-conv-item__owner-avatar--${spec.kind}`}
+            style={style}
+            aria-hidden="true"
+        >
+            {src !== null ? (
+                <img src={src} alt="" />
+            ) : (
+                <span className="poph-conv-item__owner-avatar__initials">
+                    {initialsFrom(spec.name)}
+                </span>
+            )}
+        </span>
     );
 }
 

@@ -101,7 +101,14 @@ type StreamControl = {
     push: (frame: string) => void;
 };
 
-function streamServer(items: InboxConversation[]): { server: FakeServer; control: StreamControl } {
+const createObjectURL = vi.fn();
+const revokeObjectURL = vi.fn();
+let objectUrlSequence = 0;
+
+function streamServer(
+    items: InboxConversation[],
+    configure?: (server: FakeServer) => void,
+): { server: FakeServer; control: StreamControl } {
     let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
     const stream = new ReadableStream<Uint8Array>({
         start(inner) {
@@ -129,8 +136,9 @@ function streamServer(items: InboxConversation[]): { server: FakeServer; control
             status: 200,
             body: { items: [], next_cursor: null },
         })
-        .respond("GET", `/admin/v1/orgs/${ORG}/events`, { status: 200, stream })
-        .install();
+        .respond("GET", `/admin/v1/orgs/${ORG}/events`, { status: 200, stream });
+    configure?.(server);
+    server.install();
     return {
         server,
         control: {
@@ -166,6 +174,20 @@ async function settle() {
 }
 
 beforeEach(() => {
+    objectUrlSequence = 0;
+    createObjectURL.mockReset();
+    createObjectURL.mockImplementation(() => `blob:owner-${++objectUrlSequence}`);
+    revokeObjectURL.mockReset();
+    Object.defineProperty(URL, "createObjectURL", {
+        configurable: true,
+        writable: true,
+        value: createObjectURL,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+        configurable: true,
+        writable: true,
+        value: revokeObjectURL,
+    });
     vi.stubGlobal("scrollTo", vi.fn());
     Element.prototype.scrollIntoView = vi.fn();
     clearAvatarCache();
@@ -236,6 +258,124 @@ describe("Inbox list reactivity", () => {
         expect(within(row("conv_ai_1")).getByText("Ana First")).toBeInTheDocument();
         expect(within(row("conv_ai_2")).getByText("Carlos Second")).toBeInTheDocument();
         expect(server.callsFor("GET", `/admin/v1/orgs/${ORG}/conversations`)).toHaveLength(1);
+    });
+
+    it("shows the AI and member owner avatars in the list and patches the AI avatar from agent.avatar", async () => {
+        const assistant = conversation({
+            id: "conv_owner_ai",
+            client_name: "Ana Assistant",
+            owner_type: "agent",
+            agent_id: "agt_owner",
+            agent_name: "Bia Souza",
+            agent: { id: "agt_owner", name: "Bia Souza" },
+            agent_avatar_version: "v1",
+            agent_avatar_border_color: "blue",
+        });
+        const member = conversation({
+            id: "conv_owner_member",
+            client_name: "Carlos Member",
+            owner_type: "agent",
+            agent_id: null,
+            agent_name: null,
+            agent: null,
+            channel_owner_actor_id: "user:alice",
+            last_message: {
+                text: "Hello",
+                at: NOW - 60_000,
+                origin: "agent",
+                author_name: "Alice Prado",
+            },
+        });
+        const queued = conversation({
+            id: "conv_owner_queue",
+            client_name: "Dora Queue",
+            status: "transferred",
+            owner_type: "queue",
+            transferred_at: NOW - 5 * 60_000,
+        });
+        const { server, control } = streamServer([assistant, member, queued], (extra) => {
+            extra
+                .respond("GET", "/agents/agt_owner/avatar", (call) => ({
+                    status: 200,
+                    text: call.url.includes("v=v2") ? "second" : "first",
+                    headers: {
+                        "content-type": "image/png",
+                        "cache-control": "private, max-age=60, immutable",
+                    },
+                }))
+                .respond("GET", `/admin/v1/orgs/${ORG}/members`, {
+                    status: 200,
+                    body: {
+                        items: [
+                            {
+                                department_id: "dep_1",
+                                actor_ids: ["user:alice"],
+                                actors: [{ actor_id: "user:alice", display_name: "Alice Prado" }],
+                            },
+                        ],
+                        next_cursor: null,
+                    },
+                });
+        });
+        build();
+
+        expect(await screen.findByText("Ana Assistant")).toBeInTheDocument();
+        const aiRow = row("conv_owner_ai");
+        await waitFor(() => {
+            expect(
+                aiRow.querySelector(".poph-conv-item__owner-avatar img")?.getAttribute("src"),
+            ).toBe("blob:owner-1");
+        });
+        const aiOwner = aiRow.querySelector(".poph-conv-item__owner-avatar") as HTMLElement;
+        expect(aiOwner.style.getPropertyValue("--pop-screen-identity")).toBe(
+            "var(--poph-agent-ring-blue)",
+        );
+
+        const memberRow = row("conv_owner_member");
+        await waitFor(() => {
+            expect(memberRow.querySelector(".poph-conv-item__owner-avatar")?.textContent).toBe(
+                "AP",
+            );
+        });
+        const memberOwner = memberRow.querySelector(
+            ".poph-conv-item__owner-avatar",
+        ) as HTMLElement;
+        expect(memberOwner.querySelector("img")).toBeNull();
+        expect(memberOwner.style.getPropertyValue("--pop-screen-identity")).toBe(
+            "var(--pop-identity-members)",
+        );
+        expect(row("conv_owner_queue").querySelector(".poph-conv-item__owner-avatar")).toBeNull();
+
+        const firstSrc = aiOwner.querySelector("img")?.getAttribute("src");
+        act(() => {
+            control.push(
+                'id: 22\nevent: agent.avatar\ndata: {"seq":22,"org_id":"org_1","kind":"agent.avatar","payload":{"agent_id":"agt_owner","avatar_version":"v2","avatar_border_color":"rose"}}\n\n',
+            );
+        });
+
+        await waitFor(() => {
+            const image = row("conv_owner_ai").querySelector(
+                ".poph-conv-item__owner-avatar img",
+            );
+            expect(image?.getAttribute("src")).not.toBe(firstSrc);
+            expect(
+                (row("conv_owner_ai").querySelector(
+                    ".poph-conv-item__owner-avatar",
+                ) as HTMLElement).style.getPropertyValue("--pop-screen-identity"),
+            ).toBe("var(--poph-agent-ring-rose)");
+        });
+        expect(
+            server
+                .callsFor("GET", "/agents/agt_owner/avatar")
+                .some((call) => call.url.includes("v=v2")),
+        ).toBe(true);
+        expect(observed.items.find((item) => item.id === "conv_owner_ai")).toMatchObject({
+            agent_avatar_version: "v2",
+            agent_avatar_border_color: "rose",
+        });
+        expect(
+            screen.getByRole("link", { name: "Open conversation with Carlos Member" }),
+        ).toBeInTheDocument();
     });
 
     it("clears the assistant avatar fields when agent.avatar removes the avatar", async () => {
