@@ -2457,3 +2457,75 @@ async fn normal_routes_refuse_an_internal_conversation() {
 
     let _ = disable.send(());
 }
+
+#[tokio::test]
+async fn internal_read_updated_carries_the_internal_channel_for_the_inbox() {
+    let c = Scenario::new("internal-read-channel");
+    let org = c.org("a", TENANT_A);
+    let alice = c.signer.token("alice", TENANT_A, &["operator"]);
+    let bob = c.signer.token("bob", TENANT_A, &["operator"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let created = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"title": "Shift", "participant_ids": ["user:bob"]})),
+    )
+    .await;
+    assert_eq!(
+        created.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        created.text
+    );
+    let conversation = created.json["id"]
+        .as_str()
+        .expect("conversation id")
+        .to_owned();
+    let sent = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "messages"),
+        &alice,
+        Some(json!({"text": "cover my break"})),
+    )
+    .await;
+    assert_eq!(sent.status, reqwest::StatusCode::CREATED, "{}", sent.text);
+    let message = sent.json["id"].as_str().expect("message id").to_owned();
+    let after = latest_event_seq(&c, org.id);
+
+    let read = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "read"),
+        &bob,
+        Some(json!({"last_read_message_id": message})),
+    )
+    .await;
+    assert_eq!(read.status, reqwest::StatusCode::OK, "{}", read.text);
+
+    let events = c
+        .store
+        .org_events()
+        .list_visible_since(org.id, Some("user:bob"), Some(after), 100)
+        .expect("reads the visible events");
+    let event = events
+        .iter()
+        .find(|event| event.kind == poph_store::EVENT_READ_UPDATED)
+        .expect("the participant receives the read event");
+    assert_eq!(
+        event.conversation_id.map(|id| id.to_string()),
+        Some(conversation.clone())
+    );
+    let payload: Value = serde_json::from_str(&event.payload).expect("event payload");
+    assert_eq!(payload["conversation_id"], conversation);
+    assert_eq!(payload["actor_id"], "user:bob");
+    assert_eq!(payload["last_read_message_id"], message);
+    assert_eq!(
+        payload["channel"], "internal",
+        "the internal inbox accepts the event by its channel"
+    );
+    let _ = disable.send(());
+}

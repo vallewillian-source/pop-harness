@@ -352,7 +352,8 @@ fn unread_expression(actor_position: usize, table: &str) -> String {
             SELECT 1 FROM messages m
              WHERE m.org_id = {table}.org_id
                AND m.conversation_id = {table}.id
-               AND (m.author_id IS NULL OR m.author_id <> ?{actor_position})
+               AND (m.direction = 'in'
+                    OR (m.author_id IS NOT NULL AND m.author_id <> ?{actor_position}))
                AND (
                    NOT EXISTS (
                        SELECT 1 FROM conversation_reads r
@@ -881,7 +882,8 @@ impl Conversations<'_> {
                            FROM messages m
                           WHERE m.org_id = c.org_id
                             AND m.conversation_id = c.id
-                            AND (m.author_id IS NULL OR m.author_id <> ?2)
+                            AND (m.direction = 'in'
+                                 OR (m.author_id IS NOT NULL AND m.author_id <> ?2))
                             AND (
                                 cr.conversation_id IS NULL
                                 OR (cr.last_read_message_id IS NOT NULL
@@ -995,10 +997,18 @@ impl Conversations<'_> {
                     params![&text_id, &for_write, &stored_marker, now],
                 )
                 .map_err(StoreError::from)?;
+                let channel: String = conn
+                    .query_row(
+                        "SELECT channel FROM conversations WHERE org_id = ?1 AND id = ?2",
+                        params![&text_org, &text_id],
+                        |row| row.get(0),
+                    )
+                    .map_err(StoreError::from)?;
                 let detail = serde_json::json!({
                     "conversation_id": &text_id,
                     "actor_id": &for_write,
                     "last_read_message_id": &stored_marker,
+                    "channel": &channel,
                 })
                 .to_string();
                 write_org_event(
@@ -1922,13 +1932,19 @@ impl Conversations<'_> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let summary = summary.to_owned();
+        let now = self.0.now();
         self.0.write(move |conn| {
-            conn.execute(
-                "UPDATE conversations SET summary = ?3 WHERE org_id = ?1 AND id = ?2",
-                params![text_org, text_id, summary],
-            )
-            .map(|_| ())
-            .map_err(StoreError::from)
+            let changed = conn
+                .execute(
+                    "UPDATE conversations SET summary = ?3
+                      WHERE org_id = ?1 AND id = ?2 AND summary IS NOT ?3",
+                    params![text_org, text_id, summary],
+                )
+                .map_err(StoreError::from)?;
+            if changed > 0 {
+                super::org_events::publish_conversation(conn, &text_org, &text_id, now)?;
+            }
+            Ok(())
         })
     }
 
