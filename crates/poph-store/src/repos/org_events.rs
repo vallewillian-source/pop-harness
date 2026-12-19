@@ -102,6 +102,10 @@ impl OrgEvents<'_> {
                     AND (?3 IS NULL
                          OR e.conversation_id IS NULL
                          OR c.assignee_id = ?3
+                         OR json_extract(e.payload, '$.previous_assignee_id') = ?3
+                         OR json_extract(e.payload, '$.removed_id') = ?3
+                         OR (json_extract(e.payload, '$.channel') = 'internal'
+                             AND json_extract(e.payload, '$.actor_id') = ?3)
                          OR {owned}
                          OR (NOT {hidden}
                              AND (c.target_department_id IN (

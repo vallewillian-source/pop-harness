@@ -363,6 +363,7 @@ fn unassign_conversations(
             "status": &status,
             "assignee_id": null,
             "assigned_at": null,
+            "previous_assignee_id": actor_id,
             "actor_id": null,
         })
         .to_string();
