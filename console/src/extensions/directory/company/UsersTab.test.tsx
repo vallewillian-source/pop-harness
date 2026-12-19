@@ -1,8 +1,9 @@
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Org } from "../../../api/client";
+import type { Integration } from "../../../api/integrations";
 import { CompanyHeader } from "../../../components/company/CompanyHeader";
 import { forceLocale } from "../../../i18n";
 import { directoryCompany as enUS } from "../../../i18n/en-US/directoryCompany";
@@ -126,10 +127,38 @@ type World = {
     snapshot: DirectorySnapshot;
     memberPages: Page<DepartmentMembership>[];
     departments: DirectoryDepartment[];
+    integrations: Integration[];
     directoryFailure?: boolean;
     membersFailure?: boolean;
     departmentsFailure?: boolean;
+    integrationsFailure?: boolean;
 };
+
+function memberIntegration(
+    id: string,
+    ownerActorId: string,
+    state = "connected",
+    phone = "5521973900086",
+): Integration {
+    return {
+        id,
+        agent_id: null,
+        owner_kind: "member",
+        owner_actor_id: ownerActorId,
+        kind: "whatsapp",
+        status: "active",
+        connection_state: state,
+        version: 1,
+        has_secret: true,
+        configuration: { phone },
+    };
+}
+
+function idleEventStream(): ReadableStream<Uint8Array> {
+    return new ReadableStream<Uint8Array>({
+        start() {},
+    });
+}
 
 function baseWorld(overrides: Partial<World> = {}): World {
     return {
@@ -146,6 +175,7 @@ function baseWorld(overrides: Partial<World> = {}): World {
             { id: "dep_alpha", name: "Alpha" },
             { id: "dep_beta", name: "Beta" },
         ],
+        integrations: [],
         ...overrides,
     };
 }
@@ -178,14 +208,44 @@ function serve(world: World): FakeServer {
         };
         return { status: 200, body: page };
     });
+    server.respond("GET", "/events", () => ({
+        status: 200,
+        stream: idleEventStream(),
+    }));
+    server.respond("GET", `/admin/v1/orgs/${ORG}/integrations`, (call) => {
+        if (world.integrationsFailure === true) {
+            return apiError(500, "internal_error", "integrations down");
+        }
+        const url = new URL(call.url, "http://localhost");
+        if (url.pathname !== `/admin/v1/orgs/${ORG}/integrations`) {
+            return apiError(404, "not_found", "not found");
+        }
+        const owner = url.searchParams.get("owner_actor_id");
+        const items = world.integrations.filter(
+            (item) => owner === null || item.owner_actor_id === owner,
+        );
+        return { status: 200, body: { items, next_cursor: null } };
+    });
     return server.install();
+}
+
+function LocationProbe() {
+    const location = useLocation();
+    return (
+        <div data-testid="where">{`${location.pathname}${location.search}`}</div>
+    );
 }
 
 function mount() {
     return render(
         <MemoryRouter initialEntries={[`/orgs/${ORG}/usuarios`]}>
+            <LocationProbe />
             <Routes>
                 <Route path="/orgs/:orgId/usuarios" element={<UsersTab />} />
+                <Route
+                    path="/orgs/:orgId/channels/whatsapp/connect"
+                    element={<div data-testid="wizard" />}
+                />
             </Routes>
         </MemoryRouter>,
     );
@@ -1014,7 +1074,7 @@ describe("UsersTab person editor modal", () => {
 });
 
 describe("UsersTab person row actions", () => {
-    it("shows the Edit button and the actions menu with edit and remove items", async () => {
+    it("shows the Edit button and the actions menu with edit, channels, connect and remove items", async () => {
         serve(baseWorld());
         const user = userEvent.setup();
 
@@ -1031,18 +1091,208 @@ describe("UsersTab person row actions", () => {
         await user.click(trigger);
         const menu = await screen.findByRole("menu", { name: "Actions for Bob" });
         const items = within(menu).getAllByRole("menuitem");
-        expect(items).toHaveLength(2);
-        expect(items[0]).toHaveTextContent("Edit roles and departments");
-        expect(items[0]?.querySelector("svg")).not.toBeNull();
-        expect(items[1]).toHaveTextContent("Remove");
-        expect(items[1]).toHaveClass("sofa-menu__item--danger");
-        expect(items[1]?.querySelector("svg")).not.toBeNull();
-        expect(items[1]).toBeEnabled();
+        expect(items).toHaveLength(4);
+        expect(items.map((item) => item.textContent)).toEqual([
+            "Edit roles and departments",
+            "Channels",
+            "Connect WhatsApp",
+            "Remove",
+        ]);
+        for (const item of items) {
+            expect(item.querySelector("svg")).not.toBeNull();
+        }
+        expect(items[3]).toHaveClass("sofa-menu__item--danger");
+        expect(items[3]).toBeEnabled();
 
         await user.click(items[0] as HTMLElement);
         const dialog = await screen.findByRole("dialog");
         expect(within(dialog).getByText("Edit person")).toBeInTheDocument();
         expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    it("opens the Channels of {name} modal from the menu and filters by the person owner", async () => {
+        const world = baseWorld({
+            integrations: [
+                memberIntegration("int_bob", "user:usr_bob", "connected", "5521973900086"),
+                memberIntegration("int_other", "user:usr_carol", "connected", "5511888888888"),
+            ],
+        });
+        const server = serve(world);
+        const user = userEvent.setup();
+
+        mount();
+        await waitForPeople();
+        const { menu } = await openActionsMenu("Bob");
+        await user.click(within(menu).getByRole("menuitem", { name: "Channels" }));
+
+        const dialog = await screen.findByRole("dialog", { name: "Channels of Bob" });
+        expect(await within(dialog).findByText("+55 (21) 97390-0086")).toBeInTheDocument();
+        expect(within(dialog).queryByText("+55 (11) 88888-8888")).toBeNull();
+        expect(within(dialog).getByText("Connected")).toBeInTheDocument();
+        expect(within(dialog).getByRole("button", { name: "Manage" })).toBeInTheDocument();
+        expect(
+            within(dialog).getByRole("button", { name: "Change device" }),
+        ).toBeInTheDocument();
+        expect(within(dialog).getByRole("button", { name: "Disconnect" })).toBeInTheDocument();
+        expect(screen.queryByText("Edit person")).toBeNull();
+
+        const ownerCalls = server.calls.filter((call) => {
+            if (call.method !== "GET") return false;
+            const url = new URL(call.url, "http://localhost");
+            return (
+                url.pathname === `/admin/v1/orgs/${ORG}/integrations` &&
+                url.searchParams.get("owner_actor_id") === "user:usr_bob"
+            );
+        });
+        expect(ownerCalls.length).toBeGreaterThanOrEqual(1);
+
+        await user.click(within(dialog).getByRole("button", { name: "Close" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    });
+
+    it("navigates from Connect WhatsApp to the wizard with the person owner", async () => {
+        serve(baseWorld());
+        const user = userEvent.setup();
+
+        mount();
+        await waitForPeople();
+        const { menu } = await openActionsMenu("Bob");
+        await user.click(within(menu).getByRole("menuitem", { name: "Connect WhatsApp" }));
+
+        await waitFor(() => {
+            expect(screen.getByTestId("wizard")).toBeInTheDocument();
+        });
+        const where = screen.getByTestId("where").textContent ?? "";
+        const query = new URLSearchParams(where.split("?")[1] ?? "");
+        expect(where.startsWith(`/orgs/${ORG}/channels/whatsapp/connect?`)).toBe(true);
+        expect(query.get("owner")).toBe("user:usr_bob");
+        expect(query.get("novo")).toBe("1");
+        expect(query.get("from")).toBe("team");
+        expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("shows the owner channel count chip only when the person owns member channels", async () => {
+        serve(
+            baseWorld({
+                integrations: [
+                    memberIntegration("int_b1", "user:usr_bob", "connected", "5521973900086"),
+                    memberIntegration("int_b2", "user:usr_bob", "disconnected", "5511888888888"),
+                    memberIntegration("int_a1", "user:usr_owner", "connected", "5511777777777"),
+                    {
+                        ...memberIntegration(
+                            "int_agent",
+                            "user:usr_carol",
+                            "connected",
+                            "5511666666666",
+                        ),
+                        agent_id: "agent_1",
+                        owner_kind: "agent",
+                        owner_actor_id: null,
+                    },
+                ],
+            }),
+        );
+
+        mount();
+        await waitForPeople();
+
+        expect(await within(rowFor("bob@example.com")).findByText("2 channels")).toBeInTheDocument();
+        expect(within(rowFor("bob@example.com")).getByTitle("2 channels")).toBeInTheDocument();
+        expect(within(rowFor("alice@example.com")).getByText("1 channel")).toBeInTheDocument();
+        expect(within(rowFor("carol@example.com")).queryByTitle(/channels?$/)).toBeNull();
+    });
+
+    it("keeps the Team screen working without chips when the integration list fails", async () => {
+        serve(baseWorld({ integrationsFailure: true }));
+
+        mount();
+        await waitForPeople();
+
+        expect(within(rowFor("bob@example.com")).getByText("Bob")).toBeInTheDocument();
+        expect(within(rowFor("bob@example.com")).queryByTitle(/channels?$/)).toBeNull();
+        expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("refreshes the owner counts when the channels modal closes", async () => {
+        const world = baseWorld({
+            integrations: [memberIntegration("int_bob", "user:usr_bob")],
+        });
+        const server = serve(world);
+        const user = userEvent.setup();
+        const orgListCalls = () =>
+            server.calls.filter((call) => {
+                if (call.method !== "GET") return false;
+                const url = new URL(call.url, "http://localhost");
+                return (
+                    url.pathname === `/admin/v1/orgs/${ORG}/integrations` &&
+                    !url.searchParams.has("owner_actor_id")
+                );
+            });
+
+        mount();
+        await waitForPeople();
+        await waitFor(() => expect(orgListCalls()).toHaveLength(1));
+        expect(
+            await within(rowFor("bob@example.com")).findByText("1 channel"),
+        ).toBeInTheDocument();
+
+        const { menu } = await openActionsMenu("Bob");
+        await user.click(within(menu).getByRole("menuitem", { name: "Channels" }));
+        const dialog = await screen.findByRole("dialog", { name: "Channels of Bob" });
+        await within(dialog).findByText("+55 (21) 97390-0086");
+        await user.click(within(dialog).getByRole("button", { name: "Close" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        await waitFor(() => expect(orgListCalls()).toHaveLength(2));
+    });
+
+    it("refreshes the owner counts after disconnecting a channel from the modal", async () => {
+        const world = baseWorld({
+            integrations: [memberIntegration("int_bob", "user:usr_bob")],
+        });
+        const server = serve(world);
+        server.respond(
+            "POST",
+            `/admin/v1/orgs/${ORG}/integrations/int_bob/whatsapp/disconnect`,
+            () => {
+                world.integrations = [
+                    memberIntegration("int_bob", "user:usr_bob", "disconnected"),
+                    memberIntegration("int_bob2", "user:usr_bob", "connected", "5511888888888"),
+                ];
+                return {
+                    status: 200,
+                    body: { connection_state: "disconnected", disconnected: true },
+                };
+            },
+        );
+        const user = userEvent.setup();
+
+        mount();
+        await waitForPeople();
+        const row = rowFor("bob@example.com");
+        expect(await within(row).findByText("1 channel")).toBeInTheDocument();
+
+        const { menu } = await openActionsMenu("Bob");
+        await user.click(within(menu).getByRole("menuitem", { name: "Channels" }));
+        const dialog = await screen.findByRole("dialog", { name: "Channels of Bob" });
+        await within(dialog).findByText("+55 (21) 97390-0086");
+        await user.click(within(dialog).getByRole("button", { name: "Disconnect" }));
+
+        const confirm = await screen.findByRole("dialog", {
+            name: "Disconnect WhatsApp +55 (21) 97390-0086?",
+        });
+        await user.click(
+            within(confirm).getByRole("button", { name: "Disconnect WhatsApp" }),
+        );
+
+        await waitFor(() => {
+            expect(
+                server.callsFor(
+                    "POST",
+                    `/admin/v1/orgs/${ORG}/integrations/int_bob/whatsapp/disconnect`,
+                ),
+            ).toHaveLength(1);
+        });
+        expect(await within(row).findByText("2 channels")).toBeInTheDocument();
     });
 
     it("disables Remove with the existing self-removal reason", async () => {
@@ -1123,6 +1373,25 @@ describe("UsersTab person row actions", () => {
 });
 
 describe("UsersTab mobile person cards", () => {
+    it("shows the owner channel count chip on the mobile card", async () => {
+        stubMobileViewport();
+        serve(
+            baseWorld({
+                integrations: [
+                    memberIntegration("int_b1", "user:usr_bob", "connected", "5521973900086"),
+                    memberIntegration("int_b2", "user:usr_bob", "disconnected", "5511888888888"),
+                ],
+            }),
+        );
+
+        mount();
+        await waitForPeople();
+        const card = screen
+            .getByText("bob@example.com")
+            .closest("article") as HTMLElement;
+        expect(await within(card).findByText("2 channels")).toBeInTheDocument();
+        expect(within(card).getByTitle("2 channels")).toBeInTheDocument();
+    });
     it("keeps the card click opening the editor while the menu trigger and items do not", async () => {
         stubMobileViewport();
         serve(baseWorld());

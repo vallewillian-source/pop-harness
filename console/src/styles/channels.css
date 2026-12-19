@@ -1504,6 +1504,56 @@
     line-height: 18px;
 }
 
+.poph-ch-member-channels {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.poph-ch-member-channels__loading {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.poph-ch-member-channels__list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.poph-ch-member-channels__row {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px;
+    border-radius: 12px;
+    background: var(--pop-surface-card-control, var(--poph-surface-raised));
+}
+
+.poph-ch-member-channels__info {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    min-width: 0;
+}
+
+.poph-ch-member-channels__phone {
+    font-size: 14px;
+    font-weight: var(--poph-weight-semibold);
+    line-height: 18px;
+    overflow-wrap: anywhere;
+}
+
+.poph-ch-member-channels__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
 .poph-ch-disconnect__list li::before {
     content: "• ";
 }

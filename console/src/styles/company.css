@@ -803,6 +803,25 @@
     min-width: 0;
 }
 
+.poph-co-dir-person__name-row {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.poph-co-dir-person__channels {
+    display: inline-flex;
+    flex: none;
+}
+
+.poph-co-dir-person__channels .sofa-count-chip {
+    height: 18px;
+    padding: 0 6px;
+    font-size: 10px;
+}
+
 .poph-co-dir-person__email {
     color: var(--pop-text-muted-card, var(--poph-text-muted));
     font-size: 11.5px;

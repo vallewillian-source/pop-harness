@@ -530,8 +530,9 @@ state and disconnect use the organisation-level routes. An API `422 department_r
 
 **Intent and integration authority.** "Connect WhatsApp" and "Another number" open the wizard with ?novo=1.
 Reconnect opens ?integration=<id>&passo=2 and change device opens ?integration=<id>&passo=2&trocar=1; `agente=` and
-`owner=` are optional preselections for step 1. With `from=team`, finish and cancel return to `/orgs/:org/users` (the
-header and finish labels name Team); without it they return to Channels. Steps 2 and 3 use exactly the integration
+`owner=` are optional preselections for step 1. With `from=team`, finish and cancel return to Team
+(`/orgs/:org/users`; the header and finish labels name Team); without it they return to Channels. Steps 2 and 3
+use exactly the integration
 named by `integration=<id>` and never pick a channel by assistant. Without `integration`, step 2 always creates a new
 integration through the organisation route (`owner_actor_id` from step 1, `agent_id` from step 1, or `agent_id: null`
 plus the department for "No assistant"), writes `integration=<id>` into the URL with `replace`, and holds a
@@ -558,8 +559,8 @@ integrations. A new QR is announced through a polite live region.
 
 **Cancel, back and discard.** Cancel, step-2 Back and the header Back on a session-created integration that was never
 connected open the "Discard this connection?" confirmation; confirming calls the organisation `DELETE` (which also
-cleans the Evolution instance) and returns to Channels or, with `from=team`, to `/orgs/:org/users`. A connected
-integration is never deleted by these paths.
+cleans the Evolution instance) and returns to Channels or, with `from=team`, to Team (`/orgs/:org/users`). A
+connected integration is never deleted by these paths.
 
 The duplicate check is limited to the current organisation's integration list: a number connected in another
 organisation cannot be detected without a server-side API, and this scope keeps the server unchanged (no
@@ -1151,6 +1152,45 @@ manager-level department permission.
 
 The Company tab label comes from the active locale (`directoryCompany.tabLabel`): the registry is rebuilt
 when the language changes, so the tab switches between the English and Portuguese labels in place.
+
+### Team screen
+
+The Team screen (`/orgs/:org/users`; `/orgs/:org/empresa/users` also redirects to it) shows the people table
+and mobile cards. Each person row has the Catalog pattern: a secondary small **Edit** button and a `···` menu
+(`SofaMenu`, accessible name "Actions for {name}") with four items in order: **Edit roles and departments**,
+**Channels**, **Connect WhatsApp** and **Remove** (danger, disabled with the removal reason appended to its
+label when the person cannot be removed). Invitation rows keep one secondary small action. The person cell
+shows a small `SofaCountChip` next to the name when the person owns one or more member-owned integrations
+("1 channel", "{count} channels"): the screen loads `listOrgIntegrations(orgId)` once for the organization when
+the session is allowed to see people, treats a failure as zero channels so the people list never breaks, and
+refreshes the counts after the channels modal closes, reports a change or receives an `integration.updated`
+event while open.
+
+- **Channels** opens the core `MemberChannelsDialog`
+  (`console/src/components/channels/MemberChannelsDialog.tsx`): a `SofaModal` (`size="md"`) titled
+  "Channels of {name}" with the description "Conversations go to {name}'s Comigo, with no automatic reply."
+  It calls `listOrgIntegrations(orgId, { owner: actorId })` (`owner_actor_id` filter) and lists only the
+  WhatsApp-backed integrations owned by that person (other kinds are ignored). Each row shows the formatted
+  phone ("number not registered" when empty), a `SofaStatusIndicator` (Connected success; Waiting for scan or
+  Connecting attention; Disconnected danger; any other state raw) and the actions **Manage**, **Change
+  device** and **Disconnect**. Loading shows a skeleton; a failure shows the error with retry; an empty list
+  shows "No channels of {name} yet" and the primary **Connect WhatsApp** action, which closes the modal and
+  opens `/orgs/:org/channels/whatsapp/connect` with `owner=user:<id>`, novo=1 and from=team (the wizard
+  preselects the person from `owner=` and, with `from=team`, finishes and cancels back to Team).
+- **Manage** opens the same `WhatsappDrawer` as Channels (non-advanced) for that integration, with the
+  organization's agents and departments from the home data; saving refreshes the list and invalidates the
+  home cache, and **Disconnect** inside the drawer closes it and opens the confirmation.
+- **Change device** closes the modal and opens `/orgs/:org/channels/whatsapp/connect` with
+  `integration=<id>`, passo=2, trocar=1 and from=team.
+- **Disconnect** opens the existing `DisconnectDialog` for the row (the member bullet names the person);
+  confirming calls `POST /admin/v1/orgs/{org}/integrations/{id}/whatsapp/disconnect` with `If-Match` of
+  the row version, keeps failures in the dialog, and on success refreshes the list, invalidates the home
+  cache and reports the change to the Team count.
+- **Live refresh:** while open, the modal subscribes to the organization event stream
+  (`useOrgEvents(orgId, { loadUnread: false, ... })`) and reloads the owner-filtered list on
+  `integration.updated`, also reporting the change to the Team count.
+- **Connect WhatsApp** in the person menu navigates directly to
+  `/orgs/:org/channels/whatsapp/connect` with `owner=user:<id>`, novo=1 and from=team.
 
 **Public invitation route.** `/invite` is the Console path behind `POP_AUTH_PUBLIC_INVITE_URL`. The e-mail
 link is `<base>#<token>`: the screen reads the token from the fragment, erases it from the address, and

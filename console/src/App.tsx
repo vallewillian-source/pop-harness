@@ -307,6 +307,7 @@ export function App() {
                     }
                 />
                 <Route path="/orgs/:orgId/empresa/users" element={<UsersRedirect />} />
+                <Route path="/orgs/:orgId/users" element={<UsersRedirect />} />
                 {extensions.companyTabs.map((tab) => (
                     <Route
                         key={`company-tab:${tab.id}`}
