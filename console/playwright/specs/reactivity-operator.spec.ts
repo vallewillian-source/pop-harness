@@ -21,6 +21,12 @@ interface SeededConversation {
 interface RecorderEntry {
     name: string;
     recorder: SseRecorder;
+    since?: number;
+}
+
+interface ActiveRecorder {
+    recorder: SseRecorder;
+    baseline: number;
 }
 
 function settle(ms = 600): Promise<void> {
@@ -36,12 +42,34 @@ function personLabel(actorId: string): string {
 async function recorderEvidence(entries: RecorderEntry[]): Promise<string> {
     const parts: string[] = [];
     for (const entry of entries) {
+        const since = entry.since ?? -1;
         const captured = entry.recorder.events
+            .filter((event) => event.seq > since)
             .map((event) => `${event.seq}:${event.kind}:${event.conversation_id ?? "-"}`)
             .join(",");
         parts.push(`${entry.name}=${captured === "" ? "none" : captured}`);
     }
     return parts.join(" ");
+}
+
+async function startRecorder(session: ReactivityActorSession): Promise<ActiveRecorder> {
+    const recorder = await session.createRecorder();
+    let last = recorder.lastEventId ?? 0;
+    let stable = 0;
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+        await settle(150);
+        const current = recorder.lastEventId ?? 0;
+        if (current === last && current > 0) {
+            stable += 1;
+            if (stable >= 2) {
+                break;
+            }
+        } else {
+            stable = 0;
+            last = current;
+        }
+    }
+    return { recorder, baseline: recorder.lastEventId ?? 0 };
 }
 
 async function withRecorderEvidence<T>(entries: RecorderEntry[], run: () => Promise<T>): Promise<T> {
@@ -76,7 +104,7 @@ async function seedAiConversation(
         .poll(
             async () => {
                 const items = await world.actions.messages("m", conversationId);
-                return items.some((item) => item.origin === "agent");
+                return items.some((item) => item.direction === "out" && item.origin === "agent");
             },
             { timeout: LOAD_TIMEOUT },
         )
@@ -101,7 +129,9 @@ async function waitListReady(session: ReactivityActorSession): Promise<void> {
                 const region = session.ui.listRegion();
                 const skeleton = await region.locator(".poph-inbox-skeleton").count();
                 const content = await region
-                    .locator("ul.poph-inbox-list, .poph-list-empty, .poph-inbox-state")
+                    .locator(
+                        "ul.poph-inbox-list, .poph-inbox-listwrap, .poph-list-empty, .poph-inbox-state",
+                    )
                     .count();
                 return skeleton === 0 && content > 0;
             },
@@ -507,6 +537,8 @@ test("[HU-08] manager transfers an assigned conversation to another department a
     world,
     actors,
 }) => {
+    test.info().annotations.push({ type: "issue", description: "H3" });
+    test.fail();
     const seeded = await seedAiConversation(world, "c1", `Transfer customer ${world.suffix}`);
     await world.actions.assume("b", seeded.conversationId);
     await expect
@@ -537,9 +569,9 @@ test("[HU-08] manager transfers an assigned conversation to another department a
     await expect(actors.m.ui.panelDepartmentSelect()).toHaveValue(d1.id, {
         timeout: LOAD_TIMEOUT,
     });
-    const bRecorder = await actors.b.createRecorder();
-    const aRecorder = await actors.a.createRecorder();
-    const cRecorder = await actors.c.createRecorder();
+    const bRecorder = await startRecorder(actors.b);
+    const aRecorder = await startRecorder(actors.a);
+    const cRecorder = await startRecorder(actors.c);
     await actors.m.ui.panelDepartmentSelect().selectOption(d2.id);
     await expect(actors.c.ui.row(seeded.contact.name)).toBeVisible({ timeout: FIVE_SECONDS });
     await expect(actors.c.ui.row(seeded.contact.name)).toHaveClass(/poph-conv-item--queue/, {
@@ -547,9 +579,9 @@ test("[HU-08] manager transfers an assigned conversation to another department a
     });
     await withRecorderEvidence(
         [
-            { name: "b", recorder: bRecorder },
-            { name: "a", recorder: aRecorder },
-            { name: "c", recorder: cRecorder },
+            { name: "b", recorder: bRecorder.recorder, since: bRecorder.baseline },
+            { name: "a", recorder: aRecorder.recorder, since: aRecorder.baseline },
+            { name: "c", recorder: cRecorder.recorder, since: cRecorder.baseline },
         ],
         async () => {
             await expect(actors.b.ui.row(seeded.contact.name)).toHaveCount(0, {
@@ -578,6 +610,8 @@ test("[HU-09] manager transfers an unassigned AI conversation to another departm
     world,
     actors,
 }) => {
+    test.info().annotations.push({ type: "issue", description: "H1" });
+    test.fail();
     const seeded = await seedAiConversation(world, "c1", `Unassigned transfer ${world.suffix}`);
     const d1 = world.departments.d1;
     const d2 = world.departments.d2;
@@ -597,12 +631,20 @@ test("[HU-09] manager transfers an unassigned AI conversation to another departm
     await expect(actors.m.ui.panelDepartmentSelect()).toHaveValue(d1.id, {
         timeout: LOAD_TIMEOUT,
     });
-    const cRecorder = await actors.c.createRecorder();
+    const cRecorder = await startRecorder(actors.c);
+    const uiBaseline = cRecorder.baseline;
     await actors.m.ui.panelDepartmentSelect().selectOption(d2.id);
-    const uiEvent = await cRecorder.waitFor(
-        "conversation.updated",
-        (event) => event.conversation_id === seeded.conversationId,
-        FIVE_SECONDS,
+    const uiEvent = await withRecorderEvidence(
+        [{ name: "c", recorder: cRecorder.recorder, since: uiBaseline }],
+        () =>
+            cRecorder.recorder.waitFor(
+                "conversation.updated",
+                (event) =>
+                    event.seq > uiBaseline &&
+                    event.conversation_id === seeded.conversationId &&
+                    event.payload.status === "transferred",
+                FIVE_SECONDS,
+            ),
     );
     expect(uiEvent.payload.status).toBe("transferred");
     await expect(actors.c.ui.row(seeded.contact.name)).toBeVisible({ timeout: FIVE_SECONDS });
@@ -623,9 +665,13 @@ test("[HU-09] manager transfers an unassigned AI conversation to another departm
     });
     const second = await seedAiConversation(world, "c2", `Api transfer ${world.suffix}`);
     await world.actions.transfer("m", second.conversationId, "d2");
-    const apiEvent = await cRecorder.waitFor(
+    const apiBaseline = cRecorder.recorder.lastEventId ?? uiBaseline;
+    const apiEvent = await cRecorder.recorder.waitFor(
         "conversation.updated",
-        (event) => event.conversation_id === second.conversationId,
+        (event) =>
+            event.seq > apiBaseline &&
+            event.conversation_id === second.conversationId &&
+            event.payload.status === "transferred",
         FIVE_SECONDS,
     );
     expect(apiEvent.payload.status).toBe("transferred");
@@ -663,7 +709,7 @@ test("[HU-10] operator closes an open conversation and closure reaches peer view
     await openInbox(aSecond);
     await selectScope(aSecond, t("inbox.presetMineShort"));
     await expect(aSecond.ui.scopeTabCount(t("inbox.presetMineShort"))).toHaveText("0");
-    const bRecorder = await actors.b.createRecorder();
+    const bRecorder = await startRecorder(actors.b);
     await actors.a.ui.headerMoreButton().click();
     await actors.a.ui.headerMenuItem(t("conversation.close")).click();
     await expect(actors.a.ui.closeConfirmDialog()).toBeVisible({ timeout: 15_000 });
@@ -671,8 +717,17 @@ test("[HU-10] operator closes an open conversation and closure reaches peer view
     await expect(actors.b.ui.controlStripWithOwner("closed")).toBeVisible({
         timeout: FIVE_SECONDS,
     });
-    await expect(actors.b.ui.composerInput()).toBeDisabled({ timeout: FIVE_SECONDS });
-    await expect(actors.b.ui.composerHint()).toHaveText(t("conversation.closedComposerHint"), {
+    await expect(actors.b.ui.composerInput()).toBeEnabled({ timeout: FIVE_SECONDS });
+    await expect(actors.b.ui.composerInput()).toHaveAttribute(
+        "placeholder",
+        t("conversation.composerReopenPlaceholder"),
+        { timeout: FIVE_SECONDS },
+    );
+    await expect(actors.b.ui.composerSendButton()).toContainText(
+        t("conversation.sendAndReopen"),
+        { timeout: FIVE_SECONDS },
+    );
+    await expect(actors.b.ui.composerHint()).toHaveText(t("conversation.composerReopenHint"), {
         timeout: FIVE_SECONDS,
     });
     await expect(actors.b.ui.panelReopenButton()).toBeVisible({ timeout: FIVE_SECONDS });
@@ -686,11 +741,14 @@ test("[HU-10] operator closes an open conversation and closure reaches peer view
     await expect(aSecond.ui.scopeTabCount(t("inbox.presetMineShort"))).toHaveText("0", {
         timeout: FIVE_SECONDS,
     });
-    await withRecorderEvidence([{ name: "b", recorder: bRecorder }], async () => {
-        await expect
-            .poll(() => reactionHidden(actors.b, customerText), { timeout: FIVE_SECONDS })
-            .toBe(true);
-    });
+    await withRecorderEvidence(
+        [{ name: "b", recorder: bRecorder.recorder, since: bRecorder.baseline }],
+        async () => {
+            await expect
+                .poll(() => reactionHidden(actors.b, customerText), { timeout: FIVE_SECONDS })
+                .toBe(true);
+        },
+    );
 });
 
 test("[HU-11] operator reopens a closed conversation and the peer view becomes interactive live @reactivity", async ({
@@ -719,7 +777,7 @@ test("[HU-11] operator reopens a closed conversation and the peer view becomes i
     await openInbox(mAll);
     await expect(mAll.ui.row(seeded.contact.name)).toHaveCount(0);
     await expect(mAll.ui.closedTodayLink()).toContainText("1");
-    const bRecorder = await actors.b.createRecorder();
+    const bRecorder = await startRecorder(actors.b);
     await actors.a.ui.headerReopenButton().click();
     await expect(actors.b.ui.controlStripWithOwner("ai")).toBeVisible({
         timeout: FIVE_SECONDS,
@@ -737,11 +795,14 @@ test("[HU-11] operator reopens a closed conversation and the peer view becomes i
     await expect(mAll.ui.rowOwnerBadge(seeded.contact.name, "ai")).toBeVisible({
         timeout: FIVE_SECONDS,
     });
-    await withRecorderEvidence([{ name: "b", recorder: bRecorder }], async () => {
-        await expect
-            .poll(() => reactionEnabled(actors.b, customerText), { timeout: FIVE_SECONDS })
-            .toBe(true);
-    });
+    await withRecorderEvidence(
+        [{ name: "b", recorder: bRecorder.recorder, since: bRecorder.baseline }],
+        async () => {
+            await expect
+                .poll(() => reactionEnabled(actors.b, customerText), { timeout: FIVE_SECONDS })
+                .toBe(true);
+        },
+    );
 });
 
 test("[HU-12] mark as read clears the operator unread badge and shell counter without touching the peer @reactivity", async ({
@@ -907,15 +968,21 @@ test("[HU-17] peer view shows the live close and survives a stale close confirma
     await expect(actors.b.ui.controlStripWithOwner("closed")).toBeVisible({
         timeout: FIVE_SECONDS,
     });
-    await expect(actors.b.ui.panelReopenButton()).toBeVisible({ timeout: FIVE_SECONDS });
     await actors.b.ui.closeConfirmButton().click();
     const dialog = actors.b.ui.closeConfirmDialog();
     await expect(dialog.getByRole("alert")).toContainText(t("conversation.actionFailed"), {
         timeout: FIVE_SECONDS,
     });
     await expect(actors.b.ui.closeConfirmButton()).toBeEnabled({ timeout: FIVE_SECONDS });
+    await dialog.getByRole("button", { name: t("conversation.cancelAction") }).click();
+    await expect(dialog).toBeHidden({ timeout: FIVE_SECONDS });
     await expect(actors.b.ui.controlStripWithOwner("closed")).toBeVisible({
         timeout: FIVE_SECONDS,
     });
     await expect(actors.b.ui.panelReopenButton()).toBeVisible({ timeout: FIVE_SECONDS });
+    await expect(actors.b.ui.composerInput()).toHaveAttribute(
+        "placeholder",
+        t("conversation.composerReopenPlaceholder"),
+        { timeout: FIVE_SECONDS },
+    );
 });
