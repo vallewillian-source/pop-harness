@@ -600,7 +600,6 @@ test("[WA-11] inbound pushName change updates the row, header and panel contact 
     world,
     actors,
 }) => {
-    markKnownFailure("new");
     const operator = actors.a;
     const contact = world.contact("c1");
     const initialText = `wa11 seed ${world.suffix}`;
@@ -682,7 +681,6 @@ test("[WA-14] connection update changes no inbox element and a reaction shows th
     world,
     actors,
 }) => {
-    markKnownFailure("new");
     const operator = actors.a;
     const contact = world.contact("c1");
     const text = `wa14 customer ${world.suffix}`;

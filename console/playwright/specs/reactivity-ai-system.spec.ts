@@ -1016,7 +1016,6 @@ test("[SY-03] assistant avatar change updates the list row owner, header, agent 
     world,
     actors,
 }, testInfo) => {
-    markExpectedFailure(testInfo, "H8");
     const a = actors.a;
     const b = actors.b;
     const recorderB = await b.createRecorder();
@@ -1267,7 +1266,6 @@ test("[SY-07] new department D3 appears in the open panel select and transfer sh
     api,
     harness,
 }, testInfo) => {
-    markExpectedFailure(testInfo, "H11");
     const m = actors.m;
     const mList = await m.newContext();
     const contact = world.contact("c1");
