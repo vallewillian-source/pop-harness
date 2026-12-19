@@ -52,7 +52,9 @@ struct HumanWriteRequest<'a> {
     repeat_file_sha256: Option<String>,
 }
 
-fn test_channel_of(
+const CHANNELS_WITHOUT_ORG_EVENTS: [&str; 3] = ["internal", "assistant", "cli"];
+
+fn publishes_org_events(
     conn: &rusqlite::Connection,
     org: &str,
     conversation: &str,
@@ -65,7 +67,9 @@ fn test_channel_of(
         )
         .optional()
         .map_err(StoreError::from)?;
-    Ok(channel.as_deref() == Some("test"))
+    Ok(channel
+        .as_deref()
+        .is_some_and(|channel| !CHANNELS_WITHOUT_ORG_EVENTS.contains(&channel)))
 }
 
 impl Messages<'_> {
@@ -129,7 +133,7 @@ impl Messages<'_> {
                 });
             }
 
-            let publish_events = test_channel_of(conn, &text_org, &conversation)?;
+            let publish_events = publishes_org_events(conn, &text_org, &conversation)?;
             if publish_events {
                 publish_message(
                     conn,
@@ -308,7 +312,7 @@ impl Messages<'_> {
             )
             .map_err(StoreError::from)?;
 
-            let publish_events = test_channel_of(conn, &text_org, &conversation)?;
+            let publish_events = publishes_org_events(conn, &text_org, &conversation)?;
             if publish_events {
                 publish_message(
                     conn,
@@ -507,7 +511,7 @@ impl Messages<'_> {
 
             let publish_events = message_inserted == 1
                 && inseriu == 1
-                && test_channel_of(conn, &text_org, &conversation)?;
+                && publishes_org_events(conn, &text_org, &conversation)?;
             if publish_events {
                 publish_message(
                     conn,

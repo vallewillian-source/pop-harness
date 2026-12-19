@@ -18,7 +18,8 @@ use poph_store::{
     Agent, AvatarAges, AvatarChange, AvatarImage, AvatarKey, AvatarSource, Conversation, Direction,
     EVENT_CONVERSATION_AVATAR, IntegrationOwner, NewAdapterMessage, NewAdapterTurn, NewAgent,
     NewChannelInboxItem, NewConversation, NewDepartment, NewDeviceMessage, NewInboxItemWithMessage,
-    NewOrg, Origin, Role, SiteOutcome, SiteReply, SiteSubmission, SiteTurnKey, Store,
+    NewMessage, NewOrg, NewOutboxItem, Origin, Role, SiteOutcome, SiteReply, SiteSubmission,
+    SiteTurnKey, Store,
 };
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
 use poph_types::{AgentId, DepartmentId, HarnessConfig, IntegrationId, MessageId, OrgId};
@@ -878,6 +879,38 @@ async fn every_inbox_writer_publishes_its_events() {
         )
         .expect("writes the adapter message");
 
+    let agent_conversation = c.conversation(org, agent.id, "5515", None);
+    let turn = c
+        .store
+        .turns()
+        .start(org, agent_conversation.id, Some(agent.id))
+        .expect("starts the turn");
+    let (reply, _item) = c
+        .store
+        .messages()
+        .write_with_output(
+            org,
+            NewMessage {
+                conversation_id: agent_conversation.id,
+                direction: Direction::Outbound,
+                role: Role::Assistant,
+                origin: Origin::Agent,
+                author_name: None,
+                text: "the answer".to_owned(),
+                attachments_json: "[]".to_owned(),
+                external_id: None,
+                turn_id: Some(turn.id),
+            },
+            NewOutboxItem {
+                conversation_id: agent_conversation.id,
+                turn_id: turn.id,
+                seq: 0,
+                kind: "text".to_owned(),
+                content_json: json!({"text": "the answer"}).to_string(),
+            },
+        )
+        .expect("writes the agent reply");
+
     let target = c.department(org, "transfer target");
     let transferred = c.conversation(org, agent.id, "5514", None);
     c.store
@@ -902,6 +935,7 @@ async fn every_inbox_writer_publishes_its_events() {
         site,
         device.conversation,
         delivered.id,
+        agent_conversation.id,
     ] {
         assert!(
             events.iter().any(|event| {
@@ -916,6 +950,7 @@ async fn every_inbox_writer_publishes_its_events() {
         adapter,
         site,
         device.conversation,
+        agent_conversation.id,
     ] {
         assert!(
             events.iter().any(|event| {
@@ -933,6 +968,22 @@ async fn every_inbox_writer_publishes_its_events() {
             .count()
             >= 2,
         "the site writer publishes the customer message and the assistant reply"
+    );
+    let agent_messages: Vec<_> = events
+        .iter()
+        .filter(|event| {
+            event.kind == poph_store::EVENT_MESSAGE_CREATED
+                && event.conversation_id == Some(agent_conversation.id)
+        })
+        .collect();
+    assert_eq!(
+        agent_messages.len(),
+        1,
+        "the whatsapp agent reply publishes exactly one message.created"
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&agent_messages[0].payload).expect("reply payload")["message_id"],
+        reply.id.to_string()
     );
     assert!(
         events.iter().any(|event| {
