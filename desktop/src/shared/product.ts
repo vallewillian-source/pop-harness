@@ -96,7 +96,7 @@ export function isHttpOrigin(value: string): boolean {
     if (parsed.hostname === "") {
         return false;
     }
-    return value === parsed.origin || value === `${parsed.origin}/`;
+    return value === parsed.origin;
 }
 
 function validateServer(value: unknown, errors: ProductProfileError[]): void {

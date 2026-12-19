@@ -1,4 +1,4 @@
-import type { ProductProfile } from "./product";
+import type { ProductProfile } from "./product.js";
 
 export type Locale = "en-US" | "pt-BR";
 

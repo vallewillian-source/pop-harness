@@ -44,8 +44,8 @@ describe("validateProductProfile", () => {
         }
     });
 
-    it("accepts a fixed-mode url with a root slash", () => {
-        expect(errorCodes(base({ server: { mode: "fixed", url: "https://example.com/" } }))).toEqual([]);
+    it("accepts a fixed-mode url that is a canonical origin", () => {
+        expect(errorCodes(base({ server: { mode: "fixed", url: "https://example.com" } }))).toEqual([]);
     });
 
     it("accepts the schema constant", () => {
@@ -172,6 +172,8 @@ describe("validateProductProfile", () => {
         "example.com",
         "ftp://example.com",
         "ws://example.com",
+        "https://example.com/",
+        "http://127.0.0.1:18491/",
         "http://example.com/path",
         "http://example.com//",
         "http://example.com/?query=1",
@@ -199,7 +201,6 @@ describe("isHttpOrigin", () => {
         "http://127.0.0.1:18491",
         "http://localhost:8080",
         "https://example.com",
-        "https://example.com/",
         "http://[::1]:18491",
     ])("accepts %s", (value) => {
         expect(isHttpOrigin(value)).toBe(true);
@@ -207,6 +208,7 @@ describe("isHttpOrigin", () => {
 
     it.each([
         "",
+        "https://example.com/",
         "example.com",
         "ftp://example.com",
         "http://example.com/path",
