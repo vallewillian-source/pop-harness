@@ -6,7 +6,9 @@ use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
 use poph_files::blob;
 use poph_server::ServerState;
-use poph_store::{Direction, NewChannelAttachment, NewConversation, NewMessage, Role, Store};
+use poph_store::{
+    Direction, NewChannelAttachment, NewConversation, NewMessage, NewOutboxItem, Role, Store,
+};
 use poph_types::config::GlobalTokenConfig;
 use poph_types::{AgentId, AttachmentId, ConversationId, HarnessConfig, OrgId, Secret};
 use rand_core::OsRng;
@@ -383,6 +385,133 @@ async fn messages_list_the_signed_url_of_each_attachment() {
         blob::sha256_hex(PNG),
         "sha256 of the served content"
     );
+}
+
+#[tokio::test]
+async fn agent_file_reply_is_listed_with_its_attachment_after_the_turn() {
+    let c = Scenario::new("agent-file-reply").await;
+    let conversation = c
+        .store
+        .conversations()
+        .create(
+            c.org_a,
+            NewConversation {
+                agent_id: c.agent_a,
+                integration_id: None,
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511000000200".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("whatsapp conversation");
+    let turn = c
+        .store
+        .turns()
+        .start(c.org_a, conversation.id, Some(c.agent_a))
+        .expect("agent turn");
+    let sha256 = "b".repeat(64);
+    let blob_ref = format!("{}/{sha256}", c.org_a);
+    c.store
+        .outbox()
+        .enqueue(
+            c.org_a,
+            NewOutboxItem {
+                conversation_id: conversation.id,
+                turn_id: turn.id,
+                seq: 31,
+                kind: "file".to_owned(),
+                content_json: json!({
+                    "blob_ref": blob_ref,
+                    "file_id": "0190a1f6-a5cd-7000-8000-000000000001",
+                    "name": "catalog.pdf",
+                    "mime": "application/pdf",
+                    "size_bytes": 4096,
+                    "sha256": sha256,
+                })
+                .to_string(),
+            },
+        )
+        .expect("queues the file output");
+    let after = c
+        .store
+        .org_events()
+        .list_since(c.org_a, None, 1000)
+        .expect("lists events before the reply")
+        .last()
+        .map(|event| event.seq)
+        .unwrap_or(0);
+    let (message, _) = c
+        .store
+        .messages()
+        .write_with_output(
+            c.org_a,
+            NewMessage {
+                conversation_id: conversation.id,
+                direction: Direction::Outbound,
+                role: Role::Assistant,
+                origin: poph_store::Origin::Agent,
+                author_name: None,
+                text: "I am sending the catalog.".to_owned(),
+                attachments_json: "[]".to_owned(),
+                external_id: None,
+                turn_id: Some(turn.id),
+            },
+            NewOutboxItem {
+                conversation_id: conversation.id,
+                turn_id: turn.id,
+                seq: 0,
+                kind: "text".to_owned(),
+                content_json: json!({"text": "I am sending the catalog."}).to_string(),
+            },
+        )
+        .expect("writes the agent reply");
+    let events = c
+        .store
+        .org_events()
+        .list_since(c.org_a, Some(after), 1000)
+        .expect("lists events after the reply");
+    let created = events
+        .iter()
+        .find(|event| {
+            event.kind == "message.created"
+                && event.conversation_id == Some(conversation.id)
+                && serde_json::from_str::<Value>(&event.payload)
+                    .ok()
+                    .and_then(|payload| {
+                        payload
+                            .get("message_id")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned)
+                    })
+                    .as_deref()
+                    == Some(message.id.to_string().as_str())
+        })
+        .expect("the agent reply publishes message.created");
+    assert_eq!(
+        serde_json::from_str::<Value>(&created.payload).expect("payload")["direction"],
+        "out"
+    );
+
+    let route = format!(
+        "/admin/v1/orgs/{}/conversations/{}/messages",
+        c.org_a, conversation.id
+    );
+    let (status, body) = c
+        .ask_with_token(Method::GET, &route, &c.token_a, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "messages: {body}");
+    let reply = body["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .find(|item| item["id"] == message.id.to_string())
+        .expect("agent reply in the detail");
+    let attachments = reply["attachments"].as_array().expect("attachments");
+    assert_eq!(attachments.len(), 1);
+    assert_eq!(attachments[0]["name"], "catalog.pdf");
+    assert_eq!(attachments[0]["mime"], "application/pdf");
+    assert_eq!(attachments[0]["size_bytes"], 4096);
+    assert!(attachments[0]["url"].is_string());
 }
 
 #[tokio::test]

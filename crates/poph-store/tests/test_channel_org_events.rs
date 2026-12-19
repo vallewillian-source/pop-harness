@@ -1257,6 +1257,113 @@ fn whatsapp_agent_file_reply_publishes_one_message_and_conversation_event() {
 }
 
 #[test]
+fn whatsapp_agent_file_reply_links_outbox_file_to_the_reply_message() {
+    let c = Scenario::new("whatsapp-file-outbox");
+    let (org, agent) = c.org_and_agent("whatsapp-file-outbox");
+    let conversation = c.conversation(&org, agent, "whatsapp");
+    c.advance();
+    let turn = c
+        .store()
+        .turns()
+        .start(org.id, conversation.id, Some(agent))
+        .expect("starts the turn");
+    let sha256 = "a".repeat(64);
+    let blob_ref = format!("{}/{sha256}", org.id);
+    let (enqueued, file_item) = c
+        .store()
+        .outbox()
+        .enqueue(
+            org.id,
+            NewOutboxItem {
+                conversation_id: conversation.id,
+                turn_id: turn.id,
+                seq: 17,
+                kind: "file".to_owned(),
+                content_json: serde_json::json!({
+                    "blob_ref": blob_ref,
+                    "file_id": "0190a1f6-a5cd-7000-8000-000000000000",
+                    "name": "catalog.pdf",
+                    "mime": "application/pdf",
+                    "size_bytes": 2048,
+                    "sha256": sha256,
+                })
+                .to_string(),
+            },
+        )
+        .expect("queues the file output");
+    assert!(enqueued);
+    c.advance();
+    let after = c.last_seq(org.id);
+    let (message, item) = c
+        .store()
+        .messages()
+        .write_with_output(
+            org.id,
+            agent_reply(conversation.id, turn.id, "I am sending the catalog."),
+            text_output(conversation.id, turn.id, "I am sending the catalog."),
+        )
+        .expect("writes the agent reply");
+    assert_eq!(item.kind, "text");
+    assert_eq!(
+        c.store()
+            .outbox()
+            .count_turn(org.id, turn.id)
+            .expect("counts the turn outputs"),
+        2
+    );
+
+    let attachments = c
+        .store()
+        .messages()
+        .attachments(org.id, message.id)
+        .expect("reads the reply attachments");
+    assert_eq!(attachments.len(), 1);
+    assert_eq!(attachments[0].name, "catalog.pdf");
+    assert_eq!(attachments[0].mime, "application/pdf");
+    assert_eq!(attachments[0].size_bytes, 2048);
+    assert_eq!(attachments[0].sha256, sha256);
+    assert_eq!(attachments[0].blob_path, blob_ref);
+    let ids: Vec<String> =
+        serde_json::from_str(&message.attachments_json).expect("reply attachments json");
+    assert_eq!(ids, vec![attachments[0].id.to_string()]);
+    let detail = c
+        .store()
+        .messages()
+        .get(org.id, conversation.id, message.id)
+        .expect("reads the reply detail");
+    assert_eq!(detail.attachments_json, message.attachments_json);
+    assert_eq!(
+        outbox_message_id(&c, &file_item),
+        Some(message.id.to_string())
+    );
+
+    let events = c.events_since(org.id, after, conversation.id);
+    assert_eq!(kinds(&events), ["message.created", "conversation.updated"]);
+    assert_agent_message_event(&events[0], conversation.id, &message.id.to_string());
+    assert_conversation_event(&events[1], conversation.id, "open");
+
+    let (repeated, _) = c
+        .store()
+        .messages()
+        .write_with_output(
+            org.id,
+            agent_reply(conversation.id, turn.id, "I am sending the catalog."),
+            text_output(conversation.id, turn.id, "I am sending the catalog."),
+        )
+        .expect("repeats the reply");
+    assert_eq!(repeated.id, message.id);
+    assert_eq!(repeated.attachments_json, message.attachments_json);
+    assert_eq!(
+        c.store()
+            .messages()
+            .attachments(org.id, message.id)
+            .expect("rereads the reply attachments")
+            .len(),
+        1
+    );
+}
+
+#[test]
 fn reopened_whatsapp_conversation_agent_reply_publishes_one_of_each_event() {
     let c = Scenario::new("whatsapp-agent-reopen");
     let (org, agent) = c.org_and_agent("whatsapp-agent-reopen");

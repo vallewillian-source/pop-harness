@@ -509,6 +509,33 @@ impl Messages<'_> {
                 )
             };
 
+            let mut attachments_json = attachments_json;
+            if message_inserted == 1 && inseriu == 1 {
+                let linked = link_outbox_file_attachments(
+                    conn,
+                    &text_org,
+                    &conversation,
+                    &text_turn,
+                    &id.to_string(),
+                    now,
+                )?;
+                if !linked.is_empty() {
+                    let mut ids: Vec<String> =
+                        serde_json::from_str(&attachments_json).unwrap_or_default();
+                    ids.extend(linked);
+                    attachments_json = serde_json::to_string(&ids).map_err(|error| {
+                        StoreError::Internal(format!(
+                            "attachment list does not serialize: {error}"
+                        ))
+                    })?;
+                    conn.execute(
+                        "UPDATE messages SET attachments_json = ?2 WHERE id = ?1",
+                        params![id.to_string(), &attachments_json],
+                    )
+                    .map_err(StoreError::from)?;
+                }
+            }
+
             let publish_events = message_inserted == 1
                 && inseriu == 1
                 && publishes_org_events(conn, &text_org, &conversation)?;
@@ -1685,6 +1712,70 @@ fn closed_by_same_turn(
         )
         .map_err(StoreError::from)?;
     Ok(closes > 0)
+}
+
+fn link_outbox_file_attachments(
+    conn: &rusqlite::Connection,
+    org: &str,
+    conversation: &str,
+    turn: &str,
+    message: &str,
+    now: i64,
+) -> TransitionOutcome<Vec<String>> {
+    let rows = {
+        let mut statement = conn.prepare(
+            "SELECT payload_json FROM outbox
+              WHERE org_id = ?1 AND conversation_id = ?2 AND turn_id = ?3
+                AND kind = 'file' AND message_id IS NULL
+              ORDER BY created_at, id",
+        )?;
+        let rows = statement.query_map(params![org, conversation, turn], |row| {
+            row.get::<_, String>(0)
+        })?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    let mut ids = Vec::with_capacity(rows.len());
+    for payload in rows {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(&payload) else {
+            continue;
+        };
+        let Some(name) = value.get("name").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let Some(mime) = value.get("mime").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let Some(sha256) = value.get("sha256").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let Some(blob_path) = value.get("blob_ref").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let Some(size_bytes) = value.get("size_bytes").and_then(serde_json::Value::as_u64) else {
+            continue;
+        };
+        let attachment_id = AttachmentId::generate().to_string();
+        conn.execute(
+            "INSERT INTO attachments
+                (id, org_id, message_id, name, mime, size_bytes, sha256, blob_path,
+                 extracted_text, extraction_status, created_at, stored_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, 'skipped', ?9, NULL)",
+            params![
+                &attachment_id,
+                org,
+                message,
+                name,
+                mime,
+                i64::try_from(size_bytes).unwrap_or(i64::MAX),
+                sha256,
+                blob_path,
+                now
+            ],
+        )
+        .map_err(StoreError::from)?;
+        ids.push(attachment_id);
+    }
+    Ok(ids)
 }
 
 fn require_turn_in_conversation(
