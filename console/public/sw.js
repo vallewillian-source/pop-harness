@@ -16,27 +16,35 @@ const KIND_TEMPLATES = {
 };
 const LOCALE_PATTERN = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/;
 
-function originUrl(value) {
+function resolveSameOriginUrl(value) {
+    if (typeof value !== "string" || value.length === 0 || value !== value.trim()) return null;
+    if (value.startsWith("/")) {
+        if (value.startsWith("//")) return null;
+        try {
+            const parsed = new URL(value, self.location.origin);
+            if (parsed.origin !== self.location.origin) return null;
+            return parsed.href;
+        } catch {
+            return null;
+        }
+    }
     try {
-        return new URL(value, self.location.origin);
+        const parsed = new URL(value);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+        if (parsed.origin !== self.location.origin) return null;
+        return parsed.href;
     } catch {
         return null;
     }
 }
 
 function sameOriginUrl(value) {
-    if (typeof value !== "string") return false;
-    const parsed = originUrl(value);
-    return parsed !== null && parsed.origin === self.location.origin;
+    return resolveSameOriginUrl(value) !== null;
 }
 
 function targetUrl(data) {
-    const value = data && typeof data.url === "string" ? data.url : DEFAULT_URL;
-    const parsed = originUrl(value);
-    if (parsed === null || parsed.origin !== self.location.origin) {
-        return self.location.origin + DEFAULT_URL;
-    }
-    return parsed.href;
+    const value = data && typeof data.url === "string" ? data.url : "";
+    return resolveSameOriginUrl(value) ?? self.location.origin + DEFAULT_URL;
 }
 
 function validateStrings(strings) {
@@ -145,13 +153,20 @@ function notificationTag(payload) {
     return undefined;
 }
 
+let notificationSequence = 0;
+
+function nextNotificationMarker() {
+    notificationSequence += 1;
+    return `${Date.now()}:${notificationSequence}:${Math.random().toString(36).slice(2)}`;
+}
+
 function notificationOptions(payload, body) {
     const tag = notificationTag(payload);
     const options = {
         body,
         icon: DEFAULT_ICON,
         badge: DEFAULT_ICON,
-        data: { url: targetUrl(payload) },
+        data: { url: targetUrl(payload), marker: nextNotificationMarker() },
     };
     if (tag !== undefined) {
         options.tag = tag;
@@ -177,15 +192,13 @@ function hasFocusedVisibleWindow() {
 async function closeSuppressed(registration, options) {
     if (!registration || typeof registration.getNotifications !== "function") return;
     try {
+        const marker = options.data && options.data.marker;
+        if (typeof marker !== "string" || marker.length === 0) return;
         const shown = await registration.getNotifications();
         for (const notification of shown) {
             if (!notification || typeof notification.close !== "function") continue;
-            const sameTag = options.tag !== undefined && notification.tag === options.tag;
-            const sameUrl =
-                options.tag === undefined &&
-                notification.data &&
-                notification.data.url === options.data.url;
-            if (sameTag || sameUrl) notification.close();
+            const data = notification.data;
+            if (data && data.marker === marker) notification.close();
         }
     } catch {
         return;
@@ -210,8 +223,7 @@ self.addEventListener("push", (event) => {
             const isTest = payload.kind === "test";
             const suppressed = isTest ? false : await hasFocusedVisibleWindow();
             await self.registration.showNotification(title, options);
-            if (suppressed) await closeSuppressed(self.registration, options);
-        })(),
+            if (suppressed) await closeSuppressed(self.registration, options);        })(),
     );
 });
 

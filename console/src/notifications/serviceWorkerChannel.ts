@@ -60,14 +60,26 @@ export async function postNotificationTemplates(
 }
 
 function safeNotificationUrl(value: string): string | null {
-    try {
-        const origin = globalThis.location?.origin;
-        if (typeof origin === "string" && origin.length > 0 && origin !== "null") {
+    if (value.length === 0 || value !== value.trim()) return null;
+    const origin = globalThis.location?.origin;
+    const hasOrigin = typeof origin === "string" && origin.length > 0 && origin !== "null";
+    if (value.startsWith("/")) {
+        if (value.startsWith("//")) return null;
+        if (!hasOrigin) return value;
+        try {
             const parsed = new URL(value, origin);
             if (parsed.origin !== origin) return null;
             return parsed.href;
+        } catch {
+            return null;
         }
-        return value.startsWith("/") && !value.startsWith("//") ? value : null;
+    }
+    if (!hasOrigin) return null;
+    try {
+        const parsed = new URL(value);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+        if (parsed.origin !== origin) return null;
+        return parsed.href;
     } catch {
         return null;
     }

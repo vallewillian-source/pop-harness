@@ -123,6 +123,44 @@ describe("onNotificationClick", () => {
         expect(handler).toHaveBeenCalledTimes(2);
     });
 
+    it("accepts only root-relative paths and explicit same-origin http urls", () => {
+        const harness = fakeSource();
+        const handler = vi.fn();
+        onNotificationClick(handler, harness.source);
+        const origin = globalThis.location.origin;
+
+        const accepted: Array<{ url: string; expected: string }> = [
+            { url: "/inbox/42", expected: `${origin}/inbox/42` },
+            { url: `${origin}/inbox/42`, expected: `${origin}/inbox/42` },
+            {
+                url: `${origin}/inbox/42?tab=chat#item`,
+                expected: `${origin}/inbox/42?tab=chat#item`,
+            },
+        ];
+        for (const item of accepted) {
+            harness.dispatch({ type: "notification-click", url: item.url });
+            expect(handler).toHaveBeenLastCalledWith(item.expected);
+        }
+        expect(handler).toHaveBeenCalledTimes(accepted.length);
+
+        const rejected: unknown[] = [
+            "inbox/42",
+            "//evil.example/steal",
+            "https://evil.example/steal",
+            "http://evil.example/steal",
+            "javascript:alert(1)",
+            "data:text/html,hello",
+            " /inbox/42",
+            "",
+            42,
+            null,
+        ];
+        for (const url of rejected) {
+            harness.dispatch({ type: "notification-click", url });
+        }
+        expect(handler).toHaveBeenCalledTimes(accepted.length);
+    });
+
     it("returns a no-op unsubscribe without a message source", () => {
         const handler = vi.fn();
         const stop = onNotificationClick(handler, null);

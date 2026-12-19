@@ -62,7 +62,7 @@ type FakeClient = {
 
 type FakeNotification = {
     tag?: string;
-    data?: { url?: string };
+    data?: { url?: string; marker?: string };
     close: ReturnType<typeof vi.fn>;
 };
 
@@ -274,7 +274,10 @@ describe("service worker templates", () => {
                 icon: "/icons/icon-192.png",
                 tag: "conversation:conv-1",
                 renotify: true,
-                data: { url: `${ORIGIN}/orgs/org-1/inbox/conv-1` },
+                data: expect.objectContaining({
+                    url: `${ORIGIN}/orgs/org-1/inbox/conv-1`,
+                    marker: expect.any(String),
+                }),
             }),
         );
 
@@ -548,6 +551,61 @@ describe("service worker focus suppression", () => {
         );
         expect(harness.notifications[0]?.close).not.toHaveBeenCalled();
     });
+
+    it("keeps an untagged test notification when a later invalid push is suppressed", async () => {
+        const harness = createHarness();
+        harness.windows.push(harness.client({ focused: true, visibilityState: "visible" }));
+        await harness.dispatch(
+            "push",
+            pushEvent({ kind: "test", title: "Test notification", body: "This is a test", url: "/" }),
+        );
+        const testNotification = harness.notifications[0];
+        expect(testNotification?.tag).toBeUndefined();
+        expect(testNotification?.data?.url).toBe(`${ORIGIN}/`);
+        expect(testNotification?.close).not.toHaveBeenCalled();
+
+        await harness.dispatch("push", pushEvent({}, true));
+        expect(harness.showNotification).toHaveBeenCalledTimes(2);
+        expect(harness.showNotification).toHaveBeenLastCalledWith(
+            "POP Console",
+            expect.objectContaining({ body: "" }),
+        );
+        const suppressedNotification = harness.notifications[1];
+        expect(suppressedNotification?.tag).toBeUndefined();
+        expect(suppressedNotification?.data?.url).toBe(`${ORIGIN}/`);
+        expect(testNotification?.close).not.toHaveBeenCalled();
+        expect(suppressedNotification?.close).toHaveBeenCalledOnce();
+    });
+
+    it("closes only the notification that was just shown when another shares its tag", async () => {
+        const harness = createHarness();
+        await harness.dispatch(
+            "push",
+            pushEvent({
+                kind: "message.created",
+                title: "First",
+                body: "First body",
+                conversation_id: "conv-shared",
+                url: "/orgs/org-1/inbox/conv-shared",
+            }),
+        );
+        const first = harness.notifications[0];
+        expect(first?.close).not.toHaveBeenCalled();
+
+        harness.windows.push(harness.client({ focused: true, visibilityState: "visible" }));
+        await harness.dispatch(
+            "push",
+            pushEvent({
+                kind: "message.created",
+                title: "Second",
+                body: "Second body",
+                conversation_id: "conv-shared",
+                url: "/orgs/org-1/inbox/conv-shared",
+            }),
+        );
+        expect(first?.close).not.toHaveBeenCalled();
+        expect(harness.notifications[1]?.close).toHaveBeenCalledOnce();
+    });
 });
 
 describe("service worker click routing", () => {
@@ -598,6 +656,65 @@ describe("service worker click routing", () => {
         });
         expect(harness.openWindow).toHaveBeenCalledWith(`${ORIGIN}/`);
         expect(harness.openWindow).not.toHaveBeenCalledWith("https://evil.example/steal");
+    });
+
+    it("accepts only root-relative paths and explicit same-origin http urls", async () => {
+        const cases: Array<{ url: unknown; expected: string }> = [
+            { url: "/inbox/42", expected: `${ORIGIN}/inbox/42` },
+            { url: `${ORIGIN}/inbox/42`, expected: `${ORIGIN}/inbox/42` },
+            { url: `${ORIGIN}/inbox/42?tab=chat#item`, expected: `${ORIGIN}/inbox/42?tab=chat#item` },
+            { url: "inbox/42", expected: `${ORIGIN}/` },
+            { url: "//evil.example/steal", expected: `${ORIGIN}/` },
+            { url: "https://evil.example/steal", expected: `${ORIGIN}/` },
+            { url: "javascript:alert(1)", expected: `${ORIGIN}/` },
+            { url: "data:text/html,hello", expected: `${ORIGIN}/` },
+            { url: " /inbox/42", expected: `${ORIGIN}/` },
+            { url: 42, expected: `${ORIGIN}/` },
+        ];
+        for (const item of cases) {
+            const harness = createHarness();
+            await harness.dispatch("notificationclick", {
+                notification: { close: vi.fn(), data: { url: item.url } },
+            });
+            expect(harness.openWindow).toHaveBeenCalledWith(item.expected);
+        }
+    });
+
+    it("routes a bare relative click target to the origin root in an existing window", async () => {
+        const harness = createHarness();
+        const existing = harness.client({ url: `${ORIGIN}/orgs/org-1/inbox/other` });
+        harness.windows.push(existing);
+        await harness.dispatch("notificationclick", {
+            notification: {
+                close: vi.fn(),
+                data: { url: "inbox/42" },
+            },
+        });
+        expect(existing.postMessage).toHaveBeenCalledWith({
+            type: "notification-click",
+            url: `${ORIGIN}/`,
+        });
+        expect(harness.openWindow).not.toHaveBeenCalled();
+    });
+
+    it("falls back to the origin root for invalid push urls", async () => {
+        const harness = createHarness();
+        await harness.dispatch(
+            "push",
+            pushEvent({
+                kind: "message.created",
+                title: "New message",
+                body: "Support",
+                conversation_id: "conv-bad-url",
+                url: "inbox/42",
+            }),
+        );
+        expect(harness.showNotification).toHaveBeenCalledWith(
+            "New message",
+            expect.objectContaining({
+                data: expect.objectContaining({ url: `${ORIGIN}/` }),
+            }),
+        );
     });
 
     it("ignores cross-origin windows when choosing where to route the click", async () => {
