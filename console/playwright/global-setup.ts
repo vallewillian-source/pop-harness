@@ -7,6 +7,7 @@ import { startHarness, type Harness } from "./harness/poph";
 import { startEvolutionSink, type EvolutionSink } from "./stubs/evolution";
 import { createIdentity, type Identity } from "./stubs/identity";
 import { startLlmStub, type LlmStub } from "./stubs/llm";
+import { startPushSink, type PushSink } from "./stubs/push";
 import {
     e2eOutDir,
     sha256File,
@@ -46,6 +47,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     let llm: LlmStub | undefined;
     let sink: EvolutionSink | undefined;
     let identity: Identity | undefined;
+    let push: PushSink | undefined;
     let proxy: ProxyServer | undefined;
     let bridge: BridgeServer | undefined;
     let harness: Harness | undefined;
@@ -68,6 +70,9 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
             if (sink !== undefined) {
                 await sink.stop().catch(() => undefined);
             }
+            if (push !== undefined) {
+                await push.stop().catch(() => undefined);
+            }
             if (llm !== undefined) {
                 await llm.stop().catch(() => undefined);
             }
@@ -79,6 +84,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
         llm = await startLlmStub();
         sink = await startEvolutionSink();
         identity = await createIdentity();
+        push = await startPushSink();
         proxy = await startEvolutionProxy(sink.url, sink.apiKey);
         bridge = await startRuntimeBridge({ sink, identity, onShutdown: stopAll });
         const modelsDir = modelCacheDir();
@@ -125,6 +131,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
                 audience: identity.audience,
                 jwksFile: identity.jwksFile,
             },
+            push: { url: push.url },
             bridgeUrl: bridge.url,
         });
         (globalThis as StopHolder).__pophE2eStop = stopAll;

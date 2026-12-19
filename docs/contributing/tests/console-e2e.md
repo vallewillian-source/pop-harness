@@ -27,18 +27,38 @@ Around the instance the suite starts:
 - an Ed25519 identity stub (`stubs/identity.ts`) with a per-run key pair and JWKS file; the fixture
   intercepts the Console's same-origin `/v1/auth/refresh`, `/logout`, `/switch-org` and `/reauthenticate`
   calls per browser context so human sessions carry roles without a running identity service;
+- a directory (pop-auth) stub (`stubs/directory.ts`) installed per browser context by the fixture:
+  `/v1/directory/members`, `/v1/directory/team` and `/v1/directory/invitations` serve two seeded people
+  (the signed-in user and the seeded `E2E Member`, or `E2E Owner` when the signed-in user is the member)
+  with valid `DirectorySnapshot`/`DirectoryMember`/`DirectoryInvitation` shapes, while departments and
+  memberships still come from the real Harness routes;
+- a local Web Push subscription sink (`stubs/push.ts`) on an ephemeral `127.0.0.1` port, recorded in
+  `run.json` as `push.url`, which counts encrypted `aes128gcm` POSTs per fake endpoint and exposes
+  `/__e2e/push/reset`, `/__e2e/push/records` and `/__e2e/push/counts`; every harness boot receives
+  disposable per-run VAPID keys (`POPH_VAPID_PRIVATE_KEY`, `POPH_VAPID_PUBLIC_KEY`,
+  `POPH_VAPID_SUBJECT` = `mailto:e2e@e2e.invalid`), so `GET /admin/v1/orgs/{org}/push/key` answers
+  `enabled: true`; a browser context opened with a `pushEndpoint` option gets a fake P-256 push
+  subscription through an init script, and the Console registers it in the real Harness;
 - a local runtime bridge (`fixtures/bridge.ts`) that exposes control routes for minting JWTs, sink
   operations and shutdown;
 - the real embedding model from the suite's private cache when present, or a model-less mode for the
   isolated harness checks.
 
+The main harness keeps `[auth].pop_auth = false`: the existing specs sign in through `/login/token`, and
+the Team screen only renders with `pop_auth = true` and a human session. `specs/channel-owners.spec.ts`
+(OWN-01..OWN-10) therefore boots its own isolated harness per worker with `popAuth: true` over the same
+run stubs and opens human contexts against it through the shared fixture. The directory routes are also
+registered for every `loginAs` context on the main harness, so the people source still resolves there.
+
 The suite lives under `console/playwright/`: `specs/` holds one file per area, `pages/` the page objects,
 `fixtures/` the test fixtures and shared helpers, `harness/` the runtime launcher and seed builders,
-`stubs/` the local doubles, and `assets/` the binary upload fixtures. The 74 catalog IDs are written in
+`stubs/` the local doubles, and `assets/` the binary upload fixtures. The 167 catalog IDs are written in
 square brackets at the start of their test titles (for example `[AUTH-01]`), and tests carry tags such as
-`@smoke`, `@matrix`, `@whatsapp-sink` and `@human`. `specs/contract.spec.ts` checks the Playwright
-configuration without a browser; `specs/foundation.spec.ts`, `specs/harness.spec.ts`,
-`specs/stub-llm.spec.ts` and `specs/stub-identity-evolution.spec.ts` prove the platform and stubs.
+`@smoke`, `@matrix`, `@whatsapp-sink` and `@human`. `specs/channel-owners.spec.ts` covers OWN-01..OWN-10
+(directory stub, member-owned channels, Team actions, notifications and the assistant-channel regression)
+across all four projects. `specs/contract.spec.ts` checks the Playwright configuration without a browser;
+`specs/foundation.spec.ts`, `specs/harness.spec.ts`, `specs/stub-llm.spec.ts` and
+`specs/stub-identity-evolution.spec.ts` prove the platform and stubs.
 
 ## Running it
 
@@ -156,9 +176,10 @@ shared `$HOME/.cache/poph-local-stack` directory):
 - A data directory must be a `mktemp` directory with the `poph-e2e-` prefix under `TMPDIR`; paths under
   the canonical local stack cache are refused for the binary, reports, models, plug-ins, JWKS and data.
 - Each harness instance receives fresh disposable values for `POPH_CIPHER_KEY`, `EVOLUTION_API_KEY`,
-  `POPH_MEDIA_SIGNING_KEY` and the model key variable, and a sanitized environment that drops inherited
-  configuration and secrets. Parent `POPH_CONFIG`, `POPH_DATA_DIRECTORY` and similarly managed variables
-  never reach the child.
+  `POPH_MEDIA_SIGNING_KEY`, the disposable VAPID key pair (`POPH_VAPID_PRIVATE_KEY`,
+  `POPH_VAPID_PUBLIC_KEY`, `POPH_VAPID_SUBJECT`) and the model key variable, and a sanitized environment
+  that drops inherited configuration and secrets. Parent `POPH_CONFIG`, `POPH_DATA_DIRECTORY` and
+  similarly managed variables never reach the child.
 - The harness records a read-only snapshot of `$HOME/.cache/poph-local-stack` and probes
   `http://127.0.0.1:18491/healthz` before and after the run; `isolation.json` in the report directory
   stores the before/after entries, `localStack.unchanged` and the two health probes. The suite never
@@ -206,7 +227,16 @@ component tests and the contract/API checks.
 
 - Human sessions are produced by intercepting the Console's same-origin identity routes in Playwright and
   signing JWTs with the suite's Ed25519 key. This proves the Console's consumption contract, not the
-  external identity service.
+  external identity service. The directory stub answers the Team screen and people source with two
+  seeded identities and mutates only its per-context state; it does not contact pop-auth.
+- The main harness keeps `pop_auth = false`; Team flows run against a per-worker isolated harness with
+  `pop_auth = true` and human sessions. On mobile Channels cards the released-channel state renders the
+  `No owner` line in the compact card and opens the owner select through `Manage`; OWN-08 asserts the
+  chip and `Choose owner` in the desktop projects and the compact line plus the `Manage` drawer in the
+  mobile projects.
+- Web Push assertions count encrypted POSTs at the local sink and check the `aes128gcm` headers and body
+  shape; the sink never decrypts the payload, and the fake browser subscription is installed through a
+  Playwright init script rather than a real push service.
 - Knowledge-base and product-search tests need the embedding model in the suite cache; only the `KB-04`
   embedded harness intentionally runs without it.
 - The optional external LLM mode expects an endpoint reachable at `POPH_E2E_LLM_URL`; the harness sends
