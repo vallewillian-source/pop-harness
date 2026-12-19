@@ -18,9 +18,12 @@ import {
     ORG_EVENT_CONVERSATION_AVATAR,
     ORG_EVENT_CONVERSATION_UPDATED,
     ORG_EVENT_READ_UPDATED,
+    ORG_EVENT_TURN_FINISHED,
+    ORG_EVENT_TURN_STARTED,
     parseAgentAvatarEvent,
     parseAvatarEvent,
     parseReactionEvent,
+    type OrgEvent,
 } from "../../api/events";
 import { invalidateAgentAvatar } from "../../api/agentAvatars";
 import { uploadConversationFile } from "../../api/conversationFiles";
@@ -83,6 +86,16 @@ import "../../styles/inbox-conversation.css";
 import "../../styles/inbox-reactions.css";
 
 type Dialog = "assign" | "close" | "handback" | null;
+
+function turnIdOf(event: OrgEvent): string | null {
+    const rawPayload = event.data["payload"];
+    const payload =
+        rawPayload !== null && typeof rawPayload === "object" && !Array.isArray(rawPayload)
+            ? (rawPayload as Record<string, unknown>)
+            : event.data;
+    const turnId = payload["turn_id"];
+    return typeof turnId === "string" && turnId !== "" ? turnId : null;
+}
 
 export function ConversationView() {
     const { orgId = "", conversationId = "" } = useParams();
@@ -187,12 +200,15 @@ export function ConversationView() {
         conversation?.channel ?? null,
         abilities,
     );
-    const turn = useRunningTurn(orgId, conversationId, aiActive);
-    const streamingActive = turn !== null && turnIsStreaming(turn, messages.messages);
+    const [eventTurn, setEventTurn] = useState<{
+        active: boolean;
+        turnId: string | null;
+    }>({ active: false, turnId: null });
     const wasStreaming = useRef(false);
 
     useEffect(() => {
         setReopenedAnnouncement(false);
+        setEventTurn({ active: false, turnId: null });
     }, [conversationId]);
 
     useEffect(() => {
@@ -269,6 +285,14 @@ export function ConversationView() {
             }
             if (event.conversationId !== conversationId) return;
             if (event.kind === ORG_EVENT_READ_UPDATED) return;
+            if (event.kind === ORG_EVENT_TURN_STARTED) {
+                setEventTurn({ active: true, turnId: turnIdOf(event) });
+                return;
+            }
+            if (event.kind === ORG_EVENT_TURN_FINISHED) {
+                setEventTurn({ active: false, turnId: null });
+                return;
+            }
             if (event.kind === ORG_EVENT_CONVERSATION_AVATAR) {
                 const avatar = parseAvatarEvent(event);
                 if (avatar !== null) {
@@ -301,6 +325,18 @@ export function ConversationView() {
             messages.refresh();
         },
     });
+
+    const streamOpen = feed.status === "open";
+    const turn = useRunningTurn(
+        orgId,
+        conversationId,
+        aiActive && !streamOpen,
+    );
+    const streamingActive = streamOpen
+        ? eventTurn.active &&
+          (eventTurn.turnId === null ||
+              !messages.messages.some((message) => message.turn_id === eventTurn.turnId))
+        : turn !== null && turnIsStreaming(turn, messages.messages);
 
     useEffect(() => {
         if (streamingActive) {

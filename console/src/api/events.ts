@@ -7,6 +7,8 @@ export const ORG_EVENT_READ_UPDATED = "read.updated";
 export const ORG_EVENT_MESSAGE_REACTIONS = "message.reactions";
 export const ORG_EVENT_CONVERSATION_AVATAR = "conversation.avatar";
 export const ORG_EVENT_AGENT_AVATAR = "agent.avatar";
+export const ORG_EVENT_TURN_STARTED = "turn.started";
+export const ORG_EVENT_TURN_FINISHED = "turn.finished";
 
 export type ReactionEventRef = {
     conversationId: string;

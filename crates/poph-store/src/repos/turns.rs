@@ -8,6 +8,7 @@ use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{
     AuditEntry, ConversationTurnProof, NewAuditEntry, Page, Turn, TurnFinalization, TurnState,
 };
+use crate::repos::org_events::{EVENT_TURN_FINISHED, EVENT_TURN_STARTED, write as write_event};
 use crate::repos::{belongs, column_id, id_optional};
 
 const COLUMNS_TURN: &str = "id, org_id, conversation_id, agent_id, state, jev_json,
@@ -39,6 +40,8 @@ impl Turns<'_> {
         let id = TurnId::generate();
         let now = self.0.now();
         let text_org = org.to_string();
+        let text_conversation = conversation.to_string();
+        let text_id = id.to_string();
         let messages_json = serde_json::to_string(messages).map_err(|error| {
             StoreError::Domain(poph_types::DomainError::Validation {
                 field: "messages_json",
@@ -56,15 +59,24 @@ impl Turns<'_> {
                      cost_micros, error, started_at, finished_at)
                  VALUES (?1, ?2, ?3, ?4, 'running', '{}', '[]', '[]', '{}', ?5, 0, 0, 0, NULL, ?6, NULL)",
                 params![
-                    id.to_string(),
+                    text_id,
                     text_org,
-                    conversation.to_string(),
+                    text_conversation,
                     agent.map(|agent| agent.to_string()),
                     messages_json,
                     now
                 ],
             )
             .map_err(StoreError::from)?;
+            publish_turn(
+                conn,
+                &text_org,
+                &text_conversation,
+                &text_id,
+                EVENT_TURN_STARTED,
+                "running",
+                now,
+            )?;
             Ok(())
         })?;
         self.get(org, id)
@@ -97,43 +109,60 @@ impl Turns<'_> {
         let text_org = org.to_string();
         let text_id = id.to_string();
         let state = end.state.map(TurnState::as_text);
-        let effect = self.0.write(move |conn| {
-            conn.execute(
-                "UPDATE turns
-                    SET state = COALESCE(?3, state),
-                        jev_json = COALESCE(?4, jev_json),
-                        retrieved_json = COALESCE(?5, retrieved_json),
-                        tools_json = COALESCE(?6, tools_json),
-                        timings_json = COALESCE(?7, timings_json),
-                        input_tokens = COALESCE(?8, input_tokens),
-                        output_tokens = COALESCE(?9, output_tokens),
-                        cost_micros = COALESCE(?10, cost_micros),
-                        error = ?11,
-                        finished_at = ?12
-                  WHERE org_id = ?1 AND id = ?2",
-                params![
-                    text_org,
-                    text_id,
-                    state,
-                    end.jev_json,
-                    end.passages_json,
-                    end.tools_json,
-                    end.times_json,
-                    end.input_tokens.map(i64::from),
-                    end.output_tokens.map(i64::from),
-                    end.cost_micros,
-                    end.error,
-                    now
-                ],
+        self.0.write(move |conn| {
+            let effect = conn
+                .execute(
+                    "UPDATE turns
+                        SET state = COALESCE(?3, state),
+                            jev_json = COALESCE(?4, jev_json),
+                            retrieved_json = COALESCE(?5, retrieved_json),
+                            tools_json = COALESCE(?6, tools_json),
+                            timings_json = COALESCE(?7, timings_json),
+                            input_tokens = COALESCE(?8, input_tokens),
+                            output_tokens = COALESCE(?9, output_tokens),
+                            cost_micros = COALESCE(?10, cost_micros),
+                            error = ?11,
+                            finished_at = ?12
+                      WHERE org_id = ?1 AND id = ?2",
+                    params![
+                        text_org,
+                        text_id,
+                        state,
+                        end.jev_json,
+                        end.passages_json,
+                        end.tools_json,
+                        end.times_json,
+                        end.input_tokens.map(i64::from),
+                        end.output_tokens.map(i64::from),
+                        end.cost_micros,
+                        end.error,
+                        now
+                    ],
+                )
+                .map_err(StoreError::from)?;
+            if effect == 0 {
+                return Err(StoreError::Domain(poph_types::DomainError::NotFound {
+                    entity: "turn",
+                    id: id.to_string(),
+                }));
+            }
+            let (conversation, final_state): (String, String) = conn
+                .query_row(
+                    "SELECT conversation_id, state FROM turns WHERE org_id = ?1 AND id = ?2",
+                    params![text_org, text_id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .map_err(StoreError::from)?;
+            publish_turn(
+                conn,
+                &text_org,
+                &conversation,
+                &text_id,
+                EVENT_TURN_FINISHED,
+                &final_state,
+                now,
             )
-            .map_err(StoreError::from)
         })?;
-        if effect == 0 {
-            return Err(StoreError::Domain(poph_types::DomainError::NotFound {
-                entity: "turn",
-                id: id.to_string(),
-            }));
-        }
         self.get(org, id)
     }
 
@@ -142,15 +171,43 @@ impl Turns<'_> {
         let text_org = org.to_string();
         let reason = reason.to_owned();
         let effect = self.0.write(move |conn| {
-            conn.execute(
-                "UPDATE turns
-                    SET state = 'failed', error = ?3, finished_at = ?4
-                  WHERE org_id = ?1 AND state = 'running' AND started_at <= ?2",
-                params![text_org, before, reason, now],
-            )
-            .map_err(StoreError::from)
+            let orphans = {
+                let mut statement = conn.prepare(
+                    "SELECT id, conversation_id FROM turns
+                      WHERE org_id = ?1 AND state = 'running' AND started_at <= ?2
+                      ORDER BY id",
+                )?;
+                let rows = statement.query_map(params![text_org, before], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })?;
+                let mut collected = Vec::new();
+                for row in rows {
+                    collected.push(row?);
+                }
+                collected
+            };
+            let effect = conn
+                .execute(
+                    "UPDATE turns
+                        SET state = 'failed', error = ?3, finished_at = ?4
+                      WHERE org_id = ?1 AND state = 'running' AND started_at <= ?2",
+                    params![text_org, before, reason, now],
+                )
+                .map_err(StoreError::from)?;
+            for (turn, conversation) in &orphans {
+                publish_turn(
+                    conn,
+                    &text_org,
+                    conversation,
+                    turn,
+                    EVENT_TURN_FINISHED,
+                    "failed",
+                    now,
+                )?;
+            }
+            Ok(u64::try_from(effect).unwrap_or(u64::MAX))
         })?;
-        Ok(u64::try_from(effect).unwrap_or(u64::MAX))
+        Ok(effect)
     }
 
     pub fn get(&self, org: OrgId, id: TurnId) -> TransitionOutcome<Turn> {
@@ -384,6 +441,31 @@ impl Audit<'_> {
             Ok(records)
         })
     }
+}
+
+fn publish_turn(
+    conn: &rusqlite::Connection,
+    org: &str,
+    conversation: &str,
+    turn: &str,
+    kind: &str,
+    state: &str,
+    now: i64,
+) -> TransitionOutcome<()> {
+    let payload = serde_json::json!({
+        "conversation_id": conversation,
+        "turn_id": turn,
+        "state": state,
+    });
+    write_event(
+        conn,
+        org,
+        Some(conversation),
+        kind,
+        &payload.to_string(),
+        now,
+    )
+    .map(|_| ())
 }
 
 fn turn_row(row: &Row<'_>) -> rusqlite::Result<Turn> {

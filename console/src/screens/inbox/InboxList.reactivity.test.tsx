@@ -483,4 +483,63 @@ describe("Inbox list reactivity", () => {
         vi.advanceTimersByTime(60_000);
         expect(vi.getTimerCount()).toBe(0);
     });
+
+    it("shows the row typing chip on turn.started and clears it on turn.finished", async () => {
+        const item = conversation({
+            id: "conv_typing",
+            client_name: "Ana Typing",
+            owner_type: "agent",
+            agent_id: "agt_1",
+            agent_name: "Bia",
+            agent: { id: "agt_1", name: "Bia" },
+        });
+        const { control } = streamServer([item]);
+        build();
+
+        expect(await screen.findByText("Ana Typing")).toBeInTheDocument();
+        expect(screen.queryByText("Bia is typing…")).toBeNull();
+
+        const created = Date.now();
+        act(() => {
+            control.push(
+                `id: 30\nevent: turn.started\ndata: {"seq":30,"org_id":"org_1","conversation_id":"conv_typing","kind":"turn.started","payload":{"conversation_id":"conv_typing","turn_id":"turn_1","state":"running"},"created_at":${created}}\n\n`,
+            );
+        });
+
+        expect(await screen.findByText("Bia is typing…")).toBeInTheDocument();
+        expect(within(row("conv_typing")).getByText("Bia is typing…")).toBeInTheDocument();
+
+        act(() => {
+            control.push(
+                `id: 31\nevent: turn.finished\ndata: {"seq":31,"org_id":"org_1","conversation_id":"conv_typing","kind":"turn.finished","payload":{"conversation_id":"conv_typing","turn_id":"turn_1","state":"done"},"created_at":${created}}\n\n`,
+            );
+        });
+
+        await waitFor(() => {
+            expect(screen.queryByText("Bia is typing…")).toBeNull();
+        });
+    });
+
+    it("drops the row typing chip when the turn start is older than the safety window", async () => {
+        const item = conversation({
+            id: "conv_stale",
+            client_name: "Ana Stale",
+            owner_type: "agent",
+            agent_id: "agt_1",
+            agent_name: "Bia",
+            agent: { id: "agt_1", name: "Bia" },
+        });
+        const { control } = streamServer([item]);
+        build();
+
+        expect(await screen.findByText("Ana Stale")).toBeInTheDocument();
+        const created = Date.now() - 10 * 60_000;
+        act(() => {
+            control.push(
+                `id: 32\nevent: turn.started\ndata: {"seq":32,"org_id":"org_1","conversation_id":"conv_stale","kind":"turn.started","payload":{"conversation_id":"conv_stale","turn_id":"turn_stale","state":"running"},"created_at":${created}}\n\n`,
+            );
+        });
+        await settle();
+        expect(screen.queryByText("Bia is typing…")).toBeNull();
+    });
 });

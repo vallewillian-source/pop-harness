@@ -27,6 +27,8 @@ import {
     ORG_EVENT_CONVERSATION_UPDATED,
     ORG_EVENT_MESSAGE_CREATED,
     ORG_EVENT_READ_UPDATED,
+    ORG_EVENT_TURN_FINISHED,
+    ORG_EVENT_TURN_STARTED,
     parseAgentAvatarEvent,
     parseAvatarEvent,
     type OrgEvent,
@@ -77,16 +79,17 @@ import {
 } from "../../components/inbox/inboxData";
 import "../../styles/inbox.css";
 
-const TURN_START_EVENTS = new Set(["turn.started", "turn.streaming", "turn.created"]);
+const TURN_START_EVENTS = new Set([ORG_EVENT_TURN_STARTED, "turn.streaming", "turn.created"]);
 const TURN_END_EVENTS = new Set([
     "turn.ended",
-    "turn.finished",
+    ORG_EVENT_TURN_FINISHED,
     "turn.done",
     "turn.failed",
 ]);
 const CLOCK_TICK_MS = 30_000;
+const TURN_TYPING_TTL_MS = 5 * 60_000;
 
-function streamingConversations(events: OrgEvent[]): Set<string> {
+function streamingConversations(events: OrgEvent[], now: number): Set<string> {
     const streaming = new Set<string>();
     for (const event of events) {
         const conversationId = event.conversationId;
@@ -99,7 +102,13 @@ function streamingConversations(events: OrgEvent[]): Set<string> {
         } else if (flag === false) {
             streaming.delete(conversationId);
         } else if (TURN_START_EVENTS.has(event.kind)) {
-            streaming.add(conversationId);
+            const created = event.data["created_at"];
+            const expired =
+                typeof created === "number" &&
+                Number.isFinite(created) &&
+                now - created > TURN_TYPING_TTL_MS;
+            if (expired) streaming.delete(conversationId);
+            else streaming.add(conversationId);
         } else if (TURN_END_EVENTS.has(event.kind)) {
             streaming.delete(conversationId);
         }
@@ -267,7 +276,10 @@ function ExternalInboxList() {
     const filtered = hasActiveInboxFilters(filters);
     const popoverFilters = hasPopoverFilters(filters);
     const counts = inboxCounts(list.items, actorId, list.counts ?? undefined);
-    const typing = useMemo(() => streamingConversations(feed.events), [feed.events]);
+    const typing = useMemo(
+        () => streamingConversations(feed.events, now),
+        [feed.events, now],
+    );
     const live = feed.status === "open";
 
     const syncFilterParams = (change: { department?: string; scope?: InboxScope }) => {
