@@ -37,6 +37,7 @@ export interface HarnessOptions {
     assistant: boolean;
     plugins: boolean;
     outDir: string;
+    env?: Record<string, string>;
 }
 
 export interface Harness {
@@ -57,6 +58,17 @@ const STOP_SIGKILL_MS = 10_000;
 const COMMAND_TIMEOUT_MS = 120_000;
 const LOG_TAIL_CHARS = 8000;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const EXTRA_ENV_NAMES = new Set([
+    "POPH_AUTO_CLOSE_ENABLED",
+    "POPH_AUTO_CLOSE_INTERVAL_MINUTES",
+    "POPH_AUTO_CLOSE_INACTIVITY_MINUTES",
+    "POPH_AUTO_CLOSE_MAX_PER_CYCLE",
+]);
+const AUTO_CLOSE_ENV: Record<string, string> = {
+    POPH_AUTO_CLOSE_ENABLED: "true",
+    POPH_AUTO_CLOSE_INTERVAL_MINUTES: "1",
+    POPH_AUTO_CLOSE_INACTIVITY_MINUTES: "1",
+};
 const MANAGED_ENV_NAMES = new Set([
     "PATH",
     "HOME",
@@ -114,6 +126,21 @@ function inheritedValue(name: string): string | undefined {
     }
     const trimmed = value.trim();
     return trimmed === "" ? undefined : trimmed;
+}
+
+function applyExtraEnv(target: Record<string, string>, extra: Record<string, string> | undefined): void {
+    if (extra === undefined) {
+        return;
+    }
+    for (const [name, value] of Object.entries(extra)) {
+        if (!EXTRA_ENV_NAMES.has(name)) {
+            throw new Error(`refusing harness environment variable: ${name}`);
+        }
+        if (value.includes("\u0000") || value.includes("\n")) {
+            throw new Error(`invalid value for harness environment variable: ${name}`);
+        }
+        target[name] = value;
+    }
 }
 
 function childEnvironment(llmKeyEnv: string): Record<string, string> {
@@ -288,6 +315,14 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
     const keyEnv = llmKeyEnvName();
     const tmpRoot = assertTmpdirAllowed();
     const env = childEnvironment(keyEnv);
+    applyExtraEnv(env, options.env);
+    if (inheritedValue("POPH_E2E_AUTO_CLOSE") === "1") {
+        for (const [name, value] of Object.entries(AUTO_CLOSE_ENV)) {
+            if (env[name] === undefined) {
+                env[name] = value;
+            }
+        }
+    }
     let port = await getFreePort();
     let baseUrl = `http://127.0.0.1:${port}`;
     const instanceRoot = mkdtempSync(join(tmpRoot, "poph-e2e-"));
