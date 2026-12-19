@@ -1,8 +1,10 @@
+use std::collections::HashMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use poph_store::{OrgEvent, PushTarget, Store, StoreError};
+use futures::StreamExt;
+use poph_store::{PushTarget, Store, StoreError};
 use poph_types::{ConversationId, OrgId, Sensitive};
 use ring::aead;
 use ring::agreement;
@@ -13,6 +15,7 @@ use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 
 use crate::ServerState;
+use crate::notification_rules::decide;
 
 pub const ENV_PRIVATE_KEY: &str = "POPH_VAPID_PRIVATE_KEY";
 pub const ENV_PUBLIC_KEY: &str = "POPH_VAPID_PUBLIC_KEY";
@@ -21,8 +24,10 @@ pub const ENV_SUBJECT: &str = "POPH_VAPID_SUBJECT";
 pub const DEFAULT_TTL_SECONDS: u32 = 3600;
 const INTERVAL: Duration = Duration::from_secs(1);
 const LIMIT_EVENTS: u32 = poph_store::LIMIT_PUSH_EVENTS;
+const MAX_IN_FLIGHT: usize = 8;
+const MAX_TOPIC_LENGTH: usize = 32;
 const RECORD_SIZE: u32 = 4096;
-const VAPID_LIFETIME_SECONDS: u64 = 12 * 60 * 60;
+const VAPID_LIFETIME_SECONDS: u64 = 60 * 60;
 
 #[derive(Debug, thiserror::Error)]
 pub enum PushError {
@@ -112,6 +117,14 @@ impl std::fmt::Debug for PushService {
     }
 }
 
+struct DeliveryJob {
+    event_seq: u64,
+    org_id: OrgId,
+    topic: String,
+    target: PushTarget,
+    notification: Value,
+}
+
 impl PushService {
     pub fn new(settings: PushSettings) -> Result<Self, PushError> {
         let random = SystemRandom::new();
@@ -169,45 +182,86 @@ impl PushService {
             delivered: 0,
             failed: 0,
         };
+        let mut groups: Vec<Vec<DeliveryJob>> = Vec::new();
+        let mut endpoint_groups: HashMap<String, usize> = HashMap::new();
         for event in events {
             report.cursor = report.cursor.max(event.seq);
             let Some(conversation) = event.conversation_id else {
                 continue;
             };
             let payload = serde_json::from_str::<Value>(&event.payload).unwrap_or(Value::Null);
-            let targets = store
+            let targets = match store
                 .push_subscriptions()
-                .targets(event.org_id, conversation)?;
+                .targets(event.org_id, conversation)
+            {
+                Ok(targets) => targets,
+                Err(error) => {
+                    log_event_store_failure(event.seq, &error);
+                    continue;
+                }
+            };
+            let topic = conversation_topic(conversation);
             for target in targets {
-                let Some(kind) = wanted(&event, &payload, &target) else {
+                let Some(notification) = decide(&event, &payload, &target) else {
                     continue;
                 };
-                let notification = notification(event.org_id, conversation, &target, kind);
-                match self.deliver(&target, &notification).await {
-                    Ok(()) => report.delivered += 1,
-                    Err(PushError::Expired) => {
-                        store
-                            .push_subscriptions()
-                            .remove_endpoint(event.org_id, &target.subscription.endpoint)?;
-                        report.failed += 1;
+                let index = match endpoint_groups.get(&target.subscription.endpoint) {
+                    Some(index) => *index,
+                    None => {
+                        let index = groups.len();
+                        endpoint_groups.insert(target.subscription.endpoint.clone(), index);
+                        groups.push(Vec::new());
+                        index
                     }
-                    Err(error) => {
-                        report.failed += 1;
-                        tracing::warn!(
-                            target: "poph_server::push",
-                            event = event.seq,
-                            subscription = %target.subscription.id,
-                            %error,
-                            "Web Push delivery failed"
-                        );
+                };
+                groups[index].push(DeliveryJob {
+                    event_seq: event.seq,
+                    org_id: event.org_id,
+                    topic: topic.clone(),
+                    target,
+                    notification,
+                });
+            }
+        }
+        let deliveries = futures::stream::iter(groups.into_iter().map(|group| {
+            futures::stream::iter(group)
+                .then(|job| async move {
+                    let result = self
+                        .deliver(&job.target, &job.notification, &job.topic)
+                        .await;
+                    (job, result)
+                })
+                .boxed()
+        }))
+        .flatten_unordered(MAX_IN_FLIGHT);
+        futures::pin_mut!(deliveries);
+        while let Some((job, result)) = deliveries.next().await {
+            match result {
+                Ok(()) => report.delivered += 1,
+                Err(PushError::Expired) => {
+                    report.failed += 1;
+                    if let Err(error) = store
+                        .push_subscriptions()
+                        .remove_endpoint(job.org_id, &job.target.subscription.endpoint)
+                    {
+                        log_target_store_failure(job.event_seq, "prune", &job.target, &error);
                     }
+                }
+                Err(error) => {
+                    report.failed += 1;
+                    log_delivery_failure(job.event_seq, &job.target, &error);
                 }
             }
         }
         Ok(report)
     }
 
-    async fn deliver(&self, target: &PushTarget, notification: &Value) -> Result<(), PushError> {
+    async fn deliver(
+        &self,
+        target: &PushTarget,
+        notification: &Value,
+        topic: &str,
+    ) -> Result<(), PushError> {
         let payload = serde_json::to_vec(notification)
             .map_err(|error| PushError::Crypto(error.to_string()))?;
         let body = encrypt(
@@ -222,6 +276,8 @@ impl PushService {
             .header("TTL", self.settings.ttl_seconds.to_string())
             .header("Content-Encoding", "aes128gcm")
             .header("Content-Type", "application/octet-stream")
+            .header("Urgency", "high")
+            .header("Topic", topic)
             .header(
                 "Authorization",
                 format!("vapid t={token}, k={}", self.public_key),
@@ -229,7 +285,7 @@ impl PushService {
             .body(body)
             .send()
             .await
-            .map_err(|error| PushError::Transport(error.to_string()))?;
+            .map_err(transport_error)?;
         let status = response.status();
         if status.is_success() {
             return Ok(());
@@ -242,7 +298,7 @@ impl PushService {
 
     fn vapid_token(&self, endpoint: &str) -> Result<String, PushError> {
         let url = reqwest::Url::parse(endpoint)
-            .map_err(|error| PushError::Subscription(error.to_string()))?;
+            .map_err(|_| PushError::Subscription("the endpoint is not a valid URL".to_owned()))?;
         if url.scheme() != "https" && url.scheme() != "http" {
             return Err(PushError::Subscription(
                 "the endpoint must use http or https".to_owned(),
@@ -276,93 +332,123 @@ impl PushService {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PushKind {
-    Message,
-    Assignment,
+fn conversation_topic(conversation: ConversationId) -> String {
+    topic_from_raw(&conversation.to_string())
 }
 
-impl PushKind {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Message => "message.created",
-            Self::Assignment => "assignment.changed",
-        }
-    }
-
-    fn title(self) -> &'static str {
-        match self {
-            Self::Message => "New message",
-            Self::Assignment => "New assignment",
-        }
+fn topic_from_raw(raw: &str) -> String {
+    let topic: String = raw
+        .chars()
+        .filter(|character| character.is_ascii_alphanumeric())
+        .take(MAX_TOPIC_LENGTH)
+        .collect();
+    if topic.is_empty() {
+        "0".to_owned()
+    } else {
+        topic
     }
 }
 
-fn wanted(event: &OrgEvent, payload: &Value, target: &PushTarget) -> Option<PushKind> {
-    match event.kind.as_str() {
-        poph_store::EVENT_MESSAGE_CREATED => {
-            let direction = payload.get("direction").and_then(Value::as_str);
-            if target.channel != "internal" && direction != Some("in") {
-                return None;
-            }
-            let author = payload.get("author_id").and_then(Value::as_str);
-            if author == Some(target.subscription.actor_id.as_str()) {
-                return None;
-            }
-            Some(PushKind::Message)
-        }
-        poph_store::EVENT_ASSIGNMENT_CHANGED => {
-            let actor = payload.get("actor_id").and_then(Value::as_str);
-            if actor == Some(target.subscription.actor_id.as_str()) {
-                return None;
-            }
-            match payload.get("assignee_id").and_then(Value::as_str) {
-                Some(assignee) if assignee != target.subscription.actor_id => None,
-                _ => Some(PushKind::Assignment),
-            }
-        }
+fn push_host(endpoint: &str) -> String {
+    reqwest::Url::parse(endpoint)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .unwrap_or_else(|| "invalid".to_owned())
+}
+
+fn status_reason(status: u16) -> &'static str {
+    match status {
+        400 => "bad_request",
+        401 => "unauthorized",
+        403 => "forbidden",
+        404 | 410 => "expired",
+        413 => "payload_too_large",
+        429 => "rate_limited",
+        500..=599 => "push_service_error",
+        _ => "rejected",
+    }
+}
+
+fn status_code(error: &PushError) -> Option<u16> {
+    match error {
+        PushError::Rejected(status) => Some(*status),
         _ => None,
     }
 }
 
-fn notification(
-    org: OrgId,
-    conversation: ConversationId,
-    target: &PushTarget,
-    kind: PushKind,
-) -> Value {
-    let department = target.department.clone();
-    let body = match department.as_deref() {
-        Some(name) => format!("{name} · {}", channel_label(&target.channel)),
-        None => channel_label(&target.channel),
-    };
-    json!({
-        "version": 1,
-        "kind": kind.as_str(),
-        "title": kind.title(),
-        "body": body,
-        "org_id": org.to_string(),
-        "conversation_id": conversation.to_string(),
-        "department": department,
-        "channel": target.channel,
-        "url": format!("/orgs/{org}/inbox/{conversation}"),
-    })
+fn failure_reason(error: &PushError) -> &'static str {
+    match error {
+        PushError::Rejected(status) => status_reason(*status),
+        PushError::Transport(reason) if reason == "timeout" => "timeout",
+        PushError::Transport(reason) if reason == "connect_failed" => "connect_failed",
+        PushError::Transport(_) => "transport_error",
+        PushError::Subscription(_) => "invalid_subscription",
+        PushError::Crypto(_) => "crypto_failed",
+        PushError::Config(_) => "configuration",
+        PushError::Store(_) => "store",
+        PushError::Expired => "expired",
+        PushError::Disabled => "disabled",
+    }
 }
 
-fn channel_label(channel: &str) -> String {
-    match channel {
-        "whatsapp" => "WhatsApp".to_owned(),
-        "internal" => "Internal chat".to_owned(),
-        "site" => "Site chat".to_owned(),
-        "email" => "Email".to_owned(),
-        other => {
-            let mut characters = other.chars();
-            match characters.next() {
-                Some(first) => first.to_uppercase().collect::<String>() + characters.as_str(),
-                None => "Channel".to_owned(),
-            }
-        }
+fn transport_error(error: reqwest::Error) -> PushError {
+    if error.is_timeout() {
+        PushError::Transport("timeout".to_owned())
+    } else if error.is_connect() {
+        PushError::Transport("connect_failed".to_owned())
+    } else {
+        PushError::Transport("transport_error".to_owned())
     }
+}
+
+fn log_delivery_failure(event_seq: u64, target: &PushTarget, error: &PushError) {
+    let host = push_host(&target.subscription.endpoint);
+    let reason = failure_reason(error);
+    match status_code(error) {
+        Some(status) => tracing::warn!(
+            target: "poph_server::push",
+            event = event_seq,
+            status = u64::from(status),
+            host = %host,
+            reason = %reason,
+            "Web Push delivery failed"
+        ),
+        None => tracing::warn!(
+            target: "poph_server::push",
+            event = event_seq,
+            host = %host,
+            reason = %reason,
+            "Web Push delivery failed"
+        ),
+    }
+}
+
+fn log_event_store_failure(event_seq: u64, error: &StoreError) {
+    tracing::warn!(
+        target: "poph_server::push",
+        event = event_seq,
+        reason = %"store",
+        error = %error,
+        "Web Push event skipped after a store error"
+    );
+}
+
+fn log_target_store_failure(
+    event_seq: u64,
+    step: &'static str,
+    target: &PushTarget,
+    error: &StoreError,
+) {
+    let host = push_host(&target.subscription.endpoint);
+    tracing::warn!(
+        target: "poph_server::push",
+        event = event_seq,
+        step = %step,
+        host = %host,
+        reason = %"store",
+        error = %error,
+        "Web Push target operation failed"
+    );
 }
 
 fn decode(value: &str, label: &str) -> Result<Vec<u8>, PushError> {
@@ -478,44 +564,54 @@ mod tests {
     use super::*;
 
     #[test]
-    fn channel_labels_are_human_readable() {
-        assert_eq!(channel_label("whatsapp"), "WhatsApp");
-        assert_eq!(channel_label("internal"), "Internal chat");
-        assert_eq!(channel_label("telegram"), "Telegram");
-        assert_eq!(channel_label(""), "Channel");
+    fn topic_is_the_conversation_hex_without_dashes() {
+        let raw = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+        let topic = topic_from_raw(raw);
+        assert_eq!(topic, "0190a1b2c3d47e5f8a9b0c1d2e3f4a5b");
+        assert_eq!(topic.len(), 32);
+        assert!(
+            topic
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric()
+                    || character == '-'
+                    || character == '_')
+        );
     }
 
     #[test]
-    fn notification_body_omits_the_department_when_absent() {
-        let target = |department: Option<&str>| PushTarget {
-            subscription: poph_store::PushSubscription {
-                id: poph_types::PushSubscriptionId::generate(),
-                org_id: OrgId::generate(),
-                actor_id: "user:ana".to_owned(),
-                endpoint: "https://push.example.test/1".to_owned(),
-                p256dh: String::new(),
-                auth: String::new(),
-                created_at: 0,
-            },
-            channel: "whatsapp".to_owned(),
-            department: department.map(str::to_owned),
-            assignee_id: None,
-        };
-        let without = notification(
-            OrgId::generate(),
-            ConversationId::generate(),
-            &target(None),
-            PushKind::Message,
+    fn topic_clamps_long_and_unsafe_values() {
+        let raw = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-tail".repeat(3);
+        let topic = topic_from_raw(&raw);
+        assert!(topic.len() <= MAX_TOPIC_LENGTH);
+        assert_eq!(topic.len(), 32);
+        assert!(
+            topic
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric())
         );
-        assert_eq!(without["body"], "WhatsApp");
-        assert_eq!(without["department"], Value::Null);
-        let with = notification(
-            OrgId::generate(),
-            ConversationId::generate(),
-            &target(Some("Support")),
-            PushKind::Message,
+        assert_eq!(topic_from_raw("---"), "0");
+    }
+
+    #[test]
+    fn statuses_map_to_distinct_reasons() {
+        let codes = [400u16, 401, 403, 413, 429, 500];
+        let reasons: Vec<&str> = codes.iter().map(|code| status_reason(*code)).collect();
+        for (index, reason) in reasons.iter().enumerate() {
+            assert!(!reason.is_empty());
+            for other in &reasons[index + 1..] {
+                assert_ne!(reason, other, "reasons collide for {codes:?}");
+            }
+        }
+        assert_eq!(status_reason(404), "expired");
+        assert_eq!(status_reason(410), "expired");
+    }
+
+    #[test]
+    fn host_strips_the_endpoint_path_and_query() {
+        assert_eq!(
+            push_host("https://fcm.googleapis.com/wp/secret-path?key=secret"),
+            "fcm.googleapis.com"
         );
-        assert_eq!(with["body"], "Support · WhatsApp");
-        assert_eq!(with["department"], "Support");
+        assert_eq!(push_host("not a url"), "invalid");
     }
 }

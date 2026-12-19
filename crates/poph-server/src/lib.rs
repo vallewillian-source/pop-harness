@@ -25,6 +25,7 @@ pub mod matrix_mirror;
 pub mod matrix_response;
 pub mod matrix_state;
 pub mod media_sync;
+pub(crate) mod notification_rules;
 pub mod push_service;
 pub mod reaction_sync;
 mod site_chat;
