@@ -1,6 +1,7 @@
 use poph_types::{ConversationId, OrgId, PushSubscriptionId};
 use rusqlite::params;
 
+use super::conversations::member_line_sql;
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
 use crate::model::OrgEvent;
@@ -118,7 +119,8 @@ impl PushSubscriptions<'_> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         self.0.read(move |conn| {
-            let mut statement = conn.prepare(
+            let member = member_line_sql("c", "s.actor_id");
+            let mut statement = conn.prepare(&format!(
                 "SELECT s.id, s.org_id, s.actor_id, s.endpoint, s.p256dh, s.auth, s.created_at,
                         c.channel, c.assignee_id, d.name
                    FROM push_subscriptions s
@@ -128,15 +130,19 @@ impl PushSubscriptions<'_> {
                   WHERE s.org_id = ?1
                     AND c.status <> 'closed'
                     AND (c.assignee_id = s.actor_id
-                         OR c.target_department_id IN (
-                              SELECT department_id FROM department_memberships
-                               WHERE org_id = ?1 AND actor_id = s.actor_id)
-                         OR (c.channel = 'internal' AND EXISTS (
-                              SELECT 1 FROM conversation_participants p
-                               WHERE p.conversation_id = c.id
-                                 AND p.actor_id = s.actor_id)))
+                         OR {owned}
+                         OR (NOT {hidden}
+                             AND (c.target_department_id IN (
+                                      SELECT department_id FROM department_memberships
+                                       WHERE org_id = ?1 AND actor_id = s.actor_id)
+                                  OR (c.channel = 'internal' AND EXISTS (
+                                      SELECT 1 FROM conversation_participants p
+                                       WHERE p.conversation_id = c.id
+                                         AND p.actor_id = s.actor_id)))))
                   ORDER BY s.actor_id, s.id",
-            )?;
+                owned = member.owned_by_actor,
+                hidden = member.owned_by_other,
+            ))?;
             let rows = statement.query_map(params![text_org, text_conversation], |row| {
                 Ok(PushTarget {
                     subscription: PushSubscription {

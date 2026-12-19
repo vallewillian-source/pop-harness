@@ -14,8 +14,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use poph_server::ServerState;
 use poph_server::push_service::{PushService, PushSettings};
 use poph_store::{
-    Agent, Conversation, NewAgent, NewConversation, NewDepartment, NewInboxItemWithMessage, NewOrg,
-    Org, Store,
+    Agent, Conversation, IntegrationOwner, NewAgent, NewConversation, NewDepartment,
+    NewInboxItemWithMessage, NewOrg, NewPushSubscription, Org, Store,
 };
 use poph_types::Sensitive;
 use poph_types::{DepartmentId, HarnessConfig, IntegrationId, MessageId, OrgId};
@@ -614,4 +614,128 @@ async fn message_and_assignment_reach_only_the_visible_subscribers() {
         notification["url"],
         format!("/orgs/{}/inbox/{}", org.id, conversation.id)
     );
+}
+
+#[tokio::test]
+async fn member_line_push_targets_the_owner_and_assignee_without_department_prefix() {
+    let c = Scenario::new("member-line");
+    let org = c.org("member-line");
+    let channel = c
+        .store
+        .create_org_integration(
+            org.id,
+            IntegrationOwner::Member("user:alice".to_owned()),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({}),
+            None,
+        )
+        .expect("creates the member-owned channel");
+    let integration: IntegrationId = channel.id.parse().expect("integration id");
+    let conversation = c
+        .store
+        .conversations()
+        .create(
+            org.id,
+            NewConversation {
+                agent_id: channel.agent_id,
+                integration_id: Some(integration),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511999999999".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("creates the conversation");
+    c.store
+        .conversations()
+        .assign_audited(
+            org.id,
+            conversation.id,
+            Some("user:bob".to_owned()),
+            "user:manager".to_owned(),
+        )
+        .expect("assigns another operator");
+    let (push_base, capture) = push_server().await;
+    let state = c.push_state();
+    let service = state.push.clone().expect("push service");
+    let mut subscriber_alice = Subscriber::new();
+    let mut subscriber_bob = Subscriber::new();
+    let subscriber_carol = Subscriber::new();
+
+    let endpoint_alice = endpoint(&push_base, "alice");
+    let endpoint_bob = endpoint(&push_base, "bob");
+    let endpoint_carol = endpoint(&push_base, "carol");
+    for (actor, subscriber, subscriber_endpoint) in [
+        ("user:alice", &subscriber_alice, &endpoint_alice),
+        ("user:bob", &subscriber_bob, &endpoint_bob),
+        ("user:carol", &subscriber_carol, &endpoint_carol),
+    ] {
+        c.store
+            .push_subscriptions()
+            .register(
+                org.id,
+                actor,
+                NewPushSubscription {
+                    endpoint: subscriber_endpoint.clone(),
+                    p256dh: subscriber.p256dh.clone(),
+                    auth: URL_SAFE_NO_PAD.encode(&subscriber.auth),
+                },
+            )
+            .expect("registers the subscription");
+    }
+    let cursor = c
+        .store
+        .push_subscriptions()
+        .latest_event_seq()
+        .expect("cursor");
+    c.store
+        .inbox()
+        .receive_with_message(
+            org.id,
+            NewInboxItemWithMessage {
+                integration_id: integration,
+                external_id: "external-member-1".to_owned(),
+                event_json: "{}".to_owned(),
+                conversation_id: conversation.id,
+                message_id: MessageId::generate(),
+                text: CUSTOMER_TEXT.to_owned(),
+                attachments_json: "[]".to_owned(),
+            },
+        )
+        .expect("inbound message");
+
+    let report = service
+        .process_pending(&c.store, cursor, 200)
+        .await
+        .expect("dispatch");
+    assert_eq!(report.failed, 0, "delivery failures: {report:?}");
+    assert_eq!(
+        report.delivered, 2,
+        "only the channel owner and the assignee receive the push"
+    );
+    let delivered = capture.requests.lock().expect("capture").clone();
+    assert_eq!(delivered.len(), 2);
+    let mut paths: Vec<String> = delivered.iter().map(|item| item.path.clone()).collect();
+    paths.sort();
+    assert_eq!(paths, ["/push/alice", "/push/bob"]);
+    for item in &delivered {
+        let subscriber = if item.path == "/push/alice" {
+            &mut subscriber_alice
+        } else {
+            &mut subscriber_bob
+        };
+        let notification = subscriber.decrypt(item);
+        assert_eq!(notification["kind"], "message.created");
+        assert_eq!(notification["channel"], "whatsapp");
+        assert_eq!(notification["department"], Value::Null);
+        assert_eq!(notification["conversation_id"], conversation.id.to_string());
+        assert_eq!(notification["body"], "WhatsApp");
+        let body = notification["body"].as_str().expect("body");
+        assert!(!body.contains("No department"), "{body}");
+        let encoded = serde_json::to_string(&notification).expect("serializes");
+        assert!(
+            !encoded.contains(CUSTOMER_TEXT),
+            "the message text leaked: {encoded}"
+        );
+    }
 }

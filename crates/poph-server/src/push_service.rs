@@ -332,11 +332,10 @@ fn notification(
     kind: PushKind,
 ) -> Value {
     let department = target.department.clone();
-    let body = format!(
-        "{} · {}",
-        department.as_deref().unwrap_or("No department"),
-        channel_label(&target.channel)
-    );
+    let body = match department.as_deref() {
+        Some(name) => format!("{name} · {}", channel_label(&target.channel)),
+        None => channel_label(&target.channel),
+    };
     json!({
         "version": 1,
         "kind": kind.as_str(),
@@ -484,5 +483,39 @@ mod tests {
         assert_eq!(channel_label("internal"), "Internal chat");
         assert_eq!(channel_label("telegram"), "Telegram");
         assert_eq!(channel_label(""), "Channel");
+    }
+
+    #[test]
+    fn notification_body_omits_the_department_when_absent() {
+        let target = |department: Option<&str>| PushTarget {
+            subscription: poph_store::PushSubscription {
+                id: poph_types::PushSubscriptionId::generate(),
+                org_id: OrgId::generate(),
+                actor_id: "user:ana".to_owned(),
+                endpoint: "https://push.example.test/1".to_owned(),
+                p256dh: String::new(),
+                auth: String::new(),
+                created_at: 0,
+            },
+            channel: "whatsapp".to_owned(),
+            department: department.map(str::to_owned),
+            assignee_id: None,
+        };
+        let without = notification(
+            OrgId::generate(),
+            ConversationId::generate(),
+            &target(None),
+            PushKind::Message,
+        );
+        assert_eq!(without["body"], "WhatsApp");
+        assert_eq!(without["department"], Value::Null);
+        let with = notification(
+            OrgId::generate(),
+            ConversationId::generate(),
+            &target(Some("Support")),
+            PushKind::Message,
+        );
+        assert_eq!(with["body"], "Support · WhatsApp");
+        assert_eq!(with["department"], "Support");
     }
 }

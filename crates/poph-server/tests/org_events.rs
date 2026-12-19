@@ -16,9 +16,9 @@ use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_server::ServerState;
 use poph_store::{
     Agent, AvatarAges, AvatarChange, AvatarImage, AvatarKey, AvatarSource, Conversation, Direction,
-    EVENT_CONVERSATION_AVATAR, NewAdapterMessage, NewAdapterTurn, NewAgent, NewChannelInboxItem,
-    NewConversation, NewDepartment, NewDeviceMessage, NewInboxItemWithMessage, NewOrg, Origin,
-    Role, SiteOutcome, SiteReply, SiteSubmission, SiteTurnKey, Store,
+    EVENT_CONVERSATION_AVATAR, IntegrationOwner, NewAdapterMessage, NewAdapterTurn, NewAgent,
+    NewChannelInboxItem, NewConversation, NewDepartment, NewDeviceMessage, NewInboxItemWithMessage,
+    NewOrg, Origin, Role, SiteOutcome, SiteReply, SiteSubmission, SiteTurnKey, Store,
 };
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
 use poph_types::{AgentId, DepartmentId, HarnessConfig, IntegrationId, MessageId, OrgId};
@@ -107,6 +107,7 @@ fn external_config(jwks_file: PathBuf) -> ExternalAuthConfig {
         levels: BTreeMap::from([
             ("viewer".to_owned(), AuthLevel::Read),
             ("operator".to_owned(), AuthLevel::Write),
+            ("manager".to_owned(), AuthLevel::Write),
             ("admin".to_owned(), AuthLevel::Admin),
         ]),
         ..ExternalAuthConfig::default()
@@ -543,28 +544,31 @@ async fn feed_filters_events_by_the_visibility_of_the_actor() {
     );
 
     let admin = c.external(TENANT_A, "bia", &["admin"]);
-    let mut wide = connect(&base, &admin, org, None, None).await;
-    let mut everything = Vec::new();
-    for _ in 0..5 {
-        everything.push(wide.next_event().await);
+    let manager = c.external(TENANT_A, "caio", &["manager"]);
+    for token in [&admin, &manager] {
+        let mut wide = connect(&base, token.as_str(), org, None, None).await;
+        let mut everything = Vec::new();
+        for _ in 0..5 {
+            everything.push(wide.next_event().await);
+        }
+        let all: Vec<String> = everything
+            .iter()
+            .map(|event| {
+                event["conversation_id"]
+                    .as_str()
+                    .expect("conversation")
+                    .to_owned()
+            })
+            .collect();
+        assert!(all.contains(&in_first.id.to_string()));
+        assert!(all.contains(&in_second.id.to_string()));
+        assert!(all.contains(&assigned.id.to_string()));
+        assert!(
+            wide.event_within(Duration::from_millis(700))
+                .await
+                .is_none()
+        );
     }
-    let all: Vec<String> = everything
-        .iter()
-        .map(|event| {
-            event["conversation_id"]
-                .as_str()
-                .expect("conversation")
-                .to_owned()
-        })
-        .collect();
-    assert!(all.contains(&in_first.id.to_string()));
-    assert!(all.contains(&in_second.id.to_string()));
-    assert!(all.contains(&assigned.id.to_string()));
-    assert!(
-        wide.event_within(Duration::from_millis(700))
-            .await
-            .is_none()
-    );
     let _ = disable.send(());
 }
 
@@ -1228,6 +1232,93 @@ async fn conversation_avatar_events_follow_visibility_and_carry_no_contact_data(
     }
     assert!(
         alice_absent
+            .event_within(Duration::from_millis(700))
+            .await
+            .is_none()
+    );
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn member_line_events_reach_only_the_owner_assignee_and_managers() {
+    let c = Scenario::new("member-visibility");
+    let org = c.org("a", Some(TENANT_A));
+    let channel = c
+        .store
+        .create_org_integration(
+            org,
+            IntegrationOwner::Member("user:alice".to_owned()),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({}),
+            None,
+        )
+        .expect("creates the member-owned channel");
+    let integration: IntegrationId = channel.id.parse().expect("integration id");
+    let received = c
+        .store
+        .inbox()
+        .receive_from_channel(
+            org,
+            NewChannelInboxItem {
+                integration_id: integration,
+                channel: "whatsapp".to_owned(),
+                external_id: "MSG-MEMBER-1".to_owned(),
+                peer: "5511999990001".to_owned(),
+                event_json: "{}".to_owned(),
+                text: "hello".to_owned(),
+                attachments: Vec::new(),
+                customer_name: None,
+            },
+        )
+        .expect("receives the inbound message");
+    let conversation = received.message.conversation_id;
+    c.store
+        .conversations()
+        .assign_audited(
+            org,
+            conversation,
+            Some("user:bob".to_owned()),
+            "user:manager1".to_owned(),
+        )
+        .expect("reassigns to another operator");
+    let (base, disable) = serve(c.state()).await;
+    let alice = c.external(TENANT_A, "alice", &["operator"]);
+    let bob = c.external(TENANT_A, "bob", &["operator"]);
+    let carol = c.external(TENANT_A, "carol", &["operator"]);
+    let admin = c.external(TENANT_A, "admin", &["admin"]);
+    let manager = c.external(TENANT_A, "manager", &["manager"]);
+    let org_token = c.token(org, "org");
+    let mut carol_feed = connect(&base, &carol, org, None, None).await;
+    for token in [&alice, &bob, &admin, &manager, &org_token] {
+        let mut feed = connect(&base, token.as_str(), org, None, None).await;
+        let mut events = Vec::new();
+        for _ in 0..4 {
+            events.push(feed.next_event().await);
+        }
+        assert!(
+            events
+                .iter()
+                .all(|event| event["conversation_id"] == conversation.to_string()),
+            "member-line events of the conversation: {events:?}"
+        );
+        assert_eq!(
+            kinds(&events),
+            [
+                "message.created",
+                "conversation.updated",
+                "conversation.updated",
+                "assignment.changed"
+            ]
+        );
+        assert!(
+            feed.event_within(Duration::from_millis(700))
+                .await
+                .is_none()
+        );
+    }
+    assert!(
+        carol_feed
             .event_within(Duration::from_millis(700))
             .await
             .is_none()

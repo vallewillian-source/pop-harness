@@ -9,6 +9,7 @@ use serde_json::{Map, Value as Json};
 use super::cases::{
     close_case_by_id, event_by_key, last_seq, read_events_conn, register_event_conn,
 };
+use super::conversations::{ConversationVisibility, operator_visibility_sql};
 use super::{column_id, column_u32, column_u64, conflict_or_missing};
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
@@ -734,12 +735,24 @@ impl Executions<'_> {
         filter: &RunFilter,
         page: Page,
     ) -> TransitionOutcome<Vec<FlowRun>> {
+        self.list_by_flow_visible(org, flow, filter, page, None)
+    }
+
+    pub fn list_by_flow_visible(
+        &self,
+        org: OrgId,
+        flow: FlowId,
+        filter: &RunFilter,
+        page: Page,
+        visibility: Option<&ConversationVisibility>,
+    ) -> TransitionOutcome<Vec<FlowRun>> {
         let text_org = org.to_string();
         let text_flow = flow.to_string();
         let situation = filter.status.map(|status| status.as_text().to_owned());
         let revision = filter.revision.map(|revision| revision.to_string());
         let cursor = page.after.map(|after| after.to_string());
         let limit = i64::from(page.limit.clamp(1, 50));
+        let visibility = visibility.cloned();
         self.0.read(move |conn| {
             let exists: Option<i64> = conn
                 .query_row(
@@ -755,11 +768,47 @@ impl Executions<'_> {
             let mut cursor_started: Option<i64> = None;
             let mut cursor_id: Option<String> = None;
             if let Some(after) = cursor.as_deref() {
+                let mut cursor_values: Vec<rusqlite::types::Value> = vec![
+                    rusqlite::types::Value::Text(text_org.clone()),
+                    rusqlite::types::Value::Text(text_flow.clone()),
+                    rusqlite::types::Value::Text(after.to_owned()),
+                ];
+                let visible_cursor = match visibility.as_ref() {
+                    Some(visible) => {
+                        cursor_values.push(rusqlite::types::Value::Text(visible.actor_id.clone()));
+                        let actor = format!("?{}", cursor_values.len());
+                        let departments = if visible.departments.is_empty() {
+                            None
+                        } else {
+                            let mut marks = Vec::with_capacity(visible.departments.len());
+                            for department in &visible.departments {
+                                cursor_values
+                                    .push(rusqlite::types::Value::Text(department.to_string()));
+                                marks.push(format!("?{}", cursor_values.len()));
+                            }
+                            Some(marks.join(", "))
+                        };
+                        let condition =
+                            operator_visibility_sql("c", &actor, departments.as_deref());
+                        format!(
+                            " AND NOT EXISTS (
+                                SELECT 1 FROM cases k
+                                JOIN conversations c
+                                  ON c.org_id = k.org_id AND c.id = k.conversation_id
+                                WHERE k.org_id = e.org_id AND k.id = e.case_id
+                                  AND NOT {condition}
+                              )"
+                        )
+                    }
+                    None => String::new(),
+                };
                 let found: Option<(i64, String)> = conn
                     .query_row(
-                        "SELECT started_at, id FROM flow_executions
-                          WHERE org_id = ?1 AND flow_id = ?2 AND id = ?3",
-                        params![text_org, text_flow, after],
+                        &format!(
+                            "SELECT e.started_at, e.id FROM flow_executions e
+                              WHERE e.org_id = ?1 AND e.flow_id = ?2 AND e.id = ?3{visible_cursor}"
+                        ),
+                        rusqlite::params_from_iter(cursor_values.iter()),
                         |row| Ok((row.get(0)?, row.get(1)?)),
                     )
                     .optional()
@@ -773,6 +822,50 @@ impl Executions<'_> {
                 cursor_started = Some(started_at);
                 cursor_id = Some(id);
             }
+            let mut query_values: Vec<rusqlite::types::Value> = vec![
+                rusqlite::types::Value::Text(text_org),
+                rusqlite::types::Value::Text(text_flow),
+                situation
+                    .map(rusqlite::types::Value::Text)
+                    .unwrap_or(rusqlite::types::Value::Null),
+                revision
+                    .map(rusqlite::types::Value::Text)
+                    .unwrap_or(rusqlite::types::Value::Null),
+                cursor_started
+                    .map(rusqlite::types::Value::Integer)
+                    .unwrap_or(rusqlite::types::Value::Null),
+                cursor_id
+                    .map(rusqlite::types::Value::Text)
+                    .unwrap_or(rusqlite::types::Value::Null),
+                rusqlite::types::Value::Integer(limit),
+            ];
+            let visible_clause = match visibility.as_ref() {
+                Some(visible) => {
+                    query_values.push(rusqlite::types::Value::Text(visible.actor_id.clone()));
+                    let actor = format!("?{}", query_values.len());
+                    let departments = if visible.departments.is_empty() {
+                        None
+                    } else {
+                        let mut marks = Vec::with_capacity(visible.departments.len());
+                        for department in &visible.departments {
+                            query_values.push(rusqlite::types::Value::Text(department.to_string()));
+                            marks.push(format!("?{}", query_values.len()));
+                        }
+                        Some(marks.join(", "))
+                    };
+                    let condition = operator_visibility_sql("c", &actor, departments.as_deref());
+                    format!(
+                        " AND NOT EXISTS (
+                            SELECT 1 FROM cases k
+                            JOIN conversations c
+                              ON c.org_id = k.org_id AND c.id = k.conversation_id
+                            WHERE k.org_id = e.org_id AND k.id = e.case_id
+                              AND NOT {condition}
+                          )"
+                    )
+                }
+                None => String::new(),
+            };
             let mut statement = conn
                 .prepare(&format!(
                     "SELECT {COLUMNS_RUN}, r.number, r.definition_json
@@ -785,32 +878,21 @@ impl Executions<'_> {
                         AND (?3 IS NULL OR e.status = ?3)
                         AND (?4 IS NULL OR e.revision_id = ?4)
                         AND (?5 IS NULL OR e.started_at < ?5
-                             OR (e.started_at = ?5 AND e.id < ?6))
+                             OR (e.started_at = ?5 AND e.id < ?6)){visible_clause}
                       ORDER BY e.started_at DESC, e.id DESC
                       LIMIT ?7"
                 ))
                 .map_err(StoreError::from)?;
             let rows = statement
-                .query_map(
-                    params![
-                        text_org,
-                        text_flow,
-                        situation,
-                        revision,
-                        cursor_started,
-                        cursor_id,
-                        limit
-                    ],
-                    |row| {
-                        let execution = execution_row(row)?;
-                        let number: i64 = row.get(13)?;
-                        Ok(FlowRun {
-                            execution,
-                            revision_number: u64::try_from(number).unwrap_or(0),
-                            definition_json: row.get(14)?,
-                        })
-                    },
-                )
+                .query_map(rusqlite::params_from_iter(query_values.iter()), |row| {
+                    let execution = execution_row(row)?;
+                    let number: i64 = row.get(13)?;
+                    Ok(FlowRun {
+                        execution,
+                        revision_number: u64::try_from(number).unwrap_or(0),
+                        definition_json: row.get(14)?,
+                    })
+                })
                 .map_err(StoreError::from)?;
             let mut runs = Vec::new();
             for row in rows {
