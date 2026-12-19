@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Department } from "../../api/structure";
 import { listStructure } from "../../api/structure";
 import { listOrgIntegrations, type Integration } from "../../api/integrations";
+import { personNameFallback } from "../../api/people";
+import type { Person } from "../../extensions/registry";
+import { usePeople } from "../../hooks/usePeople";
 import { isWhatsappKind, whatsappPhone } from "../channels/channelData";
 import {
     listConversations,
@@ -96,6 +99,42 @@ function assigneeIdOf(conversation: InboxConversation): string | null {
 export function sameActor(left: string, right: string): boolean {
     const bare = (value: string) => (value.startsWith("user:") ? value.slice(5) : value);
     return bare(left) === bare(right);
+}
+
+export type MemberLineOwner = {
+    actorId: string;
+    name: string;
+};
+
+export function memberLineOwnerId(conversation: InboxConversation): string | null {
+    if (conversation.agent_id !== null) return null;
+    const raw = conversation.channel_owner_actor_id;
+    if (typeof raw !== "string") return null;
+    const trimmed = raw.trim();
+    return trimmed === "" ? null : trimmed;
+}
+
+export function memberLineOwner(
+    conversation: InboxConversation,
+    people: readonly Person[],
+): MemberLineOwner | null {
+    const actorId = memberLineOwnerId(conversation);
+    if (actorId === null) return null;
+    const person =
+        people.find((entry) => entry.actorId === actorId) ??
+        people.find((entry) => sameActor(entry.actorId, actorId));
+    const name = person?.name?.trim() ?? "";
+    return { actorId, name: name === "" ? personNameFallback(actorId) : name };
+}
+
+export function useMemberLineOwner(
+    conversation: InboxConversation | null,
+): MemberLineOwner | null {
+    const actorId = conversation === null ? null : memberLineOwnerId(conversation);
+    const orgId = actorId === null ? null : (conversation?.org_id ?? null);
+    const { people } = usePeople(orgId);
+    if (conversation === null || actorId === null) return null;
+    return memberLineOwner(conversation, people);
 }
 
 export function ownerKind(

@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { clearAvatarCache } from "../../api/avatars";
 import { setToken } from "../../api/client";
 import { InboxList } from "./InboxList";
+import { clearPeopleCache } from "../../hooks/usePeople";
 import { FakeServer, apiError, textStream, type Call } from "../../testing/server";
 import type { InstallPromptEvent } from "../../components/pwa/PwaBanners";
 
@@ -229,11 +230,13 @@ beforeEach(() => {
         value: revokeObjectURL,
     });
     clearAvatarCache();
+    clearPeopleCache();
     setToken("poph_test_token");
 });
 
 afterEach(() => {
     clearAvatarCache();
+    clearPeopleCache();
     setToken(null);
     vi.unstubAllGlobals();
     access.canAdmin = false;
@@ -1182,5 +1185,79 @@ describe("Inbox list via number", () => {
             expect(server.callsFor("GET", "/admin/v1/orgs/org_1/integrations")).toHaveLength(1);
         });
         expect(screen.queryByText(/via \+55/)).toBeNull();
+    });
+
+    it("shows the member WhatsApp label and keeps via number on a member line", async () => {
+        const item = conversation({
+            id: "conv_member",
+            integration_id: "int_1",
+            client_name: "Ana Member",
+            status: "open",
+            assignee_id: null,
+            agent_id: null,
+            agent_name: null,
+            agent: null,
+            channel_owner_actor_id: "user:alice",
+            last_message: {
+                text: "Hello there",
+                at: NOW - 60_000,
+                origin: "agent",
+                author_name: "Bia",
+            },
+        });
+        new FakeServer()
+            .respond("GET", "/admin/v1/orgs/org_1/conversations", {
+                status: 200,
+                body: {
+                    items: [item],
+                    counts: { all: 1, queue: 0, mine: 0, ai: 1, unread: 0, closed: 0 },
+                    next_cursor: null,
+                },
+            })
+            .respond("GET", "/admin/v1/orgs/org_1/departments", {
+                status: 200,
+                body: DEPARTMENTS,
+            })
+            .respond("GET", "/admin/v1/orgs/org_1/events", {
+                status: 200,
+                stream: openStream(),
+            })
+            .respond("GET", "/admin/v1/orgs/org_1/integrations", {
+                status: 200,
+                body: {
+                    items: [
+                        whatsapp("int_1", "5521973900086"),
+                        whatsapp("int_2", "+5511999999999"),
+                    ],
+                    next_cursor: null,
+                },
+            })
+            .respond("GET", "/admin/v1/orgs/org_1/members", {
+                status: 200,
+                body: {
+                    items: [
+                        {
+                            department_id: "dep_1",
+                            actor_ids: ["user:alice"],
+                            actors: [{ actor_id: "user:alice", display_name: "Alice Prado" }],
+                        },
+                    ],
+                    next_cursor: null,
+                },
+            })
+            .install();
+        build();
+
+        expect(await screen.findByText("Ana Member")).toBeInTheDocument();
+        expect(await screen.findByText("Alice Prado's WhatsApp:")).toBeInTheDocument();
+        expect(screen.getByText("Alice Prado's WhatsApp")).toHaveClass(
+            "poph-conv-item__member",
+        );
+        expect(await screen.findByText("via +55 (21) 97390-0086")).toBeInTheDocument();
+        const link = screen
+            .getByText("Ana Member")
+            .closest("a.poph-conv-item__row") as HTMLElement;
+        expect(link.getAttribute("title")).toContain("Alice Prado's WhatsApp");
+        expect(screen.queryByText(/No assistant/)).toBeNull();
     });
 });

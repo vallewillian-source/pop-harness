@@ -71,6 +71,7 @@ export const inbox = {
     ownerClosedBy: "Encerrada · {name}",
     ownerAiFallback: "IA",
     noAssistant: "Sem assistente",
+    memberWhatsapp: "WhatsApp de {name}",
     previewYou: "Você",
     waitingFor: "Esperando há {duration}",
     durationMinutes: "{count} min",

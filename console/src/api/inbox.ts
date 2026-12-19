@@ -30,6 +30,7 @@ export type InboxConversation = {
     org_id: string;
     agent_id: string | null;
     integration_id?: string | null;
+    channel_owner_actor_id?: string | null;
     channel: string;
     status: string;
     external_peer: string | null;

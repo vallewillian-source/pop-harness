@@ -53,6 +53,7 @@ import {
     conversationName,
     useInboxDepartments,
     useInboxWhatsappNumbers,
+    useMemberLineOwner,
     viaNumberFor,
 } from "../../components/inbox/inboxData";
 import {
@@ -105,6 +106,9 @@ export function ConversationView() {
     versionRef.current = conversation?.version;
     const departments = useInboxDepartments(orgId);
     const whatsappNumbers = useInboxWhatsappNumbers(orgId);
+    const memberOwner = useMemberLineOwner(conversation);
+    const memberLabel =
+        memberOwner === null ? null : t("inbox.memberWhatsapp", { name: memberOwner.name });
 
     const messages = useConversationMessages(orgId, conversationId);
     const refresh = useCallback(() => messages.refresh(), [messages.refresh]);
@@ -150,7 +154,7 @@ export function ConversationView() {
         conversation === null
             ? ""
             : conversation.agent_id === null
-              ? t("inbox.noAssistant")
+              ? (memberLabel ?? t("inbox.noAssistant"))
               : (conversation.agent_name?.trim() ?? "");
     const clientName = conversation === null ? "" : conversationName(conversation);
     const departmentId = conversation?.target_department_id ?? null;
@@ -499,6 +503,7 @@ export function ConversationView() {
                 agentId={conversation.agent_id}
                 agentAvatarVersion={conversation.agent_avatar_version}
                 agentAvatarBorderColor={conversation.agent_avatar_border_color}
+                memberLabel={memberLabel}
                 abilities={abilities}
                 busy={busy === "takeover" || busy === "handback" || busy === "reopen"}
                 onTakeover={() =>

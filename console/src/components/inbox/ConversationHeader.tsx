@@ -20,7 +20,7 @@ import { useAvatarSource } from "../../hooks/useAvatarSource";
 import { useI18n } from "../../i18n";
 import { formatPhone } from "../../i18n/format";
 import { DepartmentAvatar } from "../departments/DepartmentAvatar";
-import { conversationName } from "./inboxData";
+import { conversationName, useMemberLineOwner } from "./inboxData";
 import type { ConversationAbilities } from "./conversationData";
 import type { ConversationOwner } from "./ConversationControlStrip";
 import { useIsMobile } from "./responsive";
@@ -76,6 +76,9 @@ export function ConversationHeader({
 }: ConversationHeaderProps) {
     const { translate: t } = useI18n();
     const mobile = useIsMobile();
+    const memberOwner = useMemberLineOwner(conversation);
+    const memberLabel =
+        memberOwner === null ? null : t("inbox.memberWhatsapp", { name: memberOwner.name });
     const avatarSrc = useAvatarSource({
         orgId: conversation.org_id,
         conversationId: conversation.id,
@@ -88,10 +91,11 @@ export function ConversationHeader({
     const showDepartment = departmentName.trim() !== "";
     const closed = conversation.status === "closed";
     const noAssistant = conversation.agent_id === null;
+    const noAssistantLabel = memberLabel ?? t("inbox.noAssistant");
     const peer = formatPhone(conversation.external_peer);
     const subtitle = mobile
         ? [
-              noAssistant ? t("inbox.noAssistant") : statusLabel(owner, t),
+              noAssistant ? noAssistantLabel : statusLabel(owner, t),
               departmentName.trim() === "" ? channelLabel : departmentName,
           ]
               .filter((value) => value.trim() !== "")
@@ -195,7 +199,7 @@ export function ConversationHeader({
                         <h1 className="poph-conv-head__title">{name === "" ? "—" : name}</h1>
                         {!mobile && noAssistant && (
                             <SofaTag tier="quiet" className="poph-conv-head__tag">
-                                {t("inbox.noAssistant")}
+                                {noAssistantLabel}
                             </SofaTag>
                         )}
                         {!mobile && channelLabel !== "" && (

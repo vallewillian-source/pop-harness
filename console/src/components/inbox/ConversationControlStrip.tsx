@@ -24,6 +24,7 @@ export type ConversationControlStripProps = {
     agentId?: string | null;
     agentAvatarVersion?: string | null;
     agentAvatarBorderColor?: string | null;
+    memberLabel?: string | null;
 };
 
 type OwnerVisual = {
@@ -48,11 +49,13 @@ export function ConversationControlStrip({
     agentId = "",
     agentAvatarVersion,
     agentAvatarBorderColor,
+    memberLabel,
 }: ConversationControlStripProps) {
     const { translate: t } = useI18n();
     const noAssistant = agentId === null;
+    const noAssistantLabel = memberLabel ?? t("inbox.noAssistant");
     const agent = noAssistant
-        ? t("inbox.noAssistant")
+        ? noAssistantLabel
         : agentName.trim() === ""
           ? t("inbox.ownerAiTag")
           : agentName.trim();
@@ -68,7 +71,7 @@ export function ConversationControlStrip({
             badge: t("conversation.stripHumanBadge"),
             title: t("conversation.stripHumanTitle"),
             body: noAssistant
-                ? t("inbox.noAssistant")
+                ? noAssistantLabel
                 : t("conversation.stripHumanBody", { agent: agent }),
         },
         ai: {
@@ -77,7 +80,7 @@ export function ConversationControlStrip({
             identity: "agents",
             badge: noAssistant ? t("inbox.ownerUnassigned") : t("conversation.stripAiBadge"),
             title: noAssistant
-                ? t("inbox.noAssistant")
+                ? noAssistantLabel
                 : t("conversation.stripAiTitle", { agent: agent }),
             body: noAssistant ? "" : t("conversation.stripAiBody"),
         },
@@ -88,7 +91,7 @@ export function ConversationControlStrip({
             badge: t("conversation.stripQueuedBadge"),
             title: t("conversation.stripQueuedTitle"),
             body: noAssistant
-                ? `${t("inbox.noAssistant")} · ${department}`
+                ? `${noAssistantLabel} · ${department}`
                 : t("conversation.stripQueuedBody", { agent: agent, department: department }),
         },
         closed: {
@@ -97,7 +100,7 @@ export function ConversationControlStrip({
             identity: "members",
             badge: t("inbox.ownerClosedTag"),
             title: noAssistant
-                ? t("inbox.noAssistant")
+                ? noAssistantLabel
                 : t("conversation.stripClosedTitle"),
             body: "",
         },

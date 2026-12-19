@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { InboxConversation, InboxPage } from "../../api/inbox";
+import { clearPeopleCache } from "../../hooks/usePeople";
+import { FakeServer } from "../../testing/server";
 
 const api = vi.hoisted(() => ({
     listConversations: vi.fn(),
@@ -25,8 +27,11 @@ import {
     conversationName,
     hasMultipleWhatsappNumbers,
     inboxCounts,
+    memberLineOwner,
+    memberLineOwnerId,
     partitionInbox,
     useInboxConversations,
+    useMemberLineOwner,
     viaNumberFor,
     whatsappNumberMap,
     type InboxFilters,
@@ -63,6 +68,90 @@ function page(items: InboxConversation[], unread: number): InboxPage {
 beforeEach(() => {
     api.listConversations.mockReset();
     api.loadDepartmentCounts.mockReset();
+    clearPeopleCache();
+});
+
+afterEach(() => {
+    clearPeopleCache();
+    vi.unstubAllGlobals();
+});
+
+describe("member line owner", () => {
+    const memberLine = {
+        ...conversation("conv_member"),
+        agent_id: null,
+        channel_owner_actor_id: "user:alice",
+    };
+
+    it("recognizes a member line only when there is no assistant and an owner id", () => {
+        expect(memberLineOwnerId(memberLine)).toBe("user:alice");
+        expect(memberLineOwnerId({ ...memberLine, channel_owner_actor_id: "  " })).toBeNull();
+        expect(memberLineOwnerId({ ...memberLine, channel_owner_actor_id: null })).toBeNull();
+        expect(memberLineOwnerId(conversation("conv_agent"))).toBeNull();
+        expect(
+            memberLineOwnerId({ ...conversation("conv_ownerless"), agent_id: null }),
+        ).toBeNull();
+        expect(
+            memberLineOwnerId({
+                ...conversation("conv_agent_owner"),
+                channel_owner_actor_id: "user:alice",
+            }),
+        ).toBeNull();
+    });
+
+    it("resolves the owner name from the people list and falls back to the actor id", () => {
+        expect(
+            memberLineOwner(memberLine, [
+                { actorId: "user:alice", name: "  Alice Prado  " },
+            ]),
+        ).toEqual({ actorId: "user:alice", name: "Alice Prado" });
+        expect(memberLineOwner(memberLine, [{ actorId: "alice", name: "Alice Prado" }])).toEqual({
+            actorId: "user:alice",
+            name: "Alice Prado",
+        });
+        expect(memberLineOwner(memberLine, [])).toEqual({
+            actorId: "user:alice",
+            name: "alice",
+        });
+        expect(
+            memberLineOwner(memberLine, [{ actorId: "user:alice", name: "   " }]),
+        ).toEqual({ actorId: "user:alice", name: "alice" });
+        expect(memberLineOwner(conversation("conv_agent"), [])).toBeNull();
+    });
+
+    it("loads people only for a member line and resolves the owner", async () => {
+        const server = new FakeServer()
+            .respond("GET", "/admin/v1/orgs/org_1/members", {
+                status: 200,
+                body: {
+                    items: [
+                        {
+                            department_id: "dep_1",
+                            actor_ids: ["user:alice"],
+                            actors: [{ actor_id: "user:alice", display_name: "Alice Prado" }],
+                        },
+                    ],
+                    next_cursor: null,
+                },
+            })
+            .install();
+        const { result, rerender } = renderHook(
+            ({ value }: { value: InboxConversation | null }) => useMemberLineOwner(value),
+            { initialProps: { value: memberLine as InboxConversation | null } },
+        );
+
+        await waitFor(() => {
+            expect(result.current).toEqual({ actorId: "user:alice", name: "Alice Prado" });
+        });
+        expect(server.callsFor("GET", "/members")).toHaveLength(1);
+
+        rerender({ value: conversation("conv_agent") });
+        expect(result.current).toBeNull();
+        expect(server.callsFor("GET", "/members")).toHaveLength(1);
+
+        rerender({ value: null });
+        expect(result.current).toBeNull();
+    });
 });
 
 describe("mine scope and closed conversations", () => {

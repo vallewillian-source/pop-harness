@@ -1027,6 +1027,12 @@ channels screen; the Inbox itself never reads the Matrix module.
  hidden for every writer role and a `409 conversation_without_assistant` response from the API shows the
  translated no-assistant error. Manual reopen and "Send and reopen" stay available, and the state returned by the
  server is applied as before.
+- A member line (`agent_id` `null` with a non-empty `channel_owner_actor_id`) shows "{name}'s WhatsApp" (pt-BR
+ "WhatsApp de {name}") instead of "No assistant" in the list, the header, the details panel and the control strip.
+ The name comes from `usePeople(orgId)` for the actor id in `channel_owner_actor_id`, falling back to
+ `personNameFallback(actorId)` when the person is not found or the people request fails. The details panel shows
+ the member owner row with the member avatar and name; handback stays hidden because a member line has no
+ assistant. The "via {phone}" indicator and the reassignment dialog stay unchanged.
 - Loading, empty, filtered-empty and error are distinct states; `403` from visibility shows the denied state instead
  of an empty list. The conversation opens at `/orgs/:orgId/inbox/:conversationId`.
 
