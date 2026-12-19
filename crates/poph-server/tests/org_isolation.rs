@@ -357,6 +357,7 @@ impl Org {
             ("turn_id", self.site_turn.clone()),
             ("subscription_id", self.token_id.clone()),
             ("operation_id", self.token_id.clone()),
+            ("seq", "1".to_owned()),
             ("kind", "sms".to_owned()),
         ];
         if !self.thread_id.is_empty() {
@@ -1000,6 +1001,11 @@ fn cases() -> Vec<IsolationCase> {
         ),
         isolation_case("get", "/admin/v1/orgs/{org_id}/departments", Empty),
         isolation_case("get", "/admin/v1/orgs/{org_id}/events", Empty),
+        isolation_case(
+            "get",
+            "/admin/v1/orgs/{org_id}/notifications/events/{seq}",
+            Empty,
+        ),
         isolation_case("get", "/admin/v1/orgs/{org_id}/push/key", Empty),
         isolation_case(
             "post",
@@ -1007,6 +1013,21 @@ fn cases() -> Vec<IsolationCase> {
             Json(
                 r#"{"endpoint":"https://push.example.test/1","keys":{"p256dh":"BMjQIp55pdbU8pfCBKyXcZjlmER_mXt5LqNrN1hrXbdBS5EnhIbMu3Au-RV53iIpztzNXkGI56BFB1udQ8Bq_H4","auth":"q83vEjRWeJq83vEjRWeJqA"}}"#,
             ),
+        ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/push/subscriptions/lookup",
+            Json(r#"{"endpoint":"https://push.example.test/lookup"}"#),
+        ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/push/subscriptions/remove",
+            Json(r#"{"endpoint":"https://push.example.test/lookup"}"#),
+        ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/push/test",
+            Json(r#"{"endpoint":"https://push.example.test/lookup"}"#),
         ),
         isolation_case(
             "delete",
@@ -1511,6 +1532,9 @@ fn with_query(path: String, query: &str) -> String {
 }
 
 fn has_other_org_id(model: &str, other_org: &Org) -> bool {
+    if model.ends_with("/notifications/events/{seq}") {
+        return false;
+    }
     other_org.params().iter().any(|(display_name, _)| {
         *display_name != "kind" && model.contains(&format!("{{{display_name}}}"))
     })

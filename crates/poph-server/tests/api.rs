@@ -1669,6 +1669,9 @@ const ROUTES_WITHOUT_ORG_AUDIT: &[(&str, &str)] = &[
         "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/read",
     ),
     ("post", "/admin/v1/orgs/{org_id}/push/subscriptions"),
+    ("post", "/admin/v1/orgs/{org_id}/push/subscriptions/lookup"),
+    ("post", "/admin/v1/orgs/{org_id}/push/subscriptions/remove"),
+    ("post", "/admin/v1/orgs/{org_id}/push/test"),
     (
         "delete",
         "/admin/v1/orgs/{org_id}/push/subscriptions/{subscription_id}",
@@ -2001,6 +2004,18 @@ async fn all_openapi_writes_require_audit_coverage() {
         (
             "post".to_owned(),
             "/admin/v1/orgs/{org_id}/push/subscriptions".to_owned(),
+        ),
+        (
+            "post".to_owned(),
+            "/admin/v1/orgs/{org_id}/push/subscriptions/lookup".to_owned(),
+        ),
+        (
+            "post".to_owned(),
+            "/admin/v1/orgs/{org_id}/push/subscriptions/remove".to_owned(),
+        ),
+        (
+            "post".to_owned(),
+            "/admin/v1/orgs/{org_id}/push/test".to_owned(),
         ),
         (
             "delete".to_owned(),
@@ -4427,8 +4442,12 @@ async fn org_isolation_covers_all_published_operations() {
         ("get", "/admin/v1/orgs/{org_id}/analytics/conversations"),
         ("get", "/admin/v1/orgs/{org_id}/analytics/sla"),
         ("get", "/admin/v1/orgs/{org_id}/usage/tokens"),
+        ("get", "/admin/v1/orgs/{org_id}/notifications/events/{seq}"),
         ("get", "/admin/v1/orgs/{org_id}/push/key"),
         ("post", "/admin/v1/orgs/{org_id}/push/subscriptions"),
+        ("post", "/admin/v1/orgs/{org_id}/push/subscriptions/lookup"),
+        ("post", "/admin/v1/orgs/{org_id}/push/subscriptions/remove"),
+        ("post", "/admin/v1/orgs/{org_id}/push/test"),
         (
             "delete",
             "/admin/v1/orgs/{org_id}/push/subscriptions/{subscription_id}",
@@ -4540,6 +4559,7 @@ async fn org_isolation_covers_all_published_operations() {
             "number",
             "id",
             "turn_id",
+            "seq",
         ] {
             path = path.replace(&format!("{{{display_name}}}"), org_b);
         }

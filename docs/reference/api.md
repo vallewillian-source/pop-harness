@@ -664,8 +664,12 @@ Columns:
 | Internal conversations | DELETE | `/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/participants/{actor_id}` | exception: the CLI has no internal chat command | n/a | yes | yes |
 | Internal conversations | POST | `/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/leave` | exception: the CLI has no internal chat command | n/a | yes | yes |
 | Organization events | GET | `/admin/v1/orgs/{org_id}/events` | exception: the CLI has no event feed | n/a | n/a | yes |
+| Web Push | GET | `/admin/v1/orgs/{org_id}/notifications/events/{seq}` | exception: the CLI has no notification command | n/a | n/a | yes |
 | Web Push | GET | `/admin/v1/orgs/{org_id}/push/key` | exception: the CLI has no push command | n/a | n/a | yes |
 | Web Push | POST | `/admin/v1/orgs/{org_id}/push/subscriptions` | exception: the CLI has no push command | n/a | n/a | yes |
+| Web Push | POST | `/admin/v1/orgs/{org_id}/push/subscriptions/lookup` | exception: the CLI has no push command | n/a | n/a | yes |
+| Web Push | POST | `/admin/v1/orgs/{org_id}/push/subscriptions/remove` | exception: the CLI has no push command | n/a | n/a | yes |
+| Web Push | POST | `/admin/v1/orgs/{org_id}/push/test` | exception: the CLI has no push command | n/a | n/a | yes |
 | Web Push | DELETE | `/admin/v1/orgs/{org_id}/push/subscriptions/{subscription_id}` | exception: the CLI has no push command | n/a | n/a | yes |
 | Console runtime configuration | GET | `/admin/v1/ui-config` | exception: the CLI has no equivalent | n/a | n/a | n/a |
 
@@ -1133,13 +1137,18 @@ attachment in one transaction.
 | --- | --- | --- |
 | GET | `…/push/key` | `{enabled, public_key}`; `enabled: false` without a VAPID key pair |
 | POST | `…/push/subscriptions` | body `{endpoint, keys: {p256dh, auth}}`; `201`, `503 push_disabled` without keys |
+| POST | `…/push/subscriptions/lookup` | body `{endpoint}`; `{registered, id}` for the calling actor in this organization |
+| POST | `…/push/subscriptions/remove` | body `{endpoint}`; removes the calling actor's subscription for the endpoint; `204`, also when absent |
+| POST | `…/push/test` | body `{endpoint}`; sends one test notification to the calling actor's subscription; `{delivered, status, reason}` with `ok`, `expired`, `rejected`, `unreachable` or `not_registered`; `429` once per actor every 10 seconds and `503 push_disabled` without a VAPID key pair |
 | DELETE | `…/push/subscriptions/{subscription_id}` | removes the subscription of the actor; `204`, `404` for another actor |
+| GET | `…/notifications/events/{seq}` | `{notify: false}` or `{notify: true, notification: {...}}` for the event and the calling actor, with the same target rule and payload as Web Push; works without VAPID and answers `{notify: false}` for an event of another organization, an unknown sequence, a non-notifying kind or a non-target actor |
 
 The keys come from `POPH_VAPID_PRIVATE_KEY`, `POPH_VAPID_PUBLIC_KEY` and `POPH_VAPID_SUBJECT`. The notification
 carries the department and the channel, or only the channel when the conversation has no department, never the
 customer name or the text. The targets are the assignee, the owner of a member-owned channel, the members of the
 target department and the internal participants; another operator does not receive a push for a member-line
-conversation. The console runtime configuration
+conversation. The endpoint is a capability URL: it travels only in request bodies, never in paths, logs or error
+messages. The console runtime configuration
 `GET /admin/v1/ui-config` is public and outside the organization scope.
 
 ## Test chat of the Console

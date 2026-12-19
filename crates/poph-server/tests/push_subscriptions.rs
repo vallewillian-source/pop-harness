@@ -710,6 +710,7 @@ async fn member_line_push_targets_the_owner_and_assignee_without_department_pref
     let service = state.push.clone().expect("push service");
     let mut subscriber_alice = Subscriber::new();
     let mut subscriber_bob = Subscriber::new();
+    let subscriber_carol = Subscriber::new();
 
     let endpoint_alice = endpoint(&push_base, "alice");
     let endpoint_bob = endpoint(&push_base, "bob");

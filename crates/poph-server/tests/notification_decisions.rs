@@ -302,7 +302,7 @@ async fn decision_notifies_each_target_and_never_leaks_non_targets() {
             NewInternalConversation {
                 title: Some("Shift"),
                 created_by: &actor_carol,
-                participant_ids: &[actor_ana.clone()],
+                participant_ids: std::slice::from_ref(&actor_ana),
             },
         )
         .expect("internal conversation");
