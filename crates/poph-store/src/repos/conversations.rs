@@ -1125,14 +1125,15 @@ impl Conversations<'_> {
                     &department.to_string(),
                 )?;
             }
-            let situation: Option<(String, bool, Option<String>)> = conn
+            let situation: Option<(String, bool, Option<String>, Option<String>)> = conn
                 .query_row(
-                    "SELECT status, channel = 'site', assignee_id FROM conversations WHERE org_id = ?1 AND id = ?2",
+                    "SELECT status, channel = 'site', assignee_id, target_department_id FROM conversations WHERE org_id = ?1 AND id = ?2",
                     params![text_org, text_id],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
                 )
                 .optional()?;
-            let Some((situation, is_site, previous_assignee)) = situation else {
+            let Some((situation, is_site, previous_assignee, previous_department)) = situation
+            else {
                 return super::require::<()>(None, "conversation", &text_id);
             };
             if is_site {
@@ -1169,23 +1170,26 @@ impl Conversations<'_> {
             if changed == 0 {
                 return super::require::<()>(None, "conversation", &text_id);
             }
-            if previous_assignee.is_some() {
-                let event_detail = serde_json::json!({
-                    "conversation_id": &text_id,
-                    "status": "transferred",
-                    "assignee_id": null,
-                    "actor_id": &actor_id,
-                })
-                .to_string();
-                write_org_event(
-                    conn,
-                    &text_org,
-                    Some(&text_id),
-                    EVENT_ASSIGNMENT_CHANGED,
-                    &event_detail,
-                    now,
-                )?;
-            }
+            super::org_events::publish_conversation(conn, &text_org, &text_id, now)?;
+            let event_detail = serde_json::json!({
+                "conversation_id": &text_id,
+                "status": "transferred",
+                "assignee_id": null,
+                "previous_assignee_id": &previous_assignee,
+                "target_department_id": department_target
+                    .map(|department| department.to_string())
+                    .or(previous_department),
+                "actor_id": &actor_id,
+            })
+            .to_string();
+            write_org_event(
+                conn,
+                &text_org,
+                Some(&text_id),
+                EVENT_ASSIGNMENT_CHANGED,
+                &event_detail,
+                now,
+            )?;
             conn.execute(
                 "INSERT INTO audit_log
                     (id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json,

@@ -878,6 +878,19 @@ async fn every_inbox_writer_publishes_its_events() {
         )
         .expect("writes the adapter message");
 
+    let target = c.department(org, "transfer target");
+    let transferred = c.conversation(org, agent.id, "5514", None);
+    c.store
+        .conversations()
+        .transfer(
+            org,
+            transferred.id,
+            Some(target),
+            Some("user:ana".to_owned()),
+            "{}".to_owned(),
+        )
+        .expect("transfers the conversation");
+
     let events = c
         .store
         .org_events()
@@ -929,6 +942,30 @@ async fn every_inbox_writer_publishes_its_events() {
         }),
         "the adapter writer keeps the origin of the direct message"
     );
+    let transfer_events: Vec<_> = events
+        .iter()
+        .filter(|event| event.conversation_id == Some(transferred.id))
+        .collect();
+    let transfer_kinds: Vec<&str> = transfer_events
+        .iter()
+        .map(|event| event.kind.as_str())
+        .collect();
+    assert_eq!(
+        transfer_kinds,
+        vec![
+            poph_store::EVENT_CONVERSATION_UPDATED,
+            poph_store::EVENT_ASSIGNMENT_CHANGED
+        ],
+        "the transfer publishes conversation.updated and assignment.changed"
+    );
+    let changed: Value =
+        serde_json::from_str(&transfer_events[1].payload).expect("transfer event payload");
+    assert_eq!(changed["conversation_id"], transferred.id.to_string());
+    assert_eq!(changed["status"], "transferred");
+    assert!(changed["assignee_id"].is_null());
+    assert!(changed["previous_assignee_id"].is_null());
+    assert_eq!(changed["target_department_id"], target.to_string());
+    assert_eq!(changed["actor_id"], "user:ana");
 
     let (base, disable) = serve(c.state()).await;
     let mut feed = connect(&base, &token, org, None, None).await;
