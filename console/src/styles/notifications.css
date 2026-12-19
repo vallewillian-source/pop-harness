@@ -1,0 +1,221 @@
+.poph-navrail__account-area {
+    position: relative;
+}
+
+.poph-notify-prompt {
+    box-sizing: border-box;
+    color: var(--poph-text-primary);
+    font-family: var(--pop-font-sans, "IBM Plex Sans", sans-serif);
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.poph-notify-prompt--card {
+    position: absolute;
+    left: 8px;
+    bottom: calc(100% + 8px);
+    z-index: 45;
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    align-items: start;
+    gap: 8px;
+    width: 320px;
+    max-width: calc(100vw - 16px);
+    padding: 12px;
+    border: 1px solid var(--pop-line);
+    border-radius: var(--pop-radius-lg, 14px);
+    background: var(--pop-surface-raised);
+    box-shadow: var(--pop-shadow-floating);
+    animation: poph-notify-prompt-in 120ms ease-out;
+}
+
+@keyframes poph-notify-prompt-in {
+    from {
+        opacity: 0;
+        transform: translateY(4px);
+    }
+}
+
+.poph-notify-prompt__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    margin-top: 2px;
+    color: var(--poph-text-muted);
+}
+
+.poph-notify-prompt__content {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.poph-notify-prompt__title {
+    margin: 0;
+    color: var(--poph-text-primary);
+    font-size: 13px;
+    font-weight: var(--poph-weight-semibold);
+    line-height: 18px;
+    white-space: nowrap;
+}
+
+.poph-notify-prompt__body {
+    margin: 0;
+    color: var(--poph-text-secondary);
+    font-size: 13px;
+    line-height: 18px;
+    text-wrap: pretty;
+}
+
+.poph-notify-prompt__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.poph-notify-prompt--card .sofa-button {
+    min-height: 32px;
+}
+
+.poph-notify-prompt--strip {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    min-height: 56px;
+    max-height: 56px;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--poph-line);
+    background: var(--pop-surface-card, var(--poph-surface));
+}
+
+.poph-notify-prompt--strip .poph-notify-prompt__icon {
+    margin-top: 0;
+}
+
+.poph-notify-prompt--strip .poph-notify-prompt__title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.poph-notify-prompt--strip .poph-notify-prompt__actions {
+    flex: none;
+    flex-wrap: nowrap;
+    gap: 4px;
+    margin-top: 0;
+}
+
+.poph-notify-prompt--strip .sofa-button {
+    min-height: 44px;
+    min-width: 44px;
+    padding-inline: 10px;
+}
+
+@media (pointer: coarse) {
+    .poph-notify-prompt--card .sofa-button {
+        min-height: 44px;
+        min-width: 44px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .poph-notify-prompt--card {
+        animation: none;
+    }
+}
+
+.poph-notify-settings__body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--pop-spacing-xl);
+}
+
+.poph-notify-settings__status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.poph-notify-settings__status-label {
+    color: var(--poph-text-primary);
+    font-weight: var(--poph-weight-semibold);
+}
+
+.poph-notify-settings__status-sentence {
+    color: var(--poph-text-secondary);
+}
+
+.poph-notify-settings__switches {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.poph-notify-settings__test {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.poph-notify-settings__test .sofa-button {
+    min-height: 32px;
+}
+
+.poph-notify-settings__feedback {
+    margin: 0;
+    color: var(--poph-text-secondary);
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.poph-notify-settings__feedback[data-tone="success"] {
+    color: var(--poph-success);
+}
+
+.poph-notify-settings__feedback[data-tone="danger"] {
+    color: var(--poph-danger);
+}
+
+.poph-notify-guidance {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.poph-notify-guidance__title {
+    margin: 0;
+    color: var(--poph-text-muted);
+    font-size: 10px;
+    font-weight: var(--poph-weight-bold);
+    line-height: 1.2;
+    letter-spacing: 0.055em;
+    text-transform: uppercase;
+}
+
+.poph-notify-guidance__text {
+    margin: 0;
+    color: var(--poph-text-secondary);
+    font-size: 12px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+}
+
+@media (pointer: coarse) {
+    .poph-notify-settings__test .sofa-button {
+        min-height: 44px;
+        min-width: 44px;
+    }
+}

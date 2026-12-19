@@ -181,6 +181,40 @@ afterEach(() => {
     window.localStorage.clear();
 });
 
+describe("AppSidebarRail notification prompt", () => {
+    it("anchors the compact prompt above the account area on the Inbox", async () => {
+        vi.stubGlobal("Notification", {
+            permission: "default",
+            requestPermission: vi.fn(async () => "default"),
+        });
+        build(DEFAULT_UI_CONFIG, 0, () => undefined, [], "/orgs/org_1/inbox");
+
+        const prompt = await screen.findByRole("dialog", {
+            name: translate("notifications.promptTitle"),
+        });
+        const area = document.querySelector(".poph-navrail__account-area");
+        expect(area?.contains(prompt)).toBe(true);
+        expect(area?.querySelector(".poph-rail-account")).not.toBeNull();
+        expect(
+            screen.getByRole("button", { name: translate("notifications.promptEnable") }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole("button", { name: translate("notifications.promptDismiss") }),
+        ).toBeInTheDocument();
+    });
+
+    it("keeps the prompt out of screens other than the Inbox", () => {
+        vi.stubGlobal("Notification", {
+            permission: "default",
+            requestPermission: vi.fn(async () => "default"),
+        });
+        build(DEFAULT_UI_CONFIG, 0, () => undefined, [], "/orgs/org_1/inicio");
+
+        expect(screen.queryByRole("dialog")).toBeNull();
+        expect(screen.queryByText(translate("notifications.promptTitle"))).toBeNull();
+    });
+});
+
 describe("AppSidebarRail panel", () => {
     it("renders the company header and the navigation groups in order", () => {
         build();

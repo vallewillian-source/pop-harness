@@ -35,6 +35,7 @@ import { DepartmentAvatar } from "../departments/DepartmentAvatar";
 import { GlobalSearch } from "./GlobalSearch";
 import { IconBotOutline, IconChevronsUpDown } from "./icons";
 import { SidebarAccount } from "./SidebarAccount";
+import { NotificationPrompt } from "../notifications/NotificationPrompt";
 import { useConsoleMode } from "./mode";
 import type { HomeCounts } from "./homeData";
 import {
@@ -715,12 +716,15 @@ export function AppSidebarRail({
                         </span>
                     </button>
                     <div className="poph-navrail__foot-divider" aria-hidden="true" />
-                    <SidebarAccount
-                        orgId={orgId}
-                        orgName={displayOrgName}
-                        onOpenShortcuts={onOpenShortcuts}
-                        collapsed={collapsed}
-                    />
+                    <div className="poph-navrail__account-area">
+                        <NotificationPrompt orgId={orgId} variant="card" />
+                        <SidebarAccount
+                            orgId={orgId}
+                            orgName={displayOrgName}
+                            onOpenShortcuts={onOpenShortcuts}
+                            collapsed={collapsed}
+                        />
+                    </div>
                 </div>
             }
         >

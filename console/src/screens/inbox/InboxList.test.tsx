@@ -1123,7 +1123,7 @@ describe("Inbox list", () => {
         expect(server.calls.filter((call) => call.url.includes("/avatar"))).toHaveLength(0);
     });
 
-    it("shows the push banner on desktop while keeping the install banner mobile-only", async () => {
+    it("keeps the install banner and the compact permission prompt out of the desktop list", async () => {
         vi.stubGlobal("Notification", {
             permission: "default",
             requestPermission: vi.fn(async () => "default"),
@@ -1132,9 +1132,8 @@ describe("Inbox list", () => {
         build();
 
         await screen.findByText("Juliana AI");
-        expect(
-            screen.getByText("Enable notifications for queue and assignment alerts."),
-        ).toBeInTheDocument();
+        expect(screen.queryByText("Turn on alerts?")).toBeNull();
+        expect(screen.queryByRole("button", { name: "Enable" })).toBeNull();
 
         const event = new Event("beforeinstallprompt", { cancelable: true }) as InstallPromptEvent;
         event.prompt = vi.fn(async () => undefined);
