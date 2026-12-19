@@ -267,7 +267,7 @@ The Console and the scripts match by `code`, never by `message`.
 | GET/POST | `/admin/v1/orgs/{org_id}/departments` | scope of the org | |
 | GET/PATCH/DELETE | `/admin/v1/orgs/{org_id}/departments/{department_id}` | scope of the org | `PATCH` requires `If-Match` |
 | GET/POST | `/admin/v1/orgs/{org_id}/integrations` | scope of the org | list (`limit`/`cursor`, `owner_actor_id` filter) and create (`owner_actor_id` requires the manager authority); the integration JSON carries `agent_id`, `owner_kind` and `owner_actor_id` |
-| GET/PATCH/DELETE | `/admin/v1/orgs/{org_id}/integrations/{integration_id}` | scope of the org | `PATCH` requires `If-Match`; `agent_id` accepts an active assistant id or `null` (with `config_json.department_id` when the organization has active departments) and re-points non-closed conversations and open Cases; `owner_actor_id` is refused |
+| GET/PATCH/DELETE | `/admin/v1/orgs/{org_id}/integrations/{integration_id}` | scope of the org | `PATCH` requires `If-Match`; `agent_id` accepts an active assistant id or `null` (with `config_json.department_id` when the organization has active departments); `owner_actor_id` accepts a member actor id or `null` (released); both change the owner and re-point non-closed conversations and open Cases in the same transaction |
 | POST/GET/POST | `…/orgs/{org_id}/integrations/{integration_id}/whatsapp/{qrcode,state,disconnect}` | scope of the org | pairing, state and disconnection; `If-Match` on both writes |
 | GET/POST | `…/agents/{agent_id}/integrations` | scope of the org | per-agent list and create; the routes are unchanged and their JSON also carries `agent_id`, `owner_kind` and `owner_actor_id` |
 | POST/GET/POST | `…/agents/{agent_id}/integrations/{integration_id}/whatsapp/{qrcode,state,disconnect}` | scope of the org | pairing, state and disconnection; `If-Match` on both writes |
@@ -1357,21 +1357,26 @@ that the screen does not need to guess the `kind`:
 - With a manifest, the creation is already validated: what the schema requires is charged at once, even if the body
   brings no configuration.
 - `config_json` in the `PATCH` **replaces** the whole configuration on the per-agent route and on an org `PATCH`
-  without `agent_id`, with one `whatsapp` rule: an omitted `evolution_instance_name` keeps the current explicit
-  name, so a department-only edit carries it forward and cannot release the paired account; an explicit `null`
-  removes it. A secret-only `PATCH` whose `config_json` is omitted-equivalent (`null` or `{}`) leaves the stored
-  configuration unchanged, including the explicit name and department. On the org route with `agent_id` present
-  the configuration is merged into the current stored configuration inside the write transaction instead: server
-  keys such as `phone` and an omitted `evolution_instance_name` are preserved even when the Evolution mirror
-  updates the phone concurrently, and an explicit instance value or `null` sets or removes the instance name.
+  without an owner or assistant target, with one `whatsapp` rule: an omitted `evolution_instance_name` keeps the
+  current explicit name, so a department-only edit carries it forward and cannot release the paired account; an
+  explicit `null` removes it. A secret-only `PATCH` whose `config_json` is omitted-equivalent (`null` or `{}`)
+  leaves the stored configuration unchanged, including the explicit name and department. On the org route with an
+  owner or assistant target (`agent_id` or `owner_actor_id`) present, the configuration is merged into the current
+  stored configuration inside the write transaction instead: server keys such as `phone` and the instance name are
+  preserved even when the Evolution mirror updates the phone concurrently, and
+  `config_json.evolution_instance_name` is refused (`422 validation_error` on `evolution_instance_name`) because a
+  target change keeps the same instance.
   On both routes a client `config_json.phone` is refused with `422 validation_error` (`details.field:
   "config_json.phone"`) because the connected number is written only by the Evolution mirror and is carried over
   from the stored row on every update, including while a phone mirror runs concurrently. On `whatsapp`, any
   `update` accepts only `evolution_instance_name` and `department_id` in `config_json`; any other key answers
-  `422 validation_error` on `config_json.<key>`. Changing or removing a live explicit name (any
-  state other than `disconnected`, such as `connected` or `awaiting_scan`) answers `409 conflict`
-  (`details.field: "evolution_instance_name"`) without calling Evolution and leaves the configuration intact;
-  after disconnecting, the rename or removal is accepted. The write schema omits `connection_state` on both `POST` and `PATCH`, and sending it (including an
+  `422 validation_error` on `config_json.<key>`. Changing the effective instance name while the channel is not
+  `disconnected` (any state other than `disconnected`, such as `connected` or `awaiting_scan`) answers `409
+  conflict` (`details.field: "evolution_instance_name"`) without calling Evolution and leaves the configuration
+  intact: this covers renaming or removing a live explicit `evolution_instance_name` and also setting a new
+  explicit name on a derived-name or declared-name line (where the effective name comes from
+  `[[evolution.instances]]` or `poph-<integration>`); after disconnecting, the change is accepted and
+  provisioned. The same effective-name guard runs again under the pairing/rename lock before provisioning. The write schema omits `connection_state` on both `POST` and `PATCH`, and sending it (including an
   explicit JSON `null`) is refused with `400 validation_error` (`details.field: "connection_state"`): only the
   Evolution-verified WhatsApp
   `qrcode` (pairing), `state` and `disconnect` routes and signed webhook connection events write it, so an
@@ -1486,17 +1491,21 @@ and must have 1 to 200 characters (`422 validation_error` on `owner_actor_id`); 
 `422 validation_error` on `owner_actor_id`; an offboarded actor answers `409 conflict`. The Harness has no member
 directory, so any non-offboarded actor id within that format is accepted. A member-owned channel points to the
 reserved `no-assistant` anchor, resolved in the same write transaction as the `owner_actor_id`; nothing is written
-on a refusal. `owner_actor_id` is mutually exclusive with a non-null `agent_id` (`422 validation_error` on
-`owner_actor_id`) and with a `department_id` key in `config_json`, even `null` (`422 validation_error` on
-`department_id`). A member-owned channel needs no department: `department_required` does not apply to it. `PATCH`
-refuses `owner_actor_id` with `422 validation_error` on `owner_actor_id`; the per-agent create route refuses it
-with `422 validation_error` on `owner_actor_id` too. On a channel owned by a member, changing the assistant
-(`PATCH` with `agent_id`, including `null`), disconnecting it (`POST …/whatsapp/disconnect`) and deleting it
-(`DELETE`) also require the manager authority (`403 forbidden` for `operator` and `viewer`; checked before any
-write, audit row, conversation re-pointing or Evolution call; on the org disconnect route the authorization check
-runs before the mutation lock and the Evolution target resolution, so an unconfigured or ambiguous instance does
-not mask the `403` for an operator). Ordinary assistant-owned and assistant-less
-channels without an owner keep today's access rules for those three operations.
+on a refusal. On `POST`, `owner_actor_id` is mutually exclusive only with a non-null `agent_id` (`422
+validation_error` on `owner_actor_id` when both are non-null); a `null` value beside a non-null value of the other
+key is ignored (the non-null target wins) and both `null` target no assistant and no owner. `owner_actor_id` is
+also refused together with a `department_id` key in `config_json`, even `null` (`422 validation_error` on
+`department_id`). A member-owned channel needs no department: `department_required` does not apply to it. The
+per-agent create and `PATCH` routes refuse `owner_actor_id` with `422 validation_error` on `owner_actor_id`; the
+org `PATCH` accepts it under the owner-change rules below. On a channel owned by a member, changing the owner or
+the assistant (`PATCH` with `agent_id` or `owner_actor_id`, including `null`), disconnecting it
+(`POST …/whatsapp/disconnect`) and deleting it (`DELETE`) require the manager authority; changing an ordinary
+channel to a member-owned one (`PATCH` with a non-null `owner_actor_id`) also requires the manager authority
+(`403 forbidden` for `operator` and `viewer`; checked before any version check, write, audit row, conversation
+re-pointing or Evolution call; on the org disconnect route the authorization check runs before the mutation lock
+and the Evolution target resolution, so an unconfigured or ambiguous instance does not mask the `403` for an
+operator). Ordinary assistant-owned and assistant-less channels without an owner keep today's access rules for
+those three operations.
 
 The org list accepts `owner_actor_id` as a query filter (`GET /admin/v1/orgs/{org_id}/integrations?owner_actor_id=`):
 it returns only the integrations of the organization whose `owner_actor_id` equals the trimmed value, combined
@@ -1514,44 +1523,89 @@ while the organization has at least one active department, answers `422 departme
 (`details.field: "department_id"`); with no active department it is accepted without a department.
 `department_id: null` is treated as absent.
 
-**Changing the assistant (`PATCH` of the org route).** The org `PATCH` accepts `agent_id`: omitted keeps the
-current assistant; a string attaches an `active`, non-reserved assistant of the same organization; `null` targets
-the reserved `no-assistant` anchor and requires `config_json.department_id` by the rules above (when the
+**Changing the owner or the assistant (`PATCH` of the org route).** The org `PATCH` accepts `agent_id` and
+`owner_actor_id`; omitting both keeps the current owner and assistant. A request names at most one target:
+
+| Body keys | Target | Notes |
+| --- | --- | --- |
+| `{agent_id: "<id>"}` | ordinary assistant `A` | attaches an `active`, non-reserved assistant of the same organization; `owner_actor_id` is cleared |
+| `{agent_id: null}` | no assistant (`none`) | reserved `no-assistant` anchor, no owner; department rules below |
+| `{owner_actor_id: "<actor>"}` | member owner `M` | `user:<id>` trimmed, 1 to 200 characters, actor not offboarded; anchor + `owner_actor_id`; manager authority; no department |
+| `{owner_actor_id: null}` | no assistant (`none`) | releases the owner; the number stays connected; department rules below |
+| both keys `null` | no assistant (`none`) | same as the two previous rows; department rules below |
+| both keys present in any other combination | — | `422 validation_error` on `owner_actor_id` (`provide either agent_id or owner_actor_id, not both`) |
+
+On `PATCH` the combination rule is strict so no value silently wins: both keys appear together only when both
+are `null`; a mixed `null`+value body or two values answer `422 validation_error` on `owner_actor_id` (unlike
+`POST`, which ignores a `null` beside a non-null target).
+On the org `PATCH`, `owner_actor_id` follows the same validation as creation: a non-string value answers `422`
+on `owner_actor_id`, an empty or over-long value answers `422 validation_error` on `owner_actor_id`, and an
+offboarded actor answers `409 conflict`. Changing a channel to a member owner, changing any field of a member-owned
+channel's owner or assistant, and releasing or replacing a member owner require the manager authority (`403
+forbidden` for `operator` and `viewer`, checked before the version guard, any write, audit row, conversation
+re-pointing or Evolution call). A `department_id` key in `config_json` (even `null`) or a department operand with
+a member target answers `422 validation_error` on `department_id`; `department_required` does not apply to a
+member-owned channel. For target `none`, `config_json.department_id` follows the rules above (when the
 organization has active departments, a missing department answers `422 department_required`; an inactive, foreign
-or unknown department answers `422 validation_error` on `department_id`). An invalid, inactive, reserved or
-foreign assistant, or a malformed `agent_id`, answers `422 validation_error` on `agent_id`. A department sent with
-an assistant answers `422 validation_error` on `department_id`; changing to an assistant removes `department_id`
-from the integration configuration, and changing to no assistant records the department there. The client
-`config_json` is accepted only as an authorized overlay (`evolution_instance_name`, `department_id` for
-`whatsapp`; the plugin keys for another kind): it is rejected if it carries `phone` (`422 validation_error` on
-`config_json.phone`) or an unauthorized `whatsapp` key (`config_json.<key>`), and it is merged into the current
-configuration read inside the write transaction, preserving `phone` and every other existing key. All target
-validation (assistant, department, version, configuration, manifest and instance name) runs before any Evolution
-provisioning; an invalid target or stale version answers `422`/`404`/`412` without calling Evolution, and the
-store revalidates the target and version inside the write transaction before persisting.
-`If-Match` is required (`428` without it) and a different version answers `412 version_conflict` without writing
-anything; an integration of another organization answers `404 not_found`. The per-agent `PATCH` keeps refusing
-`agent_id` with `422 validation_error` (`changing the assistant is not supported`).
+or unknown department answers `422 validation_error` on `department_id`), including when a member owner is being
+released. For target `A`, a department answers `422 validation_error` on `department_id`; changing to an assistant
+removes `department_id` from the configuration, changing to `none` records it there, and changing to a member
+removes it. An invalid, inactive, reserved or foreign assistant, or a malformed `agent_id`, answers `422
+validation_error` on `agent_id`. The client `config_json` is accepted only as an authorized overlay
+(`evolution_instance_name`, `department_id` for `whatsapp`; the plugin keys for another kind): it is rejected if
+it carries `phone` (`422 validation_error` on `config_json.phone`) or an unauthorized `whatsapp` key
+(`config_json.<key>`), and it is merged into the current configuration read inside the write transaction,
+preserving `phone` and every other existing key. A `PATCH` that changes the owner or the assistant cannot carry
+`evolution_instance_name` in `config_json`: any value, including `null`, answers `422 validation_error` on
+`evolution_instance_name` before any Evolution provisioning, so the instance stays the same across owner changes.
+All target validation (assistant, member owner, department, version, configuration, manifest and instance name)
+runs before any Evolution provisioning; an invalid target or stale version answers `422`/`404`/`409`/`412`
+without calling Evolution, and the store revalidates the target and version inside the write transaction before
+persisting. `If-Match` is required (`428` without it) and a different
+version answers `412 version_conflict` without writing anything; an integration of another organization answers
+`404 not_found`. The per-agent `PATCH` keeps refusing `agent_id` (`changing the assistant is not supported`) and
+`owner_actor_id` (`the per-agent route does not change the owner`) with `422 validation_error`. An owner change on
+a connected number keeps the same instance and makes no Evolution call (no new QR): the number keeps its phone,
+`evolution_instance_name` and connection state.
 
 The integration row and the conversation/Case re-pointing commit in one transaction with the target validation;
-a configuration column that is corrupt JSON or not an object is refused without writing. Non-closed conversations
-of the integration change to the new assistant, each with `version + 1` and one `conversation.updated` event, and
-their open Cases move to the new assistant too:
+a configuration column that is corrupt JSON or not an object is refused without writing. The store invariant is
+enforced on every write: `owner_actor_id` is set only with the `no-assistant` anchor, an ordinary assistant clears
+it, and a member-owned channel carries no `department_id`. Non-closed conversations of the integration change to
+the new assistant and are re-pointed as follows, each changed conversation with `version + 1` and one
+`conversation.updated` event, and its open Cases move to the new assistant too:
 
 | Transition | Conversations (non-closed) | Cases | Closed conversations |
 | --- | --- | --- | --- |
 | A→B | `agent_id = B`; state, assignee and target department unchanged | open Case `agent_id = B` | untouched |
 | A→none | `agent_id` = anchor; `open` becomes `transferred`, `assignee_id = NULL`, `assigned_at = NULL`, `target_department_id` = the channel department; `transferred` keeps state, assignee and target department | open Case `agent_id` = anchor | untouched |
 | none→A | `agent_id = A`; state, assignee and target department unchanged | open Case `agent_id = A` | untouched |
+| A→member / none→member | `agent_id` = anchor; `open` and unassigned `transferred` become `transferred`, `assignee_id` = the new owner, `assigned_at` = now, `target_department_id = NULL`; `transferred` already assigned to a human keeps state, assignee and target department | open Case `agent_id` = anchor | untouched |
+| member→other member | `agent_id` = anchor; `open` and unassigned `transferred` become `transferred`, `assignee_id` = the new owner, `assigned_at` = now, `target_department_id = NULL`; `transferred` already assigned to a human (including the previous owner) keeps state, assignee and target department | open Case `agent_id` = anchor | untouched |
+| member→A | `agent_id = A`; state, assignee and target department unchanged | open Case `agent_id = A` | untouched |
+| member→none | `agent_id` = anchor; `open` becomes `transferred` with `assignee_id = NULL`, `assigned_at = NULL` and `target_department_id` = the channel department; `transferred` keeps state, assignee and target department | open Case `agent_id` = anchor | untouched |
 
-A conversation already on the target (for example a same-assistant `PATCH`, or `null→null` when the integration
-already points to the anchor) is not rewritten and publishes no event; the integration still advances its version
-and records the audit, including a department change on `null→null`. Closed conversations keep their old
-agent and Case: the auto-reopen on the next customer message only reuses a closed conversation whose agent is
-still the channel's current agent, so after an assistant change the next message opens a new conversation (see
-[`inbox.md`](../concepts/inbox.md)). The write records one audit row `action = integration_agent_changed`, entity
-`integration`, with the token/identity as actor and `detail_json` carrying `previous_agent_id`, `agent_id` (both
-`null` for no assistant), `department_id` and `conversations_changed`.
+When a re-point changes `assignee_id` or `assigned_at` (open and unassigned conversations moving to a member, or an
+`open` conversation that loses its assignee), the conversation also publishes `assignment.changed` with
+`{conversation_id, status, assignee_id, assigned_at, actor_id}`. A conversation already on the target (for example
+a same-assistant `PATCH`, or `null→null` when the integration already points to the anchor, or a member-channel
+conversation already assigned to a human when the owner changes) is not rewritten and publishes no event; the
+integration still advances its version and records the audit, including a department change on `null→null`.
+Closed conversations keep their old agent and Case. The auto-reopen on the next customer message only reuses a
+closed conversation whose agent is still the channel's current agent: after a change that moves the pointer to
+another assistant or to/from the anchor (`A→B`, `A→none`, `A→member`, `none→A`, `member→A`), the next customer
+message opens a new conversation; a same-anchor owner change (`member→other member`, `none→member`, `member→none`)
+leaves the closed conversation eligible and the next customer message reopens it to the channel's current active
+owner (or unassigned when no active owner remains), as described in [`inbox.md`](../concepts/inbox.md) and
+[`input-and-output.md`](../concepts/input-and-output.md) §9. The write always records one
+audit row `action = integration_agent_changed`, entity `integration`, with the token/identity as actor and
+`detail_json` carrying `previous_agent_id`, `agent_id` (both `null` for no assistant or a member owner),
+`department_id` and `conversations_changed`; when `owner_actor_id` changes (set, replaced or released) it also
+records `action = integration.owner_changed` with `previous_owner_actor_id`, `owner_actor_id`, `owner_kind`,
+`previous_agent_id`, `agent_id`, `department_id` and `conversations_changed`. Every successful change publishes
+one organization event `integration.updated` (`conversation_id = NULL`) with `integration_id`, `owner_kind`,
+`owner_actor_id`, `previous_owner_actor_id`, `agent_id`, `previous_agent_id`, `department_id` and
+`conversations_changed`.
 
 The anchor stays hidden in the conversation JSON: for a conversation whose agent is the org anchor, `agent_id`,
 `agent_name`, `agent_avatar_version` and `agent_avatar_border_color` come out `null` in the list, the detail and

@@ -222,6 +222,7 @@ impl Scenario {
             integration,
             IntegrationAgentChange {
                 target,
+                owner_target: None,
                 department,
                 expected_version,
                 require_disconnected: false,
@@ -287,6 +288,100 @@ impl Scenario {
                 entry.action == "integration_agent_changed"
                     && entry.entity == "integration"
                     && entry.entity_id.as_deref() == Some(id.to_string().as_str())
+            })
+            .collect()
+    }
+
+    fn owner_change_audits(&self, org: OrgId, id: IntegrationId) -> Vec<poph_store::AuditEntry> {
+        self.store()
+            .audit()
+            .list(org, Page::with_limit(200))
+            .expect("lists the audit")
+            .into_iter()
+            .filter(|entry| {
+                entry.action == "integration.owner_changed"
+                    && entry.entity == "integration"
+                    && entry.entity_id.as_deref() == Some(id.to_string().as_str())
+            })
+            .collect()
+    }
+
+    fn member(&self, org: OrgId, actor: &str, configuration: Value) -> AdminIntegration {
+        self.store()
+            .create_org_integration(
+                org,
+                IntegrationOwner::Member(actor.to_owned()),
+                "whatsapp".to_owned(),
+                "active".to_owned(),
+                configuration,
+                None,
+            )
+            .expect("creates the member integration")
+    }
+
+    fn change_owner(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+        owner: IntegrationOwner,
+        department: Option<DepartmentId>,
+        expected_version: u64,
+    ) -> TransitionOutcome<AdminIntegration> {
+        let (target, owner_target) = match &owner {
+            IntegrationOwner::Agent(agent) => (Some(*agent), None),
+            IntegrationOwner::Member(_) | IntegrationOwner::None => (None, Some(owner)),
+        };
+        self.store().change_integration_agent(
+            org,
+            integration,
+            IntegrationAgentChange {
+                target,
+                owner_target,
+                department,
+                expected_version,
+                require_disconnected: false,
+                status: None,
+                configuration: None,
+                secrets: None,
+                actor_kind: "admin_token",
+                actor_id: "token-1",
+            },
+        )
+    }
+
+    fn transfer_to_queue(&self, org: OrgId, id: ConversationId) {
+        self.store()
+            .conversations()
+            .transfer(
+                org,
+                id,
+                None,
+                Some("user:system".to_owned()),
+                "{}".to_owned(),
+            )
+            .expect("transfers the conversation");
+    }
+
+    fn event_count(&self, org: OrgId, id: ConversationId, kind: &str) -> usize {
+        self.store()
+            .org_events()
+            .list_since(org, None, 1_000)
+            .expect("reads the events")
+            .into_iter()
+            .filter(|event| event.conversation_id == Some(id) && event.kind == kind)
+            .count()
+    }
+
+    fn integration_events(&self, org: OrgId, id: IntegrationId) -> Vec<poph_store::OrgEvent> {
+        self.store()
+            .org_events()
+            .list_since(org, None, 1_000)
+            .expect("reads the events")
+            .into_iter()
+            .filter(|event| {
+                event.conversation_id.is_none()
+                    && event.kind == "integration.updated"
+                    && event.payload.contains(&id.to_string())
             })
             .collect()
     }
@@ -1534,4 +1629,902 @@ fn inbound_after_switch_to_none_uses_anchor_and_department() {
     assert_ne!(device_row.agent_id, agent.id);
     assert_eq!(device_row.status, ConversationStatus::Transferred);
     assert_eq!(device_row.target_department, Some(department.id));
+}
+
+#[test]
+fn assistant_to_member_repoints_open_and_unassigned_and_keeps_assigned() {
+    let scenario = Scenario::new("a-to-member");
+    let org = scenario.org("a-to-member");
+    let agent = scenario.agent(&org, "attendant");
+    let department = scenario.department(&org, "Support");
+    let configuration = json!({
+        "evolution_instance_name": "line-a-member",
+        "phone": "55219990000",
+    });
+    let integration = scenario.with_assistant(org.id, agent.id, configuration.clone());
+    let integration_id = id_of(&integration);
+
+    let open = scenario.conversation(
+        org.id,
+        agent.id,
+        integration_id,
+        "peer-open",
+        Some(department.id),
+    );
+    let queued = scenario.conversation(
+        org.id,
+        agent.id,
+        integration_id,
+        "peer-queue",
+        Some(department.id),
+    );
+    scenario.transfer_to_queue(org.id, queued.id);
+    let assigned = scenario.conversation(org.id, agent.id, integration_id, "peer-assigned", None);
+    scenario.take_over(org.id, assigned.id, "user:handler");
+    let closed = scenario.conversation(org.id, agent.id, integration_id, "peer-closed", None);
+    scenario.close(org.id, closed.id);
+
+    let open_before = scenario.snapshot(org.id, open.id);
+    let queued_before = scenario.snapshot(org.id, queued.id);
+    let assigned_before = scenario.snapshot(org.id, assigned.id);
+    let closed_before = scenario.snapshot(org.id, closed.id);
+    let open_assignment_events = scenario.event_count(org.id, open.id, "assignment.changed");
+    let queued_assignment_events = scenario.event_count(org.id, queued.id, "assignment.changed");
+    let assigned_assignment_events =
+        scenario.event_count(org.id, assigned.id, "assignment.changed");
+
+    let change_now = scenario.advance();
+    let changed = scenario
+        .change_owner(
+            org.id,
+            integration_id,
+            IntegrationOwner::Member("user:alice".to_owned()),
+            None,
+            integration.version,
+        )
+        .expect("changes the owner to a member");
+    let anchor = scenario
+        .store()
+        .agents()
+        .no_assistant_anchor(org.id)
+        .expect("reads the anchor")
+        .expect("anchor exists");
+    assert_eq!(changed.version, integration.version + 1);
+    assert_eq!(changed.agent_id, anchor);
+    assert_eq!(changed.owner_actor_id.as_deref(), Some("user:alice"));
+    assert_eq!(changed.owner_kind(), "member");
+    assert!(!changed.has_assistant);
+    assert_eq!(changed.configuration, configuration);
+
+    let open_after = scenario.snapshot(org.id, open.id);
+    assert_eq!(open_after.conversation.agent_id, anchor);
+    assert_eq!(
+        open_after.conversation.status,
+        ConversationStatus::Transferred
+    );
+    assert_eq!(
+        open_after.conversation.version,
+        open_before.conversation.version + 1
+    );
+    assert_eq!(open_after.conversation.target_department, None);
+    assert_eq!(
+        open_after.assignment.assignee_id.as_deref(),
+        Some("user:alice")
+    );
+    assert_eq!(open_after.assignment.assigned_at, Some(change_now));
+    assert_eq!(open_after.updated, open_before.updated + 1);
+    assert_eq!(
+        scenario.event_count(org.id, open.id, "assignment.changed"),
+        open_assignment_events + 1
+    );
+    let open_case = open_before.case.expect("open case");
+    let open_case_after = open_after.case.expect("open case after");
+    assert_eq!(open_case_after.agent_id, anchor);
+    assert_eq!(open_case_after.version, open_case.version + 1);
+    assert_eq!(open_case_after.status, open_case.status);
+
+    let queued_after = scenario.snapshot(org.id, queued.id);
+    assert_eq!(queued_after.conversation.agent_id, anchor);
+    assert_eq!(
+        queued_after.conversation.status,
+        ConversationStatus::Transferred
+    );
+    assert_eq!(
+        queued_after.conversation.version,
+        queued_before.conversation.version + 1
+    );
+    assert_eq!(queued_after.conversation.target_department, None);
+    assert_eq!(
+        queued_after.assignment.assignee_id.as_deref(),
+        Some("user:alice")
+    );
+    assert_eq!(queued_after.assignment.assigned_at, Some(change_now));
+    assert_eq!(queued_after.updated, queued_before.updated + 1);
+    assert_eq!(
+        scenario.event_count(org.id, queued.id, "assignment.changed"),
+        queued_assignment_events + 1
+    );
+    let queued_case_before = queued_before.case.expect("queued case");
+    let queued_case_after = queued_after.case.expect("queued case after");
+    assert_eq!(queued_case_after.agent_id, anchor);
+    assert_eq!(queued_case_after.version, queued_case_before.version + 1);
+
+    let assigned_after = scenario.snapshot(org.id, assigned.id);
+    assert_eq!(assigned_after.conversation.agent_id, anchor);
+    assert_eq!(
+        assigned_after.conversation.status,
+        ConversationStatus::Transferred
+    );
+    assert_eq!(
+        assigned_after.conversation.version,
+        assigned_before.conversation.version + 1
+    );
+    assert_eq!(assigned_after.assignment, assigned_before.assignment);
+    assert_eq!(
+        assigned_after.conversation.target_department,
+        assigned_before.conversation.target_department
+    );
+    assert_eq!(assigned_after.updated, assigned_before.updated + 1);
+    assert_eq!(
+        scenario.event_count(org.id, assigned.id, "assignment.changed"),
+        assigned_assignment_events
+    );
+
+    let closed_after = scenario.snapshot(org.id, closed.id);
+    assert_eq!(closed_after, closed_before);
+    assert_eq!(closed_after.conversation.agent_id, agent.id);
+
+    assert_eq!(
+        scenario.agent_change_audits(org.id, integration_id).len(),
+        1
+    );
+    let audits = scenario.owner_change_audits(org.id, integration_id);
+    assert_eq!(audits.len(), 1);
+    let detail: Value = serde_json::from_str(&audits[0].detail_json).expect("owner detail");
+    assert!(detail["previous_owner_actor_id"].is_null());
+    assert_eq!(detail["owner_actor_id"], "user:alice");
+    assert_eq!(detail["owner_kind"], "member");
+    assert_eq!(detail["conversations_changed"], 3);
+    let events = scenario.integration_events(org.id, integration_id);
+    assert_eq!(events.len(), 1);
+    let payload: Value = serde_json::from_str(&events[0].payload).expect("event payload");
+    assert_eq!(payload["owner_kind"], "member");
+    assert_eq!(payload["owner_actor_id"], "user:alice");
+    assert!(payload["previous_owner_actor_id"].is_null());
+    assert_eq!(payload["conversations_changed"], 3);
+}
+
+#[test]
+fn none_to_member_repoints_open_and_unassigned_and_clears_department() {
+    let scenario = Scenario::new("none-to-member");
+    let org = scenario.org("none-to-member");
+    let department = scenario.department(&org, "Support");
+    let configuration = json!({
+        "evolution_instance_name": "line-none-member",
+        "department_id": department.id.to_string(),
+        "phone": "55219990001",
+    });
+    let integration = scenario.without_assistant(org.id, configuration);
+    let integration_id = id_of(&integration);
+    let anchor = integration.agent_id;
+
+    let open = scenario.conversation(
+        org.id,
+        anchor,
+        integration_id,
+        "peer-open",
+        Some(department.id),
+    );
+    let queued = scenario.conversation(
+        org.id,
+        anchor,
+        integration_id,
+        "peer-queue",
+        Some(department.id),
+    );
+    scenario.transfer_to_queue(org.id, queued.id);
+    let assigned = scenario.conversation(org.id, anchor, integration_id, "peer-assigned", None);
+    scenario.take_over(org.id, assigned.id, "user:handler");
+    let closed = scenario.conversation(org.id, anchor, integration_id, "peer-closed", None);
+    scenario.close(org.id, closed.id);
+
+    let open_before = scenario.snapshot(org.id, open.id);
+    let queued_before = scenario.snapshot(org.id, queued.id);
+    let assigned_before = scenario.snapshot(org.id, assigned.id);
+    let closed_before = scenario.snapshot(org.id, closed.id);
+
+    let change_now = scenario.advance();
+    let changed = scenario
+        .change_owner(
+            org.id,
+            integration_id,
+            IntegrationOwner::Member("user:alice".to_owned()),
+            None,
+            integration.version,
+        )
+        .expect("changes the owner to a member");
+    assert_eq!(changed.version, integration.version + 1);
+    assert_eq!(changed.agent_id, anchor);
+    assert_eq!(changed.owner_actor_id.as_deref(), Some("user:alice"));
+    assert_eq!(changed.owner_kind(), "member");
+    assert!(!changed.has_assistant);
+    assert_eq!(
+        changed.configuration["evolution_instance_name"],
+        "line-none-member"
+    );
+    assert_eq!(changed.configuration["phone"], "55219990001");
+    assert!(changed.configuration.get("department_id").is_none());
+
+    let open_after = scenario.snapshot(org.id, open.id);
+    assert_eq!(open_after.conversation.agent_id, anchor);
+    assert_eq!(
+        open_after.conversation.status,
+        ConversationStatus::Transferred
+    );
+    assert_eq!(
+        open_after.conversation.version,
+        open_before.conversation.version + 1
+    );
+    assert_eq!(open_after.conversation.target_department, None);
+    assert_eq!(
+        open_after.assignment.assignee_id.as_deref(),
+        Some("user:alice")
+    );
+    assert_eq!(open_after.assignment.assigned_at, Some(change_now));
+    let open_case = open_before.case.expect("open case");
+    let open_case_after = open_after.case.expect("open case after");
+    assert_eq!(open_case_after.agent_id, anchor);
+    assert_eq!(open_case_after.version, open_case.version + 1);
+
+    let queued_after = scenario.snapshot(org.id, queued.id);
+    assert_eq!(
+        queued_after.conversation.status,
+        ConversationStatus::Transferred
+    );
+    assert_eq!(
+        queued_after.conversation.version,
+        queued_before.conversation.version + 1
+    );
+    assert_eq!(queued_after.conversation.target_department, None);
+    assert_eq!(
+        queued_after.assignment.assignee_id.as_deref(),
+        Some("user:alice")
+    );
+    assert_eq!(queued_after.assignment.assigned_at, Some(change_now));
+
+    let assigned_after = scenario.snapshot(org.id, assigned.id);
+    assert_eq!(assigned_after, assigned_before);
+    assert_eq!(
+        assigned_after.assignment.assignee_id.as_deref(),
+        Some("user:handler")
+    );
+
+    let closed_after = scenario.snapshot(org.id, closed.id);
+    assert_eq!(closed_after, closed_before);
+
+    let audits = scenario.owner_change_audits(org.id, integration_id);
+    assert_eq!(audits.len(), 1);
+    let detail: Value = serde_json::from_str(&audits[0].detail_json).expect("owner detail");
+    assert!(detail["previous_owner_actor_id"].is_null());
+    assert_eq!(detail["owner_actor_id"], "user:alice");
+    assert_eq!(detail["conversations_changed"], 2);
+    assert_eq!(scenario.integration_events(org.id, integration_id).len(), 1);
+}
+
+#[test]
+fn member_to_member_repoints_unassigned_to_new_owner_and_keeps_assigned() {
+    let scenario = Scenario::new("member-to-member");
+    let org = scenario.org("member-to-member");
+    let department = scenario.department(&org, "Support");
+    let integration = scenario.member(
+        org.id,
+        "user:alice",
+        json!({ "evolution_instance_name": "line-member-member" }),
+    );
+    let integration_id = id_of(&integration);
+    let anchor = integration.agent_id;
+
+    let open = scenario.conversation(
+        org.id,
+        anchor,
+        integration_id,
+        "peer-open",
+        Some(department.id),
+    );
+    let queued = scenario.conversation(
+        org.id,
+        anchor,
+        integration_id,
+        "peer-queue",
+        Some(department.id),
+    );
+    scenario.transfer_to_queue(org.id, queued.id);
+    let assigned_human = scenario.conversation(org.id, anchor, integration_id, "peer-human", None);
+    scenario.take_over(org.id, assigned_human.id, "user:handler");
+    let assigned_old = scenario.conversation(org.id, anchor, integration_id, "peer-old", None);
+    scenario.take_over(org.id, assigned_old.id, "user:alice");
+    let closed = scenario.conversation(org.id, anchor, integration_id, "peer-closed", None);
+    scenario.close(org.id, closed.id);
+
+    let open_before = scenario.snapshot(org.id, open.id);
+    let queued_before = scenario.snapshot(org.id, queued.id);
+    let assigned_human_before = scenario.snapshot(org.id, assigned_human.id);
+    let assigned_old_before = scenario.snapshot(org.id, assigned_old.id);
+    let closed_before = scenario.snapshot(org.id, closed.id);
+
+    let change_now = scenario.advance();
+    let changed = scenario
+        .change_owner(
+            org.id,
+            integration_id,
+            IntegrationOwner::Member("user:bob".to_owned()),
+            None,
+            integration.version,
+        )
+        .expect("changes the member owner");
+    assert_eq!(changed.version, integration.version + 1);
+    assert_eq!(changed.agent_id, anchor);
+    assert_eq!(changed.owner_actor_id.as_deref(), Some("user:bob"));
+    assert_eq!(changed.owner_kind(), "member");
+
+    let open_after = scenario.snapshot(org.id, open.id);
+    assert_eq!(
+        open_after.conversation.status,
+        ConversationStatus::Transferred
+    );
+    assert_eq!(
+        open_after.conversation.version,
+        open_before.conversation.version + 1
+    );
+    assert_eq!(open_after.conversation.target_department, None);
+    assert_eq!(
+        open_after.assignment.assignee_id.as_deref(),
+        Some("user:bob")
+    );
+    assert_eq!(open_after.assignment.assigned_at, Some(change_now));
+
+    let queued_after = scenario.snapshot(org.id, queued.id);
+    assert_eq!(
+        queued_after.conversation.version,
+        queued_before.conversation.version + 1
+    );
+    assert_eq!(queued_after.conversation.target_department, None);
+    assert_eq!(
+        queued_after.assignment.assignee_id.as_deref(),
+        Some("user:bob")
+    );
+    assert_eq!(queued_after.assignment.assigned_at, Some(change_now));
+
+    let assigned_human_after = scenario.snapshot(org.id, assigned_human.id);
+    assert_eq!(assigned_human_after, assigned_human_before);
+    assert_eq!(
+        assigned_human_after.assignment.assignee_id.as_deref(),
+        Some("user:handler")
+    );
+    let assigned_old_after = scenario.snapshot(org.id, assigned_old.id);
+    assert_eq!(assigned_old_after, assigned_old_before);
+    assert_eq!(
+        assigned_old_after.assignment.assignee_id.as_deref(),
+        Some("user:alice")
+    );
+    let closed_after = scenario.snapshot(org.id, closed.id);
+    assert_eq!(closed_after, closed_before);
+
+    let audits = scenario.owner_change_audits(org.id, integration_id);
+    assert_eq!(audits.len(), 1);
+    let detail: Value = serde_json::from_str(&audits[0].detail_json).expect("owner detail");
+    assert_eq!(detail["previous_owner_actor_id"], "user:alice");
+    assert_eq!(detail["owner_actor_id"], "user:bob");
+    assert_eq!(detail["owner_kind"], "member");
+    assert_eq!(detail["conversations_changed"], 2);
+}
+
+#[test]
+fn member_to_assistant_keeps_states_and_assignee_and_clears_owner() {
+    let scenario = Scenario::new("member-to-a");
+    let org = scenario.org("member-to-a");
+    let agent = scenario.agent(&org, "attendant");
+    let configuration = json!({
+        "evolution_instance_name": "line-member-a",
+        "phone": "55219990002",
+    });
+    let integration = scenario.member(org.id, "user:alice", configuration.clone());
+    let integration_id = id_of(&integration);
+    let anchor = integration.agent_id;
+
+    let assigned_old = scenario.conversation(org.id, anchor, integration_id, "peer-old", None);
+    scenario.take_over(org.id, assigned_old.id, "user:alice");
+    let assigned_human = scenario.conversation(org.id, anchor, integration_id, "peer-human", None);
+    scenario.take_over(org.id, assigned_human.id, "user:handler");
+    let open = scenario.conversation(org.id, anchor, integration_id, "peer-open", None);
+    let closed = scenario.conversation(org.id, anchor, integration_id, "peer-closed", None);
+    scenario.close(org.id, closed.id);
+
+    let assigned_old_before = scenario.snapshot(org.id, assigned_old.id);
+    let assigned_human_before = scenario.snapshot(org.id, assigned_human.id);
+    let open_before = scenario.snapshot(org.id, open.id);
+    let closed_before = scenario.snapshot(org.id, closed.id);
+    let assigned_old_events = scenario.event_count(org.id, assigned_old.id, "assignment.changed");
+    let open_events = scenario.event_count(org.id, open.id, "assignment.changed");
+
+    let changed = scenario
+        .change_owner(
+            org.id,
+            integration_id,
+            IntegrationOwner::Agent(agent.id),
+            None,
+            integration.version,
+        )
+        .expect("changes the member channel to an assistant");
+    assert_eq!(changed.version, integration.version + 1);
+    assert_eq!(changed.agent_id, agent.id);
+    assert_eq!(changed.owner_actor_id, None);
+    assert_eq!(changed.owner_kind(), "agent");
+    assert!(changed.has_assistant);
+    assert_eq!(changed.configuration, configuration);
+
+    let assigned_old_after = scenario.snapshot(org.id, assigned_old.id);
+    assert_eq!(assigned_old_after.conversation.agent_id, agent.id);
+    assert_eq!(
+        assigned_old_after.conversation.status,
+        ConversationStatus::Transferred
+    );
+    assert_eq!(
+        assigned_old_after.conversation.version,
+        assigned_old_before.conversation.version + 1
+    );
+    assert_eq!(
+        assigned_old_after.assignment,
+        assigned_old_before.assignment
+    );
+    assert_eq!(
+        assigned_old_after.assignment.assignee_id.as_deref(),
+        Some("user:alice")
+    );
+    assert_eq!(
+        scenario.event_count(org.id, assigned_old.id, "assignment.changed"),
+        assigned_old_events
+    );
+
+    let assigned_human_after = scenario.snapshot(org.id, assigned_human.id);
+    assert_eq!(assigned_human_after.conversation.agent_id, agent.id);
+    assert_eq!(
+        assigned_human_after.conversation.status,
+        ConversationStatus::Transferred
+    );
+    assert_eq!(
+        assigned_human_after.assignment.assignee_id.as_deref(),
+        Some("user:handler")
+    );
+    assert_eq!(
+        assigned_human_after.conversation.version,
+        assigned_human_before.conversation.version + 1
+    );
+
+    let open_after = scenario.snapshot(org.id, open.id);
+    assert_eq!(open_after.conversation.agent_id, agent.id);
+    assert_eq!(open_after.conversation.status, ConversationStatus::Open);
+    assert_eq!(
+        open_after.conversation.version,
+        open_before.conversation.version + 1
+    );
+    assert_eq!(open_after.assignment, open_before.assignment);
+    assert_eq!(
+        scenario.event_count(org.id, open.id, "assignment.changed"),
+        open_events
+    );
+
+    let closed_after = scenario.snapshot(org.id, closed.id);
+    assert_eq!(closed_after, closed_before);
+
+    let audits = scenario.owner_change_audits(org.id, integration_id);
+    assert_eq!(audits.len(), 1);
+    let detail: Value = serde_json::from_str(&audits[0].detail_json).expect("owner detail");
+    assert_eq!(detail["previous_owner_actor_id"], "user:alice");
+    assert!(detail["owner_actor_id"].is_null());
+    assert_eq!(detail["owner_kind"], "agent");
+    assert_eq!(detail["agent_id"], agent.id.to_string());
+    assert_eq!(detail["previous_agent_id"], Value::Null);
+    assert_eq!(detail["conversations_changed"], 3);
+    let events = scenario.integration_events(org.id, integration_id);
+    assert_eq!(events.len(), 1);
+    let payload: Value = serde_json::from_str(&events[0].payload).expect("event payload");
+    assert_eq!(payload["owner_kind"], "agent");
+    assert!(payload["owner_actor_id"].is_null());
+    assert_eq!(payload["previous_owner_actor_id"], "user:alice");
+}
+
+#[test]
+fn member_to_none_with_department_moves_open_to_department_queue() {
+    let scenario = Scenario::new("member-to-none");
+    let org = scenario.org("member-to-none");
+    let department = scenario.department(&org, "Support");
+    let configuration = json!({
+        "evolution_instance_name": "line-member-none",
+        "phone": "55219990003",
+    });
+    let integration = scenario.member(org.id, "user:alice", configuration);
+    let integration_id = id_of(&integration);
+    let anchor = integration.agent_id;
+
+    let open = scenario.conversation(org.id, anchor, integration_id, "peer-open", None);
+    let queued = scenario.conversation(org.id, anchor, integration_id, "peer-queue", None);
+    scenario.transfer_to_queue(org.id, queued.id);
+    let assigned_old = scenario.conversation(org.id, anchor, integration_id, "peer-old", None);
+    scenario.take_over(org.id, assigned_old.id, "user:alice");
+    let closed = scenario.conversation(org.id, anchor, integration_id, "peer-closed", None);
+    scenario.close(org.id, closed.id);
+
+    let open_before = scenario.snapshot(org.id, open.id);
+    let queued_before = scenario.snapshot(org.id, queued.id);
+    let assigned_before = scenario.snapshot(org.id, assigned_old.id);
+    let closed_before = scenario.snapshot(org.id, closed.id);
+    let open_assignment_events = scenario.event_count(org.id, open.id, "assignment.changed");
+
+    let changed = scenario
+        .change_owner(
+            org.id,
+            integration_id,
+            IntegrationOwner::None,
+            Some(department.id),
+            integration.version,
+        )
+        .expect("changes the member channel to no assistant");
+    assert_eq!(changed.version, integration.version + 1);
+    assert_eq!(changed.agent_id, anchor);
+    assert_eq!(changed.owner_actor_id, None);
+    assert_eq!(changed.owner_kind(), "none");
+    assert!(!changed.has_assistant);
+    assert_eq!(
+        changed.configuration["department_id"],
+        department.id.to_string()
+    );
+    assert_eq!(
+        changed.configuration["evolution_instance_name"],
+        "line-member-none"
+    );
+    assert_eq!(changed.configuration["phone"], "55219990003");
+
+    let open_after = scenario.snapshot(org.id, open.id);
+    assert_eq!(open_after.conversation.agent_id, anchor);
+    assert_eq!(
+        open_after.conversation.status,
+        ConversationStatus::Transferred
+    );
+    assert_eq!(
+        open_after.conversation.version,
+        open_before.conversation.version + 1
+    );
+    assert_eq!(
+        open_after.conversation.target_department,
+        Some(department.id)
+    );
+    assert_eq!(open_after.assignment.assignee_id, None);
+    assert_eq!(open_after.assignment.assigned_at, None);
+    assert_eq!(
+        scenario.event_count(org.id, open.id, "assignment.changed"),
+        open_assignment_events
+    );
+
+    let queued_after = scenario.snapshot(org.id, queued.id);
+    assert_eq!(queued_after, queued_before);
+    assert_eq!(
+        queued_after.conversation.status,
+        ConversationStatus::Transferred
+    );
+    let assigned_after = scenario.snapshot(org.id, assigned_old.id);
+    assert_eq!(assigned_after, assigned_before);
+    assert_eq!(
+        assigned_after.assignment.assignee_id.as_deref(),
+        Some("user:alice")
+    );
+    let closed_after = scenario.snapshot(org.id, closed.id);
+    assert_eq!(closed_after, closed_before);
+
+    let audits = scenario.owner_change_audits(org.id, integration_id);
+    assert_eq!(audits.len(), 1);
+    let detail: Value = serde_json::from_str(&audits[0].detail_json).expect("owner detail");
+    assert_eq!(detail["previous_owner_actor_id"], "user:alice");
+    assert!(detail["owner_actor_id"].is_null());
+    assert_eq!(detail["owner_kind"], "none");
+    assert_eq!(detail["department_id"], department.id.to_string());
+    assert_eq!(detail["conversations_changed"], 1);
+}
+
+#[test]
+fn member_to_none_without_department_when_the_org_has_no_active_department() {
+    let scenario = Scenario::new("member-to-none-no-department");
+    let org = scenario.org("member-to-none-no-department");
+    let configuration = json!({ "evolution_instance_name": "line-member-none-free" });
+    let integration = scenario.member(org.id, "user:alice", configuration.clone());
+    let integration_id = id_of(&integration);
+    let anchor = integration.agent_id;
+    let open = scenario.conversation(org.id, anchor, integration_id, "peer-open", None);
+    let open_before = scenario.snapshot(org.id, open.id);
+
+    let changed = scenario
+        .change_owner(
+            org.id,
+            integration_id,
+            IntegrationOwner::None,
+            None,
+            integration.version,
+        )
+        .expect("releases the owner without a department");
+    assert_eq!(changed.agent_id, anchor);
+    assert_eq!(changed.owner_actor_id, None);
+    assert_eq!(changed.owner_kind(), "none");
+    assert_eq!(changed.configuration, configuration);
+
+    let open_after = scenario.snapshot(org.id, open.id);
+    assert_eq!(
+        open_after.conversation.status,
+        ConversationStatus::Transferred
+    );
+    assert_eq!(
+        open_after.conversation.version,
+        open_before.conversation.version + 1
+    );
+    assert_eq!(open_after.conversation.target_department, None);
+    assert_eq!(open_after.assignment.assignee_id, None);
+    assert_eq!(open_after.assignment.assigned_at, None);
+}
+
+#[test]
+fn member_to_none_with_active_department_requires_one() {
+    let scenario = Scenario::new("member-to-none-required");
+    let org = scenario.org("member-to-none-required");
+    let department = scenario.department(&org, "Support");
+    let integration = scenario.member(
+        org.id,
+        "user:alice",
+        json!({ "evolution_instance_name": "line-member-required" }),
+    );
+    let integration_id = id_of(&integration);
+    let open = scenario.conversation(org.id, integration.agent_id, integration_id, "peer", None);
+    let before = scenario.snapshot(org.id, open.id);
+    let audits_before = scenario
+        .store()
+        .audit()
+        .list(org.id, Page::with_limit(200))
+        .expect("lists audit")
+        .len();
+
+    match scenario.change_owner(
+        org.id,
+        integration_id,
+        IntegrationOwner::None,
+        None,
+        integration.version,
+    ) {
+        Err(StoreError::Domain(error @ DomainError::DepartmentRequired)) => {
+            assert_eq!(error.api_code(), "department_required");
+            assert_eq!(error.http_status(), 422);
+        }
+        other => panic!("expected department_required, got {other:?}"),
+    }
+    let unchanged = scenario
+        .store()
+        .get_org_integration(org.id, integration_id)
+        .expect("reads the integration");
+    assert_eq!(unchanged.version, integration.version);
+    assert_eq!(unchanged.owner_actor_id.as_deref(), Some("user:alice"));
+    assert_eq!(scenario.snapshot(org.id, open.id), before);
+    assert_eq!(
+        scenario
+            .store()
+            .audit()
+            .list(org.id, Page::with_limit(200))
+            .expect("lists audit")
+            .len(),
+        audits_before
+    );
+    let with_department = scenario
+        .change_owner(
+            org.id,
+            integration_id,
+            IntegrationOwner::None,
+            Some(department.id),
+            integration.version,
+        )
+        .expect("releases the owner with a department");
+    assert_eq!(with_department.owner_kind(), "none");
+    assert_eq!(
+        with_department.configuration["department_id"],
+        department.id.to_string()
+    );
+}
+
+#[test]
+fn owner_change_validations_conflicts_and_invariants() {
+    let scenario = Scenario::new("owner-change-validation");
+    let org = scenario.org("owner-change-validation");
+    let agent = scenario.agent(&org, "attendant");
+    let department = scenario.department(&org, "Support");
+    let member_channel = scenario.member(
+        org.id,
+        "user:alice",
+        json!({ "evolution_instance_name": "line-validation-member" }),
+    );
+    let member_id = id_of(&member_channel);
+    let open = scenario.conversation(
+        org.id,
+        member_channel.agent_id,
+        member_id,
+        "peer-open",
+        None,
+    );
+    let before = scenario.snapshot(org.id, open.id);
+    let audits_before = scenario
+        .store()
+        .audit()
+        .list(org.id, Page::with_limit(200))
+        .expect("lists audit")
+        .len();
+    let events_before = scenario
+        .store()
+        .org_events()
+        .list_since(org.id, None, 1_000)
+        .expect("reads events")
+        .len();
+
+    match scenario.change_owner(
+        org.id,
+        member_id,
+        IntegrationOwner::Member("user:bob".to_owned()),
+        None,
+        member_channel.version + 5,
+    ) {
+        Err(StoreError::Domain(DomainError::VersionConflict {
+            entity,
+            expected,
+            current,
+            ..
+        })) => {
+            assert_eq!(entity, "integration");
+            assert_eq!(expected, member_channel.version + 5);
+            assert_eq!(current, member_channel.version);
+        }
+        other => panic!("expected version conflict, got {other:?}"),
+    }
+
+    for invalid in ["   ".to_owned(), "x".repeat(201)] {
+        match scenario.change_owner(
+            org.id,
+            member_id,
+            IntegrationOwner::Member(invalid),
+            None,
+            member_channel.version,
+        ) {
+            Err(StoreError::Domain(DomainError::Validation { field, reason })) => {
+                assert_eq!(field, "owner_actor_id");
+                assert!(!reason.trim().is_empty());
+            }
+            other => panic!("expected owner validation, got {other:?}"),
+        }
+    }
+
+    scenario
+        .store()
+        .actor_offboarding()
+        .apply(org.id, "evt-owner-gone", "user:gone", 1_000)
+        .expect("offboards the actor");
+    match scenario.change_owner(
+        org.id,
+        member_id,
+        IntegrationOwner::Member("user:gone".to_owned()),
+        None,
+        member_channel.version,
+    ) {
+        Err(StoreError::Domain(DomainError::Conflict { entity, .. })) => {
+            assert_eq!(entity, "actor");
+        }
+        other => panic!("expected offboarded conflict, got {other:?}"),
+    }
+
+    assert_department_validation(
+        scenario.change_owner(
+            org.id,
+            member_id,
+            IntegrationOwner::Member("user:carol".to_owned()),
+            Some(department.id),
+            member_channel.version,
+        ),
+        "member to member with department",
+    );
+
+    let unchanged = scenario
+        .store()
+        .get_org_integration(org.id, member_id)
+        .expect("reads the integration");
+    assert_eq!(unchanged.version, member_channel.version);
+    assert_eq!(unchanged.owner_actor_id.as_deref(), Some("user:alice"));
+    assert_eq!(unchanged.agent_id, member_channel.agent_id);
+    assert_eq!(scenario.snapshot(org.id, open.id), before);
+    assert_eq!(
+        scenario
+            .store()
+            .audit()
+            .list(org.id, Page::with_limit(200))
+            .expect("lists audit")
+            .len(),
+        audits_before
+    );
+    assert_eq!(
+        scenario
+            .store()
+            .org_events()
+            .list_since(org.id, None, 1_000)
+            .expect("reads events")
+            .len(),
+        events_before
+    );
+
+    let assisted = scenario.with_assistant(
+        org.id,
+        agent.id,
+        json!({ "evolution_instance_name": "line-validation-assistant" }),
+    );
+    let assisted_id = id_of(&assisted);
+    assert_department_validation(
+        scenario.change_owner(
+            org.id,
+            assisted_id,
+            IntegrationOwner::Member("user:dave".to_owned()),
+            Some(department.id),
+            assisted.version,
+        ),
+        "assistant to member with department",
+    );
+    let as_member = scenario
+        .change_owner(
+            org.id,
+            assisted_id,
+            IntegrationOwner::Member("user:dave".to_owned()),
+            None,
+            assisted.version,
+        )
+        .expect("changes the assistant channel to a member");
+    assert_eq!(as_member.owner_actor_id.as_deref(), Some("user:dave"));
+    assert_eq!(as_member.owner_kind(), "member");
+    let stored: (String, Option<String>, String) = scenario
+        .connection()
+        .query_row(
+            "SELECT agent_id, owner_actor_id, config_json FROM integrations WHERE id = ?1",
+            [assisted_id.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .expect("reads the stored row");
+    let anchor = scenario
+        .store()
+        .agents()
+        .no_assistant_anchor(org.id)
+        .expect("reads the anchor")
+        .expect("anchor exists");
+    assert_eq!(stored.0, anchor.to_string());
+    assert_eq!(stored.1.as_deref(), Some("user:dave"));
+    assert!(!stored.2.contains("department_id"));
+
+    let as_assistant = scenario
+        .change_owner(
+            org.id,
+            assisted_id,
+            IntegrationOwner::Agent(agent.id),
+            None,
+            as_member.version,
+        )
+        .expect("changes the member channel back to the assistant");
+    assert_eq!(as_assistant.agent_id, agent.id);
+    assert_eq!(as_assistant.owner_actor_id, None);
+    assert_eq!(as_assistant.owner_kind(), "agent");
+    let stored: (String, Option<String>) = scenario
+        .connection()
+        .query_row(
+            "SELECT agent_id, owner_actor_id FROM integrations WHERE id = ?1",
+            [assisted_id.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("reads the stored row");
+    assert_eq!(stored.0, agent.id.to_string());
+    assert_eq!(stored.1, None);
 }

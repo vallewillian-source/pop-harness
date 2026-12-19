@@ -391,6 +391,7 @@ fn integration_agent_changed_creates_new_conversation() {
             integration,
             IntegrationAgentChange {
                 target: Some(second_agent.id),
+                owner_target: None,
                 department: None,
                 expected_version: 1,
                 require_disconnected: false,

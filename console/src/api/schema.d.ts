@@ -3302,13 +3302,13 @@ export interface components {
             url: string;
         };
         IntegrationData: {
-            /** @description Assistant that answers the channel. On the org route, omit it to keep the current assistant, send `null` for no assistant (with `config_json.department_id` when the organization has active departments), or an active agent id of the organization to change the assistant. A channel without an assistant answers `agent_id: null`. The per-agent route refuses `agent_id`. */
+            /** @description Assistant that answers the channel. On the org `POST`, send an active agent id of the organization, `null` or omit it for no assistant, or `owner_actor_id` instead; `agent_id` and `owner_actor_id` are mutually exclusive only when both are non-null (a `null` value beside a non-null value of the other key is ignored). On the org `PATCH`, omit it to keep the current assistant, send `null` for no assistant (with `config_json.department_id` when the organization has active departments), an active agent id to change the assistant, or combine it with `owner_actor_id` only as both `null` (any other combined value answers `422 validation_error` on `owner_actor_id`); a `PATCH` that changes the owner or the assistant refuses `config_json.evolution_instance_name` (`422 validation_error`). A channel without an assistant answers `agent_id: null`. The per-agent route refuses `agent_id`. */
             agent_id?: string | null;
             /** @description Integration configuration. On `whatsapp`: `evolution_instance_name` and, only on a channel without an assistant, `department_id` (an active department of the organization). */
             config_json?: unknown;
             /** @description Integration kind (`whatsapp`, ...). Required at creation and cannot be changed. */
             kind?: string | null;
-            /** @description Internal user (`user:<id>`) that owns the channel. Accepted only on the org `POST`: the value is trimmed and requires 1 to 200 characters, an actor that is not offboarded and the manager authority. Mutually exclusive with a non-null `agent_id` and with a `department_id` key in `config_json`. The per-agent routes and `PATCH` refuse it. */
+            /** @description Internal user (`user:<id>`) that owns the channel. On the org `POST`, a string makes the channel member-owned: the value is trimmed and requires 1 to 200 characters, an actor that is not offboarded and the manager authority; `null` or omitted leaves it without a member owner, and a non-null value is mutually exclusive with a non-null `agent_id` (a `null` value beside a non-null value of the other key is ignored; both `null` target no assistant and no owner). On the org `PATCH`, a string changes the channel to member-owned under the same rules, `null` releases the owner and leaves the channel ownerless and connected, and `owner_actor_id` may appear together with `agent_id` only as both `null` (both target no assistant and no owner); any other mixed `null`+value or two-value combination answers `422 validation_error` on `owner_actor_id`. A member-owned channel refuses a `department_id` key in `config_json`, and a `PATCH` that changes the owner or the assistant refuses `config_json.evolution_instance_name` (`422 validation_error`). The per-agent routes refuse it. */
             owner_actor_id?: string | null;
             /** @description Integration secrets, by manifest field name. */
             secrets?: {
@@ -10405,7 +10405,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Integration changed; `agent_id` is `null` when the channel has no assistant. Changing `agent_id` re-points the non-closed conversations and open Cases of the integration in the same transaction */
+            /** @description Integration changed; `agent_id` is `null` when the channel has no assistant. Changing `agent_id` or `owner_actor_id` re-points the non-closed conversations and open Cases of the integration in the same transaction */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10414,7 +10414,7 @@ export interface operations {
                     "application/json": components["schemas"]["IntegrationJson"];
                 };
             };
-            /** @description Changing the assistant of a channel owned by a member requires the manager authority */
+            /** @description Changing the owner or the assistant of a channel owned by a member, or changing the owner to a member, requires the manager authority */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -10432,6 +10432,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description The member owner was offboarded, or a live effective instance name change requires disconnecting first */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Conflict */
             412: {
                 headers: {
@@ -10441,7 +10450,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Invalid configuration, department (`department_required`), `agent_id` or `owner_actor_id` (owner change is not accepted on this route) */
+            /** @description Invalid configuration, `evolution_instance_name` (live effective change, or sent together with an owner or assistant change), department (`department_required`), `agent_id` or `owner_actor_id` (format, type or ambiguous combination with `agent_id`) or a department on a member-owned channel */
             422: {
                 headers: {
                     [name: string]: unknown;

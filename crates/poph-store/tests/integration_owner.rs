@@ -692,6 +692,7 @@ fn changing_the_agent_of_a_member_channel_releases_the_owner() {
             id_of(&channel),
             IntegrationAgentChange {
                 target: Some(agent.id),
+                owner_target: None,
                 department: None,
                 expected_version: channel.version,
                 require_disconnected: false,
@@ -724,6 +725,7 @@ fn changing_the_agent_of_a_member_channel_releases_the_owner() {
             id_of(&second),
             IntegrationAgentChange {
                 target: None,
+                owner_target: Some(IntegrationOwner::Member("user:carol".to_owned())),
                 department: Some(department.id),
                 expected_version: second.version,
                 require_disconnected: false,
@@ -822,6 +824,7 @@ fn member_channel_refuses_department_key_in_the_raw_agent_change_overlay() {
                 id_of(&channel),
                 IntegrationAgentChange {
                     target: None,
+                    owner_target: Some(IntegrationOwner::Member("user:alice".to_owned())),
                     department: None,
                     expected_version: before.version,
                     require_disconnected: false,

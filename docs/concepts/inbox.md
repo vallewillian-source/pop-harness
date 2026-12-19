@@ -267,11 +267,16 @@ was released (`owner_actor_id = NULL`) or is inactive, reopening leaves it unass
 without an assistant; `handback` still answers `409 conversation_without_assistant`. See
 [`input-and-output.md`](input-and-output.md) §15.
 
-### Changing the assistant of a channel
+### Changing the owner of a channel
 
-`PATCH /admin/v1/orgs/{org_id}/integrations/{integration_id}` with `agent_id` changes the assistant of a channel
-and re-points its conversations in the same transaction (the full contract is in
-[`api.md`](../reference/api.md#org-level-integrations-and-channels-without-an-assistant)):
+`PATCH /admin/v1/orgs/{org_id}/integrations/{integration_id}` changes the owner of a connected channel between an
+assistant, a member of the team and nobody, keeps the same Evolution instance, phone and connection state (no new
+QR and no Evolution call) and re-points its conversations in the same transaction (body combinations, validation
+and the full contract are in
+[`api.md`](../reference/api.md#org-level-integrations-and-channels-without-an-assistant)). Changing a channel to a
+member owner, or changing the owner or assistant of a member-owned channel, requires the manager authority; a
+`PATCH` that changes the owner or assistant refuses `config_json.evolution_instance_name` (`422 validation_error`),
+so the instance binding cannot change in the same request.
 
 - **A→B:** non-closed conversations of the integration and their open Cases move to B; state, assignee and
   `target_department_id` stay; each altered conversation gets `version + 1` and one `conversation.updated`.
@@ -281,11 +286,34 @@ and re-points its conversations in the same transaction (the full contract is in
   altered conversation gets `version + 1` and one `conversation.updated`.
 - **none→A:** non-closed conversations and their open Cases move to A; state, assignee and target department stay;
   `version + 1` and one `conversation.updated` per altered conversation.
+- **A→member / none→member:** non-closed conversations and their open Cases move to the hidden `no-assistant`
+  anchor, so the channel stops answering with AI. Conversations in `open` and unassigned `transferred` become
+  `transferred`, assigned to the new owner with `assigned_at = now` and `target_department_id = NULL`, and land in
+  the owner's "Comigo"; `transferred` conversations already assigned to a human keep their state, assignee and
+  target department. Each altered conversation gets `version + 1`, one `conversation.updated` and, when its
+  assignment changes, one `assignment.changed`.
+- **member→other member:** `open` and unassigned `transferred` conversations move to the new owner as above;
+  conversations already assigned to a human (including the previous owner) keep their state, assignee and target
+  department. The channel stays on the anchor, so conversations already assigned are not rewritten.
+- **member→A:** non-closed conversations and their open Cases move to A; state, assignee and target department
+  stay; each altered conversation gets `version + 1` and one `conversation.updated`; `owner_actor_id` becomes
+  `NULL`.
+- **member→none:** conversations stay on the anchor; conversations in `open` become `transferred` with
+  `assignee_id = NULL`, `assigned_at = NULL` and `target_department_id` equal to the channel department;
+  `transferred` conversations keep their state, assignee and target department.
 - **Closed conversations** are not changed, and their Case stays closed with the old agent. The auto-reopen of
   [`input-and-output.md`](input-and-output.md) §9 only reuses a closed conversation whose agent is still the
-  integration's current agent; after an assistant change, the next customer message opens a new conversation. A
-  conversation already pointing to the target assistant is not rewritten and publishes no event.
-- A turn already in progress finishes with the assistant it started with; the next turn uses the new assistant.
+  integration's current agent: after moving the pointer to another assistant or to/from the anchor (`A→B`,
+  `A→none`, `A→member`, `none→A`, `member→A`), the next customer message opens a new conversation, while a
+  same-anchor owner change (`member→other member`, `none→member`, `member→none`) leaves the closed conversation
+  eligible and the next customer message reopens it to the channel's current active owner (or unassigned when no
+  active owner remains). A conversation already pointing to the target owner and state is not rewritten and
+  publishes no event.
+- The write records the `integration_agent_changed` audit row, an `integration.owner_changed` audit row whenever
+  `owner_actor_id` changes, and an `integration.updated` organization event; the per-agent routes keep refusing
+  `agent_id` and `owner_actor_id`.
+- A turn already in progress finishes with the assistant it started with; the next turn uses the new assistant or,
+  on a member-owned channel, no assistant at all.
 
 ## 5. Read markers and unread
 

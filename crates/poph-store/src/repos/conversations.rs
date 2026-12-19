@@ -2211,14 +2211,17 @@ pub(crate) fn reopen_conversation_conn(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn repoint_conversations_for_integration_agent(
     conn: &rusqlite::Connection,
     org: &str,
     integration: &str,
     target_agent: &str,
     to_no_assistant: bool,
+    owner_actor_id: Option<&str>,
     department: Option<DepartmentId>,
     now: i64,
+    actor_id: &str,
 ) -> TransitionOutcome<Vec<String>> {
     let mut statement = conn.prepare(
         "SELECT id, status, agent_id, assignee_id, assigned_at, target_department_id
@@ -2248,7 +2251,24 @@ pub(crate) fn repoint_conversations_for_integration_agent(
     for (id, status, agent_id, assignee_id, assigned_at, target_department_id) in candidates {
         let was_open = status == open;
         let (new_status, new_assignee, new_assigned_at, new_target_department) =
-            if to_no_assistant && was_open {
+            if let Some(owner) = owner_actor_id {
+                let needs_owner = was_open || (status == transferred && assignee_id.is_none());
+                if needs_owner {
+                    (
+                        transferred.to_owned(),
+                        Some(owner.to_owned()),
+                        Some(now),
+                        None,
+                    )
+                } else {
+                    (
+                        status.clone(),
+                        assignee_id.clone(),
+                        assigned_at,
+                        target_department_id.clone(),
+                    )
+                }
+            } else if to_no_assistant && was_open {
                 (transferred.to_owned(), None, None, department_id.clone())
             } else {
                 (
@@ -2291,6 +2311,24 @@ pub(crate) fn repoint_conversations_for_integration_agent(
         )
         .map_err(StoreError::from)?;
         super::org_events::publish_conversation(conn, org, &id, now)?;
+        if new_assignee != assignee_id || new_assigned_at != assigned_at {
+            let assignment_detail = serde_json::json!({
+                "conversation_id": &id,
+                "status": &new_status,
+                "assignee_id": &new_assignee,
+                "assigned_at": new_assigned_at,
+                "actor_id": actor_id,
+            })
+            .to_string();
+            write_org_event(
+                conn,
+                org,
+                Some(&id),
+                EVENT_ASSIGNMENT_CHANGED,
+                &assignment_detail,
+                now,
+            )?;
+        }
         changed.push(id);
     }
     Ok(changed)
