@@ -129,6 +129,9 @@ export function createElectronNotificationFactory(): NotificationBackend {
                 onClose: (listener: () => void) => {
                     notification.on("close", listener);
                 },
+                onFailed: (listener: () => void) => {
+                    notification.on("failed", listener);
+                },
                 show: () => notification.show(),
                 close: () => {
                     try {

@@ -123,7 +123,9 @@ Placeholders only; no credential is stored in the repository or printed by the s
 - macOS signing: `CSC_LINK`, `CSC_KEY_PASSWORD`
 - Windows signing: `WIN_CSC_LINK` (or `CSC_LINK`), `CSC_KEY_PASSWORD`
 
-Without them the build produces unsigned local artifacts.
+Without them the build produces unsigned local artifacts. On macOS, notifications require a signed
+app bundle: an unsigned build can fail to register with Notification Center and may not show the
+first-run notification permission prompt.
 
 ## Security model
 
@@ -193,21 +195,30 @@ Without them the build produces unsigned local artifacts.
   refused), allows at most 10 notifications per 10 s per sender, uses only the bundled product icon
   (`icons/icon.png` from the profile resources) and replaces any live notification with the same
   tag. The Console builds the localized title and body; the bridge adds no customer data.
-- **Notification clicks.** Clicking a notification restores, shows and focuses the window, calls
-  `app.focus({ steal: true })` on macOS and `flashFrame` on Windows, then sends
-  `console-host:activate` with the validated path to that notification's `webContents` only. The
-  Console listens through `consoleHost.onActivate` and routes the path in-app.
+- **Notification clicks.** Each notification is bound to the originating server origin and top
+  frame. Clicking restores, shows and focuses the window, calls `app.focus({ steal: true })` on
+  macOS and `flashFrame` on Windows, then sends `console-host:activate` with the validated path to
+  that notification's `webContents` only. Before sending, the main process revalidates that the
+  configured server origin is unchanged, the live main frame is the same frame, and the
+  `webContents` is still on the server origin; stale clicks (for example after navigating to the
+  login origin or after a server-origin change) are discarded without activation. The Console
+  listens through `consoleHost.onActivate` and routes the path in-app.
+- **Retention.** At most 16 live notifications are retained (LRU); eviction, replacement, `close`,
+  `failed` and `webContents` destruction close or release stale entries so late callbacks cannot
+  activate a replacement notification or tag.
 - **Platform setup.** Windows calls `app.setAppUserModelId(profile.appId)` at startup so toasts match
   the NSIS shortcut AUMID (the `appId` in `product.json`). Linux relies on the `desktopName` already
-  generated from `executableName`. macOS needs no additional entitlement for a non-sandboxed app;
-  the system asks for notification permission the first time the app shows a notification (System
-  Settings ▸ Notifications changes it later).
+  generated from `executableName`. macOS needs no additional entitlement for a non-sandboxed app,
+  but the app bundle must be code-signed (see Signing and notarization variables) before macOS
+  registers it with Notification Center and shows the first-run permission prompt; an unsigned
+  build can fail notification delivery. After signing, the system asks for notification permission
+  the first time the app shows a notification (System Settings ▸ Notifications changes it later).
 - **Smoke fake notifier.** The local smoke suite uses an environment-guarded fake notification
   backend. A smoke environment variable selects a JSON-lines log sink; the fake is active only
   when that variable is set and the app is unpacked or launched with the explicit
   `--pop-smoke-notifier` flag, so a packaged build ignores it and a web page cannot enable it.
-  The fake records `show`, `click` and `close` entries and exposes a main-process click simulator
-  only to the smoke driver.
+  The fake records `show`, `click`, `close` and `failed` entries and exposes a main-process click
+  simulator only to the smoke driver.
 
 ## Local smoke suite
 

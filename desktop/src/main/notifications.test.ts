@@ -11,6 +11,7 @@ import {
     FAKE_NOTIFIER_FLAG,
     isSameOriginNotificationPath,
     isTrustedNotificationSender,
+    MAX_LIVE_NOTIFICATIONS,
     resolveFakeNotifierLogPath,
     resolveNotificationIcon,
     validateNotificationInput,
@@ -31,8 +32,10 @@ type FakeNativeNotification = NativeNotification & {
     readonly options: NativeNotificationOptions;
     shown: boolean;
     closed: boolean;
+    closeCount: number;
     click(): void;
     emitClose(): void;
+    emitFailed(): void;
 };
 
 function makeBackend(supported: boolean = true) {
@@ -42,21 +45,27 @@ function makeBackend(supported: boolean = true) {
         create(options: NativeNotificationOptions): NativeNotification {
             const clickListeners: Array<() => void> = [];
             const closeListeners: Array<() => void> = [];
+            const failedListeners: Array<() => void> = [];
             const notification: FakeNativeNotification = {
                 options,
                 shown: false,
                 closed: false,
+                closeCount: 0,
                 onClick(listener) {
                     clickListeners.push(listener);
                 },
                 onClose(listener) {
                     closeListeners.push(listener);
                 },
+                onFailed(listener) {
+                    failedListeners.push(listener);
+                },
                 show() {
                     notification.shown = true;
                 },
                 close() {
                     notification.closed = true;
+                    notification.closeCount += 1;
                 },
                 click() {
                     for (const listener of [...clickListeners]) {
@@ -65,6 +74,11 @@ function makeBackend(supported: boolean = true) {
                 },
                 emitClose() {
                     for (const listener of [...closeListeners]) {
+                        listener();
+                    }
+                },
+                emitFailed() {
+                    for (const listener of [...failedListeners]) {
                         listener();
                     }
                 },
@@ -89,6 +103,7 @@ function makeFrame(url: string = `${SERVER_ORIGIN}/inbox`): NotificationSenderFr
 
 function makeSender(frame: NotificationSenderFrame = makeFrame()) {
     const sent: Array<{ channel: string; args: unknown[] }> = [];
+    const destroyedListeners: Array<() => void> = [];
     let destroyed = false;
     const sender: NotificationSender = {
         send(channel: string, ...args: unknown[]) {
@@ -97,6 +112,11 @@ function makeSender(frame: NotificationSenderFrame = makeFrame()) {
         isDestroyed: () => destroyed,
         getURL: () => frame.url ?? "",
         mainFrame: frame,
+        once(event: "destroyed", listener: () => void) {
+            if (event === "destroyed") {
+                destroyedListeners.push(listener);
+            }
+        },
     };
     return {
         sender,
@@ -104,6 +124,19 @@ function makeSender(frame: NotificationSenderFrame = makeFrame()) {
         sent,
         destroy() {
             destroyed = true;
+        },
+        emitDestroyed() {
+            destroyed = true;
+            for (const listener of destroyedListeners.splice(0)) {
+                listener();
+            }
+        },
+        navigate(url: string) {
+            frame.url = url;
+            frame.origin = new URL(url).origin;
+        },
+        setMainFrame(next: NotificationSenderFrame) {
+            sender.mainFrame = next;
         },
     };
 }
@@ -528,8 +561,139 @@ describe("ConsoleNotifications click behavior", () => {
         const state = triggerClick();
         state.first.destroy();
         state.created[0]!.click();
-        expect(state.events).toEqual(["present"]);
+        expect(state.events).toEqual([]);
         expect(state.first.sent).toEqual([]);
+    });
+
+    it("discards activation after the webContents navigates to another origin", () => {
+        const state = triggerClick();
+        state.first.navigate("https://login.example/inbox");
+        state.created[0]!.click();
+        expect(state.events).toEqual([]);
+        expect(state.first.sent).toEqual([]);
+        expect(state.created[0]!.closed).toBe(true);
+    });
+
+    it("discards activation when the live main frame changes", () => {
+        const state = triggerClick();
+        state.first.setMainFrame(makeFrame(`${SERVER_ORIGIN}/inbox`));
+        state.created[0]!.click();
+        expect(state.events).toEqual([]);
+        expect(state.first.sent).toEqual([]);
+    });
+
+    it("discards activation when the configured server origin changes", () => {
+        const state = triggerClick();
+        state.setServerOrigin("https://other.example");
+        state.created[0]!.click();
+        expect(state.events).toEqual([]);
+        expect(state.first.sent).toEqual([]);
+    });
+
+    it("activates after a same-origin navigation", () => {
+        const state = triggerClick();
+        state.first.navigate(`${SERVER_ORIGIN}/other`);
+        state.created[0]!.click();
+        expect(state.events).toEqual(["present"]);
+        expect(state.first.sent).toEqual([{ channel: CONSOLE_HOST_CHANNELS.activate, args: ["/inbox/a"] }]);
+    });
+
+    it("ignores late close, failed and click callbacks from a replaced notification", () => {
+        const state = setup();
+        const source = makeSender();
+        const event = { senderFrame: source.frame, sender: source.sender };
+        invoke(state.handlers, CONSOLE_HOST_CHANNELS.notify, event, { ...VALID, tag: "conversation:late", url: "/inbox/one" });
+        invoke(state.handlers, CONSOLE_HOST_CHANNELS.notify, event, {
+            ...VALID,
+            tag: "conversation:late",
+            url: "/inbox/two",
+        });
+        expect(state.created).toHaveLength(2);
+        state.created[0]!.emitClose();
+        state.created[0]!.emitFailed();
+        state.created[0]!.click();
+        expect(source.sent).toEqual([]);
+        expect(state.events).toEqual([]);
+        state.created[1]!.click();
+        expect(source.sent).toEqual([{ channel: CONSOLE_HOST_CHANNELS.activate, args: ["/inbox/two"] }]);
+    });
+
+    it("drops and closes a notification when the failed event fires", () => {
+        const state = setup();
+        const source = makeSender();
+        invoke(
+            state.handlers,
+            CONSOLE_HOST_CHANNELS.notify,
+            { senderFrame: source.frame, sender: source.sender },
+            { ...VALID, tag: "conversation:failed" },
+        );
+        expect(state.created).toHaveLength(1);
+        state.created[0]!.emitFailed();
+        expect(state.created[0]!.closed).toBe(true);
+        state.created[0]!.click();
+        expect(state.events).toEqual([]);
+        expect(source.sent).toEqual([]);
+    });
+
+    it("bounds never-closed notifications and closes evicted entries", () => {
+        const state = setup();
+        const source = makeSender();
+        const total = MAX_LIVE_NOTIFICATIONS + 3;
+        for (let index = 0; index < total; index += 1) {
+            state.advance(10_000);
+            invoke(
+                state.handlers,
+                CONSOLE_HOST_CHANNELS.notify,
+                { senderFrame: source.frame, sender: source.sender },
+                { ...VALID, tag: `conversation:many-${index}`, url: `/inbox/many-${index}` },
+            );
+        }
+        expect(state.created).toHaveLength(total);
+        expect(state.created.filter((notification) => !notification.closed)).toHaveLength(MAX_LIVE_NOTIFICATIONS);
+        for (let index = 0; index < 3; index += 1) {
+            expect(state.created[index]!.closed).toBe(true);
+        }
+        state.created[0]!.click();
+        expect(source.sent).toEqual([]);
+        state.created[total - 1]!.click();
+        expect(source.sent).toEqual([
+            { channel: CONSOLE_HOST_CHANNELS.activate, args: [`/inbox/many-${total - 1}`] },
+        ]);
+    });
+
+    it("releases retained notifications when the sender is destroyed", () => {
+        const state = setup();
+        const first = makeSender();
+        const second = makeSender();
+        invoke(
+            state.handlers,
+            CONSOLE_HOST_CHANNELS.notify,
+            { senderFrame: first.frame, sender: first.sender },
+            { ...VALID, tag: "conversation:first-a", url: "/inbox/first-a" },
+        );
+        invoke(
+            state.handlers,
+            CONSOLE_HOST_CHANNELS.notify,
+            { senderFrame: first.frame, sender: first.sender },
+            { ...VALID, tag: "conversation:first-b", url: "/inbox/first-b" },
+        );
+        invoke(
+            state.handlers,
+            CONSOLE_HOST_CHANNELS.notify,
+            { senderFrame: second.frame, sender: second.sender },
+            { ...VALID, tag: "conversation:second", url: "/inbox/second" },
+        );
+        expect(state.created).toHaveLength(3);
+        first.emitDestroyed();
+        expect(state.created[0]!.closed).toBe(true);
+        expect(state.created[1]!.closed).toBe(true);
+        expect(state.created[2]!.closed).toBe(false);
+        state.created[0]!.click();
+        expect(first.sent).toEqual([]);
+        expect(state.events).toEqual([]);
+        state.created[2]!.click();
+        expect(state.events).toEqual(["present"]);
+        expect(second.sent).toEqual([{ channel: CONSOLE_HOST_CHANNELS.activate, args: ["/inbox/second"] }]);
     });
 });
 
@@ -617,11 +781,22 @@ describe("fake notifier guard and sink", () => {
             expect(backend.click("conversation:1")).toBe(false);
             expect(clicks).toEqual([1]);
             notification.close();
+            const failed = backend.create({
+                title: "Failed",
+                body: "Queue",
+                tag: "conversation:2",
+                url: "/inbox/2",
+                silent: false,
+            });
+            failed.show();
+            expect(backend.fail("conversation:2")).toBe(true);
+            expect(backend.fail("conversation:2")).toBe(false);
+            expect(backend.click("conversation:2")).toBe(false);
             const records = readFileSync(logPath, "utf8")
                 .trim()
                 .split("\n")
                 .map((line) => JSON.parse(line) as FakeNotificationRecord);
-            expect(records.map((record) => record.type)).toEqual(["show", "click", "close"]);
+            expect(records.map((record) => record.type)).toEqual(["show", "click", "close", "show", "failed"]);
             expect(records[0]).toMatchObject({
                 tag: "conversation:1",
                 title: "Hello",

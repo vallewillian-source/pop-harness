@@ -11,6 +11,7 @@ export const NOTIFICATION_RATE_WINDOW_MS = 10_000;
 export const FAKE_NOTIFIER_ENV = "POPH_SMOKE_FAKE_NOTIFIER_LOG";
 export const FAKE_NOTIFIER_FLAG = "--pop-smoke-notifier";
 export const NOTIFIER_ICON_MAX_BYTES = 2 * 1024 * 1024;
+export const MAX_LIVE_NOTIFICATIONS = 16;
 
 export type NativeNotificationOptions = {
     title: string;
@@ -24,6 +25,7 @@ export type NativeNotificationOptions = {
 export interface NativeNotification {
     onClick(listener: () => void): void;
     onClose(listener: () => void): void;
+    onFailed(listener: () => void): void;
     show(): void;
     close(): void;
 }
@@ -45,6 +47,8 @@ export type NotificationSender = {
     isDestroyed?(): boolean;
     getURL?(): string;
     mainFrame?: unknown;
+    once?(event: "destroyed", listener: () => void): void;
+    on?(event: "destroyed", listener: () => void): void;
 };
 
 export type NotificationIpcEvent = {
@@ -78,6 +82,8 @@ export type ValidatedNotification = {
 type LiveEntry = {
     notification: NativeNotification;
     sender: NotificationSender;
+    frame: NotificationSenderFrame;
+    origin: string;
     url: string;
 };
 
@@ -164,17 +170,13 @@ export function validateNotificationInput(
     return { title, body, tag, url, silent: silent === true };
 }
 
-function frameMatchesServerOrigin(frame: NotificationSenderFrame, serverOrigin: string | null): boolean {
-    const server = parseServerOrigin(serverOrigin);
-    if (server === null) {
-        return false;
-    }
-    if (typeof frame.url !== "string" || frame.url === "") {
+function urlMatchesServerOrigin(value: unknown, origin: string): boolean {
+    if (typeof value !== "string" || value === "") {
         return false;
     }
     let parsed: URL;
     try {
-        parsed = new URL(frame.url);
+        parsed = new URL(value);
     } catch {
         return false;
     }
@@ -184,7 +186,15 @@ function frameMatchesServerOrigin(frame: NotificationSenderFrame, serverOrigin: 
     if (parsed.username !== "" || parsed.password !== "") {
         return false;
     }
-    if (parsed.origin !== server.origin) {
+    return parsed.origin === origin;
+}
+
+function frameMatchesServerOrigin(frame: NotificationSenderFrame, serverOrigin: string | null): boolean {
+    const server = parseServerOrigin(serverOrigin);
+    if (server === null) {
+        return false;
+    }
+    if (!urlMatchesServerOrigin(frame.url, server.origin)) {
         return false;
     }
     if (frame.origin !== undefined && frame.origin !== server.origin) {
@@ -271,7 +281,7 @@ export function configureAppUserModelId(
 }
 
 export type FakeNotificationRecord = {
-    type: "show" | "close" | "click";
+    type: "show" | "close" | "click" | "failed";
     id: number;
     tag: string;
     title: string;
@@ -283,6 +293,7 @@ export type FakeNotificationRecord = {
 
 export type FakeNotificationBackend = NotificationBackend & {
     click(tag: string): boolean;
+    fail(tag: string): boolean;
 };
 
 export function createFakeNotificationBackend(logPath: string): FakeNotificationBackend {
@@ -308,9 +319,11 @@ export function createFakeNotificationBackend(logPath: string): FakeNotification
         readonly id = ++nextId;
         readonly clickListeners: Array<() => void> = [];
         readonly closeListeners: Array<() => void> = [];
+        readonly failedListeners: Array<() => void> = [];
         shown = false;
         closed = false;
         clicked = false;
+        failed = false;
 
         constructor(readonly options: NativeNotificationOptions) {}
 
@@ -320,6 +333,10 @@ export function createFakeNotificationBackend(logPath: string): FakeNotification
 
         onClose(listener: () => void): void {
             this.closeListeners.push(listener);
+        }
+
+        onFailed(listener: () => void): void {
+            this.failedListeners.push(listener);
         }
 
         show(): void {
@@ -354,12 +371,30 @@ export function createFakeNotificationBackend(logPath: string): FakeNotification
         },
         click(tag: string): boolean {
             const notification = byTag.get(tag);
-            if (notification === undefined || !notification.shown || notification.closed || notification.clicked) {
+            if (
+                notification === undefined ||
+                !notification.shown ||
+                notification.closed ||
+                notification.clicked ||
+                notification.failed
+            ) {
                 return false;
             }
             notification.clicked = true;
             record("click", notification);
             for (const listener of notification.clickListeners.splice(0)) {
+                listener();
+            }
+            return true;
+        },
+        fail(tag: string): boolean {
+            const notification = byTag.get(tag);
+            if (notification === undefined || !notification.shown || notification.closed || notification.failed) {
+                return false;
+            }
+            notification.failed = true;
+            record("failed", notification);
+            for (const listener of notification.failedListeners.splice(0)) {
                 listener();
             }
             return true;
@@ -370,6 +405,7 @@ export function createFakeNotificationBackend(logPath: string): FakeNotification
 export class ConsoleNotifications {
     private readonly live = new Map<string, LiveEntry>();
     private readonly rates = new WeakMap<NotificationSender, number[]>();
+    private readonly watched = new WeakSet<NotificationSender>();
     private readonly now: () => number;
 
     constructor(private readonly deps: ConsoleNotificationDeps) {
@@ -383,7 +419,7 @@ export class ConsoleNotifications {
         });
         ipcMain.handle(CONSOLE_HOST_CHANNELS.notify, (event, ...args) => {
             const trusted = this.assertTrustedSender(event);
-            return this.notify(trusted.sender, args[0]);
+            return this.notify(trusted.sender, trusted.senderFrame, args[0]);
         });
     }
 
@@ -410,9 +446,15 @@ export class ConsoleNotifications {
         return true;
     }
 
-    private notify(sender: NotificationSender, input: unknown): boolean {
-        const validated = validateNotificationInput(input, this.deps.getServerOrigin());
-        if (validated === null) {
+    private notify(sender: NotificationSender, frame: NotificationSenderFrame, input: unknown): boolean {
+        const serverOrigin = this.deps.getServerOrigin();
+        const server = parseServerOrigin(serverOrigin);
+        const validated = validateNotificationInput(input, serverOrigin);
+        if (validated === null || server === null) {
+            return false;
+        }
+        if (typeof sender.isDestroyed === "function" && sender.isDestroyed()) {
+            this.dropSender(sender);
             return false;
         }
         if (!this.deps.backend.isSupported()) {
@@ -421,6 +463,7 @@ export class ConsoleNotifications {
         if (!this.withinRateLimit(sender)) {
             return false;
         }
+        this.watchSender(sender);
         let notification: NativeNotification;
         try {
             notification = this.deps.backend.create({
@@ -434,20 +477,32 @@ export class ConsoleNotifications {
         } catch {
             return false;
         }
-        const entry: LiveEntry = { notification, sender, url: validated.url };
+        const entry: LiveEntry = {
+            notification,
+            sender,
+            frame,
+            origin: server.origin,
+            url: validated.url,
+        };
         const previous = this.live.get(validated.tag);
-        this.live.set(validated.tag, entry);
         if (previous !== undefined) {
-            try {
-                previous.notification.close();
-            } catch {
-                void 0;
-            }
+            this.live.delete(validated.tag);
+        }
+        this.live.set(validated.tag, entry);
+        this.evictOverflow();
+        if (previous !== undefined) {
+            this.closeQuietly(previous.notification);
         }
         notification.onClick(() => this.activate(validated.tag, entry));
         notification.onClose(() => {
             if (this.live.get(validated.tag) === entry) {
                 this.live.delete(validated.tag);
+            }
+        });
+        notification.onFailed(() => {
+            if (this.live.get(validated.tag) === entry) {
+                this.live.delete(validated.tag);
+                this.closeQuietly(notification);
             }
         });
         try {
@@ -456,11 +511,76 @@ export class ConsoleNotifications {
             if (this.live.get(validated.tag) === entry) {
                 this.live.delete(validated.tag);
             }
-            try {
-                notification.close();
-            } catch {
-                void 0;
+            this.closeQuietly(notification);
+            return false;
+        }
+        return true;
+    }
+
+    private closeQuietly(notification: NativeNotification | undefined): void {
+        if (notification === undefined) {
+            return;
+        }
+        try {
+            notification.close();
+        } catch {
+            void 0;
+        }
+    }
+
+    private evictOverflow(): void {
+        while (this.live.size > MAX_LIVE_NOTIFICATIONS) {
+            const oldest = this.live.entries().next();
+            if (oldest.done) {
+                return;
             }
+            const [tag, entry] = oldest.value;
+            this.live.delete(tag);
+            this.closeQuietly(entry.notification);
+        }
+    }
+
+    private watchSender(sender: NotificationSender): void {
+        if (this.watched.has(sender)) {
+            return;
+        }
+        if (typeof sender.once !== "function" && typeof sender.on !== "function") {
+            return;
+        }
+        this.watched.add(sender);
+        const cleanup = (): void => this.dropSender(sender);
+        if (typeof sender.on === "function") {
+            sender.on("destroyed", cleanup);
+        } else if (typeof sender.once === "function") {
+            sender.once("destroyed", cleanup);
+        }
+    }
+
+    private dropSender(sender: NotificationSender): void {
+        for (const [tag, entry] of [...this.live.entries()]) {
+            if (entry.sender === sender) {
+                this.live.delete(tag);
+                this.closeQuietly(entry.notification);
+            }
+        }
+    }
+
+    private isEntryCurrent(entry: LiveEntry): boolean {
+        const configured = parseServerOrigin(this.deps.getServerOrigin());
+        if (configured === null || configured.origin !== entry.origin) {
+            return false;
+        }
+        const sender = entry.sender;
+        if (typeof sender.isDestroyed === "function" && sender.isDestroyed()) {
+            return false;
+        }
+        if (sender.mainFrame !== entry.frame) {
+            return false;
+        }
+        if (!frameMatchesServerOrigin(entry.frame, entry.origin)) {
+            return false;
+        }
+        if (typeof sender.getURL === "function" && !urlMatchesServerOrigin(sender.getURL(), entry.origin)) {
             return false;
         }
         return true;
@@ -471,6 +591,10 @@ export class ConsoleNotifications {
             return;
         }
         this.live.delete(tag);
+        if (!this.isEntryCurrent(entry)) {
+            this.closeQuietly(entry.notification);
+            return;
+        }
         try {
             this.deps.presentWindow();
         } catch {
@@ -490,12 +614,8 @@ export class ConsoleNotifications {
                 void 0;
             }
         }
-        const sender = entry.sender;
-        if (typeof sender.isDestroyed === "function" && sender.isDestroyed()) {
-            return;
-        }
         try {
-            sender.send(CONSOLE_HOST_CHANNELS.activate, entry.url);
+            entry.sender.send(CONSOLE_HOST_CHANNELS.activate, entry.url);
         } catch {
             void 0;
         }
