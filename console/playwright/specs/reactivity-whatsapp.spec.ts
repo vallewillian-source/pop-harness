@@ -39,11 +39,6 @@ function buildPdf(text: string): Buffer {
     return Buffer.from(output, "latin1");
 }
 
-function markKnownFailure(issue: string): void {
-    test.info().annotations.push({ type: "issue", description: issue });
-    test.fail();
-}
-
 async function openInbox(session: ReactivityActorSession): Promise<void> {
     await session.gotoInbox();
     await expect(session.ui.listRegion()).toBeVisible({ timeout: 30_000 });
@@ -181,7 +176,6 @@ test("[WA-02] inbound to an existing AI conversation moves it to the top and rai
     world,
     actors,
 }) => {
-    markKnownFailure("new");
     const operator = actors.a;
     const first = world.contact("c1");
     const second = world.contact("c2");
@@ -545,13 +539,13 @@ test("[WA-10] inbound text to a closed assistant-less conversation reopens it to
     world,
     actors,
 }) => {
-    markKnownFailure("new");
     const contact = world.contact("c1");
     const manager = actors.m;
     const assignee = actors.b;
     await world.inbound("w2", contact, { text: `wa10 seed ${world.suffix}` });
     const conversation = await waitForConversation(world, contact, "w2");
     await world.actions.assign("m", conversation.id, "b");
+    await world.actions.read("b", conversation.id);
     await world.actions.close("m", conversation.id);
     await openInbox(assignee);
     await assignee.ui.tabMine().click();

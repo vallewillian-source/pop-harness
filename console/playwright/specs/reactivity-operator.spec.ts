@@ -537,8 +537,6 @@ test("[HU-08] manager transfers an assigned conversation to another department a
     world,
     actors,
 }) => {
-    test.info().annotations.push({ type: "issue", description: "H3" });
-    test.fail();
     const seeded = await seedAiConversation(world, "c1", `Transfer customer ${world.suffix}`);
     await world.actions.assume("b", seeded.conversationId);
     await expect
@@ -590,18 +588,38 @@ test("[HU-08] manager transfers an assigned conversation to another department a
             await expect(actors.b.ui.scopeTabCount(t("inbox.presetMineShort"))).toHaveText("0", {
                 timeout: FIVE_SECONDS,
             });
-            await expect(actors.a.ui.controlStripWithOwner("queue")).toBeVisible({
+            await expect(actors.c.ui.row(seeded.contact.name)).toBeVisible({
                 timeout: FIVE_SECONDS,
             });
-            await expect(
-                actors.a.ui.headerTag(new RegExp(d2.name, "i")),
-            ).toBeVisible({ timeout: FIVE_SECONDS });
-            await expect(actors.a.ui.panelDepartmentSelect()).toHaveValue(d2.id, {
+            await expect(actors.c.ui.shellDepartmentCount(d2.name)).toHaveText("1", {
                 timeout: FIVE_SECONDS,
             });
-            await expect(actors.a.ui.panelAssigneeSelect()).toHaveValue("", {
+            const transferEvent = await aRecorder.recorder.waitFor(
+                "conversation.updated",
+                (event) =>
+                    event.seq > aRecorder.baseline &&
+                    event.conversation_id === seeded.conversationId &&
+                    event.payload.status === "transferred" &&
+                    event.payload.previous_target_department_id === d1.id,
+                FIVE_SECONDS,
+            );
+            expect(transferEvent.kind).toBe("conversation.updated");
+            await expect(actors.a.ui.accessDenied()).toBeVisible({
                 timeout: FIVE_SECONDS,
             });
+            await expect(actors.a.ui.shellDepartmentItem(d1.name)).toHaveCount(0, {
+                timeout: FIVE_SECONDS,
+            });
+            await expect(actors.a.ui.shellDepartmentCount(d1.name)).toHaveCount(0, {
+                timeout: FIVE_SECONDS,
+            });
+            await aRecorder.recorder.noEvent(
+                (event) =>
+                    event.conversation_id === seeded.conversationId &&
+                    event.kind === "message.created",
+                1_000,
+                { sinceSeq: aRecorder.baseline },
+            );
         },
     );
 });
@@ -610,8 +628,6 @@ test("[HU-09] manager transfers an unassigned AI conversation to another departm
     world,
     actors,
 }) => {
-    test.info().annotations.push({ type: "issue", description: "H1" });
-    test.fail();
     const seeded = await seedAiConversation(world, "c1", `Unassigned transfer ${world.suffix}`);
     const d1 = world.departments.d1;
     const d2 = world.departments.d2;
@@ -657,12 +673,7 @@ test("[HU-09] manager transfers an unassigned AI conversation to another departm
     await expect(actors.a.ui.shellDepartmentItem(d1.name)).toHaveCount(0, {
         timeout: FIVE_SECONDS,
     });
-    await expect(actors.a.ui.controlStripWithOwner("queue")).toBeVisible({
-        timeout: FIVE_SECONDS,
-    });
-    await expect(actors.a.ui.headerTag(new RegExp(d2.name, "i"))).toBeVisible({
-        timeout: FIVE_SECONDS,
-    });
+    await expect(actors.a.ui.accessDenied()).toBeVisible({ timeout: FIVE_SECONDS });
     const second = await seedAiConversation(world, "c2", `Api transfer ${world.suffix}`);
     await world.actions.transfer("m", second.conversationId, "d2");
     const apiBaseline = cRecorder.recorder.lastEventId ?? uiBaseline;
@@ -685,8 +696,6 @@ test("[HU-10] operator closes an open conversation and closure reaches peer view
     world,
     actors,
 }) => {
-    test.info().annotations.push({ type: "issue", description: "H12" });
-    test.fail();
     const seeded = await seedAiConversation(world, "c1", `Close customer ${world.suffix}`);
     const customerText = seeded.text;
     await openConversation(actors.a, seeded.conversationId, seeded.contact.name);
@@ -755,8 +764,6 @@ test("[HU-11] operator reopens a closed conversation and the peer view becomes i
     world,
     actors,
 }) => {
-    test.info().annotations.push({ type: "issue", description: "H12" });
-    test.fail();
     const seeded = await seedAiConversation(world, "c1", `Reopen customer ${world.suffix}`);
     const customerText = seeded.text;
     await closeViaApi(world, "a", seeded.conversationId);

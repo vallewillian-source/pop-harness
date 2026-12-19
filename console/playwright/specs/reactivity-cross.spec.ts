@@ -705,8 +705,6 @@ test("[XS-03] a fresh inbox does not replay old events, refetch twice or inflate
     world,
     actors,
 }) => {
-    test.info().annotations.push({ type: "issue", description: "H4" });
-    test.fail();
     const contact = world.contact("c1");
     const session = actors.a;
     const seeder = await session.createRecorder();
@@ -1082,16 +1080,14 @@ test("[XS-08] refreshing a loaded page two keeps page-2 rows and moves the updat
     world,
     actors,
 }) => {
-    test.info().annotations.push({ type: "issue", description: "new" });
-    test.fail();
     const seeded = await world.seedConversations(60, {
-        line: "w2",
+        line: "w3",
         prefix: `xs08 ${world.suffix}`,
         delayMs: 2,
     });
     const pageTwo = seeded[9];
     const pageOne = seeded[49];
-    const stillPageTwo = seeded[4];
+    const stillPageTwo = seeded[19];
     if (pageTwo === undefined || pageOne === undefined || stillPageTwo === undefined) {
         throw new Error("xs08 seed returned too few conversations");
     }
@@ -1104,7 +1100,7 @@ test("[XS-08] refreshing a loaded page two keeps page-2 rows and moves the updat
     await ui.loadMoreButton().click();
     await expect(ui.rows()).toHaveCount(60, { timeout: READY_TIMEOUT });
     const pageTwoText = `xs08 page2 live ${world.suffix}`;
-    await world.inbound("w2", pageTwo.contact, {
+    await world.inbound("w3", pageTwo.contact, {
         text: pageTwoText,
         id: `xs08-page2-${world.suffix}`,
     });
@@ -1124,7 +1120,7 @@ test("[XS-08] refreshing a loaded page two keeps page-2 rows and moves the updat
     });
     await expect(ui.row(stillPageTwo.contact.name)).toBeVisible({ timeout: TIMEOUT });
     const pageOneText = `xs08 page1 live ${world.suffix}`;
-    await world.inbound("w2", pageOne.contact, {
+    await world.inbound("w3", pageOne.contact, {
         text: pageOneText,
         id: `xs08-page1-${world.suffix}`,
     });
@@ -1217,8 +1213,6 @@ test("[XS-10] losing a conversation by transfer reaches the previous holder and 
     world,
     actors,
 }) => {
-    test.info().annotations.push({ type: "issue", description: "H3" });
-    test.fail();
     const contact = world.contact("c1");
     const conversation = await inboundConversation(world, "w2", contact, {
         text: `xs10 seed ${world.suffix}`,
