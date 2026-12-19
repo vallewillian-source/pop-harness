@@ -325,7 +325,7 @@ describe("conversation view events", () => {
         expect(screen.queryByText("HUMAN MODE")).toBeNull();
     }, 15_000);
 
-    it("shows the not-found error state when the assignment reload answers 404", async () => {
+    it("shows the access-lost state when the assignment reload answers 404", async () => {
         const server = install();
         build();
 
@@ -333,7 +333,9 @@ describe("conversation view events", () => {
         detailMode = { status: 404, body: {} };
         send(assignmentEvent(42));
 
-        expect(await screen.findByText("Could not load the conversations")).toBeInTheDocument();
+        expect(
+            await screen.findByText("You do not have access to this department"),
+        ).toBeInTheDocument();
         expect(detailCalls(server)).toBe(2);
         expect(screen.queryByText("HUMAN MODE")).toBeNull();
     }, 15_000);

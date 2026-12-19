@@ -1201,18 +1201,31 @@ impl Conversations<'_> {
             if changed == 0 {
                 return super::require::<()>(None, "conversation", &text_id);
             }
-            super::org_events::publish_conversation(conn, &text_org, &text_id, now)?;
-            let event_detail = serde_json::json!({
+            let target_department = department_target
+                .map(|department| department.to_string())
+                .or_else(|| previous_department.clone());
+            let previous_department_event =
+                (target_department != previous_department).then_some(previous_department.as_deref());
+            super::org_events::publish_conversation_with_previous(
+                conn,
+                &text_org,
+                &text_id,
+                None,
+                previous_department_event,
+                now,
+            )?;
+            let mut event_detail = serde_json::json!({
                 "conversation_id": &text_id,
                 "status": "transferred",
                 "assignee_id": null,
                 "previous_assignee_id": &previous_assignee,
-                "target_department_id": department_target
-                    .map(|department| department.to_string())
-                    .or(previous_department),
+                "target_department_id": &target_department,
                 "actor_id": &actor_id,
-            })
-            .to_string();
+            });
+            if let Some(previous) = previous_department_event {
+                event_detail["previous_target_department_id"] = serde_json::json!(previous);
+            }
+            let event_detail = event_detail.to_string();
             write_org_event(
                 conn,
                 &text_org,
@@ -2337,6 +2350,7 @@ pub(crate) fn repoint_conversations_for_integration_agent(
             continue;
         }
         let assignment_changed = new_assignee != assignee_id || new_assigned_at != assigned_at;
+        let department_changed = new_target_department != target_department_id;
         let previous_assignee = if assignment_changed {
             assignee_id
                 .clone()
@@ -2373,18 +2387,23 @@ pub(crate) fn repoint_conversations_for_integration_agent(
             org,
             &id,
             previous_assignee.as_deref(),
+            department_changed.then_some(target_department_id.as_deref()),
             now,
         )?;
         if assignment_changed {
-            let assignment_detail = serde_json::json!({
+            let mut assignment_detail = serde_json::json!({
                 "conversation_id": &id,
                 "status": &new_status,
                 "assignee_id": &new_assignee,
                 "assigned_at": new_assigned_at,
                 "actor_id": actor_id,
                 "previous_assignee_id": &previous_assignee,
-            })
-            .to_string();
+            });
+            if department_changed {
+                assignment_detail["previous_target_department_id"] =
+                    serde_json::json!(target_department_id.as_deref());
+            }
+            let assignment_detail = assignment_detail.to_string();
             write_org_event(
                 conn,
                 org,

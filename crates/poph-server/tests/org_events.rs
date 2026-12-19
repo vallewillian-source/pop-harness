@@ -19,8 +19,8 @@ use poph_store::{
     ConversationVisibility, Direction, EVENT_CONVERSATION_AVATAR, FilterConversations,
     IntegrationAgentChange, IntegrationOwner, NewAdapterMessage, NewAdapterTurn, NewAgent,
     NewChannelInboxItem, NewConversation, NewDepartment, NewDeviceMessage, NewInboxItemWithMessage,
-    NewInternalConversation, NewMessage, NewOrg, NewOutboxItem, Origin, Page, ParticipantRemoval,
-    Role, SiteOutcome, SiteReply, SiteSubmission, SiteTurnKey, Store,
+    NewInternalConversation, NewMessage, NewOrg, NewOrgEvent, NewOutboxItem, Origin, Page,
+    ParticipantRemoval, Role, SiteOutcome, SiteReply, SiteSubmission, SiteTurnKey, Store,
 };
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
 use poph_types::{AgentId, DepartmentId, HarnessConfig, IntegrationId, MessageId, OrgId};
@@ -1490,21 +1490,42 @@ async fn transfer_to_another_department_reaches_the_previous_assignee_only() {
             "{}".to_owned(),
         )
         .expect("transfers the conversation");
-    let event = bia_feed
-        .event_within(Duration::from_secs(5))
-        .await
-        .expect("the previous assignee receives the transfer event");
-    assert_eq!(event["kind"], "assignment.changed");
-    assert_eq!(event["conversation_id"], conversation.id.to_string());
-    assert_eq!(event["payload"]["previous_assignee_id"], "user:bia");
-    assert!(event["payload"]["assignee_id"].is_null());
-    assert_eq!(event["payload"]["target_department_id"], second.to_string());
+    let mut events = Vec::new();
+    for _ in 0..2 {
+        events.push(
+            bia_feed
+                .event_within(Duration::from_secs(5))
+                .await
+                .expect("the previous assignee receives the transfer events"),
+        );
+    }
+    assert_eq!(
+        kinds(&events),
+        ["conversation.updated", "assignment.changed"]
+    );
+    for event in &events {
+        assert_eq!(event["conversation_id"], conversation.id.to_string());
+        assert_eq!(event["payload"]["target_department_id"], second.to_string());
+        assert_eq!(
+            event["payload"]["previous_target_department_id"],
+            first.to_string()
+        );
+    }
+    assert_eq!(events[1]["payload"]["previous_assignee_id"], "user:bia");
+    assert!(events[1]["payload"]["assignee_id"].is_null());
     assert!(
         caio_feed
             .event_within(Duration::from_millis(700))
             .await
             .is_none(),
         "an unrelated operator receives nothing"
+    );
+    assert!(
+        bia_feed
+            .event_within(Duration::from_millis(700))
+            .await
+            .is_none(),
+        "the previous assignee and department member receives nothing else"
     );
     let visible_after = c
         .store
@@ -1514,6 +1535,154 @@ async fn transfer_to_another_department_reaches_the_previous_assignee_only() {
     assert!(
         visible_after.is_empty(),
         "the previous assignee no longer sees the conversation"
+    );
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn transfer_to_another_department_reaches_previous_department_members() {
+    let c = Scenario::new("transfer-department-members");
+    let org = c.org("a", Some(TENANT_A));
+    let agent = c.agent(org, "bia");
+    let first = c.department(org, "first");
+    let second = c.department(org, "second");
+    let third = c.department(org, "third");
+    c.member(org, first, "user:ana");
+    c.member(org, second, "user:diego");
+    c.member(org, third, "user:caio");
+    let conversation = c.conversation(org, agent.id, "5512", Some(first));
+    c.store
+        .conversations()
+        .assign_audited(
+            org,
+            conversation.id,
+            Some("user:bia".to_owned()),
+            "user:manager".to_owned(),
+        )
+        .expect("assigns the conversation");
+    let after = c
+        .store
+        .org_events()
+        .list_since(org, None, 1000)
+        .expect("reads the events")
+        .last()
+        .map(|event| event.seq)
+        .unwrap_or(0);
+    let (base, disable) = serve(c.state()).await;
+    let ana = c.external(TENANT_A, "ana", &["operator"]);
+    let caio = c.external(TENANT_A, "caio", &["operator"]);
+    let bia = c.external(TENANT_A, "bia", &["operator"]);
+    let manager = c.external(TENANT_A, "manager", &["manager"]);
+    let mut ana_feed = connect(&base, &ana, org, Some(after), None).await;
+    let mut caio_feed = connect(&base, &caio, org, Some(after), None).await;
+    let mut bia_feed = connect(&base, &bia, org, Some(after), None).await;
+    let mut manager_feed = connect(&base, &manager, org, Some(after), None).await;
+    c.store
+        .conversations()
+        .transfer(
+            org,
+            conversation.id,
+            Some(second),
+            Some("user:manager".to_owned()),
+            "{}".to_owned(),
+        )
+        .expect("transfers the conversation");
+    let mut ana_events = Vec::new();
+    for _ in 0..2 {
+        ana_events.push(
+            ana_feed
+                .event_within(Duration::from_secs(5))
+                .await
+                .expect("the previous department member receives the transfer events"),
+        );
+    }
+    assert_eq!(
+        kinds(&ana_events),
+        ["conversation.updated", "assignment.changed"]
+    );
+    for event in &ana_events {
+        assert_eq!(event["conversation_id"], conversation.id.to_string());
+        assert_eq!(
+            event["payload"]["previous_target_department_id"],
+            first.to_string()
+        );
+        assert_eq!(event["payload"]["target_department_id"], second.to_string());
+    }
+    let bia_event = bia_feed
+        .event_within(Duration::from_secs(5))
+        .await
+        .expect("the previous assignee receives the removal event");
+    assert_eq!(bia_event["kind"], "assignment.changed");
+    assert_eq!(bia_event["conversation_id"], conversation.id.to_string());
+    assert_eq!(bia_event["payload"]["previous_assignee_id"], "user:bia");
+    assert_eq!(
+        bia_event["payload"]["target_department_id"],
+        second.to_string()
+    );
+    let mut manager_events = Vec::new();
+    for _ in 0..2 {
+        manager_events.push(
+            manager_feed
+                .event_within(Duration::from_secs(5))
+                .await
+                .expect("the manager receives the transfer events"),
+        );
+    }
+    assert_eq!(
+        kinds(&manager_events),
+        ["conversation.updated", "assignment.changed"]
+    );
+    assert!(
+        caio_feed
+            .event_within(Duration::from_millis(700))
+            .await
+            .is_none(),
+        "an operator in another department receives nothing"
+    );
+    c.store
+        .org_events()
+        .record(
+            org,
+            NewOrgEvent {
+                conversation_id: Some(conversation.id),
+                kind: "message.created",
+                payload: json!({
+                    "conversation_id": conversation.id.to_string(),
+                    "message_id": "message-1",
+                    "direction": "in",
+                    "role": "customer",
+                    "origin": "customer",
+                    "author_id": null,
+                })
+                .to_string(),
+            },
+        )
+        .expect("records a message event");
+    let manager_message = manager_feed
+        .event_within(Duration::from_secs(5))
+        .await
+        .expect("the manager receives the message event");
+    assert_eq!(manager_message["kind"], "message.created");
+    assert!(
+        ana_feed
+            .event_within(Duration::from_millis(700))
+            .await
+            .is_none(),
+        "the previous department member receives no message event"
+    );
+    assert!(
+        bia_feed
+            .event_within(Duration::from_millis(700))
+            .await
+            .is_none(),
+        "the previous assignee receives no message event"
+    );
+    assert!(
+        caio_feed
+            .event_within(Duration::from_millis(700))
+            .await
+            .is_none(),
+        "the unrelated operator receives no message event"
     );
     let _ = disable.send(());
 }
