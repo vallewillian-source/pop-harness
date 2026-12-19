@@ -1,5 +1,6 @@
 packages: []
 allowBuilds:
+  electron-winstaller: true
   esbuild: true
 minimumReleaseAgeExclude:
   - electron@45.8.2
