@@ -6,6 +6,11 @@ console/playwright/.output/
 console/test-results/
 console/playwright-report/
 
+desktop/node_modules/
+desktop/out/
+desktop/release/
+desktop/smoke/.output/
+
 /data/
 *.db
 *.db-shm

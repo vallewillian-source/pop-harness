@@ -130,15 +130,27 @@ if grep -qE '^(console/|crates/poph-server/src/api/)' "${changes_file}"; then
     console_steps=1
 fi
 
+desktop_steps=0
+if grep -qE '^desktop/' "${changes_file}"; then
+    desktop_steps=1
+fi
+if [ "${scope}" = "full" ]; then
+    desktop_steps=1
+fi
+
 changed_count="$(grep -c . "${changes_file}" || true)"
 docs_only=0
 console_only=0
+desktop_only=0
 if [ "${changed_count}" -gt 0 ]; then
     if ! grep -qvE '\.md$' "${changes_file}"; then
         docs_only=1
     fi
     if ! grep -qvE '^console/' "${changes_file}"; then
         console_only=1
+    fi
+    if ! grep -qvE '^desktop/' "${changes_file}"; then
+        desktop_only=1
     fi
 fi
 
@@ -147,7 +159,7 @@ crates_label="all"
 affected=()
 affected_lib=()
 if [ "${scope}" = "changed" ]; then
-    if [ "${docs_only}" -eq 1 ] || [ "${console_only}" -eq 1 ]; then
+    if [ "${docs_only}" -eq 1 ] || [ "${console_only}" -eq 1 ] || [ "${desktop_only}" -eq 1 ]; then
         rust_needed=0
         crates_label="0"
     else
@@ -242,6 +254,14 @@ if [ "${console_steps}" -eq 1 ]; then
 elif [ "${rust_needed}" -eq 1 ]; then
     echo
     echo "==> console: skipped, no console/ or API route change against ${base}"
+fi
+
+if [ "${desktop_steps}" -eq 1 ]; then
+    run "desktop (type check)" bash desktop/scripts/typecheck.sh
+    run "desktop (unit tests)" bash desktop/scripts/test.sh
+elif [ "${rust_needed}" -eq 1 ]; then
+    echo
+    echo "==> desktop: skipped, no desktop/ change against ${base}"
 fi
 
 collect
