@@ -14,6 +14,7 @@ import {
 } from "../../api/conversation";
 import {
     ORG_EVENT_AGENT_AVATAR,
+    ORG_EVENT_ASSIGNMENT_CHANGED,
     ORG_EVENT_CONVERSATION_AVATAR,
     ORG_EVENT_CONVERSATION_UPDATED,
     ORG_EVENT_READ_UPDATED,
@@ -223,6 +224,26 @@ export function ConversationView() {
         },
     });
 
+    const detailReloadTimer = useRef<number | undefined>(undefined);
+    useEffect(
+        () => () => {
+            if (detailReloadTimer.current !== undefined) {
+                globalThis.clearTimeout(detailReloadTimer.current);
+            }
+        },
+        [],
+    );
+    const reloadDetail = detail.reload;
+    const scheduleDetailReload = useCallback(() => {
+        if (detailReloadTimer.current !== undefined) {
+            globalThis.clearTimeout(detailReloadTimer.current);
+        }
+        detailReloadTimer.current = globalThis.setTimeout(() => {
+            detailReloadTimer.current = undefined;
+            reloadDetail();
+        }, 200);
+    }, [reloadDetail]);
+
     const feed = useOrgEvents(orgId, {
         actorId: actorId,
         loadUnread: false,
@@ -266,8 +287,11 @@ export function ConversationView() {
                 }
                 return;
             }
-            if (event.kind === ORG_EVENT_CONVERSATION_UPDATED) {
-                detail.reload();
+            if (
+                event.kind === ORG_EVENT_CONVERSATION_UPDATED ||
+                event.kind === ORG_EVENT_ASSIGNMENT_CHANGED
+            ) {
+                scheduleDetailReload();
             }
             const reactionRef = parseReactionEvent(event);
             if (reactionRef !== null) {
