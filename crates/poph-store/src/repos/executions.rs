@@ -768,11 +768,47 @@ impl Executions<'_> {
             let mut cursor_started: Option<i64> = None;
             let mut cursor_id: Option<String> = None;
             if let Some(after) = cursor.as_deref() {
+                let mut cursor_values: Vec<rusqlite::types::Value> = vec![
+                    rusqlite::types::Value::Text(text_org.clone()),
+                    rusqlite::types::Value::Text(text_flow.clone()),
+                    rusqlite::types::Value::Text(after.to_owned()),
+                ];
+                let visible_cursor = match visibility.as_ref() {
+                    Some(visible) => {
+                        cursor_values.push(rusqlite::types::Value::Text(visible.actor_id.clone()));
+                        let actor = format!("?{}", cursor_values.len());
+                        let departments = if visible.departments.is_empty() {
+                            None
+                        } else {
+                            let mut marks = Vec::with_capacity(visible.departments.len());
+                            for department in &visible.departments {
+                                cursor_values
+                                    .push(rusqlite::types::Value::Text(department.to_string()));
+                                marks.push(format!("?{}", cursor_values.len()));
+                            }
+                            Some(marks.join(", "))
+                        };
+                        let condition =
+                            operator_visibility_sql("c", &actor, departments.as_deref());
+                        format!(
+                            " AND NOT EXISTS (
+                                SELECT 1 FROM cases k
+                                JOIN conversations c
+                                  ON c.org_id = k.org_id AND c.id = k.conversation_id
+                                WHERE k.org_id = e.org_id AND k.id = e.case_id
+                                  AND NOT {condition}
+                              )"
+                        )
+                    }
+                    None => String::new(),
+                };
                 let found: Option<(i64, String)> = conn
                     .query_row(
-                        "SELECT started_at, id FROM flow_executions
-                          WHERE org_id = ?1 AND flow_id = ?2 AND id = ?3",
-                        params![text_org, text_flow, after],
+                        &format!(
+                            "SELECT e.started_at, e.id FROM flow_executions e
+                              WHERE e.org_id = ?1 AND e.flow_id = ?2 AND e.id = ?3{visible_cursor}"
+                        ),
+                        rusqlite::params_from_iter(cursor_values.iter()),
                         |row| Ok((row.get(0)?, row.get(1)?)),
                     )
                     .optional()
@@ -803,9 +839,9 @@ impl Executions<'_> {
                     .unwrap_or(rusqlite::types::Value::Null),
                 rusqlite::types::Value::Integer(limit),
             ];
-            let visible_clause = match visibility {
+            let visible_clause = match visibility.as_ref() {
                 Some(visible) => {
-                    query_values.push(rusqlite::types::Value::Text(visible.actor_id));
+                    query_values.push(rusqlite::types::Value::Text(visible.actor_id.clone()));
                     let actor = format!("?{}", query_values.len());
                     let departments = if visible.departments.is_empty() {
                         None

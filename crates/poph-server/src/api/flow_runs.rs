@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use axum::{
     Json,
     extract::{Path, Query, State},
+    http::StatusCode,
 };
 use poph_flows::Ir;
 use poph_flows::ir::Effect;
@@ -324,8 +325,24 @@ pub async fn show(
             &execution.revision_id.to_string(),
         ));
     }
-    let case = state.store.cases().get(org, execution.case_id)?;
-    require_case_visible(&state, &identity, org, &case)?;
+    let case = match state.store.cases().get(org, execution.case_id) {
+        Ok(case) => case,
+        Err(error) => {
+            let error = ApiError::from(error);
+            return if error.status() == StatusCode::NOT_FOUND {
+                Err(ApiError::not_found("flow execution", &run_id.to_string()))
+            } else {
+                Err(error)
+            };
+        }
+    };
+    if let Err(error) = require_case_visible(&state, &identity, org, &case) {
+        return if error.status() == StatusCode::NOT_FOUND {
+            Err(ApiError::not_found("flow execution", &run_id.to_string()))
+        } else {
+            Err(error)
+        };
+    }
     let graph = graph_of(&revision.definition_json);
     let limit = query.limit.unwrap_or(LIMIT_DEFAULT).clamp(1, LIMIT_MAXIMUM);
     let event_after = event_cursor(query.event_cursor.as_deref())?;

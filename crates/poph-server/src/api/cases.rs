@@ -46,9 +46,25 @@ pub(crate) fn require_case_visible(
     let Some(conversation_id) = case.conversation_id else {
         return Ok(());
     };
-    let conversation = e.store.conversations().get(org, conversation_id)?;
+    let conversation = match e.store.conversations().get(org, conversation_id) {
+        Ok(conversation) => conversation,
+        Err(error) => {
+            let error = ApiError::from(error);
+            return if error.status() == StatusCode::NOT_FOUND {
+                Err(ApiError::not_found("case", &case.id.to_string()))
+            } else {
+                Err(error)
+            };
+        }
+    };
     let visibility = visibility_of(e, org, ident)?;
-    require_visible(e, org, &visibility, &conversation)
+    match require_visible(e, org, &visibility, &conversation) {
+        Ok(()) => Ok(()),
+        Err(error) if error.status() == StatusCode::NOT_FOUND => {
+            Err(ApiError::not_found("case", &case.id.to_string()))
+        }
+        Err(error) => Err(error),
+    }
 }
 
 const REASON_CLOSING_BY_API: &str = "closed by the administrator";

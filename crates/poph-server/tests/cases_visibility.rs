@@ -16,7 +16,9 @@ use poph_store::{
     NewRecord, RevisionPublication, Store,
 };
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
-use poph_types::{AgentId, DepartmentId, FlowId, HarnessConfig, IntegrationId, OrgId, RecordId};
+use poph_types::{
+    AgentId, DepartmentId, ExecutionId, FlowId, HarnessConfig, IntegrationId, OrgId, RecordId,
+};
 use rand_core::OsRng;
 use reqwest::{Client, Method};
 use ring::signature::KeyPair as _;
@@ -158,6 +160,7 @@ struct Seeded {
     integration: IntegrationId,
     owned: Conversation,
     owned_case: RecordId,
+    assigned: Conversation,
     assigned_case: RecordId,
     department: Conversation,
     department_case: RecordId,
@@ -425,6 +428,7 @@ impl Scenario {
             integration,
             owned,
             owned_case,
+            assigned,
             assigned_case,
             department,
             department_case,
@@ -558,6 +562,39 @@ fn case_path(org: OrgId, case: RecordId) -> String {
     format!("/admin/v1/orgs/{org}/cases/{case}")
 }
 
+fn not_found_body(entity: &str, id: &str) -> Value {
+    json!({
+        "code": "not_found",
+        "message": format!("{entity} `{id}` not found"),
+        "details": Value::Null,
+    })
+}
+
+async fn start_run(
+    c: &Scenario,
+    org: OrgId,
+    case: RecordId,
+    token: &str,
+    flow: FlowId,
+    key: &str,
+) -> String {
+    let version = c.case_version(org, case);
+    let (status, body, text) = c
+        .send(
+            Method::POST,
+            &format!("{}/flow-runs", case_path(org, case)),
+            token,
+            Some(json!({
+                "flow_id": flow.to_string(),
+                "idempotency_key": key,
+            })),
+            Some(&version.to_string()),
+        )
+        .await;
+    assert_eq!(status, reqwest::StatusCode::CREATED, "{text}");
+    body["id"].as_str().expect("run id").to_owned()
+}
+
 async fn list_ids(c: &Scenario, org: OrgId, token: &str) -> Vec<String> {
     let (status, body, text) = c
         .get(&format!("/admin/v1/orgs/{org}/cases?limit=200"), token)
@@ -633,21 +670,41 @@ async fn member_line_cases_are_filtered_and_guarded() {
         );
     }
 
-    for case in [&seeded.owned_case, &seeded.assigned_case] {
+    let missing_case = RecordId::generate();
+    let (status, missing_body, text) = c.get(&case_path(org, missing_case), &carol).await;
+    assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{text}");
+    assert_eq!(
+        missing_body,
+        not_found_body("case", &missing_case.to_string()),
+        "{text}"
+    );
+
+    for (case, conversation) in [
+        (&seeded.owned_case, &seeded.owned),
+        (&seeded.assigned_case, &seeded.assigned),
+    ] {
+        let expected = not_found_body("case", &case.to_string());
         for token in [&carol, &dave] {
             let (status, body, text) = c.get(&case_path(org, *case), token).await;
             assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{text}");
-            assert_eq!(body["code"], "not_found");
+            assert_eq!(body, expected, "{text}");
+            assert!(!text.contains(&conversation.id.to_string()), "{text}");
             let (status, body, text) = c
                 .get(&format!("{}/events", case_path(org, *case)), token)
                 .await;
             assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{text}");
-            assert_eq!(body["code"], "not_found");
+            assert_eq!(body, expected, "{text}");
+            assert!(!text.contains(&conversation.id.to_string()), "{text}");
         }
     }
     let (status, body, text) = c.get(&case_path(org, seeded.department_case), &carol).await;
     assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{text}");
-    assert_eq!(body["code"], "not_found");
+    assert_eq!(
+        body,
+        not_found_body("case", &seeded.department_case.to_string()),
+        "{text}"
+    );
+    assert!(!text.contains(&seeded.department.id.to_string()), "{text}");
     let (status, _, text) = c.get(&case_path(org, seeded.department_case), &dave).await;
     assert_eq!(status, reqwest::StatusCode::OK, "{text}");
     let (status, _, text) = c
@@ -680,8 +737,14 @@ async fn member_line_cases_are_filtered_and_guarded() {
     assert_eq!(status, reqwest::StatusCode::OK, "{text}");
     let (status, _, text) = c.get(&case_path(org, seeded.assigned_case), &bob).await;
     assert_eq!(status, reqwest::StatusCode::OK, "{text}");
-    let (status, _, text) = c.get(&case_path(org, seeded.owned_case), &bob).await;
+    let (status, body, text) = c.get(&case_path(org, seeded.owned_case), &bob).await;
     assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{text}");
+    assert_eq!(
+        body,
+        not_found_body("case", &seeded.owned_case.to_string()),
+        "{text}"
+    );
+    assert!(!text.contains(&seeded.owned.id.to_string()), "{text}");
     for token in [&manager, org_token] {
         let (status, _, text) = c.get(&case_path(org, seeded.owned_case), token).await;
         assert_eq!(status, reqwest::StatusCode::OK, "{text}");
@@ -709,6 +772,23 @@ async fn member_line_case_actions_are_guarded() {
     let version = c.case_version(org, case);
     let events = c.case_event_count(org, case);
     let audits = c.audit_count(org);
+    let denied_case = not_found_body("case", &case.to_string());
+    let missing_case = RecordId::generate();
+    let (status, missing_body, text) = c
+        .send(
+            Method::POST,
+            &format!("{}/close", case_path(org, missing_case)),
+            &carol,
+            None,
+            Some("1"),
+        )
+        .await;
+    assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{text}");
+    assert_eq!(
+        missing_body,
+        not_found_body("case", &missing_case.to_string()),
+        "{text}"
+    );
     let start_path = format!("{}/flow-runs", case_path(org, case));
     let start_body = json!({
         "flow_id": seeded.flow.to_string(),
@@ -725,7 +805,8 @@ async fn member_line_case_actions_are_guarded() {
         )
         .await;
     assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{text}");
-    assert_eq!(body["code"], "not_found");
+    assert_eq!(body, denied_case, "{text}");
+    assert!(!text.contains(&seeded.owned.id.to_string()), "{text}");
     assert_eq!(c.case_version(org, case), version);
     assert_eq!(c.case_event_count(org, case), events);
     assert_eq!(c.audit_count(org), audits);
@@ -774,7 +855,8 @@ async fn member_line_case_actions_are_guarded() {
         )
         .await;
     assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{text}");
-    assert_eq!(body["code"], "not_found");
+    assert_eq!(body, denied_case, "{text}");
+    assert!(!text.contains(&seeded.owned.id.to_string()), "{text}");
     let (status, body, text) = c
         .send(
             Method::POST,
@@ -788,7 +870,8 @@ async fn member_line_case_actions_are_guarded() {
         )
         .await;
     assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{text}");
-    assert_eq!(body["code"], "not_found");
+    assert_eq!(body, denied_case, "{text}");
+    assert!(!text.contains(&seeded.owned.id.to_string()), "{text}");
     let run_after = c
         .store
         .executions()
@@ -807,7 +890,8 @@ async fn member_line_case_actions_are_guarded() {
         )
         .await;
     assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{text}");
-    assert_eq!(body["code"], "not_found");
+    assert_eq!(body, denied_case, "{text}");
+    assert!(!text.contains(&seeded.owned.id.to_string()), "{text}");
     let case_after = c.store.cases().get(org, case).expect("reads the case");
     assert_eq!(case_after.status.as_text(), "open");
     assert_eq!(case_after.version, version);
@@ -859,13 +943,32 @@ async fn member_line_case_actions_are_guarded() {
             .all(|item| item["id"] != run),
         "the second operator does not see the private run: {runs}"
     );
-    let (status, _, text) = c
+    let (status, body, text) = c
         .get(
             &format!("/admin/v1/orgs/{org}/flows/{}/runs/{run}", seeded.flow),
             &carol,
         )
         .await;
     assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{text}");
+    assert_eq!(body, not_found_body("flow execution", &run), "{text}");
+    assert!(!text.contains(&seeded.owned.id.to_string()), "{text}");
+    assert!(!text.contains(&seeded.owned_case.to_string()), "{text}");
+    let missing_run = ExecutionId::generate();
+    let (status, missing_body, text) = c
+        .get(
+            &format!(
+                "/admin/v1/orgs/{org}/flows/{}/runs/{missing_run}",
+                seeded.flow
+            ),
+            &carol,
+        )
+        .await;
+    assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{text}");
+    assert_eq!(
+        missing_body,
+        not_found_body("flow execution", &missing_run.to_string()),
+        "{text}"
+    );
     let (status, runs, text) = c
         .get(
             &format!("/admin/v1/orgs/{org}/flows/{}/runs", seeded.flow),
@@ -921,7 +1024,12 @@ async fn member_line_case_actions_are_guarded() {
         )
         .await;
     assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{text}");
-    assert_eq!(body["code"], "not_found");
+    assert_eq!(
+        body,
+        not_found_body("case", &seeded.assigned_case.to_string()),
+        "{text}"
+    );
+    assert!(!text.contains(&seeded.assigned.id.to_string()), "{text}");
     let assigned_start = format!("{}/flow-runs", case_path(org, seeded.assigned_case));
     let (status, assigned_opened, text) = c
         .send(
@@ -1005,4 +1113,106 @@ async fn member_line_case_actions_are_guarded() {
         .await;
     assert_eq!(status, reqwest::StatusCode::OK, "{text}");
     let _ = (seeded.agent, seeded.support, seeded.department);
+}
+
+#[tokio::test]
+async fn flow_run_cursor_does_not_reveal_hidden_runs() {
+    let c = Scenario::new("cursor").await;
+    let seeded = c.seed();
+    let org = seeded.org;
+    let alice = c.external("alice", &["operator"]);
+    let carol = c.external("carol", &["operator"]);
+    let make = |peer: &str| {
+        c.store
+            .cases()
+            .create(
+                org,
+                NewRecord {
+                    conversation_id: None,
+                    agent_id: seeded.agent,
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some(peer.to_owned()),
+                },
+            )
+            .expect("creates the standalone case")
+            .id
+    };
+    let first_case = make("peer-first");
+    let second_case = make("peer-second");
+    let run_first = start_run(&c, org, first_case, &carol, seeded.flow, "first-start").await;
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let run_hidden = start_run(
+        &c,
+        org,
+        seeded.owned_case,
+        &alice,
+        seeded.flow,
+        "hidden-start",
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let run_second = start_run(&c, org, second_case, &carol, seeded.flow, "second-start").await;
+
+    let runs_path = format!("/admin/v1/orgs/{org}/flows/{}/runs", seeded.flow);
+    let (status, body, text) = c.get(&runs_path, &carol).await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{text}");
+    let ids: Vec<String> = body["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|item| item["id"].as_str().expect("run id").to_owned())
+        .collect();
+    assert_eq!(ids, vec![run_second.clone(), run_first.clone()], "{body}");
+    assert!(!text.contains(&run_hidden), "{text}");
+    assert!(!text.contains(&seeded.owned_case.to_string()), "{text}");
+    assert!(!text.contains(&seeded.owned.id.to_string()), "{text}");
+
+    let (hidden_status, hidden_body, hidden_text) = c
+        .get(&format!("{runs_path}?cursor={run_hidden}"), &carol)
+        .await;
+    let invalid = ExecutionId::generate().to_string();
+    let (invalid_status, invalid_body, invalid_text) = c
+        .get(&format!("{runs_path}?cursor={invalid}"), &carol)
+        .await;
+    assert_eq!(
+        hidden_status,
+        reqwest::StatusCode::BAD_REQUEST,
+        "{hidden_text}"
+    );
+    assert_eq!(
+        invalid_status,
+        reqwest::StatusCode::BAD_REQUEST,
+        "{invalid_text}"
+    );
+    assert_eq!(hidden_body, invalid_body);
+    assert_eq!(hidden_text, invalid_text);
+    assert!(!hidden_text.contains(&run_hidden), "{hidden_text}");
+    assert!(
+        !hidden_text.contains(&seeded.owned.id.to_string()),
+        "{hidden_text}"
+    );
+
+    let (status, page, text) = c
+        .get(&format!("{runs_path}?cursor={run_second}"), &carol)
+        .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{text}");
+    let ids: Vec<String> = page["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|item| item["id"].as_str().expect("run id").to_owned())
+        .collect();
+    assert_eq!(ids, vec![run_first.clone()], "{page}");
+
+    let (status, page, text) = c
+        .get(&format!("{runs_path}?cursor={run_hidden}"), &alice)
+        .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{text}");
+    let ids: Vec<String> = page["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|item| item["id"].as_str().expect("run id").to_owned())
+        .collect();
+    assert_eq!(ids, vec![run_first.clone()], "{page}");
 }

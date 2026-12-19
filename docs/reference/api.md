@@ -2060,8 +2060,8 @@ agent"). The CLI has no commands for this yet: they enter in FX-31.
 | `GET …/flows/{flow_id}/revisions/{number}` | One revision, with the published text, the IR, the hash and the resolutions |
 | `GET …/flows/{flow_id}/diff?of=&to=` | Sentences of what changed between two revisions and, for each one, `active_runs` (how many services are in it now) |
 | `GET …/flows/{flow_id}/preview?step=` | The prompt block the agent would see in that step (default: the start step), with the revision used |
-| `GET …/flows/{flow_id}/runs` | Recent executions of one flow, newest first and bounded to 50 per page. `?status=active\|completed\|abandoned\|failed`, `?revision=` (revision id or number), `?limit`, `?cursor` (`items`, `next_cursor`). Only rows whose `(organization, flow, revision)` link resolves are returned, and that exact revision supplies the number and the graph used to validate `current_node`. A cursor from another flow or tenant answers `400`; a revision of another flow answers `404` |
-| `GET …/flows/{flow_id}/runs/{run_id}` | One run with its Case, flow, exact immutable revision (id, number and source hash), state and timestamps, the visited step/action/decision ids, and bounded pages of the redacted timeline and of the typed effect outcomes (`?limit`, `?event_cursor`, `?effect_cursor`; `events` and `effects` each carry `items` and `next_cursor`). Every graph id and effect key/kind is checked against the immutable revision; `current_node` and effect keys without a declaration are omitted, as is every `actor_ref`. It projects only enumerated safe fields: no field values, freeform result or reason, effect payload or recipient, external peer or unverified identifier. Events and effects are read by organization, Case and execution; a run of another flow or organization answers `404` |
+| `GET …/flows/{flow_id}/runs` | Recent executions of one flow, newest first and bounded to 50 per page. `?status=active\|completed\|abandoned\|failed`, `?revision=` (revision id or number), `?limit`, `?cursor` (`items`, `next_cursor`). Only rows whose `(organization, flow, revision)` link resolves are returned, and that exact revision supplies the number and the graph used to validate `current_node`. A cursor from another flow or tenant answers `400`; a cursor to a run of a Case outside the actor visibility answers the same `400` as an invalid cursor; a revision of another flow answers `404` |
+| `GET …/flows/{flow_id}/runs/{run_id}` | One run with its Case, flow, exact immutable revision (id, number and source hash), state and timestamps, the visited step/action/decision ids, and bounded pages of the redacted timeline and of the typed effect outcomes (`?limit`, `?event_cursor`, `?effect_cursor`; `events` and `effects` each carry `items` and `next_cursor`). Every graph id and effect key/kind is checked against the immutable revision; `current_node` and effect keys without a declaration are omitted, as is every `actor_ref`. It projects only enumerated safe fields: no field values, freeform result or reason, effect payload or recipient, external peer or unverified identifier. Events and effects are read by organization, Case and execution; a run of another flow or organization, or of a Case outside the actor visibility, answers the same `404` as a missing run |
 
 Rules:
 
@@ -2158,11 +2158,13 @@ The Case is the record of a service. It and the flow executions that run in it s
 A Case of another org or nonexistent answers `404` on the three routes. A token of another org answers `403`.
 The visibility of the linked conversation applies to Cases: `GET …/cases` filters a Case of a conversation the
 actor cannot see **before pagination**, and detail, events, flow-run actions, execution abandon and close answer
-`404` instead of exposing it; the flow-run list filters it out and the flow-run detail answers `404`. A standalone
-Case with no linked conversation stays visible. For channels without a member owner, the existing department rule
-still shows Cases transferred to a department to its department members and assignee; a member-line conversation
-stays private to its channel owner and current assignee. The conversation mutation routes (`transfer`, `close`,
-`reopen`, `assign`, `read`, `takeover`,
+`404` instead of exposing it; the flow-run list filters it out and the flow-run detail answers `404`. A hidden
+Case answers with the same missing-Case body as a nonexistent Case, and a hidden flow run with the same
+missing-execution body as a nonexistent run, without echoing the linked conversation id; a hidden flow-run cursor
+behaves like an invalid cursor (`400`). A standalone Case with no linked conversation stays visible. For channels
+without a member owner, the existing department rule still shows Cases transferred to a department to its
+department members and assignee; a member-line conversation stays private to its channel owner and current
+assignee. The conversation mutation routes (`transfer`, `close`, `reopen`, `assign`, `read`, `takeover`,
 `handback` and the human message) also answer `404` before any state change for a conversation outside the
 visibility of §2 of [`inbox.md`](../concepts/inbox.md).
 
