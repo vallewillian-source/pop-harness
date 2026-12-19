@@ -257,7 +257,7 @@ describe("shell notifications", () => {
             expect(document.title).toBe(buildDocumentTitle(`/orgs/${ORG}/inbox`, "POP Harness", 2));
         });
         expect(document.title.startsWith("(2) ")).toBe(true);
-        expect(server.callsFor("GET", `/admin/v1/orgs/${ORG}/events`)).toHaveLength(2);
+        expect(server.callsFor("GET", `/admin/v1/orgs/${ORG}/events`)).toHaveLength(1);
         await waitFor(() => {
             expect(
                 server.calls.filter((call) => call.url.includes("assignee=me&unread=true")),
@@ -272,7 +272,7 @@ describe("shell notifications", () => {
         await waitFor(() => {
             expect(document.title).toBe(buildDocumentTitle(`/orgs/${ORG}/inbox`, "POP Harness", 3));
         });
-        expect(server.callsFor("GET", `/admin/v1/orgs/${ORG}/events`)).toHaveLength(2);
+        expect(server.callsFor("GET", `/admin/v1/orgs/${ORG}/events`)).toHaveLength(1);
 
         setMineUnread(0);
         act(() => {
@@ -302,7 +302,7 @@ describe("shell notifications", () => {
             ).toHaveLength(1);
         });
         await waitFor(() => {
-            expect(server.callsFor("GET", `/admin/v1/orgs/${ORG}/events`)).toHaveLength(2);
+            expect(server.callsFor("GET", `/admin/v1/orgs/${ORG}/events`)).toHaveLength(1);
         });
         act(() => {
             window.dispatchEvent(new Event("pointerdown"));
@@ -314,7 +314,7 @@ describe("shell notifications", () => {
         await waitFor(() => {
             expect(audio.starts).toHaveLength(1);
         });
-        expect(server.callsFor("GET", `/admin/v1/orgs/${ORG}/events`)).toHaveLength(2);
+        expect(server.callsFor("GET", `/admin/v1/orgs/${ORG}/events`)).toHaveLength(1);
     });
 
     it("does not chime for the conversation that is open on screen", async () => {
@@ -332,7 +332,7 @@ describe("shell notifications", () => {
             ).toHaveLength(1);
         });
         await waitFor(() => {
-            expect(server.callsFor("GET", `/admin/v1/orgs/${ORG}/events`)).toHaveLength(2);
+            expect(server.callsFor("GET", `/admin/v1/orgs/${ORG}/events`)).toHaveLength(1);
         });
         act(() => {
             window.dispatchEvent(new Event("pointerdown"));
