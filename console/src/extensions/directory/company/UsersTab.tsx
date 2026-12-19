@@ -1,9 +1,10 @@
 import { createColumnHelper } from "@tanstack/react-table";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import {
     IconMoreHorizontal,
     IconPencil,
+    IconPhone,
     IconPlus,
     IconRefresh,
     IconTrash,
@@ -31,8 +32,12 @@ import {
     type SofaTagTier,
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../../api/client";
+import { listOrgIntegrations } from "../../../api/integrations";
+import { MemberChannelsDialog } from "../../../components/channels/MemberChannelsDialog";
 import { DepartmentAvatar } from "../../../components/departments/DepartmentAvatar";
-import { useLocale } from "../../../i18n";
+import { memberOwnerActorId } from "../../../components/shell/homeData";
+import { IconGlobe } from "../../../components/shell/icons";
+import { useI18n, useLocale } from "../../../i18n";
 import type { Locale } from "../../../i18n/types";
 import { directoryCompany as enUS } from "../../../i18n/en-US/directoryCompany";
 import { directoryCompany as ptBR } from "../../../i18n/pt-BR/directoryCompany";
@@ -74,6 +79,14 @@ const DAY = 86_400_000;
 const HOUR = 3_600_000;
 const CLEANUP_POLL_MS = 3_000;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function teamConnectPath(orgId: string, actorId: string): string {
+    const params = new URLSearchParams();
+    params.set("owner", actorId);
+    params.set("novo", "1");
+    params.set("from", "team");
+    return `/orgs/${encodeURIComponent(orgId)}/channels/whatsapp/connect?${params.toString()}`;
+}
 
 type SessionUser = {
     id: string;
@@ -249,8 +262,10 @@ function errorCode(failure: unknown): string {
 
 export function UsersTab() {
     const { orgId = "" } = useParams();
+    const navigate = useNavigate();
     const { session } = useSession();
     const t = useDirectoryText();
+    const { translate: tr } = useI18n();
 
     function roleLabel(role: string): string {
         return isDirectoryRole(role) ? t(ROLE_LABEL_KEYS[role]) : role;
@@ -365,6 +380,37 @@ export function UsersTab() {
     const [removing, setRemoving] = useState(false);
 
     const [cleanups, setCleanups] = useState<CleanupEntry[]>([]);
+    const [channelsTarget, setChannelsTarget] = useState<DirectoryPerson | null>(null);
+    const [ownedCounts, setOwnedCounts] = useState<Record<string, number>>({});
+    const [ownedRevision, setOwnedRevision] = useState(0);
+    const refreshOwnedCounts = useCallback(() => {
+        setOwnedRevision((value) => value + 1);
+    }, []);
+
+    useEffect(() => {
+        if (!allowed) {
+            setOwnedCounts({});
+            return;
+        }
+        let active = true;
+        listOrgIntegrations(orgId)
+            .then((items) => {
+                if (!active) return;
+                const counts: Record<string, number> = {};
+                for (const item of items) {
+                    const actorId = memberOwnerActorId(item);
+                    if (actorId === null) continue;
+                    counts[actorId] = (counts[actorId] ?? 0) + 1;
+                }
+                setOwnedCounts(counts);
+            })
+            .catch(() => {
+                if (active) setOwnedCounts({});
+            });
+        return () => {
+            active = false;
+        };
+    }, [allowed, orgId, ownedRevision]);
 
     function openInvite(prefill?: {
         email?: string;
@@ -883,6 +929,21 @@ export function UsersTab() {
                             onSelect: () => openEditor(person),
                         },
                         {
+                            id: "channels",
+                            label: t("channelsAction"),
+                            icon: <IconGlobe size={15} aria-hidden="true" />,
+                            onSelect: () => setChannelsTarget(person),
+                        },
+                        {
+                            id: "connect-whatsapp",
+                            label: t("connectWhatsappAction"),
+                            icon: <IconPhone size={15} aria-hidden="true" />,
+                            onSelect: () =>
+                                navigate(
+                                    teamConnectPath(orgId, actorIdForMember(person.member.id)),
+                                ),
+                        },
+                        {
                             id: "remove",
                             label:
                                 reason === null
@@ -904,23 +965,45 @@ export function UsersTab() {
         );
     };
 
-    const personCell = (person: DirectoryPerson) => (
-        <div className="poph-co-dir-person">
-            <SofaAvatar
-                name={person.member.name || person.member.email}
-                size={34}
-                identity="members"
-            />
-            <span className="poph-co-dir-person__text">
-                <span className="poph-co-table__label">
-                    {person.member.name}
+    const personCell = (person: DirectoryPerson) => {
+        const channelCount = ownedCounts[actorIdForMember(person.member.id)] ?? 0;
+        const channelLabel =
+            channelCount === 1
+                ? tr("channels.countOne")
+                : tr("channels.countMany", { count: channelCount });
+        return (
+            <div className="poph-co-dir-person">
+                <SofaAvatar
+                    name={person.member.name || person.member.email}
+                    size={34}
+                    identity="members"
+                />
+                <span className="poph-co-dir-person__text">
+                    <span className="poph-co-dir-person__name-row">
+                        <span className="poph-co-table__label">
+                            {person.member.name}
+                        </span>
+                        {channelCount > 0 && (
+                            <span
+                                className="poph-co-dir-person__channels"
+                                title={channelLabel}
+                            >
+                                <SofaCountChip>
+                                    <span aria-hidden="true">{channelCount}</span>
+                                    <span className="sofa-visually-hidden">
+                                        {channelLabel}
+                                    </span>
+                                </SofaCountChip>
+                            </span>
+                        )}
+                    </span>
+                    <span className="poph-co-dir-person__email">
+                        {person.member.email}
+                    </span>
                 </span>
-                <span className="poph-co-dir-person__email">
-                    {person.member.email}
-                </span>
-            </span>
-        </div>
-    );
+            </div>
+        );
+    };
 
     const roleTags = (roles: readonly string[]) => (
         <span className="poph-co-dir-roles">
@@ -1710,6 +1793,24 @@ export function UsersTab() {
                     </div>
                 )}
             </SofaModal>
+
+            <MemberChannelsDialog
+                open={channelsTarget !== null}
+                orgId={orgId}
+                actorId={
+                    channelsTarget === null
+                        ? ""
+                        : actorIdForMember(channelsTarget.member.id)
+                }
+                name={channelsTarget?.member.name ?? ""}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        setChannelsTarget(null);
+                        refreshOwnedCounts();
+                    }
+                }}
+                onChanged={refreshOwnedCounts}
+            />
         </div>
     );
 }

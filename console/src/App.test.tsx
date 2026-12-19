@@ -711,6 +711,28 @@ describe("console extensions", () => {
         expect(await screen.findByText("Alice Admin")).toBeInTheDocument();
     });
 
+    it("sends the users path alias to the Users screen for a human admin", async () => {
+        serveDirectoryApp({
+            ...DEFAULT_UI_CONFIG,
+            auth_mode: "external",
+            pop_auth: true,
+        });
+
+        buildFullApp(
+            "/orgs/org_1/users",
+            createDirectoryExtension("en-US"),
+            true,
+        );
+
+        expect(
+            await screen.findByRole("heading", {
+                level: 1,
+                name: translate("shell.navTeam"),
+            }),
+        ).toBeInTheDocument();
+        expect(await screen.findByText("Alice Admin")).toBeInTheDocument();
+    });
+
     it("sends the legacy team routes to the departments screen", async () => {
         serveDirectoryApp({
             ...DEFAULT_UI_CONFIG,

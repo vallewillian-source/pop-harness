@@ -156,4 +156,11 @@ export const channels: Record<keyof typeof ptBR_channels, string> = {
     emptyNoAssistantAction: "Create assistant",
     emptyNoAssistantReadOnly: "Ask an administrator to create an assistant.",
     emptyPreviewTitle: "Channels you will be able to connect",
+    memberChannelsTitle: "Channels of {name}",
+    memberChannelsEmptyTitle: "No channels of {name} yet",
+    memberChannelsEmptyBody:
+        "Connect a WhatsApp number so {name}'s conversations land in Comigo, with no automatic reply.",
+    memberChannelsConnectWhatsapp: "Connect WhatsApp",
+    memberChannelsChangeDevice: "Change device",
+    memberChannelsDisconnect: "Disconnect",
 };

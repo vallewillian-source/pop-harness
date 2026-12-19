@@ -29,6 +29,8 @@ export const directoryCompany = {
     roleOwner: "Owner",
     editRoles: "Edit",
     editRolesDepartments: "Edit roles and departments",
+    channelsAction: "Channels",
+    connectWhatsappAction: "Connect WhatsApp",
     remove: "Remove",
     rowActions: "Actions for {name}",
     personActions: "Actions for {name}",

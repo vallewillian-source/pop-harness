@@ -156,4 +156,11 @@ export const channels = {
     emptyNoAssistantAction: "Criar assistente",
     emptyNoAssistantReadOnly: "Peça a um administrador para criar um assistente.",
     emptyPreviewTitle: "Canais que você poderá conectar",
+    memberChannelsTitle: "Canais de {name}",
+    memberChannelsEmptyTitle: "Nenhum canal de {name} ainda",
+    memberChannelsEmptyBody:
+        "Conecte um número de WhatsApp para as conversas de {name} caírem no Comigo, sem resposta automática.",
+    memberChannelsConnectWhatsapp: "Conectar WhatsApp",
+    memberChannelsChangeDevice: "Trocar dispositivo",
+    memberChannelsDisconnect: "Desconectar",
 } as const satisfies Record<string, string>;
