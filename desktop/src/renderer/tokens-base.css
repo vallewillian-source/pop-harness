@@ -1,0 +1,76 @@
+:root {
+    --pop-font-sans: "IBM Plex Sans", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --pop-font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    --pop-font-size-display-sm: 24px;
+    --pop-font-size-title-md: 18px;
+    --pop-font-size-body-md: 13px;
+    --pop-font-size-body-sm: 12px;
+    --pop-font-size-label-md: 13px;
+    --pop-font-size-label-caps: 10px;
+    --pop-font-size-eyebrow: 11px;
+
+    --pop-font-weight-regular: 400;
+    --pop-font-weight-medium: 650;
+    --pop-font-weight-bold: 700;
+
+    --pop-line-height-display-sm: 1.08;
+    --pop-line-height-title-md: 1.15;
+    --pop-line-height-body-md: 1.45;
+    --pop-line-height-body-sm: 1.4;
+    --pop-line-height-label: 1;
+    --pop-line-height-eyebrow: 1.2;
+
+    --pop-letter-spacing-display-sm: -0.025em;
+    --pop-letter-spacing-title-md: -0.02em;
+    --pop-letter-spacing-body: 0em;
+    --pop-letter-spacing-label-md: 0.01em;
+    --pop-letter-spacing-label-caps: 0.055em;
+    --pop-letter-spacing-eyebrow: 0.11em;
+
+    --pop-radius-sm: 8px;
+    --pop-radius-md: 10px;
+    --pop-radius-lg: 14px;
+    --pop-radius-xl: 18px;
+    --pop-radius-tag: 4px;
+    --pop-radius-full: 9999px;
+
+    --pop-spacing-micro: 2px;
+    --pop-spacing-xs: 4px;
+    --pop-spacing-sm: 6px;
+    --pop-spacing-md: 8px;
+    --pop-spacing-lg: 12px;
+    --pop-spacing-xl: 16px;
+    --pop-spacing-2xl: 22px;
+    --pop-spacing-3xl: 28px;
+
+    --pop-bg: #151719;
+    --pop-surface: #151719;
+    --pop-surface-raised: #1c1f22;
+    --pop-surface-glass: #212529;
+    --pop-surface-hover: #2a2f34;
+    --pop-line: #2c3236;
+    --pop-line-strong: #3a4148;
+    --pop-text-primary: #eef1f4;
+    --pop-text-secondary: #c0c7ce;
+    --pop-text-muted: #8d959e;
+    --pop-accent: #f5a623;
+    --pop-accent-ink: #f5a623;
+    --pop-accent-hover: #f6af39;
+    --pop-accent-pressed: #d8921f;
+    --pop-accent-soft: #372c1a;
+    --pop-accent-text: #16120a;
+    --pop-neutral-fill: #2a2f34;
+    --pop-neutral-fill-hover: #35393e;
+    --pop-neutral-fill-pressed: #272c31;
+    --pop-success: #68d39a;
+    --pop-danger: #f28b8b;
+    --pop-danger-soft: #2f1f20;
+    --pop-danger-line: #492628;
+    --pop-warn-soft: #372c1a;
+    --pop-warn-line: #58421c;
+    --pop-warn-text: #ffe4ba;
+    --pop-info-soft: #1b273a;
+    --pop-info-strong: #7cb3f0;
+    --pop-info-line: #20375b;
+}
