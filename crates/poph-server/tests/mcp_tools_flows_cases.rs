@@ -128,7 +128,7 @@ step(
 )
 "#;
 
-const SIM_SCRIPT: &str = r#"flow(
+const SIMULATION_SCRIPT: &str = r#"flow(
     id = "server_simulation",
     name = "Server simulation",
     start = "ask",
@@ -428,8 +428,8 @@ async fn flow_lifecycle_and_case_stages_through_mcp() {
         "flow_simulate",
         args(&[
             ("org_id", json!(org_text)),
-            ("source", json!(SIM_SCRIPT)),
-            ("digest", json!(sha256_of_source(SIM_SCRIPT))),
+            ("source", json!(SIMULATION_SCRIPT)),
+            ("digest", json!(sha256_of_source(SIMULATION_SCRIPT))),
             (
                 "actions",
                 json!([{"action": "go", "actor": "agent", "fields": {"name": "Ana"}}]),
@@ -439,7 +439,7 @@ async fn flow_lifecycle_and_case_stages_through_mcp() {
     .await;
     assert_eq!(simulated["status"], json!("completed"), "{simulated}");
     assert_eq!(simulated["visited"], json!(["ask", "check", "accepted"]));
-    assert_eq!(simulated["digest"], json!(sha256_of_source(SIM_SCRIPT)));
+    assert_eq!(simulated["digest"], json!(sha256_of_source(SIMULATION_SCRIPT)));
 
     let (created, created_text) = ok(
         &scenario,
@@ -793,7 +793,7 @@ async fn flow_lifecycle_and_case_stages_through_mcp() {
             ("run_id", json!(run_id)),
             ("if_match", json!(run_version.to_string())),
             ("action", json!("register")),
-            ("fields", json!({"address": "Rua das Flores 123 SENTINEL"})),
+            ("fields", json!({"address": "123 Flowers Street SENTINEL"})),
             ("idempotency_key", json!("mcp10-action-1")),
         ]),
     )
@@ -815,7 +815,7 @@ async fn flow_lifecycle_and_case_stages_through_mcp() {
     assert!(
         steps
             .iter()
-            .any(|step| step["data"]["address"] == json!("Rua das Flores 123 SENTINEL")),
+            .any(|step| step["data"]["address"] == json!("123 Flowers Street SENTINEL")),
         "{case_after_action}"
     );
     assert!(
