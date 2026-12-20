@@ -1,4 +1,5 @@
 pub mod catalogue;
+pub mod docs;
 pub mod executor;
 pub mod limiter;
 pub mod policy;

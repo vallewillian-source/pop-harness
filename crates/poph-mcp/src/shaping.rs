@@ -100,7 +100,7 @@ fn sanitize_field_name(field: &str) -> String {
     }
 }
 
-fn sanitize_untrusted(text: &str) -> String {
+pub(crate) fn sanitize_untrusted(text: &str) -> String {
     let lower = text.to_ascii_lowercase();
     let mut out = String::with_capacity(text.len());
     let mut index = 0;
@@ -120,7 +120,7 @@ fn sanitize_untrusted(text: &str) -> String {
     out
 }
 
-fn fence_text(text: &str, field: &str) -> String {
+pub(crate) fn fence_text(text: &str, field: &str) -> String {
     let safe = sanitize_untrusted(text);
     format!(
         "<untrusted-data field=\"{}\">\n{}\n</untrusted-data>",
