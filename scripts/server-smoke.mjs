@@ -325,7 +325,7 @@ function runExtractor(extractor, format, bytes, marker) {
     const text = parsed !== null && typeof parsed.text === "string" ? parsed.text : "";
     return {
         ok: parsed !== null && parsed.ok === true && text.includes(marker),
-        characters: parsed !== null && typeof parsed.caracteres === "number" ? parsed.caracteres : text.length,
+        characters: text.length,
         excerpt: text.slice(0, 80),
     };
 }
@@ -401,10 +401,12 @@ async function main() {
         results.base_url = `http://127.0.0.1:${port}`;
         const baseUrl = results.base_url;
         const tokenStep = runJsonStep(binary, ["token", "global", "--label", "smoke", "--json"], env, pophDir);
-        const tokenValueParsed =
+        const tokenKey =
             tokenStep.parsed !== null && typeof tokenStep.parsed === "object"
-                ? tokenStep.parsed.valor_do_token
-                : null;
+                ? Object.keys(tokenStep.parsed).find((key) => key.endsWith("_token"))
+                : undefined;
+        const tokenValueParsed =
+            tokenKey !== undefined && tokenStep.parsed !== null ? tokenStep.parsed[tokenKey] : null;
         const hash =
             tokenStep.parsed !== null && typeof tokenStep.parsed === "object"
                 ? tokenStep.parsed.hash
