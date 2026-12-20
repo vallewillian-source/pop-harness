@@ -63,6 +63,11 @@ async function rpc(
     params: Record<string, unknown>,
     extraHeaders: Record<string, string> = {},
 ): Promise<RpcReply> {
+    const meta = {
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientInfo": { name: "e2e-mcp", version: "1" },
+        "io.modelcontextprotocol/clientCapabilities": {},
+    };
     const response = await fetch(endpoint, {
         method: "POST",
         headers: {
@@ -73,7 +78,12 @@ async function rpc(
             "mcp-method": method,
             ...extraHeaders,
         },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method,
+            params: { _meta: meta, ...params },
+        }),
         signal: AbortSignal.timeout(30_000),
     });
     const text = await response.text();

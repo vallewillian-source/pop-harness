@@ -17,7 +17,7 @@ export class McpPage {
     }
 
     title(): Locator {
-        return this.page.getByRole("heading", { name: t("company.mcpTitle") });
+        return this.page.getByRole("tab", { name: t("company.tabMcp"), exact: true });
     }
 
     enableSwitch(): Locator {
@@ -47,13 +47,7 @@ export class McpPage {
     }
 
     levelRadio(level: "read" | "write" | "admin"): Locator {
-        const key =
-            level === "read"
-                ? "company.mcpLevelRead"
-                : level === "write"
-                  ? "company.mcpLevelWrite"
-                  : "company.mcpLevelAdmin";
-        return this.createDialog().getByRole("radio", { name: t(key) });
+        return this.createDialog().locator(`input[type="radio"][value="${level}"]`);
     }
 
     createKeyButton(): Locator {
@@ -90,10 +84,13 @@ export class McpPage {
     }
 
     activityRefreshButton(): Locator {
-        return this.page.getByRole("button", {
-            name: t("company.mcpActivityRefresh"),
-            exact: true,
-        });
+        return this.page
+            .locator("section")
+            .filter({ has: this.activitySection() })
+            .getByRole("button", {
+                name: t("company.mcpActivityRefresh"),
+                exact: true,
+            });
     }
 
     async expectLoaded(): Promise<void> {

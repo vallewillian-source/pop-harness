@@ -145,7 +145,7 @@ esac
 note "discover"
 
 rpc_id=$((rpc_id + 1))
-post_mcp "tools/list" "{\"jsonrpc\":\"2.0\",\"id\":$rpc_id,\"method\":\"tools/list\",\"params\":{}}" \
+post_mcp "tools/list" "{\"jsonrpc\":\"2.0\",\"id\":$rpc_id,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"mcp-smoke\",\"version\":\"1\"},\"io.modelcontextprotocol/clientCapabilities\":{}}}}" \
     -H 'MCP-Protocol-Version: 2026-07-28' -H 'Mcp-Method: tools/list'
 expect_code "tools/list" 200
 tool_names="$(python3 - "$body_file" <<'PY'
@@ -183,7 +183,7 @@ for tool_name in instance_status org_get conversations_list agents_list knowledg
         arguments="$org_args"
     fi
     rpc_id=$((rpc_id + 1))
-    post_mcp "tools/call $tool_name" "{\"jsonrpc\":\"2.0\",\"id\":$rpc_id,\"method\":\"tools/call\",\"params\":{\"name\":\"$tool_name\",\"arguments\":$arguments}}" \
+    post_mcp "tools/call $tool_name" "{\"jsonrpc\":\"2.0\",\"id\":$rpc_id,\"method\":\"tools/call\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"mcp-smoke\",\"version\":\"1\"},\"io.modelcontextprotocol/clientCapabilities\":{}},\"name\":\"$tool_name\",\"arguments\":$arguments}}" \
         -H 'MCP-Protocol-Version: 2026-07-28' -H 'Mcp-Method: tools/call' -H "Mcp-Name: $tool_name"
     expect_code "tools/call $tool_name" 200
     is_error="$(json_field "result.isError")"
@@ -219,7 +219,7 @@ fi
 note "bad Origin -> 403"
 
 rpc_id=$((rpc_id + 1))
-post_mcp "read key on write tool" "{\"jsonrpc\":\"2.0\",\"id\":$rpc_id,\"method\":\"tools/call\",\"params\":{\"name\":\"org_update\",\"arguments\":{}}}" \
+post_mcp "read key on write tool" "{\"jsonrpc\":\"2.0\",\"id\":$rpc_id,\"method\":\"tools/call\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"mcp-smoke\",\"version\":\"1\"},\"io.modelcontextprotocol/clientCapabilities\":{}},\"name\":\"org_update\",\"arguments\":{}}}" \
     -H 'MCP-Protocol-Version: 2026-07-28' -H 'Mcp-Method: tools/call' -H 'Mcp-Name: org_update'
 expect_code "read key on write tool" 403
 scope_error="$(json_field "error.data.error")"
