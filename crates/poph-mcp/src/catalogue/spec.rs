@@ -205,11 +205,92 @@ impl UploadArg {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeaderArg {
+    pub argument: String,
+    pub header: String,
+    pub description: Option<String>,
+}
+
+impl HeaderArg {
+    pub fn new(argument: impl Into<String>, header: impl Into<String>) -> Self {
+        Self {
+            argument: argument.into(),
+            header: header.into(),
+            description: None,
+        }
+    }
+
+    pub fn with_description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PathVariant {
+    pub argument: String,
+    pub path_template: String,
+    pub description: Option<String>,
+}
+
+impl PathVariant {
+    pub fn new(argument: impl Into<String>, path_template: impl Into<String>) -> Self {
+        Self {
+            argument: argument.into(),
+            path_template: path_template.into(),
+            description: None,
+        }
+    }
+
+    pub fn with_description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BodyArg {
+    pub argument: String,
+    pub field: String,
+    pub preserve_null: bool,
+    pub description: Option<String>,
+}
+
+impl BodyArg {
+    pub fn new(argument: impl Into<String>) -> Self {
+        let argument = argument.into();
+        Self {
+            field: argument.clone(),
+            argument,
+            preserve_null: false,
+            description: None,
+        }
+    }
+
+    pub fn with_field(mut self, field: impl Into<String>) -> Self {
+        self.field = field.into();
+        self
+    }
+
+    pub fn preserve_null(mut self) -> Self {
+        self.preserve_null = true;
+        self
+    }
+
+    pub fn with_description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ArgMapping {
     pub path: Vec<String>,
     pub query: Vec<String>,
     pub body: Vec<String>,
+    pub body_args: Vec<BodyArg>,
+    pub headers: Vec<HeaderArg>,
     pub upload: Vec<UploadArg>,
     pub if_match: Option<String>,
 }
@@ -246,6 +327,11 @@ impl ArgMapping {
         self
     }
 
+    pub fn with_body_args(mut self, arguments: impl IntoIterator<Item = BodyArg>) -> Self {
+        self.body_args = arguments.into_iter().collect();
+        self
+    }
+
     pub fn with_upload(mut self, uploads: impl IntoIterator<Item = UploadArg>) -> Self {
         self.upload = uploads.into_iter().collect();
         self
@@ -253,6 +339,16 @@ impl ArgMapping {
 
     pub fn with_if_match(mut self, argument: impl Into<String>) -> Self {
         self.if_match = Some(argument.into());
+        self
+    }
+
+    pub fn with_headers(mut self, headers: impl IntoIterator<Item = HeaderArg>) -> Self {
+        self.headers = headers.into_iter().collect();
+        self
+    }
+
+    pub fn with_header(mut self, argument: impl Into<String>, header: impl Into<String>) -> Self {
+        self.headers.push(HeaderArg::new(argument, header));
         self
     }
 }
@@ -268,6 +364,9 @@ pub struct FoldedOperation {
 pub struct ShapingHints {
     pub cursor_field: Option<String>,
     pub cursor_argument: Option<String>,
+    pub image_field: Option<String>,
+    pub image_note: Option<String>,
+    pub redact_sensitive: bool,
 }
 
 impl ShapingHints {
@@ -275,7 +374,23 @@ impl ShapingHints {
         Self {
             cursor_field: Some(cursor_field.into()),
             cursor_argument: Some(cursor_argument.into()),
+            ..Self::default()
         }
+    }
+
+    pub fn with_image_field(mut self, field: impl Into<String>) -> Self {
+        self.image_field = Some(field.into());
+        self
+    }
+
+    pub fn with_image_note(mut self, note: impl Into<String>) -> Self {
+        self.image_note = Some(note.into());
+        self
+    }
+
+    pub fn with_sensitive_redaction(mut self) -> Self {
+        self.redact_sensitive = true;
+        self
     }
 }
 
@@ -294,6 +409,8 @@ pub struct ToolSpec {
     pub concise_fields: Vec<String>,
     pub untrusted_fields: Vec<String>,
     pub folded_operations: Vec<FoldedOperation>,
+    pub path_variants: Vec<PathVariant>,
+    pub destructive_hint: bool,
 }
 
 impl ToolSpec {
@@ -320,6 +437,8 @@ impl ToolSpec {
             concise_fields: Vec::new(),
             untrusted_fields: Vec::new(),
             folded_operations: Vec::new(),
+            path_variants: Vec::new(),
+            destructive_hint: false,
         }
     }
 
@@ -382,8 +501,42 @@ impl ToolSpec {
         self
     }
 
+    pub fn with_path_variant(
+        mut self,
+        argument: impl Into<String>,
+        path_template: impl Into<String>,
+    ) -> Self {
+        self.path_variants
+            .push(PathVariant::new(argument, path_template));
+        self
+    }
+
+    pub fn with_path_variant_description(mut self, description: impl Into<String>) -> Self {
+        if let Some(variant) = self.path_variants.last_mut() {
+            variant.description = Some(description.into());
+        }
+        self
+    }
+
+    pub fn with_destructive_hint(mut self) -> Self {
+        self.destructive_hint = true;
+        self
+    }
+
     pub fn annotations(&self) -> ToolAnnotations {
-        self.effect.annotations(Some(self.title.clone()))
+        let mut annotations = self.effect.annotations(Some(self.title.clone()));
+        if self.destructive_hint {
+            annotations.destructive_hint = Some(true);
+        }
+        annotations
+    }
+
+    pub fn path_templates(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.path_template.as_str()).chain(
+            self.path_variants
+                .iter()
+                .map(|variant| variant.path_template.as_str()),
+        )
     }
 
     pub fn supports_response_format(&self) -> bool {

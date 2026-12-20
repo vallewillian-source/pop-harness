@@ -707,13 +707,21 @@ fn build_body(
         let parts = build_upload_parts(spec, args, limits)?;
         return Ok(ApiBody::Multipart(parts));
     }
-    if !spec.args.body.is_empty() {
+    if !spec.args.body.is_empty() || !spec.args.body_args.is_empty() {
         let mut map = Map::new();
         for name in &spec.args.body {
             if let Some(value) = args.get(name)
                 && !value.is_null()
             {
                 map.insert(name.clone(), value.clone());
+            }
+        }
+        for body_arg in &spec.args.body_args {
+            if let Some(value) = args.get(&body_arg.argument) {
+                if value.is_null() && !body_arg.preserve_null {
+                    continue;
+                }
+                map.insert(body_arg.field.clone(), value.clone());
             }
         }
         return Ok(ApiBody::Json(Value::Object(map)));
@@ -742,7 +750,31 @@ fn build_headers(
         }
         headers.push(("If-Match".to_owned(), text));
     }
+    for mapping in &spec.args.headers {
+        if let Some(value) = args.get(&mapping.argument)
+            && !value.is_null()
+        {
+            headers.push((
+                mapping.header.clone(),
+                argument_scalar(value, &mapping.argument)?,
+            ));
+        }
+    }
     Ok(headers)
+}
+
+fn path_placeholders(template: &str) -> Vec<&str> {
+    let mut names = Vec::new();
+    let mut rest = template;
+    while let Some(start) = rest.find('{') {
+        let after = &rest[start + 1..];
+        let Some(end) = after.find('}') else {
+            break;
+        };
+        names.push(&after[..end]);
+        rest = &after[end + 1..];
+    }
+    names
 }
 
 fn build_api_request(
@@ -756,16 +788,22 @@ fn build_api_request(
         Some(value) => Some(argument_scalar(value, "org_id")?),
     };
     let fallback_org = settings.org_id.clone();
+    let selected_variant = spec.path_variants.iter().find(|variant| {
+        args.get(&variant.argument)
+            .is_some_and(|value| !value.is_null())
+    });
+    let template = selected_variant
+        .map(|variant| variant.path_template.as_str())
+        .unwrap_or(spec.path_template.as_str());
     let mut path_values = BTreeMap::new();
-    for parameter in &spec.args.path {
-        if parameter == "org_id" {
-            let value = explicit_org
+    for parameter in path_placeholders(template) {
+        let value = if parameter == "org_id" {
+            explicit_org
                 .clone()
                 .or_else(|| fallback_org.clone())
                 .ok_or_else(|| {
                     McpError::invalid_params("missing required argument `org_id`", None)
-                })?;
-            path_values.insert(parameter.clone(), value);
+                })?
         } else {
             let Some(value) = args.get(parameter) else {
                 return Err(McpError::invalid_params(
@@ -779,16 +817,11 @@ fn build_api_request(
                     None,
                 ));
             }
-            path_values.insert(parameter.clone(), argument_scalar(value, parameter)?);
-        }
+            argument_scalar(value, parameter)?
+        };
+        path_values.insert(parameter.to_string(), value);
     }
-    if spec.path_template.contains("{org_id}") && !path_values.contains_key("org_id") {
-        let value = explicit_org
-            .or(fallback_org)
-            .ok_or_else(|| McpError::invalid_params("missing required argument `org_id`", None))?;
-        path_values.insert("org_id".to_string(), value);
-    }
-    let path = substitute_path(&spec.path_template, &path_values)?;
+    let path = substitute_path(template, &path_values)?;
     let mut query = Vec::new();
     for name in &spec.args.query {
         if let Some(value) = args.get(name) {

@@ -4,7 +4,16 @@ use http::Method;
 use serde_json::{Map, Value, json};
 use thiserror::Error;
 
+use crate::catalogue::spec::{BodyArg, HeaderArg, PathVariant};
+
 pub const JSON_SCHEMA_2020_12: &str = "https://json-schema.org/draft/2020-12/schema";
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct InputArgs<'a> {
+    pub headers: &'a [HeaderArg],
+    pub path_variants: &'a [PathVariant],
+    pub body_args: &'a [BodyArg],
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SchemaLimits {
@@ -259,6 +268,24 @@ pub fn derive_input_schema(
     response_format: bool,
     limits: &SchemaLimits,
 ) -> Result<Map<String, Value>, SchemaError> {
+    derive_input_schema_with_args(
+        openapi,
+        method,
+        path_template,
+        InputArgs::default(),
+        response_format,
+        limits,
+    )
+}
+
+pub fn derive_input_schema_with_args(
+    openapi: &Value,
+    method: &Method,
+    path_template: &str,
+    args: InputArgs<'_>,
+    response_format: bool,
+    limits: &SchemaLimits,
+) -> Result<Map<String, Value>, SchemaError> {
     let path_item = openapi
         .get("paths")
         .and_then(Value::as_object)
@@ -288,7 +315,14 @@ pub fn derive_input_schema(
         }
     }
     for ((location, name), parameter) in parameters {
-        if location != "path" && location != "query" {
+        let header_mapping = if location == "header" {
+            args.headers
+                .iter()
+                .find(|mapping| mapping.header.eq_ignore_ascii_case(&name))
+        } else {
+            None
+        };
+        if location != "path" && location != "query" && header_mapping.is_none() {
             continue;
         }
         let mut parameter_schema = if let Some(schema) = parameter.get("schema") {
@@ -302,24 +336,35 @@ pub fn derive_input_schema(
         } else {
             json!({"type": "string"})
         };
-        if let Some(description) = parameter.get("description").and_then(Value::as_str)
-            && let Some(map) = parameter_schema.as_object_mut()
-            && !map.contains_key("description")
-        {
-            map.insert(
-                "description".to_string(),
-                Value::String(description.to_string()),
-            );
+        let mapped_description = header_mapping.and_then(|mapping| mapping.description.as_deref());
+        let parameter_description = parameter.get("description").and_then(Value::as_str);
+        if let Some(map) = parameter_schema.as_object_mut() {
+            if let Some(description) = mapped_description {
+                map.insert(
+                    "description".to_string(),
+                    Value::String(description.to_string()),
+                );
+            } else if let Some(description) = parameter_description
+                && !map.contains_key("description")
+            {
+                map.insert(
+                    "description".to_string(),
+                    Value::String(description.to_string()),
+                );
+            }
         }
+        let property_name = header_mapping
+            .map(|mapping| mapping.argument.clone())
+            .unwrap_or(name);
         let is_required = if location == "path" {
-            name != "org_id"
+            property_name != "org_id"
         } else {
             parameter.get("required").and_then(Value::as_bool) == Some(true)
         };
         if is_required {
-            required.insert(name.clone());
+            required.insert(property_name.clone());
         }
-        properties.insert(name, parameter_schema);
+        properties.insert(property_name, parameter_schema);
     }
     if let Some(raw_body) = operation.get("requestBody") {
         let body = resolve_component(openapi, raw_body)?;
@@ -368,6 +413,42 @@ pub fn derive_input_schema(
         }
     }
     required.remove("org_id");
+    for variant in args.path_variants {
+        required.remove(&variant.argument);
+        let entry = properties
+            .entry(variant.argument.clone())
+            .or_insert_with(|| json!({"type": "string"}));
+        if let Some(map) = entry.as_object_mut() {
+            if !map.contains_key("type") {
+                map.insert("type".to_string(), Value::String("string".to_string()));
+            }
+            if let Some(description) = &variant.description {
+                map.insert(
+                    "description".to_string(),
+                    Value::String(description.clone()),
+                );
+            }
+        }
+    }
+    for body_arg in args.body_args {
+        required.remove(&body_arg.argument);
+        if body_arg.argument == body_arg.field && body_arg.description.is_none() {
+            continue;
+        }
+        let mut schema = properties
+            .get(&body_arg.field)
+            .cloned()
+            .unwrap_or_else(|| json!({"type": "string"}));
+        if let Some(description) = &body_arg.description
+            && let Some(map) = schema.as_object_mut()
+        {
+            map.insert(
+                "description".to_string(),
+                Value::String(description.clone()),
+            );
+        }
+        properties.insert(body_arg.argument.clone(), schema);
+    }
     if !properties.contains_key("org_id") {
         properties.insert(
             "org_id".to_string(),

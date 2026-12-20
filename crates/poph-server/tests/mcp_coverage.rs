@@ -32,19 +32,7 @@ fn mcp_coverage_report_prints_counts_and_exclusions_exist_in_openapi() {
     let operations = operations(&openapi);
     let catalogue =
         Catalogue::build(&openapi, CatalogueSettings::default()).expect("catalogue builds");
-    let mut mapped: BTreeSet<(String, String)> = BTreeSet::new();
-    for tool in catalogue.tools() {
-        mapped.insert((
-            tool.spec.method.as_str().to_ascii_uppercase(),
-            tool.spec.path_template.clone(),
-        ));
-        for folded in &tool.spec.folded_operations {
-            mapped.insert((
-                folded.method.as_str().to_ascii_uppercase(),
-                folded.path_template.clone(),
-            ));
-        }
-    }
+    let mapped: BTreeSet<(String, String)> = catalogue.covered_operations().into_iter().collect();
     let excluded: BTreeSet<(String, String)> = Catalogue::exclusions()
         .iter()
         .map(|(method, path, _)| (method.to_string(), path.to_string()))

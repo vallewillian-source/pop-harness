@@ -1,10 +1,12 @@
 use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
+use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
 use rmcp::model::{CallToolResult, ContentBlock, ResourceContents};
 use serde_json::{Map, Value, json};
 
 use crate::catalogue::spec::ToolSpec;
 use crate::executor::ApiResponse;
+
+const REDACTED: &str = "[redacted]";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShapingConfig {
@@ -225,12 +227,260 @@ fn text_result(text: &str, config: &ShapingConfig) -> CallToolResult {
     CallToolResult::success(vec![ContentBlock::text(clipped)])
 }
 
-pub fn shape_json(
+fn key_words(key: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut current = String::new();
+    let mut previous_lower = false;
+    for character in key.chars() {
+        if !character.is_ascii_alphanumeric() {
+            if !current.is_empty() {
+                words.push(current.to_ascii_lowercase());
+                current.clear();
+            }
+            previous_lower = false;
+            continue;
+        }
+        if character.is_ascii_uppercase() && previous_lower && !current.is_empty() {
+            words.push(current.to_ascii_lowercase());
+            current.clear();
+        }
+        current.push(character);
+        previous_lower = character.is_ascii_lowercase() || character.is_ascii_digit();
+    }
+    if !current.is_empty() {
+        words.push(current.to_ascii_lowercase());
+    }
+    words
+}
+
+fn is_sensitive_key(key: &str) -> bool {
+    let normalized: String = key
+        .chars()
+        .filter(|character| character.is_ascii_alphanumeric())
+        .map(|character| character.to_ascii_lowercase())
+        .collect();
+    if normalized.is_empty() || matches!(normalized.as_str(), "hassecret" | "secretsfilled") {
+        return false;
+    }
+    if normalized == "apikey" || normalized.ends_with("apikey") {
+        return true;
+    }
+    let words = key_words(key);
+    if words.iter().any(|word| {
+        matches!(
+            word.as_str(),
+            "secret"
+                | "secrets"
+                | "token"
+                | "tokens"
+                | "password"
+                | "passwd"
+                | "pwd"
+                | "passphrase"
+                | "credential"
+                | "credentials"
+                | "authorization"
+                | "bearer"
+        )
+    }) {
+        return true;
+    }
+    words.windows(2).any(|pair| {
+        matches!(
+            (pair[0].as_str(), pair[1].as_str()),
+            ("api", "key")
+                | ("access", "key")
+                | ("private", "key")
+                | ("signing", "key")
+                | ("encryption", "key")
+                | ("auth", "key")
+        )
+    })
+}
+
+fn redact_sensitive(value: Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let mut out = Map::new();
+            for (key, child) in map {
+                if is_sensitive_key(&key) {
+                    out.insert(key, Value::String(REDACTED.to_string()));
+                } else {
+                    out.insert(key, redact_sensitive(child));
+                }
+            }
+            Value::Object(out)
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(redact_sensitive).collect()),
+        other => other,
+    }
+}
+
+enum ImageField {
+    Absent,
+    CodeOnly,
+    Invalid,
+    Raw(String),
+}
+
+fn take_image_field(value: &mut Value, field: &str) -> Option<Value> {
+    let parts: Vec<&str> = field.split('.').collect();
+    let (last, parents) = parts.split_last()?;
+    let mut current = value;
+    for part in parents {
+        current = current.get_mut(*part)?;
+    }
+    current.as_object_mut()?.remove(*last)
+}
+
+fn decode_base64(encoded: &str) -> Option<Vec<u8>> {
+    let cleaned: String = encoded
+        .chars()
+        .filter(|character| !character.is_ascii_whitespace())
+        .collect();
+    if cleaned.is_empty() {
+        return None;
+    }
+    STANDARD
+        .decode(&cleaned)
+        .ok()
+        .or_else(|| STANDARD_NO_PAD.decode(&cleaned).ok())
+        .or_else(|| URL_SAFE.decode(&cleaned).ok())
+        .or_else(|| URL_SAFE_NO_PAD.decode(&cleaned).ok())
+}
+
+fn parse_image_data(raw: &str) -> Option<(String, Vec<u8>)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (mime, encoded) = if let Some(rest) = trimmed.strip_prefix("data:") {
+        let (header, payload) = rest.split_once(',')?;
+        let header = header.trim().to_ascii_lowercase();
+        let format = header.strip_suffix(";base64")?;
+        let declared = format.split(';').next().unwrap_or_default().trim();
+        let mime = if declared.is_empty() {
+            "image/png"
+        } else if declared.starts_with("image/") {
+            declared
+        } else {
+            return None;
+        };
+        (mime.to_owned(), payload.trim())
+    } else {
+        ("image/png".to_string(), trimmed)
+    };
+    let decoded = decode_base64(encoded)?;
+    if decoded.is_empty() {
+        return None;
+    }
+    Some((mime, decoded))
+}
+
+fn shape_image_json(
     spec: &ToolSpec,
     value: Value,
+    image: ImageField,
     format: ResponseFormat,
     config: &ShapingConfig,
 ) -> CallToolResult {
+    let parsed = match &image {
+        ImageField::Raw(raw) => parse_image_data(raw),
+        _ => None,
+    };
+    let mut shaped = if spec.shaping.redact_sensitive {
+        redact_sensitive(value)
+    } else {
+        value
+    };
+    if format == ResponseFormat::Concise && !spec.concise_fields.is_empty() {
+        shaped = strip_fields(shaped, &spec.concise_fields);
+    }
+    let note =
+        spec.shaping.image_note.as_deref().unwrap_or(
+            "The image content is short-lived; use it now and do not store or share it.",
+        );
+    let mut blocks = Vec::new();
+    let mut placeholder: Option<String> = None;
+    let mut metadata: Option<Value> = None;
+    match parsed {
+        Some((mime, decoded)) if decoded.len() <= config.max_inline_bytes => {
+            blocks.push(ContentBlock::image(STANDARD.encode(&decoded), mime));
+        }
+        Some((mime, decoded)) => {
+            placeholder = Some(format!(
+                "[mcp] binary response ({mime}, {} bytes) exceeds max_inline_bytes ({}); not inlined.",
+                decoded.len(),
+                config.max_inline_bytes
+            ));
+            metadata = Some(json!({
+                "included": false,
+                "content_type": mime,
+                "size": decoded.len(),
+                "inlined": false,
+                "reason": "exceeds_max_inline_bytes"
+            }));
+        }
+        None => match image {
+            ImageField::Raw(_) | ImageField::Invalid => {
+                placeholder = Some(
+                    "[mcp] image content could not be decoded and was not included.".to_string(),
+                );
+                metadata = Some(json!({
+                    "included": false,
+                    "inlined": false,
+                    "reason": "invalid_encoding"
+                }));
+            }
+            ImageField::Absent | ImageField::CodeOnly => {}
+        },
+    }
+    if let Some(metadata) = metadata {
+        if shaped.is_object() {
+            if let Some(map) = shaped.as_object_mut() {
+                map.insert("image".to_string(), metadata);
+            }
+        } else {
+            shaped = json!({"response": shaped, "image": metadata});
+        }
+    }
+    let fenced = fence_value(&shaped, &spec.untrusted_fields, None);
+    let serialized = serde_json::to_string_pretty(&fenced).unwrap_or_else(|_| "null".to_string());
+    let mut text = note.to_string();
+    if let Some(placeholder) = placeholder {
+        text.push('\n');
+        text.push_str(&placeholder);
+    }
+    text.push('\n');
+    text.push_str(&serialized);
+    let text = truncate_with_hint(text, &shaped, spec, config.max_result_chars);
+    blocks.push(ContentBlock::text(text));
+    let mut result = CallToolResult::success(blocks);
+    result.structured_content = Some(shaped);
+    result
+}
+
+pub fn shape_json(
+    spec: &ToolSpec,
+    mut value: Value,
+    format: ResponseFormat,
+    config: &ShapingConfig,
+) -> CallToolResult {
+    if let Some(field) = spec.shaping.image_field.as_deref() {
+        let image = match take_image_field(&mut value, field) {
+            None => ImageField::Absent,
+            Some(Value::Null) => ImageField::CodeOnly,
+            Some(Value::String(text)) if text.trim().is_empty() => ImageField::CodeOnly,
+            Some(Value::String(text)) => ImageField::Raw(text),
+            Some(_) => ImageField::Invalid,
+        };
+        return shape_image_json(spec, value, image, format, config);
+    }
+    let value = if spec.shaping.redact_sensitive {
+        redact_sensitive(value)
+    } else {
+        value
+    };
     let shaped = if format == ResponseFormat::Concise && !spec.concise_fields.is_empty() {
         strip_fields(value, &spec.concise_fields)
     } else {
