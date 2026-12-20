@@ -57,6 +57,7 @@ import {
     type OrgNoticeReason,
 } from "./organization";
 import { eraseFragment, readFragmentToken } from "./externalLogin";
+import { clearExplicitSignOut, markExplicitSignOut, requestLocalSessionToken } from "./localSession";
 import { useUiConfig, useUiConfigReady } from "../ui/UiConfigProvider";
 import { removePushSubscriptionForSignOut } from "../notifications/registration";
 
@@ -336,7 +337,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         sessionRef.current = session;
     }, [session]);
 
-    const signOut = useCallback(() => {
+    const clearSession = useCallback(() => {
         const current = sessionRef.current;
         const token = getToken();
         if (current !== null && current.kind === "human" && token !== null) {
@@ -356,14 +357,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setSession(null);
     }, []);
 
+    const signOut = useCallback(() => {
+        markExplicitSignOut();
+        clearSession();
+    }, [clearSession]);
+
     useEffect(() => {
         whenExpired(() => {
             if (navigationPendingRef.current) return;
             setExpired(true);
-            signOut();
+            clearSession();
         });
         return () => whenExpired(null);
-    }, [signOut]);
+    }, [clearSession]);
 
     const adoptTokenOrg = useCallback(
         async (auth: HumanAuth, tokenOrg: string, reason: OrgNoticeReason): Promise<RefreshStep> => {
@@ -470,6 +476,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         clearOrgNotice();
         try {
             const orgs = await loadOrgs();
+            clearExplicitSignOut();
             const copy = tokenSession(clean, orgs);
             saveToTab(copy);
             sessionRef.current = copy;
@@ -490,6 +497,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         clearOrgNotice();
         try {
             const orgs = await loadOrgs();
+            clearExplicitSignOut();
             const copy = humanSession(auth, orgs);
             const tokenOrg = decodeTokenOrgId(auth.access_token);
             if (tokenOrg !== null) {
@@ -658,6 +666,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             } catch (error) {
                 if (!alive.current) return;
                 if (sessionRef.current !== null || getToken() !== null) return;
+                try {
+                    const localToken = await requestLocalSessionToken();
+                    if (localToken !== null && alive.current && sessionRef.current === null) {
+                        await signIn(localToken);
+                    }
+                } catch {
+                }
+                if (!alive.current) return;
+                if (sessionRef.current !== null) return;
                 if (initial !== null) {
                     saveToTab(null);
                     setExpired(error instanceof ApiError && error.unauthorized);
