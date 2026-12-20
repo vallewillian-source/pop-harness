@@ -18,10 +18,13 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-tokio = { version = "1.54", features = ["sync", "time"] }
+tokio = { version = "1.54", features = ["rt", "sync", "time", "macros", "net", "io-util"] }
+futures = "0.3"
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 
 [dev-dependencies]
-tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "time", "net", "io-util"] }
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "time", "net", "io-util", "test-util"] }
+axum = { version = "0.8", features = ["ws"] }
 tokio-rustls = "0.26"
 
 [lints]
