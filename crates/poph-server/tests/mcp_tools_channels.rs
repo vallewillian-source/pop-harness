@@ -424,6 +424,7 @@ impl Scenario {
             url_base: evo_url.clone(),
             webhook_base_url: None,
             instances: Vec::new(),
+            ..Default::default()
         });
         config.matrix = Some(MatrixConfig {
             enabled: true,

@@ -1289,6 +1289,7 @@ fn config_with_instances(instances: Vec<EvolutionInstanceConfig>) -> HarnessConf
             url_base: "http://127.0.0.1:18081".to_owned(),
             webhook_base_url: None,
             instances,
+            ..Default::default()
         }),
         ..Default::default()
     }
@@ -1886,6 +1887,7 @@ impl DbScenario {
             url_base: evolution_url.clone(),
             webhook_base_url: webhook_base_url.map(str::to_owned),
             instances: Vec::new(),
+            ..Default::default()
         });
         config.validate().expect("valid configuration");
 

@@ -580,6 +580,7 @@ impl Scenario {
                 integration_id: integration.to_string(),
                 secret_env: SECRET_VAR.to_owned(),
             }],
+            ..Default::default()
         });
         config
             .validate()
