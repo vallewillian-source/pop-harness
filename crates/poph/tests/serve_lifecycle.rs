@@ -92,9 +92,8 @@ fn wait_exit(child: &mut Child, seconds: u64) -> std::process::ExitStatus {
 
 fn assert_still_running(child: &mut Child, millis: u64) {
     std::thread::sleep(Duration::from_millis(millis));
-    match child.try_wait().expect("checks the server") {
-        Some(status) => panic!("the server exited unexpectedly with {status}"),
-        None => {}
+    if let Some(status) = child.try_wait().expect("checks the server") {
+        panic!("the server exited unexpectedly with {status}")
     }
 }
 
