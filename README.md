@@ -49,6 +49,10 @@ In practice you get:
   Element (Matrix) and the reply reaches the customer on the original channel.
 - **Step-by-step service.** Flows written as plain-text scripts that both an AI agent and a person can read,
   and one *Case* (record) per conversation with the history of what happened.
+- **MCP server.** The same administrative API is exposed as a Model Context Protocol endpoint
+  (`POST /mcp`) with per-org enablement, leveled MCP keys and toolsets, so an AI client can operate
+  an organization with Console permissions and a full audit trail. See
+  [`docs/guides/mcp.md`](docs/guides/mcp.md).
 
 > The project is at `0.x`: the API, file formats and commands may change before `1.0`. Read
 > [Known limitations](#known-limitations) before going to production.

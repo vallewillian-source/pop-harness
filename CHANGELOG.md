@@ -53,6 +53,14 @@ change; it is always marked **Breaking** in the notes.
 
 ### Added
 
+- **Official MCP server, guide and smoke proof.** `POST /mcp` exposes the administrative API to
+  MCP clients (protocol versions 2026-07-28 and 2025-11-25) with per-org enablement in
+  **Company → MCP**, `mcp`-audience keys at `read`/`write`/`admin` levels, toolsets with URL
+  filters, an external-action policy, rate limits and `via=mcp` audit. New
+  [`docs/guides/mcp.md`](docs/guides/mcp.md) (also served as the `poph://docs/mcp-guide` static
+  resource), a Playwright `@mcp` spec over the Console tab plus JSON-RPC calls, and
+  `scripts/mcp-smoke.sh <base> [token-file]`, a curl smoke that discovers the server, lists and
+  calls read-only tools and checks the negative paths (401/403) without printing the token.
 - **`poph serve --stop-on-stdin-eof` and a cross-platform server smoke.** `serve` gains the
   `--stop-on-stdin-eof` flag: with it, the server stops gracefully (the same path as Ctrl-C) when stdin
   reaches end-of-file or errors, which lets a supervisor that owns the child's stdin end the server by
