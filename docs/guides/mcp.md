@@ -214,7 +214,7 @@ curl -sS "<endpoint>" \
 
 For the `2026-07-28` version negotiation, add `MCP-Protocol-Version: 2026-07-28` and
 `Mcp-Method: server/discover` headers and call `server/discover` (see
-[`scripts/mcp-smoke.sh`](../../../scripts/mcp-smoke.sh) for a complete worked example).
+[`scripts/mcp-smoke.sh`](../../scripts/mcp-smoke.sh) for a complete worked example).
 
 ## Security model
 

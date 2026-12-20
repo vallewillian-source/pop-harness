@@ -1235,11 +1235,13 @@ name	POPH_MATRIX_DEV_URL_PY	published environment variable: POPH_MATRIX_DEV_URL_
 name	POPH_MATRIX_HS_TOKEN	published environment variable: POPH_MATRIX_HS_TOKEN
 name	POPH_MATRIX_URL_AS	published environment variable: POPH_MATRIX_URL_AS
 name	POPH_MCP_ENABLED	published environment variable: POPH_MCP_ENABLED
+name	POPH_MCP_ENDPOINT	published environment variable: POPH_MCP_ENDPOINT
 name	POPH_MCP_MAX_INLINE_BYTES	published environment variable: POPH_MCP_MAX_INLINE_BYTES
 name	POPH_MCP_MAX_RESULT_CHARS	published environment variable: POPH_MCP_MAX_RESULT_CHARS
 name	POPH_MCP_MAX_UPLOAD_BYTES	published environment variable: POPH_MCP_MAX_UPLOAD_BYTES
 name	POPH_MCP_PUBLIC_BASE_URL	published environment variable: POPH_MCP_PUBLIC_BASE_URL
 name	POPH_MCP_RATE_LIMIT_PER_MINUTE	published environment variable: POPH_MCP_RATE_LIMIT_PER_MINUTE
+name	POPH_MCP_TOKEN	published environment variable: POPH_MCP_TOKEN
 name	POPH_MCP_WRITE_RATE_LIMIT_PER_MINUTE	published environment variable: POPH_MCP_WRITE_RATE_LIMIT_PER_MINUTE
 name	poph_media_pending_uploads	published metric: poph_media_pending_uploads
 name	POPH_MEDIA_S3_ACCESS_KEY	published environment variable: POPH_MEDIA_S3_ACCESS_KEY
