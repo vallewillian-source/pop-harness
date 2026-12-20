@@ -9,3 +9,5 @@ Options:
       --token-env <NAME>  Name of the environment variable that holds the bearer token; the token is never accepted as an argument [default: POPH_MCP_TOKEN]
       --offline           Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
   -h, --help              Print help
+
+The bearer token is read from an environment variable and sent to the server's /admin/v1 API, which enforces the token's access level and organization isolation; use a REST token accepted by that API.

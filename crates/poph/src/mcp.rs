@@ -29,7 +29,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 #[derive(Debug, Subcommand)]
 pub enum McpAction {
     #[command(
-        about = "Serves MCP over standard input and output, forwarding tool calls to a running Harness server"
+        about = "Serves MCP over standard input and output, forwarding tool calls to a running Harness server",
+        after_help = "The bearer token is read from an environment variable and sent to the server's /admin/v1 API, which enforces the token's access level and organization isolation; use a REST token accepted by that API."
     )]
     Stdio(StdioArgs),
     #[command(
@@ -569,6 +570,12 @@ async fn fetch_catalogue(
             )
         })?;
     let status = response.status();
+    if status.as_u16() == 401 {
+        return Err(
+            "the server rejected the token with HTTP 401; use a token accepted by /admin/v1"
+                .to_string(),
+        );
+    }
     if !status.is_success() {
         return Err(format!(
             "could not fetch the OpenAPI document: HTTP {}",
