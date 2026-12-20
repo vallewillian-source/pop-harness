@@ -370,8 +370,8 @@ fn annotations_follow_each_effect() {
 
 #[test]
 fn exclusions_match_the_planned_groups_and_total() {
-    assert_eq!(excluded::count(), 46);
-    assert_eq!(Catalogue::exclusions().len(), 46);
+    assert_eq!(excluded::count(), 49);
+    assert_eq!(Catalogue::exclusions().len(), 49);
     let mut keys = BTreeSet::new();
     for (method, path, reason) in excluded::EXCLUSIONS {
         assert!(keys.insert((method, path)), "duplicate {method} {path}");
@@ -415,6 +415,10 @@ fn exclusions_match_the_planned_groups_and_total() {
         2
     );
     assert_eq!(count_prefix(|path| path.ends_with("/tokens")), 1);
+    assert_eq!(
+        count_prefix(|path| path.ends_with("/mcp") || path.ends_with("/mcp/activity")),
+        3
+    );
     assert_eq!(
         excluded::is_excluded("GET", "/admin/v1/orgs/{org_id}/agents"),
         None

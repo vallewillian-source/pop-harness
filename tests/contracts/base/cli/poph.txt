@@ -27,6 +27,7 @@ Commands:
   backup         Exports a whole org to a single file and rebuilds it from that file (HR-53)
   cluster        Routing between instances: shows and checks `cluster.toml` (HR-50a)
   matrix         Matrix module: Application Service registration (`registration`) and, per org (`--offline --org`), `state`, `enable`, `disable` and `space`
+  mcp            MCP: stdio bridge for stdio-only clients (`stdio`) and catalogue output (`catalogue`)
   serve          Starts the HTTP server (admin API, `/healthz` and `/metrics`)
   openapi        Prints the OpenAPI document (base of the Console TypeScript client)
   help           Print this message or the help of the given subcommand(s)

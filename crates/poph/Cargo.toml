@@ -9,7 +9,10 @@ publish.workspace = true
 
 [dependencies]
 argon2 = "0.5"
+async-trait = "0.1"
 rand_core = { version = "0.6", features = ["getrandom"] }
+reqwest13 = { package = "reqwest", version = "0.13", default-features = false, features = ["rustls", "json"] }
+rmcp.workspace = true
 clap.workspace = true
 poph-agent = { path = "../poph-agent" }
 poph-core = { path = "../poph-core" }
@@ -17,6 +20,7 @@ poph-files = { path = "../poph-files" }
 poph-flows = { path = "../poph-flows" }
 poph-jev = { path = "../poph-jev" }
 poph-matrix = { path = "../poph-matrix" }
+poph-mcp = { path = "../poph-mcp" }
 poph-rag = { path = "../poph-rag" }
 poph-retention = { path = "../poph-retention" }
 poph-server = { path = "../poph-server" }
@@ -38,3 +42,5 @@ workspace = true
 rusqlite.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
 axum = { version = "0.8", features = ["macros"] }
+rmcp = { workspace = true, features = ["client"] }
+tokio = { version = "1.54", features = ["process"] }

@@ -2650,6 +2650,7 @@ name = "poph"
 version = "0.1.0"
 dependencies = [
  "argon2",
+ "async-trait",
  "axum",
  "clap",
  "poph-agent",
@@ -2658,6 +2659,7 @@ dependencies = [
  "poph-flows",
  "poph-jev",
  "poph-matrix",
+ "poph-mcp",
  "poph-rag",
  "poph-retention",
  "poph-server",
@@ -2665,6 +2667,8 @@ dependencies = [
  "poph-types",
  "rand_core 0.6.4",
  "reqwest 0.12.28",
+ "reqwest 0.13.5",
+ "rmcp",
  "rusqlite",
  "serde",
  "serde_json",
