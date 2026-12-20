@@ -35,6 +35,23 @@ describe("validateProductProfile", () => {
         }
     });
 
+    it.each([true, false])("accepts a prompt server with local=%p", (local) => {
+        expect(errorCodes(base({ server: { mode: "prompt", local } }))).toEqual([]);
+    });
+
+    it("rejects a fixed server with local", () => {
+        expect(errorCodes(base({ server: { mode: "fixed", url: "http://127.0.0.1:18491", local: true } }))).toEqual([
+            "unknown_server_key",
+        ]);
+        expect(errorFields(base({ server: { mode: "fixed", url: "http://127.0.0.1:18491", local: true } }))).toEqual([
+            "server.local",
+        ]);
+    });
+
+    it.each(["true", 1, null, {}])("rejects a non-boolean server.local %p", (local) => {
+        expect(errorCodes(base({ server: { mode: "prompt", local } }))).toEqual(["invalid_server_local"]);
+    });
+
     it("accepts a fixed-mode product profile with a canonical origin", () => {
         const input = base({ server: { mode: "fixed", url: "http://127.0.0.1:18491" } });
         const result = validateProductProfile(input);

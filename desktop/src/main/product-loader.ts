@@ -117,8 +117,8 @@ export function loadProductProfile(options: ProductLoadOptions): ProductLoadResu
     };
 }
 
-export function parsePopUserDataArg(argv: readonly string[]): string | null {
-    const parsed = parseFlagValue(argv, "--pop-user-data");
+function parsePopDirArg(argv: readonly string[], flag: string): string | null {
+    const parsed = parseFlagValue(argv, flag);
     if (!parsed.present || parsed.value === null) {
         return null;
     }
@@ -127,4 +127,12 @@ export function parsePopUserDataArg(argv: readonly string[]): string | null {
         return null;
     }
     return resolve(trimmed);
+}
+
+export function parsePopUserDataArg(argv: readonly string[]): string | null {
+    return parsePopDirArg(argv, "--pop-user-data");
+}
+
+export function parsePopServerDataArg(argv: readonly string[]): string | null {
+    return parsePopDirArg(argv, "--pop-server-data");
 }
