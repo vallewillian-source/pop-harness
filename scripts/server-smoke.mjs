@@ -103,7 +103,9 @@ function buildEnv(root) {
         SMOKE_LLM_KEY: secret("smoke-llm"),
     };
     if (process.platform === "win32") {
-        for (const name of ["SystemRoot", "windir", "TEMP", "TMP", "PATHEXT"]) {
+        env.TEMP = join(root, "tmp");
+        env.TMP = join(root, "tmp");
+        for (const name of ["SystemRoot", "windir", "PATHEXT"]) {
             if (typeof process.env[name] === "string") {
                 env[name] = process.env[name];
             }
@@ -323,10 +325,12 @@ function runExtractor(extractor, format, bytes, marker) {
         parsed = null;
     }
     const text = parsed !== null && typeof parsed.text === "string" ? parsed.text : "";
+    const stderr = (result.stderr ?? "").trim().slice(0, 200);
     return {
         ok: parsed !== null && parsed.ok === true && text.includes(marker),
         characters: text.length,
         excerpt: text.slice(0, 80),
+        stderr,
     };
 }
 
@@ -620,7 +624,11 @@ async function main() {
         } catch {
             void 0;
         }
-        rmSync(root, { recursive: true, force: true });
+        try {
+            rmSync(root, { recursive: true, force: true });
+        } catch {
+            void 0;
+        }
     }
     process.stdout.write(
         `${JSON.stringify({ ok: results.ok, results: resultsPath, port: results.port, shutdown: results.shutdown, error: results.error })}\n`,
