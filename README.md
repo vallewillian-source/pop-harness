@@ -343,7 +343,7 @@ cases, `--offline` (they operate directly on the database). `poph <command> --he
 | `backup export`, `backup import` | export and restore an org |
 | `jev eval` | measure a Jev gate against a labeled set |
 | `openapi` | print the OpenAPI document |
-| `serve` | start the server, the API and the Console |
+| `serve` | start the server, the API and the Console (`serve --stop-on-stdin-eof` stops gracefully when stdin reaches EOF; on Unix, SIGTERM also stops it gracefully) |
 
 `poph actor-profile import` is the one-time backfill of colleague names: it reads a JSON file in the shape of
 the members response of the external identity (`{"members":[{"user_id","email","display_name","roles"}]}`), maps each member
