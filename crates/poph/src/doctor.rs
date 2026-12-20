@@ -70,6 +70,7 @@ pub fn generate(input: Input<'_>) -> Report {
             checks.push(database_check("harness.db", &config.harness_db()));
             checks.push(database_check("rag.db", &config.rag_db()));
             checks.extend(flow_checks(&config.flows));
+            checks.push(mcp_check(&config.mcp));
             checks.extend(provider_checks(config, input));
         }
     }
@@ -378,6 +379,27 @@ fn flow_checks(flows: &poph_types::FlowsConfig) -> Vec<Check> {
     ]
 }
 
+fn mcp_check(mcp: &poph_types::McpConfig) -> Check {
+    let (level, detail) = if mcp.enabled {
+        (
+            Level::Ok,
+            "enabled: POST /mcp is mounted and requires authentication (per-org settings apply)"
+                .to_owned(),
+        )
+    } else {
+        (
+            Level::Ok,
+            "disabled: POST /mcp is not served; protected resource metadata stays available"
+                .to_owned(),
+        )
+    };
+    Check {
+        name: "mcp".to_owned(),
+        level,
+        detail,
+    }
+}
+
 fn required_variable(name: &str, presente: bool) -> Check {
     let (level, detail) = if presente {
         (Level::Ok, "set (value not shown)".to_owned())
@@ -540,6 +562,37 @@ mod tests {
         assert!(caps.detail.contains("nodes 60"), "{}", caps.detail);
         assert!(caps.detail.contains("decision hops 10"), "{}", caps.detail);
         assert!(report.text().contains("flows.caps"));
+    }
+
+    #[test]
+    fn doctor_reports_mcp_enabled_and_disabled() {
+        let folder = temp_folder("mcp");
+        let config = config_em(&folder);
+        let enabled = generate(Input {
+            config: Ok(&config),
+            file: None,
+            secrets: &full_secrets(),
+            llm_key: Some(&llm_key_for_test()),
+            environment: None,
+            agents_by_provider: None,
+        });
+        let line = achar(&enabled, "mcp");
+        assert_eq!(line.level, Level::Ok);
+        assert!(line.detail.starts_with("enabled"), "{}", line.detail);
+        assert!(enabled.text().contains("mcp: "));
+        let mut config = config;
+        config.mcp.enabled = false;
+        let disabled = generate(Input {
+            config: Ok(&config),
+            file: None,
+            secrets: &full_secrets(),
+            llm_key: Some(&llm_key_for_test()),
+            environment: None,
+            agents_by_provider: None,
+        });
+        let line = achar(&disabled, "mcp");
+        assert_eq!(line.level, Level::Ok);
+        assert!(line.detail.starts_with("disabled"), "{}", line.detail);
     }
 
     #[test]

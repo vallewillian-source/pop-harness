@@ -3,8 +3,11 @@ use std::io;
 use poph_types::{AgentId, ConversationId, Format, LogConfig, OrgId, TurnId};
 use thiserror::Error;
 use tracing::{Dispatch, Span};
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::filter::filter_fn;
 use tracing_subscriber::fmt::MakeWriter;
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::prelude::*;
+use tracing_subscriber::{EnvFilter, Registry};
 
 pub const VAR_RUST_LOG: &str = "RUST_LOG";
 
@@ -36,20 +39,23 @@ pub fn build<W>(format: Format, filter: EnvFilter, writer: W) -> Dispatch
 where
     W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
 {
+    let allow = filter_fn(poph_server::mcp::allow_log_event);
     match format {
         Format::Legible => Dispatch::new(
-            tracing_subscriber::fmt()
-                .with_env_filter(filter)
-                .with_writer(writer)
-                .with_ansi(false)
-                .finish(),
+            Registry::default().with(filter).with(
+                tracing_subscriber::fmt::layer()
+                    .with_writer(writer)
+                    .with_ansi(false)
+                    .with_filter(allow),
+            ),
         ),
         Format::Json => Dispatch::new(
-            tracing_subscriber::fmt()
-                .json()
-                .with_env_filter(filter)
-                .with_writer(writer)
-                .finish(),
+            Registry::default().with(filter).with(
+                tracing_subscriber::fmt::layer()
+                    .json()
+                    .with_writer(writer)
+                    .with_filter(allow),
+            ),
         ),
     }
 }
@@ -187,6 +193,28 @@ mod tests {
         let output = capture.text();
         assert!(!output.contains("must not appear"));
         assert!(output.contains("must appear"));
+    }
+
+    #[test]
+    fn rmcp_payload_events_are_suppressed_even_at_trace() {
+        let (dispatch, capture) = capture_with(Format::Legible, "trace");
+        tracing::dispatcher::with_default(&dispatch, || {
+            tracing::trace!(
+                target: "rmcp::service",
+                marker = "payload-private-42",
+                "received request payload"
+            );
+            tracing::warn!(
+                target: "rmcp::service",
+                marker = "warn-visible",
+                "response error"
+            );
+            tracing::trace!(target: "poph_server::test", "own trace visible");
+        });
+        let output = capture.text();
+        assert!(!output.contains("payload-private-42"), "{output}");
+        assert!(output.contains("warn-visible"), "{output}");
+        assert!(output.contains("own trace visible"), "{output}");
     }
 
     #[test]

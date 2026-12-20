@@ -9,14 +9,16 @@ publish.workspace = true
 
 [dependencies]
 poph-types = { path = "../poph-types" }
-rmcp.workspace = true
+rmcp = { workspace = true, features = ["request-state"] }
 schemars.workspace = true
+sha2 = "0.10"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 http = "1"
 base64 = "0.22"
 async-trait = "0.1"
+rand_core = { version = "0.6", features = ["getrandom"] }
 
 [dev-dependencies]
 rmcp = { workspace = true, features = ["client", "reqwest", "transport-streamable-http-client-reqwest"] }

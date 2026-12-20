@@ -49,6 +49,8 @@ pub struct HarnessConfig {
     pub media: MediaConfig,
     #[serde(default)]
     pub auto_close: AutoCloseConfig,
+    #[serde(default)]
+    pub mcp: McpConfig,
 }
 
 pub const AVATAR_MAX_AGE_DAYS_CAP: u32 = 20;
@@ -996,6 +998,40 @@ impl AutoCloseConfig {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct McpConfig {
+    pub enabled: bool,
+    pub public_base_url: String,
+    pub allowed_origins: Vec<String>,
+    pub rate_limit_per_minute: u32,
+    pub write_rate_limit_per_minute: u32,
+    pub max_result_chars: usize,
+    pub max_inline_bytes: usize,
+    pub max_upload_bytes: usize,
+}
+
+impl Default for McpConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            public_base_url: String::new(),
+            allowed_origins: Vec::new(),
+            rate_limit_per_minute: 120,
+            write_rate_limit_per_minute: 30,
+            max_result_chars: 24_000,
+            max_inline_bytes: 1_048_576,
+            max_upload_bytes: 10_485_760,
+        }
+    }
+}
+
+impl McpConfig {
+    pub fn validate(&self) -> DomainResult<()> {
+        validate_mcp(self)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
 pub struct JevGates {
     pub g1: bool,
@@ -1253,6 +1289,7 @@ impl HarnessConfig {
         validate_http_tools(&self.http_tools)?;
         validate_http_effects(&self.http_effects)?;
         validate_plugins(&self.plugins)?;
+        validate_mcp(&self.mcp)?;
         if let Some(evolution) = &self.evolution {
             validate_url("evolution.url_base", &evolution.url_base)?;
             if let Some(webhook_base_url) = &evolution.webhook_base_url {
@@ -2634,6 +2671,134 @@ fn validate_auto_close(auto_close: &AutoCloseConfig) -> DomainResult<()> {
     Ok(())
 }
 
+fn validate_mcp(mcp: &McpConfig) -> DomainResult<()> {
+    if !mcp.public_base_url.is_empty() {
+        let value = mcp.public_base_url.trim();
+        if value != mcp.public_base_url || !valid_mcp_base_url(value) {
+            return Err(invalid(
+                "mcp.public_base_url",
+                "use an http(s) base URL without user information, query or fragment",
+            ));
+        }
+    }
+    for origin in &mcp.allowed_origins {
+        if !valid_mcp_origin(origin) {
+            return Err(invalid(
+                "mcp.allowed_origins",
+                format!("`{origin}` is not an http(s) origin (scheme://host[:port])"),
+            ));
+        }
+    }
+    for (field, value) in [
+        (
+            "mcp.rate_limit_per_minute",
+            u64::from(mcp.rate_limit_per_minute),
+        ),
+        (
+            "mcp.write_rate_limit_per_minute",
+            u64::from(mcp.write_rate_limit_per_minute),
+        ),
+    ] {
+        if !(1..=100_000).contains(&value) {
+            return Err(invalid(field, "outside the range 1 to 100000"));
+        }
+    }
+    if !(1_024..=10_000_000).contains(&mcp.max_result_chars) {
+        return Err(invalid(
+            "mcp.max_result_chars",
+            "outside the range 1024 to 10000000",
+        ));
+    }
+    if !(1_024..=104_857_600).contains(&mcp.max_inline_bytes) {
+        return Err(invalid(
+            "mcp.max_inline_bytes",
+            "outside the range 1024 to 104857600",
+        ));
+    }
+    if !(1_024..=104_857_600).contains(&mcp.max_upload_bytes) {
+        return Err(invalid(
+            "mcp.max_upload_bytes",
+            "outside the range 1024 to 104857600",
+        ));
+    }
+    Ok(())
+}
+
+fn valid_mcp_base_url(value: &str) -> bool {
+    if value.is_empty()
+        || value
+            .chars()
+            .any(|character| character.is_whitespace() || matches!(character, '?' | '#'))
+    {
+        return false;
+    }
+    let rest = value
+        .strip_prefix("https://")
+        .or_else(|| value.strip_prefix("http://"));
+    let Some(rest) = rest else {
+        return false;
+    };
+    let authority = rest.split('/').next().unwrap_or_default();
+    valid_mcp_authority(authority)
+}
+
+fn valid_mcp_origin(value: &str) -> bool {
+    if value.is_empty() {
+        return false;
+    }
+    let rest = value
+        .strip_prefix("https://")
+        .or_else(|| value.strip_prefix("http://"));
+    let Some(rest) = rest else {
+        return false;
+    };
+    if rest
+        .chars()
+        .any(|character| character.is_whitespace() || matches!(character, '?' | '#' | '@' | '/'))
+    {
+        return false;
+    }
+    valid_mcp_authority(rest)
+}
+
+fn valid_mcp_authority(authority: &str) -> bool {
+    if authority.is_empty() || authority.contains('@') || authority.contains('/') {
+        return false;
+    }
+    let (host, port) = if let Some(inner) = authority.strip_prefix('[') {
+        let Some(end) = inner.find(']') else {
+            return false;
+        };
+        let host = &inner[..end];
+        let rest = &inner[end + 1..];
+        if rest.is_empty() {
+            (host, None)
+        } else {
+            let Some(port) = rest.strip_prefix(':') else {
+                return false;
+            };
+            (host, Some(port))
+        }
+    } else {
+        match authority.rsplit_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (authority, None),
+        }
+    };
+    if host.is_empty() || host.chars().any(|character| character.is_whitespace()) {
+        return false;
+    }
+    if let Some(port) = port {
+        if port.is_empty() || port.len() > 5 || !port.chars().all(|c| c.is_ascii_digit()) {
+            return false;
+        }
+        if port.parse::<u16>().map(|value| value == 0).unwrap_or(true) {
+            return false;
+        }
+    }
+    true
+}
+
 fn prefix_valid(prefix: &str) -> bool {
     (1..=12).contains(&prefix.len())
         && prefix
@@ -3402,6 +3567,47 @@ mod tests {
                 ..ExternalAuthConfig::default()
             },
         }
+    }
+
+    #[test]
+    fn mcp_config_validation_refuses_bad_values() {
+        let mut mcp = McpConfig::default();
+        assert!(mcp.validate().is_ok());
+        mcp.public_base_url = "https://mcp.example.test/base/".to_owned();
+        assert!(mcp.validate().is_ok());
+        mcp.public_base_url = "ftp://mcp.example.test".to_owned();
+        assert!(matches!(
+            mcp.validate(),
+            Err(DomainError::Validation { field, .. }) if field == "mcp.public_base_url"
+        ));
+        mcp.public_base_url = "https://user:pass@mcp.example.test".to_owned();
+        assert!(mcp.validate().is_err());
+        let mut mcp = McpConfig {
+            allowed_origins: vec!["https://app.example.test".to_owned()],
+            ..McpConfig::default()
+        };
+        assert!(mcp.validate().is_ok());
+        mcp.allowed_origins = vec!["https://app.example.test/path".to_owned()];
+        assert!(matches!(
+            mcp.validate(),
+            Err(DomainError::Validation { field, .. }) if field == "mcp.allowed_origins"
+        ));
+        let mcp = McpConfig {
+            rate_limit_per_minute: 0,
+            ..McpConfig::default()
+        };
+        assert!(matches!(
+            mcp.validate(),
+            Err(DomainError::Validation { field, .. }) if field == "mcp.rate_limit_per_minute"
+        ));
+        let mcp = McpConfig {
+            max_result_chars: 10,
+            ..McpConfig::default()
+        };
+        assert!(matches!(
+            mcp.validate(),
+            Err(DomainError::Validation { field, .. }) if field == "mcp.max_result_chars"
+        ));
     }
 
     fn external_config() -> HarnessConfig {

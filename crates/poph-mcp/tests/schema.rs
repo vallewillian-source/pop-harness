@@ -225,7 +225,8 @@ fn schema_limits_and_unknown_operations_fail_explicitly() {
 
 #[test]
 fn catalogue_build_is_deterministic_and_validates_specs() {
-    let built = Catalogue::build(&openapi(), CatalogueSettings::default()).expect("empty build");
+    let built = Catalogue::from_specs(Vec::new(), &openapi(), CatalogueSettings::default())
+        .expect("empty build");
     assert_eq!(built.len(), 0);
     let settings = CatalogueSettings::default();
     let second_list = ToolSpec::new(

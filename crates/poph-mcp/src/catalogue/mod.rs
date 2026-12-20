@@ -140,7 +140,9 @@ impl Catalogue {
                 return Err(CatalogueError::DuplicateToolName(spec.name));
             }
             let method = spec.method.as_str().to_ascii_uppercase();
-            if let Some(reason) = excluded::is_excluded(&method, &spec.path_template) {
+            if let Some(reason) = excluded::is_excluded(&method, &spec.path_template)
+                && !excluded::is_folded(&method, &spec.path_template)
+            {
                 return Err(CatalogueError::ExcludedOperation {
                     tool: spec.name,
                     method,
@@ -214,5 +216,14 @@ impl Catalogue {
 
     pub fn exclusions() -> &'static [excluded::Exclusion; 46] {
         &excluded::EXCLUSIONS
+    }
+
+    pub fn apply_min_levels(
+        &mut self,
+        resolve: impl Fn(&ToolSpec) -> Option<crate::policy::Level>,
+    ) {
+        for tool in &mut self.tools {
+            tool.spec.min_level = resolve(&tool.spec);
+        }
     }
 }

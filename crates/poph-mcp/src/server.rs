@@ -1,29 +1,96 @@
 use std::borrow::Cow;
-use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use poph_types::Secret;
+use rand_core::{OsRng, RngCore};
 use rmcp::model::{
     CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock,
-    ErrorData as McpError, GetPromptRequestParams, GetPromptResponse, Implementation,
-    ListPromptsResult, ListResourceTemplatesResult, ListResourcesResult, ListToolsResult,
-    PaginatedRequestParams, ProtocolVersion, ReadResourceRequestParams, ReadResourceResponse,
+    ElicitRequest, ElicitRequestParams, ElicitResult, ElicitationAction,
+    ElicitationCreateRequestMethod, ElicitationSchema, ErrorData as McpError,
+    GetPromptRequestParams, GetPromptResponse, Implementation, InputRequest, InputRequests,
+    InputRequiredResult, InputResponses, ListPromptsResult, ListResourceTemplatesResult,
+    ListResourcesResult, ListToolsResult, PaginatedRequestParams, ProtocolVersion,
+    ReadResourceRequestParams, ReadResourceResponse, RequestStateCodec, SealOptions,
     ServerCapabilities, ServerConfig, Tool,
 };
 use rmcp::service::RequestContext;
 use rmcp::{RoleServer, ServerHandler};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::catalogue::spec::ToolSpec;
 use crate::catalogue::{Catalogue, ResolvedTool};
 use crate::executor::{ApiBody, ApiExecutor, ApiRequest, MultipartPart};
-use crate::policy::{self, Denial, Effective};
+use crate::limiter::{RateLimitExceeded, RateLimiter, RateLimits};
+use crate::policy::{self, ConfirmationDecision, Denial, Effective};
 use crate::prompts;
 use crate::resources;
 use crate::shaping::{self, ResponseFormat, ShapingConfig};
 use crate::uploads::{UploadInput, UploadLimits, decode_upload};
 
 const LIST_TTL_MS: u64 = 60_000;
+const CONFIRMATION_KEY: &str = "confirm";
+const CONFIRMATION_TTL: Duration = Duration::from_secs(300);
+const DEFAULT_CONFIRMATION_CAPACITY: usize = 10_000;
+
+#[derive(Serialize, Deserialize)]
+struct ConfirmationState {
+    nonce: String,
+}
+
+#[derive(Default)]
+struct IssuedChallenges {
+    entries: Mutex<HashMap<String, Instant>>,
+}
+
+impl IssuedChallenges {
+    fn prune(entries: &mut HashMap<String, Instant>, now: Instant, ttl: Duration) {
+        entries.retain(|_, issued| now.saturating_duration_since(*issued) < ttl);
+    }
+
+    fn issue(&self, nonce: &str, ttl: Duration, capacity: usize) -> bool {
+        if nonce.is_empty() {
+            return false;
+        }
+        let now = Instant::now();
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        Self::prune(&mut entries, now, ttl);
+        if entries.len() >= capacity || entries.contains_key(nonce) {
+            return false;
+        }
+        entries.insert(nonce.to_owned(), now);
+        true
+    }
+
+    fn consume(&self, nonce: &str, ttl: Duration) -> bool {
+        if nonce.is_empty() {
+            return false;
+        }
+        let now = Instant::now();
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        Self::prune(&mut entries, now, ttl);
+        entries.remove(nonce).is_some()
+    }
+}
+
+fn new_confirmation_nonce() -> String {
+    let mut bytes = [0_u8; 16];
+    OsRng.fill_bytes(&mut bytes);
+    let mut nonce = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        nonce.push_str(&format!("{byte:02x}"));
+    }
+    nonce
+}
 
 const SUPPORTED_PROTOCOL_VERSIONS: [ProtocolVersion; 2] =
     [ProtocolVersion::V_2026_07_28, ProtocolVersion::V_2025_11_25];
@@ -34,6 +101,10 @@ pub struct RequestSettings {
     pub effective: Effective,
     pub org_id: Option<String>,
     pub authorization: Option<Secret>,
+    pub actor: String,
+    pub actor_kind: String,
+    pub platform_authority: bool,
+    pub url_toolsets: Option<std::collections::BTreeSet<crate::catalogue::spec::Toolset>>,
 }
 
 impl RequestSettings {
@@ -43,6 +114,10 @@ impl RequestSettings {
             effective,
             org_id: None,
             authorization: None,
+            actor: String::new(),
+            actor_kind: "admin_token".to_owned(),
+            platform_authority: false,
+            url_toolsets: None,
         }
     }
 
@@ -60,16 +135,59 @@ impl RequestSettings {
         self.authorization = Some(Secret::new(authorization.into()));
         self
     }
+
+    pub fn with_actor(mut self, actor: impl Into<String>) -> Self {
+        self.actor = actor.into();
+        self
+    }
+
+    pub fn with_actor_kind(mut self, kind: impl Into<String>) -> Self {
+        self.actor_kind = kind.into();
+        self
+    }
+
+    pub fn with_platform_authority(mut self, platform_authority: bool) -> Self {
+        self.platform_authority = platform_authority;
+        self
+    }
 }
 
 pub trait SettingsSource: Send + Sync {
     fn settings(&self) -> RequestSettings;
+
+    fn settings_for(&self, _context: &RequestContext<RoleServer>) -> RequestSettings {
+        self.settings()
+    }
+
+    fn resolve_org(&self, settings: &RequestSettings, _org_id: Option<&str>) -> RequestSettings {
+        settings.clone()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToolCallEvent {
+    pub tool: String,
+    pub actor_id: String,
+    pub actor_kind: String,
+    pub org_id: Option<String>,
+    pub client_name: Option<String>,
+    pub client_version: Option<String>,
+    pub outcome: &'static str,
+    pub http_status: Option<u16>,
+    pub duration_ms: u64,
+}
+
+pub trait ToolAudit: Send + Sync {
+    fn record(&self, event: &ToolCallEvent);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ServerLimits {
     pub shaping: ShapingConfig,
     pub max_upload_bytes: usize,
+    pub rate_limits: RateLimits,
+    pub confirmation_ttl: Duration,
+    pub confirmation_capacity: usize,
 }
 
 impl Default for ServerLimits {
@@ -77,8 +195,18 @@ impl Default for ServerLimits {
         Self {
             shaping: ShapingConfig::default(),
             max_upload_bytes: 10 * 1024 * 1024,
+            rate_limits: RateLimits::default(),
+            confirmation_ttl: CONFIRMATION_TTL,
+            confirmation_capacity: DEFAULT_CONFIRMATION_CAPACITY,
         }
     }
+}
+
+struct ConfirmationAudit<'a> {
+    settings: &'a RequestSettings,
+    tool: &'a str,
+    client: &'a Option<Implementation>,
+    started: Instant,
 }
 
 #[derive(Clone)]
@@ -87,6 +215,10 @@ pub struct McpServer {
     executor: Arc<dyn ApiExecutor>,
     settings: Arc<dyn SettingsSource>,
     limits: ServerLimits,
+    limiter: Arc<RateLimiter>,
+    audit: Option<Arc<dyn ToolAudit>>,
+    request_state: Option<Arc<RequestStateCodec>>,
+    challenges: Arc<IssuedChallenges>,
 }
 
 impl McpServer {
@@ -95,22 +227,228 @@ impl McpServer {
         executor: Arc<dyn ApiExecutor>,
         settings: Arc<dyn SettingsSource>,
     ) -> Self {
+        let limits = ServerLimits::default();
+        let limiter = Arc::new(RateLimiter::new(limits.rate_limits));
         Self {
             catalogue,
             executor,
             settings,
-            limits: ServerLimits::default(),
+            limits,
+            limiter,
+            audit: None,
+            request_state: None,
+            challenges: Arc::new(IssuedChallenges::default()),
         }
     }
 
     pub fn with_limits(mut self, limits: ServerLimits) -> Self {
+        self.limiter = Arc::new(RateLimiter::new(limits.rate_limits));
         self.limits = limits;
+        self
+    }
+
+    pub fn with_audit(mut self, audit: Arc<dyn ToolAudit>) -> Self {
+        self.audit = Some(audit);
+        self
+    }
+
+    pub fn with_request_state_codec(mut self, codec: Arc<RequestStateCodec>) -> Self {
+        self.request_state = Some(codec);
         self
     }
 
     pub fn catalogue(&self) -> &Catalogue {
         &self.catalogue
     }
+
+    fn confirmation_failure(
+        &self,
+        audit: &ConfirmationAudit<'_>,
+        outcome: &'static str,
+        http_status: u16,
+        message: &'static str,
+    ) -> CallToolResult {
+        self.emit_audit(
+            audit.settings,
+            audit.tool,
+            audit.client,
+            outcome,
+            Some(http_status),
+            audit.started,
+        );
+        shaping::tool_error(message)
+    }
+
+    fn validate_confirmation_continuation(
+        &self,
+        audit: &ConfirmationAudit<'_>,
+        arguments: &Map<String, Value>,
+        sealed: &str,
+        input_responses: Option<&InputResponses>,
+    ) -> Option<CallToolResult> {
+        let Some(codec) = self.request_state.as_ref() else {
+            return Some(self.confirmation_failure(
+                audit,
+                "confirmation_invalid",
+                403,
+                "confirmation state cannot be verified",
+            ));
+        };
+        let binding = confirmation_binding(audit.settings, audit.tool, arguments);
+        let nonce = codec
+            .open_with(sealed, binding.as_bytes())
+            .ok()
+            .and_then(|payload| serde_json::from_slice::<ConfirmationState>(&payload).ok())
+            .map(|state| state.nonce)
+            .filter(|nonce| !nonce.is_empty());
+        let Some(nonce) = nonce else {
+            return Some(self.confirmation_failure(
+                audit,
+                "confirmation_invalid",
+                403,
+                "confirmation state is invalid, tampered or expired",
+            ));
+        };
+        if !self
+            .challenges
+            .consume(&nonce, self.limits.confirmation_ttl)
+        {
+            return Some(self.confirmation_failure(
+                audit,
+                "confirmation_invalid",
+                403,
+                "confirmation state has already been used or is unavailable",
+            ));
+        }
+        let Some(response) = input_responses
+            .and_then(|responses| responses.get(CONFIRMATION_KEY))
+            .cloned()
+        else {
+            return Some(self.confirmation_failure(
+                audit,
+                "confirmation_invalid",
+                403,
+                "confirmation response is missing",
+            ));
+        };
+        let parsed: ElicitResult = match serde_json::from_value(response) {
+            Ok(parsed) => parsed,
+            Err(_) => {
+                return Some(self.confirmation_failure(
+                    audit,
+                    "confirmation_invalid",
+                    403,
+                    "confirmation response is malformed",
+                ));
+            }
+        };
+        match parsed.action {
+            ElicitationAction::Accept => {
+                let confirmed = matches!(
+                    parsed.content.as_ref(),
+                    Some(Value::Object(map))
+                        if map.get(CONFIRMATION_KEY) == Some(&Value::Bool(true))
+                );
+                if !confirmed {
+                    return Some(self.confirmation_failure(
+                        audit,
+                        "confirmation_invalid",
+                        403,
+                        "confirmation requires `confirm: true` in the form content",
+                    ));
+                }
+                None
+            }
+            _ => Some(self.confirmation_failure(
+                audit,
+                "confirmation_declined",
+                200,
+                "external action declined by the user",
+            )),
+        }
+    }
+
+    fn emit_audit(
+        &self,
+        settings: &RequestSettings,
+        tool: &str,
+        client: &Option<Implementation>,
+        outcome: &'static str,
+        http_status: Option<u16>,
+        started: Instant,
+    ) {
+        let Some(audit) = self.audit.as_ref() else {
+            return;
+        };
+        let event = ToolCallEvent {
+            tool: tool.to_owned(),
+            actor_id: settings.actor.clone(),
+            actor_kind: settings.actor_kind.clone(),
+            org_id: settings.org_id.clone(),
+            client_name: client.as_ref().map(|info| info.name.to_string()),
+            client_version: client.as_ref().map(|info| info.version.to_string()),
+            outcome,
+            http_status,
+            duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        };
+        audit.record(&event);
+    }
+}
+
+fn arguments_fingerprint(arguments: &Map<String, Value>) -> String {
+    let ordered: BTreeMap<&str, &Value> = arguments
+        .iter()
+        .map(|(name, value)| (name.as_str(), value))
+        .collect();
+    let canonical = serde_json::to_vec(&ordered).unwrap_or_default();
+    let digest = Sha256::digest(&canonical);
+    let mut hex = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        hex.push_str(&format!("{byte:02x}"));
+    }
+    hex
+}
+
+fn confirmation_binding(
+    settings: &RequestSettings,
+    tool: &str,
+    arguments: &Map<String, Value>,
+) -> String {
+    format!(
+        "mcp|actor={}|org={}|tool={}|args={}",
+        settings.actor,
+        settings.org_id.as_deref().unwrap_or_default(),
+        tool,
+        arguments_fingerprint(arguments)
+    )
+}
+
+fn rate_limited_result(exceeded: &RateLimitExceeded) -> CallToolResult {
+    let mut result = shaping::tool_error(exceeded.to_string());
+    result.structured_content = Some(json!({
+        "error": "rate_limit_exceeded",
+        "retry_after_seconds": exceeded.retry_after_seconds
+    }));
+    result
+}
+
+fn confirmation_request(message: String) -> InputRequest {
+    let requested_schema = ElicitationSchema::builder()
+        .required_bool_property("confirm", |schema| {
+            schema
+                .title("Confirm")
+                .description("Set to true to confirm the external action.")
+        })
+        .build()
+        .expect("elicitation schema with a required property");
+    let params = ElicitRequestParams::FormElicitationParams {
+        meta: None,
+        message,
+        requested_schema,
+    };
+    let mut request = ElicitRequest::new(params);
+    request.method = ElicitationCreateRequestMethod;
+    InputRequest::Elicitation(request)
 }
 
 fn build_tool(resolved: &ResolvedTool) -> Tool {
@@ -381,7 +719,10 @@ fn parse_response_format(args: &Map<String, Value>) -> Result<ResponseFormat, Mc
     match args.get("response_format") {
         None | Some(Value::Null) => Ok(ResponseFormat::Detailed),
         Some(Value::String(value)) => ResponseFormat::parse(value).ok_or_else(|| {
-            McpError::invalid_params(format!("invalid response_format: `{value}`"), None)
+            McpError::invalid_params(
+                "argument `response_format` must be `concise` or `detailed`",
+                None,
+            )
         }),
         Some(_) => Err(McpError::invalid_params(
             "argument `response_format` must be a string",
@@ -422,9 +763,9 @@ impl ServerHandler for McpServer {
     async fn list_tools(
         &self,
         _request: Option<PaginatedRequestParams>,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, McpError> {
-        let settings = self.settings.settings();
+        let settings = self.settings.settings_for(&context);
         let tools: Vec<Tool> =
             policy::allowed(&self.catalogue, &settings.effective, settings.enabled)
                 .into_iter()
@@ -438,41 +779,235 @@ impl ServerHandler for McpServer {
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
-        let settings = self.settings.settings();
+        let started = Instant::now();
+        let tool_name = request.name.to_string();
+        let client = context.client_info();
+        let base_settings = self.settings.settings_for(&context);
+        let arguments = request.arguments.clone().unwrap_or_default();
+        let explicit_org = match arguments.get("org_id") {
+            Some(Value::String(value)) => Some(value.clone()),
+            _ => None,
+        };
+        let settings = if base_settings.platform_authority {
+            self.settings
+                .resolve_org(&base_settings, explicit_org.as_deref())
+        } else {
+            base_settings
+        };
         let Some(resolved) = self.catalogue.get(&request.name) else {
-            return Err(McpError::invalid_params(
-                format!("unknown tool: {}", request.name),
+            self.emit_audit(
+                &settings,
+                &tool_name,
+                &client,
+                "unknown_tool",
                 None,
-            ));
+                started,
+            );
+            return Err(McpError::invalid_params("unknown tool", None));
         };
         if let Err(denial) =
             policy::check_tool(&resolved.spec, &settings.effective, settings.enabled)
         {
+            let outcome = match &denial {
+                Denial::OrgDisabled => "org_disabled",
+                Denial::ToolsetDisabled(_) => "toolset_disabled",
+                Denial::InsufficientScope(_) => "insufficient_scope",
+            };
+            self.emit_audit(&settings, &tool_name, &client, outcome, Some(403), started);
             return Ok(denial_result(&denial).into());
         }
-        let default_arguments = Map::new();
-        let arguments = request.arguments.as_ref().unwrap_or(&default_arguments);
-        let format = parse_response_format(arguments)?;
-        let api_request = build_api_request(&resolved.spec, arguments, &settings, &self.limits)?;
+        let write = resolved.spec.effect.is_write();
+        let actor_key = if settings.actor.is_empty() {
+            settings.org_id.clone().unwrap_or_default()
+        } else {
+            settings.actor.clone()
+        };
+        let org_key = settings.org_id.clone().unwrap_or_default();
+        if let Err(exceeded) = self.limiter.check(&actor_key, &org_key, write) {
+            self.emit_audit(
+                &settings,
+                &tool_name,
+                &client,
+                "rate_limited",
+                Some(429),
+                started,
+            );
+            return Ok(rate_limited_result(&exceeded).into());
+        }
+        let format = match parse_response_format(&arguments) {
+            Ok(format) => format,
+            Err(error) => {
+                self.emit_audit(
+                    &settings,
+                    &tool_name,
+                    &client,
+                    "invalid_params",
+                    None,
+                    started,
+                );
+                return Err(error);
+            }
+        };
+        let api_request =
+            match build_api_request(&resolved.spec, &arguments, &settings, &self.limits) {
+                Ok(request) => request,
+                Err(error) => {
+                    self.emit_audit(
+                        &settings,
+                        &tool_name,
+                        &client,
+                        "invalid_params",
+                        None,
+                        started,
+                    );
+                    return Err(error);
+                }
+            };
+        let is_external = resolved.spec.effect == crate::catalogue::spec::Effect::External;
+        let confirmation_audit = ConfirmationAudit {
+            settings: &settings,
+            tool: &tool_name,
+            client: &client,
+            started,
+        };
+        let client_can_elicit = context
+            .protocol_version()
+            .is_some_and(|version| version.as_str() >= ProtocolVersion::V_2026_07_28.as_str())
+            && context
+                .client_capabilities()
+                .and_then(|capabilities| capabilities.elicitation)
+                .is_some_and(|capability| capability.supports_form());
+        if !is_external {
+            if request.request_state.is_some() || request.input_responses.is_some() {
+                let result = self.confirmation_failure(
+                    &confirmation_audit,
+                    "confirmation_invalid",
+                    403,
+                    "confirmation fields are not expected for this tool",
+                );
+                return Ok(result.into());
+            }
+        } else if let Some(sealed) = request.request_state.as_deref() {
+            if let Some(result) = self.validate_confirmation_continuation(
+                &confirmation_audit,
+                &arguments,
+                sealed,
+                request.input_responses.as_ref(),
+            ) {
+                return Ok(result.into());
+            }
+        } else {
+            if request.input_responses.is_some() {
+                let result = self.confirmation_failure(
+                    &confirmation_audit,
+                    "confirmation_invalid",
+                    403,
+                    "confirmation response arrived without a confirmation state",
+                );
+                return Ok(result.into());
+            }
+            match policy::confirmation(&resolved.spec, &settings.effective, client_can_elicit) {
+                ConfirmationDecision::Refuse => {
+                    let result = self.confirmation_failure(
+                        &confirmation_audit,
+                        "confirmation_required",
+                        403,
+                        "this external action requires confirmation from a client that supports elicitation",
+                    );
+                    return Ok(result.into());
+                }
+                ConfirmationDecision::Elicit => {
+                    let Some(codec) = self.request_state.as_ref() else {
+                        let result = self.confirmation_failure(
+                            &confirmation_audit,
+                            "confirmation_required",
+                            403,
+                            "confirmation is unavailable on this server",
+                        );
+                        return Ok(result.into());
+                    };
+                    let binding = confirmation_binding(&settings, &tool_name, &arguments);
+                    let nonce = new_confirmation_nonce();
+                    if !self.challenges.issue(
+                        &nonce,
+                        self.limits.confirmation_ttl,
+                        self.limits.confirmation_capacity,
+                    ) {
+                        let result = self.confirmation_failure(
+                            &confirmation_audit,
+                            "confirmation_unavailable",
+                            503,
+                            "confirmation capacity reached; try again later",
+                        );
+                        return Ok(result.into());
+                    }
+                    let state = ConfirmationState { nonce };
+                    let payload =
+                        serde_json::to_vec(&state).expect("confirmation state serializes to JSON");
+                    let options = SealOptions::new()
+                        .associated_data(binding.as_bytes())
+                        .ttl(self.limits.confirmation_ttl);
+                    let sealed = codec.seal_with(&payload, &options);
+                    let message = format!(
+                        "Confirm external action `{}`: {}",
+                        resolved.spec.title, resolved.spec.description
+                    );
+                    let mut requests = InputRequests::new();
+                    requests.insert(CONFIRMATION_KEY.to_string(), confirmation_request(message));
+                    self.emit_audit(
+                        &settings,
+                        &tool_name,
+                        &client,
+                        "confirmation_required",
+                        Some(200),
+                        started,
+                    );
+                    return Ok(InputRequiredResult::new(Some(requests), Some(sealed)).into());
+                }
+                ConfirmationDecision::NotRequired => {}
+            }
+        }
         let response = match self.executor.call(api_request).await {
             Ok(response) => response,
             Err(error) => {
+                self.emit_audit(
+                    &settings,
+                    &tool_name,
+                    &client,
+                    "transport_error",
+                    None,
+                    started,
+                );
                 return Ok(shaping::tool_error(format!("tool execution failed: {error}")).into());
             }
         };
+        let status = response.status;
+        let outcome = if response.is_success() {
+            "success"
+        } else {
+            "error"
+        };
         let result =
             shaping::shape_response(&resolved.spec, &response, format, &self.limits.shaping);
+        self.emit_audit(
+            &settings,
+            &tool_name,
+            &client,
+            outcome,
+            Some(status),
+            started,
+        );
         Ok(result.into())
     }
 
     async fn list_resources(
         &self,
         _request: Option<PaginatedRequestParams>,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ListResourcesResult, McpError> {
-        let settings = self.settings.settings();
+        let settings = self.settings.settings_for(&context);
         let items = if settings.enabled {
             resources::list()
         } else {
@@ -486,9 +1021,9 @@ impl ServerHandler for McpServer {
     async fn list_resource_templates(
         &self,
         _request: Option<PaginatedRequestParams>,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ListResourceTemplatesResult, McpError> {
-        let settings = self.settings.settings();
+        let settings = self.settings.settings_for(&context);
         let items = if settings.enabled {
             resources::templates()
         } else {
@@ -510,9 +1045,9 @@ impl ServerHandler for McpServer {
     async fn list_prompts(
         &self,
         _request: Option<PaginatedRequestParams>,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ListPromptsResult, McpError> {
-        let settings = self.settings.settings();
+        let settings = self.settings.settings_for(&context);
         let items = if settings.enabled {
             prompts::list()
         } else {

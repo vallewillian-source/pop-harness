@@ -108,6 +108,14 @@ Each error says where it came from (the file or the variable) and which key is i
 | `media.s3.path_style` | `true` | path-style addressing (MinIO and most S3-compatible stores) | ARQ-02 |
 | `media.s3.access_key_env` | `POPH_MEDIA_S3_ACCESS_KEY` | name of an environment variable (not the key) | ARQ-02 |
 | `media.s3.secret_key_env` | `POPH_MEDIA_S3_SECRET_KEY` | name of an environment variable (not the secret) | ARQ-02 |
+| `mcp.enabled` | `true` | mounts `POST /mcp` when true; `false` answers `404` on `POST /mcp` and keeps the protected resource metadata routes available | D13 |
+| `mcp.public_base_url` | empty | absolute `http(s)` base URL without user information, query or fragment; when set it is authoritative for the PRM `resource`, the `WWW-Authenticate` challenge and the trusted origin. Empty: URLs use the validated `Host` only when its host is trusted (`127.0.0.1`, `localhost`, `[::1]`, or a host of `mcp.allowed_origins`); `X-Forwarded-*` headers are never trusted | R4 |
+| `mcp.allowed_origins` | `[]` | browser origins allowed on `/mcp` besides the trusted origin (`public_base_url` when set, otherwise the trusted `Host`); each entry is an `http(s)` origin (`scheme://host[:port]`) and its host is also accepted as `Host`. A syntactically valid untrusted `Host` answers `403` and a malformed `Host` answers `400` on `POST`/`GET`/`DELETE /mcp` and both protected-resource metadata routes | R4 |
+| `mcp.rate_limit_per_minute` | `120` | per-(actor, organization) token bucket for every tool call; 1 to 100000 | D12 |
+| `mcp.write_rate_limit_per_minute` | `30` | per-(actor, organization) token bucket for write, destructive and external tool calls; 1 to 100000 | D12 |
+| `mcp.max_result_chars` | `24000` | text result truncation limit in characters; 1024 to 10000000 | D10 |
+| `mcp.max_inline_bytes` | `1048576` | largest binary result inlined in a tool result, in bytes; 1024 to 104857600 | D10 |
+| `mcp.max_upload_bytes` | `10485760` | largest base64 upload accepted by a tool, in bytes; 1024 to 104857600 and never above `media.max_file_bytes` | E18 |
 
 An agent chooses a named provider with its `provider` field (`--provider` in the CLI, `provider` in the API);
 empty, `openai_compativel` or `antigravity2api` use the `[llm]` default. The provider contract, both ways of
@@ -500,6 +508,16 @@ An empty variable overrides nothing.
 | `POPH_AUTO_CLOSE_INTERVAL_MINUTES` | `auto_close.interval_minutes` |
 | `POPH_AUTO_CLOSE_INACTIVITY_MINUTES` | `auto_close.inactivity_minutes` |
 | `POPH_AUTO_CLOSE_MAX_PER_CYCLE` | `auto_close.max_per_cycle` |
+| `POPH_MCP_ENABLED` | `mcp.enabled` (`true` or `false`) |
+| `POPH_MCP_PUBLIC_BASE_URL` | `mcp.public_base_url` |
+| `POPH_MCP_RATE_LIMIT_PER_MINUTE` | `mcp.rate_limit_per_minute` |
+| `POPH_MCP_WRITE_RATE_LIMIT_PER_MINUTE` | `mcp.write_rate_limit_per_minute` |
+| `POPH_MCP_MAX_RESULT_CHARS` | `mcp.max_result_chars` |
+| `POPH_MCP_MAX_INLINE_BYTES` | `mcp.max_inline_bytes` |
+| `POPH_MCP_MAX_UPLOAD_BYTES` | `mcp.max_upload_bytes` |
+
+`mcp.allowed_origins` has no environment variable: it is a TOML list. `poph doctor` reports whether the MCP
+endpoint is enabled.
 
 `POPH_CLUSTER` is not a field of `poph.toml`: it points to the path of the `cluster.toml` for routing between
 instances (default: `cluster.toml` in the same directory as `poph.toml`). Format and rules in `docs/concepts/cluster.md`.

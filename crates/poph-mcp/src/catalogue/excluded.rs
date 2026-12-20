@@ -246,3 +246,7 @@ pub fn is_excluded(method: &str, path: &str) -> Option<&'static str> {
 pub fn count() -> usize {
     EXCLUSIONS.len()
 }
+
+pub fn is_folded(method: &str, path: &str) -> bool {
+    method.eq_ignore_ascii_case("GET") && path == "/healthz"
+}

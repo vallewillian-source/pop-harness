@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 argon2 = "0.5"
+async-trait = "0.1"
 axum = { version = "0.8", features = ["macros", "multipart"] }
 base64 = "0.22"
 jsonwebtoken = { version = "9.3", default-features = false }
@@ -20,18 +21,21 @@ poph-plugins = { path = "../poph-plugins" }
 poph-matrix = { path = "../poph-matrix" }
 poph-media = { path = "../poph-media" }
 poph-flows = { path = "../poph-flows" }
+poph-mcp = { path = "../poph-mcp" }
 poph-rag = { path = "../poph-rag" }
 poph-retention = { path = "../poph-retention" }
 rand_core = { version = "0.6", features = ["getrandom"] }
 ring = "0.17"
 poph-types = { path = "../poph-types" }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
+rmcp.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 toml.workspace = true
 futures = "0.3"
 tokio = { version = "1.54", features = ["rt-multi-thread", "net", "macros", "signal", "time", "sync"] }
+tower = { version = "0.5", features = ["util"] }
 tracing.workspace = true
 unicode-properties = "0.1"
 unicode-segmentation = "1.13"
@@ -42,6 +46,7 @@ uuid.workspace = true
 tokio = { version = "1.54", features = ["test-util"] }
 poph-jev = { path = "../poph-jev" }
 poph-core = { path = "../poph-core" }
+rmcp = { workspace = true, features = ["client", "reqwest", "transport-streamable-http-client-reqwest"] }
 rusqlite.workspace = true
 tracing-subscriber = { version = "0.3", features = ["fmt"] }
 oas3 = "0.22"

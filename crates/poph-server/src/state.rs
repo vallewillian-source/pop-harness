@@ -101,6 +101,7 @@ pub struct ServerState {
     avatar_cdn_base: Option<Arc<str>>,
     pub(crate) instance_name_lock: Arc<tokio::sync::Mutex<()>>,
     pub(crate) whatsapp_mutation_lock: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) mcp_cache: Arc<crate::mcp::settings::SettingsCache>,
 }
 
 pub const RESERVATION_TTL: Duration = Duration::from_secs(30 * 60);
@@ -320,6 +321,7 @@ impl ServerState {
             reaction_locks: Arc::new(Mutex::new(HashMap::new())),
             avatar_sync,
             avatar_cdn_base: None,
+            mcp_cache: Arc::new(crate::mcp::settings::SettingsCache::new()),
         };
         if media_check.is_s3() {
             spawn_media_check(media_check);
@@ -329,6 +331,14 @@ impl ServerState {
 
     pub fn media(&self) -> MediaStore {
         self.media.clone()
+    }
+
+    pub(crate) fn mcp_settings_cache(&self) -> &Arc<crate::mcp::settings::SettingsCache> {
+        &self.mcp_cache
+    }
+
+    pub fn invalidate_mcp_settings(&self, org: OrgId) {
+        self.mcp_cache.invalidate(org);
     }
 
     pub fn media_limit(&self) -> u64 {

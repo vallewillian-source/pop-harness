@@ -107,3 +107,13 @@ interval_minutes = 20
 inactivity_minutes = 60
 max_per_cycle = 500
 channels = ["whatsapp"]
+
+[mcp]
+enabled = true
+public_base_url = ""
+allowed_origins = []
+rate_limit_per_minute = 120
+write_rate_limit_per_minute = 30
+max_result_chars = 24000
+max_inline_bytes = 1048576
+max_upload_bytes = 10485760
