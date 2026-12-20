@@ -66,6 +66,8 @@ pub enum CatalogueError {
         #[source]
         source: SchemaError,
     },
+    #[error("tool `{tool}` maps disallowed HTTP header `{header}`; only `If-Match` is allowed")]
+    DisallowedHeader { tool: String, header: String },
 }
 
 #[derive(Clone, Debug)]
@@ -139,27 +141,37 @@ impl Catalogue {
             if !names.insert(spec.name.clone()) {
                 return Err(CatalogueError::DuplicateToolName(spec.name));
             }
+            for header in &spec.args.headers {
+                if !header.header.eq_ignore_ascii_case("If-Match") {
+                    return Err(CatalogueError::DisallowedHeader {
+                        tool: spec.name.clone(),
+                        header: header.header.clone(),
+                    });
+                }
+            }
             let method = spec.method.as_str().to_ascii_uppercase();
-            if let Some(reason) = excluded::is_excluded(&method, &spec.path_template)
-                && !excluded::is_folded(&method, &spec.path_template)
-            {
-                return Err(CatalogueError::ExcludedOperation {
-                    tool: spec.name,
-                    method,
-                    path: spec.path_template,
-                    reason: reason.to_string(),
-                });
+            for template in spec.path_templates() {
+                if let Some(reason) = excluded::is_excluded(&method, template)
+                    && !excluded::is_folded(&method, template)
+                {
+                    return Err(CatalogueError::ExcludedOperation {
+                        tool: spec.name.clone(),
+                        method: method.clone(),
+                        path: template.to_string(),
+                        reason: reason.to_string(),
+                    });
+                }
+                let operation_key = (method.clone(), template.to_string());
+                if let Some(first) = operations.get(&operation_key) {
+                    return Err(CatalogueError::DuplicateOperation {
+                        method: method.clone(),
+                        path: template.to_string(),
+                        first: first.clone(),
+                        second: spec.name.clone(),
+                    });
+                }
+                operations.insert(operation_key, spec.name.clone());
             }
-            let operation_key = (method.clone(), spec.path_template.clone());
-            if let Some(first) = operations.get(&operation_key) {
-                return Err(CatalogueError::DuplicateOperation {
-                    method,
-                    path: spec.path_template,
-                    first: first.clone(),
-                    second: spec.name,
-                });
-            }
-            operations.insert(operation_key, spec.name.clone());
             for folded in &spec.folded_operations {
                 let folded_method = folded.method.as_str().to_ascii_uppercase();
                 if let Some(reason) = excluded::is_excluded(&folded_method, &folded.path_template)
@@ -183,10 +195,15 @@ impl Catalogue {
                 }
                 operations.insert(folded_key, spec.name.clone());
             }
-            let mut input_schema = schema::derive_input_schema(
+            let mut input_schema = schema::derive_input_schema_with_args(
                 openapi,
                 &spec.method,
                 &spec.path_template,
+                schema::InputArgs {
+                    headers: &spec.args.headers,
+                    path_variants: &spec.path_variants,
+                    body_args: &spec.args.body_args,
+                },
                 spec.supports_response_format(),
                 &settings.schema,
             )
@@ -255,5 +272,30 @@ impl Catalogue {
         for tool in &mut self.tools {
             tool.spec.min_level = resolve(&tool.spec);
         }
+    }
+
+    pub fn covered_operations(&self) -> Vec<(String, String)> {
+        self.tools
+            .iter()
+            .flat_map(|tool| {
+                let mut operations: Vec<(String, String)> = tool
+                    .spec
+                    .path_templates()
+                    .map(|template| {
+                        (
+                            tool.spec.method.as_str().to_ascii_uppercase(),
+                            template.to_string(),
+                        )
+                    })
+                    .collect();
+                operations.extend(tool.spec.folded_operations.iter().map(|folded| {
+                    (
+                        folded.method.as_str().to_ascii_uppercase(),
+                        folded.path_template.clone(),
+                    )
+                }));
+                operations
+            })
+            .collect()
     }
 }

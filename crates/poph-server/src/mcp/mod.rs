@@ -33,7 +33,9 @@ fn required_level_for_tool(spec: &ToolSpec) -> Level {
         Toolset::Access => Some(Level::Admin),
         _ => None,
     };
-    floor.map_or(authority, |floor| floor.max(authority))
+    let computed = floor.map_or(authority, |floor| floor.max(authority));
+    spec.min_level
+        .map_or(computed, |minimum| computed.max(minimum))
 }
 
 pub fn build_catalogue(_state: &ServerState) -> Result<Catalogue, String> {

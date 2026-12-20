@@ -46,6 +46,11 @@ impl ApiRequest {
         self
     }
 
+    pub fn with_headers(mut self, headers: Vec<(String, String)>) -> Self {
+        self.headers = headers;
+        self
+    }
+
     pub fn with_body(mut self, body: ApiBody) -> Self {
         self.body = body;
         self
