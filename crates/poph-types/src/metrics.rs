@@ -493,6 +493,8 @@ pub struct EvolutionOperationMetrics {
     pub send_text: Counter,
     pub send_reaction: Counter,
     pub find_reactions: Counter,
+    pub find_messages: Counter,
+    pub disable_webhook: Counter,
     pub send_attachment: Counter,
     pub send_presence: Counter,
     pub download_attachment: Counter,
@@ -611,6 +613,14 @@ impl EvolutionOperationMetrics {
             find_reactions: registration.counter(
                 "poph_calls_evolution_find_reactions_total",
                 "Evolution calls for find_reactions.",
+            )?,
+            find_messages: registration.counter(
+                "poph_calls_evolution_find_messages_total",
+                "Evolution calls for find_messages.",
+            )?,
+            disable_webhook: registration.counter(
+                "poph_calls_evolution_disable_webhook_total",
+                "Evolution calls for disable_webhook.",
             )?,
             send_attachment: registration.counter(
                 "poph_calls_evolution_send_attachment_total",

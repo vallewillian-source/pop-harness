@@ -11,7 +11,8 @@ pub use avatar::{
 };
 pub use client::{
     ATTACHMENT_CAP, ConfigEvolution, DEFAULT_BODY_CAP, DownloadedAttachment, EvolutionClient,
-    Pairing, REACTION_PAGE_SIZE, ReactionKey, ReactionPage, ReactionSent,
+    MESSAGE_PAGE_SIZE, MessagePage, Pairing, REACTION_PAGE_SIZE, ReactionKey, ReactionPage,
+    ReactionSent,
 };
 pub use error::EvolutionError;
 pub use integration::{AttachmentSource, ChannelConfig, DiskBlobs, WhatsAppEvolution};
