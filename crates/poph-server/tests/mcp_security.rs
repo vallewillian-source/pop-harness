@@ -559,8 +559,8 @@ async fn org_isolation_through_mcp_returns_the_api_403_without_leaking() {
 #[tokio::test]
 async fn rate_limit_hit_returns_retry_after_and_refills() {
     let scenario = start_security_scenario("rate-limit", |config, _| {
-        config.mcp.rate_limit_per_minute = 60;
-        config.mcp.write_rate_limit_per_minute = 60;
+        config.mcp.rate_limit_per_minute = 12;
+        config.mcp.write_rate_limit_per_minute = 12;
     })
     .await;
     let org = scenario.org("rate-org");
@@ -568,7 +568,7 @@ async fn rate_limit_hit_returns_retry_after_and_refills() {
     let token = scenario.token(Some(org), "rate-read", Some(Level::Read), Audience::Mcp);
     let client = connect_plain(&scenario.mcp_url(None), &token).await;
 
-    for _ in 0..60 {
+    for _ in 0..12 {
         let ok = client
             .call_tool(CallToolRequestParams::new("test_status"))
             .await
@@ -595,7 +595,10 @@ async fn rate_limit_hit_returns_retry_after_and_refills() {
         text_of(&limited)
     );
 
-    tokio::time::sleep(Duration::from_millis(1_200)).await;
+    tokio::time::sleep(Duration::from_millis(
+        retry_after.saturating_mul(1_000).saturating_add(500),
+    ))
+    .await;
     let recovered = client
         .call_tool(CallToolRequestParams::new("test_status"))
         .await
