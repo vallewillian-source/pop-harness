@@ -197,6 +197,8 @@ describe("console shell department invites", () => {
         await waitFor(() =>
             expect(screen.queryByRole("button", { name: "Reception" })).not.toBeInTheDocument(),
         );
-        expect(screen.queryByRole("link", { name: /^Reception/ })).not.toBeInTheDocument();
+        const normalRow = await screen.findByRole("link", { name: /^Reception/ });
+        expect(normalRow).toHaveAttribute("href", "/orgs/org_1/inbox?department=dep_reception");
+        expect(normalRow).not.toHaveTextContent("Invite");
     });
 });

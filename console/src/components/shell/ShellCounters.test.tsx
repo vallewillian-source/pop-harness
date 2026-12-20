@@ -160,14 +160,18 @@ afterEach(() => {
 });
 
 describe("console shell department counters", () => {
-    it("renders only the departments returned by the scoped counter", async () => {
+    it("renders the structure departments in the rail and keeps the counter for the one with counts", async () => {
         prepareSession();
         server().install();
 
         render(tree("/orgs/org_1/inbox"));
 
-        expect(await screen.findByRole("link", { name: /^Reception/ })).toHaveTextContent("2");
-        expect(screen.queryByRole("link", { name: /^Sales/ })).not.toBeInTheDocument();
+        const reception = await screen.findByRole("link", { name: /^Reception/ });
+        await waitFor(() => expect(reception).toHaveTextContent("2"));
+        const sales = await screen.findByRole("link", { name: /^Sales/ });
+        expect(sales).toHaveAttribute("href", "/orgs/org_1/inbox?department=dep_sales");
+        expect(sales.querySelector(".poph-navrail__count")).toBeNull();
+        expect(sales.querySelector(".poph-navrail__activity")).toBeNull();
         expect(screen.getByText("DEPARTMENTS")).toBeInTheDocument();
     });
 
@@ -188,8 +192,10 @@ describe("console shell department counters", () => {
         render(tree("/orgs/org_1/inbox"));
 
         const reception = await screen.findByRole("link", { name: /^Reception/ });
+        await waitFor(() =>
+            expect(reception.querySelector(".poph-navrail__activity")).not.toBeNull(),
+        );
         expect(reception.querySelector(".poph-navrail__count")).toBeNull();
-        expect(reception.querySelector(".poph-navrail__activity")).not.toBeNull();
     });
 
     it("refreshes the counters when the feed reports a new message", async () => {
