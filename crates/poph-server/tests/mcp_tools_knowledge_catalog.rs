@@ -214,7 +214,7 @@ async fn knowledge_crud_parity_levels_and_fencing() {
     );
     let created_text = result_text(&created);
     assert!(
-        created_text.contains(&format!("<untrusted-data field=\\\"name\\\">")),
+        created_text.contains("<untrusted-data field=\\\"name\\\">"),
         "{created_text}"
     );
     assert!(created_text.contains(GROUP_SENTINEL), "{created_text}");
@@ -250,7 +250,7 @@ async fn knowledge_crud_parity_levels_and_fencing() {
     assert!(structured(&listed)["items"][0]["created_at"].is_number());
     let listed_text = result_text(&listed);
     assert!(
-        listed_text.contains(&format!("<untrusted-data field=\\\"description\\\">")),
+        listed_text.contains("<untrusted-data field=\\\"description\\\">"),
         "{listed_text}"
     );
 
@@ -271,7 +271,7 @@ async fn knowledge_crud_parity_levels_and_fencing() {
         "{concise}"
     );
     assert!(
-        result_text(&concise).contains(&format!("<untrusted-data field=\\\"name\\\">")),
+        result_text(&concise).contains("<untrusted-data field=\\\"name\\\">"),
         "{}",
         result_text(&concise)
     );
@@ -321,11 +321,11 @@ async fn knowledge_crud_parity_levels_and_fencing() {
     );
     let item_text = result_text(&item_created);
     assert!(
-        item_text.contains(&format!("<untrusted-data field=\\\"content\\\">")),
+        item_text.contains("<untrusted-data field=\\\"content\\\">"),
         "{item_text}"
     );
     assert!(
-        item_text.contains(&format!("<untrusted-data field=\\\"title\\\">")),
+        item_text.contains("<untrusted-data field=\\\"title\\\">"),
         "{item_text}"
     );
 
@@ -367,7 +367,7 @@ async fn knowledge_crud_parity_levels_and_fencing() {
     assert!(structured(&item_concise).get("updated_at").is_none());
     let concise_text = result_text(&item_concise);
     assert!(
-        concise_text.contains(&format!("<untrusted-data field=\\\"content\\\">")),
+        concise_text.contains("<untrusted-data field=\\\"content\\\">"),
         "{concise_text}"
     );
     assert!(concise_text.contains(ITEM_SENTINEL), "{concise_text}");
@@ -524,7 +524,7 @@ async fn catalog_crud_parity_levels_and_fencing() {
         .to_owned();
     let category_text = result_text(&category);
     assert!(
-        category_text.contains(&format!("<untrusted-data field=\\\"name\\\">")),
+        category_text.contains("<untrusted-data field=\\\"name\\\">"),
         "{category_text}"
     );
     assert!(structured(&category)["name"] == json!(format!("Services {CATEGORY_SENTINEL}")));
@@ -573,8 +573,7 @@ async fn catalog_crud_parity_levels_and_fencing() {
     .await;
     assert!(structured(&category_concise).get("created_at").is_none());
     assert!(
-        result_text(&category_concise)
-            .contains(&format!("<untrusted-data field=\\\"description\\\">")),
+        result_text(&category_concise).contains("<untrusted-data field=\\\"description\\\">"),
         "{}",
         result_text(&category_concise)
     );
@@ -656,11 +655,11 @@ async fn catalog_crud_parity_levels_and_fencing() {
     assert_eq!(structured(&product)["price_cents"], json!(19900));
     let product_text = result_text(&product);
     assert!(
-        product_text.contains(&format!("<untrusted-data field=\\\"name\\\">")),
+        product_text.contains("<untrusted-data field=\\\"name\\\">"),
         "{product_text}"
     );
     assert!(
-        product_text.contains(&format!("<untrusted-data field=\\\"includes\\\">")),
+        product_text.contains("<untrusted-data field=\\\"includes\\\">"),
         "{product_text}"
     );
     assert!(structured(&product)["name"] == json!(format!("Deep clean {PRODUCT_SENTINEL}")));
@@ -695,7 +694,7 @@ async fn catalog_crud_parity_levels_and_fencing() {
     .await;
     assert!(structured(&product_get).get("updated_at").is_none());
     assert!(
-        result_text(&product_get).contains(&format!("<untrusted-data field=\\\"description\\\">")),
+        result_text(&product_get).contains("<untrusted-data field=\\\"description\\\">"),
         "{}",
         result_text(&product_get)
     );
