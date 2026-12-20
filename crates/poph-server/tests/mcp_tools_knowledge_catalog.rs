@@ -573,7 +573,8 @@ async fn catalog_crud_parity_levels_and_fencing() {
     .await;
     assert!(structured(&category_concise).get("created_at").is_none());
     assert!(
-        result_text(&category_concise).contains(&format!("<untrusted-data field=\\\"description\\\">")),
+        result_text(&category_concise)
+            .contains(&format!("<untrusted-data field=\\\"description\\\">")),
         "{}",
         result_text(&category_concise)
     );
