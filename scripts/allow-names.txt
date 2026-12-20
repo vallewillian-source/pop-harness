@@ -206,7 +206,7 @@ name	ActionData	published openapi schema: ActionData
 name	actions	published route: actions
 name	active	published cli flag: active
 name	active_flow_nodes	published json field: active_flow_nodes
-name	activity	published json field: activity
+name	activity	published route: activity
 name	actor	published json field: actor
 name	actor_id	published column: actor_id
 name	actor_ids	published json field: actor_ids
@@ -539,6 +539,7 @@ name	document	published json field: document
 name	download_hosts	published toml key: download_hosts
 name	draft_source	published column: draft_source
 name	dry	published cli flag: dry
+name	duration_ms	published json field: duration_ms
 name	eco	published binary: eco
 name	edit	published json field: edit
 name	edits	published json field: edits
@@ -556,6 +557,7 @@ name	end_column	published json field: end_column
 name	end_line	published json field: end_line
 name	end_reason	published column: end_reason
 name	endpoint	published column: endpoint
+name	endpoint_url	published json field: endpoint_url
 name	ends_service	published json field: ends_service
 name	engine_turn_id	published column: engine_turn_id
 name	entered_at	published column: entered_at
@@ -607,6 +609,7 @@ name	files_show	published operation id: files_show
 name	fingerprint	published column: fingerprint
 name	finished_at	published column: finished_at
 name	fixture	published binary: fixture
+name	flags	published json field: flags
 name	float	flow language word, frozen by P6
 name	flow	flow language word, frozen by P6
 name	flow_effects	published table: flow_effects
@@ -704,11 +707,13 @@ name	handoff_department	published json field: handoff_department
 name	HandoffCapabilityJson	published openapi schema: HandoffCapabilityJson
 name	harness	published json field: harness
 name	has_secret	published json field: has_secret
+name	head	published json field: head
 name	HealthJson	published openapi schema: HealthJson
 name	healthz	published route: healthz
 name	height	published column: height
 name	help	published json field: help
 name	history	published operation id: history
+name	http_status	published json field: http_status
 name	human_handoff_department_id	published column: human_handoff_department_id
 name	human_handoff_enabled	published column: human_handoff_enabled
 name	HumanMessageBody	published openapi schema: HumanMessageBody
@@ -729,6 +734,7 @@ name	index	published json field: index
 name	input_tokens	published column: input_tokens
 name	install	published cli command: install
 name	instance	published json field: instance
+name	instance_enabled	published json field: instance_enabled
 name	instance_id	published json field: instance_id
 name	InstanceStatusJson	published openapi schema: InstanceStatusJson
 name	instructions	published route: instructions
@@ -848,6 +854,7 @@ name	k	published cli flag: k
 name	kb	published cli command: kb
 name	key	published column: key
 name	key_env	published toml key: key_env
+name	key_label	published json field: key_label
 name	kind	published column: kind
 name	knowledge	published route: knowledge
 name	knowledge_create	published operation id: knowledge_create
@@ -879,7 +886,7 @@ name	len	flow language word, frozen by P6
 name	less	flow language word, frozen by P6
 name	level	published cli flag: level
 name	limit	published json field: limit
-name	limits	published toml key: limits
+name	limits	published json field: limits
 name	line	published json field: line
 name	link	published cli command: link
 name	links	published json field: links
@@ -891,6 +898,7 @@ name	ListJson_FlowRunEffect	published openapi schema: ListJson_FlowRunEffect
 name	ListJson_FlowRunEvent	published openapi schema: ListJson_FlowRunEvent
 name	ListJson_FlowRunSummary	published openapi schema: ListJson_FlowRunSummary
 name	ListJson_IntegrationJson	published openapi schema: ListJson_IntegrationJson
+name	ListJson_McpActivityJson	published openapi schema: ListJson_McpActivityJson
 name	ListJson_OrgJson	published openapi schema: ListJson_OrgJson
 name	ListJson_TokenJson	published openapi schema: ListJson_TokenJson
 name	ListJson_Value	published openapi schema: ListJson_Value
@@ -948,8 +956,16 @@ name	max_text_bytes	published toml key: max_text_bytes
 name	max_tool_calls	published json field: max_tool_calls
 name	max_tool_calls_per_message	published column: max_tool_calls_per_message
 name	max_tool_rounds	published column: max_tool_rounds
-name	max_upload_bytes	published toml key: max_upload_bytes
-name	mcp	published toml key: mcp
+name	max_upload_bytes	published json field: max_upload_bytes
+name	mcp	published route: mcp
+name	mcp_settings_activity	published operation id: mcp_settings_activity
+name	mcp_settings_show	published operation id: mcp_settings_show
+name	mcp_settings_update	published operation id: mcp_settings_update
+name	McpActivityJson	published openapi schema: McpActivityJson
+name	McpLimitsJson	published openapi schema: McpLimitsJson
+name	McpSettingsJson	published openapi schema: McpSettingsJson
+name	McpToolsetInput	published openapi schema: McpToolsetInput
+name	McpToolsetJson	published openapi schema: McpToolsetJson
 name	media	published toml key: media
 name	members	published route: members
 name	members_list	published operation id: members_list
@@ -1031,6 +1047,7 @@ name	order	published column: order
 name	org	published cli command: org
 name	org_capabilities	published operation id: org_capabilities
 name	org_events	published table: org_events
+name	org_events_page	published operation id: org_events_page
 name	org_id	published column: org_id
 name	org_integrations_create	published operation id: org_integrations_create
 name	org_integrations_delete	published operation id: org_integrations_delete
@@ -1041,6 +1058,8 @@ name	org_mcp_settings	published table: org_mcp_settings
 name	org_whatsapp_disconnect	published operation id: org_whatsapp_disconnect
 name	org_whatsapp_qrcode	published operation id: org_whatsapp_qrcode
 name	org_whatsapp_state	published operation id: org_whatsapp_state
+name	OrgEventJson	published openapi schema: OrgEventJson
+name	OrgEventsPageJson	published openapi schema: OrgEventsPageJson
 name	OrgJson	published openapi schema: OrgJson
 name	orgs	published table: orgs
 name	orgs_create	published operation id: orgs_create
@@ -1059,6 +1078,7 @@ name	overwrite	published cli flag: overwrite
 name	owner_actor_id	published column: owner_actor_id
 name	owner_kind	published json field: owner_kind
 name	p256dh	published column: p256dh
+name	page	published route: page
 name	PairingData	published openapi schema: PairingData
 name	part_seq	published column: part_seq
 name	partial	published json field: partial
@@ -1259,6 +1279,7 @@ name	profile	published cli command: profile
 name	project	published route: project
 name	properties	published plugin protocol: properties
 name	protocol	published plugin protocol: protocol
+name	protocol_versions	published json field: protocol_versions
 name	provider	published column: provider
 name	public_base_url	published toml key: public_base_url
 name	PublicationData	published openapi schema: PublicationData
@@ -1286,6 +1307,7 @@ name	rag_min_score	published column: rag_min_score
 name	rag_top_k	published column: rag_top_k
 name	range	flow language word, frozen by P6
 name	rate_limit_per_minute	published toml key: rate_limit_per_minute
+name	rate_per_minute	published json field: rate_per_minute
 name	rate_per_org_per_minute	published toml key: rate_per_org_per_minute
 name	reaction	published route: reaction
 name	ReactionActorJson	published openapi schema: ReactionActorJson
@@ -1302,6 +1324,7 @@ name	reactor_name	published column: reactor_name
 name	reactors	published json field: reactors
 name	read	published route: read
 name	read_receipt	published plugin protocol: read_receipt
+name	read_tools	published json field: read_tools
 name	ready	published json field: ready
 name	reason	published column: reason
 name	receipt_json	published column: receipt_json
@@ -1364,6 +1387,7 @@ name	sent_at	published column: sent_at
 name	seq	published column: seq
 name	serve	published cli command: serve
 name	server	published toml key: server
+name	server_version	published json field: server_version
 name	severity	published json field: severity
 name	sha256	published column: sha256
 name	show	published cli command: show
@@ -1460,9 +1484,11 @@ name	tokens_list	published operation id: tokens_list
 name	tokens_revoke	published operation id: tokens_revoke
 name	tokens_show	published operation id: tokens_show
 name	TokenUsageJson	published openapi schema: TokenUsageJson
-name	tool	published cli flag: tool
+name	tool	published json field: tool
 name	tool_name	published column: tool_name
+name	tools	published json field: tools
 name	tools_json	published column: tools_json
+name	toolsets	published json field: toolsets
 name	toolsets_json	published column: toolsets_json
 name	top	published cli flag: top
 name	total	published json field: total
@@ -1502,6 +1528,7 @@ name	update	published cli command: update
 name	UpdateCategory	published openapi schema: UpdateCategory
 name	updated_at	published column: updated_at
 name	UpdateDepartment	published openapi schema: UpdateDepartment
+name	UpdateMcpSettings	published openapi schema: UpdateMcpSettings
 name	UpdateOrg	published openapi schema: UpdateOrg
 name	upload	published cli command: upload
 name	uptime_seconds	published json field: uptime_seconds
@@ -1572,5 +1599,7 @@ name	with_conversations	published backup: with_conversations
 name	withdraw	published cli command: withdraw
 name	write	published cli flag: write
 name	write_rate_limit_per_minute	published toml key: write_rate_limit_per_minute
+name	write_rate_per_minute	published json field: write_rate_per_minute
+name	write_tools	published json field: write_tools
 name	zip	flow language word, frozen by P6
 # <<< generated by --update-allowlist
