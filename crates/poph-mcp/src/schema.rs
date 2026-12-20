@@ -4,7 +4,7 @@ use http::Method;
 use serde_json::{Map, Value, json};
 use thiserror::Error;
 
-use crate::catalogue::spec::{BodyArg, HeaderArg, PathVariant};
+use crate::catalogue::spec::{BodyArg, HeaderArg, PathVariant, UploadArg};
 
 pub const JSON_SCHEMA_2020_12: &str = "https://json-schema.org/draft/2020-12/schema";
 
@@ -13,6 +13,7 @@ pub struct InputArgs<'a> {
     pub headers: &'a [HeaderArg],
     pub path_variants: &'a [PathVariant],
     pub body_args: &'a [BodyArg],
+    pub uploads: &'a [UploadArg],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -413,6 +414,18 @@ pub fn derive_input_schema_with_args(
         }
     }
     required.remove("org_id");
+    if let Some(upload) = args.uploads.first()
+        && properties.contains_key("body")
+        && !properties.contains_key(&upload.argument)
+    {
+        if let Some(mut body_schema) = properties.remove("body") {
+            transform_multipart_property(&mut body_schema, &upload.argument);
+            properties.insert(upload.argument.clone(), body_schema);
+        }
+        if required.remove("body") && !upload.optional {
+            required.insert(upload.argument.clone());
+        }
+    }
     for variant in args.path_variants {
         required.remove(&variant.argument);
         let entry = properties

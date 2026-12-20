@@ -732,7 +732,10 @@ fn build_upload_parts(
         max_bytes: limits.max_upload_bytes,
     };
     for upload in &spec.args.upload {
-        let Some(value) = args.get(&upload.argument) else {
+        let Some(value) = args.get(&upload.argument).filter(|value| !value.is_null()) else {
+            if upload.optional {
+                continue;
+            }
             return Err(McpError::invalid_params(
                 format!("missing required argument `{}`", upload.argument),
                 None,
@@ -794,6 +797,15 @@ fn build_body(
 ) -> Result<ApiBody, McpError> {
     if !spec.args.upload.is_empty() {
         let parts = build_upload_parts(spec, args, limits)?;
+        if spec.raw_upload_body {
+            let part = parts.into_iter().next().ok_or_else(|| {
+                McpError::invalid_params("missing required upload content".to_string(), None)
+            })?;
+            let content_type = part
+                .content_type
+                .unwrap_or_else(|| "application/octet-stream".to_string());
+            return Ok(ApiBody::Raw(part.data, content_type));
+        }
         return Ok(ApiBody::Multipart(parts));
     }
     if !spec.args.body.is_empty() || !spec.args.body_args.is_empty() {

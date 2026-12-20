@@ -170,6 +170,7 @@ pub struct UploadArg {
     pub content_type_argument: Option<String>,
     pub default_filename: Option<String>,
     pub default_content_type: Option<String>,
+    pub optional: bool,
 }
 
 impl UploadArg {
@@ -181,7 +182,13 @@ impl UploadArg {
             content_type_argument: Some("content_type".to_string()),
             default_filename: None,
             default_content_type: None,
+            optional: false,
         }
+    }
+
+    pub fn optional(mut self) -> Self {
+        self.optional = true;
+        self
     }
 
     pub fn with_filename_argument(mut self, argument: impl Into<String>) -> Self {
@@ -455,6 +462,7 @@ pub struct ToolSpec {
     pub destructive_hint: bool,
     pub extra_operations: Vec<ExtraOperation>,
     pub confirmation: Option<ConfirmationSpec>,
+    pub raw_upload_body: bool,
 }
 
 impl ToolSpec {
@@ -485,7 +493,13 @@ impl ToolSpec {
             destructive_hint: false,
             extra_operations: Vec::new(),
             confirmation: None,
+            raw_upload_body: false,
         }
+    }
+
+    pub fn with_raw_upload_body(mut self) -> Self {
+        self.raw_upload_body = true;
+        self
     }
 
     pub fn with_args(mut self, args: ArgMapping) -> Self {
