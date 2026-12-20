@@ -69,6 +69,11 @@ Each error says where it came from (the file or the variable) and which key is i
 | `jev.gates.g1`, `g3` … `g9` | g3, g5, g8 and g9 `true`; the others `false` | turns each gate on; installation default: g3, g5 and g8 since 20/11/2026, g9 per the flows PRD §9. There is no G2; a stored `g2` key is ignored | PRD §10, `docs/concepts/jev.md`, flows PRD §9 |
 | `[evolution] url_base` | absent | section exists = WhatsApp integration configured | POP Atende |
 | `[evolution] webhook_base_url` | absent | optional; absolute `http://` or `https://` URL with a host, no whitespace, query, fragment or user information (a trailing path is allowed; a bad port is refused); absent = pairing works, responses carry `inbound: "not_configured"` and no webhook is registered. The callback path is `/webhook/evolution/{org}/{instance}` | WA-02 |
+| `[evolution] inbound` | `webhook` | `webhook` or `websocket`; in `webhook` mode Evolution calls poph back over HTTP at `webhook_base_url`, and in `websocket` mode poph opens an outbound WebSocket to Evolution and receives the events over it. Absent keeps `webhook`; a present `webhook_base_url` is accepted and ignored in `websocket` mode | EWS-01 |
+| `[evolution.websocket] catchup_max_lookback_secs` | `21600` | 60 to 604800; oldest inbound message recovered after a reconnect; an absent section or key keeps the default | EWS-01 |
+| `[evolution.websocket] catchup_overlap_secs` | `120` | 0 to 3600 and strictly less than `catchup_max_lookback_secs` | EWS-01 |
+| `[evolution.websocket] reconnect_max_backoff_secs` | `30` | 1 to 600; cap of the reconnect backoff in `websocket` mode | EWS-01 |
+| `[evolution.websocket] catchup_interval_secs` | `600` | 60 to 86400; interval of the periodic gap-recovery pass in `websocket` mode | EWS-01 |
 | `[[plugins.integrations]] kind` / `program` | none | `kind` unique and non-empty; `program` is the plugin's local path | HR-44c |
 | `[[plugins.integrations]] arguments` | `[]` | process arguments; **never** a secret (it shows up in `ps`) | HR-44c |
 | `[matrix] enabled` | `false` | turns the Matrix module on; section absent or `false` = module off (none of it loads) | MX-07 |

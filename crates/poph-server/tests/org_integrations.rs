@@ -585,6 +585,7 @@ impl Scenario {
             url_base: url.clone(),
             webhook_base_url: webhook.then(|| "http://harness.test".to_owned()),
             instances: Vec::new(),
+            ..Default::default()
         });
         config.plugins.integrations.push(DeclaredPlugin {
             kind: plugin_kind.to_owned(),

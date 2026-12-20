@@ -1107,14 +1107,58 @@ impl JevGates {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum EvolutionInbound {
+    #[default]
+    Webhook,
+    Websocket,
+}
+
+impl EvolutionInbound {
+    pub const fn is_default(&self) -> bool {
+        matches!(self, Self::Webhook)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct EvolutionWebsocketConfig {
+    pub catchup_max_lookback_secs: u64,
+    pub catchup_overlap_secs: u64,
+    pub reconnect_max_backoff_secs: u64,
+    pub catchup_interval_secs: u64,
+}
+
+impl Default for EvolutionWebsocketConfig {
+    fn default() -> Self {
+        Self {
+            catchup_max_lookback_secs: 21_600,
+            catchup_overlap_secs: 120,
+            reconnect_max_backoff_secs: 30,
+            catchup_interval_secs: 600,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EvolutionConfig {
     pub url_base: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub webhook_base_url: Option<String>,
+    #[serde(default, skip_serializing_if = "EvolutionInbound::is_default")]
+    pub inbound: EvolutionInbound,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub websocket: Option<EvolutionWebsocketConfig>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instances: Vec<EvolutionInstanceConfig>,
+}
+
+impl EvolutionConfig {
+    pub fn webhook_ignored(&self) -> bool {
+        self.inbound == EvolutionInbound::Websocket && self.webhook_base_url.is_some()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1296,6 +1340,9 @@ impl HarnessConfig {
                 validate_webhook_base_url(webhook_base_url)?;
             }
             validate_evolution_instances(&evolution.instances)?;
+            if let Some(websocket) = &evolution.websocket {
+                validate_evolution_websocket(websocket)?;
+            }
         }
         if let Some(matrix) = &self.matrix {
             matrix.validate()?;
@@ -2110,6 +2157,40 @@ fn valid_hex_colour(value: &str) -> bool {
         return false;
     };
     matches!(digits.len(), 3 | 6 | 8) && digits.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn validate_evolution_websocket(websocket: &EvolutionWebsocketConfig) -> DomainResult<()> {
+    if !(60..=604_800).contains(&websocket.catchup_max_lookback_secs) {
+        return Err(invalid(
+            "evolution.websocket.catchup_max_lookback_secs",
+            "inform a value from 60 to 604800",
+        ));
+    }
+    if !(0..=3_600).contains(&websocket.catchup_overlap_secs) {
+        return Err(invalid(
+            "evolution.websocket.catchup_overlap_secs",
+            "inform a value from 0 to 3600",
+        ));
+    }
+    if websocket.catchup_overlap_secs >= websocket.catchup_max_lookback_secs {
+        return Err(invalid(
+            "evolution.websocket.catchup_overlap_secs",
+            "inform a value less than catchup_max_lookback_secs",
+        ));
+    }
+    if !(1..=600).contains(&websocket.reconnect_max_backoff_secs) {
+        return Err(invalid(
+            "evolution.websocket.reconnect_max_backoff_secs",
+            "inform a value from 1 to 600",
+        ));
+    }
+    if !(60..=86_400).contains(&websocket.catchup_interval_secs) {
+        return Err(invalid(
+            "evolution.websocket.catchup_interval_secs",
+            "inform a value from 60 to 86400",
+        ));
+    }
+    Ok(())
 }
 
 fn validate_evolution_instances(instances: &[EvolutionInstanceConfig]) -> DomainResult<()> {
@@ -3054,6 +3135,217 @@ mod tests {
     #[test]
     fn defaults_are_valid() {
         assert_eq!(HarnessConfig::default().validate(), Ok(()));
+    }
+
+    fn evolution_with_websocket(websocket: EvolutionWebsocketConfig) -> HarnessConfig {
+        HarnessConfig {
+            evolution: Some(EvolutionConfig {
+                url_base: "http://127.0.0.1:8081".to_owned(),
+                inbound: EvolutionInbound::Websocket,
+                websocket: Some(websocket),
+                ..EvolutionConfig::default()
+            }),
+            ..HarnessConfig::default()
+        }
+    }
+
+    fn set_websocket_field(websocket: &mut EvolutionWebsocketConfig, name: &str, value: u64) {
+        match name {
+            "catchup_max_lookback_secs" => websocket.catchup_max_lookback_secs = value,
+            "catchup_overlap_secs" => websocket.catchup_overlap_secs = value,
+            "reconnect_max_backoff_secs" => websocket.reconnect_max_backoff_secs = value,
+            "catchup_interval_secs" => websocket.catchup_interval_secs = value,
+            other => panic!("key without a range in the test: {other}"),
+        }
+    }
+
+    #[test]
+    fn evolution_absent_inbound_defaults_to_webhook() {
+        let config: EvolutionConfig =
+            serde_json::from_str(r#"{"url_base":"http://127.0.0.1:8081"}"#)
+                .expect("evolution without inbound");
+        assert_eq!(config.inbound, EvolutionInbound::Webhook);
+        assert_eq!(config.websocket, None);
+        assert!(!config.webhook_ignored());
+        let explicit: EvolutionConfig =
+            serde_json::from_str(r#"{"url_base":"http://127.0.0.1:8081","inbound":"webhook"}"#)
+                .expect("evolution with explicit webhook");
+        assert_eq!(explicit.inbound, EvolutionInbound::Webhook);
+    }
+
+    #[test]
+    fn evolution_websocket_inbound_parses_and_marks_the_webhook_ignored() {
+        let config: EvolutionConfig =
+            serde_json::from_str(r#"{"url_base":"http://127.0.0.1:8081","inbound":"websocket"}"#)
+                .expect("evolution with websocket inbound");
+        assert_eq!(config.inbound, EvolutionInbound::Websocket);
+        assert!(!config.webhook_ignored());
+        let with_webhook_url: EvolutionConfig = serde_json::from_str(
+            r#"{"url_base":"http://127.0.0.1:8081","inbound":"websocket","webhook_base_url":"http://127.0.0.1:7480"}"#,
+        )
+        .expect("evolution websocket with a webhook url");
+        assert!(with_webhook_url.webhook_ignored());
+        let webhook_mode: EvolutionConfig = serde_json::from_str(
+            r#"{"url_base":"http://127.0.0.1:8081","webhook_base_url":"http://127.0.0.1:7480"}"#,
+        )
+        .expect("evolution webhook with a webhook url");
+        assert!(!webhook_mode.webhook_ignored());
+    }
+
+    #[test]
+    fn evolution_unknown_inbound_value_is_rejected() {
+        let parsed: Result<EvolutionConfig, _> =
+            serde_json::from_str(r#"{"url_base":"http://127.0.0.1:8081","inbound":"polling"}"#);
+        assert!(parsed.is_err(), "unknown inbound must be refused");
+    }
+
+    #[test]
+    fn evolution_without_inbound_serializes_identically() {
+        let source =
+            r#"{"url_base":"http://127.0.0.1:8081","webhook_base_url":"http://127.0.0.1:7480"}"#;
+        let config: EvolutionConfig = serde_json::from_str(source).expect("evolution config");
+        let json = serde_json::to_string(&config).expect("serialize evolution");
+        assert_eq!(json, source);
+        let minimal = EvolutionConfig {
+            url_base: "http://127.0.0.1:8081".to_owned(),
+            ..EvolutionConfig::default()
+        };
+        assert_eq!(
+            serde_json::to_string(&minimal).expect("serialize minimal evolution"),
+            r#"{"url_base":"http://127.0.0.1:8081"}"#
+        );
+    }
+
+    #[test]
+    fn evolution_inbound_serializes_only_when_not_the_default() {
+        let webhook = EvolutionConfig {
+            url_base: "http://127.0.0.1:8081".to_owned(),
+            inbound: EvolutionInbound::Webhook,
+            ..EvolutionConfig::default()
+        };
+        let json = serde_json::to_string(&webhook).expect("serialize webhook evolution");
+        assert!(!json.contains("inbound"), "json: {json}");
+        let websocket = EvolutionConfig {
+            inbound: EvolutionInbound::Websocket,
+            ..webhook
+        };
+        assert_eq!(
+            serde_json::to_string(&websocket).expect("serialize websocket evolution"),
+            r#"{"url_base":"http://127.0.0.1:8081","inbound":"websocket"}"#
+        );
+    }
+
+    #[test]
+    fn evolution_websocket_defaults_and_partial_table() {
+        let defaults = EvolutionWebsocketConfig::default();
+        assert_eq!(defaults.catchup_max_lookback_secs, 21_600);
+        assert_eq!(defaults.catchup_overlap_secs, 120);
+        assert_eq!(defaults.reconnect_max_backoff_secs, 30);
+        assert_eq!(defaults.catchup_interval_secs, 600);
+        let config: EvolutionConfig = serde_json::from_str(
+            r#"{"url_base":"http://127.0.0.1:8081","inbound":"websocket","websocket":{"catchup_interval_secs":900}}"#,
+        )
+        .expect("evolution with a partial websocket table");
+        assert_eq!(
+            config.websocket,
+            Some(EvolutionWebsocketConfig {
+                catchup_interval_secs: 900,
+                ..EvolutionWebsocketConfig::default()
+            })
+        );
+        let empty: EvolutionConfig =
+            serde_json::from_str(r#"{"url_base":"http://127.0.0.1:8081","websocket":{}}"#)
+                .expect("evolution with an empty websocket table");
+        assert_eq!(empty.websocket, Some(EvolutionWebsocketConfig::default()));
+    }
+
+    #[test]
+    fn evolution_websocket_unknown_key_is_rejected() {
+        let parsed: Result<EvolutionConfig, _> = serde_json::from_str(
+            r#"{"url_base":"http://127.0.0.1:8081","inbound":"websocket","websocket":{"unknown_tuning":1}}"#,
+        );
+        assert!(parsed.is_err(), "unknown websocket key must be refused");
+    }
+
+    #[test]
+    fn evolution_websocket_ranges_accept_edges_and_refuse_outside() {
+        let ranges: &[(&str, u64, u64)] = &[
+            ("catchup_max_lookback_secs", 60, 604_800),
+            ("catchup_overlap_secs", 0, 3_600),
+            ("reconnect_max_backoff_secs", 1, 600),
+            ("catchup_interval_secs", 60, 86_400),
+        ];
+        for (name, min, max) in ranges {
+            for value in [*min, *max] {
+                let mut websocket = EvolutionWebsocketConfig::default();
+                if *name == "catchup_max_lookback_secs" {
+                    websocket.catchup_overlap_secs = 0;
+                }
+                set_websocket_field(&mut websocket, name, value);
+                assert_eq!(
+                    evolution_with_websocket(websocket).validate(),
+                    Ok(()),
+                    "{name}={value} at the edge"
+                );
+            }
+            let mut outside = vec![max + 1];
+            if let Some(below) = min.checked_sub(1) {
+                outside.push(below);
+            }
+            for value in outside {
+                let mut websocket = EvolutionWebsocketConfig::default();
+                set_websocket_field(&mut websocket, name, value);
+                let expected = format!("evolution.websocket.{name}");
+                match evolution_with_websocket(websocket).validate() {
+                    Err(DomainError::Validation { field, .. }) => {
+                        assert_eq!(field, expected, "{name}={value} outside");
+                    }
+                    other => {
+                        panic!("expected a validation error for {name}={value}, got {other:?}")
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn evolution_websocket_overlap_must_stay_below_the_lookback() {
+        for (lookback, overlap) in [(120_u64, 120_u64), (60, 120), (3_600, 3_600)] {
+            let websocket = EvolutionWebsocketConfig {
+                catchup_max_lookback_secs: lookback,
+                catchup_overlap_secs: overlap,
+                ..EvolutionWebsocketConfig::default()
+            };
+            match evolution_with_websocket(websocket).validate() {
+                Err(DomainError::Validation { field, .. }) => {
+                    assert_eq!(field, "evolution.websocket.catchup_overlap_secs");
+                }
+                other => panic!("expected overlap refusal, got {other:?}"),
+            }
+        }
+        let websocket = EvolutionWebsocketConfig {
+            catchup_max_lookback_secs: 121,
+            catchup_overlap_secs: 120,
+            ..EvolutionWebsocketConfig::default()
+        };
+        assert_eq!(evolution_with_websocket(websocket).validate(), Ok(()));
+    }
+
+    #[test]
+    fn evolution_webhook_url_is_still_validated_in_websocket_mode() {
+        let mut cfg = evolution_with_websocket(EvolutionWebsocketConfig::default());
+        cfg.evolution.as_mut().expect("evolution").webhook_base_url = Some("not a url".to_owned());
+        match cfg.validate() {
+            Err(DomainError::Validation { field, .. }) => {
+                assert_eq!(field, "evolution.webhook_base_url");
+            }
+            other => panic!("expected webhook url refusal, got {other:?}"),
+        }
+        let mut cfg = evolution_with_websocket(EvolutionWebsocketConfig::default());
+        cfg.evolution.as_mut().expect("evolution").webhook_base_url =
+            Some("http://127.0.0.1:7480".to_owned());
+        assert_eq!(cfg.validate(), Ok(()));
+        assert!(cfg.evolution.expect("evolution").webhook_ignored());
     }
 
     #[test]

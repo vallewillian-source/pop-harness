@@ -1786,6 +1786,7 @@ impl Outbound {
                 integration_id: integration.to_string(),
                 secret_env: "POPH_MEDIA_TEST_WEBHOOK_SECRET".to_owned(),
             }],
+            ..Default::default()
         });
         config
             .validate()
