@@ -548,6 +548,11 @@ pub fn shape_response(
     }
     if content_type.starts_with("text/") {
         let text = String::from_utf8_lossy(&response.body);
+        if content_type.starts_with("text/event-stream")
+            && let Some(field) = spec.untrusted_fields.first()
+        {
+            return text_result(&fence_text(&text, field), config);
+        }
         return text_result(&text, config);
     }
     if content_type.contains("json") || content_type.is_empty() {

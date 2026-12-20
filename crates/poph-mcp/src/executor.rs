@@ -17,6 +17,7 @@ pub enum ApiBody {
     Empty,
     Json(Value),
     Multipart(Vec<MultipartPart>),
+    Raw(Vec<u8>, String),
 }
 
 #[derive(Clone, Debug, PartialEq)]

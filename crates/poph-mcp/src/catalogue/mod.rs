@@ -280,6 +280,7 @@ impl Catalogue {
                     headers: &spec.args.headers,
                     path_variants: &spec.path_variants,
                     body_args: &spec.args.body_args,
+                    uploads: &spec.args.upload,
                 },
                 spec.supports_response_format(),
                 &settings.schema,

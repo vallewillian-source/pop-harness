@@ -126,6 +126,10 @@ impl ApiExecutor for InProcessExecutor {
                 );
                 Body::from(bytes)
             }
+            ApiBody::Raw(data, content_type) => {
+                builder = builder.header(CONTENT_TYPE, content_type);
+                Body::from(data)
+            }
         };
         builder = builder.header(ACCEPT, "application/json");
         for (name, value) in &request.headers {
