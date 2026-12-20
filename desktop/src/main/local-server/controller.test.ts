@@ -418,6 +418,33 @@ describe("LocalServerController state and settings", () => {
         expect(controller.getSettings().startAtLogin).toBe(false);
     });
 
+    it("notifies only when startAtLogin actually changes", () => {
+        const seen: boolean[] = [];
+        const { controller } = createHarness({
+            onStartAtLoginChange: (enabled) => seen.push(enabled),
+        });
+        expect(controller.setSettings({ startAtLogin: false }).ok).toBe(true);
+        expect(seen).toEqual([]);
+        expect(controller.setSettings({ keepRunning: true }).ok).toBe(true);
+        expect(seen).toEqual([]);
+        expect(controller.setSettings({ startAtLogin: true }).ok).toBe(true);
+        expect(seen).toEqual([true]);
+        expect(controller.setSettings({ startAtLogin: true }).ok).toBe(true);
+        expect(seen).toEqual([true]);
+        expect(controller.setSettings({ startAtLogin: false }).ok).toBe(true);
+        expect(seen).toEqual([true, false]);
+    });
+
+    it("does not notify startAtLogin when the settings write fails", () => {
+        const seen: boolean[] = [];
+        const { controller, store } = createHarness({
+            onStartAtLoginChange: (enabled) => seen.push(enabled),
+        });
+        store.writeFailure = true;
+        expect(controller.setSettings({ startAtLogin: true })).toEqual({ ok: false, code: "write_failed" });
+        expect(seen).toEqual([]);
+    });
+
     it("reports secrets_unavailable when the secrets file cannot be written", () => {
         const { controller, paths } = createHarness();
         mkdirSync(paths.secretsPath, { recursive: true });

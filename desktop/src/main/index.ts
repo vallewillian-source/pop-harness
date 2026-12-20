@@ -3,6 +3,7 @@ import {
     dialog,
     ipcMain,
     Menu,
+    nativeImage,
     nativeTheme,
     net,
     protocol,
@@ -10,6 +11,8 @@ import {
     screen,
     session,
     shell,
+    Tray,
+    type NativeImage,
 } from "electron";
 import { join } from "node:path";
 import { APP_ORIGIN, APP_SCHEME } from "./constants.js";
@@ -28,6 +31,7 @@ import {
     resolveFakeNotifierLogPath,
     resolveNotificationIcon,
 } from "./notifications.js";
+import { applyLoginItem, BackgroundMode, parseBackgroundArg } from "./local-server/background.js";
 import { LocalServerController } from "./local-server/controller.js";
 import { resolveServerPaths } from "./local-server/paths.js";
 import type { SafeStorageAdapter } from "./local-server/secrets.js";
@@ -37,6 +41,7 @@ import { probeServer, type ProbeFetch } from "./probe.js";
 import { SettingsStore } from "./settings-store.js";
 import { ShellController } from "./shell-controller.js";
 import { themeBackgroundColor } from "./theme.js";
+import { resolveTrayIconPath, TrayManager } from "./tray.js";
 import { buildUserAgent } from "./user-agent.js";
 import { WindowManager } from "./window-manager.js";
 
@@ -57,6 +62,7 @@ const electronFetch: ProbeFetch = (url, init) =>
 
 async function main(): Promise<void> {
     const argv = process.argv;
+    const backgroundRequested = parseBackgroundArg(argv);
     const product = loadProductProfile({
         argv,
         isPackaged: app.isPackaged,
@@ -94,6 +100,8 @@ async function main(): Promise<void> {
     let windowManager: WindowManager | null = null;
     let store: SettingsStore | null = null;
     let localController: LocalServerController | null = null;
+    let backgroundMode: BackgroundMode | null = null;
+    let trayManager: TrayManager | null = null;
     let quitInProgress = false;
 
     const guardInstaller = new GuardInstaller({
@@ -128,6 +136,10 @@ async function main(): Promise<void> {
     };
 
     app.on("second-instance", () => {
+        if (backgroundMode !== null) {
+            backgroundMode.handleSecondInstance();
+            return;
+        }
         if (windowManager !== null && windowManager.hasWindow()) {
             windowManager.present();
             return;
@@ -180,6 +192,18 @@ async function main(): Promise<void> {
         encryptString: (plainText) => safeStorage.encryptString(plainText),
         decryptString: (encrypted) => safeStorage.decryptString(encrypted),
     };
+    const syncLoginItem = (enabled: boolean): void => {
+        applyLoginItem({
+            platform: process.platform,
+            enabled,
+            setLoginItemSettings: (settings) => app.setLoginItemSettings(settings),
+            homeDir: app.getPath("home"),
+            env: process.env,
+            executablePath: process.execPath,
+            executableName: product.profile.executableName,
+            productName: product.profile.productName,
+        });
+    };
     const local = new LocalServerController({
         paths: serverPaths,
         store,
@@ -190,6 +214,7 @@ async function main(): Promise<void> {
         resourcesPath: process.resourcesPath,
         openPath: (folder) => shell.openPath(folder),
         defaultLocale: locale,
+        onStartAtLoginChange: syncLoginItem,
     });
     localController = local;
     const logoDataUrl = loadProfileLogo(product.profileDir);
@@ -221,6 +246,16 @@ async function main(): Promise<void> {
             void 0;
         }
     });
+    const startLocalAndSync = async () => {
+        const state = await local.start();
+        backgroundMode?.syncTray();
+        return state;
+    };
+    const stopLocalAndSync = async () => {
+        const state = await local.stop();
+        backgroundMode?.syncTray();
+        return state;
+    };
     const shellController = new ShellController({
         profile: product.profile,
         logoDataUrl,
@@ -232,12 +267,41 @@ async function main(): Promise<void> {
             configured: () => local.configured(),
             isActive: () => local.isActive(),
             localOrigin: () => local.localOrigin(),
-            start: () => local.start(),
-            stop: () => local.stop(),
+            start: startLocalAndSync,
+            stop: stopLocalAndSync,
         },
         appOrigin: APP_ORIGIN,
     });
     controller = shellController;
+    const trayIconPath = resolveTrayIconPath(product.profileDir);
+    const trayImage = trayIconPath === null ? null : nativeImage.createFromPath(trayIconPath);
+    trayManager = new TrayManager({
+        factory: {
+            create: (icon) => new Tray(icon as NativeImage),
+        },
+        menuTarget: Menu as unknown as MenuTarget,
+        icon: trayImage !== null && !trayImage.isEmpty() ? trayImage : null,
+        tooltip: product.profile.productName,
+        actions: {
+            onOpen: () => backgroundMode?.presentOrReopen(),
+            onOpenLocalServer: () => {
+                backgroundMode?.presentOrReopen();
+                controller?.openLocalFromMenu();
+            },
+            onQuit: () => app.quit(),
+        },
+    });
+    backgroundMode = new BackgroundMode({
+        getServerKind: () => store?.get().serverKind ?? null,
+        isKeepRunning: () => store?.get().local.keepRunning ?? false,
+        isServerActive: () => local.isActive(),
+        hideWindow: () => manager.hide(),
+        presentWindow: () => manager.present(),
+        reopenWindow,
+        hasWindow: () => manager.hasWindow(),
+        syncTray: (visible) => trayManager?.sync(visible),
+    });
+    manager.setCloseInterceptor(() => backgroundMode?.closeInterceptor() ?? false);
     manager.setRemoteFailLoadHandler((errorCode, isMainFrame) => {
         shellController.handleRemoteFailLoad(errorCode, isMainFrame);
     });
@@ -264,9 +328,13 @@ async function main(): Promise<void> {
         cancelLocal: () => local.cancel(),
         getLocalSettings: () => local.getSettings(),
         setLocalSettings: (update) => local.setSettings(update),
-        startLocal: () => local.start(),
-        stopLocal: () => local.stop(),
-        restartLocal: () => local.restart(),
+        startLocal: startLocalAndSync,
+        stopLocal: stopLocalAndSync,
+        restartLocal: async () => {
+            const state = await local.restart();
+            backgroundMode?.syncTray();
+            return state;
+        },
         revealLocalToken: () => local.revealToken(),
         openLocalFolder: (kind) => local.openFolder(kind),
         choose: (choice) => shellController.choose(choice),
@@ -298,6 +366,10 @@ async function main(): Promise<void> {
         manager.setBackgroundColor(themeBackgroundColor(nativeTheme.shouldUseDarkColors));
     });
     app.on("activate", () => {
+        if (backgroundMode !== null) {
+            backgroundMode.handleActivate();
+            return;
+        }
         if (manager.hasWindow()) {
             manager.present();
             return;
@@ -305,6 +377,7 @@ async function main(): Promise<void> {
         reopenWindow();
     });
 
+    syncLoginItem(initialSettings.local.startAtLogin);
     manager.createWindow({
         bounds: initialSettings.window.bounds,
         maximized: initialSettings.window.maximized,
@@ -312,8 +385,10 @@ async function main(): Promise<void> {
         primaryWorkArea: screen.getPrimaryDisplay().workArea,
         backgroundColor: themeBackgroundColor(nativeTheme.shouldUseDarkColors),
         autoHideMenuBar: autoHideMenuBarFor(process.platform),
+        showOnReady: !backgroundRequested,
     });
     await shellController.start();
+    backgroundMode?.syncTray();
 }
 
 void main().catch((error: unknown) => {

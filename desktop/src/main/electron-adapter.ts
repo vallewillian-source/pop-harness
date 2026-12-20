@@ -2,6 +2,7 @@ import { BrowserWindow, Notification, WebContentsView } from "electron";
 import type { Rect } from "./geometry.js";
 import type { NativeNotification, NativeNotificationOptions, NotificationBackend } from "./notifications.js";
 import type {
+    CloseEventLike,
     CreatedView,
     CreatedWindow,
     ViewCreateOptions,
@@ -35,7 +36,7 @@ export function createElectronWindowFactory(): WindowFactory {
                 onResize: (listener: () => void) => {
                     win.on("resize", listener);
                 },
-                onClose: (listener: () => void) => {
+                onClose: (listener: (event: CloseEventLike) => void) => {
                     win.on("close", listener);
                 },
                 onClosed: (listener: () => void) => {
@@ -47,6 +48,7 @@ export function createElectronWindowFactory(): WindowFactory {
                     });
                 },
                 show: () => win.show(),
+                hide: () => win.hide(),
                 focus: () => win.focus(),
                 restore: () => {
                     if (win.isMinimized()) {
