@@ -160,11 +160,15 @@
       {
         "nome": "0041_integration_owner",
         "versao": 41
+      },
+      {
+        "nome": "0042_mcp_access",
+        "versao": 42
       }
     ],
     "banco": "harness.db",
     "caminho": "data/harness.db",
-    "version_after": 41,
+    "version_after": 42,
     "version_before": 0
   },
   "ja_estava_em_dia": false,

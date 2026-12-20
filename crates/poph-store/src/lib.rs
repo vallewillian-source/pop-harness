@@ -238,6 +238,10 @@ impl Store {
         Tokens(self)
     }
 
+    pub fn mcp_settings(&self) -> McpSettings<'_> {
+        McpSettings(self)
+    }
+
     pub fn knowledge(&self) -> Knowledge<'_> {
         Knowledge(self)
     }

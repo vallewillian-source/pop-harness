@@ -771,6 +771,20 @@
       "CreateToken": {
         "description": "Token creation body.",
         "properties": {
+          "access_level": {
+            "description": "Access level (`read`, `write` or `admin`); absent means `admin`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "audience": {
+            "description": "Audience (`api` or `mcp`); absent means `api`. `mcp` requires an org token.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "label": {
             "description": "Label to recognize the token (1 to 80 characters).",
             "type": "string"
@@ -3655,6 +3669,17 @@
             "items": {
               "description": "Token in the API response (it never brings the secret).",
               "properties": {
+                "access_level": {
+                  "description": "Access level (`read`, `write` or `admin`); `null` means `admin`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "audience": {
+                  "description": "`api` or `mcp`.",
+                  "type": "string"
+                },
                 "created_at": {
                   "description": "Creation (ms).",
                   "format": "int64",
@@ -3692,7 +3717,8 @@
                 "id",
                 "label",
                 "status",
-                "created_at"
+                "created_at",
+                "audience"
               ],
               "type": "object"
             },
@@ -4814,6 +4840,17 @@
       "TokenJson": {
         "description": "Token in the API response (it never brings the secret).",
         "properties": {
+          "access_level": {
+            "description": "Access level (`read`, `write` or `admin`); `null` means `admin`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "audience": {
+            "description": "`api` or `mcp`.",
+            "type": "string"
+          },
           "created_at": {
             "description": "Creation (ms).",
             "format": "int64",
@@ -4851,7 +4888,8 @@
           "id",
           "label",
           "status",
-          "created_at"
+          "created_at",
+          "audience"
         ],
         "type": "object"
       },
@@ -18823,6 +18861,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Filter by audience: `api` or `mcp`",
+            "in": "query",
+            "name": "audience",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -18835,6 +18882,16 @@
               }
             },
             "description": "Page of tokens"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid audience or pagination parameters"
           },
           "403": {
             "content": {
@@ -18890,6 +18947,16 @@
               }
             },
             "description": "Token created (the value appears only here)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid label, access level or audience"
           },
           "403": {
             "content": {

@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
 use clap::{Args, Subcommand};
-use poph_store::{Page, Store, TokenAdmin};
+use poph_store::{Audience, Level, Page, Store, TokenAdmin};
 use poph_types::{AdminTokenId, OrgId};
 use rand_core::{OsRng, RngCore};
 use serde_json::{Value, json};
@@ -42,6 +42,21 @@ pub struct CreateToken {
         help = "Label to recognise the token in the list (up to 80 characters)"
     )]
     pub label: String,
+
+    #[arg(
+        long,
+        value_parser = ["read", "write", "admin"],
+        help = "Access level of the token (absent means admin)"
+    )]
+    pub level: Option<String>,
+
+    #[arg(
+        long,
+        default_value = "api",
+        value_parser = ["api", "mcp"],
+        help = "Audience of the token: api or mcp"
+    )]
+    pub audience: String,
 
     #[arg(
         long,
@@ -113,12 +128,29 @@ fn create(store: &Store, org: OrgId, args: CreateToken) -> ExitCode {
         Ok(label) => label,
         Err(error) => return failure(error),
     };
+    let level = match args.level.as_deref() {
+        None => None,
+        Some("read") => Some(Level::Read),
+        Some("write") => Some(Level::Write),
+        Some("admin") => Some(Level::Admin),
+        Some(other) => {
+            return failure(format!("invalid level `{other}`: use read, write or admin"));
+        }
+    };
+    let audience = match args.audience.as_str() {
+        "api" => Audience::Api,
+        "mcp" => Audience::Mcp,
+        other => return failure(format!("invalid audience `{other}`: use api or mcp")),
+    };
     let secret = generate_secret();
     let hash = match generate_hash(&secret) {
         Ok(hash) => hash,
         Err(error) => return failure(error),
     };
-    match store.tokens().create(Some(org), &label, &hash) {
+    match store
+        .tokens()
+        .create_with_access(Some(org), &label, &hash, level, audience)
+    {
         Ok(record) => {
             let value = format!("{PREFIX}{}_{secret}", record.id);
             if args.json {
@@ -288,6 +320,10 @@ fn status(token: &TokenAdmin) -> &'static str {
     }
 }
 
+fn level_text(token: &TokenAdmin) -> &'static str {
+    token.access_level.map(Level::as_text).unwrap_or("admin")
+}
+
 fn token_json(token: &TokenAdmin) -> Value {
     json!({
         "id": token.id.to_string(),
@@ -296,19 +332,30 @@ fn token_json(token: &TokenAdmin) -> Value {
         "status": if token.revoked_at.is_some() { "revoked" } else { "active" },
         "created_at": token.created_at,
         "revoked_at": token.revoked_at,
+        "access_level": token.access_level.map(Level::as_text),
+        "audience": token.audience.as_text(),
     })
 }
 
 fn summary_line(token: &TokenAdmin) -> String {
-    format!("{}  {:<9} {}", token.id, status(token), token.label)
+    format!(
+        "{}  {:<9} {:<5} {:<3} {}",
+        token.id,
+        status(token),
+        level_text(token),
+        token.audience.as_text(),
+        token.label
+    )
 }
 
 fn token_text(token: &TokenAdmin) -> String {
     format!(
-        "token {}\n  label: {}\n  status: {}\n",
+        "token {}\n  label: {}\n  status: {}\n  level: {}\n  audience: {}\n",
         token.id,
         token.label,
-        status(token)
+        status(token),
+        level_text(token),
+        token.audience.as_text()
     )
 }
 

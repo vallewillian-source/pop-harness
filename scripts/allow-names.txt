@@ -200,6 +200,7 @@ name	abs	flow language word, frozen by P6
 name	absent_days	published toml key: absent_days
 name	accept	published route: accept
 name	accepted_kinds	published plugin protocol: accepted_kinds
+name	access_level	published column: access_level
 name	action	flow language word, frozen by P6
 name	ActionData	published openapi schema: ActionData
 name	actions	published route: actions
@@ -315,6 +316,7 @@ name	attachments	published table: attachments
 name	attachments_json	published column: attachments_json
 name	attempt	published json field: attempt
 name	attempts	published column: attempts
+name	audience	published column: audience
 name	audit_log	published table: audit_log
 name	auth	published column: auth
 name	auth_mode	published json field: auth_mode
@@ -575,6 +577,7 @@ name	expected_digest	published json field: expected_digest
 name	expires_at	published column: expires_at
 name	export	published cli command: export
 name	exported_at	published backup: exported_at
+name	external_actions	published column: external_actions
 name	external_id	published column: external_id
 name	external_message_id	published column: external_message_id
 name	external_peer	published column: external_peer
@@ -873,7 +876,7 @@ name	lease_until	published column: lease_until
 name	leave	published route: leave
 name	len	flow language word, frozen by P6
 name	less	flow language word, frozen by P6
-name	level	published toml key: level
+name	level	published cli flag: level
 name	limit	published json field: limit
 name	limits	published toml key: limits
 name	line	published json field: line
@@ -1029,6 +1032,7 @@ name	org_integrations_delete	published operation id: org_integrations_delete
 name	org_integrations_list	published operation id: org_integrations_list
 name	org_integrations_show	published operation id: org_integrations_show
 name	org_integrations_update	published operation id: org_integrations_update
+name	org_mcp_settings	published table: org_mcp_settings
 name	org_whatsapp_disconnect	published operation id: org_whatsapp_disconnect
 name	org_whatsapp_qrcode	published operation id: org_whatsapp_qrcode
 name	org_whatsapp_state	published operation id: org_whatsapp_state
@@ -1445,6 +1449,7 @@ name	TokenUsageJson	published openapi schema: TokenUsageJson
 name	tool	published cli flag: tool
 name	tool_name	published column: tool_name
 name	tools_json	published column: tools_json
+name	toolsets_json	published column: toolsets_json
 name	top	published cli flag: top
 name	total	published json field: total
 name	total_bytes	published toml key: total_bytes

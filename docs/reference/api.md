@@ -95,6 +95,17 @@ service  = "write"
   previous one.
 - Tokens created before this format (hash of the whole value, no uuid in the value) **no longer authenticate**:
   create them again with `poph token create`. The old record can still be revoked normally.
+- An org token carries an **access level** and an **audience**. The level (`read`, `write` or `admin`; absent or
+  `null` keeps the previous `admin` behaviour) caps every request the token makes: `read` reaches read routes and
+  the personal-read POSTs, `write` adds write routes, and `admin` adds the admin routes (tokens, backup and org
+  deletion). A level below the route's requirement answers `403 forbidden`. The audience is `api` (default) or
+  `mcp`; an `mcp` token is accepted only by the `/mcp` in-process executor, which marks its internal calls, and
+  answers `401 unauthorized` on every REST route. Global tokens always have the platform level and the `api`
+  audience.
+- `poph --offline --org <slug> token create --label <label> [--level read|write|admin] [--audience api|mcp]`
+  sets both fields; `POST /admin/v1/orgs/{org_id}/tokens` takes the same optional `access_level` and `audience` in
+  the body, and `GET /admin/v1/orgs/{org_id}/tokens?audience=api|mcp` filters the list. `TokenJson` returns
+  `access_level` (`null` = admin) and `audience`; the clear value still appears only in the creation response.
 
 ### External identity (`external` and `token+external`)
 
@@ -167,8 +178,8 @@ part of the public Console gateway.
 
 | Code | Status | When |
 | --- | --- | --- |
-| `unauthorized` | 401 | no token, malformed token, administrative token in `external` mode, wrong signature, `iss` or `aud` mismatch, `exp` or `nbf` outside the tolerance, unknown or revoked key, unknown or revoked administrative token, external token issued before the actor's offboarding cutoff |
-| `forbidden` | 403 | organization in the path differs from the one resolved from the token, role without a mapped level, action above the level, org token on a platform action without `poph:platform`, actor-offboarding request without the exact scope or carrying a role |
+| `unauthorized` | 401 | no token, malformed token, administrative token in `external` mode, `mcp`-audience token on a REST route, wrong signature, `iss` or `aud` mismatch, `exp` or `nbf` outside the tolerance, unknown or revoked key, unknown or revoked administrative token, external token issued before the actor's offboarding cutoff |
+| `forbidden` | 403 | organization in the path differs from the one resolved from the token, role without a mapped level, token level or action above the requirement, org token on a platform action without `poph:platform`, actor-offboarding request without the exact scope or carrying a role |
 
 Both keep the common error format below. Only `401` carries `WWW-Authenticate`.
 
@@ -259,8 +270,8 @@ The Console and the scripts match by `code`, never by `message`.
 | --- | --- | --- | --- |
 | GET/POST | `/admin/v1/orgs` | global creates; org lists only its own | |
 | GET/PATCH/DELETE | `/admin/v1/orgs/{org_id}` | global; org on its own | `DELETE` with agents asks for `force` |
-| GET/POST | `/admin/v1/orgs/{org_id}/tokens` | global | `POST` returns the value **once** |
-| GET/DELETE | `/admin/v1/orgs/{org_id}/tokens/{token_id}` | global | `DELETE` revokes |
+| GET/POST | `/admin/v1/orgs/{org_id}/tokens` | global | `POST` returns the value **once**; body accepts optional `access_level` and `audience`; `GET` filters with `audience=api` or `audience=mcp` |
+| GET/DELETE | `/admin/v1/orgs/{org_id}/tokens/{token_id}` | global | `DELETE` revokes; `GET` returns `access_level` and `audience` |
 | GET/POST | `/admin/v1/orgs/{org_id}/categories` | scope of the org | |
 | GET/PATCH/DELETE | `/admin/v1/orgs/{org_id}/categories/{category_id}` | scope of the org | `PATCH` requires `If-Match`; `DELETE` with products or linked agents asks for `force=true` (without it: 409, nothing deleted; with it: deletes the products and removes the category from the agents) |
 | GET/PATCH/DELETE | `/admin/v1/orgs/{org_id}/products/{product_id}` | scope of the org | `PATCH` requires `If-Match`; `DELETE` of a product that is in cart items asks for `force=true` (without it: 409 with `details.cart_items` and `details.carts`, nothing deleted; with it: deletes, and the items stay in the cart with the price recorded, as "product removed from the catalogue"). A product without a cart deletes without `force` |

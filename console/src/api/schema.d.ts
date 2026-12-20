@@ -2626,6 +2626,10 @@ export interface components {
         };
         /** @description Token creation body. */
         CreateToken: {
+            /** @description Access level (`read`, `write` or `admin`); absent means `admin`. */
+            access_level?: string | null;
+            /** @description Audience (`api` or `mcp`); absent means `api`. `mcp` requires an org token. */
+            audience?: string | null;
             /** @description Label to recognize the token (1 to 80 characters). */
             label: string;
         };
@@ -3697,6 +3701,10 @@ export interface components {
         ListJson_TokenJson: {
             /** @description The records of this page. */
             items: {
+                /** @description Access level (`read`, `write` or `admin`); `null` means `admin`. */
+                access_level?: string | null;
+                /** @description `api` or `mcp`. */
+                audience: string;
                 /**
                  * Format: int64
                  * @description Creation (ms).
@@ -4114,6 +4122,10 @@ export interface components {
         };
         /** @description Token in the API response (it never brings the secret). */
         TokenJson: {
+            /** @description Access level (`read`, `write` or `admin`); `null` means `admin`. */
+            access_level?: string | null;
+            /** @description `api` or `mcp`. */
+            audience: string;
             /**
              * Format: int64
              * @description Creation (ms).
@@ -12576,6 +12588,8 @@ export interface operations {
                 limit?: number;
                 /** @description Last id of the previous page */
                 cursor?: string;
+                /** @description Filter by audience: `api` or `mcp` */
+                audience?: string;
             };
             header?: never;
             path: {
@@ -12593,6 +12607,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ListJson_TokenJson"];
+                };
+            };
+            /** @description Invalid audience or pagination parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Org of another token */
@@ -12629,6 +12652,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TokenCreatedJson"];
+                };
+            };
+            /** @description Invalid label, access level or audience */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Only a global token creates a token */
