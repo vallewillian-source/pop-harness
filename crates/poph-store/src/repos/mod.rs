@@ -31,6 +31,7 @@ mod knowledge;
 mod library;
 mod matrix;
 mod matrix_asset;
+mod mcp_settings;
 mod messages;
 mod org_events;
 mod orgs;
@@ -100,6 +101,7 @@ pub use matrix::{
 pub use matrix_asset::{
     CategoryAsset, LIMIT_ERROR_ASSET, LIMIT_PENDING, MatrixAsset, NewAsset, RoomAsset,
 };
+pub use mcp_settings::McpSettings;
 pub use messages::{LIMIT_SINCE, MessageSince, Messages, PendingAttachmentUpload};
 pub(crate) use org_events::write as write_org_event;
 pub use org_events::{

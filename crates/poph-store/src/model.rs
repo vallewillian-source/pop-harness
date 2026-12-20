@@ -5,6 +5,7 @@ use poph_types::{
     ProductCategoryId, ProductId, RecordEventId, RecordEventKind, RecordId, RecordStatus,
     RevisionId, StepStatus, TurnId,
 };
+use serde::{Deserialize, Serialize};
 
 use crate::error::{StoreError, TransitionOutcome};
 
@@ -88,6 +89,86 @@ pub struct OrgChange {
     pub config_json: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Level {
+    Read,
+    Write,
+    Admin,
+}
+
+impl Level {
+    pub fn as_text(self) -> &'static str {
+        match self {
+            Level::Read => "read",
+            Level::Write => "write",
+            Level::Admin => "admin",
+        }
+    }
+
+    pub fn from_text(value: &str) -> Option<Self> {
+        match value {
+            "read" => Some(Level::Read),
+            "write" => Some(Level::Write),
+            "admin" => Some(Level::Admin),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Audience {
+    #[default]
+    Api,
+    Mcp,
+}
+
+impl Audience {
+    pub fn as_text(self) -> &'static str {
+        match self {
+            Audience::Api => "api",
+            Audience::Mcp => "mcp",
+        }
+    }
+
+    pub fn from_text(value: &str) -> Option<Self> {
+        match value {
+            "api" => Some(Audience::Api),
+            "mcp" => Some(Audience::Mcp),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExternalActions {
+    #[default]
+    ConfirmWhenSupported,
+    AlwaysConfirm,
+    Off,
+}
+
+impl ExternalActions {
+    pub fn as_text(self) -> &'static str {
+        match self {
+            ExternalActions::ConfirmWhenSupported => "confirm_when_supported",
+            ExternalActions::AlwaysConfirm => "always_confirm",
+            ExternalActions::Off => "off",
+        }
+    }
+
+    pub fn from_text(value: &str) -> Option<Self> {
+        match value {
+            "confirm_when_supported" => Some(ExternalActions::ConfirmWhenSupported),
+            "always_confirm" => Some(ExternalActions::AlwaysConfirm),
+            "off" => Some(ExternalActions::Off),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TokenAdmin {
     pub id: poph_types::AdminTokenId,
@@ -96,6 +177,25 @@ pub struct TokenAdmin {
     pub hash: String,
     pub created_at: i64,
     pub revoked_at: Option<i64>,
+    pub access_level: Option<Level>,
+    pub audience: Audience,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrgMcpSettings {
+    pub org_id: OrgId,
+    pub enabled: bool,
+    pub toolsets_json: String,
+    pub external_actions: ExternalActions,
+    pub version: u64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NewOrgMcpSettings {
+    pub enabled: bool,
+    pub toolsets_json: String,
+    pub external_actions: ExternalActions,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

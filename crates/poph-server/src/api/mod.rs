@@ -61,6 +61,7 @@ use serde_json::json;
 use crate::error::ApiError;
 use crate::state::ServerState;
 
+pub use authz::McpOrigin;
 pub use backup::{LIMIT_IMPORT, LIMIT_IMPORT_BYTES};
 pub use health::{HealthJson, MetricsJson};
 pub use pagination::{ListJson, PageQuery, next_cursor};
@@ -454,6 +455,10 @@ pub fn router(state: ServerState) -> Router {
             "/admin/v1/orgs/{org_id}/matrix/spaces/{department_id}",
             axum::routing::delete(matrix::disable_space),
         )
+        .route(
+            "/admin/v1/orgs/{org_id}/capabilities",
+            get(capabilities::show),
+        )
         .merge(assistant::routes())
         .merge(assistant_changes::routes())
         .merge(adapter_chat::routes())
@@ -489,16 +494,16 @@ pub fn router(state: ServerState) -> Router {
         .route("/openapi.json", get(health::openapi))
         .route("/admin/v1/openapi.json", get(health::openapi))
         .route("/admin/v1/ui-config", get(ui_config::show))
-        .route(
-            "/admin/v1/orgs/{org_id}/capabilities",
-            get(capabilities::show),
-        )
         .fallback(console_page_or_404)
         .method_not_allowed_fallback(method_not_allowed)
         .with_state(state.clone())
         .layer(axum::middleware::from_fn_with_state(
-            state,
+            state.clone(),
             crate::forwarding::middleware,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            state,
+            authz::mcp_gate_middleware,
         ))
 }
 

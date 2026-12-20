@@ -1,8 +1,11 @@
 use std::collections::BTreeMap;
 
 use axum::extract::{FromRequestParts, Request, State};
+use axum::http::header::AUTHORIZATION;
+use axum::http::request::Parts;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use poph_store::{Audience, Level};
 use poph_types::OrgId;
 use poph_types::config::AuthLevel;
 
@@ -14,44 +17,122 @@ use crate::state::ServerState;
 pub const CALENDAR_CONTEXT_SCOPE: &str = "poph:calendar-context";
 pub const ACTOR_OFFBOARD_SCOPE: &str = "poph:actor-offboard";
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct McpOrigin;
+
 pub(crate) async fn middleware(
     State(state): State<ServerState>,
     request: Request,
     next: Next,
 ) -> Response {
-    if !state.auth.accepts_external() {
+    if !state.auth.accepts_external() && !state.auth.accepts_tokens() {
         return next.run(request).await;
     }
     let (mut parts, body) = request.into_parts();
+    let has_credentials = parts.headers.contains_key(AUTHORIZATION);
     let identity = match Identity::from_request_parts(&mut parts, &state).await {
         Ok(identity) => identity,
-        Err(error) => return error.into_response(),
-    };
-    if identity.is_external() {
-        if identity.has_scope(FLOW_SCOPE) {
-            if let Err(error) =
-                admit_flow(&state, &identity, parts.method.as_str(), parts.uri.path())
-            {
+        Err(error) => {
+            if state.auth.accepts_external() || has_credentials {
                 return error.into_response();
             }
             return next.run(Request::from_parts(parts, body)).await;
         }
-        if let Some(scope) = required_scope(parts.method.as_str(), parts.uri.path()) {
-            if !identity.has_scope(scope) {
-                return ApiError::forbidden("this identity's scopes do not allow this access")
-                    .into_response();
-            }
-            return next.run(Request::from_parts(parts, body)).await;
-        }
-        let required = required_level(parts.method.as_str(), parts.uri.path());
-        let allowed =
-            level_of(&state, &identity).is_some_and(|level| rank(level) >= rank(required));
-        if !allowed {
-            return ApiError::forbidden("this identity's role does not allow this access level")
-                .into_response();
-        }
+    };
+    parts.extensions.insert(identity.clone());
+    if let Err(error) = admit(&state, &identity, &parts) {
+        return error.into_response();
     }
     next.run(Request::from_parts(parts, body)).await
+}
+
+pub(crate) async fn mcp_gate_middleware(
+    State(state): State<ServerState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if !state.auth.accepts_tokens() || request.extensions().get::<McpOrigin>().is_some() {
+        return next.run(request).await;
+    }
+    let Some(value) = bearer_value(request.headers()) else {
+        return next.run(request).await;
+    };
+    if !value.starts_with(crate::auth::ORG_PREFIX) && !value.starts_with(crate::auth::GLOBAL_PREFIX)
+    {
+        return next.run(request).await;
+    }
+    let Ok(identity) = crate::auth::authenticate(&value, &state).await else {
+        return next.run(request).await;
+    };
+    if matches!(
+        &identity,
+        Identity::Token {
+            audience: Audience::Mcp,
+            ..
+        }
+    ) {
+        return ApiError::unauthorized().into_response();
+    }
+    let mut request = request;
+    request.extensions_mut().insert(identity);
+    next.run(request).await
+}
+
+fn bearer_value(headers: &axum::http::HeaderMap) -> Option<String> {
+    let header = headers.get(AUTHORIZATION)?.to_str().ok()?;
+    let (scheme, value) = header.split_once(' ')?;
+    if !scheme.eq_ignore_ascii_case("bearer") {
+        return None;
+    }
+    let value = value.trim();
+    (!value.is_empty()).then(|| value.to_owned())
+}
+
+pub(crate) fn mcp_origin_gate(parts: &Parts, identity: &Identity) -> Result<(), ApiError> {
+    if let Identity::Token {
+        audience: Audience::Mcp,
+        ..
+    } = identity
+        && parts.extensions.get::<McpOrigin>().is_none()
+    {
+        return Err(ApiError::unauthorized());
+    }
+    Ok(())
+}
+
+fn admit(state: &ServerState, identity: &Identity, parts: &Parts) -> Result<(), ApiError> {
+    mcp_origin_gate(parts, identity)?;
+    let method = parts.method.as_str();
+    let path = parts.uri.path();
+    if identity.is_external() {
+        if identity.has_scope(FLOW_SCOPE) {
+            return admit_flow(state, identity, method, path);
+        }
+        if let Some(scope) = required_scope(method, path) {
+            if !identity.has_scope(scope) {
+                return Err(ApiError::forbidden(
+                    "this identity's scopes do not allow this access",
+                ));
+            }
+            return Ok(());
+        }
+        let required = required_level(method, path);
+        let allowed = level_of(state, identity).is_some_and(|level| rank(level) >= rank(required));
+        if allowed {
+            return Ok(());
+        }
+        return Err(ApiError::forbidden(
+            "this identity's role does not allow this access level",
+        ));
+    }
+    let required = required_level(method, path);
+    let allowed = level_of(state, identity).is_some_and(|level| rank(level) >= rank(required));
+    if allowed {
+        return Ok(());
+    }
+    Err(ApiError::forbidden(
+        "this token's access level does not allow this action",
+    ))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,8 +234,9 @@ fn is_get_method(method: &str) -> bool {
 
 pub(crate) fn level_of(state: &ServerState, identity: &Identity) -> Option<AuthLevel> {
     match identity {
-        Identity::Token { org: None, .. } => Some(AuthLevel::Platform),
-        Identity::Token { .. } => Some(AuthLevel::Admin),
+        Identity::Token {
+            org, access_level, ..
+        } => Some(token_level(*org, *access_level)),
         Identity::External {
             roles, platform, ..
         } => {
@@ -164,6 +246,17 @@ pub(crate) fn level_of(state: &ServerState, identity: &Identity) -> Option<AuthL
                 highest_level(roles, &state.config.auth.external.levels)
             }
         }
+    }
+}
+
+fn token_level(org: Option<OrgId>, access_level: Option<Level>) -> AuthLevel {
+    if org.is_none() {
+        return AuthLevel::Platform;
+    }
+    match access_level {
+        Some(Level::Read) => AuthLevel::Read,
+        Some(Level::Write) => AuthLevel::Write,
+        Some(Level::Admin) | None => AuthLevel::Admin,
     }
 }
 
@@ -466,6 +559,53 @@ mod tests {
     }
 
     #[test]
+    fn token_level_is_capped_by_the_access_level() {
+        let org = OrgId::generate();
+        assert_eq!(token_level(Some(org), Some(Level::Read)), AuthLevel::Read);
+        assert_eq!(token_level(Some(org), Some(Level::Write)), AuthLevel::Write);
+        assert_eq!(token_level(Some(org), Some(Level::Admin)), AuthLevel::Admin);
+        assert_eq!(token_level(Some(org), None), AuthLevel::Admin);
+        assert_eq!(token_level(None, None), AuthLevel::Platform);
+    }
+
+    #[test]
+    fn mcp_token_is_rejected_on_rest_without_the_internal_origin_marker() {
+        let identity = Identity::Token {
+            token_id: None,
+            label: "mcp".to_owned(),
+            org: Some(OrgId::generate()),
+            access_level: Some(Level::Read),
+            audience: Audience::Mcp,
+        };
+        let plain = axum::http::Request::builder()
+            .body(())
+            .expect("request")
+            .into_parts()
+            .0;
+        assert_eq!(
+            mcp_origin_gate(&plain, &identity)
+                .expect_err("mcp token on REST")
+                .status(),
+            axum::http::StatusCode::UNAUTHORIZED
+        );
+        let internal = axum::http::Request::builder()
+            .extension(McpOrigin)
+            .body(())
+            .expect("request")
+            .into_parts()
+            .0;
+        assert!(mcp_origin_gate(&internal, &identity).is_ok());
+        let api = Identity::Token {
+            token_id: None,
+            label: "api".to_owned(),
+            org: Some(OrgId::generate()),
+            access_level: None,
+            audience: Audience::Api,
+        };
+        assert!(mcp_origin_gate(&plain, &api).is_ok());
+    }
+
+    #[test]
     fn unknown_roles_map_to_nothing() {
         let levels = BTreeMap::from([
             ("viewer".to_owned(), AuthLevel::Read),
@@ -557,6 +697,8 @@ mod tests {
                 token_id: None,
                 label: "global".to_owned(),
                 org: None,
+                access_level: None,
+                audience: Audience::Api,
             })
             .expect_err("token identity")
             .status(),
@@ -747,6 +889,8 @@ mod tests {
                 token_id: None,
                 label: "global".to_owned(),
                 org: None,
+                access_level: None,
+                audience: Audience::Api,
             })
             .expect_err("token identity")
             .status(),

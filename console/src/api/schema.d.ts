@@ -2298,7 +2298,7 @@ export interface paths {
         /** `GET /admin/v1/orgs/{org_id}/tokens`. */
         get: operations["tokens_list"];
         put?: never;
-        /** `POST /admin/v1/orgs/{org_id}/tokens` (global token only). */
+        /** `POST /admin/v1/orgs/{org_id}/tokens` (global token; an org Admin creates own-org `mcp` tokens). */
         post: operations["tokens_create"];
         delete?: never;
         options?: never;
@@ -2317,7 +2317,7 @@ export interface paths {
         get: operations["tokens_show"];
         put?: never;
         post?: never;
-        /** `DELETE /admin/v1/orgs/{org_id}/tokens/{token_id}` — revokes (global token only). */
+        /** `DELETE /admin/v1/orgs/{org_id}/tokens/{token_id}` — revokes (global token; an org Admin revokes own-org `mcp` tokens). */
         delete: operations["tokens_revoke"];
         options?: never;
         head?: never;
@@ -2626,6 +2626,10 @@ export interface components {
         };
         /** @description Token creation body. */
         CreateToken: {
+            /** @description Access level (`read`, `write` or `admin`); absent means `admin`. */
+            access_level?: string | null;
+            /** @description Audience (`api` or `mcp`); absent means `api`. `mcp` requires an org token. */
+            audience?: string | null;
             /** @description Label to recognize the token (1 to 80 characters). */
             label: string;
         };
@@ -3697,6 +3701,10 @@ export interface components {
         ListJson_TokenJson: {
             /** @description The records of this page. */
             items: {
+                /** @description Access level (`read`, `write` or `admin`); `null` means `admin`. */
+                access_level?: string | null;
+                /** @description `api` or `mcp`. */
+                audience: string;
                 /**
                  * Format: int64
                  * @description Creation (ms).
@@ -4114,6 +4122,10 @@ export interface components {
         };
         /** @description Token in the API response (it never brings the secret). */
         TokenJson: {
+            /** @description Access level (`read`, `write` or `admin`); `null` means `admin`. */
+            access_level?: string | null;
+            /** @description `api` or `mcp`. */
+            audience: string;
             /**
              * Format: int64
              * @description Creation (ms).
@@ -12576,6 +12588,8 @@ export interface operations {
                 limit?: number;
                 /** @description Last id of the previous page */
                 cursor?: string;
+                /** @description Filter by audience: `api` or `mcp` */
+                audience?: string;
             };
             header?: never;
             path: {
@@ -12593,6 +12607,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ListJson_TokenJson"];
+                };
+            };
+            /** @description Invalid audience or pagination parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Org of another token */
@@ -12631,7 +12654,16 @@ export interface operations {
                     "application/json": components["schemas"]["TokenCreatedJson"];
                 };
             };
-            /** @description Only a global token creates a token */
+            /** @description Invalid JSON body, label, access level or audience */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Only a global token creates an api token; only an org Admin creates an mcp token for its own org */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -12706,7 +12738,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Only a global token revokes */
+            /** @description Only a global token revokes an api token; only an org Admin revokes an own-org mcp token */
             403: {
                 headers: {
                     [name: string]: unknown;

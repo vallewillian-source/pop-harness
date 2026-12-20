@@ -178,9 +178,9 @@ fn assert_actor_conflict<T: std::fmt::Debug>(outcome: TransitionOutcome<T>, acto
 #[test]
 fn migration_40_to_41_adds_owner_column_and_partial_index_and_preserves_rows() {
     let last = HARNESS_MIGRATIONS.last().expect("last migration");
-    assert_eq!(last.name, "0041_integration_owner");
-    assert_eq!(last.version, 41);
-    assert_eq!(harness_target_version(), 41);
+    assert_eq!(last.name, "0042_mcp_access");
+    assert_eq!(last.version, 42);
+    assert_eq!(harness_target_version(), 42);
 
     let folder = std::env::temp_dir().join(format!(
         "poph-integration-owner-upgrade-{}",
@@ -193,14 +193,14 @@ fn migration_40_to_41_adds_owner_column_and_partial_index_and_preserves_rows() {
     let fresh_report =
         migrate(&fresh, "harness.db", &fresh_path, HARNESS_MIGRATIONS, 1).expect("fresh migrate");
     assert_eq!(fresh_report.version_before, 0);
-    assert_eq!(fresh_report.version_after, 41);
+    assert_eq!(fresh_report.version_after, harness_target_version());
     assert_eq!(
         fresh_report.applied.last().map(|item| item.version),
-        Some(41)
+        Some(harness_target_version())
     );
     assert_eq!(
         fresh_report.applied.last().map(|item| item.name.as_str()),
-        Some("0041_integration_owner")
+        Some("0042_mcp_access")
     );
     let fresh_index: String = fresh
         .query_row(
@@ -247,7 +247,13 @@ fn migration_40_to_41_adds_owner_column_and_partial_index_and_preserves_rows() {
     )
     .expect("old integration");
 
-    let report = migrate(&conn, "harness.db", &path, HARNESS_MIGRATIONS, 2).expect("migrates");
+    let up_to_41: Vec<_> = HARNESS_MIGRATIONS
+        .iter()
+        .copied()
+        .filter(|migration| migration.version <= 41)
+        .collect();
+    assert_eq!(up_to_41.last().expect("previous last").version, 41);
+    let report = migrate(&conn, "harness.db", &path, &up_to_41, 2).expect("migrates");
     assert_eq!(report.version_before, 40);
     assert_eq!(report.version_after, 41);
     assert_eq!(report.applied.len(), 1);

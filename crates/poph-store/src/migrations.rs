@@ -212,6 +212,11 @@ pub const HARNESS_MIGRATIONS: &[Migration] = &[
         name: "0041_integration_owner",
         sql: include_str!("../migrations/harness/0041_integration_owner.sql"),
     },
+    Migration {
+        version: 42,
+        name: "0042_mcp_access",
+        sql: include_str!("../migrations/harness/0042_mcp_access.sql"),
+    },
 ];
 
 pub const RAG_MIGRATIONS: &[Migration] = &[];

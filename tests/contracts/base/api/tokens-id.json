@@ -6,6 +6,8 @@
     "label": "read",
     "status": "active",
     "created_at": 1700000000000,
-    "revoked_at": null
+    "revoked_at": null,
+    "access_level": null,
+    "audience": "api"
   }
 }

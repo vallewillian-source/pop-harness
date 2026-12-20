@@ -3,6 +3,7 @@ use argon2::password_hash::{PasswordHash, PasswordVerifier};
 use axum::extract::FromRequestParts;
 use axum::http::header;
 use axum::http::request::Parts;
+use poph_store::{Audience, Level};
 use poph_types::{AdminTokenId, OrgId};
 
 use crate::error::ApiError;
@@ -17,6 +18,8 @@ pub enum Identity {
         token_id: Option<AdminTokenId>,
         label: String,
         org: Option<OrgId>,
+        access_level: Option<Level>,
+        audience: Audience,
     },
     External {
         issuer: String,
@@ -85,6 +88,14 @@ impl Identity {
         }
     }
 
+    pub fn has_platform_authority(&self) -> bool {
+        match self {
+            Self::Token { org: None, .. } => true,
+            Self::External { platform: true, .. } => true,
+            Self::Token { .. } | Self::External { .. } => false,
+        }
+    }
+
     pub fn actor_id(&self) -> String {
         match self {
             Self::Token {
@@ -121,6 +132,9 @@ impl FromRequestParts<ServerState> for Identity {
         parts: &mut Parts,
         state: &ServerState,
     ) -> Result<Self, Self::Rejection> {
+        if let Some(identity) = parts.extensions.get::<Identity>() {
+            return Ok(identity.clone());
+        }
         let header = parts
             .headers
             .get(header::AUTHORIZATION)
@@ -179,6 +193,8 @@ async fn authenticate_org(value: &str, state: &ServerState) -> Result<Identity, 
         token_id: Some(id),
         label: registration.label,
         org: registration.org_id,
+        access_level: registration.access_level,
+        audience: registration.audience,
     })
 }
 
@@ -213,6 +229,8 @@ async fn authenticate_global(value: &str, state: &ServerState) -> Result<Identit
         token_id: None,
         label: token.label.clone(),
         org: None,
+        access_level: None,
+        audience: Audience::Api,
     })
 }
 

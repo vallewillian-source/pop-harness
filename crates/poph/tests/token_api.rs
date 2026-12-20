@@ -201,3 +201,71 @@ async fn token_created_by_cli_authenticates_against_api() {
 
     let _ = disable.send(());
 }
+
+#[test]
+fn cli_token_create_and_list_carry_level_and_audience() {
+    let scenario = Scenario::new("levels");
+    let org_id = scenario.create_org("level-store");
+    assert!(!org_id.is_empty());
+
+    let created = scenario.poph(&[
+        "--offline",
+        "--org",
+        "level-store",
+        "token",
+        "create",
+        "--label",
+        "mcp read",
+        "--level",
+        "read",
+        "--audience",
+        "mcp",
+        "--json",
+    ]);
+    assert_eq!(exit_code(&created), 0, "{}", text(&created.stderr));
+    let created_json = json(&created);
+    assert_eq!(created_json["token"]["access_level"], "read");
+    assert_eq!(created_json["token"]["audience"], "mcp");
+    let value = created_json["valor_do_token"]
+        .as_str()
+        .expect("token value")
+        .to_owned();
+
+    let listed = scenario.poph(&[
+        "--offline",
+        "--org",
+        "level-store",
+        "token",
+        "list",
+        "--json",
+    ]);
+    assert_eq!(exit_code(&listed), 0, "{}", text(&listed.stderr));
+    let listed_json = json(&listed);
+    let tokens = listed_json["tokens"].as_array().expect("tokens");
+    assert_eq!(tokens.len(), 1);
+    assert_eq!(tokens[0]["access_level"], "read");
+    assert_eq!(tokens[0]["audience"], "mcp");
+    assert!(!text(&listed.stdout).contains(&value));
+
+    let plain = scenario.poph(&["--offline", "--org", "level-store", "token", "list"]);
+    assert_eq!(exit_code(&plain), 0, "{}", text(&plain.stderr));
+    let plain_text = text(&plain.stdout);
+    assert!(plain_text.contains("read"), "{plain_text}");
+    assert!(plain_text.contains("mcp"), "{plain_text}");
+    assert!(!plain_text.contains(&value), "{plain_text}");
+
+    let default = scenario.poph(&[
+        "--offline",
+        "--org",
+        "level-store",
+        "token",
+        "create",
+        "--label",
+        "default api",
+        "--json",
+    ]);
+    assert_eq!(exit_code(&default), 0, "{}", text(&default.stderr));
+    let default_json = json(&default);
+    assert!(default_json["token"]["access_level"].is_null());
+    assert_eq!(default_json["token"]["audience"], "api");
+}

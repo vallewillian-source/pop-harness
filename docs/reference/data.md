@@ -113,8 +113,9 @@ Its own runner (decision: ~60 lines, without `rusqlite_migration`), because PRD 
   the files already create the English names; `0033_actor_profiles` adds the actor profiles (§4);
   `0034_actor_offboarding` adds the offboarding state and receipts (§4); `0035_pop_flow_publications`, `0036_pop_flow_run_index`,
   `0037_message_reactions`, `0038_contact_avatars` and `0039_attachment_storage` follow in order; `0040_agent_avatars` adds the
-  agent avatar columns and `0041_integration_owner` adds the integration owner column and its partial index; the next free
-  number is `0042`.
+  agent avatar columns, `0041_integration_owner` adds the integration owner column and its partial index, and
+  `0042_mcp_access` adds the token access level and audience columns and the `org_mcp_settings` table; the next free
+  number is `0043`.
 
 `poph doctor` reads the version **without opening the database for writing**: `file_version` opens in read-only
 mode and queries `schema_migrations` (before, it read the `user_version` header, which does not follow the
@@ -130,7 +131,8 @@ Below, each table with what the column keeps when the name is not obvious. Colum
 | Table | Own columns |
 |---|---|
 | `orgs` | `name`, `slug` (unique), `status` (`active`/`inactive`/`archived`), `config_json` (retention, limits and model defaults of the org) |
-| `admin_tokens` | `org_id` **null = global token** (the global ones come from the configuration, hash only), `label`, `token_hash` (unique), `revoked_at` |
+| `admin_tokens` | `org_id` **null = global token** (the global ones come from the configuration, hash only), `label`, `token_hash` (unique), `revoked_at`, `access_level` (`read`/`write`/`admin`, null = admin), `audience` (`api`/`mcp`, default `api`) |
+| `org_mcp_settings` | `org_id` (primary key), `enabled` (`0`/`1`), `toolsets_json`, `external_actions` (`confirm_when_supported`/`always_confirm`/`off`), `version`, `updated_at`; no row means MCP is disabled for the org with the default toolsets |
 
 ### Products
 
@@ -345,6 +347,17 @@ schema reaches version 41 and no table is rebuilt.
   keeps its `status` and `connection_state`: the number stays connected and no Evolution call is made. Other owners and
   other orgs are untouched. Replaying the same `event_id` answers the stored receipt without writing, and a later
   event finds no channel owned by the actor, so it writes no audit row and no event.
+
+### MCP access (migration `0042`)
+
+`0042_mcp_access` is additive: `ALTER TABLE admin_tokens ADD COLUMN access_level TEXT CHECK (access_level IS NULL OR
+access_level IN ('read','write','admin'))`, `ALTER TABLE admin_tokens ADD COLUMN audience TEXT NOT NULL DEFAULT 'api'
+CHECK (audience IN ('api','mcp'))`, and the `org_mcp_settings` table (`org_id` primary key referencing `orgs(id)` with
+`ON DELETE CASCADE`, `enabled`, `toolsets_json`, `external_actions`, `version`, `updated_at`; `STRICT`). Existing token
+rows get `access_level NULL` (admin behaviour) and `audience 'api'`; no table is rebuilt and the schema reaches version 42.
+The store repository `mcp_settings` reads `get(org) -> Option<OrgMcpSettings>` and writes `upsert(org, new,
+expected_version) -> OrgMcpSettings`, with optimistic concurrency on `version` (`VersionConflict` on a stale or missing
+expected version, `NotFound` when the org does not exist). The row is not part of the organization backup in this stage.
 
 ### Contact avatars (migration `0038`)
 

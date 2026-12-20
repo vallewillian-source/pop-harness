@@ -30,7 +30,7 @@
     {
       "name": "database harness.db",
       "level": "ok",
-      "detail": "SQLite format, schema version 41"
+      "detail": "SQLite format, schema version 42"
     },
     {
       "name": "database rag.db",
