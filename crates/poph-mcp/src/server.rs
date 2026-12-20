@@ -21,9 +21,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::catalogue::spec::ToolSpec;
+use crate::catalogue::spec::{FoldedOperation, ToolSpec};
 use crate::catalogue::{Catalogue, ResolvedTool};
-use crate::executor::{ApiBody, ApiExecutor, ApiRequest, MultipartPart};
+use crate::executor::{ApiBody, ApiExecutor, ApiRequest, ApiResponse, MultipartPart};
 use crate::limiter::{RateLimitExceeded, RateLimiter, RateLimits};
 use crate::policy::{self, ConfirmationDecision, Denial, Effective};
 use crate::prompts;
@@ -94,6 +94,13 @@ fn new_confirmation_nonce() -> String {
 
 const SUPPORTED_PROTOCOL_VERSIONS: [ProtocolVersion; 2] =
     [ProtocolVersion::V_2026_07_28, ProtocolVersion::V_2025_11_25];
+
+pub fn supported_protocol_versions() -> Vec<String> {
+    SUPPORTED_PROTOCOL_VERSIONS
+        .iter()
+        .map(|version| version.as_str().to_owned())
+        .collect()
+}
 
 #[derive(Clone, Debug)]
 pub struct RequestSettings {
@@ -393,6 +400,65 @@ impl McpServer {
         };
         audit.record(&event);
     }
+
+    async fn merge_folded_reads(
+        &self,
+        spec: &ToolSpec,
+        primary: ApiResponse,
+        arguments: &Map<String, Value>,
+        settings: &RequestSettings,
+    ) -> Result<ApiResponse, FoldFailure> {
+        let mut merged = match serde_json::from_slice::<Value>(&primary.body) {
+            Ok(Value::Object(map)) => map,
+            _ => return Ok(primary),
+        };
+        let mut applied = false;
+        for folded in &spec.folded_operations {
+            let Some(field) = folded.merge_field.as_deref() else {
+                continue;
+            };
+            applied = true;
+            let request =
+                folded_read_request(folded, arguments, settings).map_err(FoldFailure::Protocol)?;
+            let response =
+                self.executor
+                    .call(request)
+                    .await
+                    .map_err(|error| FoldFailure::Tool {
+                        status: None,
+                        result: Box::new(shaping::tool_error(format!(
+                            "tool execution failed: {error}"
+                        ))),
+                    })?;
+            if !response.is_success() {
+                return Err(FoldFailure::Tool {
+                    status: Some(response.status),
+                    result: Box::new(shaping::shape_http_error(response.status, &response.body)),
+                });
+            }
+            let value = match serde_json::from_slice::<Value>(&response.body) {
+                Ok(value) => value,
+                Err(_) => {
+                    return Err(FoldFailure::Tool {
+                        status: Some(response.status),
+                        result: Box::new(shaping::tool_error(
+                            "the API returned an invalid JSON body",
+                        )),
+                    });
+                }
+            };
+            merged.insert(field.to_owned(), value);
+        }
+        if !applied {
+            return Ok(primary);
+        }
+        let body = serde_json::to_vec(&Value::Object(merged)).unwrap_or_else(|_| b"null".to_vec());
+        Ok(ApiResponse {
+            status: primary.status,
+            content_type: primary.content_type,
+            body,
+        })
+    }
 }
 
 fn arguments_fingerprint(arguments: &Map<String, Value>) -> String {
@@ -655,6 +721,30 @@ fn build_body(
     Ok(ApiBody::Empty)
 }
 
+fn build_headers(
+    spec: &ToolSpec,
+    args: &Map<String, Value>,
+) -> Result<Vec<(String, String)>, McpError> {
+    let mut headers = Vec::new();
+    if let Some(argument) = spec.args.if_match.as_deref() {
+        let Some(value) = args.get(argument).filter(|value| !value.is_null()) else {
+            return Err(McpError::invalid_params(
+                format!("missing required argument `{argument}`"),
+                None,
+            ));
+        };
+        let text = argument_scalar(value, argument)?;
+        if text.is_empty() || text.len() > 32 || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(McpError::invalid_params(
+                format!("argument `{argument}` must be the numeric version read before"),
+                None,
+            ));
+        }
+        headers.push(("If-Match".to_owned(), text));
+    }
+    Ok(headers)
+}
+
 fn build_api_request(
     spec: &ToolSpec,
     args: &Map<String, Value>,
@@ -706,13 +796,78 @@ fn build_api_request(
         }
     }
     let body = build_body(spec, args, limits)?;
+    let headers = build_headers(spec, args)?;
     Ok(ApiRequest {
         method: spec.method.clone(),
         path,
         query,
+        headers,
         body,
         authorization: settings.authorization.clone(),
     })
+}
+
+fn folded_path_values(
+    template: &str,
+    args: &Map<String, Value>,
+    settings: &RequestSettings,
+) -> Result<BTreeMap<String, String>, McpError> {
+    let mut values = BTreeMap::new();
+    let mut rest = template;
+    while let Some(start) = rest.find('{') {
+        let after = &rest[start + 1..];
+        let Some(end) = after.find('}') else {
+            return Err(McpError::internal_error("invalid path template", None));
+        };
+        let name = &after[..end];
+        if !values.contains_key(name) {
+            let value = if name == "org_id" {
+                match args.get("org_id") {
+                    Some(Value::Null) | None => settings.org_id.clone(),
+                    Some(value) => Some(argument_scalar(value, "org_id")?),
+                }
+            } else {
+                match args.get(name) {
+                    Some(Value::Null) | None => None,
+                    Some(value) => Some(argument_scalar(value, name)?),
+                }
+            };
+            let Some(value) = value else {
+                return Err(McpError::invalid_params(
+                    format!("missing required argument `{name}`"),
+                    None,
+                ));
+            };
+            values.insert(name.to_owned(), value);
+        }
+        rest = &after[end + 1..];
+    }
+    Ok(values)
+}
+
+fn folded_read_request(
+    folded: &FoldedOperation,
+    args: &Map<String, Value>,
+    settings: &RequestSettings,
+) -> Result<ApiRequest, McpError> {
+    let values = folded_path_values(&folded.path_template, args, settings)?;
+    let path = substitute_path(&folded.path_template, &values)?;
+    Ok(ApiRequest {
+        method: folded.method.clone(),
+        path,
+        query: Vec::new(),
+        headers: Vec::new(),
+        body: ApiBody::Empty,
+        authorization: settings.authorization.clone(),
+    })
+}
+
+enum FoldFailure {
+    Protocol(McpError),
+    Tool {
+        status: Option<u16>,
+        result: Box<CallToolResult>,
+    },
 }
 
 fn parse_response_format(args: &Map<String, Value>) -> Result<ResponseFormat, McpError> {
@@ -790,7 +945,7 @@ impl ServerHandler for McpServer {
             Some(Value::String(value)) => Some(value.clone()),
             _ => None,
         };
-        let settings = if base_settings.platform_authority {
+        let mut settings = if base_settings.platform_authority {
             self.settings
                 .resolve_org(&base_settings, explicit_org.as_deref())
         } else {
@@ -807,6 +962,18 @@ impl ServerHandler for McpServer {
             );
             return Err(McpError::invalid_params("unknown tool", None));
         };
+        let platform_toolset = crate::catalogue::spec::Toolset::Platform;
+        let url_allows_platform = settings
+            .url_toolsets
+            .as_ref()
+            .is_none_or(|selected| selected.contains(&platform_toolset));
+        if settings.platform_authority
+            && resolved.spec.toolset == platform_toolset
+            && url_allows_platform
+        {
+            settings.enabled = true;
+            settings.effective.toolsets.insert(platform_toolset);
+        }
         if let Err(denial) =
             policy::check_tool(&resolved.spec, &settings.effective, settings.enabled)
         {
@@ -969,7 +1136,7 @@ impl ServerHandler for McpServer {
                 ConfirmationDecision::NotRequired => {}
             }
         }
-        let response = match self.executor.call(api_request).await {
+        let mut response = match self.executor.call(api_request).await {
             Ok(response) => response,
             Err(error) => {
                 self.emit_audit(
@@ -983,6 +1150,34 @@ impl ServerHandler for McpServer {
                 return Ok(shaping::tool_error(format!("tool execution failed: {error}")).into());
             }
         };
+        if response.is_success() {
+            match self
+                .merge_folded_reads(&resolved.spec, response, &arguments, &settings)
+                .await
+            {
+                Ok(merged) => response = merged,
+                Err(FoldFailure::Protocol(error)) => {
+                    self.emit_audit(
+                        &settings,
+                        &tool_name,
+                        &client,
+                        "invalid_params",
+                        None,
+                        started,
+                    );
+                    return Err(error);
+                }
+                Err(FoldFailure::Tool { status, result }) => {
+                    let outcome = if status.is_some() {
+                        "error"
+                    } else {
+                        "transport_error"
+                    };
+                    self.emit_audit(&settings, &tool_name, &client, outcome, status, started);
+                    return Ok((*result).into());
+                }
+            }
+        }
         let status = response.status;
         let outcome = if response.is_success() {
             "success"

@@ -408,6 +408,31 @@ pub fn derive_input_schema(
     Ok(schema)
 }
 
+pub fn add_required_integer_argument(
+    schema: &mut Map<String, Value>,
+    name: &str,
+    description: &str,
+) {
+    if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+        properties.insert(
+            name.to_string(),
+            json!({
+                "type": "integer",
+                "minimum": 0,
+                "description": description,
+            }),
+        );
+    }
+    let required = schema
+        .entry("required".to_string())
+        .or_insert_with(|| Value::Array(Vec::new()));
+    if let Some(items) = required.as_array_mut()
+        && !items.iter().any(|item| item.as_str() == Some(name))
+    {
+        items.push(Value::String(name.to_string()));
+    }
+}
+
 pub fn derive_output_schema(
     openapi: &Value,
     method: &Method,

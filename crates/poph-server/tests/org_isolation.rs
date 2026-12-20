@@ -1003,6 +1003,16 @@ fn cases() -> Vec<IsolationCase> {
         ),
         isolation_case("get", "/admin/v1/orgs/{org_id}/departments", Empty),
         isolation_case("get", "/admin/v1/orgs/{org_id}/events", Empty),
+        isolation_case("get", "/admin/v1/orgs/{org_id}/events/page", Empty),
+        isolation_case("get", "/admin/v1/orgs/{org_id}/mcp", Empty),
+        isolation_case(
+            "put",
+            "/admin/v1/orgs/{org_id}/mcp",
+            Json(
+                r#"{"enabled":true,"toolsets":["org"],"external_actions":"confirm_when_supported","version":0}"#,
+            ),
+        ),
+        isolation_case("get", "/admin/v1/orgs/{org_id}/mcp/activity", Empty),
         isolation_case(
             "get",
             "/admin/v1/orgs/{org_id}/notifications/events/{seq}",

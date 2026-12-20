@@ -191,6 +191,7 @@ impl Scenario {
     }
 }
 
+#[allow(dead_code)]
 pub fn discover_body() -> Value {
     json!({
         "jsonrpc": "2.0",
@@ -283,6 +284,32 @@ impl Scenario {
             request = request.json(&body);
         }
         request.send().await.expect("raw MCP request")
+    }
+
+    #[allow(dead_code)]
+    pub async fn rest_json(
+        &self,
+        method: Method,
+        path: &str,
+        token: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let mut request = self
+            .client
+            .request(method, format!("{}{path}", self.base))
+            .bearer_auth(token);
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        let response = request.send().await.expect("REST JSON request");
+        let status = response.status();
+        let text = response.text().await.unwrap_or_default();
+        let value = if text.trim().is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_str(&text).unwrap_or(Value::String(text))
+        };
+        (status, value)
     }
 
     #[allow(dead_code)]

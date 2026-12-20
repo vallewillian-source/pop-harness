@@ -128,6 +128,20 @@ impl ApiExecutor for InProcessExecutor {
             }
         };
         builder = builder.header(ACCEPT, "application/json");
+        for (name, value) in &request.headers {
+            let name = axum::http::HeaderName::from_bytes(name.as_bytes()).map_err(|_| {
+                ExecutorError::InvalidRequest("the tool sent an invalid header name".to_owned())
+            })?;
+            if name == AUTHORIZATION || name == axum::http::header::HOST {
+                return Err(ExecutorError::InvalidRequest(
+                    "the tool sent a reserved header".to_owned(),
+                ));
+            }
+            let value = axum::http::HeaderValue::from_str(value).map_err(|_| {
+                ExecutorError::InvalidRequest("the tool sent an invalid header value".to_owned())
+            })?;
+            builder = builder.header(name, value);
+        }
         if let Some(authorization) = request.authorization.as_ref() {
             builder = builder.header(AUTHORIZATION, authorization.expose());
         }

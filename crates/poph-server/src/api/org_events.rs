@@ -10,6 +10,7 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
+use axum::Json;
 use axum::Router;
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
@@ -18,10 +19,11 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use futures::stream;
-use poph_store::{LIMIT_EVENTS, OrgEvent};
+use poph_store::OrgEvent;
 use poph_types::OrgId;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use utoipa::ToSchema;
 
 use super::members::{Authority, authority_of};
 use super::orgs::OrgPath;
@@ -33,9 +35,13 @@ use crate::state::ServerState;
 const LIMIT_PAGE: u32 = 200;
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
 const KEEP_ALIVE_SECONDS: u64 = 15;
+const PAGE_MAX_LIMIT: u32 = 200;
+const PAGE_DEFAULT_LIMIT: u32 = 100;
 
 pub fn routes() -> Router<ServerState> {
-    Router::new().route("/admin/v1/orgs/{org_id}/events", get(events))
+    Router::new()
+        .route("/admin/v1/orgs/{org_id}/events", get(events))
+        .route("/admin/v1/orgs/{org_id}/events/page", get(page))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -69,18 +75,48 @@ fn scoped_org(identity: &Identity, raw: &str) -> Result<OrgId, ApiError> {
 }
 
 fn head_of(state: &ServerState, org: OrgId) -> Result<u64, ApiError> {
-    let mut head = 0;
-    loop {
-        let page = state
-            .store
-            .org_events()
-            .list_since(org, Some(head), LIMIT_EVENTS as u32)?;
-        let Some(last) = page.last() else {
-            return Ok(head);
-        };
-        head = last.seq;
-        if page.len() < LIMIT_EVENTS {
-            return Ok(head);
+    Ok(state.store.org_events().head(org)?)
+}
+
+#[doc = " Event of the organization log in JSON form."]
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct OrgEventJson {
+    #[doc = " Monotonic sequence of the organization log."]
+    pub seq: u64,
+    #[doc = " Organization id."]
+    pub org_id: String,
+    #[doc = " Conversation id when the event belongs to one."]
+    pub conversation_id: Option<String>,
+    #[doc = " Event kind."]
+    pub kind: String,
+    #[doc = " Event payload."]
+    #[schema(value_type = Object)]
+    pub payload: Value,
+    #[doc = " Creation time in milliseconds since the Unix epoch."]
+    pub created_at: i64,
+}
+
+#[doc = " Page of the organization event log."]
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct OrgEventsPageJson {
+    #[doc = " Events visible to the caller, in ascending sequence order."]
+    pub events: Vec<OrgEventJson>,
+    #[doc = " Cursor for the next page; `null` when this is the last one."]
+    pub next_cursor: Option<String>,
+    #[doc = " Head of the organization log."]
+    pub head: u64,
+}
+
+impl OrgEventJson {
+    fn of(item: OrgEvent) -> Self {
+        let payload = serde_json::from_str::<Value>(&item.payload).unwrap_or(Value::Null);
+        Self {
+            seq: item.seq,
+            org_id: item.org_id.to_string(),
+            conversation_id: item.conversation_id.map(|id| id.to_string()),
+            kind: item.kind,
+            payload,
+            created_at: item.created_at,
         }
     }
 }
@@ -237,4 +273,84 @@ fn encode(item: OrgEvent) -> Result<Event, axum::Error> {
         .id(item.seq.to_string())
         .event(&item.kind)
         .json_data(data)
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct EventsPageQuery {
+    after: Option<String>,
+    limit: Option<String>,
+}
+
+fn page_after(raw: Option<&str>) -> Result<u64, ApiError> {
+    raw.map_or(Ok(0), |raw| {
+        raw.trim()
+            .parse::<u64>()
+            .ok()
+            .filter(|value| *value <= i64::MAX as u64)
+            .ok_or_else(|| validation("after", "provide a non-negative integer"))
+    })
+}
+
+fn page_limit(raw: Option<&str>) -> Result<u32, ApiError> {
+    match raw {
+        None => Ok(PAGE_DEFAULT_LIMIT),
+        Some(text) => text
+            .trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|value| (1..=PAGE_MAX_LIMIT).contains(value))
+            .ok_or_else(|| validation("limit", "provide an integer from 1 to 200")),
+    }
+}
+
+#[doc = " `GET /admin/v1/orgs/{org_id}/events/page` reads a page of the organization event log with the same visibility filter as the SSE feed, in ascending `seq` order, with `next_cursor` and the organization log `head`."]
+#[utoipa::path(
+    get,
+    path = "/admin/v1/orgs/{org_id}/events/page",
+    tag = "conversations",
+    operation_id = "org_events_page",
+    security(("bearer" = [])),
+    params(
+        ("org_id" = String, Path, description = "Org id"),
+        ("after" = Option<i64>, Query, description = "Cursor: deliver events with seq greater than this value"),
+        ("limit" = Option<u32>, Query, description = "Events per page (1 to 200, default 100)")
+    ),
+    responses(
+        (status = 200, description = "Events visible to the caller after the cursor, with next_cursor and the organization log head", body = OrgEventsPageJson),
+        (status = 403, description = "Identity from another organization", body = crate::ErrorResponse),
+        (status = 422, description = "Invalid cursor or limit", body = crate::ErrorResponse)
+    )
+)]
+pub async fn page(
+    State(state): State<ServerState>,
+    identity: Identity,
+    Path(path): Path<OrgPath>,
+    parsed: Result<Query<EventsPageQuery>, QueryRejection>,
+) -> Result<Json<OrgEventsPageJson>, ApiError> {
+    let org = scoped_org(&identity, &path.org_id)?;
+    let Query(options) = parsed.map_err(|_| validation("query", "invalid query parameters"))?;
+    let after = page_after(options.after.as_deref())?;
+    let limit = page_limit(options.limit.as_deref())?;
+    let viewer = viewer(&state, &identity);
+    let mut events = state.store.org_events().list_visible_since(
+        org,
+        viewer.as_deref(),
+        Some(after),
+        limit + 1,
+    )?;
+    let has_more = events.len() > limit as usize;
+    if has_more {
+        events.truncate(limit as usize);
+    }
+    let next_cursor = if has_more {
+        events.last().map(|item| item.seq.to_string())
+    } else {
+        None
+    };
+    let head = state.store.org_events().head(org)?;
+    Ok(Json(OrgEventsPageJson {
+        events: events.into_iter().map(OrgEventJson::of).collect(),
+        next_cursor,
+        head,
+    }))
 }

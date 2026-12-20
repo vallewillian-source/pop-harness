@@ -211,6 +211,7 @@ pub struct ArgMapping {
     pub query: Vec<String>,
     pub body: Vec<String>,
     pub upload: Vec<UploadArg>,
+    pub if_match: Option<String>,
 }
 
 impl ArgMapping {
@@ -249,6 +250,18 @@ impl ArgMapping {
         self.upload = uploads.into_iter().collect();
         self
     }
+
+    pub fn with_if_match(mut self, argument: impl Into<String>) -> Self {
+        self.if_match = Some(argument.into());
+        self
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FoldedOperation {
+    pub method: Method,
+    pub path_template: String,
+    pub merge_field: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -280,6 +293,7 @@ pub struct ToolSpec {
     pub shaping: ShapingHints,
     pub concise_fields: Vec<String>,
     pub untrusted_fields: Vec<String>,
+    pub folded_operations: Vec<FoldedOperation>,
 }
 
 impl ToolSpec {
@@ -305,6 +319,7 @@ impl ToolSpec {
             shaping: ShapingHints::default(),
             concise_fields: Vec::new(),
             untrusted_fields: Vec::new(),
+            folded_operations: Vec::new(),
         }
     }
 
@@ -338,6 +353,32 @@ impl ToolSpec {
 
     pub fn with_min_level(mut self, level: Level) -> Self {
         self.min_level = Some(level);
+        self
+    }
+
+    pub fn with_folded_read(
+        mut self,
+        path_template: impl Into<String>,
+        field: impl Into<String>,
+    ) -> Self {
+        self.folded_operations.push(FoldedOperation {
+            method: Method::GET,
+            path_template: path_template.into(),
+            merge_field: Some(field.into()),
+        });
+        self
+    }
+
+    pub fn with_covered_operation(
+        mut self,
+        method: Method,
+        path_template: impl Into<String>,
+    ) -> Self {
+        self.folded_operations.push(FoldedOperation {
+            method,
+            path_template: path_template.into(),
+            merge_field: None,
+        });
         self
     }
 

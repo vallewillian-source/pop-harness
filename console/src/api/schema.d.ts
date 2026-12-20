@@ -1387,6 +1387,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/orgs/{org_id}/events/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /admin/v1/orgs/{org_id}/events/page` reads a page of the organization event log with the same visibility filter as the SSE feed, in ascending `seq` order, with `next_cursor` and the organization log `head`. */
+        get: operations["org_events_page"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/orgs/{org_id}/flow-publications": {
         parameters: {
             query?: never;
@@ -2020,6 +2037,41 @@ export interface paths {
         post?: never;
         /** `DELETE /admin/v1/orgs/{org_id}/matrix/spaces/{department_id}`. */
         delete: operations["matrix_spaces_disable"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/mcp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /admin/v1/orgs/{org_id}/mcp`. */
+        get: operations["mcp_settings_show"];
+        /** `PUT /admin/v1/orgs/{org_id}/mcp`. */
+        put: operations["mcp_settings_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/mcp/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /admin/v1/orgs/{org_id}/mcp/activity`. */
+        get: operations["mcp_settings_activity"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3648,6 +3700,47 @@ export interface components {
             next_cursor?: string | null;
         };
         /** @description Page of results. */
+        ListJson_McpActivityJson: {
+            /** @description The records of this page. */
+            items: {
+                /** @description Action recorded in the audit row. */
+                action: string;
+                /** @description Actor id (token id, `global:<label>` or `user:<subject>`). */
+                actor_id?: string | null;
+                /** @description Actor kind (`admin_token` or `human`). */
+                actor_kind: string;
+                /**
+                 * Format: int64
+                 * @description Time of the row in milliseconds since the Unix epoch.
+                 */
+                created_at: number;
+                /**
+                 * Format: int64
+                 * @description Duration of the tool call in milliseconds when recorded.
+                 */
+                duration_ms?: number | null;
+                /** @description Entity recorded in the audit row. */
+                entity: string;
+                /** @description Entity id recorded in the audit row. */
+                entity_id?: string | null;
+                /**
+                 * Format: int32
+                 * @description HTTP status of the inner API call when recorded.
+                 */
+                http_status?: number | null;
+                /** @description Audit row id. */
+                id: string;
+                /** @description Token label when the actor is an administrative token; never the secret. */
+                key_label?: string | null;
+                /** @description Tool call outcome when recorded. */
+                outcome?: string | null;
+                /** @description Tool name for an `mcp.tool_call` row; `null` for handler rows. */
+                tool?: string | null;
+            }[];
+            /** @description Cursor for the next page; `null` when this is the last one. */
+            next_cursor?: string | null;
+        };
+        /** @description Page of results. */
         ListJson_OrgJson: {
             /** @description The records of this page. */
             items: {
@@ -3796,6 +3889,115 @@ export interface components {
              */
             updated_at: number;
         };
+        /** @description Row of the MCP activity list. */
+        McpActivityJson: {
+            /** @description Action recorded in the audit row. */
+            action: string;
+            /** @description Actor id (token id, `global:<label>` or `user:<subject>`). */
+            actor_id?: string | null;
+            /** @description Actor kind (`admin_token` or `human`). */
+            actor_kind: string;
+            /**
+             * Format: int64
+             * @description Time of the row in milliseconds since the Unix epoch.
+             */
+            created_at: number;
+            /**
+             * Format: int64
+             * @description Duration of the tool call in milliseconds when recorded.
+             */
+            duration_ms?: number | null;
+            /** @description Entity recorded in the audit row. */
+            entity: string;
+            /** @description Entity id recorded in the audit row. */
+            entity_id?: string | null;
+            /**
+             * Format: int32
+             * @description HTTP status of the inner API call when recorded.
+             */
+            http_status?: number | null;
+            /** @description Audit row id. */
+            id: string;
+            /** @description Token label when the actor is an administrative token; never the secret. */
+            key_label?: string | null;
+            /** @description Tool call outcome when recorded. */
+            outcome?: string | null;
+            /** @description Tool name for an `mcp.tool_call` row; `null` for handler rows. */
+            tool?: string | null;
+        };
+        /** @description Rate and upload limits in effect for MCP. */
+        McpLimitsJson: {
+            /**
+             * Format: int64
+             * @description Largest upload accepted by an MCP tool, in bytes.
+             */
+            max_upload_bytes: number;
+            /**
+             * Format: int32
+             * @description All calls per minute per actor and organization.
+             */
+            rate_per_minute: number;
+            /**
+             * Format: int32
+             * @description Write calls per minute per actor and organization.
+             */
+            write_rate_per_minute: number;
+        };
+        /** @description MCP settings of the organization. */
+        McpSettingsJson: {
+            /** @description Whether MCP is enabled for the organization. */
+            enabled: boolean;
+            /** @description MCP endpoint URL of the instance. */
+            endpoint_url: string;
+            /** @description External action policy: `confirm_when_supported`, `always_confirm` or `off`. */
+            external_actions: string;
+            /** @description Whether the MCP endpoint is enabled on the instance (`[mcp] enabled`). */
+            instance_enabled: boolean;
+            /** @description Rate and upload limits. */
+            limits: components["schemas"]["McpLimitsJson"];
+            /** @description Supported MCP protocol versions, preferred first. */
+            protocol_versions: string[];
+            /** @description Harness server version. */
+            server_version: string;
+            /** @description Toolsets with counts and flags from the live catalogue. */
+            toolsets: components["schemas"]["McpToolsetJson"][];
+            /**
+             * Format: int64
+             * @description Optimistic concurrency version; `0` when the organization has no stored settings.
+             */
+            version: number;
+        };
+        /** @description Toolset selection entry. */
+        McpToolsetInput: {
+            /** @description Whether the toolset is enabled; defaults to true. */
+            enabled?: boolean;
+            /** @description Toolset id. */
+            id: string;
+        };
+        /** @description Toolset row of the MCP settings, with counts and flags from the live catalogue. */
+        McpToolsetJson: {
+            /** @description Whether the toolset is enabled for the organization. */
+            enabled: boolean;
+            /** @description Flags computed from the toolset catalogue: `external`, `ai_cost`, `destructive`. */
+            flags: string[];
+            /** @description Toolset id. */
+            id: string;
+            /**
+             * Format: int32
+             * @description Number of read-only tools in the toolset.
+             */
+            read_tools: number;
+            /**
+             * Format: int32
+             * @description Number of tools in the toolset.
+             */
+            tools: number;
+            /**
+             * Format: int32
+             * @description Number of write, destructive and external tools in the toolset.
+             */
+            write_tools: number;
+        };
         MessageBody: {
             idempotency_key: string;
             text: string;
@@ -3896,6 +4098,39 @@ export interface components {
             open_cases: number;
             /** Format: int64 */
             open_conversations: number;
+        };
+        /** @description Event of the organization log in JSON form. */
+        OrgEventJson: {
+            /** @description Conversation id when the event belongs to one. */
+            conversation_id?: string | null;
+            /**
+             * Format: int64
+             * @description Creation time in milliseconds since the Unix epoch.
+             */
+            created_at: number;
+            /** @description Event kind. */
+            kind: string;
+            /** @description Organization id. */
+            org_id: string;
+            /** @description Event payload. */
+            payload: Record<string, never>;
+            /**
+             * Format: int64
+             * @description Monotonic sequence of the organization log.
+             */
+            seq: number;
+        };
+        /** @description Page of the organization event log. */
+        OrgEventsPageJson: {
+            /** @description Events visible to the caller, in ascending sequence order. */
+            events: components["schemas"]["OrgEventJson"][];
+            /**
+             * Format: int64
+             * @description Head of the organization log.
+             */
+            head: number;
+            /** @description Cursor for the next page; `null` when this is the last one. */
+            next_cursor?: string | null;
         };
         /** @description Org in the API response. */
         OrgJson: {
@@ -4263,6 +4498,20 @@ export interface components {
             name?: string | null;
             /** @description New status. */
             status?: string | null;
+        };
+        /** @description MCP settings update body. */
+        UpdateMcpSettings: {
+            /** @description Whether MCP is enabled for the organization. */
+            enabled: boolean;
+            /** @description External action policy: `confirm_when_supported`, `always_confirm` or `off`. */
+            external_actions: string;
+            /** @description Toolset entries (`{id, enabled}`) or bare toolset ids (enabled). */
+            toolsets: components["schemas"]["McpToolsetInput"][];
+            /**
+             * Format: int64
+             * @description Version read before; `0` when the settings were never saved. A different version answers `409`.
+             */
+            version: number;
         };
         /** @description Org change body (only what comes changes). */
         UpdateOrg: {
@@ -9219,6 +9468,52 @@ export interface operations {
             };
         };
     };
+    org_events_page: {
+        parameters: {
+            query?: {
+                /** @description Cursor: deliver events with seq greater than this value */
+                after?: number;
+                /** @description Events per page (1 to 200, default 100) */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Org id */
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Events visible to the caller after the cursor, with next_cursor and the organization log head */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgEventsPageJson"];
+                };
+            };
+            /** @description Identity from another organization */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid cursor or limit */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     flow_publications_publish: {
         parameters: {
             query?: never;
@@ -11734,6 +12029,156 @@ export interface operations {
             };
             /** @description Org or department does not exist */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    mcp_settings_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Org id */
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description MCP settings of the organization */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpSettingsJson"];
+                };
+            };
+            /** @description Org of another token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Org not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    mcp_settings_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Org id */
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMcpSettings"];
+            };
+        };
+        responses: {
+            /** @description MCP settings saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpSettingsJson"];
+                };
+            };
+            /** @description Invalid body, toolset id or external action policy */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Org of another token or insufficient level */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Org not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Settings changed since the read */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    mcp_settings_activity: {
+        parameters: {
+            query?: {
+                /** @description Records per page (1 to 200, default 50) */
+                limit?: number;
+                /** @description Last audit id of the previous page */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Org id */
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Audit rows with via=mcp of the organization */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListJson_McpActivityJson"];
+                };
+            };
+            /** @description Invalid pagination parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Org of another token or insufficient level */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
