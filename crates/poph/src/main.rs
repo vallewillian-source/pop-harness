@@ -18,6 +18,7 @@ mod kb;
 mod logs;
 mod matrix;
 mod matrix_admin;
+mod mcp;
 mod model;
 mod org;
 mod product;
@@ -182,6 +183,11 @@ enum Command {
         about = "Matrix module: Application Service registration (`registration`) and, per org (`--offline --org`), `state`, `enable`, `disable` and `space`"
     )]
     Matrix(matrix::MatrixAction),
+    #[command(
+        subcommand,
+        about = "MCP: stdio bridge for stdio-only clients (`stdio`) and catalogue output (`catalogue`)"
+    )]
+    Mcp(mcp::McpAction),
     #[command(about = "Starts the HTTP server (admin API, `/healthz` and `/metrics`)")]
     Serve(server::ServeArgs),
     #[command(about = "Prints the OpenAPI document (base of the Console TypeScript client)")]
@@ -267,6 +273,7 @@ fn main() -> ExitCode {
             cli.org.as_deref(),
             action,
         ),
+        Command::Mcp(action) => mcp::run(action, &environment),
         Command::Kb(action) => kb::run(
             cli.config,
             &environment,

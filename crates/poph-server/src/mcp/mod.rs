@@ -38,13 +38,17 @@ fn required_level_for_tool(spec: &ToolSpec) -> Level {
         .map_or(computed, |minimum| computed.max(minimum))
 }
 
-pub fn build_catalogue(_state: &ServerState) -> Result<Catalogue, String> {
-    let openapi = serde_json::to_value(crate::api::document())
-        .map_err(|error| format!("could not serialize the OpenAPI document: {error}"))?;
-    let mut catalogue = Catalogue::build(&openapi, CatalogueSettings::default())
+pub fn catalogue_from_openapi(openapi: &serde_json::Value) -> Result<Catalogue, String> {
+    let mut catalogue = Catalogue::build(openapi, CatalogueSettings::default())
         .map_err(|error| format!("could not build the MCP catalogue: {error}"))?;
     catalogue.apply_min_levels(|spec| Some(required_level_for_tool(spec)));
     Ok(catalogue)
+}
+
+pub fn build_catalogue(_state: &ServerState) -> Result<Catalogue, String> {
+    let openapi = serde_json::to_value(crate::api::document())
+        .map_err(|error| format!("could not serialize the OpenAPI document: {error}"))?;
+    catalogue_from_openapi(&openapi)
 }
 
 fn request_state_codec() -> Arc<RequestStateCodec> {

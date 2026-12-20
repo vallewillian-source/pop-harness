@@ -15,6 +15,26 @@ use crate::shaping::{self, ShapingConfig};
 pub const FLOW_LANGUAGE_URI: &str = docs::FLOW_LANGUAGE_URI;
 pub const MCP_GUIDE_URI: &str = docs::MCP_GUIDE_URI;
 
+pub const COVERED_OPERATIONS: [(&str, &str); 5] = [
+    ("GET", "/admin/v1/orgs/{org_id}/agents/{agent_id}/avatar"),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/content",
+    ),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/messages/{message_id}/attachments/{attachment_id}/content",
+    ),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/attachments/{attachment_id}",
+    ),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/avatar",
+    ),
+];
+
 const TRANSCRIPT_PAGE_SIZE: usize = 50;
 const TRANSCRIPT_FETCH_LIMIT: u32 = 200;
 const TRANSCRIPT_MAX_SCAN: usize = 20_000;

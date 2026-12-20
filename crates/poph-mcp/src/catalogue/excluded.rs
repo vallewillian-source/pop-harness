@@ -1,6 +1,21 @@
 pub type Exclusion = (&'static str, &'static str, &'static str);
 
-pub const EXCLUSIONS: [Exclusion; 46] = [
+pub const EXCLUSIONS: [Exclusion; 49] = [
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/mcp",
+        "MCP settings configure the MCP surface itself and are managed in the Console, not exposed as a tool",
+    ),
+    (
+        "PUT",
+        "/admin/v1/orgs/{org_id}/mcp",
+        "MCP settings configure the MCP surface itself and are managed in the Console, not exposed as a tool",
+    ),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/mcp/activity",
+        "MCP activity is an audit view in the Console, not an operator action exposed as a tool",
+    ),
     (
         "GET",
         "/admin/v1/orgs/{org_id}/notifications/events/{seq}",
