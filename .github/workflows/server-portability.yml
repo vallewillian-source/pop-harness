@@ -56,7 +56,7 @@ jobs:
       - name: Install model
         run: |
           mkdir -p .model-cache
-          printf '[data]\ndirectory = "%s/data"\nmodels = "%s/models"\n' "${GITHUB_WORKSPACE}/.model-cache" "${GITHUB_WORKSPACE}/.model-cache/models" > .model-cache/poph.toml
+          printf '[data]\ndirectory = "%s/data"\nmodels = "%s/models"\n' "${GITHUB_WORKSPACE}/.model-cache" "${GITHUB_WORKSPACE}/.model-cache" > .model-cache/poph.toml
           ./target/debug/poph --config .model-cache/poph.toml model install --json
           test -f .model-cache/models/model_int8.onnx
           test -f .model-cache/models/tokenizer.json
