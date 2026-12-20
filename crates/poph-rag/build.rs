@@ -1,9 +1,9 @@
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::Path;
 use std::process::Command;
 
-const SHIM: &str = r#"
+const LINUX_SHIM: &str = r#"
 typedef __SIZE_TYPE__ poph_size;
 typedef __WCHAR_TYPE__ poph_wchar;
 
@@ -77,20 +77,55 @@ unsigned long long __isoc23_strtoull(const char *s, char **end, int base) {
 }
 "#;
 
-fn main() {
-    println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-env-changed=CC");
-    println!("cargo:rerun-if-env-changed=AR");
-    let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
-    let target_env = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
-    if target_os != "linux" || target_env != "gnu" {
-        return;
+const MAC_SHIM: &str = r#"
+typedef __SIZE_TYPE__ poph_size;
+typedef __UINT32_TYPE__ poph_u32;
+typedef __INT32_TYPE__ poph_i32;
+
+extern int sysctlbyname(const char *, void *, poph_size *, void *, poph_size);
+
+static poph_u32 parse_component(const char *text, poph_size *cursor) {
+    poph_u32 value = 0;
+    while (text[*cursor] >= '0' && text[*cursor] <= '9') {
+        value = value * 10 + (poph_u32)(text[*cursor] - '0');
+        *cursor += 1;
     }
-    let out = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
+    if (text[*cursor] == '.') {
+        *cursor += 1;
+    }
+    return value;
+}
+
+poph_i32 __isPlatformVersionAtLeast(poph_u32 platform, poph_u32 major, poph_u32 minor, poph_u32 patch) {
+    if (platform != 1) {
+        return 1;
+    }
+    char buffer[64];
+    poph_size size = sizeof(buffer) - 1;
+    buffer[0] = 0;
+    if (sysctlbyname("kern.osproductversion", buffer, &size, 0, 0) != 0) {
+        return 1;
+    }
+    buffer[size < sizeof(buffer) ? size : sizeof(buffer) - 1] = 0;
+    poph_size cursor = 0;
+    const poph_u32 running_major = parse_component(buffer, &cursor);
+    const poph_u32 running_minor = parse_component(buffer, &cursor);
+    const poph_u32 running_patch = parse_component(buffer, &cursor);
+    if (running_major != major) {
+        return running_major > major;
+    }
+    if (running_minor != minor) {
+        return running_minor > minor;
+    }
+    return running_patch >= patch;
+}
+"#;
+
+fn build_shim(out: &Path, source_text: &str) {
     let source = out.join("poph_compat.c");
     let object = out.join("poph_compat.o");
     let archive = out.join("libpoph_compat.a");
-    fs::write(&source, SHIM).expect("write the compatibility shim source");
+    fs::write(&source, source_text).expect("write the compatibility shim source");
     let compiler = env::var("CC").unwrap_or_else(|_| "cc".to_owned());
     let status = Command::new(&compiler)
         .args(["-O2", "-fPIC", "-c", "-o"])
@@ -112,4 +147,19 @@ fn main() {
     assert!(status.success(), "ar failed on the compatibility shim");
     println!("cargo:rustc-link-search=native={}", out.display());
     println!("cargo:rustc-link-lib=static:+whole-archive=poph_compat");
+}
+
+fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-env-changed=CC");
+    println!("cargo:rerun-if-env-changed=AR");
+    let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let target_env = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
+    if target_os == "linux" && target_env == "gnu" {
+        let out = std::path::PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
+        build_shim(&out, LINUX_SHIM);
+    } else if target_os == "macos" {
+        let out = std::path::PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
+        build_shim(&out, MAC_SHIM);
+    }
 }
