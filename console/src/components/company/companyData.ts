@@ -3,7 +3,7 @@ import type { Org } from "../../api/client";
 import { retentionDays, withRetention } from "../../api/orgs";
 import { translate } from "../../i18n";
 
-export type CompanyTab = "data" | "ai" | "access" | "backup";
+export type CompanyTab = "data" | "ai" | "access" | "mcp" | "backup";
 
 export type RetentionChoice =
     | "default"

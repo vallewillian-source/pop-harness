@@ -1605,6 +1605,7 @@ describe("CompanyHeader extension tabs", () => {
             "AI Models",
             "Access Keys",
             "Users",
+            "MCP",
             "Backup",
         ]);
     });

@@ -7,6 +7,8 @@ export type AccessToken = {
     status: string;
     created_at: number;
     revoked_at: number | null;
+    access_level?: string | null;
+    audience?: string;
 };
 
 export type CreatedAccessToken = {
@@ -14,24 +16,38 @@ export type CreatedAccessToken = {
     value: string;
 };
 
+export type TokenAudience = "api" | "mcp";
+
+export type TokenCreateOptions = {
+    accessLevel?: string;
+    audience?: TokenAudience;
+};
+
 const LIMIT = 200;
 
-export async function listTokens(org: string): Promise<AccessToken[]> {
-    const response = await request<{ items: AccessToken[] }>(
-        `/admin/v1/orgs/${encodeURIComponent(org)}/tokens?limit=${LIMIT}`,
-    );
+export function tokensPath(org: string, audience?: TokenAudience): string {
+    const base = `/admin/v1/orgs/${encodeURIComponent(org)}/tokens?limit=${LIMIT}`;
+    return audience === undefined ? base : `${base}&audience=${audience}`;
+}
+
+export async function listTokens(org: string, audience?: TokenAudience): Promise<AccessToken[]> {
+    const response = await request<{ items: AccessToken[] }>(tokensPath(org, audience));
     return response.items;
 }
 
 export async function createToken(
     org: string,
     label: string,
+    options: TokenCreateOptions = {},
 ): Promise<CreatedAccessToken> {
+    const body: Record<string, unknown> = { label };
+    if (options.accessLevel !== undefined) body["access_level"] = options.accessLevel;
+    if (options.audience !== undefined) body["audience"] = options.audience;
     return request<CreatedAccessToken>(
         `/admin/v1/orgs/${encodeURIComponent(org)}/tokens`,
         {
             method: "POST",
-            body: JSON.stringify({ label }),
+            body: JSON.stringify(body),
         },
     );
 }

@@ -662,6 +662,7 @@ describe("console extensions", () => {
             translate("company.tabData"),
             translate("company.tabAi"),
             translate("company.tabAccess"),
+            translate("company.tabMcp"),
             translate("company.tabBackup"),
         ]);
     });

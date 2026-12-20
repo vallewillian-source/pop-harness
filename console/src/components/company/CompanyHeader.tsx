@@ -44,6 +44,7 @@ export function CompanyHeader({
             ? [{ id: "access", label: t("company.tabAccess") }]
             : []),
         ...extensionEntries,
+        ...(admin ? [{ id: "mcp", label: t("company.tabMcp") }] : []),
         ...(admin
             ? [{ id: "backup", label: t("company.tabBackup") }]
             : []),
@@ -72,6 +73,15 @@ export function CompanyHeader({
         active: tab === "access",
         visible: admin,
         onClick: () => onChangeTab("access"),
+    });
+
+    useAffordance({
+        id: "company.tab_mcp",
+        kind: "tab",
+        label: t("company.tabMcp"),
+        active: tab === "mcp",
+        visible: admin,
+        onClick: () => onChangeTab("mcp"),
     });
 
     useAffordance({
