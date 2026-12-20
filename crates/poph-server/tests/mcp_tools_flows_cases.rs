@@ -439,7 +439,10 @@ async fn flow_lifecycle_and_case_stages_through_mcp() {
     .await;
     assert_eq!(simulated["status"], json!("completed"), "{simulated}");
     assert_eq!(simulated["visited"], json!(["ask", "check", "accepted"]));
-    assert_eq!(simulated["digest"], json!(sha256_of_source(SIMULATION_SCRIPT)));
+    assert_eq!(
+        simulated["digest"],
+        json!(sha256_of_source(SIMULATION_SCRIPT))
+    );
 
     let (created, created_text) = ok(
         &scenario,
