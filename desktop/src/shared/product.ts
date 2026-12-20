@@ -1,6 +1,6 @@
 export const PRODUCT_PROFILE_SCHEMA = 1;
 
-export type PromptServerConfig = { mode: "prompt" };
+export type PromptServerConfig = { mode: "prompt"; local?: boolean };
 
 export type FixedServerConfig = { mode: "fixed"; url: string };
 
@@ -32,7 +32,8 @@ export type ProductProfileErrorCode =
     | "invalid_server_mode"
     | "unknown_server_key"
     | "missing_server_url"
-    | "invalid_server_url";
+    | "invalid_server_url"
+    | "invalid_server_local";
 
 export type ProductProfileError = {
     code: ProductProfileErrorCode;
@@ -118,11 +119,18 @@ function validateServer(value: unknown, errors: ProductProfileError[]): void {
         }
         return;
     }
-    const allowed = mode === "prompt" ? new Set(["mode"]) : new Set(["mode", "url"]);
+    const allowed = mode === "prompt" ? new Set(["mode", "local"]) : new Set(["mode", "url"]);
     for (const key of Object.keys(value).sort()) {
         if (!allowed.has(key)) {
             errors.push({ code: "unknown_server_key", field: `server.${key}`, message: `unknown server key: ${key}` });
         }
+    }
+    if (mode === "prompt" && hasKey(value, "local") && typeof value["local"] !== "boolean") {
+        errors.push({
+            code: "invalid_server_local",
+            field: "server.local",
+            message: "server.local must be a boolean",
+        });
     }
     if (mode === "fixed") {
         if (!hasKey(value, "url") || value["url"] === undefined) {

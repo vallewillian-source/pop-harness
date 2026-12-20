@@ -15,24 +15,41 @@ import { basename, dirname, join } from "node:path";
 import { normalizeServerInput } from "../shared/url.js";
 import { normalizeWindowBounds, type WindowBounds } from "./geometry.js";
 
-export const SETTINGS_SCHEMA = 1;
+export const SETTINGS_SCHEMA = 2;
+
+export const SETTINGS_SCHEMA_LEGACY = 1;
 
 export type WindowState = {
     bounds: WindowBounds | null;
     maximized: boolean;
 };
 
-export type Settings = {
-    schema: 1;
-    server: string | null;
-    window: WindowState;
+export type ServerKind = "remote" | "local" | null;
+
+export type LocalSettings = {
+    startAtLogin: boolean;
+    keepRunning: boolean;
 };
+
+export type Settings = {
+    schema: 2;
+    server: string | null;
+    serverKind: ServerKind;
+    window: WindowState;
+    local: LocalSettings;
+};
+
+export function defaultLocalSettings(): LocalSettings {
+    return { startAtLogin: false, keepRunning: false };
+}
 
 export function emptySettings(): Settings {
     return {
         schema: SETTINGS_SCHEMA,
         server: null,
+        serverKind: null,
         window: { bounds: null, maximized: false },
+        local: defaultLocalSettings(),
     };
 }
 
@@ -57,21 +74,7 @@ function hasOnlyKeys(record: Record<string, unknown>, allowed: readonly string[]
     return true;
 }
 
-export function parseSettings(input: unknown): Settings | null {
-    if (!isRecord(input)) {
-        return null;
-    }
-    if (!hasOnlyKeys(input, ["schema", "server", "window"])) {
-        return null;
-    }
-    if (input["schema"] !== SETTINGS_SCHEMA) {
-        return null;
-    }
-    const server = input["server"];
-    if (server !== null && !isCanonicalServerOrigin(server)) {
-        return null;
-    }
-    const windowValue = input["window"];
+function parseWindowState(windowValue: unknown): WindowState | null {
     if (!isRecord(windowValue) || !hasOnlyKeys(windowValue, ["bounds", "maximized"])) {
         return null;
     }
@@ -91,10 +94,87 @@ export function parseSettings(input: unknown): Settings | null {
         }
         bounds = normalized;
     }
+    return { bounds, maximized };
+}
+
+function parseLocalSettings(localValue: unknown): LocalSettings | null {
+    if (!isRecord(localValue) || !hasOnlyKeys(localValue, ["startAtLogin", "keepRunning"])) {
+        return null;
+    }
+    const startAtLogin = localValue["startAtLogin"];
+    const keepRunning = localValue["keepRunning"];
+    if (typeof startAtLogin !== "boolean" || typeof keepRunning !== "boolean") {
+        return null;
+    }
+    return { startAtLogin, keepRunning };
+}
+
+function parseServerKind(value: unknown): ServerKind | undefined {
+    if (value === null || value === "remote" || value === "local") {
+        return value;
+    }
+    return undefined;
+}
+
+export function parseSettings(input: unknown): Settings | null {
+    if (!isRecord(input)) {
+        return null;
+    }
+    const schema = input["schema"];
+    if (schema === SETTINGS_SCHEMA_LEGACY) {
+        if (!hasOnlyKeys(input, ["schema", "server", "window"])) {
+            return null;
+        }
+        const server = input["server"];
+        if (server !== null && !isCanonicalServerOrigin(server)) {
+            return null;
+        }
+        const window = parseWindowState(input["window"]);
+        if (window === null) {
+            return null;
+        }
+        return {
+            schema: SETTINGS_SCHEMA,
+            server,
+            serverKind: server === null ? null : "remote",
+            window,
+            local: defaultLocalSettings(),
+        };
+    }
+    if (schema !== SETTINGS_SCHEMA) {
+        return null;
+    }
+    if (!hasOnlyKeys(input, ["schema", "server", "serverKind", "window", "local"])) {
+        return null;
+    }
+    const server = input["server"];
+    if (server !== null && !isCanonicalServerOrigin(server)) {
+        return null;
+    }
+    const serverKind = parseServerKind(input["serverKind"]);
+    if (serverKind === undefined) {
+        return null;
+    }
+    if (serverKind === "remote" && server === null) {
+        return null;
+    }
+    if (serverKind === null && server !== null) {
+        return null;
+    }
+    const window = parseWindowState(input["window"]);
+    if (window === null) {
+        return null;
+    }
+    const local = parseLocalSettings(input["local"]);
+    if (local === null) {
+        return null;
+    }
     return {
         schema: SETTINGS_SCHEMA,
         server,
-        window: { bounds, maximized },
+        serverKind,
+        window,
+        local,
     };
 }
 
@@ -174,6 +254,15 @@ export class SettingsStore {
             return this.current;
         }
         this.current = validated;
+        const needsRewrite =
+            !isRecord(parsed) || parsed["schema"] !== SETTINGS_SCHEMA;
+        if (needsRewrite) {
+            try {
+                writeSettingsAtomically(this.filePath, validated);
+            } catch {
+                return this.current;
+            }
+        }
         return this.current;
     }
 
@@ -197,18 +286,25 @@ export class SettingsStore {
         }
         const current = this.load();
         return this.save({
-            schema: SETTINGS_SCHEMA,
+            ...current,
             server,
-            window: current.window,
+            serverKind: server === null ? null : "remote",
         });
     }
 
     setWindowState(windowState: WindowState): Settings {
         const current = this.load();
         return this.save({
-            schema: SETTINGS_SCHEMA,
-            server: current.server,
+            ...current,
             window: windowState,
+        });
+    }
+
+    setLocalSettings(local: LocalSettings): Settings {
+        const current = this.load();
+        return this.save({
+            ...current,
+            local,
         });
     }
 
