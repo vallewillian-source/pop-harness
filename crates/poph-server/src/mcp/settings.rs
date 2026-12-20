@@ -21,6 +21,7 @@ const SETTINGS_TTL: Duration = Duration::from_secs(5);
 pub struct OrgSettingsView {
     pub enabled: bool,
     pub toolsets: BTreeSet<Toolset>,
+    pub write_toolsets: BTreeSet<Toolset>,
     pub external_actions: ExternalActions,
 }
 
@@ -31,11 +32,19 @@ fn default_toolsets() -> BTreeSet<Toolset> {
         .collect()
 }
 
+fn default_write_toolsets() -> BTreeSet<Toolset> {
+    default_toolsets()
+        .into_iter()
+        .filter(|toolset| toolset.default_writes_enabled())
+        .collect()
+}
+
 impl OrgSettingsView {
     pub(crate) fn disabled() -> Self {
         Self {
             enabled: false,
             toolsets: default_toolsets(),
+            write_toolsets: default_write_toolsets(),
             external_actions: ExternalActions::default(),
         }
     }
@@ -49,19 +58,35 @@ fn map_external_actions(policy: StoreExternalActions) -> ExternalActions {
     }
 }
 
-pub(crate) fn parse_toolsets(raw: &str) -> BTreeSet<Toolset> {
+fn explicit_writes(map: &serde_json::Map<String, Value>) -> Option<bool> {
+    map.get("writes")
+        .and_then(Value::as_bool)
+        .or_else(|| map.get("writes_enabled").and_then(Value::as_bool))
+        .or_else(|| map.get("write").and_then(Value::as_bool))
+        .or_else(|| map.get("write_enabled").and_then(Value::as_bool))
+        .or_else(|| map.get("allow_writes").and_then(Value::as_bool))
+        .or_else(|| {
+            map.get("read_only")
+                .and_then(Value::as_bool)
+                .map(|read_only| !read_only)
+        })
+}
+
+pub(crate) fn parse_toolsets(raw: &str) -> (BTreeSet<Toolset>, BTreeSet<Toolset>) {
     let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw) else {
-        return BTreeSet::new();
+        return (BTreeSet::new(), BTreeSet::new());
     };
     if items.is_empty() {
-        return default_toolsets();
+        return (default_toolsets(), default_write_toolsets());
     }
     let mut selected = BTreeSet::new();
+    let mut writes = BTreeSet::new();
     for item in items {
         match item {
             Value::String(id) => {
                 if let Some(toolset) = Toolset::from_id(&id) {
                     selected.insert(toolset);
+                    writes.insert(toolset);
                 }
             }
             Value::Object(map) => {
@@ -72,21 +97,30 @@ pub(crate) fn parse_toolsets(raw: &str) -> BTreeSet<Toolset> {
                 let id = map.get("id").and_then(Value::as_str);
                 if let Some(toolset) = id.and_then(Toolset::from_id) {
                     selected.insert(toolset);
+                    let allow_writes =
+                        explicit_writes(&map).unwrap_or_else(|| toolset.default_writes_enabled());
+                    if allow_writes {
+                        writes.insert(toolset);
+                    }
                 }
             }
             _ => {}
         }
     }
-    selected
+    (selected, writes)
 }
 
 pub(crate) fn view_for_row(row: Option<&OrgMcpSettings>) -> OrgSettingsView {
     match row {
-        Some(row) => OrgSettingsView {
-            enabled: row.enabled,
-            toolsets: parse_toolsets(&row.toolsets_json),
-            external_actions: map_external_actions(row.external_actions),
-        },
+        Some(row) => {
+            let (toolsets, write_toolsets) = parse_toolsets(&row.toolsets_json);
+            OrgSettingsView {
+                enabled: row.enabled,
+                toolsets,
+                write_toolsets,
+                external_actions: map_external_actions(row.external_actions),
+            }
+        }
         None => OrgSettingsView::disabled(),
     }
 }
@@ -197,6 +231,14 @@ impl McpSettingsSource {
                     Some(selected) => view.toolsets.intersection(selected).copied().collect(),
                     None => view.toolsets.clone(),
                 };
+                effective.write_toolsets = match context.filters.toolsets.as_ref() {
+                    Some(selected) => view
+                        .write_toolsets
+                        .intersection(selected)
+                        .copied()
+                        .collect(),
+                    None => view.write_toolsets.clone(),
+                };
                 effective.read_only = context.filters.read_only;
                 RequestSettings {
                     enabled: view.enabled,
@@ -212,9 +254,14 @@ impl McpSettingsSource {
             None => {
                 let mut effective = Effective::for_level(context.level);
                 let base = default_toolsets();
+                let base_writes = default_write_toolsets();
                 effective.toolsets = match context.filters.toolsets.as_ref() {
                     Some(selected) => base.intersection(selected).copied().collect(),
                     None => base,
+                };
+                effective.write_toolsets = match context.filters.toolsets.as_ref() {
+                    Some(selected) => base_writes.intersection(selected).copied().collect(),
+                    None => base_writes,
                 };
                 effective.read_only = context.filters.read_only;
                 RequestSettings {
@@ -272,6 +319,14 @@ impl SettingsSource for McpSettingsSource {
         next.effective.toolsets = match settings.url_toolsets.as_ref() {
             Some(selected) => view.toolsets.intersection(selected).copied().collect(),
             None => view.toolsets.clone(),
+        };
+        next.effective.write_toolsets = match settings.url_toolsets.as_ref() {
+            Some(selected) => view
+                .write_toolsets
+                .intersection(selected)
+                .copied()
+                .collect(),
+            None => view.write_toolsets.clone(),
         };
         next
     }

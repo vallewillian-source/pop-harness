@@ -87,6 +87,7 @@ pub enum ExternalActions {
 pub struct Effective {
     pub level: Level,
     pub toolsets: BTreeSet<Toolset>,
+    pub write_toolsets: BTreeSet<Toolset>,
     pub read_only: bool,
     pub external_actions: ExternalActions,
 }
@@ -102,6 +103,10 @@ impl Effective {
         Self {
             level,
             toolsets: Toolset::ALL.into_iter().collect(),
+            write_toolsets: Toolset::ALL
+                .into_iter()
+                .filter(|toolset| toolset.default_writes_enabled())
+                .collect(),
             read_only: false,
             external_actions: ExternalActions::default(),
         }
@@ -114,6 +119,20 @@ impl Effective {
 
     pub fn with_toolsets(mut self, toolsets: impl IntoIterator<Item = Toolset>) -> Self {
         self.toolsets = toolsets.into_iter().collect();
+        self.write_toolsets = self
+            .toolsets
+            .iter()
+            .copied()
+            .filter(|toolset| toolset.default_writes_enabled())
+            .collect();
+        self
+    }
+
+    pub fn with_write_toolsets(
+        mut self,
+        write_toolsets: impl IntoIterator<Item = Toolset>,
+    ) -> Self {
+        self.write_toolsets = write_toolsets.into_iter().collect();
         self
     }
 
@@ -129,6 +148,8 @@ pub enum Denial {
     OrgDisabled,
     #[error("toolset `{}` is disabled for this organization", .0.id())]
     ToolsetDisabled(Toolset),
+    #[error("writes are disabled for toolset `{}`", .0.id())]
+    ToolsetWritesDisabled(Toolset),
     #[error("insufficient scope: requires {0}")]
     InsufficientScope(Scope),
 }
@@ -138,6 +159,7 @@ impl Denial {
         match self {
             Denial::OrgDisabled => "org_disabled",
             Denial::ToolsetDisabled(_) => "toolset_disabled",
+            Denial::ToolsetWritesDisabled(_) => "toolset_writes_disabled",
             Denial::InsufficientScope(_) => "insufficient_scope",
         }
     }
@@ -199,6 +221,9 @@ pub fn check_tool(spec: &ToolSpec, effective: &Effective, org_enabled: bool) -> 
     }
     if !effective.toolsets.contains(&spec.toolset) {
         return Err(Denial::ToolsetDisabled(spec.toolset));
+    }
+    if spec.effect.is_write() && !effective.write_toolsets.contains(&spec.toolset) {
+        return Err(Denial::ToolsetWritesDisabled(spec.toolset));
     }
     let required = required_level(spec);
     if effective.level < required || (effective.read_only && required > Level::Read) {

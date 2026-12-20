@@ -33,6 +33,7 @@ fn mcp_coverage_report_prints_counts_and_exclusions_exist_in_openapi() {
     let catalogue =
         Catalogue::build(&openapi, CatalogueSettings::default()).expect("catalogue builds");
     let mapped: BTreeSet<(String, String)> = catalogue.covered_operations().into_iter().collect();
+
     let excluded: BTreeSet<(String, String)> = Catalogue::exclusions()
         .iter()
         .map(|(method, path, _)| (method.to_string(), path.to_string()))
@@ -41,6 +42,21 @@ fn mcp_coverage_report_prints_counts_and_exclusions_exist_in_openapi() {
         .iter()
         .filter(|operation| !mapped.contains(*operation) && !excluded.contains(*operation))
         .collect();
+    let inbox_tools: Vec<_> = catalogue
+        .tools()
+        .iter()
+        .filter(|tool| tool.spec.toolset == poph_mcp::catalogue::spec::Toolset::Inbox)
+        .collect();
+    assert_eq!(inbox_tools.len(), 17);
+    let inbox_operations: BTreeSet<(String, String)> = inbox_tools
+        .iter()
+        .flat_map(|tool| {
+            tool.spec
+                .operations()
+                .map(|(method, path)| (method, path.to_owned()))
+        })
+        .collect();
+    assert_eq!(inbox_operations.len(), 18);
     println!(
         "mcp coverage: operations={} mapped={} excluded={} unmapped={}",
         operations.len(),

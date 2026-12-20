@@ -92,6 +92,27 @@ fn new_confirmation_nonce() -> String {
     nonce
 }
 
+fn bounded_contact(raw: &str, fallback: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim();
+    let base = if trimmed.is_empty() {
+        fallback
+    } else {
+        trimmed
+    };
+    let bounded: String = base.chars().take(120).collect();
+    format!("{bounded:?}")
+}
+
 const SUPPORTED_PROTOCOL_VERSIONS: [ProtocolVersion; 2] =
     [ProtocolVersion::V_2026_07_28, ProtocolVersion::V_2025_11_25];
 
@@ -375,6 +396,74 @@ impl McpServer {
         }
     }
 
+    async fn confirmation_message(
+        &self,
+        spec: &ToolSpec,
+        arguments: &Map<String, Value>,
+        settings: &RequestSettings,
+    ) -> Result<String, ()> {
+        let Some(confirmation) = spec.confirmation.as_ref() else {
+            return Ok(format!(
+                "Confirm external action `{}`: {}",
+                spec.title, spec.description
+            ));
+        };
+        let conversation = arguments
+            .get("conversation_id")
+            .and_then(Value::as_str)
+            .filter(|value| !value.trim().is_empty())
+            .ok_or(())?;
+        let org = arguments
+            .get("org_id")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .or_else(|| settings.org_id.clone())
+            .ok_or(())?;
+        let path = format!(
+            "/admin/v1/orgs/{}/conversations/{}",
+            percent_encode_segment(&org),
+            percent_encode_segment(conversation)
+        );
+        let request = ApiRequest::new(http::Method::GET, path)
+            .with_authorization(settings.authorization.clone());
+        let response = self.executor.call(request).await.map_err(|_| ())?;
+        if !response.is_success() {
+            return Err(());
+        }
+        let Value::Object(map) = serde_json::from_slice::<Value>(&response.body).map_err(|_| ())?
+        else {
+            return Err(());
+        };
+        let text_field = |name: &str| {
+            map.get(name)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned)
+        };
+        let raw_contact = text_field("client_name").or_else(|| text_field("external_peer"));
+        let contact = bounded_contact(raw_contact.as_deref().unwrap_or(conversation), conversation);
+        let channel = text_field("channel").unwrap_or_else(|| "unknown".to_owned());
+        let mut message = format!(
+            "Confirm external action `{}`: {} {} on {channel} (conversation {conversation})",
+            spec.title, confirmation.lead, contact
+        );
+        if let Some(preview) = confirmation.preview_arguments.iter().find_map(|argument| {
+            arguments
+                .get(argument)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(|value| value.chars().take(200).collect::<String>())
+        }) {
+            match &confirmation.preview_label {
+                Some(label) => message.push_str(&format!(" — {label}: \"{preview}\"")),
+                None => message.push_str(&format!(": \"{preview}\"")),
+            }
+        }
+        Ok(message)
+    }
+
     fn emit_audit(
         &self,
         settings: &RequestSettings,
@@ -534,7 +623,7 @@ fn denial_result(denial: &Denial) -> CallToolResult {
     let mut result = CallToolResult::error(vec![ContentBlock::text(denial.to_string())]);
     result.structured_content = Some(match denial {
         Denial::OrgDisabled => json!({ "error": denial.code() }),
-        Denial::ToolsetDisabled(toolset) => {
+        Denial::ToolsetDisabled(toolset) | Denial::ToolsetWritesDisabled(toolset) => {
             json!({ "error": denial.code(), "toolset": toolset.id() })
         }
         Denial::InsufficientScope(scope) => {
@@ -751,13 +840,30 @@ fn build_headers(
         headers.push(("If-Match".to_owned(), text));
     }
     for mapping in &spec.args.headers {
-        if let Some(value) = args.get(&mapping.argument)
-            && !value.is_null()
-        {
-            headers.push((
-                mapping.header.clone(),
-                argument_scalar(value, &mapping.argument)?,
-            ));
+        if let Some(value) = args.get(&mapping.argument).filter(|value| !value.is_null()) {
+            let text = argument_scalar(value, &mapping.argument)?;
+            if text.contains(['\r', '\n']) {
+                return Err(McpError::invalid_params(
+                    format!(
+                        "argument `{}` contains illegal characters",
+                        mapping.argument
+                    ),
+                    None,
+                ));
+            }
+            http::header::HeaderName::from_bytes(mapping.header.as_bytes()).map_err(|_| {
+                McpError::internal_error("invalid header name in the tool catalogue", None)
+            })?;
+            http::header::HeaderValue::from_str(&text).map_err(|_| {
+                McpError::invalid_params(
+                    format!(
+                        "argument `{}` is not a valid header value",
+                        mapping.argument
+                    ),
+                    None,
+                )
+            })?;
+            headers.push((mapping.header.clone(), text));
         }
     }
     Ok(headers)
@@ -777,8 +883,10 @@ fn path_placeholders(template: &str) -> Vec<&str> {
     names
 }
 
-fn build_api_request(
+fn build_api_request_for(
     spec: &ToolSpec,
+    method: &http::Method,
+    path_template: &str,
     args: &Map<String, Value>,
     settings: &RequestSettings,
     limits: &ServerLimits,
@@ -788,13 +896,17 @@ fn build_api_request(
         Some(value) => Some(argument_scalar(value, "org_id")?),
     };
     let fallback_org = settings.org_id.clone();
-    let selected_variant = spec.path_variants.iter().find(|variant| {
-        args.get(&variant.argument)
-            .is_some_and(|value| !value.is_null())
-    });
+    let selected_variant = if path_template == spec.path_template {
+        spec.path_variants.iter().find(|variant| {
+            args.get(&variant.argument)
+                .is_some_and(|value| !value.is_null())
+        })
+    } else {
+        None
+    };
     let template = selected_variant
         .map(|variant| variant.path_template.as_str())
-        .unwrap_or(spec.path_template.as_str());
+        .unwrap_or(path_template);
     let mut path_values = BTreeMap::new();
     for parameter in path_placeholders(template) {
         let value = if parameter == "org_id" {
@@ -828,16 +940,32 @@ fn build_api_request(
             append_query_value(name, value, &mut query)?;
         }
     }
-    let body = build_body(spec, args, limits)?;
     let headers = build_headers(spec, args)?;
+    let body = build_body(spec, args, limits)?;
     Ok(ApiRequest {
-        method: spec.method.clone(),
+        method: method.clone(),
         path,
         query,
         headers,
         body,
         authorization: settings.authorization.clone(),
     })
+}
+
+fn build_api_request(
+    spec: &ToolSpec,
+    args: &Map<String, Value>,
+    settings: &RequestSettings,
+    limits: &ServerLimits,
+) -> Result<ApiRequest, McpError> {
+    build_api_request_for(
+        spec,
+        &spec.method,
+        &spec.path_template,
+        args,
+        settings,
+        limits,
+    )
 }
 
 fn folded_path_values(
@@ -1013,6 +1141,7 @@ impl ServerHandler for McpServer {
             let outcome = match &denial {
                 Denial::OrgDisabled => "org_disabled",
                 Denial::ToolsetDisabled(_) => "toolset_disabled",
+                Denial::ToolsetWritesDisabled(_) => "toolset_writes_disabled",
                 Denial::InsufficientScope(_) => "insufficient_scope",
             };
             self.emit_audit(&settings, &tool_name, &client, outcome, Some(403), started);
@@ -1150,10 +1279,21 @@ impl ServerHandler for McpServer {
                         .associated_data(binding.as_bytes())
                         .ttl(self.limits.confirmation_ttl);
                     let sealed = codec.seal_with(&payload, &options);
-                    let message = format!(
-                        "Confirm external action `{}`: {}",
-                        resolved.spec.title, resolved.spec.description
-                    );
+                    let message = match self
+                        .confirmation_message(&resolved.spec, &arguments, &settings)
+                        .await
+                    {
+                        Ok(message) => message,
+                        Err(()) => {
+                            let result = self.confirmation_failure(
+                                &confirmation_audit,
+                                "confirmation_target_unresolved",
+                                403,
+                                "the target conversation could not be resolved for confirmation; the external action was not executed",
+                            );
+                            return Ok(result.into());
+                        }
+                    };
                     let mut requests = InputRequests::new();
                     requests.insert(CONFIRMATION_KEY.to_string(), confirmation_request(message));
                     self.emit_audit(
@@ -1169,18 +1309,112 @@ impl ServerHandler for McpServer {
                 ConfirmationDecision::NotRequired => {}
             }
         }
-        let mut response = match self.executor.call(api_request).await {
-            Ok(response) => response,
-            Err(error) => {
+        let mut requests = vec![api_request];
+        for extra in &resolved.spec.extra_operations {
+            match build_api_request_for(
+                &resolved.spec,
+                &extra.method,
+                &extra.path_template,
+                &arguments,
+                &settings,
+                &self.limits,
+            ) {
+                Ok(request) => requests.push(request),
+                Err(error) => {
+                    self.emit_audit(
+                        &settings,
+                        &tool_name,
+                        &client,
+                        "invalid_params",
+                        None,
+                        started,
+                    );
+                    return Err(error);
+                }
+            }
+        }
+        let mut responses = Vec::with_capacity(requests.len());
+        for request in requests {
+            let response = match self.executor.call(request).await {
+                Ok(response) => response,
+                Err(error) => {
+                    self.emit_audit(
+                        &settings,
+                        &tool_name,
+                        &client,
+                        "transport_error",
+                        None,
+                        started,
+                    );
+                    return Ok(
+                        shaping::tool_error(format!("tool execution failed: {error}")).into(),
+                    );
+                }
+            };
+            if !response.is_success() {
+                let status = response.status;
                 self.emit_audit(
                     &settings,
                     &tool_name,
                     &client,
-                    "transport_error",
-                    None,
+                    "error",
+                    Some(status),
                     started,
                 );
-                return Ok(shaping::tool_error(format!("tool execution failed: {error}")).into());
+                let result = shaping::shape_response(
+                    &resolved.spec,
+                    &response,
+                    format,
+                    &self.limits.shaping,
+                );
+                return Ok(result.into());
+            }
+            responses.push(response);
+        }
+        let mut response = if responses.len() == 1 {
+            responses.remove(0)
+        } else {
+            let mut merged = Map::new();
+            let mut combined = true;
+            for response in &responses {
+                match serde_json::from_slice::<Value>(&response.body) {
+                    Ok(Value::Object(map)) => merged.extend(map),
+                    _ => {
+                        combined = false;
+                        break;
+                    }
+                }
+            }
+            if !combined {
+                let status = responses
+                    .first()
+                    .map(|response| response.status)
+                    .unwrap_or(200);
+                self.emit_audit(
+                    &settings,
+                    &tool_name,
+                    &client,
+                    "error",
+                    Some(status),
+                    started,
+                );
+                return Ok(shaping::tool_error(
+                    "the API returned responses that could not be combined",
+                )
+                .into());
+            }
+            let status = responses
+                .first()
+                .map(|response| response.status)
+                .unwrap_or(200);
+            let content_type = responses
+                .first()
+                .and_then(|response| response.content_type.clone());
+            ApiResponse {
+                status,
+                content_type,
+                body: serde_json::to_vec(&Value::Object(merged))
+                    .unwrap_or_else(|_| b"null".to_vec()),
             }
         };
         if response.is_success() {

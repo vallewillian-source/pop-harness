@@ -284,6 +284,48 @@ impl BodyArg {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExtraOperation {
+    pub method: Method,
+    pub path_template: String,
+}
+
+impl ExtraOperation {
+    pub fn new(method: Method, path_template: impl Into<String>) -> Self {
+        Self {
+            method,
+            path_template: path_template.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConfirmationSpec {
+    pub lead: String,
+    pub preview_arguments: Vec<String>,
+    pub preview_label: Option<String>,
+}
+
+impl ConfirmationSpec {
+    pub fn new(lead: impl Into<String>) -> Self {
+        Self {
+            lead: lead.into(),
+            preview_arguments: Vec::new(),
+            preview_label: None,
+        }
+    }
+
+    pub fn with_preview_argument(mut self, argument: impl Into<String>) -> Self {
+        self.preview_arguments.push(argument.into());
+        self
+    }
+
+    pub fn with_preview_label(mut self, label: impl Into<String>) -> Self {
+        self.preview_label = Some(label.into());
+        self
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ArgMapping {
     pub path: Vec<String>,
@@ -411,6 +453,8 @@ pub struct ToolSpec {
     pub folded_operations: Vec<FoldedOperation>,
     pub path_variants: Vec<PathVariant>,
     pub destructive_hint: bool,
+    pub extra_operations: Vec<ExtraOperation>,
+    pub confirmation: Option<ConfirmationSpec>,
 }
 
 impl ToolSpec {
@@ -439,6 +483,8 @@ impl ToolSpec {
             folded_operations: Vec::new(),
             path_variants: Vec::new(),
             destructive_hint: false,
+            extra_operations: Vec::new(),
+            confirmation: None,
         }
     }
 
@@ -521,6 +567,33 @@ impl ToolSpec {
     pub fn with_destructive_hint(mut self) -> Self {
         self.destructive_hint = true;
         self
+    }
+
+    pub fn with_extra_operation(mut self, extra: ExtraOperation) -> Self {
+        self.extra_operations.push(extra);
+        self
+    }
+
+    pub fn with_confirmation(mut self, confirmation: ConfirmationSpec) -> Self {
+        self.confirmation = Some(confirmation);
+        self
+    }
+
+    pub fn operations(&self) -> impl Iterator<Item = (String, &str)> + '_ {
+        self.path_templates()
+            .map(move |template| (self.method.as_str().to_ascii_uppercase(), template))
+            .chain(self.folded_operations.iter().map(|folded| {
+                (
+                    folded.method.as_str().to_ascii_uppercase(),
+                    folded.path_template.as_str(),
+                )
+            }))
+            .chain(self.extra_operations.iter().map(|extra| {
+                (
+                    extra.method.as_str().to_ascii_uppercase(),
+                    extra.path_template.as_str(),
+                )
+            }))
     }
 
     pub fn annotations(&self) -> ToolAnnotations {

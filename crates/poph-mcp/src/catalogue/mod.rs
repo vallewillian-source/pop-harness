@@ -22,11 +22,62 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rmcp::model::JsonObject;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use thiserror::Error;
 
 use crate::schema::{self, SchemaError, SchemaLimits};
 use spec::ToolSpec;
+
+fn add_schema_property(
+    schema: &mut Map<String, Value>,
+    name: &str,
+    description: &str,
+    required: bool,
+) {
+    if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut)
+        && !properties.contains_key(name)
+    {
+        properties.insert(
+            name.to_string(),
+            serde_json::json!({
+                "type": "string",
+                "description": description,
+            }),
+        );
+    }
+    if required {
+        let list = schema
+            .entry("required".to_string())
+            .or_insert_with(|| Value::Array(Vec::new()));
+        if let Some(items) = list.as_array_mut() {
+            let name_value = Value::String(name.to_string());
+            if !items.contains(&name_value) {
+                items.push(name_value);
+            }
+        }
+    }
+}
+
+fn augment_input_schema(schema: &mut Map<String, Value>, spec: &ToolSpec) {
+    for upload in &spec.args.upload {
+        if let Some(argument) = upload.filename_argument.as_deref() {
+            add_schema_property(
+                schema,
+                argument,
+                "File name of the uploaded content.",
+                upload.default_filename.is_none(),
+            );
+        }
+        if let Some(argument) = upload.content_type_argument.as_deref() {
+            add_schema_property(
+                schema,
+                argument,
+                "MIME content type of the uploaded content.",
+                upload.default_content_type.is_none(),
+            );
+        }
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CatalogueSettings {
@@ -142,7 +193,10 @@ impl Catalogue {
                 return Err(CatalogueError::DuplicateToolName(spec.name));
             }
             for header in &spec.args.headers {
-                if !header.header.eq_ignore_ascii_case("If-Match") {
+                if !header.header.eq_ignore_ascii_case("If-Match")
+                    || header.argument.trim().is_empty()
+                    || http::header::HeaderName::from_bytes(header.header.as_bytes()).is_err()
+                {
                     return Err(CatalogueError::DisallowedHeader {
                         tool: spec.name.clone(),
                         header: header.header.clone(),
@@ -195,6 +249,29 @@ impl Catalogue {
                 }
                 operations.insert(folded_key, spec.name.clone());
             }
+            for extra in &spec.extra_operations {
+                let extra_method = extra.method.as_str().to_ascii_uppercase();
+                if let Some(reason) = excluded::is_excluded(&extra_method, &extra.path_template)
+                    && !excluded::is_folded(&extra_method, &extra.path_template)
+                {
+                    return Err(CatalogueError::ExcludedOperation {
+                        tool: spec.name.clone(),
+                        method: extra_method,
+                        path: extra.path_template.clone(),
+                        reason: reason.to_string(),
+                    });
+                }
+                let extra_key = (extra_method, extra.path_template.clone());
+                if let Some(first) = operations.get(&extra_key) {
+                    return Err(CatalogueError::DuplicateOperation {
+                        method: extra_key.0,
+                        path: extra_key.1,
+                        first: first.clone(),
+                        second: spec.name.clone(),
+                    });
+                }
+                operations.insert(extra_key, spec.name.clone());
+            }
             let mut input_schema = schema::derive_input_schema_with_args(
                 openapi,
                 &spec.method,
@@ -218,6 +295,7 @@ impl Catalogue {
                     "Version read before; sent as `If-Match`.",
                 );
             }
+            augment_input_schema(&mut input_schema, &spec);
             let output_schema = schema::derive_output_schema(
                 openapi,
                 &spec.method,
@@ -278,23 +356,9 @@ impl Catalogue {
         self.tools
             .iter()
             .flat_map(|tool| {
-                let mut operations: Vec<(String, String)> = tool
-                    .spec
-                    .path_templates()
-                    .map(|template| {
-                        (
-                            tool.spec.method.as_str().to_ascii_uppercase(),
-                            template.to_string(),
-                        )
-                    })
-                    .collect();
-                operations.extend(tool.spec.folded_operations.iter().map(|folded| {
-                    (
-                        folded.method.as_str().to_ascii_uppercase(),
-                        folded.path_template.clone(),
-                    )
-                }));
-                operations
+                tool.spec
+                    .operations()
+                    .map(|(method, path)| (method, path.to_owned()))
             })
             .collect()
     }
