@@ -566,6 +566,7 @@ name	entity	published column: entity
 name	entity_id	published column: entity_id
 name	enumerate	flow language word, frozen by P6
 name	env	published cli flag: env
+name	eof	published cli flag: eof
 name	equal	flow language word, frozen by P6
 name	error	published column: error
 name	error_code	published column: error_code
@@ -1020,6 +1021,7 @@ name	occurred_at	published plugin protocol: occurred_at
 name	offline	published cli flag: offline
 name	oldest_seconds	published json field: oldest_seconds
 name	oldest_waiting_at	published json field: oldest_waiting_at
+name	on	published cli flag: on
 name	online	published json field: online
 name	only	published cli flag: only
 name	op	published json field: op
@@ -1435,6 +1437,7 @@ name	StartData	published openapi schema: StartData
 name	started_at	published column: started_at
 name	state	published column: state
 name	status	published column: status
+name	stdin	published cli flag: stdin
 name	stdio	published cli command: stdio
 name	step	flow language word, frozen by P6
 name	steps	published json field: steps
