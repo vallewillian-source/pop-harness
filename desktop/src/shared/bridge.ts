@@ -1,4 +1,7 @@
+import type { LocalServerState, ProvisionStepId } from "../main/local-server/types.js";
 import type { ProductProfile } from "./product.js";
+
+export type { LocalServerState, ProvisionStepId };
 
 export type Locale = "en-US" | "pt-BR";
 
@@ -9,6 +12,18 @@ export const IPC_CHANNELS = {
     cancel: "desktop:cancel",
     retry: "desktop:retry",
     locale: "desktop:locale",
+    localState: "desktop:local-state",
+    localCheck: "local-check",
+    localRunStep: "local-run-step",
+    localCancel: "local-cancel",
+    localSettingsGet: "local-settings-get",
+    localSettingsSet: "local-settings-set",
+    localStart: "local-start",
+    localStop: "local-stop",
+    localRestart: "local-restart",
+    localRevealToken: "local-reveal-token",
+    localOpenFolder: "local-open-folder",
+    choose: "choose",
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
@@ -33,12 +48,88 @@ export type CancelAction = "back" | "change_server";
 
 export type RetryResult = { ok: true } | { ok: false; code: ProbeErrorCode };
 
+export type ServerChoice = "local" | "remote";
+
+export type LocalFolderKind = "data" | "logs";
+
+export type LocalServerKind = "remote" | "local" | null;
+
+export type LocalPreferences = {
+    startAtLogin: boolean;
+    keepRunning: boolean;
+};
+
+export type LocalSetupInput = {
+    organizationName: string | null;
+    departmentName: string | null;
+    defaultLocale: string | null;
+    llmUrlBase: string | null;
+    llmModel: string | null;
+    installModel: boolean;
+    hasLlmKey: boolean;
+};
+
+export type LocalSettingsSnapshot = LocalPreferences & {
+    setup: LocalSetupInput;
+};
+
+export type LocalSetupUpdate = {
+    organizationName?: string | null;
+    departmentName?: string | null;
+    defaultLocale?: string | null;
+    llmUrlBase?: string | null;
+    llmModel?: string | null;
+    installModel?: boolean;
+    llmApiKey?: string | null;
+};
+
+export type LocalSettingsUpdate = {
+    startAtLogin?: boolean;
+    keepRunning?: boolean;
+    setup?: LocalSetupUpdate;
+};
+
+export type LocalSettingsErrorCode = "invalid_settings" | "write_failed" | "secrets_unavailable";
+
+export type LocalSettingsSetResult =
+    | { ok: true; settings: LocalSettingsSnapshot }
+    | { ok: false; code: LocalSettingsErrorCode };
+
+export type LocalTokenErrorCode = "secrets_unavailable" | "token_unavailable";
+
+export type LocalTokenResult = { ok: true; token: string } | { ok: false; code: LocalTokenErrorCode };
+
+export type LocalOpenFolderResult = { ok: true } | { ok: false; code: "open_failed" };
+
+export type LocalStepError = {
+    code: string;
+    message: string;
+    step: ProvisionStepId;
+};
+
+export type LocalStepOutcome = {
+    step: ProvisionStepId;
+    ok: boolean;
+    skipped: boolean;
+    cancelled: boolean;
+    output: string;
+    error: LocalStepError | null;
+    state: LocalServerState;
+};
+
+export type LocalViewState = {
+    enabled: boolean;
+    serverKind: LocalServerKind;
+    origin: string | null;
+};
+
 export type ServerState = {
     profile: ProductProfile;
     server: string | null;
     canCancel: boolean;
     locale: Locale;
     logoDataUrl: string | null;
+    local: LocalViewState;
 };
 
 export type BridgeRequests = {
@@ -48,6 +139,18 @@ export type BridgeRequests = {
     cancel: CancelAction | undefined;
     retry: undefined;
     locale: undefined;
+    localState: undefined;
+    localCheck: undefined;
+    localRunStep: ProvisionStepId;
+    localCancel: undefined;
+    localSettingsGet: undefined;
+    localSettingsSet: LocalSettingsUpdate;
+    localStart: undefined;
+    localStop: undefined;
+    localRestart: undefined;
+    localRevealToken: undefined;
+    localOpenFolder: LocalFolderKind;
+    choose: ServerChoice;
 };
 
 export type BridgeResponses = {
@@ -57,6 +160,18 @@ export type BridgeResponses = {
     cancel: void;
     retry: RetryResult;
     locale: Locale;
+    localState: LocalServerState;
+    localCheck: LocalStepOutcome;
+    localRunStep: LocalStepOutcome;
+    localCancel: void;
+    localSettingsGet: LocalSettingsSnapshot;
+    localSettingsSet: LocalSettingsSetResult;
+    localStart: LocalServerState;
+    localStop: LocalServerState;
+    localRestart: LocalServerState;
+    localRevealToken: LocalTokenResult;
+    localOpenFolder: LocalOpenFolderResult;
+    choose: void;
 };
 
 export const CONSOLE_HOST_VERSION = 2;
@@ -97,6 +212,18 @@ export interface DesktopBridge {
     cancel(action?: CancelAction): Promise<void>;
     retry(): Promise<RetryResult>;
     locale(): Promise<Locale>;
+    localState(): Promise<LocalServerState>;
+    localCheck(): Promise<LocalStepOutcome>;
+    localRunStep(step: ProvisionStepId): Promise<LocalStepOutcome>;
+    localCancel(): Promise<void>;
+    localSettingsGet(): Promise<LocalSettingsSnapshot>;
+    localSettingsSet(update: LocalSettingsUpdate): Promise<LocalSettingsSetResult>;
+    localStart(): Promise<LocalServerState>;
+    localStop(): Promise<LocalServerState>;
+    localRestart(): Promise<LocalServerState>;
+    localRevealToken(): Promise<LocalTokenResult>;
+    localOpenFolder(kind: LocalFolderKind): Promise<LocalOpenFolderResult>;
+    choose(choice: ServerChoice): Promise<void>;
 }
 
 declare global {

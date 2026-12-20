@@ -61,6 +61,38 @@ describe("buildMenuTemplate", () => {
         expect(findMenuItem(fixedMac, "change-server")).toBeNull();
     });
 
+    it("shows Local server only for server.local prompt profiles and wires its click", () => {
+        const onOpenLocalServer = vi.fn();
+        const withLocal = buildMenuTemplate({
+            serverMode: "prompt",
+            serverLocal: true,
+            platform: "linux",
+            onChangeServer: () => undefined,
+            onOpenLocalServer,
+        });
+        const localItem = findMenuItem(withLocal, "local-server");
+        expect(localItem?.label).toBe("Local server…");
+        localItem?.click?.();
+        expect(onOpenLocalServer).toHaveBeenCalledTimes(1);
+        const withoutLocal = buildMenuTemplate({
+            serverMode: "prompt",
+            serverLocal: false,
+            platform: "linux",
+            onChangeServer: () => undefined,
+            onOpenLocalServer,
+        });
+        expect(findMenuItem(withoutLocal, "local-server")).toBeNull();
+        const fixed = buildMenuTemplate({
+            serverMode: "fixed",
+            serverLocal: true,
+            platform: "linux",
+            onChangeServer: () => undefined,
+            onOpenLocalServer,
+        });
+        expect(findMenuItem(fixed, "local-server")).toBeNull();
+        expect(findMenu(fixed, "Server")).toBeNull();
+    });
+
     it("wires the Change server click to the callback", () => {
         const onChangeServer = vi.fn();
         const template = buildMenuTemplate({ serverMode: "prompt", platform: "linux", onChangeServer });

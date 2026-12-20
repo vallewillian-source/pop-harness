@@ -1,12 +1,24 @@
 import {
     IPC_CHANNELS,
     type CancelAction,
+    type LocalFolderKind,
+    type LocalOpenFolderResult,
+    type LocalServerState,
+    type LocalSettingsSetResult,
+    type LocalSettingsSnapshot,
+    type LocalSettingsUpdate,
+    type LocalStepOutcome,
+    type LocalTokenResult,
     type Locale,
     type ProbeResult,
+    type ProvisionStepId,
     type RetryResult,
     type SaveServerResult,
+    type ServerChoice,
     type ServerState,
 } from "../shared/bridge.js";
+import { PROVISION_STEP_IDS } from "./local-server/types.js";
+import { parseLocalSettingsUpdate } from "./local-server/controller.js";
 import { APP_ORIGIN, isAppPageUrl } from "./constants.js";
 
 export type IpcSenderFrame = {
@@ -28,7 +40,29 @@ export type IpcHandlerController = {
     cancel(action: CancelAction | undefined): void | Promise<void>;
     retry(): Promise<RetryResult> | RetryResult;
     localeValue(): Locale;
+    getLocalState(): LocalServerState | Promise<LocalServerState>;
+    checkLocal(): Promise<LocalStepOutcome> | LocalStepOutcome;
+    runLocalStep(step: ProvisionStepId): Promise<LocalStepOutcome> | LocalStepOutcome;
+    cancelLocal(): void | Promise<void>;
+    getLocalSettings(): LocalSettingsSnapshot | Promise<LocalSettingsSnapshot>;
+    setLocalSettings(update: LocalSettingsUpdate): LocalSettingsSetResult | Promise<LocalSettingsSetResult>;
+    startLocal(): Promise<LocalServerState> | LocalServerState;
+    stopLocal(): Promise<LocalServerState> | LocalServerState;
+    restartLocal(): Promise<LocalServerState> | LocalServerState;
+    revealLocalToken(): LocalTokenResult;
+    openLocalFolder(kind: LocalFolderKind): Promise<LocalOpenFolderResult> | LocalOpenFolderResult;
+    choose(choice: ServerChoice): Promise<void> | void;
 };
+
+function assertNoArgs(args: readonly unknown[]): void {
+    if (args.length > 0) {
+        throw new Error("Unexpected IPC arguments");
+    }
+}
+
+function isProvisionStep(value: unknown): value is ProvisionStepId {
+    return typeof value === "string" && PROVISION_STEP_IDS.includes(value as ProvisionStepId);
+}
 
 export function isTrustedSenderFrame(frame: IpcSenderFrame | null | undefined, appOrigin: string = APP_ORIGIN): boolean {
     if (frame === null || frame === undefined) {
@@ -116,5 +150,79 @@ export function registerIpcHandlers(
     ipcMain.handle(IPC_CHANNELS.locale, (event: IpcInvokeEvent) => {
         assertTrustedSender(event, appOrigin);
         return controller.localeValue();
+    });
+    ipcMain.handle(IPC_CHANNELS.localState, (event: IpcInvokeEvent, ...args: unknown[]) => {
+        assertTrustedSender(event, appOrigin);
+        assertNoArgs(args);
+        return controller.getLocalState();
+    });
+    ipcMain.handle(IPC_CHANNELS.localCheck, (event: IpcInvokeEvent, ...args: unknown[]) => {
+        assertTrustedSender(event, appOrigin);
+        assertNoArgs(args);
+        return controller.checkLocal();
+    });
+    ipcMain.handle(IPC_CHANNELS.localRunStep, (event: IpcInvokeEvent, ...args: unknown[]) => {
+        assertTrustedSender(event, appOrigin);
+        if (args.length !== 1 || !isProvisionStep(args[0])) {
+            throw new Error("Invalid provisioning step");
+        }
+        return controller.runLocalStep(args[0]);
+    });
+    ipcMain.handle(IPC_CHANNELS.localCancel, (event: IpcInvokeEvent, ...args: unknown[]) => {
+        assertTrustedSender(event, appOrigin);
+        assertNoArgs(args);
+        return controller.cancelLocal();
+    });
+    ipcMain.handle(IPC_CHANNELS.localSettingsGet, (event: IpcInvokeEvent, ...args: unknown[]) => {
+        assertTrustedSender(event, appOrigin);
+        assertNoArgs(args);
+        return controller.getLocalSettings();
+    });
+    ipcMain.handle(IPC_CHANNELS.localSettingsSet, (event: IpcInvokeEvent, ...args: unknown[]) => {
+        assertTrustedSender(event, appOrigin);
+        if (args.length !== 1) {
+            throw new Error("Invalid local settings");
+        }
+        const update = parseLocalSettingsUpdate(args[0]);
+        if (update === null) {
+            throw new Error("Invalid local settings");
+        }
+        return controller.setLocalSettings(update);
+    });
+    ipcMain.handle(IPC_CHANNELS.localStart, (event: IpcInvokeEvent, ...args: unknown[]) => {
+        assertTrustedSender(event, appOrigin);
+        assertNoArgs(args);
+        return controller.startLocal();
+    });
+    ipcMain.handle(IPC_CHANNELS.localStop, (event: IpcInvokeEvent, ...args: unknown[]) => {
+        assertTrustedSender(event, appOrigin);
+        assertNoArgs(args);
+        return controller.stopLocal();
+    });
+    ipcMain.handle(IPC_CHANNELS.localRestart, (event: IpcInvokeEvent, ...args: unknown[]) => {
+        assertTrustedSender(event, appOrigin);
+        assertNoArgs(args);
+        return controller.restartLocal();
+    });
+    ipcMain.handle(IPC_CHANNELS.localRevealToken, (event: IpcInvokeEvent, ...args: unknown[]) => {
+        assertTrustedSender(event, appOrigin);
+        assertNoArgs(args);
+        return controller.revealLocalToken();
+    });
+    ipcMain.handle(IPC_CHANNELS.localOpenFolder, (event: IpcInvokeEvent, ...args: unknown[]) => {
+        assertTrustedSender(event, appOrigin);
+        const kind = args[0];
+        if (args.length !== 1 || (kind !== "data" && kind !== "logs")) {
+            throw new Error("Invalid folder kind");
+        }
+        return controller.openLocalFolder(kind);
+    });
+    ipcMain.handle(IPC_CHANNELS.choose, (event: IpcInvokeEvent, ...args: unknown[]) => {
+        assertTrustedSender(event, appOrigin);
+        const choice = args[0];
+        if (args.length !== 1 || (choice !== "local" && choice !== "remote")) {
+            throw new Error("Invalid server choice");
+        }
+        return controller.choose(choice);
     });
 }

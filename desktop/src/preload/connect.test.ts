@@ -17,11 +17,30 @@ describe("sandboxed preload source", () => {
         expect(source).toContain('exposeInMainWorld("desktop"');
     });
 
-    it("uses every bridge IPC channel and exposes all six methods", () => {
+    it("uses every bridge IPC channel and exposes every bridge method", () => {
         for (const channel of Object.values(IPC_CHANNELS)) {
             expect(source).toContain(`"${channel}"`);
         }
-        for (const method of ["getServer", "testServer", "saveServer", "cancel", "retry", "locale"]) {
+        for (const method of [
+            "getServer",
+            "testServer",
+            "saveServer",
+            "cancel",
+            "retry",
+            "locale",
+            "localState",
+            "localCheck",
+            "localRunStep",
+            "localCancel",
+            "localSettingsGet",
+            "localSettingsSet",
+            "localStart",
+            "localStop",
+            "localRestart",
+            "localRevealToken",
+            "localOpenFolder",
+            "choose",
+        ]) {
             expect(source).toContain(`${method}:`);
         }
     });

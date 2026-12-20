@@ -22,6 +22,7 @@ export default defineConfig({
             input: {
                 connect: fileURLToPath(new URL("./src/renderer/connect.html", import.meta.url)),
                 offline: fileURLToPath(new URL("./src/renderer/offline.html", import.meta.url)),
+                setup: fileURLToPath(new URL("./src/renderer/setup.html", import.meta.url)),
             },
         },
     },

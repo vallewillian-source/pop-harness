@@ -1,10 +1,13 @@
 import type {
     CancelAction,
+    LocalServerKind,
+    LocalServerState,
     Locale,
     ProbeErrorCode,
     ProbeResult,
     RetryResult,
     SaveServerResult,
+    ServerChoice,
     ServerState,
 } from "../shared/bridge.js";
 import type { ProductProfile } from "../shared/product.js";
@@ -12,13 +15,22 @@ import { normalizeServerInput } from "../shared/url.js";
 import { APP_ORIGIN, OFFLINE_RETRY_INTERVAL_MS, type AppPage } from "./constants.js";
 import { isOfflineFailureTrigger, type GuardContext } from "./guards.js";
 import { loginUrlOrigin } from "./probe.js";
-import { emptySettings, type Settings, type WindowState } from "./settings-store.js";
+import { emptySettings, type ServerKind, type Settings, type WindowState } from "./settings-store.js";
 
 export interface SettingsPort {
     load(): Settings;
     get(): Settings;
     setServer(server: string | null): Settings;
+    setServerKind(serverKind: ServerKind): Settings;
     setWindowState(windowState: WindowState): Settings;
+}
+
+export interface LocalServerPort {
+    configured(): boolean;
+    isActive(): boolean;
+    localOrigin(): string | null;
+    start(): Promise<LocalServerState>;
+    stop(): Promise<LocalServerState>;
 }
 
 export interface ShellSurface {
@@ -34,7 +46,7 @@ export interface TimerApi {
     clearInterval(handle: unknown): void;
 }
 
-export type ShellMode = "starting" | "connect" | "remote" | "offline";
+export type ShellMode = "starting" | "setup" | "connect" | "local" | "remote" | "offline";
 
 export type ReturnTarget = "remote" | "offline";
 
@@ -45,6 +57,7 @@ export type ShellControllerDeps = {
     store: SettingsPort;
     surface: ShellSurface;
     probe: (origin: string) => Promise<ProbeResult>;
+    local?: LocalServerPort;
     timer?: TimerApi;
     appOrigin?: string;
 };
@@ -52,6 +65,16 @@ export type ShellControllerDeps = {
 type ProbeCandidate = {
     origin: string;
     token: number;
+};
+
+type SetupReturn = {
+    mode: "remote" | "offline" | "connect";
+    origin: string | null;
+};
+
+type LocalPageReturn = {
+    mode: "remote" | "offline" | "connect" | "setup";
+    origin: string | null;
 };
 
 const defaultTimer: TimerApi = {
@@ -64,8 +87,11 @@ const defaultTimer: TimerApi = {
 export class ShellController {
     private mode: ShellMode = "starting";
     private settings: Settings = emptySettings();
+    private serverKind: LocalServerKind = null;
     private savedServer: string | null = null;
     private effectiveOrigin: string | null = null;
+    private setupReturn: SetupReturn | null = null;
+    private localPageReturn: LocalPageReturn | null = null;
     private readonly loginOrigins = new Map<string, string | null>();
     private canCancel = false;
     private returnTarget: ReturnTarget | null = null;
@@ -82,6 +108,11 @@ export class ShellController {
 
     private get isFixed(): boolean {
         return this.deps.profile.server.mode === "fixed";
+    }
+
+    private get localEnabled(): boolean {
+        const server = this.deps.profile.server;
+        return server.mode === "prompt" && server.local === true;
     }
 
     private fixedOrigin(): string | null {
@@ -101,6 +132,7 @@ export class ShellController {
     async start(): Promise<void> {
         this.loadSettings();
         this.savedServer = this.isFixed ? null : this.settings.server;
+        this.serverKind = this.isFixed ? null : this.settings.serverKind;
         if (this.isFixed) {
             const fixed = this.fixedOrigin();
             if (fixed === null) {
@@ -111,8 +143,25 @@ export class ShellController {
             await this.attemptProbe(fixed, true);
             return;
         }
+        if (this.serverKind === "local") {
+            if (!this.localEnabled || this.deps.local === undefined) {
+                this.effectiveOrigin = null;
+                this.enterConnect(false, null);
+                return;
+            }
+            if (!this.deps.local.configured()) {
+                this.enterSetup();
+                return;
+            }
+            await this.startLocalAndConnect();
+            return;
+        }
         if (this.savedServer === null) {
             this.effectiveOrigin = null;
+            if (this.localEnabled) {
+                this.enterSetup();
+                return;
+            }
             this.enterConnect(false, null);
             return;
         }
@@ -123,6 +172,14 @@ export class ShellController {
     resume(): void {
         if (this.mode === "starting") {
             void this.start();
+            return;
+        }
+        if (this.mode === "setup") {
+            this.deps.surface.loadLocal("setup");
+            return;
+        }
+        if (this.mode === "local") {
+            this.deps.surface.loadLocal("localServer");
             return;
         }
         if (this.mode === "connect") {
@@ -157,9 +214,14 @@ export class ShellController {
         return {
             profile: this.deps.profile,
             server: this.isFixed ? this.fixedOrigin() : this.savedServer,
-            canCancel: this.mode === "connect" && this.canCancel,
+            canCancel: (this.mode === "connect" || this.mode === "setup" || this.mode === "local") && this.canCancel,
             locale: this.deps.locale,
             logoDataUrl: this.deps.logoDataUrl,
+            local: {
+                enabled: this.localEnabled,
+                serverKind: this.isFixed ? null : this.serverKind,
+                origin: this.isFixed ? null : this.deps.local?.localOrigin() ?? null,
+            },
         };
     }
 
@@ -208,12 +270,27 @@ export class ShellController {
             return { ok: false, code: "write_failed" };
         }
         this.savedServer = origin;
+        this.serverKind = "remote";
         this.enterRemote(origin);
         return { ok: true, origin };
     }
 
     cancel(action?: CancelAction): void {
         const resolved = action ?? "back";
+        if (resolved === "back") {
+            if (this.mode === "setup" && this.setupReturn !== null) {
+                const target = this.setupReturn;
+                this.setupReturn = null;
+                this.restoreReturn(target.mode, target.origin);
+                return;
+            }
+            if (this.mode === "local" && this.localPageReturn !== null) {
+                const target = this.localPageReturn;
+                this.localPageReturn = null;
+                this.restoreReturn(target.mode, target.origin);
+                return;
+            }
+        }
         if (resolved === "change_server") {
             if (this.isFixed) {
                 return;
@@ -265,6 +342,149 @@ export class ShellController {
         }
         const target: ReturnTarget = this.mode === "offline" ? "offline" : "remote";
         this.enterConnect(true, target);
+    }
+
+    openChangeServerFromMenu(): void {
+        if (this.isFixed) {
+            return;
+        }
+        if (this.localEnabled) {
+            this.openChoiceFromMenu();
+            return;
+        }
+        this.openConnectFromMenu();
+    }
+
+    openChoiceFromMenu(): void {
+        if (this.isFixed || !this.localEnabled) {
+            return;
+        }
+        if (this.mode === "starting" || this.mode === "setup") {
+            return;
+        }
+        const origin = this.effectiveOrigin ?? this.savedServer ?? this.deps.local?.localOrigin() ?? null;
+        if (this.mode === "remote" || this.mode === "offline" || this.mode === "connect") {
+            this.setupReturn = { mode: this.mode, origin };
+        } else {
+            this.setupReturn = null;
+        }
+        this.showSetupPage();
+    }
+
+    openLocalFromMenu(): void {
+        if (this.isFixed || !this.localEnabled) {
+            return;
+        }
+        if (this.mode === "starting" || this.mode === "local") {
+            return;
+        }
+        const origin = this.effectiveOrigin ?? this.savedServer ?? this.deps.local?.localOrigin() ?? null;
+        this.localPageReturn = {
+            mode: this.mode === "remote" || this.mode === "offline" || this.mode === "connect" || this.mode === "setup"
+                ? this.mode
+                : "connect",
+            origin,
+        };
+        this.showLocalPage();
+    }
+
+    async choose(choice: ServerChoice): Promise<void> {
+        if (this.isFixed) {
+            return;
+        }
+        if (choice === "local") {
+            if (!this.localEnabled || this.deps.local === undefined) {
+                return;
+            }
+            if (this.mode === "offline" && this.serverKind === "local") {
+                this.openLocalFromOffline();
+                return;
+            }
+            try {
+                this.deps.store.setServerKind("local");
+            } catch {
+                return;
+            }
+            this.serverKind = "local";
+            this.savedServer = null;
+            this.effectiveOrigin = null;
+            this.setupReturn = null;
+            if (this.deps.local.configured()) {
+                await this.startLocalAndConnect();
+                return;
+            }
+            this.enterSetup();
+            return;
+        }
+        const wasLocal = this.serverKind === "local";
+        if (this.deps.local !== undefined && (wasLocal || this.deps.local.isActive())) {
+            try {
+                await this.deps.local.stop();
+            } catch {
+                void 0;
+            }
+        }
+        if (wasLocal) {
+            try {
+                this.deps.store.setServerKind(null);
+            } catch {
+                return;
+            }
+            this.serverKind = null;
+            this.savedServer = null;
+            this.effectiveOrigin = null;
+            this.setupReturn = null;
+            this.enterConnect(false, null);
+            return;
+        }
+        this.setupReturn = null;
+        if (this.savedServer !== null) {
+            this.enterConnect(true, "remote");
+            return;
+        }
+        this.effectiveOrigin = null;
+        this.enterConnect(false, null);
+    }
+
+    private openLocalFromOffline(): void {
+        this.localPageReturn = { mode: "offline", origin: this.effectiveOrigin };
+        this.showLocalPage();
+    }
+
+    private async startLocalAndConnect(): Promise<void> {
+        const local = this.deps.local;
+        if (local === undefined) {
+            this.effectiveOrigin = null;
+            this.enterSetup();
+            return;
+        }
+        let state: LocalServerState;
+        try {
+            state = await local.start();
+        } catch {
+            const fallback = local.localOrigin();
+            this.effectiveOrigin = fallback;
+            if (fallback !== null) {
+                this.enterOffline(fallback, "unreachable");
+            } else {
+                this.enterSetup();
+            }
+            return;
+        }
+        const origin =
+            state.status === "running" && state.port !== null ? `http://127.0.0.1:${state.port}` : null;
+        if (origin === null) {
+            const fallback = local.localOrigin();
+            this.effectiveOrigin = fallback;
+            if (fallback !== null) {
+                this.enterOffline(fallback, "unreachable");
+            } else {
+                this.enterSetup();
+            }
+            return;
+        }
+        this.effectiveOrigin = origin;
+        await this.attemptProbe(origin, true);
     }
 
     async retry(): Promise<RetryResult> {
@@ -347,6 +567,8 @@ export class ShellController {
         this.stopOfflineTimer();
         this.canCancel = false;
         this.returnTarget = null;
+        this.setupReturn = null;
+        this.localPageReturn = null;
         this.lastOfflineCode = "unreachable";
         this.deps.surface.loadRemote(origin);
     }
@@ -355,6 +577,8 @@ export class ShellController {
         this.mode = "connect";
         this.canCancel = canCancel;
         this.returnTarget = returnTarget;
+        this.setupReturn = null;
+        this.localPageReturn = null;
         this.invalidateProbes();
         this.stopOfflineTimer();
         this.deps.surface.loadLocal("connect");
@@ -366,9 +590,68 @@ export class ShellController {
         this.lastOfflineCode = code;
         this.canCancel = false;
         this.returnTarget = null;
+        this.setupReturn = null;
+        this.localPageReturn = null;
         this.invalidateProbes();
         this.deps.surface.loadLocal("offline");
         this.startOfflineTimer();
+    }
+
+    private enterSetup(): void {
+        this.setupReturn = null;
+        this.showSetupPage();
+    }
+
+    private showSetupPage(): void {
+        this.mode = "setup";
+        this.canCancel = this.setupReturn !== null;
+        this.returnTarget = null;
+        this.localPageReturn = null;
+        this.invalidateProbes();
+        this.stopOfflineTimer();
+        this.deps.surface.loadLocal("setup");
+    }
+
+    private showLocalPage(): void {
+        this.mode = "local";
+        this.canCancel = this.localPageReturn !== null;
+        this.returnTarget = null;
+        this.invalidateProbes();
+        this.stopOfflineTimer();
+        this.deps.surface.loadLocal("localServer");
+    }
+
+    private restoreReturn(
+        mode: "remote" | "offline" | "connect" | "setup",
+        origin: string | null,
+    ): void {
+        if (mode === "remote") {
+            if (origin !== null) {
+                this.enterRemote(origin);
+            } else {
+                this.enterConnect(false, null);
+            }
+            return;
+        }
+        if (mode === "offline") {
+            if (origin !== null) {
+                this.enterOffline(origin, this.lastOfflineCode);
+            } else {
+                this.enterConnect(false, null);
+            }
+            return;
+        }
+        if (mode === "setup") {
+            this.mode = "setup";
+            this.canCancel = this.setupReturn !== null;
+            this.returnTarget = null;
+            this.localPageReturn = null;
+            this.invalidateProbes();
+            this.stopOfflineTimer();
+            this.deps.surface.loadLocal("setup");
+            return;
+        }
+        this.enterConnect(false, null);
     }
 
     private startOfflineTimer(): void {

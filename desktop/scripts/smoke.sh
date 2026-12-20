@@ -115,7 +115,11 @@ trap cleanup EXIT
 if [ -z "$app_dir" ]; then
     unpacked_out="$root/build-prompt"
     mkdir -p "$unpacked_out"
-    bash "$desktop/scripts/build.sh" --product "$desktop/products/pop-harness" --linux --dir --output "$unpacked_out"
+    server_bin_dir="$(dirname "$poph")"
+    if [ ! -f "$server_bin_dir/poph-extractor" ] && [ ! -f "$server_bin_dir/poph-extractor.exe" ]; then
+        die "poph-extractor was not found next to the poph binary: $server_bin_dir" 1
+    fi
+    bash "$desktop/scripts/build.sh" --product "$desktop/products/pop-harness" --linux --dir --server-bin "$server_bin_dir" --output "$unpacked_out"
     app_dir="$unpacked_out/linux-unpacked"
 fi
 app_asar="$app_dir/resources/app.asar"
@@ -140,9 +144,14 @@ cp -R "$desktop/products/test-fixed" "$fixed_profile"
 node -e 'const fs=require("node:fs");const file=process.argv[1];const profile=JSON.parse(fs.readFileSync(file,"utf8"));profile.server.url=process.argv[2];fs.writeFileSync(file,JSON.stringify(profile,null,2)+"\n")' "$fixed_profile/product.json" "$base_url"
 node "$desktop/scripts/product-check.mjs" "$fixed_profile"
 
+prompt_profile="$root/prompt-profile"
+cp -R "$desktop/products/pop-harness" "$prompt_profile"
+node -e 'const fs=require("node:fs");const file=process.argv[1];const profile=JSON.parse(fs.readFileSync(file,"utf8"));if(profile.server&&profile.server.mode==="prompt"){delete profile.server.local;}fs.writeFileSync(file,JSON.stringify(profile,null,2)+"\n")' "$prompt_profile/product.json"
+node "$desktop/scripts/product-check.mjs" "$prompt_profile"
+
 export POPH_SMOKE_DESKTOP="$desktop"
 export POPH_SMOKE_APP_ASAR="$app_asar"
-export POPH_SMOKE_PROMPT_PROFILE="$desktop/products/pop-harness"
+export POPH_SMOKE_PROMPT_PROFILE="$prompt_profile"
 export POPH_SMOKE_FIXED_PROFILE="$fixed_profile"
 export POPH_SMOKE_STATE="$state_file"
 export POPH_SMOKE_SERVER_URL="$base_url"
