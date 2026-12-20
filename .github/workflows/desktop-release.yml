@@ -113,6 +113,7 @@ jobs:
         run: |
           server_bin="$PWD/server-bin"
           if [ "$RUNNER_OS" = "Windows" ]; then server_bin="$(cygpath -m "$server_bin")"; fi
+          if [ "$RUNNER_OS" = "macOS" ]; then export CSC_FOR_PULL_REQUEST=true; fi
           bash desktop/scripts/build.sh --product desktop/products/pop-harness --server-bin "$server_bin" --output desktop-output
       - name: Build unpacked app for the desktop smoke
         if: matrix.platform == 'linux'
