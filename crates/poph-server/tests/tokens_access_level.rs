@@ -52,13 +52,13 @@ impl Scenario {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&directory);
-        fs::create_dir_all(directory.join("dados")).expect("data folder");
+        fs::create_dir_all(directory.join("data")).expect("data folder");
 
         let mut config = HarnessConfig::default();
-        config.data.directory = directory.join("dados");
+        config.data.directory = directory.join("data");
         config.server.port = 7480;
         config.admin.global_tokens = vec![GlobalTokenConfig {
-            label: "teste".to_owned(),
+            label: "test".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
         }];
         config.validate().expect("valid configuration");
@@ -134,6 +134,36 @@ impl Scenario {
         (status, parsed, text)
     }
 
+    async fn request_raw(
+        &self,
+        method: Method,
+        path: &str,
+        token: &str,
+        content_type: &str,
+        body: &str,
+    ) -> (StatusCode, Value, String) {
+        let mut request = self
+            .client
+            .request(method, format!("{}{path}", self.base))
+            .bearer_auth(token);
+        if !content_type.is_empty() {
+            request = request.header(reqwest::header::CONTENT_TYPE, content_type);
+        }
+        let response = request
+            .body(body.to_owned())
+            .send()
+            .await
+            .expect("HTTP request");
+        let status = response.status();
+        let text = response.text().await.unwrap_or_default();
+        let parsed = if text.trim().is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_str(&text).unwrap_or(Value::String(text.clone()))
+        };
+        (status, parsed, text)
+    }
+
     async fn create_org(&self, slug: &str) -> String {
         let (status, body, _) = self
             .request(
@@ -164,6 +194,26 @@ impl Scenario {
         assert_eq!(status, StatusCode::CREATED, "create token: {response}");
         let value = response["value"].as_str().expect("token value").to_owned();
         (value, response)
+    }
+
+    fn store_token(
+        &self,
+        org: &str,
+        label: &str,
+        level: Option<Level>,
+        audience: Audience,
+        secret: &str,
+    ) -> (String, String) {
+        let org_id = org.parse::<OrgId>().expect("org id");
+        let record = self
+            .store
+            .tokens()
+            .create_with_access(Some(org_id), label, &cheap_hash(secret), level, audience)
+            .expect("store token");
+        (
+            record.id.to_string(),
+            format!("poph_{}_{secret}", record.id),
+        )
     }
 }
 
@@ -325,6 +375,48 @@ async fn token_creation_validates_access_level_and_audience() {
         assert_eq!(response["details"]["field"], field, "{field}: {response}");
     }
 
+    for (field, payload) in [
+        ("access_level", r#"{"label":"typed","access_level":1}"#),
+        ("audience", r#"{"label":"typed","audience":false}"#),
+        ("label", r#"{"access_level":"read"}"#),
+    ] {
+        let (status, response, text) = scenario
+            .request_raw(
+                Method::POST,
+                &format!("/admin/v1/orgs/{org}/tokens"),
+                TOKEN_GLOBAL,
+                "application/json",
+                payload,
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{field}: {text}");
+        assert_eq!(code(&response), "invalid_request", "{field}: {response}");
+        assert!(
+            response["message"]
+                .as_str()
+                .is_some_and(|message| message.contains(field)),
+            "{field}: message should name the field: {response}"
+        );
+    }
+
+    let (status, response, text) = scenario
+        .request_raw(
+            Method::POST,
+            &format!("/admin/v1/orgs/{org}/tokens"),
+            TOKEN_GLOBAL,
+            "application/json",
+            r#"{"label":"broken""#,
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "malformed body: {text}");
+    assert_eq!(code(&response), "invalid_request", "{response}");
+    assert!(
+        response["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("invalid token JSON body")),
+        "malformed body: {response}"
+    );
+
     let (status, list, _) = scenario
         .request(
             Method::GET,
@@ -335,6 +427,229 @@ async fn token_creation_validates_access_level_and_audience() {
         .await;
     assert_eq!(status, StatusCode::OK, "{list}");
     assert_eq!(list["items"].as_array().expect("items").len(), 0);
+}
+
+#[tokio::test]
+async fn org_admin_creates_and_revokes_own_org_mcp_keys() {
+    let scenario = Scenario::new("org-admin").await;
+    let org = scenario.create_org("org-admin").await;
+    let other = scenario.create_org("org-admin-other").await;
+
+    let (default_admin, _) = scenario
+        .token_value(&org, json!({"label": "org admin"}))
+        .await;
+    let (explicit_admin, _) = scenario
+        .token_value(
+            &org,
+            json!({"label": "explicit org admin", "access_level": "admin"}),
+        )
+        .await;
+
+    let mut created_ids = Vec::new();
+    for level in ["read", "write", "admin"] {
+        let (status, body, _) = scenario
+            .request(
+                Method::POST,
+                &format!("/admin/v1/orgs/{org}/tokens"),
+                &default_admin,
+                Some(json!({
+                    "label": format!("mcp {level}"),
+                    "access_level": level,
+                    "audience": "mcp"
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{level}: {body}");
+        assert_eq!(body["token"]["access_level"], level);
+        assert_eq!(body["token"]["audience"], "mcp");
+        created_ids.push(body["token"]["id"].as_str().expect("token id").to_owned());
+    }
+
+    let (status, created, _) = scenario
+        .request(
+            Method::POST,
+            &format!("/admin/v1/orgs/{org}/tokens"),
+            &explicit_admin,
+            Some(json!({
+                "label": "explicit mcp",
+                "access_level": "read",
+                "audience": "mcp"
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let explicit_id = created["token"]["id"].as_str().expect("token id");
+
+    let (status, body, _) = scenario
+        .request(
+            Method::DELETE,
+            &format!("/admin/v1/orgs/{org}/tokens/{explicit_id}"),
+            &explicit_admin,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "explicit revoke: {body}");
+
+    let revoked_id = &created_ids[0];
+    let (status, body, _) = scenario
+        .request(
+            Method::DELETE,
+            &format!("/admin/v1/orgs/{org}/tokens/{revoked_id}"),
+            &default_admin,
+            None,
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::NO_CONTENT,
+        "default admin revoke: {body}"
+    );
+    let (status, shown, _) = scenario
+        .request(
+            Method::GET,
+            &format!("/admin/v1/orgs/{org}/tokens/{revoked_id}"),
+            &default_admin,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{shown}");
+    assert_eq!(shown["status"], "revoked");
+
+    for body in [
+        json!({"label": "api by admin"}),
+        json!({"label": "api explicit", "access_level": "read", "audience": "api"}),
+    ] {
+        let (status, response, _) = scenario
+            .request(
+                Method::POST,
+                &format!("/admin/v1/orgs/{org}/tokens"),
+                &default_admin,
+                Some(body),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "api audience: {response}");
+        assert_eq!(code(&response), "forbidden");
+    }
+
+    let (_, api_created) = scenario
+        .token_value(&org, json!({"label": "api key"}))
+        .await;
+    let api_id = api_created["token"]["id"].as_str().expect("token id");
+    let (status, response, _) = scenario
+        .request(
+            Method::DELETE,
+            &format!("/admin/v1/orgs/{org}/tokens/{api_id}"),
+            &default_admin,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "api revoke: {response}");
+    assert_eq!(code(&response), "forbidden");
+
+    let (status, response, _) = scenario
+        .request(
+            Method::POST,
+            &format!("/admin/v1/orgs/{other}/tokens"),
+            &default_admin,
+            Some(json!({"label": "foreign", "audience": "mcp", "access_level": "read"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "foreign create: {response}");
+
+    let (_, other_created) = scenario
+        .token_value(
+            &other,
+            json!({"label": "other mcp", "audience": "mcp", "access_level": "read"}),
+        )
+        .await;
+    let other_id = other_created["token"]["id"].as_str().expect("token id");
+    let (status, response, _) = scenario
+        .request(
+            Method::DELETE,
+            &format!("/admin/v1/orgs/{other}/tokens/{other_id}"),
+            &default_admin,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "foreign revoke: {response}");
+
+    let (status, response, _) = scenario
+        .request(
+            Method::DELETE,
+            &format!("/admin/v1/orgs/{org}/tokens/{other_id}"),
+            &default_admin,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "cross-org id: {response}");
+
+    let (status, response, _) = scenario
+        .request(
+            Method::DELETE,
+            &format!("/admin/v1/orgs/{org}/tokens/{other_id}"),
+            TOKEN_GLOBAL,
+            None,
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "global cross-org id: {response}"
+    );
+
+    let (status, global_mcp, _) = scenario
+        .request(
+            Method::POST,
+            &format!("/admin/v1/orgs/{other}/tokens"),
+            TOKEN_GLOBAL,
+            Some(json!({"label": "global mcp", "audience": "mcp", "access_level": "admin"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "global create: {global_mcp}");
+    assert_eq!(global_mcp["token"]["audience"], "mcp");
+    let global_mcp_id = global_mcp["token"]["id"].as_str().expect("token id");
+    let (status, body, _) = scenario
+        .request(
+            Method::DELETE,
+            &format!("/admin/v1/orgs/{other}/tokens/{global_mcp_id}"),
+            TOKEN_GLOBAL,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "global revoke: {body}");
+
+    for (level, secret) in [
+        (Level::Read, "reader-secret"),
+        (Level::Write, "writer-secret"),
+    ] {
+        let (_, token) = scenario.store_token(&org, "limited", Some(level), Audience::Api, secret);
+        let (status, response, _) = scenario
+            .request(
+                Method::POST,
+                &format!("/admin/v1/orgs/{org}/tokens"),
+                &token,
+                Some(json!({"label": "limited mcp", "audience": "mcp", "access_level": "read"})),
+            )
+            .await;
+        assert_eq!(
+            status,
+            StatusCode::FORBIDDEN,
+            "{level:?} create: {response}"
+        );
+        let (status, response, _) = scenario
+            .request(
+                Method::DELETE,
+                &format!("/admin/v1/orgs/{org}/tokens/{revoked_id}"),
+                &token,
+                None,
+            )
+            .await;
+        assert_eq!(
+            status,
+            StatusCode::FORBIDDEN,
+            "{level:?} revoke: {response}"
+        );
+    }
 }
 
 #[tokio::test]

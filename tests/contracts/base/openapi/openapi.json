@@ -18956,7 +18956,7 @@
                 }
               }
             },
-            "description": "Invalid label, access level or audience"
+            "description": "Invalid JSON body, label, access level or audience"
           },
           "403": {
             "content": {
@@ -18966,7 +18966,7 @@
                 }
               }
             },
-            "description": "Only a global token creates a token"
+            "description": "Only a global token creates an api token; only an org Admin creates an mcp token for its own org"
           },
           "404": {
             "content": {
@@ -18984,7 +18984,7 @@
             "bearer": []
           }
         ],
-        "summary": "`POST /admin/v1/orgs/{org_id}/tokens` (global token only).",
+        "summary": "`POST /admin/v1/orgs/{org_id}/tokens` (global token; an org Admin creates own-org `mcp` tokens).",
         "tags": [
           "tokens"
         ]
@@ -19025,7 +19025,7 @@
                 }
               }
             },
-            "description": "Only a global token revokes"
+            "description": "Only a global token revokes an api token; only an org Admin revokes an own-org mcp token"
           }
         },
         "security": [
@@ -19033,7 +19033,7 @@
             "bearer": []
           }
         ],
-        "summary": "`DELETE /admin/v1/orgs/{org_id}/tokens/{token_id}` — revokes (global token only).",
+        "summary": "`DELETE /admin/v1/orgs/{org_id}/tokens/{token_id}` — revokes (global token; an org Admin revokes own-org `mcp` tokens).",
         "tags": [
           "tokens"
         ]

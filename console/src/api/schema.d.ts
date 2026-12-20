@@ -2298,7 +2298,7 @@ export interface paths {
         /** `GET /admin/v1/orgs/{org_id}/tokens`. */
         get: operations["tokens_list"];
         put?: never;
-        /** `POST /admin/v1/orgs/{org_id}/tokens` (global token only). */
+        /** `POST /admin/v1/orgs/{org_id}/tokens` (global token; an org Admin creates own-org `mcp` tokens). */
         post: operations["tokens_create"];
         delete?: never;
         options?: never;
@@ -2317,7 +2317,7 @@ export interface paths {
         get: operations["tokens_show"];
         put?: never;
         post?: never;
-        /** `DELETE /admin/v1/orgs/{org_id}/tokens/{token_id}` — revokes (global token only). */
+        /** `DELETE /admin/v1/orgs/{org_id}/tokens/{token_id}` — revokes (global token; an org Admin revokes own-org `mcp` tokens). */
         delete: operations["tokens_revoke"];
         options?: never;
         head?: never;
@@ -12654,7 +12654,7 @@ export interface operations {
                     "application/json": components["schemas"]["TokenCreatedJson"];
                 };
             };
-            /** @description Invalid label, access level or audience */
+            /** @description Invalid JSON body, label, access level or audience */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -12663,7 +12663,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Only a global token creates a token */
+            /** @description Only a global token creates an api token; only an org Admin creates an mcp token for its own org */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -12738,7 +12738,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Only a global token revokes */
+            /** @description Only a global token revokes an api token; only an org Admin revokes an own-org mcp token */
             403: {
                 headers: {
                     [name: string]: unknown;

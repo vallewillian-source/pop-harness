@@ -88,6 +88,14 @@ impl Identity {
         }
     }
 
+    pub fn has_platform_authority(&self) -> bool {
+        match self {
+            Self::Token { org: None, .. } => true,
+            Self::External { platform: true, .. } => true,
+            Self::Token { .. } | Self::External { .. } => false,
+        }
+    }
+
     pub fn actor_id(&self) -> String {
         match self {
             Self::Token {

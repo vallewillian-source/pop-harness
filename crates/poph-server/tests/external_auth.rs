@@ -727,6 +727,125 @@ async fn operator_reads_usage_but_cannot_manage_tokens() {
 }
 
 #[tokio::test]
+async fn external_org_admin_manages_own_org_mcp_keys() {
+    let scenario = Scenario::new("mcp-admin", AuthMode::External).await;
+    let a = scenario.org_a.id.to_string();
+    let b = scenario.org_b.id.to_string();
+    let admin = scenario.token(Some("tenant-a"), &["admin"], &[]);
+    let operator = scenario.token(Some("tenant-a"), &["operator"], &[]);
+
+    let mut created = Value::Null;
+    for level in ["read", "write", "admin"] {
+        let (status, body) = scenario
+            .request(
+                Method::POST,
+                &format!("/admin/v1/orgs/{a}/tokens"),
+                &admin,
+                Some(json!({
+                    "label": format!("external mcp {level}"),
+                    "access_level": level,
+                    "audience": "mcp"
+                })),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{level}: {body}");
+        assert_eq!(body["token"]["access_level"], level);
+        assert_eq!(body["token"]["audience"], "mcp");
+        if level == "read" {
+            created = body;
+        }
+    }
+    let created_id = created["token"]["id"].as_str().expect("token id");
+
+    let (status, body) = scenario
+        .request(
+            Method::POST,
+            &format!("/admin/v1/orgs/{a}/tokens"),
+            &operator,
+            Some(json!({"label": "operator mcp", "audience": "mcp", "access_level": "read"})),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "operator create: {body}");
+
+    let (status, body) = scenario
+        .request(
+            Method::POST,
+            &format!("/admin/v1/orgs/{a}/tokens"),
+            &admin,
+            Some(json!({"label": "api token"})),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "api audience: {body}");
+
+    let (status, body) = scenario
+        .request(
+            Method::POST,
+            &format!("/admin/v1/orgs/{b}/tokens"),
+            &admin,
+            Some(json!({"label": "foreign mcp", "audience": "mcp"})),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "foreign create: {body}");
+
+    let (status, body) = scenario
+        .request(
+            Method::DELETE,
+            &format!("/admin/v1/orgs/{b}/tokens/{created_id}"),
+            &admin,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "foreign revoke: {body}");
+
+    let (status, body) = scenario
+        .request(
+            Method::DELETE,
+            &format!("/admin/v1/orgs/{a}/tokens/{created_id}"),
+            &operator,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "operator revoke: {body}");
+
+    let (status, body) = scenario
+        .request(
+            Method::DELETE,
+            &format!("/admin/v1/orgs/{a}/tokens/{created_id}"),
+            &admin,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "own-org revoke: {body}");
+
+    let api = scenario
+        .store
+        .tokens()
+        .create(
+            Some(scenario.org_a.id),
+            "api seed",
+            &hash_argon2("secret-api"),
+        )
+        .expect("api token");
+    let (status, body) = scenario
+        .request(
+            Method::DELETE,
+            &format!("/admin/v1/orgs/{a}/tokens/{}", api.id),
+            &admin,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "api revoke: {body}");
+}
+
+#[tokio::test]
 async fn unmapped_role_is_denied() {
     let scenario = Scenario::new("unmapped", AuthMode::External).await;
     let a = scenario.org_a.id.to_string();

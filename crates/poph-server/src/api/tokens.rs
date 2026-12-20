@@ -3,10 +3,11 @@ use std::fmt::Write as _;
 use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
 use axum::Json;
-use axum::extract::rejection::QueryRejection;
+use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use poph_store::{Audience, Level, Page, TokenAdmin};
+use poph_types::config::AuthLevel;
 use poph_types::{AdminTokenId, OrgId};
 use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
@@ -135,7 +136,7 @@ pub async fn list(
     Ok(Json(ListJson { items, next_cursor }))
 }
 
-#[doc = " `POST /admin/v1/orgs/{org_id}/tokens` (global token only)."]
+#[doc = " `POST /admin/v1/orgs/{org_id}/tokens` (global token; an org Admin creates own-org `mcp` tokens)."]
 #[utoipa::path(
     post,
     path = "/admin/v1/orgs/{org_id}/tokens",
@@ -146,8 +147,8 @@ pub async fn list(
     request_body = CreateToken,
     responses(
         (status = 201, description = "Token created (the value appears only here)", body = TokenCreatedJson),
-        (status = 400, description = "Invalid label, access level or audience", body = crate::error::ErrorResponse),
-        (status = 403, description = "Only a global token creates a token", body = crate::error::ErrorResponse),
+        (status = 400, description = "Invalid JSON body, label, access level or audience", body = crate::error::ErrorResponse),
+        (status = 403, description = "Only a global token creates an api token; only an org Admin creates an mcp token for its own org", body = crate::error::ErrorResponse),
         (status = 404, description = "Org not found", body = crate::error::ErrorResponse)
     )
 )]
@@ -155,10 +156,18 @@ pub async fn create(
     State(state): State<ServerState>,
     identity: Identity,
     Path(path): Path<super::orgs::OrgPath>,
-    Json(body): Json<CreateToken>,
+    body: Result<Json<CreateToken>, JsonRejection>,
 ) -> Result<(StatusCode, Json<TokenCreatedJson>), ApiError> {
     let org = parse_path_id::<OrgId>(&path.org_id)?;
-    identity.require_global()?;
+    let Json(body) = body.map_err(invalid_token_body)?;
+    if !identity.has_platform_authority() {
+        if body.audience.as_deref() == Some("mcp") {
+            identity.require_org(org)?;
+            ensure_org_admin(&state, &identity)?;
+        } else {
+            identity.require_global()?;
+        }
+    }
     let label = body.label.trim();
     if label.is_empty() || label.chars().count() > 80 {
         return Err(ApiError::validation("label", "must be 1 to 80 characters"));
@@ -232,7 +241,7 @@ pub async fn show(
     Ok(Json(TokenJson::of(&record)))
 }
 
-#[doc = " `DELETE /admin/v1/orgs/{org_id}/tokens/{token_id}` — revokes (global token only)."]
+#[doc = " `DELETE /admin/v1/orgs/{org_id}/tokens/{token_id}` — revokes (global token; an org Admin revokes own-org `mcp` tokens)."]
 #[utoipa::path(
     delete,
     path = "/admin/v1/orgs/{org_id}/tokens/{token_id}",
@@ -245,7 +254,7 @@ pub async fn show(
     ),
     responses(
         (status = 204, description = "Token revoked"),
-        (status = 403, description = "Only a global token revokes", body = crate::error::ErrorResponse)
+        (status = 403, description = "Only a global token revokes an api token; only an org Admin revokes an own-org mcp token", body = crate::error::ErrorResponse)
     )
 )]
 pub async fn revoke(
@@ -255,8 +264,19 @@ pub async fn revoke(
 ) -> Result<StatusCode, ApiError> {
     let org = parse_path_id::<OrgId>(&path.org_id)?;
     let token = parse_path_id::<AdminTokenId>(&path.token_id)?;
-    identity.require_global()?;
-    state.store.tokens().get(org, token)?;
+    if identity.has_platform_authority() {
+        state.store.tokens().get(org, token)?;
+    } else {
+        identity.require_org(org)?;
+        ensure_org_admin(&state, &identity)?;
+        let record = state.store.tokens().get(org, token)?;
+        if record.audience != Audience::Mcp {
+            return Err(ApiError::forbidden(
+                "only a global token revokes an api token; an org Admin revokes mcp tokens of its \
+                 own org",
+            ));
+        }
+    }
     state.store.tokens().revoke(org, token)?;
     super::audit::register(
         &state,
@@ -267,6 +287,22 @@ pub async fn revoke(
         token.to_string(),
     )?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+fn ensure_org_admin(state: &ServerState, identity: &Identity) -> Result<(), ApiError> {
+    match super::authz::level_of(state, identity) {
+        Some(AuthLevel::Admin | AuthLevel::Platform) => Ok(()),
+        _ => Err(ApiError::forbidden(
+            "only an Admin of the org creates or revokes mcp tokens",
+        )),
+    }
+}
+
+fn invalid_token_body(rejection: JsonRejection) -> ApiError {
+    ApiError::invalid(format!(
+        "invalid token JSON body: {}; use {{\"label\": \"...\", \"access_level\": \"read|write|admin\", \"audience\": \"api|mcp\"}}",
+        rejection.body_text()
+    ))
 }
 
 fn parse_audience(raw: Option<&str>) -> Result<Audience, ApiError> {

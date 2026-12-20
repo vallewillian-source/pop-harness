@@ -88,8 +88,12 @@ service  = "write"
   only the hash of the secret).
 - The API finds the record by the uuid in the value and checks the secret against the Argon2 hash
   (`spawn_blocking`, because Argon2 is expensive on purpose).
-- An org token **does not** create or remove orgs and tokens (`403`), and receives `403` when it asks for
-  another org.
+- An org token **does not** create or remove orgs (`403`), and receives `403` when it asks for another org.
+  Token management keeps the legacy policy for `api` tokens: only a global/platform identity creates or revokes
+  an `api` token (`403` otherwise). An Admin of the org (an org token with level `admin` or `null`, or an
+  external org admin without platform status) creates `mcp` tokens for its own org and revokes its own-org `mcp`
+  tokens; read and write levels answer `403`, and another org answers `403` (or `404` for an id of another org).
+  Listing and showing tokens are Admin routes on the org path, allowed to an own-org Admin.
 - A revoked token (`poph token delete`) stops authenticating immediately.
 - There is no token update: the secret never changes. To replace a token, create another one and revoke the
   previous one.
@@ -97,8 +101,9 @@ service  = "write"
   create them again with `poph token create`. The old record can still be revoked normally.
 - An org token carries an **access level** and an **audience**. The level (`read`, `write` or `admin`; absent or
   `null` keeps the previous `admin` behaviour) caps every request the token makes: `read` reaches read routes and
-  the personal-read POSTs, `write` adds write routes, and `admin` adds the admin routes (tokens, backup and org
-  deletion). A level below the route's requirement answers `403 forbidden`. The audience is `api` (default) or
+  the personal-read POSTs, `write` adds write routes, and `admin` adds the admin routes (tokens and backup; org
+  deletion still requires a global/platform identity). A level below the route's requirement answers
+  `403 forbidden`. The audience is `api` (default) or
   `mcp`; an `mcp` token is accepted only by the `/mcp` in-process executor, which marks its internal calls, and
   answers `401 unauthorized` on every REST route. Global tokens always have the platform level and the `api`
   audience.
@@ -270,8 +275,8 @@ The Console and the scripts match by `code`, never by `message`.
 | --- | --- | --- | --- |
 | GET/POST | `/admin/v1/orgs` | global creates; org lists only its own | |
 | GET/PATCH/DELETE | `/admin/v1/orgs/{org_id}` | global; org on its own | `DELETE` with agents asks for `force` |
-| GET/POST | `/admin/v1/orgs/{org_id}/tokens` | global | `POST` returns the value **once**; body accepts optional `access_level` and `audience`; `GET` filters with `audience=api` or `audience=mcp` |
-| GET/DELETE | `/admin/v1/orgs/{org_id}/tokens/{token_id}` | global | `DELETE` revokes; `GET` returns `access_level` and `audience` |
+| GET/POST | `/admin/v1/orgs/{org_id}/tokens` | Admin route: org Admin on its own org; global on any org | `POST` returns the value **once**; body accepts optional `access_level` and `audience`; an org Admin creates `mcp` keys only, `api` keys remain global-only; `GET` lists (filters with `audience=api` or `audience=mcp`) |
+| GET/DELETE | `/admin/v1/orgs/{org_id}/tokens/{token_id}` | Admin route: org Admin on its own org; global on any org | `GET` returns `access_level` and `audience`; `DELETE` revokes (org Admin revokes own-org `mcp` keys only, `api` keys remain global-only) |
 | GET/POST | `/admin/v1/orgs/{org_id}/categories` | scope of the org | |
 | GET/PATCH/DELETE | `/admin/v1/orgs/{org_id}/categories/{category_id}` | scope of the org | `PATCH` requires `If-Match`; `DELETE` with products or linked agents asks for `force=true` (without it: 409, nothing deleted; with it: deletes the products and removes the category from the agents) |
 | GET/PATCH/DELETE | `/admin/v1/orgs/{org_id}/products/{product_id}` | scope of the org | `PATCH` requires `If-Match`; `DELETE` of a product that is in cart items asks for `force=true` (without it: 409 with `details.cart_items` and `details.carts`, nothing deleted; with it: deletes, and the items stay in the cart with the price recorded, as "product removed from the catalogue"). A product without a cart deletes without `force` |
