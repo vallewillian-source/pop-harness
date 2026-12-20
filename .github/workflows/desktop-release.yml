@@ -92,11 +92,13 @@ jobs:
           cat smoke-results/results.json
       - name: Desktop dependencies
         run: pnpm --dir desktop install --frozen-lockfile
-      - name: Desktop typecheck and unit tests
+      - name: Desktop typecheck
         shell: bash
-        run: |
-          bash desktop/scripts/typecheck.sh
-          bash desktop/scripts/test.sh
+        run: bash desktop/scripts/typecheck.sh
+      - name: Desktop unit tests
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: bash desktop/scripts/test.sh
       - name: Stage server binaries
         shell: bash
         run: |

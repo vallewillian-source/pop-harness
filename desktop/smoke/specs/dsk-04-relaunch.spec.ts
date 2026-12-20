@@ -24,9 +24,14 @@ test("DSK-04 relaunch with the same user data opens the Console directly", async
     await expectConsoleLogin(initial.remote);
     await closeTrackedApp(first);
     const settingsPath = join(userData, "settings.json");
-    const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as { schema?: unknown; server?: unknown };
-    expect(settings.schema).toBe(1);
+    const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as {
+        schema?: unknown;
+        server?: unknown;
+        serverKind?: unknown;
+    };
+    expect(settings.schema).toBe(2);
     expect(settings.server).toBe(serverOrigin());
+    expect(settings.serverKind).toBe("remote");
     if (process.platform !== "win32") {
         expect(statSync(settingsPath).mode & 0o777).toBe(0o600);
     }
