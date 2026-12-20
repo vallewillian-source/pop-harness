@@ -1,4 +1,4 @@
-import { join, posix, win32 } from "node:path";
+import { posix, win32 } from "node:path";
 
 export const SERVER_RESOURCE_DIR = "server";
 
