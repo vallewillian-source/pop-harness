@@ -38,7 +38,7 @@ fn json_catalogue_lists_every_section() {
     );
     assert_eq!(document["counts"]["toolsets"], 15);
     assert_eq!(document["counts"]["tools"], 142);
-    assert_eq!(document["counts"]["resources"], 1);
+    assert_eq!(document["counts"]["resources"], 2);
     assert_eq!(document["counts"]["resource_templates"], 9);
     assert_eq!(document["counts"]["prompts"], 7);
     assert_eq!(document["counts"]["exclusions"], 49);
