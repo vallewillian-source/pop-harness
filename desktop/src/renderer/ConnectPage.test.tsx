@@ -82,6 +82,8 @@ function installBridge(state: ServerState) {
         localRevealToken: vi.fn(async () => ({ ok: false as const, code: "token_unavailable" as const })),
         localOpenFolder: vi.fn(async () => ({ ok: false as const, code: "open_failed" as const })),
         choose: vi.fn(async () => undefined),
+        localTestLlm: vi.fn(async () => ({ ok: false as const, code: "invalid_url" as const })),
+        backToChoice: vi.fn(async () => undefined),
     };
     const bridge: DesktopBridge = {
         getServer,

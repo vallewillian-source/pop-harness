@@ -34,6 +34,10 @@ const desktopBridge = {
     choose: async (choice: "local" | "remote") => {
         await electron.ipcRenderer.invoke("choose", choice);
     },
+    localTestLlm: (input: unknown) => electron.ipcRenderer.invoke("desktop:local-test-llm", input),
+    backToChoice: async () => {
+        await electron.ipcRenderer.invoke("desktop:back-to-choice");
+    },
 };
 
 electron.contextBridge.exposeInMainWorld("desktop", desktopBridge);

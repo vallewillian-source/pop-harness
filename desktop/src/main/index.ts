@@ -338,6 +338,8 @@ async function main(): Promise<void> {
         revealLocalToken: () => local.revealToken(),
         openLocalFolder: (kind) => local.openFolder(kind),
         choose: (choice) => shellController.choose(choice),
+        testLocalLlm: (input) => local.testLlm(input),
+        backToChoice: () => shellController.backToChoice(),
     });
     registerConsoleHostSession(ipcMain, () => local.managedSession());
     const fakeNotifierPath = resolveFakeNotifierLogPath({

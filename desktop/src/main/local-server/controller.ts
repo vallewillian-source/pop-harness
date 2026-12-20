@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import type {
     LocalFolderKind,
+    LocalLlmTestInput,
+    LocalLlmTestResult,
     LocalOpenFolderResult,
     LocalSettingsSetResult,
     LocalSettingsSnapshot,
@@ -14,7 +16,13 @@ import type { Settings, ServerKind, LocalSettings } from "../settings-store.js";
 import { buildChildEnv } from "./child-env.js";
 import { resolveServerBinaries } from "./binaries.js";
 import type { ServerPaths } from "./paths.js";
-import { parseConfigFacts, readLocalServerState, runProvisionStep, writeLocalServerState } from "./provisioner.js";
+import {
+    parseConfigFacts,
+    readLocalServerState,
+    runProvisionStep,
+    testLlmConnection,
+    writeLocalServerState,
+} from "./provisioner.js";
 import type { ProvisionOptions } from "./provisioner.js";
 import { loadSecrets, ensureSecrets, updateSecrets, type SafeStorageAdapter } from "./secrets.js";
 import type { FetchLike, SupervisorOptions, SupervisorState } from "./supervisor.js";
@@ -517,6 +525,32 @@ export class LocalServerController {
 
     cancel(): void {
         this.activeAbort?.abort();
+    }
+
+    async testLlm(input: LocalLlmTestInput): Promise<LocalLlmTestResult> {
+        const urlBase = input.urlBase.trim().replace(/\/+$/, "");
+        if (!isValidLlmBase(urlBase)) {
+            return { ok: false, code: "invalid_url" };
+        }
+        const rawKey = input.apiKey ?? null;
+        const apiKey = rawKey === null || rawKey.trim() === "" ? null : rawKey;
+        const startedAt = Date.now();
+        const result = await testLlmConnection({
+            urlBase,
+            apiKey,
+            fetch: this.options.fetch as unknown as typeof fetch | undefined,
+        });
+        if (!result.ok) {
+            return result.status === undefined
+                ? { ok: false, code: result.code }
+                : { ok: false, code: result.code, status: result.status };
+        }
+        return {
+            ok: true,
+            status: result.status,
+            modelCount: result.modelCount,
+            ms: Math.max(0, Date.now() - startedAt),
+        };
     }
 
     getSettings(): LocalSettingsSnapshot {
