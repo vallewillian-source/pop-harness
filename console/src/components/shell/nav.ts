@@ -133,21 +133,13 @@ export type ShellNavDepartment = {
     inviteId?: string;
 };
 
-function hasDepartmentSignal(department: ShellNavDepartment): boolean {
-    return (
-        department.inviteId !== undefined ||
-        department.open > 0 ||
-        (department.unread ?? 0) > 0 ||
-        (department.waiting ?? 0) > 0 ||
-        department.activity === true
-    );
-}
+export const DEPARTMENT_NAV_LIMIT = 3;
 
 export function departmentNavItems(
     departments: readonly ShellNavDepartment[],
 ): ShellNavItem[] {
     return departments
-        .filter(hasDepartmentSignal)
+        .slice(0, DEPARTMENT_NAV_LIMIT)
         .map((department) => ({
             id: `department:${department.id}`,
             label: department.name,

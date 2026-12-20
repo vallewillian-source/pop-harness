@@ -344,6 +344,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
             invites.map((invite) => [invite.department_id, invite]),
         );
         const ids = new Set<string>([
+            ...departments.map((department) => department.id),
             ...Object.keys(departmentCounts),
             ...invitesByDepartment.keys(),
         ]);

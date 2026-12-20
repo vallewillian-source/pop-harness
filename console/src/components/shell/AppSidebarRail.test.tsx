@@ -247,23 +247,51 @@ describe("AppSidebarRail panel", () => {
         expect(inbox.querySelector(".poph-navrail__count--attention")).not.toBeNull();
     });
 
-    it("renders department rows without an open-count chip and hides departments with nothing open", () => {
+    it("renders department rows without an open-count chip and lists departments with nothing open", () => {
         build(DEFAULT_UI_CONFIG, 0, () => undefined, [
             { id: "dep_reception", name: "Reception", open: 3 },
-            { id: "dep_sales", name: "Sales", open: 0 },
+            {
+                id: "dep_sales",
+                name: "Sales",
+                open: 0,
+                unread: 0,
+                waiting: 0,
+                activity: false,
+            },
         ]);
 
         expect(screen.getByText("DEPARTMENTS")).toBeInTheDocument();
         const reception = screen.getByRole("link", { name: /^Reception/ });
         expect(reception.querySelector(".poph-navrail__count")).toBeNull();
         expect(reception.querySelector(".poph-navrail__activity")).toBeNull();
-        expect(screen.queryByRole("link", { name: /^Sales/ })).not.toBeInTheDocument();
+        const sales = screen.getByRole("link", { name: /^Sales/ });
+        expect(sales).toHaveAttribute("href", "/orgs/org_1/inbox?department=dep_sales");
+        expect(sales.querySelector(".poph-navrail__count")).toBeNull();
+        expect(sales.querySelector(".poph-navrail__activity")).toBeNull();
+    });
+
+    it("limits the department rows to three and keeps the view-all link", () => {
+        build(DEFAULT_UI_CONFIG, 0, () => undefined, [
+            { id: "dep_alpha", name: "Alpha", open: 0 },
+            { id: "dep_bravo", name: "Bravo", open: 0 },
+            { id: "dep_charlie", name: "Charlie", open: 0 },
+            { id: "dep_delta", name: "Delta", open: 0 },
+        ]);
+
+        const departmentLinks = document.querySelectorAll(
+            'a[href^="/orgs/org_1/inbox?department="]',
+        );
+        expect(departmentLinks).toHaveLength(3);
+        expect(screen.getByRole("link", { name: /^Alpha/ })).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: /^Bravo/ })).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: /^Charlie/ })).toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: /^Delta/ })).not.toBeInTheDocument();
+        const viewAll = screen.getByRole("link", { name: "View all" });
+        expect(viewAll).toHaveAttribute("href", "/orgs/org_1/departamentos");
     });
 
     it("keeps the department rows out of the rail when the caller has no visible department", () => {
-        build(DEFAULT_UI_CONFIG, 0, () => undefined, [
-            { id: "dep_sales", name: "Sales", open: 0 },
-        ]);
+        build(DEFAULT_UI_CONFIG, 0, () => undefined, []);
 
         expect(screen.queryByText("DEPARTMENTS")).not.toBeInTheDocument();
         expect(screen.queryByRole("link", { name: /^Sales/ })).not.toBeInTheDocument();
@@ -678,7 +706,7 @@ describe("AppSidebarRail panel", () => {
         expect(open.querySelector(".poph-navrail__activity")).not.toBeNull();
     });
 
-    it("shows the activity dot when there is no chip, and no row when there is nothing", () => {
+    it("shows the activity dot when there is no chip, and lists a quiet department without signals", () => {
         const activity = build(DEFAULT_UI_CONFIG, 0, () => undefined, [
             { id: "dep_reception", name: "Reception", open: 0, activity: true },
         ]);
@@ -688,9 +716,19 @@ describe("AppSidebarRail panel", () => {
         activity.unmount();
 
         build(DEFAULT_UI_CONFIG, 0, () => undefined, [
-            { id: "dep_sales", name: "Sales", open: 0 },
+            {
+                id: "dep_sales",
+                name: "Sales",
+                open: 0,
+                unread: 0,
+                waiting: 0,
+                activity: false,
+            },
         ]);
-        expect(screen.queryByRole("link", { name: /^Sales/ })).not.toBeInTheDocument();
+        const sales = screen.getByRole("link", { name: /^Sales/ });
+        expect(sales).toHaveAttribute("href", "/orgs/org_1/inbox?department=dep_sales");
+        expect(sales.querySelector(".poph-navrail__count")).toBeNull();
+        expect(sales.querySelector(".poph-navrail__activity")).toBeNull();
     });
 
     it("keeps the signals in the collapsed rail", () => {

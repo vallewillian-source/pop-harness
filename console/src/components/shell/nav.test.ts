@@ -3,6 +3,7 @@ import { IconCalendar, IconGrid, IconUsers } from "@sofacoding/sofa-ui";
 import type { UiModuleConfig } from "../../ui/config";
 import {
     allowedShellNav,
+    DEPARTMENT_NAV_LIMIT,
     departmentNavItems,
     isShellNavActive,
     moduleNavItems,
@@ -375,8 +376,9 @@ describe("shell navigation departments", () => {
         { id: "dep_sales", name: "Sales", open: 0 },
     ]);
 
-    it("keeps only the departments with open conversations in the department group", () => {
-        expect(items).toHaveLength(1);
+    it("builds an item for every department, including one with no conversations", () => {
+        expect(DEPARTMENT_NAV_LIMIT).toBe(3);
+        expect(items).toHaveLength(2);
         expect(items[0]?.id).toBe("department:dep_reception");
         expect(items[0]?.label).toBe("Reception");
         expect(items[0]?.seal).toBe("R");
@@ -384,6 +386,41 @@ describe("shell navigation departments", () => {
         expect(items[0]?.route("org_1")).toBe(
             "/orgs/org_1/inbox?department=dep_reception",
         );
+        expect(items[0]?.departmentSignals).toEqual({
+            open: 3,
+            unread: 0,
+            waiting: 0,
+            activity: false,
+        });
+        expect(items[1]?.id).toBe("department:dep_sales");
+        expect(items[1]?.label).toBe("Sales");
+        expect(items[1]?.seal).toBe("S");
+        expect(items[1]?.section).toBe(2);
+        expect(items[1]?.route("org_1")).toBe(
+            "/orgs/org_1/inbox?department=dep_sales",
+        );
+        expect(items[1]?.departmentSignals).toEqual({
+            open: 0,
+            unread: 0,
+            waiting: 0,
+            activity: false,
+        });
+    });
+
+    it("cuts the department group at three items in the given order", () => {
+        const limited = departmentNavItems([
+            { id: "dep_alpha", name: "Alpha", open: 0 },
+            { id: "dep_bravo", name: "Bravo", open: 0 },
+            { id: "dep_charlie", name: "Charlie", open: 0 },
+            { id: "dep_delta", name: "Delta", open: 0 },
+        ]);
+
+        expect(limited).toHaveLength(3);
+        expect(limited.map((item) => item.id)).toEqual([
+            "department:dep_alpha",
+            "department:dep_bravo",
+            "department:dep_charlie",
+        ]);
     });
 
     it("marks only the selected department as active and clears the conversations item", () => {

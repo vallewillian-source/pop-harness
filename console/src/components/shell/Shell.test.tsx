@@ -368,3 +368,72 @@ describe("configured modules in the shell", () => {
         expect(server.callsFor("GET", "/v1/sample-mod/capabilities")).toHaveLength(1);
     });
 });
+
+describe("console shell department menu", () => {
+    it("includes a structure department in the rail without counter data", async () => {
+        prepareSession();
+        new FakeServer()
+            .respond("GET", "/healthz", { status: 200, body: HEALTH })
+            .respond("GET", "/admin/v1/orgs/org_1/conversations?limit=1", {
+                status: 200,
+                body: {
+                    items: [],
+                    next_cursor: null,
+                    counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: 0, closed: 0 },
+                },
+            })
+            .respond("GET", "/admin/v1/orgs/org_1/agents", {
+                status: 200,
+                body: { items: [], next_cursor: null },
+            })
+            .respond("GET", "/admin/v1/orgs/org_1/departments", {
+                status: 200,
+                body: {
+                    items: [
+                        {
+                            id: "dep_reception",
+                            org_id: "org_1",
+                            name: "Reception",
+                            description: "",
+                            status: "active",
+                            version: 1,
+                            created_at: 1,
+                            updated_at: 1,
+                        },
+                        {
+                            id: "dep_sales",
+                            org_id: "org_1",
+                            name: "Sales",
+                            description: "",
+                            status: "active",
+                            version: 1,
+                            created_at: 1,
+                            updated_at: 1,
+                        },
+                    ],
+                    next_cursor: null,
+                },
+            })
+            .respond("GET", "/admin/v1/orgs/org_1/conversations/department-counts", {
+                status: 200,
+                body: {
+                    departments: [{ department_id: "dep_reception", open: 3, unread: 2 }],
+                },
+            })
+            .respond("GET", "/admin/v1/orgs/org_1/integrations", {
+                status: 200,
+                body: { items: [], next_cursor: null },
+            })
+            .respond("GET", "/admin/v1/orgs/org_1", { status: 200, body: ORG })
+            .install();
+
+        render(tree("/orgs/org_1/inbox"));
+
+        const reception = await screen.findByRole("link", { name: /^Reception/ });
+        await waitFor(() => expect(reception).toHaveTextContent("2"));
+        const sales = await screen.findByRole("link", { name: /^Sales/ });
+        expect(sales).toHaveAttribute("href", "/orgs/org_1/inbox?department=dep_sales");
+        expect(sales.querySelector(".poph-navrail__count")).toBeNull();
+        expect(sales.querySelector(".poph-navrail__activity")).toBeNull();
+    });
+});
