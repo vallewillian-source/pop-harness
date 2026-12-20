@@ -3569,6 +3569,113 @@
         ],
         "type": "object"
       },
+      "ListJson_McpActivityJson": {
+        "description": "Page of results.",
+        "properties": {
+          "items": {
+            "description": "The records of this page.",
+            "items": {
+              "description": "Row of the MCP activity list.",
+              "properties": {
+                "action": {
+                  "description": "Action recorded in the audit row.",
+                  "type": "string"
+                },
+                "actor_id": {
+                  "description": "Actor id (token id, `global:<label>` or `user:<subject>`).",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "actor_kind": {
+                  "description": "Actor kind (`admin_token` or `human`).",
+                  "type": "string"
+                },
+                "created_at": {
+                  "description": "Time of the row in milliseconds since the Unix epoch.",
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "duration_ms": {
+                  "description": "Duration of the tool call in milliseconds when recorded.",
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "entity": {
+                  "description": "Entity recorded in the audit row.",
+                  "type": "string"
+                },
+                "entity_id": {
+                  "description": "Entity id recorded in the audit row.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "http_status": {
+                  "description": "HTTP status of the inner API call when recorded.",
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "description": "Audit row id.",
+                  "type": "string"
+                },
+                "key_label": {
+                  "description": "Token label when the actor is an administrative token; never the secret.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "outcome": {
+                  "description": "Tool call outcome when recorded.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "tool": {
+                  "description": "Tool name for an `mcp.tool_call` row; `null` for handler rows.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "action",
+                "entity",
+                "actor_kind",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "description": "Cursor for the next page; `null` when this is the last one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "ListJson_OrgJson": {
         "description": "Page of results.",
         "properties": {
@@ -3892,6 +3999,247 @@
         ],
         "type": "object"
       },
+      "McpActivityJson": {
+        "description": "Row of the MCP activity list.",
+        "properties": {
+          "action": {
+            "description": "Action recorded in the audit row.",
+            "type": "string"
+          },
+          "actor_id": {
+            "description": "Actor id (token id, `global:<label>` or `user:<subject>`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "actor_kind": {
+            "description": "Actor kind (`admin_token` or `human`).",
+            "type": "string"
+          },
+          "created_at": {
+            "description": "Time of the row in milliseconds since the Unix epoch.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "duration_ms": {
+            "description": "Duration of the tool call in milliseconds when recorded.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "entity": {
+            "description": "Entity recorded in the audit row.",
+            "type": "string"
+          },
+          "entity_id": {
+            "description": "Entity id recorded in the audit row.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "http_status": {
+            "description": "HTTP status of the inner API call when recorded.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Audit row id.",
+            "type": "string"
+          },
+          "key_label": {
+            "description": "Token label when the actor is an administrative token; never the secret.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome": {
+            "description": "Tool call outcome when recorded.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tool": {
+            "description": "Tool name for an `mcp.tool_call` row; `null` for handler rows.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "entity",
+          "actor_kind",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "McpLimitsJson": {
+        "description": "Rate and upload limits in effect for MCP.",
+        "properties": {
+          "max_upload_bytes": {
+            "description": "Largest upload accepted by an MCP tool, in bytes.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rate_per_minute": {
+            "description": "All calls per minute per actor and organization.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "write_rate_per_minute": {
+            "description": "Write calls per minute per actor and organization.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rate_per_minute",
+          "write_rate_per_minute",
+          "max_upload_bytes"
+        ],
+        "type": "object"
+      },
+      "McpSettingsJson": {
+        "description": "MCP settings of the organization.",
+        "properties": {
+          "enabled": {
+            "description": "Whether MCP is enabled for the organization.",
+            "type": "boolean"
+          },
+          "endpoint_url": {
+            "description": "MCP endpoint URL of the instance.",
+            "type": "string"
+          },
+          "external_actions": {
+            "description": "External action policy: `confirm_when_supported`, `always_confirm` or `off`.",
+            "type": "string"
+          },
+          "instance_enabled": {
+            "description": "Whether the MCP endpoint is enabled on the instance (`[mcp] enabled`).",
+            "type": "boolean"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/McpLimitsJson",
+            "description": "Rate and upload limits."
+          },
+          "protocol_versions": {
+            "description": "Supported MCP protocol versions, preferred first.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "server_version": {
+            "description": "Harness server version.",
+            "type": "string"
+          },
+          "toolsets": {
+            "description": "Toolsets with counts and flags from the live catalogue.",
+            "items": {
+              "$ref": "#/components/schemas/McpToolsetJson"
+            },
+            "type": "array"
+          },
+          "version": {
+            "description": "Optimistic concurrency version; `0` when the organization has no stored settings.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "toolsets",
+          "external_actions",
+          "endpoint_url",
+          "protocol_versions",
+          "server_version",
+          "limits",
+          "version",
+          "instance_enabled"
+        ],
+        "type": "object"
+      },
+      "McpToolsetInput": {
+        "description": "Toolset selection entry.",
+        "properties": {
+          "enabled": {
+            "description": "Whether the toolset is enabled; defaults to true.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Toolset id.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "McpToolsetJson": {
+        "description": "Toolset row of the MCP settings, with counts and flags from the live catalogue.",
+        "properties": {
+          "enabled": {
+            "description": "Whether the toolset is enabled for the organization.",
+            "type": "boolean"
+          },
+          "flags": {
+            "description": "Flags computed from the toolset catalogue: `external`, `ai_cost`, `destructive`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "description": "Toolset id.",
+            "type": "string"
+          },
+          "read_tools": {
+            "description": "Number of read-only tools in the toolset.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tools": {
+            "description": "Number of tools in the toolset.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "write_tools": {
+            "description": "Number of write, destructive and external tools in the toolset.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "enabled",
+          "tools",
+          "read_tools",
+          "write_tools",
+          "flags"
+        ],
+        "type": "object"
+      },
       "MessageBody": {
         "additionalProperties": false,
         "properties": {
@@ -4199,6 +4547,79 @@
           "closed_cases",
           "open_conversations",
           "active_flow_nodes"
+        ],
+        "type": "object"
+      },
+      "OrgEventJson": {
+        "description": "Event of the organization log in JSON form.",
+        "properties": {
+          "conversation_id": {
+            "description": "Conversation id when the event belongs to one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "description": "Creation time in milliseconds since the Unix epoch.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "description": "Event kind.",
+            "type": "string"
+          },
+          "org_id": {
+            "description": "Organization id.",
+            "type": "string"
+          },
+          "payload": {
+            "description": "Event payload.",
+            "type": "object"
+          },
+          "seq": {
+            "description": "Monotonic sequence of the organization log.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "org_id",
+          "kind",
+          "payload",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "OrgEventsPageJson": {
+        "description": "Page of the organization event log.",
+        "properties": {
+          "events": {
+            "description": "Events visible to the caller, in ascending sequence order.",
+            "items": {
+              "$ref": "#/components/schemas/OrgEventJson"
+            },
+            "type": "array"
+          },
+          "head": {
+            "description": "Head of the organization log.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "next_cursor": {
+            "description": "Cursor for the next page; `null` when this is the last one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "events",
+          "head"
         ],
         "type": "object"
       },
@@ -5243,6 +5664,39 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "UpdateMcpSettings": {
+        "description": "MCP settings update body.",
+        "properties": {
+          "enabled": {
+            "description": "Whether MCP is enabled for the organization.",
+            "type": "boolean"
+          },
+          "external_actions": {
+            "description": "External action policy: `confirm_when_supported`, `always_confirm` or `off`.",
+            "type": "string"
+          },
+          "toolsets": {
+            "description": "Toolset entries (`{id, enabled}`) or bare toolset ids (enabled).",
+            "items": {
+              "$ref": "#/components/schemas/McpToolsetInput"
+            },
+            "type": "array"
+          },
+          "version": {
+            "description": "Version read before; `0` when the settings were never saved. A different version answers `409`.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "toolsets",
+          "external_actions",
+          "version"
+        ],
         "type": "object"
       },
       "UpdateOrg": {
@@ -13530,6 +13984,84 @@
         ]
       }
     },
+    "/admin/v1/orgs/{org_id}/events/page": {
+      "get": {
+        "operationId": "org_events_page",
+        "parameters": [
+          {
+            "description": "Org id",
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Cursor: deliver events with seq greater than this value",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Events per page (1 to 200, default 100)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgEventsPageJson"
+                }
+              }
+            },
+            "description": "Events visible to the caller after the cursor, with next_cursor and the organization log head"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Identity from another organization"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid cursor or limit"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "`GET /admin/v1/orgs/{org_id}/events/page` reads a page of the organization event log with the same visibility filter as the SSE feed, in ascending `seq` order, with `next_cursor` and the organization log `head`.",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
     "/admin/v1/orgs/{org_id}/flow-publications": {
       "post": {
         "operationId": "flow_publications_publish",
@@ -17519,6 +18051,225 @@
         ]
       }
     },
+    "/admin/v1/orgs/{org_id}/mcp": {
+      "get": {
+        "operationId": "mcp_settings_show",
+        "parameters": [
+          {
+            "description": "Org id",
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpSettingsJson"
+                }
+              }
+            },
+            "description": "MCP settings of the organization"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Org of another token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Org not found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "`GET /admin/v1/orgs/{org_id}/mcp`.",
+        "tags": [
+          "mcp"
+        ]
+      },
+      "put": {
+        "operationId": "mcp_settings_update",
+        "parameters": [
+          {
+            "description": "Org id",
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMcpSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpSettingsJson"
+                }
+              }
+            },
+            "description": "MCP settings saved"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid body, toolset id or external action policy"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Org of another token or insufficient level"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Org not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Settings changed since the read"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "`PUT /admin/v1/orgs/{org_id}/mcp`.",
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/mcp/activity": {
+      "get": {
+        "operationId": "mcp_settings_activity",
+        "parameters": [
+          {
+            "description": "Org id",
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Records per page (1 to 200, default 50)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Last audit id of the previous page",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListJson_McpActivityJson"
+                }
+              }
+            },
+            "description": "Audit rows with via=mcp of the organization"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid pagination parameters"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Org of another token or insufficient level"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "`GET /admin/v1/orgs/{org_id}/mcp/activity`.",
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
     "/admin/v1/orgs/{org_id}/members": {
       "get": {
         "operationId": "members_list",
@@ -19249,6 +20000,10 @@
     {
       "description": "API access tokens",
       "name": "tokens"
+    },
+    {
+      "description": "MCP endpoint settings and activity of the organization",
+      "name": "mcp"
     },
     {
       "description": "Product categories",

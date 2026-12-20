@@ -502,6 +502,9 @@ Columns:
 | Tokens | POST | `/admin/v1/orgs/{org_id}/tokens` | yes | n/a | yes | yes |
 | Tokens | GET | `/admin/v1/orgs/{org_id}/tokens/{token_id}` | yes | n/a | n/a | yes |
 | Tokens | DELETE | `/admin/v1/orgs/{org_id}/tokens/{token_id}` | yes | n/a | yes | yes |
+| MCP | GET | `/admin/v1/orgs/{org_id}/mcp` | exception: the CLI has no MCP settings command | n/a | n/a | yes |
+| MCP | PUT | `/admin/v1/orgs/{org_id}/mcp` | exception: the CLI has no MCP settings command | n/a | yes | yes |
+| MCP | GET | `/admin/v1/orgs/{org_id}/mcp/activity` | exception: the CLI has no MCP activity command | n/a | n/a | yes |
 | Categories | GET | `/admin/v1/orgs/{org_id}/categories` | yes | n/a | n/a | yes |
 | Categories | POST | `/admin/v1/orgs/{org_id}/categories` | yes | n/a | yes | yes |
 | Categories | GET | `/admin/v1/orgs/{org_id}/categories/{category_id}` | yes | n/a | n/a | yes |
@@ -680,6 +683,7 @@ Columns:
 | Internal conversations | DELETE | `/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/participants/{actor_id}` | exception: the CLI has no internal chat command | n/a | yes | yes |
 | Internal conversations | POST | `/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/leave` | exception: the CLI has no internal chat command | n/a | yes | yes |
 | Organization events | GET | `/admin/v1/orgs/{org_id}/events` | exception: the CLI has no event feed | n/a | n/a | yes |
+| Organization events | GET | `/admin/v1/orgs/{org_id}/events/page` | exception: the CLI has no event feed | n/a | n/a | yes |
 | Web Push | GET | `/admin/v1/orgs/{org_id}/notifications/events/{seq}` | exception: the CLI has no notification command | n/a | n/a | yes |
 | Web Push | GET | `/admin/v1/orgs/{org_id}/push/key` | exception: the CLI has no push command | n/a | n/a | yes |
 | Web Push | POST | `/admin/v1/orgs/{org_id}/push/subscriptions` | exception: the CLI has no push command | n/a | n/a | yes |
@@ -1093,6 +1097,15 @@ older than the stored cutoff the server closes the connection before delivering 
 reconnecting answers `401`. It is scoped to the instance: the connection drops when the instance that owns it
 restarts.
 
+`GET …/events/page?after=<seq>&limit=<n>` reads the same log as a JSON page for polling clients
+(`events_poll`): `after` is the exclusive cursor (default `0`), `limit` defaults to `100` and accepts
+`1` to `200` (anything else is `422`). It applies the same visibility filter as the SSE feed for the
+calling actor (an org token and a manager identity see every event; any other actor sees only the
+visible conversations and internal events) and answers `{events, next_cursor, head}` with events in
+ascending `seq` order, the same item shape as the SSE `data:` line, `next_cursor` as the last `seq`
+of the page when more events follow and `head` as the organization log head. An identity from another
+organization receives `403`.
+
 ### Members and internal chat
 
 | Method | Route | What it does |
@@ -1166,6 +1179,35 @@ target department and the internal participants; another operator does not recei
 conversation. The endpoint is a capability URL: it travels only in request bodies, never in paths, logs or error
 messages. The console runtime configuration
 `GET /admin/v1/ui-config` is public and outside the organization scope.
+
+## MCP settings and activity (`GET`/`PUT …/mcp`)
+
+MCP is configured per organization in `org_mcp_settings`, written only through these Admin routes so that
+a write-level token cannot change the policy.
+
+- `GET /admin/v1/orgs/{org_id}/mcp` (Read) returns `{enabled, toolsets, external_actions, endpoint_url,
+  protocol_versions, server_version, limits, version, instance_enabled}`. Each toolset entry is
+  `{id, enabled, tools, read_tools, write_tools, flags}` computed from the live catalogue: `tools` counts
+  the tools of the toolset, `read_tools` the read-only ones, `write_tools` the write, destructive and
+  external ones, and `flags` lists `external`, `ai_cost` and `destructive` when they apply. Without a
+  stored row the response has `enabled=false`, the default toolsets (all except `agent_testing`),
+  `external_actions="confirm_when_supported"` and `version=0`. `endpoint_url` is `[mcp] public_base_url`
+  plus `/mcp`, or the trusted request authority plus `/mcp`; `instance_enabled` mirrors `[mcp] enabled`
+  and `limits.max_upload_bytes` is the effective upload cap (the smaller of `[mcp] max_upload_bytes` and
+  `[media] max_file_bytes`).
+- `PUT /admin/v1/orgs/{org_id}/mcp` (Admin) takes `{enabled, toolsets, external_actions, version}`.
+  `toolsets` accepts `{id, enabled}` entries or bare toolset ids (enabled); every id must be a known
+  toolset and `external_actions` one of `confirm_when_supported`, `always_confirm` or `off` (other values
+  are `400 validation_error`). The write is conditional on `version` (the value read before, `0` when
+  never saved): a mismatch answers `409 version_conflict` with `{expected_version, current_version}` in
+  `details`. It writes the `update mcp_settings` audit row, invalidates the MCP settings cache so the next
+  MCP request sees the change, and returns the saved settings in the `GET` shape with the new `version`.
+- `GET /admin/v1/orgs/{org_id}/mcp/activity?cursor&limit` (Admin) lists `ListJson` of the audit rows of
+  the organization with `via='mcp'`, newest first: `id`, `action`, `entity`, `entity_id`, `tool` (the
+  tool name for `mcp.tool_call` rows), `actor_id`, `actor_kind`, `key_label` (the token label when the
+  actor is an administrative token; `global:<label>` for a global token), `outcome`, `http_status`,
+  `duration_ms` and `created_at`. It never returns a token value or hash, and never lists rows of another
+  organization.
 
 ## Test chat of the Console
 

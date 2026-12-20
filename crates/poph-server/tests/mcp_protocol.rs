@@ -75,7 +75,15 @@ async fn discover_list_and_call_work_in_both_protocol_versions() {
     assert_eq!(tools.result_type, Some(ResultType::COMPLETE));
     assert_eq!(tools.ttl_ms, Some(60_000));
     let names: Vec<&str> = tools.tools.iter().map(|tool| tool.name.as_ref()).collect();
-    assert_eq!(names, vec!["instance_status", "org_get"]);
+    assert_eq!(
+        names,
+        vec![
+            "channel_manifest_get",
+            "channel_manifests_list",
+            "instance_status",
+            "org_get",
+        ]
+    );
     assert_eq!(
         tools.tools[0].input_schema["$schema"],
         json!("https://json-schema.org/draft/2020-12/schema")
@@ -114,7 +122,7 @@ async fn discover_list_and_call_work_in_both_protocol_versions() {
         ProtocolVersion::V_2025_11_25
     );
     let legacy_tools = legacy.list_tools(None).await.expect("legacy tools/list");
-    assert_eq!(legacy_tools.tools.len(), 2);
+    assert_eq!(legacy_tools.tools.len(), 4);
     let legacy_status = legacy
         .call_tool(CallToolRequestParams::new("instance_status"))
         .await
@@ -162,7 +170,7 @@ async fn disabled_org_query_filters_and_unknown_tool() {
     )
     .await;
     let tools = read_only.list_tools(None).await.expect("read only list");
-    assert_eq!(tools.tools.len(), 2);
+    assert_eq!(tools.tools.len(), 4);
     let unknown = read_only
         .call_tool(CallToolRequestParams::new("missing_tool"))
         .await

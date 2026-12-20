@@ -1,11 +1,12 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use poph_mcp::catalogue::spec::Toolset;
 use poph_mcp::policy::{Effective, ExternalActions, Level};
 use poph_mcp::server::{RequestSettings, SettingsSource};
-use poph_store::{ExternalActions as StoreExternalActions, Store};
+use poph_store::{ExternalActions as StoreExternalActions, OrgMcpSettings, Store};
 use poph_types::OrgId;
 use rmcp::RoleServer;
 use rmcp::service::RequestContext;
@@ -31,7 +32,7 @@ fn default_toolsets() -> BTreeSet<Toolset> {
 }
 
 impl OrgSettingsView {
-    fn disabled() -> Self {
+    pub(crate) fn disabled() -> Self {
         Self {
             enabled: false,
             toolsets: default_toolsets(),
@@ -48,7 +49,7 @@ fn map_external_actions(policy: StoreExternalActions) -> ExternalActions {
     }
 }
 
-fn parse_toolsets(raw: &str) -> BTreeSet<Toolset> {
+pub(crate) fn parse_toolsets(raw: &str) -> BTreeSet<Toolset> {
     let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw) else {
         return BTreeSet::new();
     };
@@ -79,14 +80,20 @@ fn parse_toolsets(raw: &str) -> BTreeSet<Toolset> {
     selected
 }
 
-fn load_view(store: &Store, org: OrgId) -> OrgSettingsView {
-    match store.mcp_settings().get(org) {
-        Ok(Some(row)) => OrgSettingsView {
+pub(crate) fn view_for_row(row: Option<&OrgMcpSettings>) -> OrgSettingsView {
+    match row {
+        Some(row) => OrgSettingsView {
             enabled: row.enabled,
             toolsets: parse_toolsets(&row.toolsets_json),
             external_actions: map_external_actions(row.external_actions),
         },
-        Ok(None) => OrgSettingsView::disabled(),
+        None => OrgSettingsView::disabled(),
+    }
+}
+
+fn load_view(store: &Store, org: OrgId) -> OrgSettingsView {
+    match store.mcp_settings().get(org) {
+        Ok(row) => view_for_row(row.as_ref()),
         Err(error) => {
             tracing::warn!(
                 error = %error,
@@ -106,6 +113,7 @@ struct CachedSettings {
 #[derive(Default)]
 pub struct SettingsCache {
     entries: Mutex<HashMap<OrgId, CachedSettings>>,
+    generation: AtomicU64,
 }
 
 impl SettingsCache {
@@ -114,6 +122,7 @@ impl SettingsCache {
     }
 
     pub fn invalidate(&self, org: OrgId) {
+        self.generation.fetch_add(1, Ordering::AcqRel);
         let mut entries = self
             .entries
             .lock()
@@ -122,6 +131,7 @@ impl SettingsCache {
     }
 
     pub fn invalidate_all(&self) {
+        self.generation.fetch_add(1, Ordering::AcqRel);
         let mut entries = self
             .entries
             .lock()
@@ -141,18 +151,21 @@ impl SettingsCache {
                 return entry.view.clone();
             }
         }
+        let generation = self.generation.load(Ordering::Acquire);
         let view = load_view(store, org);
         let mut entries = self
             .entries
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        entries.insert(
-            org,
-            CachedSettings {
-                view: view.clone(),
-                loaded: Instant::now(),
-            },
-        );
+        if self.generation.load(Ordering::Acquire) == generation {
+            entries.insert(
+                org,
+                CachedSettings {
+                    view: view.clone(),
+                    loaded: Instant::now(),
+                },
+            );
+        }
         view
     }
 }

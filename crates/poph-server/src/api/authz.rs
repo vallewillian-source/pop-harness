@@ -379,7 +379,20 @@ fn is_admin_route(method: &str, path: &str) -> bool {
     if is_org_resource(path, "backup") {
         return true;
     }
+    if is_mcp_settings_route(method, path) {
+        return true;
+    }
     method == "DELETE" && is_org_root(path)
+}
+
+fn is_mcp_settings_route(method: &str, path: &str) -> bool {
+    let trimmed = path.trim_end_matches('/');
+    let segments: Vec<&str> = trimmed.trim_start_matches('/').split('/').collect();
+    match segments.as_slice() {
+        ["admin", "v1", "orgs", id, "mcp"] if !id.is_empty() => method == "PUT",
+        ["admin", "v1", "orgs", id, "mcp", "activity"] if !id.is_empty() => true,
+        _ => false,
+    }
 }
 
 fn is_org_resource(path: &str, resource: &str) -> bool {
@@ -559,6 +572,22 @@ mod tests {
                 "/admin/v1/orgs/abc/agents/019c2f4e-0000-7000-8000-000000000002"
             ),
             AuthLevel::Write
+        );
+        assert_eq!(
+            required_level("GET", "/admin/v1/orgs/abc/mcp"),
+            AuthLevel::Read
+        );
+        assert_eq!(
+            required_level("PUT", "/admin/v1/orgs/abc/mcp"),
+            AuthLevel::Admin
+        );
+        assert_eq!(
+            required_level("GET", "/admin/v1/orgs/abc/mcp/activity"),
+            AuthLevel::Admin
+        );
+        assert_eq!(
+            required_level("GET", "/admin/v1/orgs/abc/events/page"),
+            AuthLevel::Read
         );
     }
 

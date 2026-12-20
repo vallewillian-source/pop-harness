@@ -58,6 +58,11 @@ impl OrgEvents<'_> {
         })
     }
 
+    pub fn head(&self, org: OrgId) -> TransitionOutcome<u64> {
+        let text_org = org.to_string();
+        self.0.read(move |conn| max_seq_in(conn, &text_org))
+    }
+
     pub fn list_since(
         &self,
         org: OrgId,

@@ -35,6 +35,7 @@ mod library;
 mod manifests;
 mod matrix;
 pub mod matrix_as;
+mod mcp_settings;
 mod members;
 mod notifications;
 mod org_events;
@@ -339,6 +340,14 @@ pub(crate) fn rest_router(state: ServerState) -> Router {
             get(tokens::show).delete(tokens::revoke),
         )
         .route(
+            "/admin/v1/orgs/{org_id}/mcp",
+            get(mcp_settings::show).put(mcp_settings::update),
+        )
+        .route(
+            "/admin/v1/orgs/{org_id}/mcp/activity",
+            get(mcp_settings::activity),
+        )
+        .route(
             "/admin/v1/orgs/{org_id}/categories",
             get(categories::list).post(categories::create),
         )
@@ -618,6 +627,9 @@ pub fn document() -> utoipa::openapi::OpenApi {
         tokens::create,
         tokens::show,
         tokens::revoke,
+        mcp_settings::show,
+        mcp_settings::update,
+        mcp_settings::activity,
         categories::list,
         categories::create,
         categories::show,
@@ -649,6 +661,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         attachments::content,
         avatars::avatar,
         org_events::events,
+        org_events::page,
         conversations::turns,
         conversations::reopen,
         conversations::close,
@@ -766,6 +779,15 @@ pub fn document() -> utoipa::openapi::OpenApi {
         pagination::ListJson<orgs::OrgJson>,
         orgs::InstanceStatusJson,
         pagination::ListJson<tokens::TokenJson>,
+        mcp_settings::McpSettingsJson,
+        mcp_settings::McpToolsetJson,
+        mcp_settings::McpLimitsJson,
+        mcp_settings::McpToolsetInput,
+        mcp_settings::UpdateMcpSettings,
+        mcp_settings::McpActivityJson,
+        pagination::ListJson<mcp_settings::McpActivityJson>,
+        org_events::OrgEventJson,
+        org_events::OrgEventsPageJson,
         pagination::ListJson<categories::CategoryJson>,
         pagination::ListJson<departments::DepartmentJson>,
         library::FileJson,
@@ -855,6 +877,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         (name = "orgs", description = "Orgs (tenants)"),
         (name = "integrations", description = "Channel integrations: org-level and per-agent routes, pairing, state and disconnection"),
         (name = "tokens", description = "API access tokens"),
+        (name = "mcp", description = "MCP endpoint settings and activity of the organization"),
         (name = "categories", description = "Product categories"),
         (name = "departments", description = "Departments"),
         (name = "department-invites", description = "Pending invites to a department, accepted or declined by the invited actor"),

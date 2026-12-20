@@ -160,7 +160,30 @@ impl Catalogue {
                 });
             }
             operations.insert(operation_key, spec.name.clone());
-            let input_schema = schema::derive_input_schema(
+            for folded in &spec.folded_operations {
+                let folded_method = folded.method.as_str().to_ascii_uppercase();
+                if let Some(reason) = excluded::is_excluded(&folded_method, &folded.path_template)
+                    && !excluded::is_folded(&folded_method, &folded.path_template)
+                {
+                    return Err(CatalogueError::ExcludedOperation {
+                        tool: spec.name.clone(),
+                        method: folded_method,
+                        path: folded.path_template.clone(),
+                        reason: reason.to_string(),
+                    });
+                }
+                let folded_key = (folded_method, folded.path_template.clone());
+                if let Some(first) = operations.get(&folded_key) {
+                    return Err(CatalogueError::DuplicateOperation {
+                        method: folded_key.0,
+                        path: folded_key.1,
+                        first: first.clone(),
+                        second: spec.name.clone(),
+                    });
+                }
+                operations.insert(folded_key, spec.name.clone());
+            }
+            let mut input_schema = schema::derive_input_schema(
                 openapi,
                 &spec.method,
                 &spec.path_template,
@@ -171,6 +194,13 @@ impl Catalogue {
                 tool: spec.name.clone(),
                 source,
             })?;
+            if let Some(argument) = spec.args.if_match.as_deref() {
+                schema::add_required_integer_argument(
+                    &mut input_schema,
+                    argument,
+                    "Version read before; sent as `If-Match`.",
+                );
+            }
             let output_schema = schema::derive_output_schema(
                 openapi,
                 &spec.method,

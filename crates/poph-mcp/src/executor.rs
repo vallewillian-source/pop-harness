@@ -24,6 +24,7 @@ pub struct ApiRequest {
     pub method: Method,
     pub path: String,
     pub query: Vec<(String, String)>,
+    pub headers: Vec<(String, String)>,
     pub body: ApiBody,
     pub authorization: Option<Secret>,
 }
@@ -34,6 +35,7 @@ impl ApiRequest {
             method,
             path: path.into(),
             query: Vec::new(),
+            headers: Vec::new(),
             body: ApiBody::Empty,
             authorization: None,
         }
@@ -51,6 +53,11 @@ impl ApiRequest {
 
     pub fn with_authorization(mut self, authorization: Option<Secret>) -> Self {
         self.authorization = authorization;
+        self
+    }
+
+    pub fn with_header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.headers.push((name.into(), value.into()));
         self
     }
 }

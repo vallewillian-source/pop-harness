@@ -441,6 +441,31 @@ impl Audit<'_> {
             Ok(records)
         })
     }
+
+    pub fn list_via(
+        &self,
+        org: OrgId,
+        via: &str,
+        page: Page,
+    ) -> TransitionOutcome<Vec<AuditEntry>> {
+        let text_org = org.to_string();
+        let via = via.to_owned();
+        let after = page.after.map(|id| id.to_string());
+        let limit = i64::from(page.limit);
+        self.0.read(move |conn| {
+            let mut statement = conn.prepare(&format!(
+                "SELECT {COLUMNS_AUDIT} FROM audit_log
+                  WHERE org_id = ?1 AND via = ?2 AND (?3 IS NULL OR id < ?3)
+                  ORDER BY id DESC LIMIT ?4"
+            ))?;
+            let rows = statement.query_map(params![text_org, via, after, limit], audit_row)?;
+            let mut records = Vec::new();
+            for row in rows {
+                records.push(row?);
+            }
+            Ok(records)
+        })
+    }
 }
 
 fn publish_turn(
