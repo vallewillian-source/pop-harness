@@ -101,12 +101,21 @@ except Exception:
 if not isinstance(value, dict):
     print("")
     raise SystemExit(0)
-for part in field.split("."):
-    if isinstance(value, dict) and part in value:
-        value = value[part]
-    else:
+remaining = field
+while remaining:
+    if not isinstance(value, dict):
         value = ""
         break
+    key = None
+    for candidate in sorted(value.keys(), key=len, reverse=True):
+        if remaining == candidate or remaining.startswith(candidate + "."):
+            key = candidate
+            break
+    if key is None:
+        value = ""
+        break
+    value = value[key]
+    remaining = remaining[len(key):].lstrip(".")
 print(json.dumps(value) if not isinstance(value, str) else value)
 PY
 }
@@ -179,6 +188,8 @@ note "tools/list"
 for tool_name in instance_status org_get conversations_list agents_list knowledge_groups_list flows_list analytics_sla events_poll; do
     if [[ "$tool_name" == "instance_status" ]]; then
         arguments="{}"
+    elif [[ "$tool_name" == "analytics_sla" ]]; then
+        arguments="$(MCP_SMOKE_ORG_ARGS="$org_args" python3 -c 'import json,os,time; d=json.loads(os.environ["MCP_SMOKE_ORG_ARGS"]); d["to"]=int(time.time()*1000); print(json.dumps(d))')"
     else
         arguments="$org_args"
     fi
