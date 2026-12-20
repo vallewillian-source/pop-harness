@@ -53,6 +53,16 @@ change; it is always marked **Breaking** in the notes.
 
 ### Added
 
+- **`poph serve --stop-on-stdin-eof` and a cross-platform server smoke.** `serve` gains the
+  `--stop-on-stdin-eof` flag: with it, the server stops gracefully (the same path as Ctrl-C) when stdin
+  reaches end-of-file or errors, which lets a supervisor that owns the child's stdin end the server by
+  closing it; on Unix, SIGTERM also stops the server gracefully. Without the flag the behaviour is
+  unchanged. `node scripts/server-smoke.mjs --poph <bin> [--extractor-check] [--model-dir <dir>|--skip-model]
+  --out <dir>` is a dependency-free Node 22 smoke that boots a disposable server (token mode, disk media,
+  fake LLM) on a free loopback port, runs `doctor`, `migrate`, `token global`, `org create --offline` and
+  `department create --offline`, asserts `/healthz`, `/admin/v1/ui-config` and the embedded Console bundle
+  at `/`, optionally checks the `poph-extractor` sibling against in-script tiny PDF and DOCX files, then
+  closes stdin and asserts a graceful exit 0 with the port released, writing `results.json`.
 - **Contact and account avatars in the inbox.** WhatsApp contact and group pictures (and the connected account
   picture on device messages) are fetched from Evolution through a stored-first lookup with a live
   `fetchProfilePictureUrl` fallback, downloaded safely (host allowlist, HTTPS default, 256 KiB, JPEG/PNG/WebP,
