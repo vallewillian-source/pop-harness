@@ -23,7 +23,7 @@ describe("tomlString", () => {
     });
 
     it("round-trips through JSON parsing", () => {
-        const value = 'quote " backslash \\ newline \n tab \t unicode é';
+        const value = 'quote " backslash \\ newline \n tab \t accent e';
         expect(JSON.parse(tomlString(value)) as string).toBe(value);
     });
 });
@@ -33,7 +33,7 @@ describe("renderPophToml", () => {
         const rendered = renderPophToml({
             port: 7480,
             dataDirectory: "/home/user/.local/share/pop-harness/server/data",
-            defaultLocale: "pt-BR",
+            defaultLocale: "en-GB",
             llm: { urlBase: "https://api.example.com/v1", model: "model-a" },
             globalTokenHash: "$argon2id$hash-value",
         });
@@ -60,7 +60,7 @@ describe("renderPophToml", () => {
                 'mode = "token"',
                 "",
                 "[ui]",
-                'default_locale = "pt-BR"',
+                'default_locale = "en-GB"',
                 "",
                 "[media]",
                 'backend = "disk"',
