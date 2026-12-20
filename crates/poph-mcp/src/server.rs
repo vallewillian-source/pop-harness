@@ -1498,10 +1498,23 @@ impl ServerHandler for McpServer {
 
     async fn read_resource(
         &self,
-        _request: ReadResourceRequestParams,
-        _context: RequestContext<RoleServer>,
+        request: ReadResourceRequestParams,
+        context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, McpError> {
-        Err(McpError::resource_not_found("resource not found", None))
+        let base_settings = self.settings.settings_for(&context);
+        let org_id = resources::org_id_of(&request.uri);
+        let settings = self.settings.resolve_org(&base_settings, org_id.as_deref());
+        if !settings.enabled {
+            return Err(McpError::resource_not_found("resource not found", None));
+        }
+        let result = resources::read(
+            &self.executor,
+            &settings,
+            &request.uri,
+            &self.limits.shaping,
+        )
+        .await?;
+        Ok(ReadResourceResponse::Complete(result))
     }
 
     async fn list_prompts(
@@ -1522,9 +1535,14 @@ impl ServerHandler for McpServer {
 
     async fn get_prompt(
         &self,
-        _request: GetPromptRequestParams,
-        _context: RequestContext<RoleServer>,
+        request: GetPromptRequestParams,
+        context: RequestContext<RoleServer>,
     ) -> Result<GetPromptResponse, McpError> {
-        Err(McpError::invalid_params("unknown prompt", None))
+        let settings = self.settings.settings_for(&context);
+        if !settings.enabled {
+            return Err(McpError::invalid_params("unknown prompt", None));
+        }
+        let result = prompts::get(&request.name, request.arguments.as_ref())?;
+        Ok(GetPromptResponse::Complete(result))
     }
 }

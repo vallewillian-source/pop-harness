@@ -280,6 +280,22 @@ impl Scenario {
                 {
                     request = request.header("mcp-name", name);
                 }
+                if method == "prompts/get"
+                    && let Some(name) = body
+                        .get("params")
+                        .and_then(|params| params.get("name"))
+                        .and_then(Value::as_str)
+                {
+                    request = request.header("mcp-name", name);
+                }
+                if method == "resources/read"
+                    && let Some(uri) = body
+                        .get("params")
+                        .and_then(|params| params.get("uri"))
+                        .and_then(Value::as_str)
+                {
+                    request = request.header("mcp-name", uri);
+                }
             }
             request = request.json(&body);
         }
