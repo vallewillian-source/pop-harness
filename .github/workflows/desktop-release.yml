@@ -7,9 +7,6 @@ on:
         description: Release version, must equal desktop/package.json version
         required: true
         type: string
-  pull_request:
-    paths:
-      - .github/workflows/desktop-release.yml
 
 concurrency:
   group: desktop-release-${{ github.workflow }}-${{ github.ref }}
@@ -25,7 +22,6 @@ env:
 jobs:
   release:
     name: Desktop release (${{ matrix.target }})
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     strategy:
