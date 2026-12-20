@@ -191,7 +191,10 @@ async fn lists_expose_templates_static_docs_and_prompts_only() {
         .iter()
         .filter_map(|item| item["uri"].as_str())
         .collect();
-    assert_eq!(uris, vec!["poph://docs/flow-language"]);
+    assert_eq!(
+        uris,
+        vec!["poph://docs/flow-language", "poph://docs/mcp-guide"]
+    );
 
     let templates = rpc(&scenario, &token, 2, "resources/templates/list", json!({})).await;
     let names: Vec<&str> = result(&templates)["resourceTemplates"]
@@ -635,9 +638,22 @@ async fn static_doc_unknown_cross_org_and_prompt_validation() {
     assert!(text.starts_with("# POP Harness flow language"), "{text}");
     assert!(text.contains("truncated"), "{text}");
 
+    let body = rpc(
+        &scenario,
+        &token,
+        30,
+        "resources/read",
+        json!({ "uri": "poph://docs/mcp-guide" }),
+    )
+    .await;
+    let guide = first_text(&body);
+    assert!(guide.starts_with("# Connecting an MCP client"), "{guide}");
+    assert!(guide.contains("Claude Code"), "{guide}");
+    assert!(guide.contains("bearer_token_env_var"), "{guide}");
+
     for (id, uri) in [
         (2, "poph://bogus/thing".to_string()),
-        (3, "poph://docs/mcp-guide".to_string()),
+        (3, "poph://docs/unknown-guide".to_string()),
         (
             4,
             format!("poph://orgs/{other}/conversations/{other_conversation}"),

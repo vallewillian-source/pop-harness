@@ -17,3 +17,6 @@ external systems.
   manifest, capabilities, mount contract and host states.
 - [Desktop app](desktop-app.md) — the Electron shell for the Console: product profiles, builds per
   platform, security model, sessions, local smoke suite and troubleshooting.
+- [Connecting an MCP client](mcp.md) — enabling the MCP endpoint per organization, MCP keys and
+  levels, toolsets and URL filters, client setup (Claude Code, Codex, Cursor/VS Code, Claude
+  Desktop, curl), the security model and troubleshooting.

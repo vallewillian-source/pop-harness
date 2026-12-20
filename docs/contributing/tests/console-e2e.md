@@ -73,6 +73,14 @@ OWN-01..OWN-10 (directory stub, member-owned channels, Team actions, notificatio
 assistant-channel regression; OWN-04 enables notifications through the compact prompt and confirms the
 registration with the server lookup route) across all four projects; `specs/notifications.spec.ts`
 holds the notification catalog. `specs/reactivity-*.spec.ts` holds the reactivity catalog.
+`specs/mcp.spec.ts` (`@mcp`) covers the Company → MCP tab: an admin enables MCP, creates a
+read-level key and copies the client snippet; the spec process then performs JSON-RPC
+`server/discover`, `tools/list` and read-only `tools/call` against the harness `/mcp` endpoint
+with that key, the activity list shows the call, and a read-level (operator) session does not see
+the MCP tab. The spec runs in all four projects (`@mcp` tests are selected by the dark and mobile
+projects like `@matrix`), keeps the stub LLM/Evolution harness, and never calls a paid model or a
+real channel. `scripts/mcp-smoke.sh <base> [token-file]` is the curl-only counterpart for a
+running server.
 `specs/contract.spec.ts` checks the Playwright configuration without a browser;
 `specs/foundation.spec.ts`, `specs/harness.spec.ts`, `specs/stub-llm.spec.ts` and
 `specs/stub-identity-evolution.spec.ts` prove the platform and stubs.

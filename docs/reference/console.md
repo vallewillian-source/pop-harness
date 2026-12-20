@@ -948,6 +948,30 @@ Console; none changes a contract nor a route.
  px), and the messages gain width. Up to 1320 px the trail shows only the agent and the tab, and, up to 1100 px, the
  search field of the top bar has 150 px. That way the agent name does not break into pieces.
 
+## MCP tab (Company → MCP)
+
+Route `/orgs/:orgId/empresa/mcp`, admin-only (`OrgAdminOnly`): a read-level user does not see the
+tab and the route renders the forbidden state. The tab is the Console surface of the MCP settings
+contract in [`api.md`](api.md); the operator guide is
+[`../guides/mcp.md`](../guides/mcp.md).
+
+- **Status** — enable switch for the organization (disabled while the instance switch
+  `[mcp] enabled` is off), endpoint URL with copy button, protocol versions and server version.
+- **Toolsets** — one toggle per toolset with read/write counts and flags (sends to customers, may
+  incur model cost, destructive). Changes apply on save.
+- **Safety** — the external-action policy (`confirm_when_supported`, `always_confirm`, `off`) and
+  the rate/upload limits in effect.
+- **MCP keys** — list filtered by `audience=mcp`, create with label and level (`read`, `write`,
+  `admin`; the secret is revealed once, with a copy setup for the chosen client), and revoke behind
+  a confirmation dialog. Keys never work on the REST API.
+- **Connect a client** — snippet tabs for Claude Code, Codex, Cursor / VS Code, Claude Desktop
+  (stdio bridge) and curl, with a link to the MCP guide.
+- **Recent activity** — the last 50 `via=mcp` audit rows (tool, key, outcome, status), loaded on
+  open and refreshed on demand.
+
+Saving uses the version read (`PUT …/mcp`): a `409` version conflict keeps the typed values and
+offers a reload, like the other Company tabs. Unsaved changes guard navigation away from the tab.
+
 ## Exporting and importing the organisation
 
 **What the screen does.** In the operation screen (`/orgs/:org/operation`), the section "Exporting and importing the organisation" downloads the organisation file and rebuilds an organisation from a file. It is the same rule as the
