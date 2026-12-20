@@ -33,14 +33,15 @@ test("DSK-09 the remote Console has only the consoleHost bridge and no desktop, 
     expect(remoteProbe.require).toBe("undefined");
     expect(remoteProbe.process).toBe("undefined");
     expect(remoteProbe.consoleHost).toBe("object");
-    expect(remoteProbe.hostKeys).toEqual(["isSupported", "notify", "onActivate", "version"]);
+    expect(remoteProbe.hostKeys).toEqual(["isSupported", "localSession", "notify", "onActivate", "version"]);
     expect(remoteProbe.hostMembers).toEqual({
         isSupported: "function",
+        localSession: "function",
         notify: "function",
         onActivate: "function",
         version: "number",
     });
-    expect(remoteProbe.version).toBe(1);
+    expect(remoteProbe.version).toBe(2);
     const localProbe = await connect.evaluate(() => ({
         desktop: typeof window.desktop,
         consoleHost: typeof window.consoleHost,

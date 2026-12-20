@@ -1,7 +1,9 @@
+import { execFile } from "node:child_process";
 import { closeSync, existsSync, openSync, readSync } from "node:fs";
-import { chmod, writeFile } from "node:fs/promises";
+import { chmod, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
+import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { loadProductProfile } from "./scripts/product-check.mjs";
 
@@ -256,6 +258,31 @@ exec "$BIN" "$@"
 `;
 }
 
+const execFileAsync = promisify(execFile);
+
+export async function signMacServerBinaries(appOutDir) {
+    const entries = await readdir(appOutDir, { withFileTypes: true });
+    const appEntry = entries.find((entry) => entry.isDirectory() && entry.name.endsWith(".app"));
+    if (!appEntry) {
+        return [];
+    }
+    const serverDir = path.join(appOutDir, appEntry.name, "Contents", "Resources", "server");
+    if (!existsSync(serverDir)) {
+        return [];
+    }
+    const names = (await readdir(serverDir, { withFileTypes: true }))
+        .filter((entry) => entry.isFile())
+        .map((entry) => entry.name)
+        .sort();
+    const signed = [];
+    for (const name of names) {
+        const filePath = path.join(serverDir, name);
+        await execFileAsync("codesign", ["--force", "--sign", "-", "--timestamp=none", filePath]);
+        signed.push(filePath);
+    }
+    return signed;
+}
+
 export async function writeLinuxAppRun(appOutDir, executableName) {
     const appRunPath = path.join(appOutDir, "AppRun");
     await writeFile(appRunPath, buildAppRunScript(executableName), { mode: 0o755 });
@@ -373,10 +400,13 @@ export function createConfig({ env = process.env, desktopDir = DESKTOP_DIR } = {
         electronFuses: { ...ELECTRON_FUSES },
         publish: null,
         afterPack: async (context) => {
-            if (context.electronPlatformName !== "linux") {
+            if (context.electronPlatformName === "linux") {
+                await writeLinuxAppRun(context.appOutDir, profile.executableName);
                 return;
             }
-            await writeLinuxAppRun(context.appOutDir, profile.executableName);
+            if (context.electronPlatformName === "darwin" && macIdentity === "-") {
+                await signMacServerBinaries(context.appOutDir);
+            }
         },
         linux: {
             target: localServer ? LOCAL_LINUX_TARGETS : ["AppImage", "rpm", "deb"],
