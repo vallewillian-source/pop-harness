@@ -1,0 +1,139 @@
+name: Server portability
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 5 * * 1"
+  pull_request:
+    paths:
+      - crates/poph-files/**
+      - crates/poph/src/server.rs
+      - scripts/server-smoke.mjs
+      - .github/workflows/server-portability.yml
+
+concurrency:
+  group: server-portability-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  model:
+    name: Model install
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: server-portability-model
+          cache-on-failure: true
+      - name: Model cache key
+        id: model-key
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import re
+          from pathlib import Path
+          source = Path("crates/poph-rag/src/installation.rs").read_text(encoding="utf-8")
+          model = re.search(r'MODEL_SHA256: &str =\s*"([0-9a-f]{64})"', source).group(1)
+          tokenizer = re.search(r'TOKENIZER_SHA256: &str =\s*"([0-9a-f]{64})"', source).group(1)
+          print(f"key=models-{model}-{tokenizer}")
+          PY
+      - name: Model cache
+        uses: actions/cache@v4
+        with:
+          path: .model-cache
+          key: ${{ steps.model-key.outputs.key }}
+      - name: Build poph
+        run: cargo build --locked -p poph --bin poph
+      - name: Install model
+        run: |
+          mkdir -p .model-cache
+          printf '[data]\ndirectory = "%s/data"\nmodels = "%s/models"\n' "${GITHUB_WORKSPACE}/.model-cache" "${GITHUB_WORKSPACE}/.model-cache/models" > .model-cache/poph.toml
+          ./target/debug/poph --config .model-cache/poph.toml model install --json
+          test -f .model-cache/models/model_int8.onnx
+          test -f .model-cache/models/tokenizer.json
+
+  smoke:
+    name: Server smoke (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: linux-x64
+          - os: macos-14
+            target: macos-arm64
+          - os: windows-2022
+            target: windows-x64
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: server-portability-${{ matrix.target }}
+          cache-on-failure: true
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.18
+          cache: pnpm
+          cache-dependency-path: console/pnpm-lock.yaml
+      - name: Console dependencies
+        run: pnpm --dir console install --frozen-lockfile
+      - name: Console bundle
+        run: pnpm --dir console build
+      - name: Build server binaries
+        run: cargo build --release --locked -p poph -p poph-files --bins
+      - name: Server smoke
+        shell: bash
+        run: |
+          suffix=""
+          if [ "$RUNNER_OS" = "Windows" ]; then suffix=".exe"; fi
+          node scripts/server-smoke.mjs --poph "target/release/poph${suffix}" --extractor-check --skip-model --out smoke-results
+          cat smoke-results/results.json
+      - name: Package binaries
+        shell: bash
+        run: |
+          node <<'NODE'
+          const { createHash } = require("node:crypto");
+          const { appendFileSync, copyFileSync, mkdirSync, readFileSync, statSync, writeFileSync } = require("node:fs");
+          const suffix = process.platform === "win32" ? ".exe" : "";
+          mkdirSync("artifact", { recursive: true });
+          const sums = [];
+          const sizes = [];
+          for (const name of ["poph", "poph-extractor"]) {
+            const file = `${name}${suffix}`;
+            const destination = `artifact/${file}`;
+            copyFileSync(`target/release/${file}`, destination);
+            const sha = createHash("sha256").update(readFileSync(destination)).digest("hex");
+            const bytes = statSync(destination).size;
+            sums.push(`${sha}  ${file}`);
+            sizes.push(`${file} ${bytes} bytes ${sha}`);
+          }
+          copyFileSync("smoke-results/results.json", "artifact/results.json");
+          writeFileSync("artifact/SHA256SUMS", `${sums.join("\n")}\n`);
+          writeFileSync("artifact/SIZES.txt", `${sizes.join("\n")}\n`);
+          const summary = `### Server binaries (${process.env.RUNNER_OS})\n\n\`\`\`\n${sizes.join("\n")}\n\`\`\`\n`;
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
+          process.stdout.write(`${sizes.join("\n")}\n`);
+          NODE
+      - name: Upload server binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: poph-${{ matrix.target }}
+          path: artifact
+          retention-days: 7

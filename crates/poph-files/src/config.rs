@@ -69,6 +69,6 @@ impl FileConfig {
         let folder = executavel
             .parent()
             .ok_or_else(|| FileError::Extractor("the executable has no known folder".to_owned()))?;
-        Ok(folder.join("poph-extractor"))
+        Ok(folder.join(format!("poph-extractor{}", std::env::consts::EXE_SUFFIX)))
     }
 }
