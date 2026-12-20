@@ -625,6 +625,23 @@ fn config_error_category(error: &EvolutionError) -> &'static str {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventSource {
+    Webhook,
+    Websocket,
+    Catchup,
+}
+
+impl EventSource {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            EventSource::Webhook => "webhook",
+            EventSource::Websocket => "websocket",
+            EventSource::Catchup => "catchup",
+        }
+    }
+}
+
 pub async fn receive(
     State(state): State<ServerState>,
     Path((org_id, instance)): Path<(String, String)>,
@@ -666,28 +683,41 @@ pub async fn receive(
         return Err(ApiError::invalid("webhook body must be a JSON object"));
     }
 
+    Ok(Json(
+        process_event(&state, channel, &value, EventSource::Webhook).await?,
+    ))
+}
+
+pub(crate) async fn process_event(
+    state: &ServerState,
+    channel: EvolutionChannel,
+    value: &Value,
+    source: EventSource,
+) -> Result<Value, ApiError> {
     let policy = Policy {
-        accept_from_me: matrix_module_enabled(&state, &channel)?,
+        accept_from_me: matrix_module_enabled(state, &channel)?,
     };
     let event_instance = value
         .get("instance")
         .and_then(Value::as_str)
         .map(str::trim)
         .map(str::to_owned);
-    let decision = interpret(channel.integration, &value, &policy);
+    let decision = interpret(channel.integration, value, &policy);
     match decision {
-        Decision::Ignored(_) => Ok(Json(json!({"received": true, "effect": "none"}))),
+        Decision::Ignored(_) => Ok(json!({"received": true, "effect": "none"})),
         Decision::State(event) => {
             let (response, accepted) =
-                receive_state(&state, &channel, &event, event_instance.as_deref())?;
+                receive_state(state, &channel, &event, event_instance.as_deref())?;
             if accepted && state_label(&event) == Some("connected") {
                 sync_owner_phone(&state.whatsapp_resolver(), &channel).await;
-                crate::reaction_sync::on_connected(&state);
+                crate::reaction_sync::on_connected(state);
             }
-            Ok(response)
+            Ok(response.0)
         }
-        Decision::Inbound(inbound) => receive_inbound(&state, &channel, inbound).await,
-        Decision::Reaction(reaction) => receive_reaction(&state, &channel, reaction),
+        Decision::Inbound(inbound) => {
+            Ok(receive_inbound(state, &channel, inbound, source).await?.0)
+        }
+        Decision::Reaction(reaction) => Ok(receive_reaction(state, &channel, reaction)?.0),
     }
 }
 
@@ -769,9 +799,10 @@ async fn receive_inbound(
     state: &ServerState,
     channel: &EvolutionChannel,
     inbound: ReceivedEntry,
+    source: EventSource,
 ) -> Result<Json<Value>, ApiError> {
     if typed_on_device(&inbound.event) {
-        return receive_from_device(state, channel, inbound);
+        return receive_from_device(state, channel, inbound, source);
     }
 
     let already_received = state
@@ -821,6 +852,7 @@ async fn receive_inbound(
     tracing::info!(
         target: "poph_server::evolution",
         instance = %channel.instance,
+        source = source.as_str(),
         status = if matches!(received.situation, Received::New) { "new" } else { "duplicate" },
         attachment_count = received_attachment_count(&received),
         "WhatsApp message recorded"
@@ -873,6 +905,7 @@ fn receive_from_device(
     state: &ServerState,
     channel: &EvolutionChannel,
     inbound: ReceivedEntry,
+    source: EventSource,
 ) -> Result<Json<Value>, ApiError> {
     let event = inbound.event;
     let peer_for_avatar = event.peer.clone();
@@ -934,6 +967,7 @@ fn receive_from_device(
     tracing::info!(
         target: "poph_server::evolution",
         instance = %channel.instance,
+        source = source.as_str(),
         status = if matches!(received.situation, Received::New) { "new" } else { "duplicate" },
         paused = received.just_transferred,
         "message typed on the device recorded"
