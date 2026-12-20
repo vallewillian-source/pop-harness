@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use http::Method;
-use poph_mcp::catalogue::spec::{ArgMapping, Effect, ShapingHints, ToolSpec, Toolset};
+use poph_mcp::catalogue::spec::{ArgMapping, Effect, HeaderArg, ShapingHints, ToolSpec, Toolset};
 use poph_mcp::catalogue::{Catalogue, CatalogueError, CatalogueSettings, excluded};
 use poph_mcp::policy::{self, Denial, Effective, ExternalActions, Level, Scope, required_level};
 use poph_mcp::schema::{
@@ -322,6 +322,24 @@ fn catalogue_build_is_deterministic_and_validates_specs() {
     let upload = Catalogue::from_specs(vec![upload_spec()], &openapi(), &settings)
         .expect("upload catalogue");
     assert_eq!(upload.len(), 1);
+    for header in ["Authorization", "X-Custom", "Content-Type"] {
+        let spec = list_spec().with_args(
+            ArgMapping::new()
+                .with_path(["org_id"])
+                .with_headers([HeaderArg::new("header_value", header)]),
+        );
+        let error = Catalogue::from_specs(vec![spec], &openapi(), &settings)
+            .expect_err("disallowed header");
+        assert!(matches!(error, CatalogueError::DisallowedHeader { .. }));
+    }
+    let allowed_header = list_spec().with_args(
+        ArgMapping::new()
+            .with_path(["org_id"])
+            .with_headers([HeaderArg::new("if_match", "If-Match")]),
+    );
+    let allowed = Catalogue::from_specs(vec![allowed_header], &openapi(), &settings)
+        .expect("If-Match allowed");
+    assert_eq!(allowed.len(), 1);
 }
 
 #[test]
