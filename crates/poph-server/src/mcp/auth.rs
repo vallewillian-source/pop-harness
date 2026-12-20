@@ -149,22 +149,96 @@ fn base_origin(base: &str) -> Option<String> {
     normalize_origin(&format!("{scheme}://{authority}"))
 }
 
-fn request_host_authority(headers: &HeaderMap) -> Result<Option<String>, ()> {
-    let Some(value) = headers.get(header::HOST) else {
+fn base_host(base: &str) -> Option<String> {
+    let trimmed = base.trim();
+    let (_, rest) = trimmed.split_once("://")?;
+    let authority = rest.split('/').next()?;
+    let (host, _) = parse_authority(authority)?;
+    Some(host)
+}
+
+fn origin_host(origin: &str) -> Option<String> {
+    let trimmed = origin.trim();
+    let (_, rest) = trimmed.split_once("://")?;
+    let (host, _) = parse_authority(rest)?;
+    Some(host)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HostError {
+    Invalid,
+    Untrusted,
+}
+
+fn request_host(headers: &HeaderMap) -> Result<Option<(String, String)>, HostError> {
+    let values: Vec<_> = headers.get_all(header::HOST).iter().collect();
+    if values.len() > 1 {
+        return Err(HostError::Invalid);
+    }
+    let Some(value) = values.first() else {
         return Ok(None);
     };
-    let text = value.to_str().map_err(|_| ())?;
-    let text = text.trim();
-    let (host, port) = parse_authority(text).ok_or(())?;
-    Ok(Some(authority_text(&host, port)))
+    let text = value.to_str().map_err(|_| HostError::Invalid)?;
+    let (host, port) = parse_authority(text.trim()).ok_or(HostError::Invalid)?;
+    Ok(Some((host.clone(), authority_text(&host, port))))
+}
+
+fn trusted_host(config: &McpConfig, host: &str) -> bool {
+    if matches!(host, "127.0.0.1" | "localhost" | "[::1]") {
+        return true;
+    }
+    if let Some(base) = configured_base(config)
+        && base_host(&base).as_deref() == Some(host)
+    {
+        return true;
+    }
+    config
+        .allowed_origins
+        .iter()
+        .filter_map(|origin| origin_host(origin))
+        .any(|allowed| allowed == host)
+}
+
+fn check_request_host(config: &McpConfig, headers: &HeaderMap) -> Result<(), HostError> {
+    match request_host(headers)? {
+        None => {
+            if configured_base(config).is_some() {
+                Ok(())
+            } else {
+                Err(HostError::Invalid)
+            }
+        }
+        Some((host, _)) => {
+            if trusted_host(config, &host) {
+                Ok(())
+            } else {
+                Err(HostError::Untrusted)
+            }
+        }
+    }
+}
+
+pub async fn host_gate(State(state): State<ServerState>, request: Request, next: Next) -> Response {
+    match check_request_host(&state.config.mcp, request.headers()) {
+        Ok(()) => next.run(request).await,
+        Err(HostError::Invalid) => ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "invalid Host header",
+        )
+        .into_response(),
+        Err(HostError::Untrusted) => ApiError::forbidden("host not allowed").into_response(),
+    }
 }
 
 pub fn request_base(config: &McpConfig, headers: &HeaderMap) -> String {
     if let Some(base) = configured_base(config) {
         return base;
     }
-    match request_host_authority(headers) {
-        Ok(Some(authority)) => format!("http://{authority}"),
+    match request_host(headers) {
+        Ok(Some((host, authority))) if trusted_host(config, &host) => {
+            format!("http://{authority}")
+        }
         _ => "http://localhost".to_owned(),
     }
 }
@@ -173,8 +247,12 @@ fn request_own_origin(config: &McpConfig, headers: &HeaderMap) -> Option<String>
     if configured_base(config).is_some() {
         return base_origin(&config.public_base_url);
     }
-    let authority = request_host_authority(headers).ok().flatten()?;
-    normalize_origin(&format!("http://{authority}"))
+    match request_host(headers) {
+        Ok(Some((host, authority))) if trusted_host(config, &host) => {
+            normalize_origin(&format!("http://{authority}"))
+        }
+        _ => None,
+    }
 }
 
 pub fn origin_allowed(config: &McpConfig, headers: &HeaderMap) -> bool {
@@ -195,13 +273,6 @@ pub fn origin_allowed(config: &McpConfig, headers: &HeaderMap) -> bool {
         .iter()
         .filter_map(|allowed| normalize_origin(allowed))
         .any(|allowed| allowed == origin)
-}
-
-pub fn host_header_allowed(config: &McpConfig, headers: &HeaderMap) -> bool {
-    if configured_base(config).is_some() {
-        return true;
-    }
-    request_host_authority(headers).is_ok()
 }
 
 fn hex_digit(byte: u8) -> Option<u8> {
@@ -475,14 +546,6 @@ pub async fn gate(State(gate): State<GateState>, request: Request, next: Next) -
     }
     if !origin_allowed(&gate.state.config.mcp, request.headers()) {
         return ApiError::forbidden("origin not allowed").into_response();
-    }
-    if !host_header_allowed(&gate.state.config.mcp, request.headers()) {
-        return ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "invalid_request",
-            "invalid Host header",
-        )
-        .into_response();
     }
     let base = request_base(&gate.state.config.mcp, request.headers());
     let Some((authorization, value)) = bearer_header(request.headers()) else {

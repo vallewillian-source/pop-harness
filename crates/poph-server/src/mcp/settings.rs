@@ -239,7 +239,7 @@ impl SettingsSource for McpSettingsSource {
         settings: &RequestSettings,
         explicit_org: Option<&str>,
     ) -> RequestSettings {
-        if !settings.platform_authority {
+        if settings.org_id.is_some() || !settings.platform_authority {
             return settings.clone();
         }
         let Some(org_text) = explicit_org else {

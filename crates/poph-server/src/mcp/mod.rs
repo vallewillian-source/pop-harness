@@ -67,6 +67,7 @@ fn mcp_service(state: &ServerState, rest: Router, catalogue: &Catalogue) -> (Rou
             write_per_minute: state.config.mcp.write_rate_limit_per_minute,
         },
         confirmation_ttl: Duration::from_secs(300),
+        confirmation_capacity: 10_000,
     };
     let executor = Arc::new(InProcessExecutor::new(rest));
     let settings = Arc::new(McpSettingsSource::new(state.clone()));
@@ -90,6 +91,13 @@ fn mcp_service(state: &ServerState, rest: Router, catalogue: &Catalogue) -> (Rou
     (router, gate)
 }
 
+fn host_gate_layer(router: Router, state: &ServerState) -> Router {
+    router.layer(axum::middleware::from_fn_with_state(
+        state.clone(),
+        auth::host_gate,
+    ))
+}
+
 fn protected_resource_routes(rest: Router, state: &ServerState) -> Router {
     let routes = Router::new()
         .route(
@@ -101,15 +109,19 @@ fn protected_resource_routes(rest: Router, state: &ServerState) -> Router {
             get(auth::protected_resource_metadata),
         )
         .with_state(state.clone());
-    rest.merge(routes)
+    rest.merge(host_gate_layer(routes, state))
+}
+
+fn disabled_mcp_router(state: &ServerState) -> Router {
+    let router = Router::new()
+        .route("/mcp", any(auth::disabled_endpoint))
+        .with_state(state.clone());
+    host_gate_layer(router, state)
 }
 
 fn attach_disabled(state: ServerState, rest: Router) -> Router {
     let base = protected_resource_routes(rest, &state);
-    let disabled = Router::new()
-        .route("/mcp", any(auth::disabled_endpoint))
-        .with_state(state);
-    base.merge(disabled)
+    base.merge(disabled_mcp_router(&state))
 }
 
 pub fn attach(state: ServerState, rest: Router) -> Router {
@@ -129,13 +141,13 @@ pub fn attach_with_catalogue(state: ServerState, rest: Router, mut catalogue: Ca
     catalogue.apply_min_levels(|spec| Some(required_level_for_tool(spec)));
     let base = protected_resource_routes(rest.clone(), &state);
     if !state.config.mcp.enabled {
-        let disabled = Router::new()
-            .route("/mcp", any(auth::disabled_endpoint))
-            .with_state(state.clone());
-        return base.merge(disabled);
+        return base.merge(disabled_mcp_router(&state));
     }
     let (mcp_router, gate) = mcp_service(&state, rest, &catalogue);
-    let layered = mcp_router.layer(axum::middleware::from_fn_with_state(gate, auth::gate));
+    let layered = host_gate_layer(
+        mcp_router.layer(axum::middleware::from_fn_with_state(gate, auth::gate)),
+        &state,
+    );
     base.merge(layered)
 }
 

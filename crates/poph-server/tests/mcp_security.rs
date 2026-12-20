@@ -211,6 +211,16 @@ impl Signer {
     }
 
     fn token_with_org(&self, subject: &str, roles: &[&str], tenant: Option<&str>) -> String {
+        self.token_with_org_scopes(subject, roles, tenant, &[])
+    }
+
+    fn token_with_org_scopes(
+        &self,
+        subject: &str,
+        roles: &[&str],
+        tenant: Option<&str>,
+        scopes: &[&str],
+    ) -> String {
         let issued_at = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .expect("clock")
@@ -220,7 +230,7 @@ impl Signer {
             "aud": [EXTERNAL_AUDIENCE],
             "sub": subject,
             "roles": roles,
-            "scope": [],
+            "scope": scopes,
             "sid": "sid_01",
             "iat": issued_at,
             "nbf": issued_at - 30,
@@ -1482,85 +1492,95 @@ async fn confirmation_challenge_is_consumed_once_and_concurrent_accepts_execute_
 }
 
 #[tokio::test]
-async fn forwarded_headers_and_malformed_host_cannot_spoof_origin() {
+async fn host_validation_and_trusted_authority_cover_all_mcp_and_prm_paths() {
     let scenario = start_security_scenario("origin-spoof", |_, _| {}).await;
     let org = scenario.org("spoof-org");
     scenario.enable_org(org, true, "[\"org\"]", ExternalActions::default());
     let token = scenario.token(Some(org), "spoof-read", Some(Level::Read), Audience::Mcp);
+    let well_known = [
+        "/.well-known/oauth-protected-resource",
+        "/.well-known/oauth-protected-resource/mcp",
+    ];
 
-    let unauth = scenario
-        .raw_mcp_with(
-            Method::POST,
-            None,
-            None,
-            Some(discover_body()),
-            &[
-                ("host", "harness.test"),
-                ("origin", "https://other.test"),
-                ("x-forwarded-host", "other.test"),
-                ("x-forwarded-proto", "https"),
-            ],
-        )
-        .await;
-    assert_eq!(unauth.status(), 403);
+    for untrusted in ["harness.test", "other.test"] {
+        let origin_text = format!("http://{untrusted}");
+        let headers = [
+            ("host", untrusted),
+            ("origin", origin_text.as_str()),
+            ("x-forwarded-host", untrusted),
+            ("x-forwarded-proto", "https"),
+        ];
+        let unauth = scenario
+            .raw_mcp_with(Method::POST, None, None, Some(discover_body()), &headers)
+            .await;
+        assert_eq!(
+            unauth.status(),
+            403,
+            "unauthenticated POST host {untrusted}"
+        );
+        let auth = scenario
+            .raw_mcp_with(
+                Method::POST,
+                Some(&token),
+                None,
+                Some(discover_body()),
+                &headers,
+            )
+            .await;
+        assert_eq!(auth.status(), 403, "authenticated POST host {untrusted}");
+        for path in well_known {
+            let prm = scenario
+                .client
+                .get(format!("{}{path}", scenario.base))
+                .header("host", untrusted)
+                .header("origin", &origin_text)
+                .header("x-forwarded-host", untrusted)
+                .header("x-forwarded-proto", "https")
+                .send()
+                .await
+                .expect("PRM request");
+            assert_eq!(prm.status(), 403, "PRM {path} host {untrusted}");
+        }
+    }
 
-    let spoofed = scenario
+    let default_host_authority = scenario
+        .base
+        .strip_prefix("http://")
+        .expect("base authority")
+        .to_owned();
+    let loopback = scenario
         .raw_mcp_with(
             Method::POST,
             Some(&token),
             None,
             Some(discover_body()),
-            &[
-                ("host", "harness.test"),
-                ("origin", "https://other.test"),
-                ("x-forwarded-host", "other.test"),
-                ("x-forwarded-proto", "https"),
-            ],
+            &[("host", default_host_authority.as_str())],
         )
         .await;
-    assert_eq!(spoofed.status(), 403);
-
-    let same_host = scenario
-        .raw_mcp_with(
-            Method::POST,
-            Some(&token),
-            None,
-            Some(discover_body()),
-            &[
-                ("host", "harness.test"),
-                ("origin", "http://harness.test"),
-                ("x-forwarded-host", "other.test"),
-                ("x-forwarded-proto", "https"),
-            ],
-        )
-        .await;
-    assert_eq!(same_host.status(), 200);
-
+    assert_eq!(loopback.status(), 200);
     let prm = scenario
         .client
         .get(format!(
             "{}/.well-known/oauth-protected-resource/mcp",
             scenario.base
         ))
-        .header("host", "harness.test")
-        .header("x-forwarded-host", "other.test")
-        .header("x-forwarded-proto", "https")
+        .header("host", default_host_authority.as_str())
         .send()
         .await
-        .expect("PRM request");
+        .expect("loopback PRM");
     assert_eq!(prm.status(), 200);
-    let body: Value = prm.json().await.expect("PRM json");
-    assert_eq!(body["resource"], json!("http://harness.test/mcp"));
-    assert!(!body.to_string().contains("other.test"));
+    let body: Value = prm.json().await.expect("loopback PRM json");
+    assert_eq!(body["resource"], json!(format!("{}/mcp", scenario.base)));
 
-    for host in [
+    let malformed = [
         "evil.test/path",
         "evil.test\"quote",
         "user@evil.test",
         "evil.test:99999",
         "evil.test:0",
-    ] {
-        let response = scenario
+    ];
+    for host in malformed {
+        let post = scenario
             .raw_mcp_with(
                 Method::POST,
                 Some(&token),
@@ -1569,26 +1589,66 @@ async fn forwarded_headers_and_malformed_host_cannot_spoof_origin() {
                 &[("host", host)],
             )
             .await;
-        assert_eq!(response.status(), 400, "host {host}");
-        let prm = scenario
-            .client
-            .get(format!(
-                "{}/.well-known/oauth-protected-resource/mcp",
-                scenario.base
-            ))
-            .header("host", host)
-            .send()
-            .await
-            .expect("malformed PRM request");
-        assert_eq!(prm.status(), 200, "host {host}");
-        let body: Value = prm.json().await.expect("malformed PRM json");
-        assert_eq!(
-            body["resource"],
-            json!("http://localhost/mcp"),
-            "host {host}"
-        );
-        assert!(!body.to_string().contains("evil.test"), "host {host}");
+        assert_eq!(post.status(), 400, "POST host {host}");
+        for method in [Method::GET, Method::DELETE] {
+            let response = scenario
+                .raw_mcp_with(
+                    method,
+                    Some(&token),
+                    None,
+                    None,
+                    &[("host", host), ("origin", "http://other.test")],
+                )
+                .await;
+            assert_eq!(response.status(), 400, "method host {host}");
+        }
+        for path in well_known {
+            let prm = scenario
+                .client
+                .get(format!("{}{path}", scenario.base))
+                .header("host", host)
+                .send()
+                .await
+                .expect("malformed PRM");
+            assert_eq!(prm.status(), 400, "PRM {path} host {host}");
+        }
     }
+
+    let allowed_scenario = start_security_scenario("origin-allowed", |config, _| {
+        config.mcp.allowed_origins = vec!["https://app.example.test".to_owned()];
+    })
+    .await;
+    let allowed_org = allowed_scenario.org("origin-allowed-org");
+    allowed_scenario.enable_org(allowed_org, true, "[\"org\"]", ExternalActions::default());
+    let allowed_token = allowed_scenario.token(
+        Some(allowed_org),
+        "origin-allowed-read",
+        Some(Level::Read),
+        Audience::Mcp,
+    );
+    let allowed_post = allowed_scenario
+        .raw_mcp_with(
+            Method::POST,
+            Some(&allowed_token),
+            None,
+            Some(discover_body()),
+            &[("host", "app.example.test")],
+        )
+        .await;
+    assert_eq!(allowed_post.status(), 200);
+    let allowed_prm = allowed_scenario
+        .client
+        .get(format!(
+            "{}/.well-known/oauth-protected-resource/mcp",
+            allowed_scenario.base
+        ))
+        .header("host", "app.example.test")
+        .send()
+        .await
+        .expect("allowed-origin PRM");
+    assert_eq!(allowed_prm.status(), 200);
+    let body: Value = allowed_prm.json().await.expect("allowed PRM json");
+    assert_eq!(body["resource"], json!("http://app.example.test/mcp"));
 
     let public_scenario = start_security_scenario("origin-public", |config, _| {
         config.mcp.public_base_url = "https://public.example.test/base/".to_owned();
@@ -1602,23 +1662,23 @@ async fn forwarded_headers_and_malformed_host_cannot_spoof_origin() {
         Some(Level::Read),
         Audience::Mcp,
     );
-    let public_prm = public_scenario
-        .client
-        .get(format!(
-            "{}/.well-known/oauth-protected-resource/mcp",
-            public_scenario.base
-        ))
-        .header("host", "harness.test")
-        .header("x-forwarded-host", "other.test")
-        .header("x-forwarded-proto", "https")
-        .send()
-        .await
-        .expect("public PRM request");
-    let body: Value = public_prm.json().await.expect("public PRM json");
-    assert_eq!(
-        body["resource"],
-        json!("https://public.example.test/base/mcp")
-    );
+    for path in well_known {
+        let prm = public_scenario
+            .client
+            .get(format!("{}{path}", public_scenario.base))
+            .header("host", "public.example.test")
+            .header("x-forwarded-host", "other.test")
+            .header("x-forwarded-proto", "https")
+            .send()
+            .await
+            .expect("public PRM request");
+        assert_eq!(prm.status(), 200, "public PRM {path}");
+        let body: Value = prm.json().await.expect("public PRM json");
+        assert_eq!(
+            body["resource"],
+            json!("https://public.example.test/base/mcp")
+        );
+    }
     let public_unauth = public_scenario
         .raw_mcp_with(
             Method::POST,
@@ -1626,7 +1686,7 @@ async fn forwarded_headers_and_malformed_host_cannot_spoof_origin() {
             None,
             Some(discover_body()),
             &[
-                ("host", "harness.test"),
+                ("host", "public.example.test"),
                 ("origin", "https://other.test"),
                 ("x-forwarded-host", "other.test"),
                 ("x-forwarded-proto", "https"),
@@ -1641,7 +1701,7 @@ async fn forwarded_headers_and_malformed_host_cannot_spoof_origin() {
             None,
             Some(discover_body()),
             &[
-                ("host", "harness.test"),
+                ("host", "public.example.test"),
                 ("origin", "https://public.example.test"),
                 ("x-forwarded-host", "other.test"),
                 ("x-forwarded-proto", "https"),
@@ -1649,6 +1709,69 @@ async fn forwarded_headers_and_malformed_host_cannot_spoof_origin() {
         )
         .await;
     assert_eq!(public_own.status(), 200);
+    let public_other_origin = public_scenario
+        .raw_mcp_with(
+            Method::POST,
+            Some(&public_token),
+            None,
+            Some(discover_body()),
+            &[
+                ("host", "public.example.test"),
+                ("origin", "https://other.test"),
+            ],
+        )
+        .await;
+    assert_eq!(public_other_origin.status(), 403);
+    let public_untrusted_host = public_scenario
+        .raw_mcp_with(
+            Method::POST,
+            Some(&public_token),
+            None,
+            Some(discover_body()),
+            &[("host", "harness.test")],
+        )
+        .await;
+    assert_eq!(public_untrusted_host.status(), 403);
+    let public_untrusted_prm = public_scenario
+        .client
+        .get(format!(
+            "{}/.well-known/oauth-protected-resource/mcp",
+            public_scenario.base
+        ))
+        .header("host", "harness.test")
+        .send()
+        .await
+        .expect("untrusted public PRM");
+    assert_eq!(public_untrusted_prm.status(), 403);
+
+    for host in malformed {
+        let post = public_scenario
+            .raw_mcp_with(
+                Method::POST,
+                Some(&public_token),
+                None,
+                Some(discover_body()),
+                &[("host", host)],
+            )
+            .await;
+        assert_eq!(post.status(), 400, "configured POST host {host}");
+        for method in [Method::GET, Method::DELETE] {
+            let response = public_scenario
+                .raw_mcp_with(method, Some(&public_token), None, None, &[("host", host)])
+                .await;
+            assert_eq!(response.status(), 400, "configured method host {host}");
+        }
+        for path in well_known {
+            let prm = public_scenario
+                .client
+                .get(format!("{}{path}", public_scenario.base))
+                .header("host", host)
+                .send()
+                .await
+                .expect("configured malformed PRM");
+            assert_eq!(prm.status(), 400, "configured PRM {path} host {host}");
+        }
+    }
 }
 
 #[tokio::test]
@@ -1782,6 +1905,158 @@ async fn orgless_external_viewer_cannot_resolve_foreign_org_or_audit_under_it() 
             .expect("departments")
             .is_empty()
     );
+}
+
+#[tokio::test]
+async fn mapped_platform_external_jwt_stays_bound_to_its_org() {
+    let signer = Signer::new("key-mapped-platform");
+    let scenario = start_security_scenario("mapped-platform", |config, folder| {
+        let jwks = folder.join("jwks.json");
+        fs::write(&jwks, signer.jwks_document()).expect("jwks file");
+        config.admin.global_tokens.clear();
+        config.auth.mode = AuthMode::External;
+        config.auth.external = ExternalAuthConfig {
+            issuer: EXTERNAL_ISSUER.to_owned(),
+            audience: EXTERNAL_AUDIENCE.to_owned(),
+            jwks_file: Some(jwks),
+            platform_scopes: ["poph:platform".to_owned()].into_iter().collect(),
+            clock_skew_seconds: 60,
+            levels: BTreeMap::from([
+                ("viewer".to_owned(), AuthLevel::Read),
+                ("operator".to_owned(), AuthLevel::Write),
+                ("admin".to_owned(), AuthLevel::Admin),
+            ]),
+            ..ExternalAuthConfig::default()
+        };
+    })
+    .await;
+    let org_a = scenario
+        .store
+        .orgs()
+        .create_with_external_tenant(
+            NewOrg {
+                name: "Mapped Org A".to_owned(),
+                slug: "mapped-org-a".to_owned(),
+                config_json: "{}".to_owned(),
+            },
+            Some(EXTERNAL_TENANT.to_owned()),
+        )
+        .expect("mapped org")
+        .id;
+    let org_b = scenario.org("mapped-target-b");
+    scenario.enable_org(org_b, true, "[\"org\"]", ExternalActions::default());
+    let token = signer.token_with_org_scopes(
+        "platform-user",
+        &["viewer"],
+        Some(EXTERNAL_TENANT),
+        &["poph:platform"],
+    );
+
+    let org_b_text = org_b.to_string();
+    let org_get_b = scenario
+        .raw_mcp(
+            Method::POST,
+            Some(&token),
+            None,
+            Some(tool_call_body(
+                110,
+                "test_org",
+                json!({"org_id": org_b_text}),
+            )),
+            None,
+        )
+        .await;
+    assert_eq!(org_get_b.status(), 200);
+    let body_b: Value = org_get_b.json().await.expect("org_get B json");
+    let (is_error_b, text_b) = raw_result(&body_b);
+    assert!(is_error_b, "{body_b}");
+    assert!(
+        text_b.contains("MCP is disabled for this organization"),
+        "{text_b}"
+    );
+    assert_eq!(
+        body_b["result"]["structuredContent"]["error"],
+        json!("org_disabled")
+    );
+
+    let random = poph_types::OrgId::generate();
+    let org_get_random = scenario
+        .raw_mcp(
+            Method::POST,
+            Some(&token),
+            None,
+            Some(tool_call_body(
+                111,
+                "test_org",
+                json!({"org_id": random.to_string()}),
+            )),
+            None,
+        )
+        .await;
+    let body_random: Value = org_get_random.json().await.expect("org_get random json");
+    assert_eq!(
+        body_random["result"]["structuredContent"],
+        body_b["result"]["structuredContent"]
+    );
+    assert!(raw_result(&body_random).0);
+
+    let unknown_tool = scenario
+        .raw_mcp(
+            Method::POST,
+            Some(&token),
+            None,
+            Some(tool_call_body(
+                112,
+                "missing_tool",
+                json!({"org_id": org_b_text}),
+            )),
+            None,
+        )
+        .await;
+    assert_eq!(unknown_tool.status(), 200);
+    let unknown_body: Value = unknown_tool.json().await.expect("unknown tool json");
+    assert!(unknown_body.get("error").is_some(), "{unknown_body}");
+
+    let rows_b = scenario
+        .store
+        .audit()
+        .list(
+            org_b,
+            Page {
+                after: None,
+                limit: 100,
+            },
+        )
+        .expect("org B audit rows");
+    assert!(rows_b.is_empty(), "foreign audit rows under B: {rows_b:?}");
+    let rows_a = scenario
+        .store
+        .audit()
+        .list(
+            org_a,
+            Page {
+                after: None,
+                limit: 100,
+            },
+        )
+        .expect("org A audit rows");
+    assert!(
+        rows_a.iter().any(
+            |row| row.action == "mcp.tool_call" && row.entity_id.as_deref() == Some("test_org")
+        )
+    );
+    assert!(rows_a.iter().any(
+        |row| row.action == "mcp.tool_call" && row.entity_id.as_deref() == Some("missing_tool")
+    ));
+
+    let (rest_b, _) = scenario
+        .rest(Method::GET, &format!("/admin/v1/orgs/{org_b}"), &token)
+        .await;
+    assert_eq!(rest_b, StatusCode::FORBIDDEN);
+    let (rest_random, _) = scenario
+        .rest(Method::GET, &format!("/admin/v1/orgs/{random}"), &token)
+        .await;
+    assert_eq!(rest_random, StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]

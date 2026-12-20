@@ -34,8 +34,7 @@ use crate::uploads::{UploadInput, UploadLimits, decode_upload};
 const LIST_TTL_MS: u64 = 60_000;
 const CONFIRMATION_KEY: &str = "confirm";
 const CONFIRMATION_TTL: Duration = Duration::from_secs(300);
-const CONSUMED_STATE_RETENTION: Duration = Duration::from_secs(360);
-const CONSUMED_STATE_LIMIT: usize = 10_000;
+const DEFAULT_CONFIRMATION_CAPACITY: usize = 10_000;
 
 #[derive(Serialize, Deserialize)]
 struct ConfirmationState {
@@ -43,12 +42,16 @@ struct ConfirmationState {
 }
 
 #[derive(Default)]
-struct ConsumedChallenges {
+struct IssuedChallenges {
     entries: Mutex<HashMap<String, Instant>>,
 }
 
-impl ConsumedChallenges {
-    fn consume(&self, nonce: &str, retention: Duration) -> bool {
+impl IssuedChallenges {
+    fn prune(entries: &mut HashMap<String, Instant>, now: Instant, ttl: Duration) {
+        entries.retain(|_, issued| now.saturating_duration_since(*issued) < ttl);
+    }
+
+    fn issue(&self, nonce: &str, ttl: Duration, capacity: usize) -> bool {
         if nonce.is_empty() {
             return false;
         }
@@ -57,20 +60,25 @@ impl ConsumedChallenges {
             .entries
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        entries.retain(|_, when| now.saturating_duration_since(*when) < retention);
-        if entries.contains_key(nonce) {
+        Self::prune(&mut entries, now, ttl);
+        if entries.len() >= capacity || entries.contains_key(nonce) {
             return false;
-        }
-        if entries.len() >= CONSUMED_STATE_LIMIT
-            && let Some(oldest) = entries
-                .iter()
-                .min_by_key(|(_, when)| **when)
-                .map(|(key, _)| key.clone())
-        {
-            entries.remove(&oldest);
         }
         entries.insert(nonce.to_owned(), now);
         true
+    }
+
+    fn consume(&self, nonce: &str, ttl: Duration) -> bool {
+        if nonce.is_empty() {
+            return false;
+        }
+        let now = Instant::now();
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        Self::prune(&mut entries, now, ttl);
+        entries.remove(nonce).is_some()
     }
 }
 
@@ -179,6 +187,7 @@ pub struct ServerLimits {
     pub max_upload_bytes: usize,
     pub rate_limits: RateLimits,
     pub confirmation_ttl: Duration,
+    pub confirmation_capacity: usize,
 }
 
 impl Default for ServerLimits {
@@ -188,6 +197,7 @@ impl Default for ServerLimits {
             max_upload_bytes: 10 * 1024 * 1024,
             rate_limits: RateLimits::default(),
             confirmation_ttl: CONFIRMATION_TTL,
+            confirmation_capacity: DEFAULT_CONFIRMATION_CAPACITY,
         }
     }
 }
@@ -208,7 +218,7 @@ pub struct McpServer {
     limiter: Arc<RateLimiter>,
     audit: Option<Arc<dyn ToolAudit>>,
     request_state: Option<Arc<RequestStateCodec>>,
-    consumed_challenges: Arc<ConsumedChallenges>,
+    challenges: Arc<IssuedChallenges>,
 }
 
 impl McpServer {
@@ -227,7 +237,7 @@ impl McpServer {
             limiter,
             audit: None,
             request_state: None,
-            consumed_challenges: Arc::new(ConsumedChallenges::default()),
+            challenges: Arc::new(IssuedChallenges::default()),
         }
     }
 
@@ -299,17 +309,15 @@ impl McpServer {
                 "confirmation state is invalid, tampered or expired",
             ));
         };
-        let retention = self
-            .limits
-            .confirmation_ttl
-            .saturating_add(Duration::from_secs(60))
-            .max(CONSUMED_STATE_RETENTION);
-        if !self.consumed_challenges.consume(&nonce, retention) {
+        if !self
+            .challenges
+            .consume(&nonce, self.limits.confirmation_ttl)
+        {
             return Some(self.confirmation_failure(
                 audit,
                 "confirmation_invalid",
                 403,
-                "confirmation state has already been used",
+                "confirmation state has already been used or is unavailable",
             ));
         }
         let Some(response) = input_responses
@@ -921,9 +929,21 @@ impl ServerHandler for McpServer {
                         return Ok(result.into());
                     };
                     let binding = confirmation_binding(&settings, &tool_name, &arguments);
-                    let state = ConfirmationState {
-                        nonce: new_confirmation_nonce(),
-                    };
+                    let nonce = new_confirmation_nonce();
+                    if !self.challenges.issue(
+                        &nonce,
+                        self.limits.confirmation_ttl,
+                        self.limits.confirmation_capacity,
+                    ) {
+                        let result = self.confirmation_failure(
+                            &confirmation_audit,
+                            "confirmation_unavailable",
+                            503,
+                            "confirmation capacity reached; try again later",
+                        );
+                        return Ok(result.into());
+                    }
+                    let state = ConfirmationState { nonce };
                     let payload =
                         serde_json::to_vec(&state).expect("confirmation state serializes to JSON");
                     let options = SealOptions::new()
