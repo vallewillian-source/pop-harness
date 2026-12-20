@@ -1,0 +1,248 @@
+pub type Exclusion = (&'static str, &'static str, &'static str);
+
+pub const EXCLUSIONS: [Exclusion; 46] = [
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/notifications/events/{seq}",
+        "Web Push notification decision route used by the browser and desktop shell",
+    ),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/push/key",
+        "Web Push public key route for browser subscriptions",
+    ),
+    (
+        "POST",
+        "/admin/v1/orgs/{org_id}/push/subscriptions",
+        "Web Push subscription registration route bound to browser devices",
+    ),
+    (
+        "POST",
+        "/admin/v1/orgs/{org_id}/push/subscriptions/lookup",
+        "Web Push subscription lookup route bound to browser devices",
+    ),
+    (
+        "POST",
+        "/admin/v1/orgs/{org_id}/push/subscriptions/remove",
+        "Web Push subscription removal route bound to browser devices",
+    ),
+    (
+        "DELETE",
+        "/admin/v1/orgs/{org_id}/push/subscriptions/{subscription_id}",
+        "Web Push subscription unregistration route bound to browser devices",
+    ),
+    (
+        "POST",
+        "/admin/v1/orgs/{org_id}/push/test",
+        "Web Push test notification route bound to browser devices",
+    ),
+    (
+        "POST",
+        "/admin/v1/orgs/{org_id}/agents/{agent_id}/site-conversations",
+        "End-customer website channel ingress is not an operator capability",
+    ),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/site-conversations/{id}/messages",
+        "End-customer website channel ingress is not an operator capability",
+    ),
+    (
+        "POST",
+        "/admin/v1/orgs/{org_id}/site-conversations/{id}/messages",
+        "End-customer website channel ingress is not an operator capability",
+    ),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/site-conversations/{id}/turns/{turn_id}",
+        "End-customer website channel ingress is not an operator capability",
+    ),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/site-conversations/{id}/events",
+        "End-customer website channel ingress is not an operator capability",
+    ),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/site-conversations/{id}/events/stream",
+        "End-customer website channel ingress streaming is not an operator capability",
+    ),
+    (
+        "POST",
+        "/admin/v1/orgs/{org_id}/site-conversations/{id}/turns/{turn_id}/cancel",
+        "End-customer website channel ingress is not an operator capability",
+    ),
+    (
+        "POST",
+        "/admin/v1/orgs/{org_id}/agents/{agent_id}/adapter-conversations",
+        "End-customer adapter channel ingress is not an operator capability",
+    ),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/adapter-conversations/{id}",
+        "End-customer adapter channel ingress is not an operator capability",
+    ),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/adapter-conversations/{id}/messages",
+        "End-customer adapter channel ingress is not an operator capability",
+    ),
+    (
+        "POST",
+        "/admin/v1/orgs/{org_id}/adapter-conversations/{id}/messages",
+        "End-customer adapter channel ingress is not an operator capability",
+    ),
+    (
+        "POST",
+        "/admin/v1/orgs/{org_id}/adapter-conversations/{id}/turns",
+        "End-customer adapter channel ingress is not an operator capability",
+    ),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/adapter-conversations/{id}/turns/{turn_id}",
+        "End-customer adapter channel ingress is not an operator capability",
+    ),
+    (
+        "POST",
+        "/admin/v1/orgs/{org_id}/adapter-conversations/{id}/turns/{turn_id}/cancel",
+        "End-customer adapter channel ingress is not an operator capability",
+    ),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/adapter-conversations/{id}/events",
+        "End-customer adapter channel ingress is not an operator capability",
+    ),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/agents/{agent_id}/adapter-conversations/{id}/events",
+        "End-customer adapter channel ingress is not an operator capability",
+    ),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/assistant/threads",
+        "The MCP client already is an assistant; chaining two models incurs paid calls",
+    ),
+    (
+        "POST",
+        "/admin/v1/orgs/{org_id}/assistant/threads",
+        "The MCP client already is an assistant; chaining two models incurs paid calls",
+    ),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}",
+        "The MCP client already is an assistant; chaining two models incurs paid calls",
+    ),
+    (
+        "PATCH",
+        "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}",
+        "The MCP client already is an assistant; chaining two models incurs paid calls",
+    ),
+    (
+        "DELETE",
+        "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}",
+        "The MCP client already is an assistant; chaining two models incurs paid calls",
+    ),
+    (
+        "POST",
+        "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/messages",
+        "The MCP client already is an assistant; chaining two models incurs paid calls",
+    ),
+    (
+        "POST",
+        "/admin/v1/orgs/{org_id}/assistant/turns/{turn_id}/cancel",
+        "The MCP client already is an assistant; chaining two models incurs paid calls",
+    ),
+    (
+        "POST",
+        "/admin/v1/orgs/{org_id}/assistant/turns/{turn_id}/ui-results",
+        "The MCP client already is an assistant; chaining two models incurs paid calls",
+    ),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/tray",
+        "The MCP client already is an assistant; chaining two models incurs paid calls",
+    ),
+    (
+        "POST",
+        "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/tray",
+        "The MCP client already is an assistant; chaining two models incurs paid calls",
+    ),
+    (
+        "DELETE",
+        "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/tray/{item_id}",
+        "The MCP client already is an assistant; chaining two models incurs paid calls",
+    ),
+    (
+        "POST",
+        "/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/tray/approve",
+        "The MCP client already is an assistant; chaining two models incurs paid calls",
+    ),
+    (
+        "POST",
+        "/v1/internal/actors/offboard",
+        "Service-scoped internal route is not an operator capability",
+    ),
+    (
+        "GET",
+        "/v1/internal/calendars/context/{case_id}",
+        "Service-scoped internal route is not an operator capability",
+    ),
+    (
+        "GET",
+        "/v1/internal/calendars/agents",
+        "Service-scoped internal route is not an operator capability",
+    ),
+    (
+        "POST",
+        "/webhook/evolution/{org_id}/{instance}",
+        "Channel provider webhook is machine ingress, not an operator capability",
+    ),
+    (
+        "GET",
+        "/healthz",
+        "Health is folded into the instance_status tool",
+    ),
+    (
+        "GET",
+        "/metrics",
+        "Prometheus metrics are an operations surface outside the admin API",
+    ),
+    (
+        "GET",
+        "/openapi.json",
+        "The OpenAPI document is static contract metadata, not an operator action",
+    ),
+    (
+        "GET",
+        "/admin/v1/openapi.json",
+        "The OpenAPI document is static contract metadata, not an operator action",
+    ),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/backup",
+        "Org backup export is bulk exfiltration and must not pass through a model",
+    ),
+    (
+        "POST",
+        "/admin/v1/orgs/{org_id}/backup/import",
+        "Org backup import is a destructive overwrite and must not pass through a model",
+    ),
+    (
+        "POST",
+        "/admin/v1/orgs/{org_id}/tokens",
+        "A token secret must never pass through a model; MCP keys are created in the Console or CLI",
+    ),
+];
+
+pub fn is_excluded(method: &str, path: &str) -> Option<&'static str> {
+    let method = method.to_ascii_uppercase();
+    EXCLUSIONS
+        .iter()
+        .find(|(excluded_method, excluded_path, _)| {
+            *excluded_method == method && *excluded_path == path
+        })
+        .map(|(_, _, reason)| *reason)
+}
+
+pub fn count() -> usize {
+    EXCLUSIONS.len()
+}
