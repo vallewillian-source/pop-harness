@@ -98,7 +98,10 @@ fn main() {
         .arg(&source)
         .status()
         .expect("run the C compiler for the compatibility shim");
-    assert!(status.success(), "the C compiler failed on the compatibility shim");
+    assert!(
+        status.success(),
+        "the C compiler failed on the compatibility shim"
+    );
     let archiver = env::var("AR").unwrap_or_else(|_| "ar".to_owned());
     let status = Command::new(&archiver)
         .args(["crs"])
