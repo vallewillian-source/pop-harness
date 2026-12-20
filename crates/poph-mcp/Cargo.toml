@@ -9,8 +9,9 @@ publish.workspace = true
 
 [dependencies]
 poph-types = { path = "../poph-types" }
-rmcp.workspace = true
+rmcp = { workspace = true, features = ["request-state"] }
 schemars.workspace = true
+sha2 = "0.10"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

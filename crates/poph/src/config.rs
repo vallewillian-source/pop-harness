@@ -146,6 +146,37 @@ const CONFIG_VARIABLES: &[(&str, &[&str], Kind)] = &[
         &["auto_close", "max_per_cycle"],
         Kind::Integer,
     ),
+    ("POPH_MCP_ENABLED", &["mcp", "enabled"], Kind::Boolean),
+    (
+        "POPH_MCP_PUBLIC_BASE_URL",
+        &["mcp", "public_base_url"],
+        Kind::Text,
+    ),
+    (
+        "POPH_MCP_RATE_LIMIT_PER_MINUTE",
+        &["mcp", "rate_limit_per_minute"],
+        Kind::Integer,
+    ),
+    (
+        "POPH_MCP_WRITE_RATE_LIMIT_PER_MINUTE",
+        &["mcp", "write_rate_limit_per_minute"],
+        Kind::Integer,
+    ),
+    (
+        "POPH_MCP_MAX_RESULT_CHARS",
+        &["mcp", "max_result_chars"],
+        Kind::Integer,
+    ),
+    (
+        "POPH_MCP_MAX_INLINE_BYTES",
+        &["mcp", "max_inline_bytes"],
+        Kind::Integer,
+    ),
+    (
+        "POPH_MCP_MAX_UPLOAD_BYTES",
+        &["mcp", "max_upload_bytes"],
+        Kind::Integer,
+    ),
 ];
 
 #[derive(Debug, Clone)]
@@ -828,6 +859,45 @@ mod tests {
         match load(Some(&path), &Environment::new()) {
             Err(ConfigError::Key { key, .. }) => assert_eq!(key, "flows.revision_cache_mb"),
             other => panic!("expected key error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn mcp_defaults_and_environment_overrides() {
+        let defaults = load(None, &Environment::new()).expect("loads");
+        assert!(defaults.mcp.enabled);
+        assert_eq!(defaults.mcp.public_base_url, "");
+        assert!(defaults.mcp.allowed_origins.is_empty());
+        assert_eq!(defaults.mcp.rate_limit_per_minute, 120);
+        assert_eq!(defaults.mcp.write_rate_limit_per_minute, 30);
+        assert_eq!(defaults.mcp.max_result_chars, 24_000);
+        assert_eq!(defaults.mcp.max_inline_bytes, 1_048_576);
+        assert_eq!(defaults.mcp.max_upload_bytes, 10_485_760);
+
+        let path = file("[mcp]\nenabled = true\nrate_limit_per_minute = 10\n");
+        let environment = env(&[
+            ("POPH_MCP_ENABLED", "false"),
+            ("POPH_MCP_PUBLIC_BASE_URL", "https://mcp.example.test"),
+            ("POPH_MCP_RATE_LIMIT_PER_MINUTE", "50"),
+            ("POPH_MCP_WRITE_RATE_LIMIT_PER_MINUTE", "12"),
+            ("POPH_MCP_MAX_RESULT_CHARS", "8000"),
+            ("POPH_MCP_MAX_INLINE_BYTES", "2048"),
+            ("POPH_MCP_MAX_UPLOAD_BYTES", "4096"),
+        ]);
+        let cfg = load(Some(&path), &environment).expect("loads");
+        assert!(!cfg.mcp.enabled);
+        assert_eq!(cfg.mcp.public_base_url, "https://mcp.example.test");
+        assert_eq!(cfg.mcp.rate_limit_per_minute, 50);
+        assert_eq!(cfg.mcp.write_rate_limit_per_minute, 12);
+        assert_eq!(cfg.mcp.max_result_chars, 8000);
+        assert_eq!(cfg.mcp.max_inline_bytes, 2048);
+        assert_eq!(cfg.mcp.max_upload_bytes, 4096);
+
+        match load(None, &env(&[("POPH_MCP_ENABLED", "yes")])) {
+            Err(ConfigError::Environment { variable, .. }) => {
+                assert_eq!(variable, "POPH_MCP_ENABLED")
+            }
+            other => panic!("expected variable error, got {other:?}"),
         }
     }
 

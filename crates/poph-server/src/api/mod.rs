@@ -8,7 +8,7 @@ pub mod assistant;
 mod assistant_changes;
 mod attachments;
 mod audit;
-mod authz;
+pub(crate) mod authz;
 mod avatars;
 mod backup;
 mod calendar_context;
@@ -79,6 +79,20 @@ pub(crate) fn tool_parts(raw: &str) -> (serde_json::Value, serde_json::Value) {
 }
 
 pub fn router(state: ServerState) -> Router {
+    let rest = rest_router(state.clone());
+    crate::mcp::attach(state, rest)
+}
+
+#[doc(hidden)]
+pub fn router_with_mcp_catalogue(
+    state: ServerState,
+    catalogue: poph_mcp::catalogue::Catalogue,
+) -> Router {
+    let rest = rest_router(state.clone());
+    crate::mcp::attach_with_catalogue(state, rest, catalogue)
+}
+
+pub(crate) fn rest_router(state: ServerState) -> Router {
     let admin = Router::new()
         .route("/admin/v1/orgs", get(orgs::list).post(orgs::create))
         .route(

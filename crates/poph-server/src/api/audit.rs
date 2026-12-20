@@ -30,6 +30,7 @@ pub(super) fn register_via(
     id: String,
     via: Option<String>,
 ) -> Result<(), ApiError> {
+    let via = via.or_else(crate::mcp::audit::inherited_via);
     state.store.audit().register_via(
         org,
         NewAuditEntry {

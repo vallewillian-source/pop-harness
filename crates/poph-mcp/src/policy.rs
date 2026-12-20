@@ -143,6 +143,40 @@ impl Denial {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfirmationDecision {
+    NotRequired,
+    Elicit,
+    Refuse,
+}
+
+pub fn confirmation(
+    spec: &ToolSpec,
+    effective: &Effective,
+    client_can_elicit: bool,
+) -> ConfirmationDecision {
+    if spec.effect != crate::catalogue::spec::Effect::External {
+        return ConfirmationDecision::NotRequired;
+    }
+    match effective.external_actions {
+        ExternalActions::Off => ConfirmationDecision::NotRequired,
+        ExternalActions::ConfirmWhenSupported => {
+            if client_can_elicit {
+                ConfirmationDecision::Elicit
+            } else {
+                ConfirmationDecision::NotRequired
+            }
+        }
+        ExternalActions::AlwaysConfirm => {
+            if client_can_elicit {
+                ConfirmationDecision::Elicit
+            } else {
+                ConfirmationDecision::Refuse
+            }
+        }
+    }
+}
+
 pub fn required_level(spec: &ToolSpec) -> Level {
     if let Some(level) = spec.min_level {
         return level;

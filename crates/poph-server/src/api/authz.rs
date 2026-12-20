@@ -51,6 +51,10 @@ pub(crate) async fn mcp_gate_middleware(
     request: Request,
     next: Next,
 ) -> Response {
+    let path = request.uri().path();
+    if path == "/mcp" || path.starts_with("/.well-known/oauth-protected-resource") {
+        return next.run(request).await;
+    }
     if !state.auth.accepts_tokens() || request.extensions().get::<McpOrigin>().is_some() {
         return next.run(request).await;
     }

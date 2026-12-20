@@ -15,8 +15,8 @@ pub use config::{
     ACCEPTED_LLM_PROVIDERS, AUTO_CLOSE_EXCLUDED_CHANNELS, AVATAR_ABSENT_DAYS_CAP,
     AVATAR_MAX_AGE_DAYS_CAP, AutoCloseConfig, AvatarsConfig, ClusterConfig, ClusterInstance,
     DataConfig, EvolutionConfig, FlowsConfig, Format, HandoffConfig, HarnessConfig, JevConfig,
-    JevGates, LimitsConfig, LlmConfig, LogConfig, MatrixConfig, ProviderConfig, RetentionConfig,
-    ServerConfig, llm_provider_accepted,
+    JevGates, LimitsConfig, LlmConfig, LogConfig, MatrixConfig, McpConfig, ProviderConfig,
+    RetentionConfig, ServerConfig, llm_provider_accepted,
 };
 pub use error::{DomainError, DomainResult};
 pub use flows::{

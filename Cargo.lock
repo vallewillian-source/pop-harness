@@ -2810,6 +2810,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror",
  "tokio",
  "tokio-util",
@@ -2892,6 +2893,7 @@ name = "poph-server"
 version = "0.1.0"
 dependencies = [
  "argon2",
+ "async-trait",
  "axum",
  "base64 0.22.1",
  "futures",
@@ -2904,6 +2906,7 @@ dependencies = [
  "poph-flows",
  "poph-jev",
  "poph-matrix",
+ "poph-mcp",
  "poph-media",
  "poph-plugins",
  "poph-rag",
@@ -2913,12 +2916,14 @@ dependencies = [
  "rand_core 0.6.4",
  "reqwest 0.13.5",
  "ring",
+ "rmcp",
  "rusqlite",
  "serde",
  "serde_json",
  "thiserror",
  "tokio",
  "toml",
+ "tower",
  "tracing",
  "tracing-subscriber",
  "unicode-properties",
@@ -3396,6 +3401,7 @@ dependencies = [
  "base64 0.23.1",
  "bytes",
  "futures",
+ "hmac",
  "http",
  "http-body",
  "http-body-util",
@@ -3411,6 +3417,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_path_to_error",
+ "sha2 0.11.1",
  "sse-stream",
  "thiserror",
  "tokio",
@@ -3421,6 +3428,7 @@ dependencies = [
  "unicode-general-category",
  "unicode-normalization",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

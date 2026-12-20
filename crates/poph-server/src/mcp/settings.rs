@@ -1,0 +1,263 @@
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use poph_mcp::catalogue::spec::Toolset;
+use poph_mcp::policy::{Effective, ExternalActions, Level};
+use poph_mcp::server::{RequestSettings, SettingsSource};
+use poph_store::{ExternalActions as StoreExternalActions, Store};
+use poph_types::OrgId;
+use rmcp::RoleServer;
+use rmcp::service::RequestContext;
+use serde_json::Value;
+
+use super::auth::McpRequestContext;
+use crate::state::ServerState;
+
+const SETTINGS_TTL: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OrgSettingsView {
+    pub enabled: bool,
+    pub toolsets: BTreeSet<Toolset>,
+    pub external_actions: ExternalActions,
+}
+
+fn default_toolsets() -> BTreeSet<Toolset> {
+    Toolset::ALL
+        .into_iter()
+        .filter(|toolset| toolset.default_enabled())
+        .collect()
+}
+
+impl OrgSettingsView {
+    fn disabled() -> Self {
+        Self {
+            enabled: false,
+            toolsets: default_toolsets(),
+            external_actions: ExternalActions::default(),
+        }
+    }
+}
+
+fn map_external_actions(policy: StoreExternalActions) -> ExternalActions {
+    match policy {
+        StoreExternalActions::ConfirmWhenSupported => ExternalActions::ConfirmWhenSupported,
+        StoreExternalActions::AlwaysConfirm => ExternalActions::AlwaysConfirm,
+        StoreExternalActions::Off => ExternalActions::Off,
+    }
+}
+
+fn parse_toolsets(raw: &str) -> BTreeSet<Toolset> {
+    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw) else {
+        return BTreeSet::new();
+    };
+    if items.is_empty() {
+        return default_toolsets();
+    }
+    let mut selected = BTreeSet::new();
+    for item in items {
+        match item {
+            Value::String(id) => {
+                if let Some(toolset) = Toolset::from_id(&id) {
+                    selected.insert(toolset);
+                }
+            }
+            Value::Object(map) => {
+                let enabled = map.get("enabled").and_then(Value::as_bool).unwrap_or(true);
+                if !enabled {
+                    continue;
+                }
+                let id = map.get("id").and_then(Value::as_str);
+                if let Some(toolset) = id.and_then(Toolset::from_id) {
+                    selected.insert(toolset);
+                }
+            }
+            _ => {}
+        }
+    }
+    selected
+}
+
+fn load_view(store: &Store, org: OrgId) -> OrgSettingsView {
+    match store.mcp_settings().get(org) {
+        Ok(Some(row)) => OrgSettingsView {
+            enabled: row.enabled,
+            toolsets: parse_toolsets(&row.toolsets_json),
+            external_actions: map_external_actions(row.external_actions),
+        },
+        Ok(None) => OrgSettingsView::disabled(),
+        Err(error) => {
+            tracing::warn!(
+                error = %error,
+                org = %org,
+                "could not read the MCP settings; treating the organization as disabled"
+            );
+            OrgSettingsView::disabled()
+        }
+    }
+}
+
+struct CachedSettings {
+    view: OrgSettingsView,
+    loaded: Instant,
+}
+
+#[derive(Default)]
+pub struct SettingsCache {
+    entries: Mutex<HashMap<OrgId, CachedSettings>>,
+}
+
+impl SettingsCache {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn invalidate(&self, org: OrgId) {
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        entries.remove(&org);
+    }
+
+    pub fn invalidate_all(&self) {
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        entries.clear();
+    }
+
+    pub fn get_or_load(&self, store: &Store, org: OrgId) -> OrgSettingsView {
+        {
+            let entries = self
+                .entries
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(entry) = entries.get(&org)
+                && entry.loaded.elapsed() < SETTINGS_TTL
+            {
+                return entry.view.clone();
+            }
+        }
+        let view = load_view(store, org);
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        entries.insert(
+            org,
+            CachedSettings {
+                view: view.clone(),
+                loaded: Instant::now(),
+            },
+        );
+        view
+    }
+}
+
+#[derive(Clone)]
+pub struct McpSettingsSource {
+    state: ServerState,
+}
+
+impl McpSettingsSource {
+    pub fn new(state: ServerState) -> Self {
+        Self { state }
+    }
+
+    fn disabled_settings() -> RequestSettings {
+        RequestSettings::new(Effective::for_level(Level::Read)).enabled(false)
+    }
+
+    fn settings_for_context(&self, context: &McpRequestContext) -> RequestSettings {
+        match context.identity.org() {
+            Some(org) => {
+                let view = self
+                    .state
+                    .mcp_settings_cache()
+                    .get_or_load(&self.state.store, org);
+                let mut effective = Effective::for_level(context.level)
+                    .with_external_actions(view.external_actions);
+                effective.toolsets = match context.filters.toolsets.as_ref() {
+                    Some(selected) => view.toolsets.intersection(selected).copied().collect(),
+                    None => view.toolsets.clone(),
+                };
+                effective.read_only = context.filters.read_only;
+                RequestSettings {
+                    enabled: view.enabled,
+                    effective,
+                    org_id: Some(org.to_string()),
+                    authorization: Some(context.authorization.clone()),
+                    actor: context.actor_id.clone(),
+                    actor_kind: context.actor_kind.to_owned(),
+                    url_toolsets: context.filters.toolsets.clone(),
+                }
+            }
+            None => {
+                let mut effective = Effective::for_level(context.level);
+                let base = default_toolsets();
+                effective.toolsets = match context.filters.toolsets.as_ref() {
+                    Some(selected) => base.intersection(selected).copied().collect(),
+                    None => base,
+                };
+                effective.read_only = context.filters.read_only;
+                RequestSettings {
+                    enabled: true,
+                    effective,
+                    org_id: None,
+                    authorization: Some(context.authorization.clone()),
+                    actor: context.actor_id.clone(),
+                    actor_kind: context.actor_kind.to_owned(),
+                    url_toolsets: context.filters.toolsets.clone(),
+                }
+            }
+        }
+    }
+}
+
+impl SettingsSource for McpSettingsSource {
+    fn settings(&self) -> RequestSettings {
+        Self::disabled_settings()
+    }
+
+    fn settings_for(&self, context: &RequestContext<RoleServer>) -> RequestSettings {
+        let Some(parts) = context.extensions.get::<axum::http::request::Parts>() else {
+            return Self::disabled_settings();
+        };
+        let Some(request) = parts.extensions.get::<McpRequestContext>() else {
+            return Self::disabled_settings();
+        };
+        self.settings_for_context(request)
+    }
+
+    fn resolve_org(
+        &self,
+        settings: &RequestSettings,
+        explicit_org: Option<&str>,
+    ) -> RequestSettings {
+        if settings.org_id.is_some() {
+            return settings.clone();
+        }
+        let Some(org_text) = explicit_org else {
+            return settings.clone();
+        };
+        let Ok(org) = org_text.parse::<OrgId>() else {
+            return settings.clone();
+        };
+        let view = self
+            .state
+            .mcp_settings_cache()
+            .get_or_load(&self.state.store, org);
+        let mut next = settings.clone();
+        next.org_id = Some(org.to_string());
+        next.enabled = view.enabled;
+        next.effective.external_actions = view.external_actions;
+        next.effective.toolsets = match settings.url_toolsets.as_ref() {
+            Some(selected) => view.toolsets.intersection(selected).copied().collect(),
+            None => view.toolsets.clone(),
+        };
+        next
+    }
+}
