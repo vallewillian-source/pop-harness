@@ -11,6 +11,7 @@ import { CompanyHeader } from "../../components/company/CompanyHeader";
 import { CompanyDataTab } from "../../components/company/CompanyDataTab";
 import { CompanyAiTab } from "../../components/company/CompanyAiTab";
 import { CompanyAccessTab } from "../../components/company/CompanyAccessTab";
+import { CompanyMcpTab } from "../../components/company/CompanyMcpTab";
 import { CompanyBackupTab } from "../../components/company/CompanyBackupTab";
 import type { CompanyTab } from "../../components/company/companyData";
 import "../../styles/company.css";
@@ -19,6 +20,7 @@ const TAB_SEGMENT: Record<CompanyTab, string> = {
     data: "dados",
     ai: "ia",
     access: "acesso",
+    mcp: "mcp",
     backup: "backup",
 };
 
@@ -156,6 +158,7 @@ export function CompanyScreen({
             {extensionTab === undefined && tab === "access" && (
                 <CompanyAccessTab org={org} advanced={advanced} />
             )}
+            {extensionTab === undefined && tab === "mcp" && <CompanyMcpTab org={org} />}
             {extensionTab === undefined && tab === "backup" && (
                 <CompanyBackupTab org={org} />
             )}

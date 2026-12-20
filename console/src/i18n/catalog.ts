@@ -23,6 +23,7 @@ import { shell as ptBRShell } from "./pt-BR/shell";
 import { structure as ptBRStructure } from "./pt-BR/structure";
 import { team as ptBRTeam } from "./pt-BR/team";
 import { company as ptBRCompany } from "./pt-BR/company";
+import { mcp as ptBRMcp } from "./pt-BR/mcp";
 import { directoryAccept as ptBRDirectoryAccept } from "./pt-BR/directoryAccept";
 import { directoryCompany as ptBRDirectoryCompany } from "./pt-BR/directoryCompany";
 import { directoryTeam as ptBRDirectoryTeam } from "./pt-BR/directoryTeam";
@@ -73,6 +74,7 @@ import { shell as enUSShell } from "./en-US/shell";
 import { structure as enUSStructure } from "./en-US/structure";
 import { team as enUSTeam } from "./en-US/team";
 import { company as enUSCompany } from "./en-US/company";
+import { mcp as enUSMcp } from "./en-US/mcp";
 import { directoryAccept as enUSDirectoryAccept } from "./en-US/directoryAccept";
 import { directoryCompany as enUSDirectoryCompany } from "./en-US/directoryCompany";
 import { directoryTeam as enUSDirectoryTeam } from "./en-US/directoryTeam";
@@ -110,7 +112,7 @@ export const ptBR = {
     agents: ptBRAgents,
     structure: ptBRStructure,
     team: ptBRTeam,
-    company: ptBRCompany,
+    company: { ...ptBRCompany, ...ptBRMcp },
     directoryCompany: ptBRDirectoryCompany,
     directoryAccept: ptBRDirectoryAccept,
     directoryTeam: ptBRDirectoryTeam,
@@ -163,7 +165,7 @@ export const enUS = {
     agents: enUSAgents,
     structure: enUSStructure,
     team: enUSTeam,
-    company: enUSCompany,
+    company: { ...enUSCompany, ...enUSMcp },
     directoryCompany: enUSDirectoryCompany,
     directoryAccept: enUSDirectoryAccept,
     directoryTeam: enUSDirectoryTeam,

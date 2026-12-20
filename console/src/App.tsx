@@ -299,6 +299,14 @@ export function App() {
                     }
                 />
                 <Route
+                    path="/orgs/:orgId/empresa/mcp"
+                    element={
+                        <OrgAdminOnly>
+                            <CompanyScreen tab="mcp" />
+                        </OrgAdminOnly>
+                    }
+                />
+                <Route
                     path="/orgs/:orgId/empresa/backup"
                     element={
                         <OrgAdminOnly>
