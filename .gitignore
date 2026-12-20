@@ -9,6 +9,7 @@ console/playwright-report/
 desktop/node_modules/
 desktop/out/
 desktop/release/
+desktop/build/server-bin.*/
 desktop/smoke/.output/
 
 /data/

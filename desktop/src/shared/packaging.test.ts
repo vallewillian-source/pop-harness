@@ -16,6 +16,7 @@ const configPath = path.join(desktopDir, "electron-builder.config.mjs");
 const productCheckPath = path.join(desktopDir, "scripts", "product-check.mjs");
 const iconsPath = path.join(desktopDir, "scripts", "icons.mjs");
 const buildScriptPath = path.join(desktopDir, "scripts", "build.sh");
+const serverBinCheckPath = path.join(desktopDir, "scripts", "server-bin-check.mjs");
 const entitlementsPath = path.join(desktopDir, "build", "entitlements.mac.plist");
 const popHarnessDir = path.join(desktopDir, "products", "pop-harness");
 const testFixedDir = path.join(desktopDir, "products", "test-fixed");
@@ -58,6 +59,8 @@ const MANAGED_ENV_KEYS = [
     "CSC_NAME",
     "WIN_CSC_LINK",
     "WIN_CSC_KEY_PASSWORD",
+    "POP_DESKTOP_SERVER_BIN",
+    "POP_DESKTOP_SERVER_PLATFORM",
 ];
 
 function envWith(overrides: Record<string, string | undefined>): NodeJS.ProcessEnv {
@@ -103,7 +106,7 @@ type BuilderConfig = {
     electronFuses: Record<string, boolean>;
     publish: null;
     linux: {
-        target: string[];
+        target: Array<string | TargetSpec>;
         category: string;
         executableName: string;
         icon: string;
@@ -214,6 +217,42 @@ function icnsDimensions(buffer: Buffer): Array<{ type: string; width: number; he
 async function writeProfile(dir: string, value: unknown): Promise<void> {
     await mkdir(dir, { recursive: true });
     await writeFile(path.join(dir, "product.json"), `${JSON.stringify(value, null, 4)}\n`);
+}
+
+function elfBuffer(machine = 0x3e): Buffer {
+    const buffer = Buffer.alloc(64);
+    buffer[0] = 0x7f;
+    buffer.write("ELF", 1, "ascii");
+    buffer[4] = 2;
+    buffer.writeUInt16LE(machine, 18);
+    return buffer;
+}
+
+function machoBuffer(cpuType = 0x0100000c): Buffer {
+    const buffer = Buffer.alloc(32);
+    buffer.set([0xcf, 0xfa, 0xed, 0xfe]);
+    buffer.writeUInt32LE(cpuType, 4);
+    return buffer;
+}
+
+function peBuffer(machine = 0x8664): Buffer {
+    const buffer = Buffer.alloc(0x90);
+    buffer.write("MZ", 0, "ascii");
+    buffer.writeUInt32LE(0x80, 0x3c);
+    buffer.write("PE\0\0", 0x80, "latin1");
+    buffer.writeUInt16LE(machine, 0x84);
+    return buffer;
+}
+
+function serverBinName(base: string, platform: string): string {
+    return platform === "win" ? `${base}.exe` : base;
+}
+
+async function writeServerBin(dir: string, files: Record<string, Buffer>): Promise<void> {
+    await mkdir(dir, { recursive: true });
+    for (const [name, content] of Object.entries(files)) {
+        await writeFile(path.join(dir, name), content);
+    }
 }
 
 async function copyProfile(dir: string, sourceDir: string): Promise<void> {
@@ -560,7 +599,11 @@ describe("electron-builder.config.mjs", () => {
         expect(config.electronFuses).toEqual(EXPECTED_FUSES);
         expect(Object.keys(config.electronFuses).sort()).toEqual(Object.keys(EXPECTED_FUSES).sort());
         expect(config.publish).toBeNull();
-        expect(config.linux.target).toEqual(["AppImage", "rpm", "deb"]);
+        expect(config.linux.target).toEqual([
+            { target: "AppImage", arch: ["x64"] },
+            { target: "rpm", arch: ["x64"] },
+            { target: "deb", arch: ["x64"] },
+        ]);
         expect(config.linux.category).toBe("Network");
         expect(config.linux.executableName).toBe("pop-harness");
         expect(config.linux.icon).toBe(path.join(popHarnessDir, "icons", "icon.png"));
@@ -573,8 +616,8 @@ describe("electron-builder.config.mjs", () => {
             StartupWMClass: "pop-harness",
         });
         expect(config.mac.target).toEqual([
-            { target: "dmg", arch: ["x64", "arm64"] },
-            { target: "zip", arch: ["x64", "arm64"] },
+            { target: "dmg", arch: ["arm64"] },
+            { target: "zip", arch: ["arm64"] },
         ]);
         expect(config.mac.icon).toBe(path.join(popHarnessDir, "icons", "icon.icns"));
         expect(existsSync(config.mac.icon)).toBe(true);
@@ -583,8 +626,8 @@ describe("electron-builder.config.mjs", () => {
         expect(config.mac.entitlementsInherit).toBe(entitlementsPath);
         expect(existsSync(config.mac.entitlements)).toBe(true);
         expect(config.mac.notarize).toBe(false);
-        expect(config.mac.identity).toBeNull();
-        expect(config.win.target).toEqual([{ target: "nsis", arch: ["x64", "arm64"] }]);
+        expect(config.mac.identity).toBe("-");
+        expect(config.win.target).toEqual([{ target: "nsis", arch: ["x64"] }]);
         expect(config.win.appId).toBe("io.github.vallewillian-source.popharness");
         expect(config.win.icon).toBe(path.join(popHarnessDir, "icons", "icon.ico"));
         expect(existsSync(config.win.icon)).toBe(true);
@@ -700,21 +743,24 @@ describe("electron-builder.config.mjs", () => {
         expect(withTeam.result.stdout).not.toContain("TEAM123456");
     });
 
-    it("disables macOS identity discovery unless CSC_LINK is provided", async () => {
+    it("uses ad-hoc signing for local profiles unless CSC_LINK is provided", async () => {
         const secret = "csc-link-secret-sentinel";
         const withoutLink = await loadBuilderConfig({ POP_DESKTOP_PRODUCT: popHarnessDir });
         expect(withoutLink.result.code).toBe(0);
-        expect(withoutLink.config?.mac.identity).toBeNull();
-        expect(JSON.parse(withoutLink.result.stdout).mac.identity).toBeNull();
+        expect(withoutLink.config?.mac.identity).toBe("-");
+        expect(JSON.parse(withoutLink.result.stdout).mac.identity).toBe("-");
+        const fixedWithoutLink = await loadBuilderConfig({ POP_DESKTOP_PRODUCT: testFixedDir });
+        expect(fixedWithoutLink.result.code).toBe(0);
+        expect(fixedWithoutLink.config?.mac.identity).toBeNull();
         const withNameOnly = await loadBuilderConfig({
             POP_DESKTOP_PRODUCT: popHarnessDir,
             CSC_NAME: "Developer ID Application: Example",
         });
         expect(withNameOnly.result.code).toBe(0);
-        expect(withNameOnly.config?.mac.identity).toBeNull();
+        expect(withNameOnly.config?.mac.identity).toBe("-");
         const withBlankLink = await loadBuilderConfig({ POP_DESKTOP_PRODUCT: popHarnessDir, CSC_LINK: "   " });
         expect(withBlankLink.result.code).toBe(0);
-        expect(withBlankLink.config?.mac.identity).toBeNull();
+        expect(withBlankLink.config?.mac.identity).toBe("-");
         const withLink = await loadBuilderConfig({ POP_DESKTOP_PRODUCT: popHarnessDir, CSC_LINK: secret });
         expect(withLink.result.code).toBe(0);
         expect(withLink.config?.mac.identity).toBeUndefined();
@@ -874,6 +920,173 @@ describe("entitlements.mac.plist", () => {
     });
 });
 
+describe("server binary formats", () => {
+    async function detectFormats(buffers: Record<string, Buffer>): Promise<Record<string, string | null>> {
+        const payload = Object.fromEntries(
+            Object.entries(buffers).map(([name, buffer]) => [name, [...buffer]]),
+        );
+        const script = [
+            `const mod = await import(${JSON.stringify(pathToFileURL(configPath).href)});`,
+            `const payload = JSON.parse(process.env.FORMAT_CASES);`,
+            `const detected = {};`,
+            `for (const [name, bytes] of Object.entries(payload)) { detected[name] = mod.detectBinaryFormat(Buffer.from(bytes)); }`,
+            `process.stdout.write(JSON.stringify(detected));`,
+        ].join("\n");
+        const result = await run(process.execPath, ["--input-type=module", "-e", script], {
+            env: envWith({ FORMAT_CASES: JSON.stringify(payload) }),
+        });
+        expect(result.code).toBe(0);
+        return JSON.parse(result.stdout) as Record<string, string | null>;
+    }
+
+    it("detects ELF, Mach-O and PE formats with their machine types", async () => {
+        const detected = await detectFormats({
+            elfX64: elfBuffer(),
+            elfArm: elfBuffer(0xb7),
+            machoArm: machoBuffer(),
+            machoX64: machoBuffer(0x01000007),
+            peX64: peBuffer(),
+            peArm: peBuffer(0xaa64),
+            peX86: peBuffer(0x014c),
+            text: Buffer.from("not a binary at all, just text padding........"),
+            empty: Buffer.alloc(0),
+        });
+        expect(detected).toEqual({
+            elfX64: "elf-x86-64",
+            elfArm: "elf-aarch64",
+            machoArm: "mach-o-arm64",
+            machoX64: "mach-o-x86-64",
+            peX64: "pe32plus-x64",
+            peArm: "pe32plus-arm64",
+            peX86: "pe-x86",
+            text: null,
+            empty: null,
+        });
+    });
+
+    it("maps each platform to exactly one expected server binary format", async () => {
+        const script = [
+            `const mod = await import(${JSON.stringify(pathToFileURL(configPath).href)});`,
+            `process.stdout.write(JSON.stringify({ linux: mod.expectedBinaryFormat("linux"), mac: mod.expectedBinaryFormat("mac"), win: mod.expectedBinaryFormat("win"), winNames: mod.serverBinaryNames("win"), linuxNames: mod.serverBinaryNames("linux") }));`,
+        ].join("\n");
+        const result = await run(process.execPath, ["--input-type=module", "-e", script], {
+            env: envWith({}),
+        });
+        expect(result.code).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual({
+            linux: "elf-x86-64",
+            mac: "mach-o-arm64",
+            win: "pe32plus-x64",
+            winNames: ["poph.exe", "poph-extractor.exe"],
+            linuxNames: ["poph", "poph-extractor"],
+        });
+    });
+});
+
+describe("server-bin-check.mjs", () => {
+    it("accepts binaries matching the build platform for linux, mac and win", async () => {
+        const cases: Array<{ platform: string; buffer: Buffer; format: string }> = [
+            { platform: "linux", buffer: elfBuffer(), format: "elf-x86-64" },
+            { platform: "mac", buffer: machoBuffer(), format: "mach-o-arm64" },
+            { platform: "win", buffer: peBuffer(), format: "pe32plus-x64" },
+        ];
+        for (const entry of cases) {
+            const dir = await tempDir(`server-bin-${entry.platform}`);
+            await writeServerBin(dir, {
+                [serverBinName("poph", entry.platform)]: entry.buffer,
+                [serverBinName("poph-extractor", entry.platform)]: entry.buffer,
+            });
+            const result = await run(process.execPath, [serverBinCheckPath, dir, entry.platform]);
+            expect(result.code).toBe(0);
+            expect(result.stdout).toContain(`format=${entry.format}`);
+            expect(result.stdout).toContain(serverBinName("poph", entry.platform));
+            expect(result.stdout).toContain(serverBinName("poph-extractor", entry.platform));
+        }
+    });
+
+    it("rejects binaries from another platform or architecture", async () => {
+        const elfDir = await tempDir("server-bin-elf-for-mac");
+        await writeServerBin(elfDir, { poph: elfBuffer(), "poph-extractor": elfBuffer() });
+        const elfForMac = await run(process.execPath, [serverBinCheckPath, elfDir, "mac"]);
+        expect(elfForMac.code).toBe(1);
+        expect(elfForMac.stderr).toContain("expected mach-o-arm64, found elf-x86-64");
+
+        const armDir = await tempDir("server-bin-arm-elf");
+        await writeServerBin(armDir, { poph: elfBuffer(0xb7), "poph-extractor": elfBuffer(0xb7) });
+        const armElf = await run(process.execPath, [serverBinCheckPath, armDir, "linux"]);
+        expect(armElf.code).toBe(1);
+        expect(armElf.stderr).toContain("expected elf-x86-64, found elf-aarch64");
+
+        const peDir = await tempDir("server-bin-pe-arm");
+        await writeServerBin(peDir, { "poph.exe": peBuffer(0xaa64), "poph-extractor.exe": peBuffer(0xaa64) });
+        const peArm = await run(process.execPath, [serverBinCheckPath, peDir, "win"]);
+        expect(peArm.code).toBe(1);
+        expect(peArm.stderr).toContain("expected pe32plus-x64, found pe32plus-arm64");
+
+        const textDir = await tempDir("server-bin-text");
+        const text = Buffer.from("plain text, not a binary........................");
+        await writeServerBin(textDir, { poph: text, "poph-extractor": text });
+        const textResult = await run(process.execPath, [serverBinCheckPath, textDir, "linux"]);
+        expect(textResult.code).toBe(1);
+        expect(textResult.stderr).toContain("found unknown");
+    });
+
+    it("rejects a directory missing either binary", async () => {
+        const dir = await tempDir("server-bin-missing-extractor");
+        await writeServerBin(dir, { poph: elfBuffer() });
+        const result = await run(process.execPath, [serverBinCheckPath, dir, "linux"]);
+        expect(result.code).toBe(1);
+        expect(result.stderr).toContain("server binary not found");
+        expect(result.stderr).toContain("poph-extractor");
+        const noArgs = await run(process.execPath, [serverBinCheckPath]);
+        expect(noArgs.code).toBe(1);
+        expect(noArgs.stderr).toContain("usage: server-bin-check.mjs");
+    });
+});
+
+describe("server binaries in the builder configuration", () => {
+    it("copies server binaries to server/ for local profiles", async () => {
+        const dir = await tempDir("config-server-bin");
+        await writeServerBin(dir, { poph: elfBuffer(), "poph-extractor": elfBuffer() });
+        const { result, config } = await loadBuilderConfig({
+            POP_DESKTOP_PRODUCT: popHarnessDir,
+            POP_DESKTOP_SERVER_BIN: dir,
+            POP_DESKTOP_SERVER_PLATFORM: "linux",
+        });
+        expect(result.code).toBe(0);
+        expect(config?.extraResources.slice(-2)).toEqual([
+            { from: path.join(dir, "poph"), to: "server/poph" },
+            { from: path.join(dir, "poph-extractor"), to: "server/poph-extractor" },
+        ]);
+    });
+
+    it("refuses server binaries for profiles without server.local", async () => {
+        const dir = await tempDir("config-server-bin-fixed");
+        await writeServerBin(dir, { poph: elfBuffer(), "poph-extractor": elfBuffer() });
+        const { result, config } = await loadBuilderConfig({
+            POP_DESKTOP_PRODUCT: testFixedDir,
+            POP_DESKTOP_SERVER_BIN: dir,
+            POP_DESKTOP_SERVER_PLATFORM: "linux",
+        });
+        expect(result.code).not.toBe(0);
+        expect(result.stderr).toContain("--server-bin is refused");
+        expect(config).toBeNull();
+    });
+
+    it("rejects server binaries that do not match the build platform", async () => {
+        const dir = await tempDir("config-server-bin-wrong-format");
+        await writeServerBin(dir, { poph: machoBuffer(), "poph-extractor": machoBuffer() });
+        const { result, config } = await loadBuilderConfig({
+            POP_DESKTOP_PRODUCT: popHarnessDir,
+            POP_DESKTOP_SERVER_BIN: dir,
+            POP_DESKTOP_SERVER_PLATFORM: "linux",
+        });
+        expect(result.code).not.toBe(0);
+        expect(result.stderr).toContain("expected elf-x86-64, found mach-o-arm64");
+        expect(config).toBeNull();
+    });
+});
+
 describe("build.sh", () => {
     function hostPlatform(): string {
         if (process.platform === "linux") {
@@ -899,6 +1112,8 @@ describe("build.sh", () => {
         expect(help.stdout).toContain("refused unless --dir or --allow-cross");
         expect(help.stdout).toContain("Nothing is published");
         expect(help.stdout).toContain("AppImage");
+        expect(help.stdout).toContain("--server-bin");
+        expect(help.stdout).toContain("server.local = true");
     });
 
     it("refuses a foreign target without --dir or --allow-cross", async () => {
@@ -934,6 +1149,107 @@ describe("build.sh", () => {
         );
         expect(twoTargets.code).toBe(2);
         expect(twoTargets.stderr).toContain("only one target may be selected");
+    });
+
+    it("requires --server-bin for a profile with server.local = true", async () => {
+        const result = await run(
+            "bash",
+            [buildScriptPath, "--product", "desktop/products/pop-harness", `--${hostPlatform()}`, "--dir"],
+            { cwd: repoRoot, env: envWith({}) },
+        );
+        expect(result.code).toBe(2);
+        expect(result.stderr).toContain("--server-bin <dir> is required when the profile has server.local = true");
+        expect(result.stdout).not.toContain("build:app");
+    });
+
+    it("refuses --server-bin for a profile without server.local", async () => {
+        const dir = await tempDir("build-server-bin-refused");
+        const result = await run(
+            "bash",
+            [
+                buildScriptPath,
+                "--product",
+                "desktop/products/test-fixed",
+                `--${hostPlatform()}`,
+                "--dir",
+                "--server-bin",
+                dir,
+            ],
+            { cwd: repoRoot, env: envWith({}) },
+        );
+        expect(result.code).toBe(2);
+        expect(result.stderr).toContain("--server-bin is refused for profiles without server.local = true");
+        expect(result.stdout).not.toContain("build:app");
+    });
+
+    it("rejects a missing --server-bin directory before building", async () => {
+        const missingDir = path.join(await tempDir("build-server-bin-missing-parent"), "no-such-dir");
+        const result = await run(
+            "bash",
+            [
+                buildScriptPath,
+                "--product",
+                "desktop/products/pop-harness",
+                `--${hostPlatform()}`,
+                "--dir",
+                "--server-bin",
+                missingDir,
+            ],
+            { cwd: repoRoot, env: envWith({}) },
+        );
+        expect(result.code).toBe(2);
+        expect(result.stderr).toContain("server-bin directory not found");
+        expect(result.stdout).not.toContain("build:app");
+    });
+
+    it("rejects server binaries that do not match the build platform before building", async () => {
+        const platform = hostPlatform();
+        const dir = await tempDir("build-server-bin-wrong-format");
+        const text = Buffer.from("plain text, not a binary........................");
+        await writeServerBin(dir, {
+            [serverBinName("poph", platform)]: text,
+            [serverBinName("poph-extractor", platform)]: text,
+        });
+        const result = await run(
+            "bash",
+            [
+                buildScriptPath,
+                "--product",
+                "desktop/products/pop-harness",
+                `--${platform}`,
+                "--dir",
+                "--server-bin",
+                dir,
+            ],
+            { cwd: repoRoot, env: envWith({}) },
+        );
+        expect(result.code).toBe(1);
+        expect(result.stderr).toContain("server binary format mismatch");
+        expect(result.stdout).not.toContain("build:app");
+    });
+
+    it("rejects an incomplete --server-bin directory before building", async () => {
+        const platform = hostPlatform();
+        const dir = await tempDir("build-server-bin-incomplete");
+        const buffer = platform === "linux" ? elfBuffer() : platform === "mac" ? machoBuffer() : peBuffer();
+        await writeServerBin(dir, { [serverBinName("poph", platform)]: buffer });
+        const result = await run(
+            "bash",
+            [
+                buildScriptPath,
+                "--product",
+                "desktop/products/pop-harness",
+                `--${platform}`,
+                "--dir",
+                "--server-bin",
+                dir,
+            ],
+            { cwd: repoRoot, env: envWith({}) },
+        );
+        expect(result.code).toBe(1);
+        expect(result.stderr).toContain("server binary not found");
+        expect(result.stderr).toContain("poph-extractor");
+        expect(result.stdout).not.toContain("build:app");
     });
 
     it("rejects an invalid profile before building", async () => {

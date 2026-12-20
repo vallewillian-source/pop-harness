@@ -3,7 +3,7 @@ set -euo pipefail
 
 usage() {
     cat <<'EOF'
-Usage: build.sh --product <dir> [--linux|--mac|--win] [--dir] [--allow-cross] [--output <dir>]
+Usage: build.sh --product <dir> [--linux|--mac|--win] [--dir] [--allow-cross] [--output <dir>] [--server-bin <dir>]
 
 Packages the desktop app for one product profile with electron-builder.
 
@@ -15,6 +15,9 @@ Options:
   --dir             Build an unpacked application directory instead of installers.
   --allow-cross     Allow a target that does not match the host platform.
   --output <dir>    Output directory (default: desktop/release/<product id>).
+  --server-bin <dir> Directory with poph and poph-extractor binaries for the build
+                    platform. Required when the profile has server.local = true and
+                    refused otherwise. The binaries are copied to resources/server/.
   -h, --help        Show this help.
 
 The target defaults to the host platform. Building for a platform other than the
@@ -29,6 +32,12 @@ contain no sandbox bypass and removes the AppImage when the check fails.
 Signing and notarization read only from the environment and are never printed:
 CSC_LINK or WIN_CSC_LINK and CSC_KEY_PASSWORD for signing; APPLE_TEAM_ID,
 APPLE_ID and APPLE_APP_SPECIFIC_PASSWORD for macOS notarization.
+
+Server binaries are verified against the build platform before anything is built:
+ELF x86-64 for Linux, Mach-O arm64 for macOS and PE32+ x64 for Windows. Their
+sha256 sums are printed. Profiles with server.local = true build only the narrowed
+targets (Linux x64, macOS arm64, Windows x64) and are ad-hoc signed on macOS when
+CSC_LINK is not set.
 EOF
 }
 
@@ -39,12 +48,42 @@ die() {
 
 desktop="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+stamp=""
+server_staging=""
+
+cleanup() {
+    if [ -n "$stamp" ]; then
+        rm -f "$stamp"
+    fi
+    if [ -n "$server_staging" ]; then
+        rm -rf "$server_staging"
+    fi
+}
+trap cleanup EXIT
+
+file_size() {
+    if stat -c %s "$1" >/dev/null 2>&1; then
+        stat -c %s "$1"
+    else
+        stat -f %z "$1"
+    fi
+}
+
+sha256_of() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | cut -d' ' -f1
+    else
+        shasum -a 256 "$1" | cut -d' ' -f1
+    fi
+}
+
 product_arg=""
 target=""
 target_set=0
 unpacked=0
 allow_cross=0
 output_arg=""
+server_bin_arg=""
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -56,6 +95,11 @@ while [ "$#" -gt 0 ]; do
         --output)
             [ "$#" -ge 2 ] || die "--output requires a directory"
             output_arg="$2"
+            shift 2
+            ;;
+        --server-bin)
+            [ "$#" -ge 2 ] || die "--server-bin requires a directory"
+            server_bin_arg="$2"
             shift 2
             ;;
         --linux|--mac|--win)
@@ -120,6 +164,39 @@ node "$desktop/scripts/product-check.mjs" "$product"
 
 profile_id="$(node -e 'const fs = require("node:fs"); process.stdout.write(JSON.parse(fs.readFileSync(process.argv[1], "utf8")).id)' "$product/product.json")"
 profile_executable="$(node -e 'const fs = require("node:fs"); process.stdout.write(JSON.parse(fs.readFileSync(process.argv[1], "utf8")).executableName)' "$product/product.json")"
+profile_local="$(node -e 'const fs = require("node:fs"); const profile = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); process.stdout.write(String(profile.server && profile.server.mode === "prompt" && profile.server.local === true))' "$product/product.json")"
+
+server_bin=""
+if [ "$profile_local" = "true" ]; then
+    [ -n "$server_bin_arg" ] || die "--server-bin <dir> is required when the profile has server.local = true"
+elif [ -n "$server_bin_arg" ]; then
+    die "--server-bin is refused for profiles without server.local = true"
+fi
+
+if [ -n "$server_bin_arg" ]; then
+    if [ -d "$server_bin_arg" ]; then
+        server_bin="$(cd "$server_bin_arg" && pwd)"
+    elif [ -d "$desktop/$server_bin_arg" ]; then
+        server_bin="$(cd "$desktop/$server_bin_arg" && pwd)"
+    else
+        die "server-bin directory not found: $server_bin_arg"
+    fi
+    node "$desktop/scripts/server-bin-check.mjs" "$server_bin" "$target"
+    server_staging="$(mktemp -d "$desktop/build/server-bin.XXXXXX")"
+    case "$target" in
+        win) server_suffix=".exe" ;;
+        *) server_suffix="" ;;
+    esac
+    for server_name in "poph$server_suffix" "poph-extractor$server_suffix"; do
+        cp "$server_bin/$server_name" "$server_staging/$server_name"
+        if [ "$target" != "win" ]; then
+            chmod 755 "$server_staging/$server_name"
+        fi
+        printf 'server-binary %s size=%s sha256=%s\n' "$server_name" "$(file_size "$server_staging/$server_name")" "$(sha256_of "$server_staging/$server_name")"
+    done
+    export POP_DESKTOP_SERVER_BIN="$server_staging"
+    export POP_DESKTOP_SERVER_PLATFORM="$target"
+fi
 
 if [ -n "$output_arg" ]; then
     case "$output_arg" in
@@ -150,7 +227,6 @@ if [ "$unpacked" -eq 1 ]; then
 fi
 
 stamp="$(mktemp)"
-trap 'rm -f "$stamp"' EXIT
 
 (
     cd "$desktop"
@@ -204,22 +280,6 @@ if [ "$target" = "linux" ] && [ "$unpacked" -ne 1 ]; then
         exit 1
     fi
 fi
-
-file_size() {
-    if stat -c %s "$1" >/dev/null 2>&1; then
-        stat -c %s "$1"
-    else
-        stat -f %z "$1"
-    fi
-}
-
-sha256_of() {
-    if command -v sha256sum >/dev/null 2>&1; then
-        sha256sum "$1" | cut -d' ' -f1
-    else
-        shasum -a 256 "$1" | cut -d' ' -f1
-    fi
-}
 
 printf 'output=%s\n' "$output"
 if [ -d "$output" ]; then
