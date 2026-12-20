@@ -17,6 +17,11 @@ pub struct ServeArgs {
         help = "Prints the address and exits (useful for test scripts)"
     )]
     pub address_only: bool,
+    #[arg(
+        long = "stop-on-stdin-eof",
+        help = "Stops gracefully when standard input reaches end-of-file or errors"
+    )]
+    pub stop_on_stdin_eof: bool,
 }
 
 #[derive(Debug, Args)]
@@ -166,8 +171,57 @@ pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: Serve
         }
         tracing::info!(target: "poph::server", %address, "server is up");
 
-        let desligamento = async {
-            let _ = tokio::signal::ctrl_c().await;
+        let stop_on_stdin_eof = args.stop_on_stdin_eof;
+        let desligamento = async move {
+            #[cfg(unix)]
+            let mut terminate =
+                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
+            #[cfg(unix)]
+            let terminate_future = async {
+                match terminate.as_mut() {
+                    Some(signal) => {
+                        signal.recv().await;
+                    }
+                    None => {
+                        std::future::pending::<()>().await;
+                    }
+                }
+            };
+            #[cfg(not(unix))]
+            let terminate_future = std::future::pending::<()>();
+            let mut stdin_receiver = None;
+            if stop_on_stdin_eof {
+                let (sender, receiver) = tokio::sync::oneshot::channel::<()>();
+                stdin_receiver = Some(receiver);
+                std::thread::spawn(move || {
+                    use std::io::Read as _;
+                    let mut stdin = std::io::stdin().lock();
+                    let mut buffer = [0u8; 1024];
+                    loop {
+                        match stdin.read(&mut buffer) {
+                            Ok(0) => break,
+                            Ok(_) => {}
+                            Err(_) => break,
+                        }
+                    }
+                    let _ = sender.send(());
+                });
+            }
+            let stdin_future = async move {
+                match stdin_receiver {
+                    Some(receiver) => {
+                        let _ = receiver.await;
+                    }
+                    None => {
+                        std::future::pending::<()>().await;
+                    }
+                }
+            };
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = terminate_future => {}
+                _ = stdin_future => {}
+            }
             println!("\nthe server is shutting down…");
         };
         match poph_server::serve_at(listener, state, desligamento).await {
