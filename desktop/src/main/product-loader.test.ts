@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
     loadProductProfile,
+    parsePopServerDataArg,
     parsePopUserDataArg,
     resolveProductPath,
 } from "./product-loader.js";
@@ -186,5 +187,28 @@ describe("parsePopUserDataArg", () => {
         expect(parsePopUserDataArg(["app"])).toBeNull();
         expect(parsePopUserDataArg(["app", "--pop-user-data="])).toBeNull();
         expect(parsePopUserDataArg(["app", "--pop-user-data", "--flag"])).toBeNull();
+    });
+});
+
+describe("parsePopServerDataArg", () => {
+    it("reads --pop-server-data=<dir>", () => {
+        expect(parsePopServerDataArg(["app", "--pop-server-data=/tmp/server-a", "--other"])).toBe("/tmp/server-a");
+    });
+
+    it("reads --pop-server-data <dir> next to --pop-user-data", () => {
+        const argv = ["app", "--pop-user-data=/tmp/profile-a", "--pop-server-data", "/tmp/server-b"];
+        expect(parsePopServerDataArg(argv)).toBe("/tmp/server-b");
+        expect(parsePopUserDataArg(argv)).toBe("/tmp/profile-a");
+    });
+
+    it("does not match --pop-user-data as a server-data flag", () => {
+        expect(parsePopServerDataArg(["app", "--pop-user-data=/tmp/profile-a"])).toBeNull();
+    });
+
+    it("returns null when absent, empty or missing a value", () => {
+        expect(parsePopServerDataArg(["app"])).toBeNull();
+        expect(parsePopServerDataArg(["app", "--pop-server-data="])).toBeNull();
+        expect(parsePopServerDataArg(["app", "--pop-server-data", "--flag"])).toBeNull();
+        expect(parsePopServerDataArg(["app", "--pop-server-data", "  "])).toBeNull();
     });
 });
