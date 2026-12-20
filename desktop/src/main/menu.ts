@@ -12,8 +12,10 @@ export type MenuItemSpec = {
 
 export type MenuOptions = {
     serverMode: ProductServerConfig["mode"];
+    serverLocal?: boolean;
     platform: NodeJS.Platform;
     onChangeServer: () => void;
+    onOpenLocalServer?: () => void;
 };
 
 export function buildMenuTemplate(options: MenuOptions): MenuItemSpec[] {
@@ -39,15 +41,23 @@ export function buildMenuTemplate(options: MenuOptions): MenuItemSpec[] {
         ],
     });
     if (options.serverMode === "prompt") {
+        const submenu: MenuItemSpec[] = [
+            {
+                id: "change-server",
+                label: MENU_LABELS.changeServer,
+                click: options.onChangeServer,
+            },
+        ];
+        if (options.serverLocal === true) {
+            submenu.push({
+                id: "local-server",
+                label: MENU_LABELS.localServer,
+                click: options.onOpenLocalServer,
+            });
+        }
         items.push({
             label: "Server",
-            submenu: [
-                {
-                    id: "change-server",
-                    label: MENU_LABELS.changeServer,
-                    click: options.onChangeServer,
-                },
-            ],
+            submenu,
         });
     }
     items.push({

@@ -6,12 +6,14 @@ import {
     nativeTheme,
     net,
     protocol,
+    safeStorage,
     screen,
     session,
     shell,
 } from "electron";
 import { join } from "node:path";
 import { APP_ORIGIN, APP_SCHEME } from "./constants.js";
+import { register as registerConsoleHostSession } from "./console-host-session.js";
 import { createElectronNotificationFactory, createElectronWindowFactory } from "./electron-adapter.js";
 import { GuardInstaller, installSessionGuards, type PermissionSession } from "./guard-wiring.js";
 import type { GuardContext } from "./guards.js";
@@ -26,7 +28,10 @@ import {
     resolveFakeNotifierLogPath,
     resolveNotificationIcon,
 } from "./notifications.js";
-import { parsePopUserDataArg, loadProductProfile } from "./product-loader.js";
+import { LocalServerController } from "./local-server/controller.js";
+import { resolveServerPaths } from "./local-server/paths.js";
+import type { SafeStorageAdapter } from "./local-server/secrets.js";
+import { parsePopServerDataArg, parsePopUserDataArg, loadProductProfile } from "./product-loader.js";
 import { createAppProtocolHandler } from "./protocol-app.js";
 import { probeServer, type ProbeFetch } from "./probe.js";
 import { SettingsStore } from "./settings-store.js";
@@ -88,6 +93,8 @@ async function main(): Promise<void> {
     let controller: ShellController | null = null;
     let windowManager: WindowManager | null = null;
     let store: SettingsStore | null = null;
+    let localController: LocalServerController | null = null;
+    let quitInProgress = false;
 
     const guardInstaller = new GuardInstaller({
         getContext: () => (controller === null ? EMPTY_CONTEXT : controller.guardContext()),
@@ -127,9 +134,16 @@ async function main(): Promise<void> {
         }
         reopenWindow();
     });
-    app.on("before-quit", () => {
+    app.on("before-quit", (event) => {
         controller?.dispose();
         void session.defaultSession.cookies.flushStore().catch(() => undefined);
+        if (!quitInProgress && localController !== null && localController.isActive()) {
+            quitInProgress = true;
+            event.preventDefault();
+            void localController.stopForQuit().finally(() => {
+                app.quit();
+            });
+        }
     });
     app.on("window-all-closed", () => {
         if (process.platform !== "darwin") {
@@ -148,6 +162,36 @@ async function main(): Promise<void> {
     protocol.handle(APP_SCHEME, (request) => appProtocolHandler(request));
 
     const locale = resolveLocale(app.getLocale());
+    const serverPaths = resolveServerPaths({
+        platform: process.platform,
+        homeDir: app.getPath("home"),
+        env: process.env,
+        overrideDir: parsePopServerDataArg(argv),
+    });
+    const safeStorageAdapter: SafeStorageAdapter = {
+        isEncryptionAvailable: () => safeStorage.isEncryptionAvailable(),
+        getSelectedStorageBackend: () => {
+            try {
+                return safeStorage.getSelectedStorageBackend();
+            } catch {
+                return "unknown";
+            }
+        },
+        encryptString: (plainText) => safeStorage.encryptString(plainText),
+        decryptString: (encrypted) => safeStorage.decryptString(encrypted),
+    };
+    const local = new LocalServerController({
+        paths: serverPaths,
+        store,
+        platform: process.platform,
+        parentEnv: process.env,
+        safeStorage: safeStorageAdapter,
+        isPackaged: app.isPackaged,
+        resourcesPath: process.resourcesPath,
+        openPath: (folder) => shell.openPath(folder),
+        defaultLocale: locale,
+    });
+    localController = local;
     const logoDataUrl = loadProfileLogo(product.profileDir);
     session.defaultSession.setUserAgent(
         buildUserAgent(session.defaultSession.getUserAgent(), app.getVersion(), product.profile.id),
@@ -184,6 +228,13 @@ async function main(): Promise<void> {
         store,
         surface: manager,
         probe: (origin) => probeServer(origin, { fetch: electronFetch }),
+        local: {
+            configured: () => local.configured(),
+            isActive: () => local.isActive(),
+            localOrigin: () => local.localOrigin(),
+            start: () => local.start(),
+            stop: () => local.stop(),
+        },
         appOrigin: APP_ORIGIN,
     });
     controller = shellController;
@@ -195,8 +246,10 @@ async function main(): Promise<void> {
     });
     installMenu(Menu as unknown as MenuTarget, {
         serverMode: product.profile.server.mode,
+        serverLocal: product.profile.server.mode === "prompt" && product.profile.server.local === true,
         platform: process.platform,
-        onChangeServer: () => shellController.openConnectFromMenu(),
+        onChangeServer: () => shellController.openChangeServerFromMenu(),
+        onOpenLocalServer: () => shellController.openLocalFromMenu(),
     });
     registerIpcHandlers(ipcMain, {
         getServerState: () => shellController.getServerState(),
@@ -205,7 +258,20 @@ async function main(): Promise<void> {
         cancel: (action) => shellController.cancel(action),
         retry: () => shellController.retry(),
         localeValue: () => shellController.localeValue(),
+        getLocalState: () => local.getState(),
+        checkLocal: () => local.check(),
+        runLocalStep: (step) => local.runStep(step),
+        cancelLocal: () => local.cancel(),
+        getLocalSettings: () => local.getSettings(),
+        setLocalSettings: (update) => local.setSettings(update),
+        startLocal: () => local.start(),
+        stopLocal: () => local.stop(),
+        restartLocal: () => local.restart(),
+        revealLocalToken: () => local.revealToken(),
+        openLocalFolder: (kind) => local.openFolder(kind),
+        choose: (choice) => shellController.choose(choice),
     });
+    registerConsoleHostSession(ipcMain, () => local.managedSession());
     const fakeNotifierPath = resolveFakeNotifierLogPath({
         env: process.env,
         isPackaged: app.isPackaged,

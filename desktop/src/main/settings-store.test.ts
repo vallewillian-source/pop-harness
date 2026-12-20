@@ -275,3 +275,32 @@ describe("SettingsStore", () => {
         expect(() => store.save(validSettings)).toThrow();
     });
 });
+
+describe("SettingsStore.setServerKind", () => {
+    it("switches to local and clears the saved remote server", () => {
+        const store = new SettingsStore(join(makeTempDir(), "settings.json"));
+        store.setServer("http://127.0.0.1:43123");
+        const local = store.setServerKind("local");
+        expect(local.server).toBeNull();
+        expect(local.serverKind).toBe("local");
+        expect(store.load()).toEqual(local);
+        const cleared = store.setServerKind(null);
+        expect(cleared.server).toBeNull();
+        expect(cleared.serverKind).toBeNull();
+    });
+
+    it("keeps a remote server when switching back to remote", () => {
+        const store = new SettingsStore(join(makeTempDir(), "settings.json"));
+        store.setServer("http://127.0.0.1:43123");
+        const remote = store.setServerKind("remote");
+        expect(remote.server).toBe("http://127.0.0.1:43123");
+        expect(remote.serverKind).toBe("remote");
+    });
+
+    it("leaves the kind empty when remote is chosen without a saved server", () => {
+        const store = new SettingsStore(join(makeTempDir(), "settings.json"));
+        const remote = store.setServerKind("remote");
+        expect(remote.server).toBeNull();
+        expect(remote.serverKind).toBeNull();
+    });
+});

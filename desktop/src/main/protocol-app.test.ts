@@ -21,6 +21,8 @@ function makeFixture(): { root: string; outside: string } {
     mkdirSync(join(root, "assets"), { recursive: true });
     writeFileSync(join(root, "connect.html"), "<!doctype html><title>connect</title>", "utf8");
     writeFileSync(join(root, "offline.html"), "<!doctype html><title>offline</title>", "utf8");
+    writeFileSync(join(root, "setup.html"), "<!doctype html><title>setup</title>", "utf8");
+    writeFileSync(join(root, "local-server.html"), "<!doctype html><title>local</title>", "utf8");
     writeFileSync(join(root, "assets", "app.js"), "console.log('ok');", "utf8");
     writeFileSync(join(root, "assets", "styles.css"), "body{}", "utf8");
     writeFileSync(join(root, "data.json"), '{"ok":true}', "utf8");
@@ -157,6 +159,21 @@ describe("createAppProtocolHandler", () => {
         const response = await handler(fakeRequest("app://local/offline.html"));
         expect(response.status).toBe(200);
         expect(await response.text()).toContain("<title>offline</title>");
+    });
+
+    it("serves setup.html and local-server.html under the strict CSP", async () => {
+        const { root } = makeFixture();
+        const handler = createAppProtocolHandler(root);
+        for (const [page, title] of [
+            ["setup.html", "<title>setup</title>"],
+            ["local-server.html", "<title>local</title>"],
+        ]) {
+            const response = await handler(fakeRequest(`app://local/${page}`));
+            expect(response.status).toBe(200);
+            expect(await response.text()).toContain(title);
+            expect(response.headers.get("Content-Security-Policy")).toBe(APP_CONTENT_SECURITY_POLICY);
+            expect(response.headers.get("Cache-Control")).toBe("no-store");
+        }
     });
 
     it("returns 404 with CSP on path traversal and unknown files", async () => {

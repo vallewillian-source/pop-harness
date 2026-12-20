@@ -5,6 +5,8 @@ export const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`;
 export const APP_PAGE_FILES = {
     connect: "connect.html",
     offline: "offline.html",
+    setup: "setup.html",
+    localServer: "local-server.html",
 } as const;
 
 export type AppPage = keyof typeof APP_PAGE_FILES;
@@ -12,6 +14,8 @@ export type AppPage = keyof typeof APP_PAGE_FILES;
 export const APP_PAGE_URLS: Record<AppPage, string> = {
     connect: `${APP_ORIGIN}/${APP_PAGE_FILES.connect}`,
     offline: `${APP_ORIGIN}/${APP_PAGE_FILES.offline}`,
+    setup: `${APP_ORIGIN}/${APP_PAGE_FILES.setup}`,
+    localServer: `${APP_ORIGIN}/${APP_PAGE_FILES.localServer}`,
 };
 
 export const APP_CONTENT_SECURITY_POLICY =
@@ -32,6 +36,7 @@ export const USER_AGENT_TOKEN = "PopHarnessDesktop";
 
 export const MENU_LABELS = {
     changeServer: "Change server…",
+    localServer: "Local server…",
     toggleDeveloperTools: "Toggle Developer Tools",
 } as const;
 

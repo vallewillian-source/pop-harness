@@ -28,6 +28,7 @@ function serverState(overrides: Partial<ServerState> = {}): ServerState {
         canCancel: false,
         locale: "en-US",
         logoDataUrl: null,
+        local: { enabled: false, serverKind: null, origin: null },
         ...overrides,
     };
 }
@@ -39,7 +40,58 @@ function installBridge(state: ServerState) {
     const cancel = vi.fn(async (_action?: CancelAction): Promise<void> => undefined);
     const retry = vi.fn(async (): Promise<RetryResult> => ({ ok: true }));
     const locale = vi.fn(async (): Promise<Locale> => state.locale);
-    const bridge: DesktopBridge = { getServer, testServer, saveServer, cancel, retry, locale };
+    const localState = {
+        status: "stopped" as const,
+        port: null,
+        version: null,
+        lastError: null,
+        updatedAt: null,
+        completedSteps: [],
+    };
+    const localStep = {
+        step: "check" as const,
+        ok: false,
+        skipped: false,
+        cancelled: false,
+        output: "",
+        error: null,
+        state: localState,
+    };
+    const localStubs = {
+        localState: vi.fn(async () => localState),
+        localCheck: vi.fn(async () => localStep),
+        localRunStep: vi.fn(async () => localStep),
+        localCancel: vi.fn(async () => undefined),
+        localSettingsGet: vi.fn(async () => ({
+            startAtLogin: false,
+            keepRunning: false,
+            setup: {
+                organizationName: null,
+                departmentName: null,
+                defaultLocale: null,
+                llmUrlBase: null,
+                llmModel: null,
+                installModel: true,
+                hasLlmKey: false,
+            },
+        })),
+        localSettingsSet: vi.fn(async () => ({ ok: false as const, code: "invalid_settings" as const })),
+        localStart: vi.fn(async () => localState),
+        localStop: vi.fn(async () => localState),
+        localRestart: vi.fn(async () => localState),
+        localRevealToken: vi.fn(async () => ({ ok: false as const, code: "token_unavailable" as const })),
+        localOpenFolder: vi.fn(async () => ({ ok: false as const, code: "open_failed" as const })),
+        choose: vi.fn(async () => undefined),
+    };
+    const bridge: DesktopBridge = {
+        getServer,
+        testServer,
+        saveServer,
+        cancel,
+        retry,
+        locale,
+        ...localStubs,
+    };
     window.desktop = bridge;
     return { getServer, testServer, saveServer, cancel, retry, locale };
 }

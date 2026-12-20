@@ -18,6 +18,22 @@ const desktopBridge = {
     },
     retry: () => electron.ipcRenderer.invoke("desktop:retry"),
     locale: () => electron.ipcRenderer.invoke("desktop:locale"),
+    localState: () => electron.ipcRenderer.invoke("desktop:local-state"),
+    localCheck: () => electron.ipcRenderer.invoke("local-check"),
+    localRunStep: (step: string) => electron.ipcRenderer.invoke("local-run-step", step),
+    localCancel: async () => {
+        await electron.ipcRenderer.invoke("local-cancel");
+    },
+    localSettingsGet: () => electron.ipcRenderer.invoke("local-settings-get"),
+    localSettingsSet: (update: unknown) => electron.ipcRenderer.invoke("local-settings-set", update),
+    localStart: () => electron.ipcRenderer.invoke("local-start"),
+    localStop: () => electron.ipcRenderer.invoke("local-stop"),
+    localRestart: () => electron.ipcRenderer.invoke("local-restart"),
+    localRevealToken: () => electron.ipcRenderer.invoke("local-reveal-token"),
+    localOpenFolder: (kind: "data" | "logs") => electron.ipcRenderer.invoke("local-open-folder", kind),
+    choose: async (choice: "local" | "remote") => {
+        await electron.ipcRenderer.invoke("choose", choice);
+    },
 };
 
 electron.contextBridge.exposeInMainWorld("desktop", desktopBridge);

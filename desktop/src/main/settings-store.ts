@@ -308,6 +308,35 @@ export class SettingsStore {
         });
     }
 
+    setServerKind(serverKind: ServerKind): Settings {
+        const current = this.load();
+        if (serverKind === "local") {
+            return this.save({
+                ...current,
+                server: null,
+                serverKind: "local",
+            });
+        }
+        if (serverKind === "remote") {
+            if (current.server !== null) {
+                return this.save({
+                    ...current,
+                    serverKind: "remote",
+                });
+            }
+            return this.save({
+                ...current,
+                server: null,
+                serverKind: null,
+            });
+        }
+        return this.save({
+            ...current,
+            server: null,
+            serverKind: null,
+        });
+    }
+
     getFilePath(): string {
         return this.filePath;
     }

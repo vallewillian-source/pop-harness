@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
-import type { ProbeResult, ServerState } from "../shared/bridge.js";
+import type { LocalServerState, ProbeResult, ServerState } from "../shared/bridge.js";
 import type { ProductProfile } from "../shared/product.js";
 import type { AppPage } from "./constants.js";
 import {
     ShellController,
+    type LocalServerPort,
     type SettingsPort,
     type ShellSurface,
     type TimerApi,
 } from "./shell-controller.js";
-import { emptySettings, type Settings, type WindowState } from "./settings-store.js";
+import { emptySettings, type ServerKind, type Settings, type WindowState } from "./settings-store.js";
 
 const promptProfile: ProductProfile = {
     schema: 1,
@@ -19,6 +20,11 @@ const promptProfile: ProductProfile = {
     description: "POP Harness Console desktop app",
     linuxCategory: "Network",
     server: { mode: "prompt" },
+};
+
+const localProfile: ProductProfile = {
+    ...promptProfile,
+    server: { mode: "prompt", local: true },
 };
 
 const fixedProfile: ProductProfile = {
@@ -56,7 +62,23 @@ class FakeStore implements SettingsPort {
             throw new Error("write failed");
         }
         this.writes.push(server);
-        this.settings = { ...this.settings, server };
+        this.settings = { ...this.settings, server, serverKind: server === null ? null : "remote" };
+        return this.settings;
+    }
+
+    setServerKind(serverKind: ServerKind): Settings {
+        if (this.failOnWrite) {
+            throw new Error("write failed");
+        }
+        if (serverKind === "local") {
+            this.settings = { ...this.settings, server: null, serverKind: "local" };
+            return this.settings;
+        }
+        if (serverKind === "remote" && this.settings.server !== null) {
+            this.settings = { ...this.settings, serverKind: "remote" };
+            return this.settings;
+        }
+        this.settings = { ...this.settings, server: null, serverKind: null };
         return this.settings;
     }
 
@@ -127,6 +149,56 @@ class FakeTimer implements TimerApi {
 }
 
 const server = "http://127.0.0.1:43123";
+const managedOrigin = "http://127.0.0.1:7480";
+
+class FakeLocal implements LocalServerPort {
+    isConfigured = true;
+    active = false;
+    origin: string | null = managedOrigin;
+    startCalls = 0;
+    stopCalls = 0;
+    startStatus: LocalServerState["status"] = "running";
+    startPort: number | null = 7480;
+
+    configured(): boolean {
+        return this.isConfigured;
+    }
+
+    isActive(): boolean {
+        return this.active;
+    }
+
+    localOrigin(): string | null {
+        return this.origin;
+    }
+
+    async start(): Promise<LocalServerState> {
+        this.startCalls += 1;
+        this.active = this.startStatus === "running";
+        return {
+            status: this.startStatus,
+            port: this.startPort,
+            version: "0.3.0",
+            lastError: this.startStatus === "failed" ? "port in use" : null,
+            updatedAt: null,
+            completedSteps: ["check", "config", "migrate", "model", "token", "organization"],
+        };
+    }
+
+    async stop(): Promise<LocalServerState> {
+        this.stopCalls += 1;
+        this.active = false;
+        return {
+            status: "stopped",
+            port: this.startPort,
+            version: "0.3.0",
+            lastError: null,
+            updatedAt: null,
+            completedSteps: [],
+        };
+    }
+}
+
 const probeOk = (loginUrl = ""): ProbeResult => ({ ok: true, productName: "POP Harness", loginUrl });
 const probeFail = (code: "unreachable" | "timeout" | "not_harness" = "unreachable"): ProbeResult => ({ ok: false, code });
 
@@ -138,9 +210,15 @@ async function flush(): Promise<void> {
 function setup(options: {
     profile?: ProductProfile;
     savedServer?: string | null;
+    serverKind?: ServerKind;
+    local?: FakeLocal;
     probe?: (origin: string) => Promise<ProbeResult>;
 }) {
-    const store = new FakeStore({ ...emptySettings(), server: options.savedServer ?? null });
+    const store = new FakeStore({
+        ...emptySettings(),
+        server: options.savedServer ?? null,
+        serverKind: options.serverKind ?? (options.savedServer ? "remote" : null),
+    });
     const surface = new FakeSurface();
     const timer = new FakeTimer();
     const probed: string[] = [];
@@ -163,6 +241,7 @@ function setup(options: {
             probed.push(origin);
             return probe(origin);
         },
+        local: options.local,
         timer,
     });
     return { controller, store, surface, timer, probed };
@@ -182,6 +261,7 @@ describe("ShellController prompt mode", () => {
             canCancel: false,
             locale: "pt-BR",
             logoDataUrl: "data:image/png;base64,AAAA",
+            local: { enabled: false, serverKind: null, origin: null },
         });
         expect(controller.localeValue()).toBe("pt-BR");
         expect(controller.guardContext()).toEqual({
@@ -666,6 +746,266 @@ describe("ShellController prompt mode", () => {
         expect(timer.active()).toHaveLength(1);
         controller.dispose();
         expect(timer.active()).toHaveLength(0);
+    });
+});
+
+describe("ShellController local mode", () => {
+    it("shows the setup page on a clean local profile without starting the server", async () => {
+        const local = new FakeLocal();
+        const { controller, surface, probed, store } = setup({ profile: localProfile, local });
+        await controller.start();
+        expect(controller.getMode()).toBe("setup");
+        expect(surface.events).toEqual(["local:setup"]);
+        expect(probed).toEqual([]);
+        expect(local.startCalls).toBe(0);
+        expect(store.settings.serverKind).toBeNull();
+        const state = controller.getServerState();
+        expect(state.server).toBeNull();
+        expect(state.canCancel).toBe(false);
+        expect(state.local).toEqual({ enabled: true, serverKind: null, origin: managedOrigin });
+    });
+
+    it("still opens the connect page on a prompt profile without local", async () => {
+        const { controller, surface } = setup({ savedServer: null });
+        await controller.start();
+        expect(controller.getMode()).toBe("connect");
+        expect(surface.events).toEqual(["local:connect"]);
+        expect(controller.getServerState().local.enabled).toBe(false);
+    });
+
+    it("starts the local server, probes the managed origin and opens the Console", async () => {
+        const local = new FakeLocal();
+        const { controller, surface, probed } = setup({
+            profile: localProfile,
+            serverKind: "local",
+            local,
+            probe: async () => probeOk("https://auth.example.com/login"),
+        });
+        await controller.start();
+        expect(local.startCalls).toBe(1);
+        expect(probed).toEqual([managedOrigin]);
+        expect(controller.getMode()).toBe("remote");
+        expect(surface.events).toEqual([`remote:${managedOrigin}`]);
+        expect(controller.guardContext().serverOrigin).toBe(managedOrigin);
+        expect(controller.guardContext().loginOrigin).toBe("https://auth.example.com");
+        expect(controller.getServerState().local).toEqual({
+            enabled: true,
+            serverKind: "local",
+            origin: managedOrigin,
+        });
+    });
+
+    it("opens the setup wizard when a local kind is not configured yet", async () => {
+        const local = new FakeLocal();
+        local.isConfigured = false;
+        const { controller, surface, probed } = setup({
+            profile: localProfile,
+            serverKind: "local",
+            local,
+        });
+        await controller.start();
+        expect(controller.getMode()).toBe("setup");
+        expect(surface.events).toEqual(["local:setup"]);
+        expect(probed).toEqual([]);
+        expect(local.startCalls).toBe(0);
+    });
+
+    it("goes offline when the local server fails to start", async () => {
+        const local = new FakeLocal();
+        local.startStatus = "failed";
+        const { controller, surface, timer } = setup({
+            profile: localProfile,
+            serverKind: "local",
+            local,
+        });
+        await controller.start();
+        expect(controller.getMode()).toBe("offline");
+        expect(surface.events).toEqual(["local:offline"]);
+        expect(timer.active()).toHaveLength(1);
+        expect(controller.getServerState().local).toEqual({
+            enabled: true,
+            serverKind: "local",
+            origin: managedOrigin,
+        });
+    });
+
+    it("keeps a saved remote server untouched when the local profile opens it", async () => {
+        const local = new FakeLocal();
+        const { controller, surface, probed } = setup({
+            profile: localProfile,
+            savedServer: server,
+            local,
+        });
+        await controller.start();
+        expect(local.startCalls).toBe(0);
+        expect(probed).toEqual([server]);
+        expect(surface.events).toEqual([`remote:${server}`]);
+        expect(controller.getMode()).toBe("remote");
+    });
+
+    it("chooses local from the choice page: stores the kind and opens the wizard when not configured", async () => {
+        const local = new FakeLocal();
+        local.isConfigured = false;
+        const { controller, surface, store } = setup({ profile: localProfile, local });
+        await controller.start();
+        await controller.choose("local");
+        expect(store.settings.serverKind).toBe("local");
+        expect(store.settings.server).toBeNull();
+        expect(controller.getMode()).toBe("setup");
+        expect(surface.events).toEqual(["local:setup", "local:setup"]);
+        expect(local.startCalls).toBe(0);
+    });
+
+    it("chooses local and starts directly when the server is already configured", async () => {
+        const local = new FakeLocal();
+        const { controller, surface, store, probed } = setup({ profile: localProfile, local });
+        await controller.start();
+        await controller.choose("local");
+        expect(store.settings.serverKind).toBe("local");
+        expect(local.startCalls).toBe(1);
+        expect(probed).toEqual([managedOrigin]);
+        expect(surface.events.at(-1)).toBe(`remote:${managedOrigin}`);
+        expect(controller.getMode()).toBe("remote");
+    });
+
+    it("chooses remote: stops the local server, clears the local kind and opens connect", async () => {
+        const local = new FakeLocal();
+        const { controller, surface, store, timer } = setup({
+            profile: localProfile,
+            serverKind: "local",
+            local,
+        });
+        await controller.start();
+        expect(controller.getMode()).toBe("remote");
+        await controller.choose("remote");
+        expect(local.stopCalls).toBe(1);
+        expect(store.settings.serverKind).toBeNull();
+        expect(store.settings.server).toBeNull();
+        expect(controller.getMode()).toBe("connect");
+        expect(surface.events.at(-1)).toBe("local:connect");
+        expect(controller.getServerState().canCancel).toBe(false);
+        expect(controller.getServerState().local.serverKind).toBeNull();
+        expect(timer.active()).toHaveLength(0);
+    });
+
+    it("chooses remote while offline with a saved remote server and keeps cancel", async () => {
+        const saved = "https://remote.example.com";
+        const { controller, surface, store } = setup({
+            profile: localProfile,
+            savedServer: saved,
+            serverKind: "remote",
+            probe: async () => probeFail("unreachable"),
+        });
+        await controller.start();
+        await controller.choose("remote");
+        expect(store.settings.server).toBe(saved);
+        expect(controller.getMode()).toBe("connect");
+        expect(controller.getServerState().canCancel).toBe(true);
+        expect(surface.events.at(-1)).toBe("local:connect");
+    });
+
+    it("ignores local and remote choices in fixed profiles", async () => {
+        const local = new FakeLocal();
+        const { controller, surface, store } = setup({
+            profile: fixedProfile,
+            local,
+        });
+        await controller.start();
+        const before = [...surface.events];
+        await controller.choose("local");
+        await controller.choose("remote");
+        controller.openChangeServerFromMenu();
+        controller.openLocalFromMenu();
+        expect(surface.events).toEqual(before);
+        expect(local.startCalls).toBe(0);
+        expect(store.writes).toEqual([]);
+    });
+
+    it("opens the choice page from the menu and returns on back", async () => {
+        const { controller, surface } = setup({ profile: localProfile, savedServer: server });
+        await controller.start();
+        expect(controller.getMode()).toBe("remote");
+        controller.openChangeServerFromMenu();
+        expect(controller.getMode()).toBe("setup");
+        expect(surface.events.at(-1)).toBe("local:setup");
+        expect(controller.getServerState().canCancel).toBe(true);
+        controller.cancel("back");
+        expect(controller.getMode()).toBe("remote");
+        expect(surface.events.at(-1)).toBe(`remote:${server}`);
+        expect(controller.getServerState().canCancel).toBe(false);
+    });
+
+    it("keeps the connect page for Change server on non-local profiles", async () => {
+        const { controller, surface } = setup({ savedServer: server });
+        await controller.start();
+        controller.openChangeServerFromMenu();
+        expect(controller.getMode()).toBe("connect");
+        expect(surface.events.at(-1)).toBe("local:connect");
+    });
+
+    it("opens the local server page from the menu and returns to the Console", async () => {
+        const local = new FakeLocal();
+        const { controller, surface } = setup({
+            profile: localProfile,
+            serverKind: "local",
+            local,
+        });
+        await controller.start();
+        controller.openLocalFromMenu();
+        expect(controller.getMode()).toBe("local");
+        expect(surface.events.at(-1)).toBe("local:localServer");
+        expect(controller.getServerState().canCancel).toBe(true);
+        controller.resume();
+        expect(surface.events.at(-1)).toBe("local:localServer");
+        controller.cancel("back");
+        expect(controller.getMode()).toBe("remote");
+        expect(surface.events.at(-1)).toBe(`remote:${managedOrigin}`);
+    });
+
+    it("opens the local server page from the offline link and returns to offline", async () => {
+        const local = new FakeLocal();
+        local.startStatus = "failed";
+        const { controller, surface, timer } = setup({
+            profile: localProfile,
+            serverKind: "local",
+            local,
+        });
+        await controller.start();
+        expect(controller.getMode()).toBe("offline");
+        await controller.choose("local");
+        expect(controller.getMode()).toBe("local");
+        expect(surface.events.at(-1)).toBe("local:localServer");
+        expect(timer.active()).toHaveLength(0);
+        controller.cancel("back");
+        expect(controller.getMode()).toBe("offline");
+        expect(surface.events.at(-1)).toBe("local:offline");
+        expect(timer.active()).toHaveLength(1);
+    });
+
+    it("does not start the local server when the profile does not allow local", async () => {
+        const local = new FakeLocal();
+        const { controller, surface, store } = setup({ profile: promptProfile, local });
+        await controller.start();
+        await controller.choose("local");
+        expect(local.startCalls).toBe(0);
+        expect(store.settings.serverKind).toBeNull();
+        expect(controller.getMode()).toBe("connect");
+        expect(surface.events).toEqual(["local:connect"]);
+    });
+
+    it("surfaces the wizard when starting a local server without a configured port", async () => {
+        const local = new FakeLocal();
+        local.origin = null;
+        local.startStatus = "failed";
+        local.startPort = null;
+        const { controller, surface } = setup({
+            profile: localProfile,
+            serverKind: "local",
+            local,
+        });
+        await controller.start();
+        expect(controller.getMode()).toBe("setup");
+        expect(surface.events.at(-1)).toBe("local:setup");
     });
 });
 
