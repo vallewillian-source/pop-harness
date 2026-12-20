@@ -59,12 +59,13 @@ export type BridgeResponses = {
     locale: Locale;
 };
 
-export const CONSOLE_HOST_VERSION = 1;
+export const CONSOLE_HOST_VERSION = 2;
 
 export const CONSOLE_HOST_CHANNELS = {
     isSupported: "console-host:is-supported",
     notify: "console-host:notify",
     activate: "console-host:activate",
+    localSession: "console-host:local-session",
 } as const;
 
 export type ConsoleHostChannel = (typeof CONSOLE_HOST_CHANNELS)[keyof typeof CONSOLE_HOST_CHANNELS];
@@ -77,10 +78,15 @@ export type ConsoleHostNotification = {
     silent?: boolean;
 };
 
+export type ConsoleHostLocalSession = {
+    token: string;
+};
+
 export interface ConsoleHostBridge {
     readonly version: typeof CONSOLE_HOST_VERSION;
     isSupported(): Promise<boolean>;
     notify(input: ConsoleHostNotification): Promise<boolean>;
+    localSession(): Promise<ConsoleHostLocalSession | null>;
     onActivate(callback: (path: string) => void): () => void;
 }
 

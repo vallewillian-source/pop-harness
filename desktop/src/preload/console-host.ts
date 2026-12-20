@@ -12,11 +12,15 @@ type ConsoleHostElectronModule = {
 const consoleHostElectron = require("electron") as ConsoleHostElectronModule;
 
 const consoleHostBridge = Object.freeze({
-    version: 1,
+    version: 2,
     isSupported: (): Promise<boolean> =>
         consoleHostElectron.ipcRenderer.invoke("console-host:is-supported") as Promise<boolean>,
     notify: (input: unknown): Promise<boolean> =>
         consoleHostElectron.ipcRenderer.invoke("console-host:notify", input) as Promise<boolean>,
+    localSession: (): Promise<{ token: string } | null> =>
+        consoleHostElectron.ipcRenderer.invoke("console-host:local-session") as Promise<{
+            token: string;
+        } | null>,
     onActivate: (callback: (path: string) => void): (() => void) => {
         if (typeof callback !== "function") {
             throw new TypeError("onActivate requires a function");

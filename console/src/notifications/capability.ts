@@ -21,11 +21,16 @@ export type ConsoleHostNotification = {
     silent: boolean;
 };
 
+export type ConsoleHostLocalSession = {
+    token: string;
+};
+
 export type ConsoleHostBridge = {
-    readonly version: 1;
+    readonly version: 1 | 2;
     isSupported(): Promise<boolean>;
     notify(notification: ConsoleHostNotification): Promise<boolean>;
     onActivate(callback: (url: string) => void): () => void;
+    localSession?(): Promise<ConsoleHostLocalSession | null>;
 };
 
 declare global {

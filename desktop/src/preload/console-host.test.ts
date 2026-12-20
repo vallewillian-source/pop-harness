@@ -26,6 +26,9 @@ function loadPreload() {
                 if (channel === "console-host:notify") {
                     return Promise.resolve(true);
                 }
+                if (channel === "console-host:local-session") {
+                    return Promise.resolve({ token: "poph_local_test" });
+                }
                 return Promise.resolve(false);
             },
             on(channel: string, listener: (...args: unknown[]) => void) {
@@ -70,16 +73,24 @@ describe("console-host preload", () => {
         expect(source).toContain('require("electron")');
         expect(source).not.toContain("../shared/");
         expect(source).not.toContain("./bridge");
+        expect(source).not.toMatch(/ipcRenderer\.send\b/);
     });
 
-    it("exposes only window.consoleHost with the four version 1 members", () => {
+    it("exposes only window.consoleHost with the five version 2 members", () => {
         const { exposed } = loadPreload();
         expect([...exposed.keys()]).toEqual(["consoleHost"]);
         const api = exposed.get("consoleHost")!;
-        expect(Object.keys(api).sort()).toEqual(["isSupported", "notify", "onActivate", "version"]);
-        expect(api["version"]).toBe(1);
+        expect(Object.keys(api).sort()).toEqual([
+            "isSupported",
+            "localSession",
+            "notify",
+            "onActivate",
+            "version",
+        ]);
+        expect(api["version"]).toBe(2);
         expect(typeof api["isSupported"]).toBe("function");
         expect(typeof api["notify"]).toBe("function");
+        expect(typeof api["localSession"]).toBe("function");
         expect(typeof api["onActivate"]).toBe("function");
         expect(Object.isFrozen(api)).toBe(true);
     });
@@ -97,6 +108,15 @@ describe("console-host preload", () => {
         const payload = { title: "Hello", body: "World", tag: "conversation:1", url: "/inbox/1", silent: false };
         await expect((api["notify"] as (input: unknown) => Promise<boolean>)(payload)).resolves.toBe(true);
         expect(invocations).toEqual([{ channel: "console-host:notify", args: [payload] }]);
+    });
+
+    it("localSession invokes the local-session channel without arguments", async () => {
+        const { exposed, invocations } = loadPreload();
+        const api = exposed.get("consoleHost")!;
+        await expect((api["localSession"] as () => Promise<unknown>)()).resolves.toEqual({
+            token: "poph_local_test",
+        });
+        expect(invocations).toEqual([{ channel: "console-host:local-session", args: [] }]);
     });
 
     it("onActivate subscribes, filters paths and unsubscribes", () => {
