@@ -231,6 +231,7 @@ pub fn tool_call_body(id: i64, name: &str, arguments: Value) -> Value {
 }
 
 impl Scenario {
+    #[allow(dead_code)]
     pub async fn raw_mcp(
         &self,
         method: Method,
@@ -238,6 +239,23 @@ impl Scenario {
         query: Option<&str>,
         body: Option<Value>,
         origin: Option<&str>,
+    ) -> reqwest::Response {
+        let mut headers: Vec<(&str, &str)> = Vec::new();
+        if let Some(origin) = origin {
+            headers.push(("origin", origin));
+        }
+        self.raw_mcp_with(method, token, query, body, &headers)
+            .await
+    }
+
+    #[allow(dead_code)]
+    pub async fn raw_mcp_with(
+        &self,
+        method: Method,
+        token: Option<&str>,
+        query: Option<&str>,
+        body: Option<Value>,
+        extra_headers: &[(&str, &str)],
     ) -> reqwest::Response {
         let mut request = self.client.request(method, self.mcp_url(query));
         request = request
@@ -247,8 +265,8 @@ impl Scenario {
         if let Some(token) = token {
             request = request.bearer_auth(token);
         }
-        if let Some(origin) = origin {
-            request = request.header("origin", origin);
+        for (name, value) in extra_headers {
+            request = request.header(*name, *value);
         }
         if let Some(body) = body {
             if let Some(method) = body.get("method").and_then(Value::as_str) {

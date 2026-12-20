@@ -28,7 +28,7 @@ use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use rmcp::{ClientLifecycleMode, ClientServiceExt};
 use serde_json::{Map, Value, json};
-use tracing::Level as TracingLevel;
+use tracing_subscriber::prelude::*;
 
 const EXTERNAL_ISSUER: &str = "https://auth.example.test";
 const EXTERNAL_AUDIENCE: &str = "test-harness";
@@ -203,22 +203,32 @@ impl Signer {
     }
 
     fn token(&self, subject: &str, roles: &[&str]) -> String {
+        self.token_with_org(subject, roles, Some(EXTERNAL_TENANT))
+    }
+
+    fn token_without_org(&self, subject: &str, roles: &[&str]) -> String {
+        self.token_with_org(subject, roles, None)
+    }
+
+    fn token_with_org(&self, subject: &str, roles: &[&str], tenant: Option<&str>) -> String {
         let issued_at = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .expect("clock")
             .as_secs() as i64;
-        let claims = json!({
+        let mut claims = json!({
             "iss": EXTERNAL_ISSUER,
             "aud": [EXTERNAL_AUDIENCE],
             "sub": subject,
-            "org_id": EXTERNAL_TENANT,
             "roles": roles,
             "scope": [],
             "sid": "sid_01",
             "iat": issued_at,
             "nbf": issued_at - 30,
-            "exp": issued_at + 300,
+            "exp": issued_at + 320,
         });
+        if let Some(tenant) = tenant {
+            claims["org_id"] = json!(tenant);
+        }
         let mut header = Header::new(Algorithm::EdDSA);
         header.kid = Some(self.kid.clone());
         encode(&header, &claims, &self.key).expect("token")
@@ -262,7 +272,13 @@ impl ClientHandler for ConfirmClient {
         if let ElicitRequestParams::FormElicitationParams { message, .. } = request {
             self.seen.lock().expect("seen lock").push(message);
         }
-        Ok(ElicitResult::new(self.action.clone()))
+        match &self.action {
+            ElicitationAction::Accept => {
+                Ok(ElicitResult::new(ElicitationAction::Accept)
+                    .with_content(json!({"confirm": true})))
+            }
+            other => Ok(ElicitResult::new(other.clone())),
+        }
     }
 }
 
@@ -597,6 +613,27 @@ impl CaptureBuffer {
     }
 }
 
+fn capture_logs() -> CaptureBuffer {
+    static CAPTURE: std::sync::OnceLock<CaptureBuffer> = std::sync::OnceLock::new();
+    CAPTURE
+        .get_or_init(|| {
+            let buffer = CaptureBuffer::default();
+            let _ = tracing_subscriber::registry()
+                .with(tracing_subscriber::filter::LevelFilter::TRACE)
+                .with(
+                    tracing_subscriber::fmt::layer()
+                        .with_writer(buffer.clone())
+                        .with_ansi(false)
+                        .with_filter(tracing_subscriber::filter::filter_fn(
+                            poph_server::mcp::allow_log_event,
+                        )),
+                )
+                .try_init();
+            buffer
+        })
+        .clone()
+}
+
 struct CaptureWriter(Arc<Mutex<Vec<u8>>>);
 
 impl io::Write for CaptureWriter {
@@ -620,12 +657,7 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for CaptureBuffer {
 
 #[tokio::test]
 async fn audit_rows_use_mcp_via_hide_arguments_and_logs_hide_the_token() {
-    let capture = CaptureBuffer::default();
-    let _ = tracing_subscriber::fmt()
-        .with_writer(capture.clone())
-        .with_max_level(TracingLevel::TRACE)
-        .with_ansi(false)
-        .try_init();
+    let capture = capture_logs();
     let scenario = start_security_scenario("audit", |_, _| {}).await;
     let org = scenario.org("audit-org");
     scenario.enable_org(org, true, "[\"org\"]", ExternalActions::Off);
@@ -904,7 +936,10 @@ async fn tampered_and_forged_request_state_are_rejected_without_executing() {
     assert!(required.input_requests.is_some());
 
     let mut responses = BTreeMap::new();
-    responses.insert("confirm".to_string(), json!({"action": "accept"}));
+    responses.insert(
+        "confirm".to_string(),
+        json!({"action": "accept", "content": {"confirm": true}}),
+    );
     let mut tampered = state.clone();
     if let Some(last) = tampered.pop() {
         let replacement = if last == 'A' { 'B' } else { 'A' };
@@ -962,9 +997,9 @@ async fn tampered_and_forged_request_state_are_rejected_without_executing() {
     let accepted = client
         .call_tool_once(
             CallToolRequestParams::new("test_external")
-                .with_arguments(args)
-                .with_request_state(state)
-                .with_input_responses(responses),
+                .with_arguments(args.clone())
+                .with_request_state(state.clone())
+                .with_input_responses(responses.clone()),
         )
         .await
         .expect("valid state response");
@@ -972,10 +1007,37 @@ async fn tampered_and_forged_request_state_are_rejected_without_executing() {
         panic!("expected complete");
     };
     assert_eq!(result.is_error, Some(false));
-    assert!(
+    assert_eq!(
         category_names(&scenario, org)
             .iter()
-            .any(|name| name == "state-category")
+            .filter(|name| *name == "state-category")
+            .count(),
+        1
+    );
+    let replay = client
+        .call_tool_once(
+            CallToolRequestParams::new("test_external")
+                .with_arguments(args)
+                .with_request_state(state)
+                .with_input_responses(responses),
+        )
+        .await
+        .expect("replayed state response");
+    let CallToolResponse::Complete(result) = replay else {
+        panic!("expected tool error");
+    };
+    assert_eq!(result.is_error, Some(true));
+    assert!(
+        text_of(&result).contains("already been used"),
+        "{}",
+        text_of(&result)
+    );
+    assert_eq!(
+        category_names(&scenario, org)
+            .iter()
+            .filter(|name| *name == "state-category")
+            .count(),
+        1
     );
     client.cancel().await.expect("cancel");
 }
@@ -1080,4 +1142,684 @@ async fn origin_rules_methods_and_sse_buffering_header() {
         .into_response();
     poph_server::mcp::auth::apply_sse_headers(&mut json_response);
     assert!(json_response.headers().get("x-accel-buffering").is_none());
+}
+
+async fn fresh_challenge(
+    client: &rmcp::service::RunningService<rmcp::RoleClient, ConfirmClient>,
+    name: &str,
+) -> (Map<String, Value>, String) {
+    let args = arguments(&[("name", json!(name))]);
+    let first = client
+        .call_tool_once(CallToolRequestParams::new("test_external").with_arguments(args.clone()))
+        .await
+        .expect("input required");
+    let CallToolResponse::InputRequired(required) = first else {
+        panic!("expected input_required");
+    };
+    let state = required.request_state.expect("request state");
+    (args, state)
+}
+
+fn responses_for(response: Value) -> BTreeMap<String, Value> {
+    let mut responses = BTreeMap::new();
+    responses.insert("confirm".to_string(), response);
+    responses
+}
+
+fn continuation_body(
+    id: i64,
+    name: &str,
+    arguments: Value,
+    state: &str,
+    response: Value,
+    capabilities: Value,
+) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": "tools/call",
+        "params": {
+            "_meta": {
+                "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                "io.modelcontextprotocol/clientInfo": {
+                    "name": "raw-test-client",
+                    "version": "2.0.0"
+                },
+                "io.modelcontextprotocol/clientCapabilities": capabilities
+            },
+            "name": name,
+            "arguments": arguments,
+            "requestState": state,
+            "inputResponses": {"confirm": response}
+        }
+    })
+}
+
+fn raw_result(body: &Value) -> (bool, String) {
+    let result = &body["result"];
+    let is_error = result["isError"].as_bool().unwrap_or(false);
+    let text = result["content"]
+        .as_array()
+        .and_then(|content| content.first())
+        .and_then(|block| block.get("text"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    (is_error, text)
+}
+
+#[tokio::test]
+async fn confirmation_retry_requires_explicit_true_boolean_in_form_content() {
+    let scenario = start_security_scenario("confirm-content", |_, _| {}).await;
+    let org = scenario.org("content-org");
+    scenario.enable_org(
+        org,
+        true,
+        "[\"org\"]",
+        ExternalActions::ConfirmWhenSupported,
+    );
+    let token = scenario.token(
+        Some(org),
+        "content-write",
+        Some(Level::Write),
+        Audience::Mcp,
+    );
+    let (accept, _) = ConfirmClient::new(ElicitationAction::Accept);
+    let client = connect_handler(&scenario.mcp_url(None), &token, accept).await;
+
+    let cases = [
+        (
+            "false",
+            json!({"action": "accept", "content": {"confirm": false}}),
+        ),
+        ("missing-content", json!({"action": "accept"})),
+        (
+            "malformed-content",
+            json!({"action": "accept", "content": "yes"}),
+        ),
+        (
+            "wrong-type",
+            json!({"action": "accept", "content": {"confirm": "true"}}),
+        ),
+        (
+            "non-form-content",
+            json!({"action": "accept", "content": {"approved": true}}),
+        ),
+        (
+            "non-object-content",
+            json!({"action": "accept", "content": [true]}),
+        ),
+    ];
+    for (label, response) in cases {
+        let name = format!("rejected-{label}");
+        let (args, state) = fresh_challenge(&client, &name).await;
+        let result = client
+            .call_tool_once(
+                CallToolRequestParams::new("test_external")
+                    .with_arguments(args)
+                    .with_request_state(state)
+                    .with_input_responses(responses_for(response)),
+            )
+            .await
+            .expect("confirmation result");
+        let CallToolResponse::Complete(result) = result else {
+            panic!("expected tool result for {label}");
+        };
+        assert_eq!(result.is_error, Some(true), "{label}: {}", text_of(&result));
+        assert!(
+            !category_names(&scenario, org)
+                .iter()
+                .any(|existing| existing == &name),
+            "{label} executed the external action"
+        );
+    }
+    client.cancel().await.expect("cancel");
+}
+
+#[tokio::test]
+async fn confirmation_continuation_ignores_declared_capability_on_retry() {
+    let scenario = start_security_scenario("confirm-capability", |_, _| {}).await;
+    let org = scenario.org("capability-org");
+    scenario.enable_org(
+        org,
+        true,
+        "[\"org\"]",
+        ExternalActions::ConfirmWhenSupported,
+    );
+    let token = scenario.token(
+        Some(org),
+        "capability-write",
+        Some(Level::Write),
+        Audience::Mcp,
+    );
+    let (accept, _) = ConfirmClient::new(ElicitationAction::Accept);
+    let client = connect_handler(&scenario.mcp_url(None), &token, accept).await;
+
+    let (args, state) = fresh_challenge(&client, "capability-declined").await;
+    let declined = scenario
+        .raw_mcp(
+            Method::POST,
+            Some(&token),
+            None,
+            Some(continuation_body(
+                60,
+                "test_external",
+                Value::Object(args),
+                &state,
+                json!({"action": "decline"}),
+                json!({}),
+            )),
+            None,
+        )
+        .await;
+    assert_eq!(declined.status(), 200);
+    let body: Value = declined.json().await.expect("declined json");
+    let (is_error, text) = raw_result(&body);
+    assert!(is_error, "{body}");
+    assert!(text.contains("declined"), "{text}");
+    assert!(
+        !category_names(&scenario, org)
+            .iter()
+            .any(|name| name == "capability-declined")
+    );
+
+    let (args, state) = fresh_challenge(&client, "capability-accepted").await;
+    let accepted = scenario
+        .raw_mcp(
+            Method::POST,
+            Some(&token),
+            None,
+            Some(continuation_body(
+                61,
+                "test_external",
+                Value::Object(args),
+                &state,
+                json!({"action": "accept", "content": {"confirm": true}}),
+                json!({}),
+            )),
+            None,
+        )
+        .await;
+    assert_eq!(accepted.status(), 200);
+    let body: Value = accepted.json().await.expect("accepted json");
+    let (is_error, text) = raw_result(&body);
+    assert!(!is_error, "{body} {text}");
+    assert!(
+        category_names(&scenario, org)
+            .iter()
+            .any(|name| name == "capability-accepted")
+    );
+    client.cancel().await.expect("cancel");
+}
+
+#[tokio::test]
+async fn confirmation_challenge_is_consumed_once_and_concurrent_accepts_execute_once() {
+    let scenario = start_security_scenario("confirm-consumed", |_, _| {}).await;
+    let org = scenario.org("consumed-org");
+    scenario.enable_org(
+        org,
+        true,
+        "[\"org\"]",
+        ExternalActions::ConfirmWhenSupported,
+    );
+    let token = scenario.token(
+        Some(org),
+        "consumed-write",
+        Some(Level::Write),
+        Audience::Mcp,
+    );
+    let (accept, _) = ConfirmClient::new(ElicitationAction::Accept);
+    let client = connect_handler(&scenario.mcp_url(None), &token, accept).await;
+
+    let (args, state) = fresh_challenge(&client, "decline-then-accept").await;
+    let args_value = Value::Object(args);
+    let declined = scenario
+        .raw_mcp(
+            Method::POST,
+            Some(&token),
+            None,
+            Some(continuation_body(
+                70,
+                "test_external",
+                args_value.clone(),
+                &state,
+                json!({"action": "decline"}),
+                json!({}),
+            )),
+            None,
+        )
+        .await;
+    let body: Value = declined.json().await.expect("declined json");
+    assert!(raw_result(&body).0, "{body}");
+    let replayed = scenario
+        .raw_mcp(
+            Method::POST,
+            Some(&token),
+            None,
+            Some(continuation_body(
+                71,
+                "test_external",
+                args_value.clone(),
+                &state,
+                json!({"action": "accept", "content": {"confirm": true}}),
+                json!({}),
+            )),
+            None,
+        )
+        .await;
+    let body: Value = replayed.json().await.expect("replayed json");
+    let (is_error, text) = raw_result(&body);
+    assert!(is_error, "{body}");
+    assert!(text.contains("already been used"), "{text}");
+    assert!(
+        !category_names(&scenario, org)
+            .iter()
+            .any(|name| name == "decline-then-accept")
+    );
+
+    let (args, state) = fresh_challenge(&client, "concurrent-category").await;
+    let body = continuation_body(
+        72,
+        "test_external",
+        Value::Object(args),
+        &state,
+        json!({"action": "accept", "content": {"confirm": true}}),
+        json!({}),
+    );
+    let first = scenario.raw_mcp(Method::POST, Some(&token), None, Some(body.clone()), None);
+    let second = scenario.raw_mcp(Method::POST, Some(&token), None, Some(body), None);
+    let (first, second) = tokio::join!(first, second);
+    let first: Value = first.json().await.expect("first concurrent json");
+    let second: Value = second.json().await.expect("second concurrent json");
+    let results = [raw_result(&first), raw_result(&second)];
+    let successes = results.iter().filter(|(is_error, _)| !is_error).count();
+    let failures: Vec<&(bool, String)> = results.iter().filter(|(is_error, _)| *is_error).collect();
+    assert_eq!(successes, 1, "{first} {second}");
+    assert_eq!(failures.len(), 1, "{first} {second}");
+    assert!(
+        failures[0].1.contains("already been used"),
+        "{}",
+        failures[0].1
+    );
+    assert_eq!(
+        category_names(&scenario, org)
+            .iter()
+            .filter(|name| *name == "concurrent-category")
+            .count(),
+        1
+    );
+    let replay = scenario
+        .raw_mcp(
+            Method::POST,
+            Some(&token),
+            None,
+            Some(continuation_body(
+                73,
+                "test_external",
+                json!({"name": "concurrent-category"}),
+                &state,
+                json!({"action": "accept", "content": {"confirm": true}}),
+                json!({}),
+            )),
+            None,
+        )
+        .await;
+    let body: Value = replay.json().await.expect("replay json");
+    let (is_error, text) = raw_result(&body);
+    assert!(is_error, "{body}");
+    assert!(text.contains("already been used"), "{text}");
+    assert_eq!(
+        category_names(&scenario, org)
+            .iter()
+            .filter(|name| *name == "concurrent-category")
+            .count(),
+        1
+    );
+    client.cancel().await.expect("cancel");
+}
+
+#[tokio::test]
+async fn forwarded_headers_and_malformed_host_cannot_spoof_origin() {
+    let scenario = start_security_scenario("origin-spoof", |_, _| {}).await;
+    let org = scenario.org("spoof-org");
+    scenario.enable_org(org, true, "[\"org\"]", ExternalActions::default());
+    let token = scenario.token(Some(org), "spoof-read", Some(Level::Read), Audience::Mcp);
+
+    let unauth = scenario
+        .raw_mcp_with(
+            Method::POST,
+            None,
+            None,
+            Some(discover_body()),
+            &[
+                ("host", "harness.test"),
+                ("origin", "https://other.test"),
+                ("x-forwarded-host", "other.test"),
+                ("x-forwarded-proto", "https"),
+            ],
+        )
+        .await;
+    assert_eq!(unauth.status(), 403);
+
+    let spoofed = scenario
+        .raw_mcp_with(
+            Method::POST,
+            Some(&token),
+            None,
+            Some(discover_body()),
+            &[
+                ("host", "harness.test"),
+                ("origin", "https://other.test"),
+                ("x-forwarded-host", "other.test"),
+                ("x-forwarded-proto", "https"),
+            ],
+        )
+        .await;
+    assert_eq!(spoofed.status(), 403);
+
+    let same_host = scenario
+        .raw_mcp_with(
+            Method::POST,
+            Some(&token),
+            None,
+            Some(discover_body()),
+            &[
+                ("host", "harness.test"),
+                ("origin", "http://harness.test"),
+                ("x-forwarded-host", "other.test"),
+                ("x-forwarded-proto", "https"),
+            ],
+        )
+        .await;
+    assert_eq!(same_host.status(), 200);
+
+    let prm = scenario
+        .client
+        .get(format!(
+            "{}/.well-known/oauth-protected-resource/mcp",
+            scenario.base
+        ))
+        .header("host", "harness.test")
+        .header("x-forwarded-host", "other.test")
+        .header("x-forwarded-proto", "https")
+        .send()
+        .await
+        .expect("PRM request");
+    assert_eq!(prm.status(), 200);
+    let body: Value = prm.json().await.expect("PRM json");
+    assert_eq!(body["resource"], json!("http://harness.test/mcp"));
+    assert!(!body.to_string().contains("other.test"));
+
+    for host in [
+        "evil.test/path",
+        "evil.test\"quote",
+        "user@evil.test",
+        "evil.test:99999",
+        "evil.test:0",
+    ] {
+        let response = scenario
+            .raw_mcp_with(
+                Method::POST,
+                Some(&token),
+                None,
+                Some(discover_body()),
+                &[("host", host)],
+            )
+            .await;
+        assert_eq!(response.status(), 400, "host {host}");
+        let prm = scenario
+            .client
+            .get(format!(
+                "{}/.well-known/oauth-protected-resource/mcp",
+                scenario.base
+            ))
+            .header("host", host)
+            .send()
+            .await
+            .expect("malformed PRM request");
+        assert_eq!(prm.status(), 200, "host {host}");
+        let body: Value = prm.json().await.expect("malformed PRM json");
+        assert_eq!(
+            body["resource"],
+            json!("http://localhost/mcp"),
+            "host {host}"
+        );
+        assert!(!body.to_string().contains("evil.test"), "host {host}");
+    }
+
+    let public_scenario = start_security_scenario("origin-public", |config, _| {
+        config.mcp.public_base_url = "https://public.example.test/base/".to_owned();
+    })
+    .await;
+    let public_org = public_scenario.org("public-org");
+    public_scenario.enable_org(public_org, true, "[\"org\"]", ExternalActions::default());
+    let public_token = public_scenario.token(
+        Some(public_org),
+        "public-read",
+        Some(Level::Read),
+        Audience::Mcp,
+    );
+    let public_prm = public_scenario
+        .client
+        .get(format!(
+            "{}/.well-known/oauth-protected-resource/mcp",
+            public_scenario.base
+        ))
+        .header("host", "harness.test")
+        .header("x-forwarded-host", "other.test")
+        .header("x-forwarded-proto", "https")
+        .send()
+        .await
+        .expect("public PRM request");
+    let body: Value = public_prm.json().await.expect("public PRM json");
+    assert_eq!(
+        body["resource"],
+        json!("https://public.example.test/base/mcp")
+    );
+    let public_unauth = public_scenario
+        .raw_mcp_with(
+            Method::POST,
+            None,
+            None,
+            Some(discover_body()),
+            &[
+                ("host", "harness.test"),
+                ("origin", "https://other.test"),
+                ("x-forwarded-host", "other.test"),
+                ("x-forwarded-proto", "https"),
+            ],
+        )
+        .await;
+    assert_eq!(public_unauth.status(), 403);
+    let public_own = public_scenario
+        .raw_mcp_with(
+            Method::POST,
+            Some(&public_token),
+            None,
+            Some(discover_body()),
+            &[
+                ("host", "harness.test"),
+                ("origin", "https://public.example.test"),
+                ("x-forwarded-host", "other.test"),
+                ("x-forwarded-proto", "https"),
+            ],
+        )
+        .await;
+    assert_eq!(public_own.status(), 200);
+}
+
+#[tokio::test]
+async fn orgless_external_viewer_cannot_resolve_foreign_org_or_audit_under_it() {
+    let signer = Signer::new("key-orgless");
+    let scenario = start_security_scenario("orgless", |config, folder| {
+        let jwks = folder.join("jwks.json");
+        fs::write(&jwks, signer.jwks_document()).expect("jwks file");
+        config.admin.global_tokens.clear();
+        config.auth.mode = AuthMode::External;
+        config.auth.external = ExternalAuthConfig {
+            issuer: EXTERNAL_ISSUER.to_owned(),
+            audience: EXTERNAL_AUDIENCE.to_owned(),
+            jwks_file: Some(jwks),
+            clock_skew_seconds: 60,
+            levels: BTreeMap::from([
+                ("viewer".to_owned(), AuthLevel::Read),
+                ("operator".to_owned(), AuthLevel::Write),
+                ("admin".to_owned(), AuthLevel::Admin),
+            ]),
+            ..ExternalAuthConfig::default()
+        };
+    })
+    .await;
+    let target = scenario.org("target-org");
+    scenario.enable_org(target, true, "[\"org\"]", ExternalActions::default());
+    let viewer = signer.token_without_org("orgless-viewer", &["viewer"]);
+
+    let response = scenario
+        .raw_mcp(
+            Method::POST,
+            Some(&viewer),
+            None,
+            Some(tool_call_body(
+                80,
+                "test_org",
+                json!({"org_id": target.to_string()}),
+            )),
+            None,
+        )
+        .await;
+    assert_eq!(response.status(), 200);
+    let body: Value = response.json().await.expect("test_org json");
+    let (is_error, text) = raw_result(&body);
+    assert!(is_error, "{body}");
+    assert_eq!(
+        body["result"]["structuredContent"]["error"],
+        json!("org_disabled")
+    );
+    assert!(
+        text.contains("MCP is disabled for this organization"),
+        "{text}"
+    );
+
+    let random = poph_types::OrgId::generate();
+    let random_response = scenario
+        .raw_mcp(
+            Method::POST,
+            Some(&viewer),
+            None,
+            Some(tool_call_body(
+                81,
+                "test_org",
+                json!({"org_id": random.to_string()}),
+            )),
+            None,
+        )
+        .await;
+    let random_body: Value = random_response.json().await.expect("random org json");
+    assert_eq!(
+        random_body["result"]["structuredContent"],
+        body["result"]["structuredContent"]
+    );
+    assert!(raw_result(&random_body).0);
+
+    let unknown = scenario
+        .raw_mcp(
+            Method::POST,
+            Some(&viewer),
+            None,
+            Some(tool_call_body(
+                82,
+                "missing_tool",
+                json!({"org_id": target.to_string()}),
+            )),
+            None,
+        )
+        .await;
+    assert_eq!(unknown.status(), 200);
+    let unknown_body: Value = unknown.json().await.expect("unknown tool json");
+    assert!(unknown_body.get("error").is_some(), "{unknown_body}");
+
+    let denied = scenario
+        .raw_mcp(
+            Method::POST,
+            Some(&viewer),
+            None,
+            Some(tool_call_body(
+                83,
+                "test_write",
+                json!({"org_id": target.to_string(), "name": "should-not-exist"}),
+            )),
+            None,
+        )
+        .await;
+    assert_eq!(denied.status(), 403);
+
+    let rows = scenario
+        .store
+        .audit()
+        .list(
+            target,
+            Page {
+                after: None,
+                limit: 100,
+            },
+        )
+        .expect("target audit rows");
+    assert!(rows.is_empty(), "audit rows leaked to target org: {rows:?}");
+    assert!(
+        scenario
+            .store
+            .departments()
+            .list(
+                target,
+                Page {
+                    after: None,
+                    limit: 100,
+                },
+            )
+            .expect("departments")
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn invalid_response_format_marker_is_not_echoed_or_logged() {
+    let scenario = Scenario::spawn("logs-marker", None, |_, _| {}).await;
+    let org = scenario.org("logs-marker-org");
+    scenario.enable_org(org, true, "[\"org\"]", ExternalActions::default());
+    let token = scenario.token(
+        Some(org),
+        "logs-marker-read",
+        Some(Level::Read),
+        Audience::Mcp,
+    );
+    let capture = capture_logs();
+    let marker = "synthetic-marker-6f2c9a";
+
+    let response = scenario
+        .raw_mcp(
+            Method::POST,
+            Some(&token),
+            None,
+            Some(tool_call_body(
+                90,
+                "instance_status",
+                json!({"response_format": marker}),
+            )),
+            None,
+        )
+        .await;
+    assert_eq!(response.status(), 200);
+    let text = response.text().await.expect("response text");
+    assert!(!text.contains(marker), "marker echoed in response: {text}");
+    assert!(text.contains("response_format"), "{text}");
+    let body: Value = serde_json::from_str(&text).expect("json response");
+    assert_eq!(body["error"]["code"], json!(-32602), "{body}");
+
+    tracing::warn!(target: "poph_server::test", "log-capture-sentinel-93a1");
+    let logs = capture.text();
+    assert!(
+        logs.contains("log-capture-sentinel-93a1"),
+        "capture inactive"
+    );
+    assert!(!logs.contains(marker), "marker leaked into logs: {logs}");
 }

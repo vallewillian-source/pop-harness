@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
 use axum::routing::{any, get};
@@ -65,6 +66,7 @@ fn mcp_service(state: &ServerState, rest: Router, catalogue: &Catalogue) -> (Rou
             per_minute: state.config.mcp.rate_limit_per_minute,
             write_per_minute: state.config.mcp.write_rate_limit_per_minute,
         },
+        confirmation_ttl: Duration::from_secs(300),
     };
     let executor = Arc::new(InProcessExecutor::new(rest));
     let settings = Arc::new(McpSettingsSource::new(state.clone()));
@@ -135,4 +137,10 @@ pub fn attach_with_catalogue(state: ServerState, rest: Router, mut catalogue: Ca
     let (mcp_router, gate) = mcp_service(&state, rest, &catalogue);
     let layered = mcp_router.layer(axum::middleware::from_fn_with_state(gate, auth::gate));
     base.merge(layered)
+}
+
+pub fn allow_log_event(metadata: &tracing::Metadata<'_>) -> bool {
+    let target = metadata.target();
+    let rmcp_target = target == "rmcp" || target.starts_with("rmcp::");
+    !rmcp_target || *metadata.level() <= tracing::Level::WARN
 }

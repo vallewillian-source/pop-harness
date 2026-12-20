@@ -1,20 +1,23 @@
 use std::borrow::Cow;
-use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use poph_types::Secret;
+use rand_core::{OsRng, RngCore};
 use rmcp::model::{
     CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock,
     ElicitRequest, ElicitRequestParams, ElicitResult, ElicitationAction,
     ElicitationCreateRequestMethod, ElicitationSchema, ErrorData as McpError,
     GetPromptRequestParams, GetPromptResponse, Implementation, InputRequest, InputRequests,
-    InputRequiredResult, ListPromptsResult, ListResourceTemplatesResult, ListResourcesResult,
-    ListToolsResult, PaginatedRequestParams, ProtocolVersion, ReadResourceRequestParams,
-    ReadResourceResponse, RequestStateCodec, SealOptions, ServerCapabilities, ServerConfig, Tool,
+    InputRequiredResult, InputResponses, ListPromptsResult, ListResourceTemplatesResult,
+    ListResourcesResult, ListToolsResult, PaginatedRequestParams, ProtocolVersion,
+    ReadResourceRequestParams, ReadResourceResponse, RequestStateCodec, SealOptions,
+    ServerCapabilities, ServerConfig, Tool,
 };
 use rmcp::service::RequestContext;
 use rmcp::{RoleServer, ServerHandler};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
@@ -30,8 +33,56 @@ use crate::uploads::{UploadInput, UploadLimits, decode_upload};
 
 const LIST_TTL_MS: u64 = 60_000;
 const CONFIRMATION_KEY: &str = "confirm";
-const CONFIRMATION_PAYLOAD: &[u8] = b"mcp-external-action-confirm";
 const CONFIRMATION_TTL: Duration = Duration::from_secs(300);
+const CONSUMED_STATE_RETENTION: Duration = Duration::from_secs(360);
+const CONSUMED_STATE_LIMIT: usize = 10_000;
+
+#[derive(Serialize, Deserialize)]
+struct ConfirmationState {
+    nonce: String,
+}
+
+#[derive(Default)]
+struct ConsumedChallenges {
+    entries: Mutex<HashMap<String, Instant>>,
+}
+
+impl ConsumedChallenges {
+    fn consume(&self, nonce: &str, retention: Duration) -> bool {
+        if nonce.is_empty() {
+            return false;
+        }
+        let now = Instant::now();
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        entries.retain(|_, when| now.saturating_duration_since(*when) < retention);
+        if entries.contains_key(nonce) {
+            return false;
+        }
+        if entries.len() >= CONSUMED_STATE_LIMIT
+            && let Some(oldest) = entries
+                .iter()
+                .min_by_key(|(_, when)| **when)
+                .map(|(key, _)| key.clone())
+        {
+            entries.remove(&oldest);
+        }
+        entries.insert(nonce.to_owned(), now);
+        true
+    }
+}
+
+fn new_confirmation_nonce() -> String {
+    let mut bytes = [0_u8; 16];
+    OsRng.fill_bytes(&mut bytes);
+    let mut nonce = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        nonce.push_str(&format!("{byte:02x}"));
+    }
+    nonce
+}
 
 const SUPPORTED_PROTOCOL_VERSIONS: [ProtocolVersion; 2] =
     [ProtocolVersion::V_2026_07_28, ProtocolVersion::V_2025_11_25];
@@ -44,6 +95,7 @@ pub struct RequestSettings {
     pub authorization: Option<Secret>,
     pub actor: String,
     pub actor_kind: String,
+    pub platform_authority: bool,
     pub url_toolsets: Option<std::collections::BTreeSet<crate::catalogue::spec::Toolset>>,
 }
 
@@ -56,6 +108,7 @@ impl RequestSettings {
             authorization: None,
             actor: String::new(),
             actor_kind: "admin_token".to_owned(),
+            platform_authority: false,
             url_toolsets: None,
         }
     }
@@ -82,6 +135,11 @@ impl RequestSettings {
 
     pub fn with_actor_kind(mut self, kind: impl Into<String>) -> Self {
         self.actor_kind = kind.into();
+        self
+    }
+
+    pub fn with_platform_authority(mut self, platform_authority: bool) -> Self {
+        self.platform_authority = platform_authority;
         self
     }
 }
@@ -120,6 +178,7 @@ pub struct ServerLimits {
     pub shaping: ShapingConfig,
     pub max_upload_bytes: usize,
     pub rate_limits: RateLimits,
+    pub confirmation_ttl: Duration,
 }
 
 impl Default for ServerLimits {
@@ -128,8 +187,16 @@ impl Default for ServerLimits {
             shaping: ShapingConfig::default(),
             max_upload_bytes: 10 * 1024 * 1024,
             rate_limits: RateLimits::default(),
+            confirmation_ttl: CONFIRMATION_TTL,
         }
     }
+}
+
+struct ConfirmationAudit<'a> {
+    settings: &'a RequestSettings,
+    tool: &'a str,
+    client: &'a Option<Implementation>,
+    started: Instant,
 }
 
 #[derive(Clone)]
@@ -141,6 +208,7 @@ pub struct McpServer {
     limiter: Arc<RateLimiter>,
     audit: Option<Arc<dyn ToolAudit>>,
     request_state: Option<Arc<RequestStateCodec>>,
+    consumed_challenges: Arc<ConsumedChallenges>,
 }
 
 impl McpServer {
@@ -159,6 +227,7 @@ impl McpServer {
             limiter,
             audit: None,
             request_state: None,
+            consumed_challenges: Arc::new(ConsumedChallenges::default()),
         }
     }
 
@@ -180,6 +249,115 @@ impl McpServer {
 
     pub fn catalogue(&self) -> &Catalogue {
         &self.catalogue
+    }
+
+    fn confirmation_failure(
+        &self,
+        audit: &ConfirmationAudit<'_>,
+        outcome: &'static str,
+        http_status: u16,
+        message: &'static str,
+    ) -> CallToolResult {
+        self.emit_audit(
+            audit.settings,
+            audit.tool,
+            audit.client,
+            outcome,
+            Some(http_status),
+            audit.started,
+        );
+        shaping::tool_error(message)
+    }
+
+    fn validate_confirmation_continuation(
+        &self,
+        audit: &ConfirmationAudit<'_>,
+        arguments: &Map<String, Value>,
+        sealed: &str,
+        input_responses: Option<&InputResponses>,
+    ) -> Option<CallToolResult> {
+        let Some(codec) = self.request_state.as_ref() else {
+            return Some(self.confirmation_failure(
+                audit,
+                "confirmation_invalid",
+                403,
+                "confirmation state cannot be verified",
+            ));
+        };
+        let binding = confirmation_binding(audit.settings, audit.tool, arguments);
+        let nonce = codec
+            .open_with(sealed, binding.as_bytes())
+            .ok()
+            .and_then(|payload| serde_json::from_slice::<ConfirmationState>(&payload).ok())
+            .map(|state| state.nonce)
+            .filter(|nonce| !nonce.is_empty());
+        let Some(nonce) = nonce else {
+            return Some(self.confirmation_failure(
+                audit,
+                "confirmation_invalid",
+                403,
+                "confirmation state is invalid, tampered or expired",
+            ));
+        };
+        let retention = self
+            .limits
+            .confirmation_ttl
+            .saturating_add(Duration::from_secs(60))
+            .max(CONSUMED_STATE_RETENTION);
+        if !self.consumed_challenges.consume(&nonce, retention) {
+            return Some(self.confirmation_failure(
+                audit,
+                "confirmation_invalid",
+                403,
+                "confirmation state has already been used",
+            ));
+        }
+        let Some(response) = input_responses
+            .and_then(|responses| responses.get(CONFIRMATION_KEY))
+            .cloned()
+        else {
+            return Some(self.confirmation_failure(
+                audit,
+                "confirmation_invalid",
+                403,
+                "confirmation response is missing",
+            ));
+        };
+        let parsed: ElicitResult = match serde_json::from_value(response) {
+            Ok(parsed) => parsed,
+            Err(_) => {
+                return Some(self.confirmation_failure(
+                    audit,
+                    "confirmation_invalid",
+                    403,
+                    "confirmation response is malformed",
+                ));
+            }
+        };
+        match parsed.action {
+            ElicitationAction::Accept => {
+                let confirmed = matches!(
+                    parsed.content.as_ref(),
+                    Some(Value::Object(map))
+                        if map.get(CONFIRMATION_KEY) == Some(&Value::Bool(true))
+                );
+                if !confirmed {
+                    return Some(self.confirmation_failure(
+                        audit,
+                        "confirmation_invalid",
+                        403,
+                        "confirmation requires `confirm: true` in the form content",
+                    ));
+                }
+                None
+            }
+            _ => Some(self.confirmation_failure(
+                audit,
+                "confirmation_declined",
+                200,
+                "external action declined by the user",
+            )),
+        }
     }
 
     fn emit_audit(
@@ -533,7 +711,10 @@ fn parse_response_format(args: &Map<String, Value>) -> Result<ResponseFormat, Mc
     match args.get("response_format") {
         None | Some(Value::Null) => Ok(ResponseFormat::Detailed),
         Some(Value::String(value)) => ResponseFormat::parse(value).ok_or_else(|| {
-            McpError::invalid_params(format!("invalid response_format: `{value}`"), None)
+            McpError::invalid_params(
+                "argument `response_format` must be `concise` or `detailed`",
+                None,
+            )
         }),
         Some(_) => Err(McpError::invalid_params(
             "argument `response_format` must be a string",
@@ -601,9 +782,12 @@ impl ServerHandler for McpServer {
             Some(Value::String(value)) => Some(value.clone()),
             _ => None,
         };
-        let settings = self
-            .settings
-            .resolve_org(&base_settings, explicit_org.as_deref());
+        let settings = if base_settings.platform_authority {
+            self.settings
+                .resolve_org(&base_settings, explicit_org.as_deref())
+        } else {
+            base_settings
+        };
         let Some(resolved) = self.catalogue.get(&request.name) else {
             self.emit_audit(
                 &settings,
@@ -613,10 +797,7 @@ impl ServerHandler for McpServer {
                 None,
                 started,
             );
-            return Err(McpError::invalid_params(
-                format!("unknown tool: {}", request.name),
-                None,
-            ));
+            return Err(McpError::invalid_params("unknown tool", None));
         };
         if let Err(denial) =
             policy::check_tool(&resolved.spec, &settings.effective, settings.enabled)
@@ -676,6 +857,13 @@ impl ServerHandler for McpServer {
                     return Err(error);
                 }
             };
+        let is_external = resolved.spec.effect == crate::catalogue::spec::Effect::External;
+        let confirmation_audit = ConfirmationAudit {
+            settings: &settings,
+            tool: &tool_name,
+            client: &client,
+            started,
+        };
         let client_can_elicit = context
             .protocol_version()
             .is_some_and(|version| version.as_str() >= ProtocolVersion::V_2026_07_28.as_str())
@@ -683,133 +871,65 @@ impl ServerHandler for McpServer {
                 .client_capabilities()
                 .and_then(|capabilities| capabilities.elicitation)
                 .is_some_and(|capability| capability.supports_form());
-        match policy::confirmation(&resolved.spec, &settings.effective, client_can_elicit) {
-            ConfirmationDecision::Refuse => {
-                self.emit_audit(
-                    &settings,
-                    &tool_name,
-                    &client,
-                    "confirmation_required",
-                    Some(403),
-                    started,
+        if !is_external {
+            if request.request_state.is_some() || request.input_responses.is_some() {
+                let result = self.confirmation_failure(
+                    &confirmation_audit,
+                    "confirmation_invalid",
+                    403,
+                    "confirmation fields are not expected for this tool",
                 );
-                return Ok(shaping::tool_error(
-                    "this external action requires confirmation from a client that supports elicitation",
-                )
-                .into());
+                return Ok(result.into());
             }
-            ConfirmationDecision::Elicit => {
-                let binding = confirmation_binding(&settings, &tool_name, &arguments);
-                if let Some(sealed) = request.request_state.as_deref() {
+        } else if let Some(sealed) = request.request_state.as_deref() {
+            if let Some(result) = self.validate_confirmation_continuation(
+                &confirmation_audit,
+                &arguments,
+                sealed,
+                request.input_responses.as_ref(),
+            ) {
+                return Ok(result.into());
+            }
+        } else {
+            if request.input_responses.is_some() {
+                let result = self.confirmation_failure(
+                    &confirmation_audit,
+                    "confirmation_invalid",
+                    403,
+                    "confirmation response arrived without a confirmation state",
+                );
+                return Ok(result.into());
+            }
+            match policy::confirmation(&resolved.spec, &settings.effective, client_can_elicit) {
+                ConfirmationDecision::Refuse => {
+                    let result = self.confirmation_failure(
+                        &confirmation_audit,
+                        "confirmation_required",
+                        403,
+                        "this external action requires confirmation from a client that supports elicitation",
+                    );
+                    return Ok(result.into());
+                }
+                ConfirmationDecision::Elicit => {
                     let Some(codec) = self.request_state.as_ref() else {
-                        self.emit_audit(
-                            &settings,
-                            &tool_name,
-                            &client,
-                            "confirmation_invalid",
-                            Some(403),
-                            started,
-                        );
-                        return Ok(
-                            shaping::tool_error("confirmation state cannot be verified").into()
-                        );
-                    };
-                    let opened = codec
-                        .open_with(sealed, binding.as_bytes())
-                        .ok()
-                        .filter(|payload| payload.as_slice() == CONFIRMATION_PAYLOAD);
-                    if opened.is_none() {
-                        self.emit_audit(
-                            &settings,
-                            &tool_name,
-                            &client,
-                            "confirmation_invalid",
-                            Some(403),
-                            started,
-                        );
-                        return Ok(shaping::tool_error(
-                            "confirmation state is invalid, tampered or expired",
-                        )
-                        .into());
-                    }
-                    let Some(response) = request
-                        .input_responses
-                        .as_ref()
-                        .and_then(|responses| responses.get(CONFIRMATION_KEY))
-                        .cloned()
-                    else {
-                        self.emit_audit(
-                            &settings,
-                            &tool_name,
-                            &client,
-                            "confirmation_invalid",
-                            Some(403),
-                            started,
-                        );
-                        return Ok(shaping::tool_error("confirmation response is missing").into());
-                    };
-                    let parsed: ElicitResult = match serde_json::from_value(response) {
-                        Ok(parsed) => parsed,
-                        Err(_) => {
-                            self.emit_audit(
-                                &settings,
-                                &tool_name,
-                                &client,
-                                "confirmation_invalid",
-                                Some(403),
-                                started,
-                            );
-                            return Ok(
-                                shaping::tool_error("confirmation response is malformed").into()
-                            );
-                        }
-                    };
-                    if !matches!(parsed.action, ElicitationAction::Accept) {
-                        self.emit_audit(
-                            &settings,
-                            &tool_name,
-                            &client,
-                            "confirmation_declined",
-                            Some(200),
-                            started,
-                        );
-                        return Ok(
-                            shaping::tool_error("external action declined by the user").into()
-                        );
-                    }
-                } else {
-                    if request.input_responses.is_some() {
-                        self.emit_audit(
-                            &settings,
-                            &tool_name,
-                            &client,
-                            "confirmation_invalid",
-                            Some(403),
-                            started,
-                        );
-                        return Ok(shaping::tool_error(
-                            "confirmation response arrived without a confirmation state",
-                        )
-                        .into());
-                    }
-                    let Some(codec) = self.request_state.as_ref() else {
-                        self.emit_audit(
-                            &settings,
-                            &tool_name,
-                            &client,
+                        let result = self.confirmation_failure(
+                            &confirmation_audit,
                             "confirmation_required",
-                            Some(403),
-                            started,
-                        );
-                        return Ok(shaping::tool_error(
+                            403,
                             "confirmation is unavailable on this server",
-                        )
-                        .into());
+                        );
+                        return Ok(result.into());
                     };
+                    let binding = confirmation_binding(&settings, &tool_name, &arguments);
+                    let state = ConfirmationState {
+                        nonce: new_confirmation_nonce(),
+                    };
+                    let payload =
+                        serde_json::to_vec(&state).expect("confirmation state serializes to JSON");
                     let options = SealOptions::new()
                         .associated_data(binding.as_bytes())
-                        .ttl(CONFIRMATION_TTL);
-                    let sealed = codec.seal_with(CONFIRMATION_PAYLOAD, &options);
+                        .ttl(self.limits.confirmation_ttl);
+                    let sealed = codec.seal_with(&payload, &options);
                     let message = format!(
                         "Confirm external action `{}`: {}",
                         resolved.spec.title, resolved.spec.description
@@ -826,8 +946,8 @@ impl ServerHandler for McpServer {
                     );
                     return Ok(InputRequiredResult::new(Some(requests), Some(sealed)).into());
                 }
+                ConfirmationDecision::NotRequired => {}
             }
-            ConfirmationDecision::NotRequired => {}
         }
         let response = match self.executor.call(api_request).await {
             Ok(response) => response,

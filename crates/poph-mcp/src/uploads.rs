@@ -56,7 +56,7 @@ pub enum UploadError {
     InvalidFilename(String),
     #[error("upload content type is required")]
     MissingContentType,
-    #[error("upload content type `{0}` is not allowed")]
+    #[error("upload content type is not allowed")]
     UnsupportedContentType(String),
 }
 

@@ -192,6 +192,7 @@ impl McpSettingsSource {
                     authorization: Some(context.authorization.clone()),
                     actor: context.actor_id.clone(),
                     actor_kind: context.actor_kind.to_owned(),
+                    platform_authority: context.platform_authority,
                     url_toolsets: context.filters.toolsets.clone(),
                 }
             }
@@ -204,12 +205,13 @@ impl McpSettingsSource {
                 };
                 effective.read_only = context.filters.read_only;
                 RequestSettings {
-                    enabled: true,
+                    enabled: context.platform_authority,
                     effective,
                     org_id: None,
                     authorization: Some(context.authorization.clone()),
                     actor: context.actor_id.clone(),
                     actor_kind: context.actor_kind.to_owned(),
+                    platform_authority: context.platform_authority,
                     url_toolsets: context.filters.toolsets.clone(),
                 }
             }
@@ -237,7 +239,7 @@ impl SettingsSource for McpSettingsSource {
         settings: &RequestSettings,
         explicit_org: Option<&str>,
     ) -> RequestSettings {
-        if settings.org_id.is_some() {
+        if !settings.platform_authority {
             return settings.clone();
         }
         let Some(org_text) = explicit_org else {

@@ -33,6 +33,7 @@ pub struct McpRequestContext {
     pub level: Level,
     pub actor_id: String,
     pub actor_kind: &'static str,
+    pub platform_authority: bool,
     pub authorization: Secret,
     pub filters: UrlFilters,
 }
@@ -60,45 +61,63 @@ pub fn max_body_bytes(config: &McpConfig) -> usize {
         .clamp(4 * 1024 * 1024, 256 * 1024 * 1024)
 }
 
-fn first_header(headers: &HeaderMap, name: HeaderName) -> Option<&str> {
-    headers
-        .get(name)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.split(',').next())
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-}
-
-pub fn request_base(config: &McpConfig, headers: &HeaderMap) -> String {
-    if !config.public_base_url.trim().is_empty() {
-        return config
-            .public_base_url
-            .trim()
-            .trim_end_matches('/')
-            .to_owned();
+fn parse_port(text: &str) -> Option<u16> {
+    if text.is_empty() || text.len() > 5 || !text.chars().all(|c| c.is_ascii_digit()) {
+        return None;
     }
-    let scheme = first_header(headers, HeaderName::from_static("x-forwarded-proto"))
-        .map(|value| value.to_ascii_lowercase())
-        .filter(|value| value == "http" || value == "https")
-        .unwrap_or_else(|| "http".to_owned());
-    let host = first_header(headers, HeaderName::from_static("x-forwarded-host"))
-        .or_else(|| first_header(headers, header::HOST))
-        .unwrap_or("localhost");
-    format!("{scheme}://{host}")
+    let port = text.parse::<u16>().ok()?;
+    (port != 0).then_some(port)
 }
 
-fn split_authority(authority: &str) -> Option<(&str, Option<&str>)> {
+fn valid_hostname(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= 253
+        && !host.starts_with('.')
+        && !host.ends_with('.')
+        && !host.contains("..")
+        && host
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'.')
+}
+
+fn parse_authority(authority: &str) -> Option<(String, Option<u16>)> {
+    if authority.is_empty() || authority.len() > 255 {
+        return None;
+    }
+    if authority.chars().any(|character| {
+        character.is_whitespace()
+            || character.is_control()
+            || matches!(
+                character,
+                '"' | '\'' | '/' | '\\' | '?' | '#' | '@' | ',' | ';'
+            )
+    }) {
+        return None;
+    }
     if let Some(inner) = authority.strip_prefix('[') {
         let (host, rest) = inner.split_once(']')?;
-        if rest.is_empty() {
-            return Some((host, None));
-        }
-        let port = rest.strip_prefix(':')?;
-        return Some((host, Some(port)));
+        host.parse::<std::net::Ipv6Addr>().ok()?;
+        let port = if rest.is_empty() {
+            None
+        } else {
+            Some(parse_port(rest.strip_prefix(':')?)?)
+        };
+        return Some((format!("[{}]", host.to_ascii_lowercase()), port));
     }
-    match authority.rsplit_once(':') {
-        Some((host, port)) => Some((host, Some(port))),
-        None => Some((authority, None)),
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((host, port)) => (host, Some(parse_port(port)?)),
+        None => (authority, None),
+    };
+    if !valid_hostname(host) {
+        return None;
+    }
+    Some((host.to_ascii_lowercase(), port))
+}
+
+fn authority_text(host: &str, port: Option<u16>) -> String {
+    match port {
+        Some(port) => format!("{host}:{port}"),
+        None => host.to_owned(),
     }
 }
 
@@ -112,51 +131,50 @@ fn normalize_origin(value: &str) -> Option<String> {
     if scheme != "http" && scheme != "https" {
         return None;
     }
-    if rest.is_empty()
-        || rest.chars().any(|character| {
-            character.is_whitespace() || matches!(character, '?' | '#' | '@' | '/')
-        })
-    {
-        return None;
-    }
-    let (host, port) = split_authority(rest)?;
-    if host.is_empty() {
-        return None;
-    }
-    let default_port = if scheme == "https" { "443" } else { "80" };
-    let port = match port {
-        Some(port) => {
-            if port.is_empty() || !port.chars().all(|character| character.is_ascii_digit()) {
-                return None;
-            }
-            let number = port.parse::<u16>().ok()?;
-            if number == 0 {
-                return None;
-            }
-            (port != default_port).then_some(port)
-        }
-        None => None,
+    let (host, port) = parse_authority(rest)?;
+    let default_port = if scheme == "https" { 443 } else { 80 };
+    let port = port.filter(|port| *port != default_port);
+    Some(format!("{scheme}://{}", authority_text(&host, port)))
+}
+
+fn configured_base(config: &McpConfig) -> Option<String> {
+    let base = config.public_base_url.trim().trim_end_matches('/');
+    (!base.is_empty()).then(|| base.to_owned())
+}
+
+fn base_origin(base: &str) -> Option<String> {
+    let trimmed = base.trim();
+    let (scheme, rest) = trimmed.split_once("://")?;
+    let authority = rest.split('/').next()?;
+    normalize_origin(&format!("{scheme}://{authority}"))
+}
+
+fn request_host_authority(headers: &HeaderMap) -> Result<Option<String>, ()> {
+    let Some(value) = headers.get(header::HOST) else {
+        return Ok(None);
     };
-    Some(match port {
-        Some(port) => format!("{scheme}://{}:{port}", host.to_ascii_lowercase()),
-        None => format!("{scheme}://{}", host.to_ascii_lowercase()),
-    })
+    let text = value.to_str().map_err(|_| ())?;
+    let text = text.trim();
+    let (host, port) = parse_authority(text).ok_or(())?;
+    Ok(Some(authority_text(&host, port)))
+}
+
+pub fn request_base(config: &McpConfig, headers: &HeaderMap) -> String {
+    if let Some(base) = configured_base(config) {
+        return base;
+    }
+    match request_host_authority(headers) {
+        Ok(Some(authority)) => format!("http://{authority}"),
+        _ => "http://localhost".to_owned(),
+    }
 }
 
 fn request_own_origin(config: &McpConfig, headers: &HeaderMap) -> Option<String> {
-    let derived = {
-        let scheme = first_header(headers, HeaderName::from_static("x-forwarded-proto"))
-            .map(|value| value.to_ascii_lowercase())
-            .filter(|value| value == "http" || value == "https")
-            .unwrap_or_else(|| "http".to_owned());
-        let host = first_header(headers, HeaderName::from_static("x-forwarded-host"))
-            .or_else(|| first_header(headers, header::HOST))?;
-        normalize_origin(&format!("{scheme}://{host}"))
-    };
-    if derived.is_some() {
-        return derived;
+    if configured_base(config).is_some() {
+        return base_origin(&config.public_base_url);
     }
-    normalize_origin(&config.public_base_url)
+    let authority = request_host_authority(headers).ok().flatten()?;
+    normalize_origin(&format!("http://{authority}"))
 }
 
 pub fn origin_allowed(config: &McpConfig, headers: &HeaderMap) -> bool {
@@ -172,20 +190,18 @@ pub fn origin_allowed(config: &McpConfig, headers: &HeaderMap) -> bool {
     if request_own_origin(config, headers).as_deref() == Some(origin.as_str()) {
         return true;
     }
-    if config
+    config
         .allowed_origins
         .iter()
         .filter_map(|allowed| normalize_origin(allowed))
         .any(|allowed| allowed == origin)
-    {
+}
+
+pub fn host_header_allowed(config: &McpConfig, headers: &HeaderMap) -> bool {
+    if configured_base(config).is_some() {
         return true;
     }
-    if !config.public_base_url.trim().is_empty()
-        && normalize_origin(&config.public_base_url).as_deref() == Some(origin.as_str())
-    {
-        return true;
-    }
-    false
+    request_host_authority(headers).is_ok()
 }
 
 fn hex_digit(byte: u8) -> Option<u8> {
@@ -413,17 +429,15 @@ fn preflight_tool_call(
     }
     let scope = required.scope();
     let (client_name, client_version) = client_info_from_body(value);
-    let org_text = context
-        .identity
-        .org()
-        .map(|org| org.to_string())
-        .or_else(|| {
-            params
-                .get("arguments")
-                .and_then(|arguments| arguments.get("org_id"))
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        });
+    let org_text = match context.identity.org() {
+        Some(org) => Some(org.to_string()),
+        None if context.platform_authority => params
+            .get("arguments")
+            .and_then(|arguments| arguments.get("org_id"))
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        None => None,
+    };
     super::audit::record_tool_call(
         &gate.state,
         &super::audit::AuditEvent {
@@ -462,6 +476,14 @@ pub async fn gate(State(gate): State<GateState>, request: Request, next: Next) -
     if !origin_allowed(&gate.state.config.mcp, request.headers()) {
         return ApiError::forbidden("origin not allowed").into_response();
     }
+    if !host_header_allowed(&gate.state.config.mcp, request.headers()) {
+        return ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "invalid Host header",
+        )
+        .into_response();
+    }
     let base = request_base(&gate.state.config.mcp, request.headers());
     let Some((authorization, value)) = bearer_header(request.headers()) else {
         return unauthorized_response(&base);
@@ -484,6 +506,7 @@ pub async fn gate(State(gate): State<GateState>, request: Request, next: Next) -
         } else {
             "admin_token"
         },
+        platform_authority: identity.has_platform_authority(),
         authorization: Secret::new(authorization),
         filters,
     };

@@ -1,4 +1,6 @@
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use base64::Engine as _;
@@ -7,11 +9,11 @@ use http::Method;
 use poph_mcp::catalogue::spec::{ArgMapping, Effect, ShapingHints, ToolSpec, Toolset, UploadArg};
 use poph_mcp::catalogue::{Catalogue, CatalogueSettings};
 use poph_mcp::executor::{ApiBody, ApiExecutor, ApiRequest, ApiResponse, ExecutorError};
-use poph_mcp::policy::{Effective, Level};
+use poph_mcp::policy::{Effective, ExternalActions, Level};
 use poph_mcp::server::{McpServer, RequestSettings, ServerLimits, SettingsSource};
 use rmcp::model::{
-    CacheScope, CallToolRequestParams, CallToolResult, ClientConfig, ErrorCode, ProtocolVersion,
-    ResultType,
+    CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, ClientCapabilities,
+    ClientConfig, ErrorCode, Implementation, ProtocolVersion, RequestStateCodec, ResultType,
 };
 use rmcp::service::ServiceError;
 use rmcp::transport::StreamableHttpClientTransport;
@@ -710,6 +712,122 @@ async fn uploads_apply_cap_mime_and_forward_multipart() {
         ServiceError::McpError(data)
             if data.code == ErrorCode::INVALID_PARAMS && data.message.contains("exceeds the maximum")
     ));
+    client.cancel().await.expect("cancel");
+    ct.cancel();
+    let _ = handle.await;
+}
+
+fn external_spec() -> ToolSpec {
+    ToolSpec::new(
+        "things_send",
+        "Send thing",
+        "Sends a thing to an external service.",
+        Toolset::Org,
+        Method::POST,
+        "/admin/v1/orgs/{org_id}/things/{thing_id}",
+        Effect::External,
+    )
+    .with_args(
+        ArgMapping::new()
+            .with_path(["org_id", "thing_id"])
+            .with_body(["title"]),
+    )
+}
+
+#[tokio::test]
+async fn expired_confirmation_state_is_rejected_without_executing() {
+    let catalogue = Catalogue::from_specs(
+        vec![external_spec()],
+        &openapi(),
+        CatalogueSettings::default(),
+    )
+    .expect("catalogue");
+    let executor = FakeExecutor::new();
+    let codec = RequestStateCodec::try_new(vec![7_u8; 32]).expect("codec");
+    let server = McpServer::new(
+        catalogue,
+        Arc::new(executor.clone()),
+        Arc::new(StaticSettings {
+            value: base_settings(
+                Effective::for_level(Level::Admin)
+                    .with_external_actions(ExternalActions::ConfirmWhenSupported),
+            ),
+        }),
+    )
+    .with_limits(ServerLimits {
+        confirmation_ttl: Duration::from_millis(60),
+        ..ServerLimits::default()
+    })
+    .with_request_state_codec(Arc::new(codec));
+    let ct = CancellationToken::new();
+    let config = StreamableHttpServerConfig::default()
+        .with_legacy_session_mode(false)
+        .with_json_response(true)
+        .with_sse_keep_alive(None)
+        .with_cancellation_token(ct.child_token());
+    let service: StreamableHttpService<McpServer, LocalSessionManager> =
+        StreamableHttpService::new(move || Ok(server.clone()), Default::default(), config);
+    let router = axum::Router::new().route_service("/mcp", service);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("listener");
+    let address = listener.local_addr().expect("address");
+    let shutdown = ct.clone();
+    let handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, router)
+            .with_graceful_shutdown(async move { shutdown.cancelled_owned().await })
+            .await;
+    });
+    let url = format!("http://{address}/mcp");
+    let capabilities = ClientCapabilities::builder().enable_elicitation().build();
+    let client_config =
+        ClientConfig::new(capabilities, Implementation::new("expiry-client", "1.0.0"))
+            .with_protocol_version(ProtocolVersion::V_2026_07_28);
+    let client = client_config
+        .serve_with_lifecycle(
+            StreamableHttpClientTransport::from_config(
+                StreamableHttpClientTransportConfig::with_uri(url),
+            ),
+            ClientLifecycleMode::Discover {
+                preferred_versions: vec![ProtocolVersion::V_2026_07_28],
+            },
+        )
+        .await
+        .expect("expiry client");
+    let args = arguments(&[("thing_id", json!("t-1")), ("title", json!("send"))]);
+    let first = client
+        .call_tool_once(CallToolRequestParams::new("things_send").with_arguments(args.clone()))
+        .await
+        .expect("input required");
+    let CallToolResponse::InputRequired(required) = first else {
+        panic!("expected input_required");
+    };
+    let state = required.request_state.expect("request state");
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let mut responses = BTreeMap::new();
+    responses.insert(
+        "confirm".to_string(),
+        json!({"action": "accept", "content": {"confirm": true}}),
+    );
+    let retry = client
+        .call_tool_once(
+            CallToolRequestParams::new("things_send")
+                .with_arguments(args)
+                .with_request_state(state)
+                .with_input_responses(responses),
+        )
+        .await
+        .expect("expired retry");
+    let CallToolResponse::Complete(result) = retry else {
+        panic!("expected tool error");
+    };
+    assert_eq!(result.is_error, Some(true));
+    assert!(
+        text_of(&result).contains("invalid, tampered or expired"),
+        "{}",
+        text_of(&result)
+    );
+    assert!(executor.requests().is_empty());
     client.cancel().await.expect("cancel");
     ct.cancel();
     let _ = handle.await;
