@@ -1857,3 +1857,160 @@ async fn reaction_send_and_lookup_follow_the_measured_contract() {
         })
     );
 }
+
+#[tokio::test]
+async fn disable_webhook_posts_disabled_with_empty_url() {
+    let (url, received) = server(vec![ok(json!({"enabled": false, "url": ""}))]);
+    let answer = client(&url)
+        .disable_webhook()
+        .await
+        .expect("webhook disabled");
+    assert_eq!(answer["enabled"], json!(false));
+
+    let requests = received.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].method(), "POST");
+    assert_eq!(requests[0].path(), "/webhook/set/pop-atende");
+    assert_eq!(
+        requests[0].headers.get("apikey").map(String::as_str),
+        Some(KEY)
+    );
+    assert_eq!(
+        requests[0].body_json(),
+        json!({"webhook": {"enabled": false, "url": "", "events": []}})
+    );
+}
+
+#[tokio::test]
+async fn disable_webhook_maps_401_to_response_error() {
+    let (url, received) = server(vec![error(401, "Unauthorized")]);
+    let failure = client(&url).disable_webhook().await.unwrap_err();
+    assert!(matches!(
+        failure,
+        EvolutionError::Response { status: 401, .. }
+    ));
+    assert_eq!(received.lock().unwrap().len(), 1);
+}
+
+fn message_records(count: usize) -> Vec<Value> {
+    (0..count)
+        .map(|index| {
+            json!({
+                "key": {"id": format!("MSG-{index}"), "remoteJid": "5511@s.whatsapp.net"},
+                "messageTimestamp": 1_797_226_636u64,
+                "messageType": "conversation",
+                "message": {"conversation": "hi"},
+            })
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn find_messages_window_posts_the_window_and_reports_pagination() {
+    let since = 1_797_226_000_000i64;
+    let until = 1_797_227_000_000i64;
+    let first = json!({"messages": {"records": message_records(50), "total": 52, "pages": 2}});
+    let last = json!({"messages": {"records": message_records(2), "total": 52, "pages": 2}});
+    let (url, received) = server(vec![ok(first), ok(last)]);
+    let client = client(&url);
+
+    let page_one = client
+        .find_messages_window(since, until, 1)
+        .await
+        .expect("first page");
+    assert_eq!(page_one.records.len(), 50);
+    assert_eq!(page_one.records[0]["key"]["id"], json!("MSG-0"));
+    assert!(page_one.has_more);
+
+    let page_two = client
+        .find_messages_window(since, until, 2)
+        .await
+        .expect("second page");
+    assert_eq!(page_two.records.len(), 2);
+    assert!(!page_two.has_more);
+
+    let requests = received.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    for (index, page) in [1u32, 2].iter().enumerate() {
+        assert_eq!(requests[index].method(), "POST");
+        assert_eq!(requests[index].path(), "/chat/findMessages/pop-atende");
+        assert_eq!(
+            requests[index].headers.get("apikey").map(String::as_str),
+            Some(KEY)
+        );
+        assert_eq!(
+            requests[index].body_json(),
+            json!({
+                "where": {"messageTimestamp": {"gte": since, "lte": until}},
+                "page": page,
+                "offset": 50,
+            })
+        );
+    }
+}
+
+#[tokio::test]
+async fn find_messages_window_has_more_falls_back_to_the_record_count() {
+    let since = 1_797_226_000_000i64;
+    let until = 1_797_227_000_000i64;
+    let full = json!({"messages": {"records": message_records(50), "total": 51}});
+    let empty = json!({"messages": {"records": [], "total": 0, "pages": 0}});
+    let (url, _received) = server(vec![ok(full), ok(empty)]);
+    let client = client(&url);
+
+    let page = client
+        .find_messages_window(since, until, 1)
+        .await
+        .expect("full page without pages field");
+    assert!(page.has_more);
+
+    let page = client
+        .find_messages_window(since, until, 1)
+        .await
+        .expect("empty page");
+    assert!(page.records.is_empty());
+    assert!(!page.has_more);
+}
+
+#[tokio::test]
+async fn find_messages_window_rejects_an_invalid_window_without_calling() {
+    let (url, received) = server(vec![]);
+    let client = client(&url);
+    for (since, until, page) in [(0i64, 10i64, 1u32), (10, 9, 1), (1, 10, 0)] {
+        let failure = client
+            .find_messages_window(since, until, page)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(failure, EvolutionError::InvalidConfiguration(_)),
+            "window {since}..{until} page {page}: {failure:?}"
+        );
+    }
+    assert!(received.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn find_messages_window_maps_401_and_5xx_to_response_error() {
+    let (url, received) = server(vec![
+        error(401, "Unauthorized"),
+        error(503, "Service Unavailable"),
+    ]);
+    let client = client(&url);
+    let unauthorized = client
+        .find_messages_window(1_000, 2_000, 1)
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        unauthorized,
+        EvolutionError::Response { status: 401, .. }
+    ));
+    let unavailable = client
+        .find_messages_window(1_000, 2_000, 1)
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        unavailable,
+        EvolutionError::Response { status: 503, .. }
+    ));
+    assert_eq!(received.lock().unwrap().len(), 2);
+}

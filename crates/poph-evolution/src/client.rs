@@ -21,6 +21,8 @@ const PICTURE_TIMEOUT: Duration = Duration::from_secs(8);
 
 pub const REACTION_PAGE_SIZE: u32 = 50;
 
+pub const MESSAGE_PAGE_SIZE: u32 = 50;
+
 pub const ATTACHMENT_CAP: u64 = MEDIA_DEFAULT_MAX_FILE_BYTES;
 
 pub const DEFAULT_BODY_CAP: u64 = 1024 * 1024;
@@ -53,9 +55,11 @@ enum Operation {
     Disconnect,
     DeleteInstance,
     SetWebhook,
+    DisableWebhook,
     SendText,
     SendReaction,
     FindReactions,
+    FindMessages,
     SendAttachment,
     SendPresence,
     DownloadAttachment,
@@ -76,9 +80,11 @@ impl Operation {
             Operation::Disconnect => &metrics.disconnect,
             Operation::DeleteInstance => &metrics.delete_instance,
             Operation::SetWebhook => &metrics.set_webhook,
+            Operation::DisableWebhook => &metrics.disable_webhook,
             Operation::SendText => &metrics.send_text,
             Operation::SendReaction => &metrics.send_reaction,
             Operation::FindReactions => &metrics.find_reactions,
+            Operation::FindMessages => &metrics.find_messages,
             Operation::SendAttachment => &metrics.send_attachment,
             Operation::SendPresence => &metrics.send_presence,
             Operation::DownloadAttachment => &metrics.download_attachment,
@@ -196,6 +202,13 @@ pub struct ReactionSent {
 pub struct ReactionPage {
     pub raw: Value,
     pub records: Vec<ReactionRecord>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MessagePage {
+    pub raw: Value,
+    pub records: Vec<Value>,
+    pub has_more: bool,
 }
 
 struct Inner {
@@ -446,6 +459,25 @@ impl EvolutionClient {
         .await
     }
 
+    pub async fn disable_webhook(&self) -> Result<Value, EvolutionError> {
+        let path = format!("/webhook/set/{}", self.0.config.instance);
+        self.request(
+            reqwest::Method::POST,
+            &path,
+            Some(json!({
+                "webhook": {
+                    "enabled": false,
+                    "url": "",
+                    "events": [],
+                }
+            })),
+            RetryPolicy::Allowed,
+            DEFAULT_BODY_CAP,
+            Operation::DisableWebhook,
+        )
+        .await
+    }
+
     pub async fn send_text(
         &self,
         number: &str,
@@ -586,6 +618,53 @@ impl EvolutionClient {
             })
             .unwrap_or_default();
         Ok(ReactionPage { raw, records })
+    }
+
+    pub async fn find_messages_window(
+        &self,
+        since_ms: i64,
+        until_ms: i64,
+        page: u32,
+    ) -> Result<MessagePage, EvolutionError> {
+        if since_ms <= 0 || until_ms < since_ms {
+            return Err(EvolutionError::InvalidConfiguration(
+                "message lookup without a valid millisecond window".to_owned(),
+            ));
+        }
+        if page == 0 {
+            return Err(EvolutionError::InvalidConfiguration(
+                "message lookup page starts at 1".to_owned(),
+            ));
+        }
+        let path = format!("/chat/findMessages/{}", self.0.config.instance);
+        let raw = self
+            .request(
+                reqwest::Method::POST,
+                &path,
+                Some(json!({
+                    "where": {
+                        "messageTimestamp": {"gte": since_ms, "lte": until_ms},
+                    },
+                    "page": page,
+                    "offset": MESSAGE_PAGE_SIZE,
+                })),
+                RetryPolicy::Never,
+                DEFAULT_BODY_CAP,
+                Operation::FindMessages,
+            )
+            .await?;
+        let records = raw
+            .get("messages")
+            .and_then(|messages| messages.get("records"))
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let has_more = has_more_pages(&raw, page, records.len());
+        Ok(MessagePage {
+            raw,
+            records,
+            has_more,
+        })
     }
 
     pub async fn find_contact_picture(&self, jid: &str) -> Result<Option<String>, EvolutionError> {
@@ -981,6 +1060,20 @@ impl EvolutionClient {
             return Ok(json!({}));
         }
         Ok(body)
+    }
+}
+
+fn has_more_pages(raw: &Value, page: u32, records: usize) -> bool {
+    if records < MESSAGE_PAGE_SIZE as usize {
+        return false;
+    }
+    match raw
+        .get("messages")
+        .and_then(|messages| messages.get("pages"))
+        .and_then(Value::as_u64)
+    {
+        Some(pages) => u64::from(page) < pages,
+        None => true,
     }
 }
 
