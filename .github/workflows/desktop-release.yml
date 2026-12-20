@@ -133,7 +133,7 @@ jobs:
         if: matrix.platform == 'mac'
         shell: bash
         run: |
-          app="$(find desktop-output -maxdepth 1 -type d -name '*.app' -print -quit)"
+          app="$(find desktop-output -maxdepth 3 -type d -name '*.app' -print -quit)"
           test -n "$app"
           server_bin="$app/Contents/Resources/server/poph"
           test -f "$server_bin"
