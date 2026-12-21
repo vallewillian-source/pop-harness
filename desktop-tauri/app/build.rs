@@ -22,6 +22,7 @@ const COMMANDS: &[&str] = &[
     "console_host_is_supported",
     "console_host_notify",
     "console_host_local_session",
+    "smoke_notify_click",
 ];
 
 fn main() {

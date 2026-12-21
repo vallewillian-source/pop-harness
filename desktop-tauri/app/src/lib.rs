@@ -55,6 +55,7 @@ pub fn run() {
             console_host::console_host_is_supported,
             console_host::console_host_notify,
             console_host::console_host_local_session,
+            notifications::smoke_notify_click,
         ])
         .on_menu_event(menu::handle_menu_event)
         .setup(move |app| {
@@ -162,7 +163,7 @@ fn setup(app: &mut tauri::App, argv: Vec<String>) -> Result<(), Box<dyn std::err
         shared: shared.clone(),
         shell: shell.clone(),
         settings: settings.clone(),
-        profile_dir,
+        profile_dir: profile_dir.clone(),
         locale,
         user_data_dir: user_data_dir.clone(),
         webview_data_dir: webview_data_dir.clone(),
@@ -193,7 +194,14 @@ fn setup(app: &mut tauri::App, argv: Vec<String>) -> Result<(), Box<dyn std::err
     window::initialize_webview(&window, &shared, &shell, &profile);
     menu::install(app.handle(), &profile);
     tray::install(app.handle());
-    notifications::init(app.handle());
+    notifications::init(
+        app.handle(),
+        shared.clone(),
+        &profile_dir,
+        &profile.product_name,
+        &argv,
+        is_packaged,
+    );
 
     match dev_url {
         Some(url) => {

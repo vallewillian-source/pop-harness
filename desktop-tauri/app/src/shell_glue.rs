@@ -10,17 +10,19 @@ use poph_desktop_tauri_core::shell::{
 };
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Url, WebviewWindow, ipc::CapabilityBuilder};
 
 pub const APP_ORIGIN: &str = "tauri://localhost";
 pub const BRIDGE_BUNDLE: &str = include_str!("../gen/bridge-init.js");
-const REMOTE_CAPABILITY_PERMISSIONS: [&str; 3] = [
+const REMOTE_CAPABILITY_PERMISSIONS: [&str; 5] = [
     "allow-console-host-is-supported",
     "allow-console-host-notify",
     "allow-console-host-local-session",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
 ];
 const EXTERNAL_OPEN_DEDUPE_MS: u64 = 250;
 
@@ -39,6 +41,7 @@ pub struct Shared {
     bridge_state: Mutex<Option<Option<String>>>,
     recent_external: Mutex<HashMap<String, Instant>>,
     child_counter: AtomicU64,
+    smoke_notifier: AtomicBool,
 }
 
 impl Shared {
@@ -60,6 +63,7 @@ impl Shared {
             bridge_state: Mutex::new(None),
             recent_external: Mutex::new(HashMap::new()),
             child_counter: AtomicU64::new(0),
+            smoke_notifier: AtomicBool::new(false),
         }
     }
 
@@ -81,6 +85,10 @@ impl Shared {
 
     pub fn set_local_contents(&self, local: bool) {
         self.guard.lock().unwrap().local_contents = local;
+    }
+
+    pub fn set_smoke_notifier(&self, enabled: bool) {
+        self.smoke_notifier.store(enabled, Ordering::SeqCst);
     }
 
     pub fn set_guard_context(&self, context: &GuardContext) {
@@ -115,6 +123,9 @@ impl Shared {
                 .remote(pattern);
             for permission in REMOTE_CAPABILITY_PERMISSIONS {
                 capability = capability.permission(permission);
+            }
+            if self.smoke_notifier.load(Ordering::SeqCst) {
+                capability = capability.permission("allow-smoke-notify-click");
             }
             if self.app_handle.add_capability(capability).is_ok() {
                 added.insert(origin);
