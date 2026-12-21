@@ -241,6 +241,13 @@ async fn wire_turn(
     store: &Arc<Store>,
 ) -> Result<ServerState, String> {
     let secrets = config::secrets(environment);
+    if !configuration.llm.endpoint_configured() {
+        tracing::warn!(
+            target: "poph_server::turn",
+            "turn off: no model endpoint configured: set url_base and model in [llm]"
+        );
+        return Ok(state);
+    }
     let key_name = &configuration.llm.api_key_env;
     let Some(key) = config::llm_key(environment, key_name) else {
         if !state.whatsapp_resolver().all().is_empty() {

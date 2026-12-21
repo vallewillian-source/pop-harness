@@ -250,6 +250,7 @@ impl Scenario {
         config.data.directory = data.clone();
         config.server.port = port;
         config.llm.url_base = format!("http://127.0.0.1:{llm_port}/v1");
+        config.llm.model = "fake-model".to_owned();
         config.llm.retries = 0;
         config.llm.timeout_seconds = 10;
         config.turn.dispatch_interval_ms = 100;
@@ -268,7 +269,7 @@ impl Scenario {
                 .args(["serve", "--config", "poph.toml"])
                 .current_dir(&dir)
                 .env_clear()
-                .env("ANTIGRAVITY_API_KEY", FAKE_KEY)
+                .env("LLM_API_KEY", FAKE_KEY)
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
@@ -503,6 +504,7 @@ async fn without_embedding_model_disabled_tool_stays_out() {
     config.data.directory = data;
     config.server.port = port;
     config.llm.url_base = format!("http://127.0.0.1:{llm_port}/v1");
+    config.llm.model = "fake-model".to_owned();
     config.llm.retries = 0;
     config.turn.dispatch_interval_ms = 100;
     config.admin.global_tokens = vec![GlobalTokenConfig {
@@ -519,7 +521,7 @@ async fn without_embedding_model_disabled_tool_stays_out() {
             .args(["serve", "--config", "poph.toml"])
             .current_dir(&dir)
             .env_clear()
-            .env("ANTIGRAVITY_API_KEY", FAKE_KEY)
+            .env("LLM_API_KEY", FAKE_KEY)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()

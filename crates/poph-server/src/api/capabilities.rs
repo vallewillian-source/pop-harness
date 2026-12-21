@@ -45,10 +45,15 @@ pub struct HandoffCapabilityJson {
 impl CapabilitiesJson {
     fn from_state(state: &ServerState) -> Self {
         let engine = state.engine.as_ref();
+        let endpoint_configured = state.config.llm.endpoint_configured();
         Self {
             llm: LlmCapabilityJson {
-                configured: engine.is_some(),
-                default_model: state.config.llm.model.clone(),
+                configured: engine.is_some() && endpoint_configured,
+                default_model: if endpoint_configured {
+                    state.config.llm.model.clone()
+                } else {
+                    String::new()
+                },
             },
             search: SearchCapabilityJson {
                 ready: engine.is_some_and(|engine| engine.knowledge_search_enabled()),

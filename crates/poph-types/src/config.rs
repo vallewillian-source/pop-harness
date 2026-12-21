@@ -835,6 +835,12 @@ pub struct LlmConfig {
     pub max_output_tokens: u32,
 }
 
+impl LlmConfig {
+    pub fn endpoint_configured(&self) -> bool {
+        !self.url_base.trim().is_empty() && !self.model.trim().is_empty()
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct ProviderConfig {
@@ -1254,11 +1260,11 @@ impl Default for LimitsConfig {
 impl Default for LlmConfig {
     fn default() -> Self {
         Self {
-            provider: "antigravity2api".to_owned(),
-            url_base: "http://127.0.0.1:8045/v1".to_owned(),
-            api_key_env: "ANTIGRAVITY_API_KEY".to_owned(),
+            provider: "openai_compativel".to_owned(),
+            url_base: String::new(),
+            api_key_env: "LLM_API_KEY".to_owned(),
             refuse_model_turn: true,
-            model: "gemini-3.8-flash-tiered".to_owned(),
+            model: String::new(),
             timeout_seconds: 150,
             retries: 2,
             concurrent_calls: 32,
@@ -1382,9 +1388,10 @@ impl HarnessConfig {
         Err(invalid(
             "provider",
             format!(
-                "`{}` is not a provider of this instance; use empty (the [llm] default), {}, or one of [providers]: {}",
+                "`{}` is not a provider of this instance; use empty (the [llm] default), {} or {} (legacy name), or one of [providers]: {}",
                 choice.trim(),
-                ACCEPTED_LLM_PROVIDERS.join(" or "),
+                ACCEPTED_LLM_PROVIDERS[0],
+                ACCEPTED_LLM_PROVIDERS[1],
                 list
             ),
         ))
@@ -1421,6 +1428,13 @@ impl HarnessConfig {
                 return Err(invalid(
                     "providers",
                     format!("`{name}`: empty key_env; set it in [providers.{name}] or in [llm]"),
+                ));
+            }
+            let model = provider.model.as_deref().unwrap_or(&self.llm.model);
+            if model.trim().is_empty() {
+                return Err(invalid(
+                    "providers",
+                    format!("`{name}`: empty model; set it in [providers.{name}] or in [llm]"),
                 ));
             }
             let effective = provider.effective(&self.llm);
@@ -1566,20 +1580,33 @@ fn validate_llm(llm: &LlmConfig) -> DomainResult<()> {
         return Err(invalid(
             "llm.provider",
             format!(
-                "`{}` is not an accepted provider; use {} or {}",
+                "`{}` is not an accepted provider; use {} or {} (legacy name)",
                 llm.provider, ACCEPTED_LLM_PROVIDERS[0], ACCEPTED_LLM_PROVIDERS[1]
             ),
         ));
     }
-    validate_url("llm.url_base", &llm.url_base)?;
+    let url_base = llm.url_base.trim();
+    let model = llm.model.trim();
+    if !url_base.is_empty() && model.is_empty() {
+        return Err(invalid(
+            "llm.model",
+            "empty model name; set both url_base and model in [llm], or leave both empty to run without a model endpoint",
+        ));
+    }
+    if url_base.is_empty() && !model.is_empty() {
+        return Err(invalid(
+            "llm.url_base",
+            "empty url_base; set both url_base and model in [llm], or leave both empty to run without a model endpoint",
+        ));
+    }
+    if !url_base.is_empty() {
+        validate_url("llm.url_base", &llm.url_base)?;
+    }
     if !valid_env_name(&llm.api_key_env) {
         return Err(invalid(
             "llm.key_env",
             "must be the name of an environment variable (letters, digits and `_`, starting with a letter or `_`)",
         ));
-    }
-    if llm.model.trim().is_empty() {
-        return Err(invalid("llm.model", "empty model name"));
     }
     if !(1..=600).contains(&llm.timeout_seconds) {
         return Err(invalid("llm.timeout_seconds", "must be between 1 and 600"));
@@ -3633,11 +3660,57 @@ mod tests {
     #[test]
     fn url_without_http_scheme_is_rejected() {
         let mut cfg = HarnessConfig::default();
-        cfg.llm.url_base = "127.0.0.1:8045/v1".to_owned();
+        cfg.llm.url_base = "example.test/v1".to_owned();
+        cfg.llm.model = "example-model".to_owned();
         match cfg.validate() {
             Err(DomainError::Validation { field, .. }) => assert_eq!(field, "llm.url_base"),
             other => panic!("expected a validation error, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn default_llm_is_unconfigured_and_valid() {
+        let cfg = HarnessConfig::default();
+        assert_eq!(cfg.llm.provider, "openai_compativel");
+        assert_eq!(cfg.llm.api_key_env, "LLM_API_KEY");
+        assert_eq!(cfg.llm.url_base, "");
+        assert_eq!(cfg.llm.model, "");
+        assert!(!cfg.llm.endpoint_configured());
+        assert_eq!(cfg.validate(), Ok(()));
+    }
+
+    #[test]
+    fn one_of_url_base_and_model_empty_is_rejected_naming_both() {
+        let mut cfg = HarnessConfig::default();
+        cfg.llm.url_base = "https://api.example.test/v1".to_owned();
+        match cfg.validate() {
+            Err(DomainError::Validation { field, reason }) => {
+                assert_eq!(field, "llm.model");
+                assert!(reason.contains("url_base"), "{reason}");
+                assert!(reason.contains("model"), "{reason}");
+            }
+            other => panic!("expected a validation error, got {other:?}"),
+        }
+
+        let mut cfg = HarnessConfig::default();
+        cfg.llm.model = "example-model".to_owned();
+        match cfg.validate() {
+            Err(DomainError::Validation { field, reason }) => {
+                assert_eq!(field, "llm.url_base");
+                assert!(reason.contains("url_base"), "{reason}");
+                assert!(reason.contains("model"), "{reason}");
+            }
+            other => panic!("expected a validation error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn configured_provider_validates_and_reports_endpoint_configured() {
+        let mut cfg = HarnessConfig::default();
+        cfg.llm.url_base = "https://api.example.test/v1".to_owned();
+        cfg.llm.model = "example-model".to_owned();
+        cfg.validate().expect("valid configuration");
+        assert!(cfg.llm.endpoint_configured());
     }
 
     #[test]
@@ -3669,6 +3742,7 @@ mod tests {
                 assert_eq!(field, "llm.provider");
                 assert!(reason.contains("openai_compativel"), "{reason}");
                 assert!(reason.contains("antigravity2api"), "{reason}");
+                assert!(reason.contains("legacy name"), "{reason}");
             }
             other => panic!("expected a validation error, got {other:?}"),
         }
@@ -3677,6 +3751,7 @@ mod tests {
     #[test]
     fn named_provider_inherits_from_llm_block() {
         let mut cfg = HarnessConfig::default();
+        cfg.llm.url_base = "https://llm.example.test/v1".to_owned();
         cfg.llm.model = "default-model".to_owned();
         cfg.llm.concurrent_calls = 32;
         cfg.providers.insert(
@@ -3725,6 +3800,46 @@ mod tests {
                 other => panic!("expected a validation error for `{name}`, got {other:?}"),
             }
         }
+    }
+
+    #[test]
+    fn provider_without_model_is_clear_error_when_llm_is_unconfigured() {
+        let mut cfg = HarnessConfig::default();
+        cfg.providers.insert(
+            "no-model".to_owned(),
+            ProviderConfig {
+                url_base: Some("https://api.example.test/v1".to_owned()),
+                ..ProviderConfig::default()
+            },
+        );
+        match cfg.validate() {
+            Err(DomainError::Validation { field, reason }) => {
+                assert_eq!(field, "providers");
+                assert!(reason.contains("model"), "{reason}");
+                assert!(reason.contains("no-model"), "{reason}");
+            }
+            other => panic!("expected a validation error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn provider_with_own_endpoint_validates_with_unconfigured_llm() {
+        let mut cfg = HarnessConfig::default();
+        cfg.providers.insert(
+            "strong".to_owned(),
+            ProviderConfig {
+                url_base: Some("https://api.example.test/v1".to_owned()),
+                api_key_env: Some("STRONG_KEY".to_owned()),
+                model: Some("strong-model".to_owned()),
+                ..ProviderConfig::default()
+            },
+        );
+        cfg.validate().expect("valid configuration");
+        let effective = cfg.effective_provider("strong").expect("provider exists");
+        assert_eq!(effective.url_base, "https://api.example.test/v1");
+        assert_eq!(effective.api_key_env, "STRONG_KEY");
+        assert_eq!(effective.model, "strong-model");
+        assert_eq!(effective.provider, "openai_compativel");
     }
 
     #[test]
