@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ProbeErrorCode } from "../shared/bridge";
 import { AlertIcon, Brand } from "./Brand";
+import { SetupBrand } from "./setup/components";
 import { createTranslator, resolveLocale, type TranslationKey } from "./i18n";
 import { readBridge, useServerState } from "./useServerState";
 
@@ -174,7 +175,10 @@ export function OfflinePage() {
         );
     }
 
-    const address = ready.server ?? (ready.profile.server.mode === "fixed" ? ready.profile.server.url : null);
+    const address =
+        ready.server ??
+        (ready.profile.server.mode === "fixed" ? ready.profile.server.url : null) ??
+        (ready.local.serverKind === "local" ? ready.local.origin : null);
 
     let alertMessage: string | null = null;
     if (probeError !== null) {
@@ -186,9 +190,16 @@ export function OfflinePage() {
     const countdownText = retrying ? t("offline.retrying") : t("offline.retryIn", { seconds: secondsLeft });
 
     return (
-        <main className="local-page">
-            <section className="local-card" aria-labelledby={TITLE_ID}>
-                <Brand logoDataUrl={ready.logoDataUrl} productName={productName} />
+        <main className={showLocalLink ? "local-page local-page--local" : "local-page"}>
+            <section
+                className={showLocalLink ? "local-card local-card--offline-local" : "local-card"}
+                aria-labelledby={TITLE_ID}
+            >
+                {showLocalLink ? (
+                    <SetupBrand t={t} />
+                ) : (
+                    <Brand logoDataUrl={ready.logoDataUrl} productName={productName} />
+                )}
                 <header className="local-card__head">
                     <p className="local-card__eyebrow">{t("offline.eyebrow")}</p>
                     <h1 id={TITLE_ID} className="local-card__title">
@@ -202,14 +213,25 @@ export function OfflinePage() {
                         <span>{alertMessage}</span>
                     </div>
                 )}
-                <div className="local-address">
-                    <p className="local-field__label">{t("offline.addressLabel")}</p>
-                    {address !== null ? (
-                        <code className="local-address__value">{address}</code>
-                    ) : (
-                        <p className="local-field__hint">{t("offline.noSavedServer")}</p>
-                    )}
-                </div>
+                {showLocalLink ? (
+                    <div className="local-address local-address--boxed">
+                        <p className="local-address__label">{t("offline.addressLabel")}</p>
+                        {address !== null ? (
+                            <code className="local-address__value">{address}</code>
+                        ) : (
+                            <p className="local-field__hint">{t("offline.noSavedServer")}</p>
+                        )}
+                    </div>
+                ) : (
+                    <div className="local-address">
+                        <p className="local-field__label">{t("offline.addressLabel")}</p>
+                        {address !== null ? (
+                            <code className="local-address__value">{address}</code>
+                        ) : (
+                            <p className="local-field__hint">{t("offline.noSavedServer")}</p>
+                        )}
+                    </div>
+                )}
                 <div className="local-actions">
                     <button
                         type="button"

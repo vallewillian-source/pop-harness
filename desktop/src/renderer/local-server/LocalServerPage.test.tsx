@@ -93,6 +93,11 @@ describe("LocalServerPage status states", () => {
         expect(screen.queryByText(t("local.token.warning"))).toBeNull();
     });
 
+    it("normalizes a version line that includes the binary name", () => {
+        renderPage({ local: { ...runningState(), version: "poph 0.3.0" } });
+        expect(screen.getByText("v0.3.0")).not.toBeNull();
+    });
+
     it("renders the stopped state with Start only", () => {
         renderPage({ local: localServerState({ status: "stopped", port: 7480, version: "0.3.0" }) });
         expect(screen.getByRole("status").textContent).toBe(t("local.status.stopped"));

@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { ServerState } from "../../shared/bridge";
 import { createTranslator } from "../i18n";
 import { LocalServerApp } from "./LocalServerApp";

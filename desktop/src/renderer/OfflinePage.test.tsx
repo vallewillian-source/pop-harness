@@ -81,7 +81,7 @@ function installBridge(state: ServerState) {
         localRestart: vi.fn(async () => localState),
         localRevealToken: vi.fn(async () => ({ ok: false as const, code: "token_unavailable" as const })),
         localOpenFolder: vi.fn(async () => ({ ok: false as const, code: "open_failed" as const })),
-        choose: vi.fn(async () => undefined),
+        choose: vi.fn(async (_choice: "local" | "remote"): Promise<void> => undefined),
         localTestLlm: vi.fn(async () => ({ ok: false as const, code: "invalid_url" as const })),
         backToChoice: vi.fn(async () => undefined),
     };
@@ -240,12 +240,15 @@ describe("OfflinePage", () => {
     it("shows the local server link only when the server kind is local", async () => {
         installBridge(
             serverState({
+                server: null,
                 local: { enabled: true, serverKind: "local", origin: "http://127.0.0.1:7480" },
             }),
         );
         render(<OfflinePage />);
         await screen.findByRole("heading", { name: t("offline.title") });
         expect(screen.getByRole("button", { name: t("offline.localServer") })).not.toBeNull();
+        expect(screen.getByText(t("setup.brand"))).not.toBeNull();
+        expect(screen.getByText("http://127.0.0.1:7480")).not.toBeNull();
     });
 
     it("hides the local server link for remote and unset server kinds", async () => {

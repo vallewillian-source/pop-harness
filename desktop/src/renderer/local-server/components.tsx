@@ -88,7 +88,7 @@ export function DetailsCard({
                 </div>
                 <div className="local-details__col">
                     <span className="local-label">{t("local.version")}</span>
-                    <code className="local-mono-value">{version !== null ? `v${version}` : "—"}</code>
+                    <code className="local-mono-value">{version ?? "—"}</code>
                 </div>
             </div>
             <div className="local-details__folders">

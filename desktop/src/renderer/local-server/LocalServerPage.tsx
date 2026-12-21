@@ -29,6 +29,21 @@ const TITLE_ID = "local-server-title";
 
 type PendingServerAction = "starting" | "stopping" | "restarting";
 
+function formatVersion(version: string | null): string | null {
+    if (version === null) {
+        return null;
+    }
+    const trimmed = version.trim();
+    if (trimmed === "") {
+        return null;
+    }
+    const match = /(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)/.exec(trimmed);
+    if (match !== null && match[1] !== undefined) {
+        return `v${match[1]}`;
+    }
+    return trimmed.startsWith("v") ? trimmed : `v${trimmed}`;
+}
+
 export function LocalServerPage({
     t,
     fallbackOrigin,
@@ -408,7 +423,7 @@ export function LocalServerPage({
                         <DetailsCard
                             t={t}
                             address={address}
-                            version={local.version}
+                            version={formatVersion(local.version)}
                             folderBusy={folderBusy}
                             actionsDisabled={serverBusy || savingAi}
                             onOpenFolder={(kind) => {
