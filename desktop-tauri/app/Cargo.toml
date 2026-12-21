@@ -25,10 +25,12 @@ base64 = "0.22"
 poph-desktop-tauri-core = { path = "../core" }
 serde.workspace = true
 serde_json.workspace = true
-tauri = { version = "2", features = ["dynamic-acl"] }
+notify-rust = { version = "4.19.1", default-features = false, features = ["z"] }
+tauri = { version = "2", features = ["dynamic-acl", "devtools"] }
 tokio = { version = "1", features = ["rt", "sync", "time"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+gtk = { version = "0.19", features = ["v3_24"] }
 webkit2gtk = { version = "3.1", features = ["v2_40"] }
 
 [lints]

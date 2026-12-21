@@ -180,3 +180,52 @@ be tested on a real non-automation launch (WebDriver automation suppresses the n
 media framework adds about 80 MiB and can be trimmed with a plugin subset in TAU-12; the live GNOME
 notification click is a manual check in TAU-16; the web-process sandbox needs an external launcher
 to set `WEBKIT_FORCE_SANDBOX=1`.
+
+## TAU-09 shell behaviours
+
+Implemented in `desktop-tauri/app/src/{menu,single_instance,title,downloads,window_state}.rs`:
+
+- Menu model per profile, mirroring the Electron template: File (Quit), Edit (predefined
+  undo/redo/cut/copy/paste/select-all), Server only for prompt profiles ("Change server…" plus
+  "Local server…" when the profile enables the local server), View (reload, force reload, zoom
+  reset/in/out, fullscreen, Toggle Developer Tools) and Window (minimize, close). Quit, minimize
+  and close are custom items handled in Rust because the muda predefined items for them are
+  unsupported on Linux. Zoom state is kept in the app and applied with `set_zoom` in 0.1 steps
+  clamped to 0.25–5.0.
+- Menu bar on Linux (PRD Q4): hidden by default with an Alt toggle. Tauri exposes no keyboard
+  events, so the toggle hooks the GTK `key-press-event` signal on the webview widget: an Alt key
+  press toggles `show_menu`/`hide_menu`, repeat events are ignored, and Ctrl+plus/equal,
+  Ctrl+minus and Ctrl+0 drive zoom from the same hook (the menu accelerator for zoom-in did not
+  fire reliably under synthetic X11 input, so the GTK hook is the reliable path). Chosen
+  behaviour: hidden with Alt toggle (not always visible), proven under Xvfb.
+- Single instance per user-data directory: `flock` on `instance.lock` (held for the process
+  life) plus a Unix socket at `instance.sock`. A second launch fails the lock, sends "present"
+  to the socket and exits; the first instance shows, unminimizes and focuses its window (a
+  present that arrives before the window exists is remembered and consumed when the window
+  state attaches).
+- Title sync: `on_document_title_changed` resolves the page title on the main thread
+  (`run_on_main_thread(set_title)`); an empty title on the main window falls back to the
+  product name. The Console unread badge reaches the window title because it is part of
+  `document.title`; the dev-run proof shows `(3) Inbox - Console unread` as the X11 window
+  name after navigation.
+- Downloads (PRD Q1): a download is saved into the XDG download directory (`$XDG_DOWNLOAD_DIR`,
+  else the `XDG_DOWNLOAD_DIR` entry of `user-dirs.dirs` with `$HOME` expansion, else
+  `~/Downloads`) under a unique name (`name (1).ext`, …) that never overwrites an existing
+  file. On success a native `notify-rust` notification "Saved <file>" is shown; activating it
+  opens the folder with `xdg-open`. When notifications are unavailable the download still
+  succeeds and the notification failure is silent. The unique name is resolved by existence
+  only: reserving the file first made WebKitGTK fail the download and delete it.
+- Window state: bounds and maximized are persisted in settings schema 2 (`window{bounds,
+  maximized}`) debounced on move/resize and synchronously on close-requested/destroyed, keeping
+  the last non-maximized bounds while maximized or minimized. Restore clamps the saved bounds
+  to the logical work areas of the available monitors (core `geometry`) and centers the default
+  1440×900 when the saved bounds are off-screen. The window background colour comes from the GTK
+  dark preference (`gtk-application-prefer-dark-theme`, `#151719` dark / `#ffffff` light), and
+  the webview is focused when the window state attaches and when the window gains focus.
+
+Dev-run proof (Xvfb, `GDK_BACKEND=x11`, temporary user-data and download dirs, a local proof
+page): title sync to the unread-badge text, Alt menu toggle (menu bar appears), Ctrl+plus zoom
+(content re-renders larger), two downloads landing as `report.txt` and `report (1).txt`, a
+second launch exiting while the first instance keeps running, window bounds saved to
+`settings.json` on close, and the fixed profile (`test-fixed`) showing File/Edit/View/Window
+with no Server menu.
