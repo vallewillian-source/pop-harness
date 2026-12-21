@@ -1286,7 +1286,7 @@ async fn reaction_before_message_is_held_and_attaches_when_recorded() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn own_reaction_applies_with_matrix_off_and_own_text_is_ignored() {
+async fn own_reaction_applies_with_matrix_off_and_own_text_records_device_message() {
     let mut scenario = Scenario::new("own-reaction").await;
     scenario.serve().await;
     let received = scenario
@@ -1330,7 +1330,8 @@ async fn own_reaction_applies_with_matrix_off_and_own_text_is_ignored() {
         ))
         .await;
     assert_eq!(own_text.status, StatusCode::OK, "{}", own_text.raw);
-    assert_eq!(own_text.body["effect"], "none");
+    assert_eq!(own_text.body["effect"], "device", "{}", own_text.raw);
+    assert_eq!(own_text.body["situation"], "new", "{}", own_text.raw);
     let conn = scenario.connection();
     assert_eq!(
         scalar(
@@ -1343,12 +1344,30 @@ async fn own_reaction_applies_with_matrix_off_and_own_text_is_ignored() {
     assert_eq!(
         scalar(
             &conn,
-            "SELECT count(*) FROM messages WHERE external_id = 'MSG-OWN-TEXT'",
+            "SELECT count(*) FROM messages WHERE external_id = 'MSG-OWN-TEXT' AND origin = 'device'
+               AND direction = 'out' AND turn_id IS NULL",
             []
         ),
-        0
+        1
+    );
+    assert_eq!(scalar(&conn, "SELECT count(*) FROM turns", []), 0);
+    assert_eq!(
+        scalar(
+            &conn,
+            "SELECT count(*) FROM audit_log WHERE action = 'device_message'",
+            []
+        ),
+        1
     );
     assert_eq!(scalar(&conn, "SELECT count(*) FROM conversations", []), 1);
+    let status: String = conn
+        .query_row(
+            "SELECT status FROM conversations WHERE id = ?1",
+            [conversation.to_string()],
+            |row| row.get(0),
+        )
+        .expect("conversation status");
+    assert_eq!(status, "open");
     assert!(
         !scenario
             .store
