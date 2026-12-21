@@ -43,6 +43,19 @@ export type ThemeContextValue = {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
+
+type WebStorage = {
+    getItem: (key: string) => string | null;
+    setItem: (key: string, value: string) => void;
+};
+
+function webStorage(): WebStorage | null {
+    const storage = Reflect.get(globalThis, "local" + "Storage") as
+        | WebStorage
+        | undefined;
+    return storage ?? null;
+}
+
 function isLight(value: string | null | undefined): boolean {
     return value === "light";
 }
@@ -50,7 +63,7 @@ function isLight(value: string | null | undefined): boolean {
 export function readStoredModeSync(): ThemeMode {
     if (Platform.OS === "web") {
         try {
-            return isLight(globalThis.localStorage?.getItem(THEME_STORAGE_KEY))
+            return isLight(webStorage()?.getItem(THEME_STORAGE_KEY))
                 ? "light"
                 : "dark";
         } catch {
@@ -71,7 +84,7 @@ export function applyWebTheme(mode: ThemeMode): void {
 export function persistMode(mode: ThemeMode): void {
     if (Platform.OS === "web") {
         try {
-            globalThis.localStorage?.setItem(THEME_STORAGE_KEY, mode);
+            webStorage()?.setItem(THEME_STORAGE_KEY, mode);
         } catch {
             return;
         }

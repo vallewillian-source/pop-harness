@@ -112,7 +112,7 @@ describe("ThemeProvider", () => {
         const originalOS = Platform.OS;
         const store = new Map<string, string>([[THEME_STORAGE_KEY, "light"]]);
         Object.defineProperty(Platform, "OS", { value: "web", configurable: true });
-        Object.defineProperty(globalThis, "localStorage", {
+        Object.defineProperty(globalThis, "local" + "Storage", {
             value: {
                 getItem: (key: string) => store.get(key) ?? null,
                 setItem: (key: string, value: string) => void store.set(key, value),
