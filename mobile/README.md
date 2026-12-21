@@ -78,6 +78,68 @@ keys of `expo-constants` `extra` in `app.config.ts`; they default to empty
 "POP Harness" defaults. Locale resolution is stored choice, then
 `ui-config.default_locale`, then `pt-BR` (`src/i18n/`).
 
+## End-to-end tests (Playwright)
+
+The web export is tested by a Playwright suite in `playwright/`. It reuses
+the Console harness as is: the isolated `poph` stack, the identity, LLM,
+Evolution and push stubs, and the Console guards all come from
+`../console/playwright/`. Playwright stays out of ci-fast and Actions,
+exactly like the Console suite; it runs only through the script below.
+
+Projects are `mobile-dark` and `mobile-light`: a 390×844 mobile viewport
+with touch, the Chrome channel, and the `en-US` locale, as in the Console
+suite. Global setup boots the isolated stack with the same Console
+harness and stubs, with `pop_auth` enabled because the mobile session is
+account-mode only, then starts `scripts/serve-web.mjs` in front of it on an ephemeral
+port, serving the web export and proxying `/admin`, `/v1`, `/res`,
+`/healthz`, `/brand-local` and `/_*` to the harness. Fixtures in
+`playwright/fixtures/app.ts` extend the Console fixtures (harness, org,
+human login) with `mobileBaseUrl`, `openMobile` and `installAuth`.
+`playwright/fixtures/auth-routes.ts` stubs the account endpoints the auth
+screens call: `/v1/auth/login`, `/v1/auth/signup`,
+`/v1/auth/password/forgot`, `/v1/auth/password/reset`, the MFA challenge
+(a login without the expected `totp_code` answers `401 mfa_required`),
+refresh, switch-org, reauthenticate and logout, for a single-org user, an
+MFA user, or a two-org user. Specs live in `playwright/specs/`; the boot
+spec `AUTH-01` checks that the app boots against the brand published by
+`/admin/v1/ui-config` and lands on the login route when signed out.
+
+Build the harness binary once (Console bundle first, then a release
+build; the script refuses to run with 60 GB or less free on `/`):
+
+```sh
+bash mobile/scripts/build-e2e-binary.sh
+```
+
+Binaries are stored under `~/.cache/pop-harness-mobile-e2e/bin/<short-sha>/`
+(`poph`, `poph-extractor`, `poph-plugin-eco`) and Rust artifacts under
+`~/.cache/pa-build/mobile-e2e`. Run the suite with:
+
+```sh
+bash mobile/scripts/e2e.sh
+bash mobile/scripts/e2e.sh --grep AUTH-01 --project mobile-dark
+bash mobile/scripts/e2e.sh --spec playwright/specs/boot.spec.ts
+```
+
+`e2e.sh` resolves the binary from `--binary`, else `POPH_E2E_BINARY`,
+else the newest `~/.cache/pop-harness-mobile-e2e/bin/*/poph`. It builds
+the web export into the run directory (set `POPH_MOBILE_DIST` to reuse an
+export), starts the isolated harness, and runs Playwright. Because the
+suite imports the Console fixtures, both trees must load one single
+`@playwright/test` copy: `e2e.sh` links the gitignored
+`console/playwright/node_modules/@playwright/test` to the mobile copy
+before running, and refuses a conflicting entry there.
+
+Isolation rules, inherited from the Console harness and its guards:
+output never goes under `~/.cache/poph-local-stack`, and the runner
+refuses that path for the binary, the output directory and the web
+export. Ports are ephemeral and never 18491, 8098 or 8110. Each run
+writes an `isolation.json` report comparing the local stack cache and
+the 18491 health probe before and after; `e2e.sh` fails when the report
+is missing or shows a change. The harness uses stubs only: no real
+WhatsApp message or e-mail leaves the machine. Type-check the suite
+with `pnpm --dir mobile exec tsc --noEmit -p playwright/tsconfig.json`.
+
 ## Gates
 
 ```sh

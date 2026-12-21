@@ -46,7 +46,7 @@ function runtimeStorage(read: () => Storage | undefined): KeyValueStorage {
 }
 
 function defaultAuthBase(): string {
-    return (import.meta.env.VITE_AUTH_BASE ?? "").trim().replace(/\/+$/, "");
+    return (import.meta.env?.VITE_AUTH_BASE ?? "").trim().replace(/\/+$/, "");
 }
 
 function webPlatform(): Platform {

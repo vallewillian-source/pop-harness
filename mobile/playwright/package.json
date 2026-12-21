@@ -1,0 +1,7 @@
+{
+    "name": "@vallewillian-source/pop-harness-mobile-playwright",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "description": "POP Harness mobile Playwright test package: module marker for the manual end-to-end suite."
+}
