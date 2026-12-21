@@ -16,6 +16,8 @@ const ALLOWED = new Set([
     "console/src/i18n/types.ts",
     "console/src/i18n/format.ts",
     "console/src/api/client.ts",
+    "console/src/api/assistant.ts",
+    "console/src/components/assistant/threadMemory.ts",
     "console/src/api/events.ts",
     "console/src/api/inbox.ts",
     "console/src/api/internalChat.ts",
