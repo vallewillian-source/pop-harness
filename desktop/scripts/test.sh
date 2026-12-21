@@ -13,5 +13,7 @@ if [ ! -d node_modules ]; then
     ELECTRON_SKIP_BINARY_DOWNLOAD=1 pnpm install --frozen-lockfile
 fi
 
+node --test scripts/tests/*.test.mjs
+
 pnpm run test
 echo "OK: Desktop unit tests"
