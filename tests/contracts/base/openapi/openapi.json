@@ -11651,6 +11651,24 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "description": "`company` lists conversations without a member owner, `personal` lists conversations of member-owned channels; absent lists all lines",
+            "in": "query",
+            "name": "line",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`me` with `line=personal` lists only conversations whose channel owner or assignee is the caller",
+            "in": "query",
+            "name": "line_owner",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

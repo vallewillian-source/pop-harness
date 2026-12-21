@@ -806,7 +806,7 @@ cases, in `crates/poph-server/tests/conversations_element.rs`). `limit` and `cur
 
 ## Conversation listing: filters and order by activity
 
-`GET …/conversations` accepts four more parameters. Without them, the response is the usual one.
+`GET …/conversations` accepts more parameters. Without them, the response is the usual one.
 
 | Parameter | Values | Effect |
 | --- | --- | --- |
@@ -814,6 +814,8 @@ cases, in `crates/poph-server/tests/conversations_element.rs`). `limit` and `cur
 | `status` | `open`, `transferred` or `closed` | only the conversations in that situation. Another value returns `400`. |
 | `sort` | `recent` | orders by the most recent activity (last message; without a message, the creation date), most recent first. Tie: greater id first. |
 | `last_activity_before` | instant in milliseconds since 1970 | only the conversations whose last activity is **before** that instant. It is the cut that finds a stalled conversation; a value that is not an integer returns `400`. |
+| `line` | `company` or `personal` | `company` selects the conversations without an integration or whose integration has no member owner (`owner_actor_id IS NULL`); `personal` selects the conversations of a member-owned channel (`owner_actor_id IS NOT NULL`). Absent lists every line. Another value returns `400` with `line` in the error details. Applies to the `counts` object too. |
+| `line_owner` | `me` (only with `line=personal`) | only the personal conversations whose channel owner is the caller or whose `assignee_id` is the caller. Sent without `line=personal`, or with another value, returns `400` with `line_owner` in the error details. |
 
 Rules:
 

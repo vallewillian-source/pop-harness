@@ -7987,6 +7987,10 @@ export interface operations {
                 q?: string;
                 unread?: boolean;
                 queue?: boolean;
+                /** @description `company` lists conversations without a member owner, `personal` lists conversations of member-owned channels; absent lists all lines */
+                line?: string;
+                /** @description `me` with `line=personal` lists only conversations whose channel owner or assignee is the caller */
+                line_owner?: string;
             };
             header?: never;
             path: {

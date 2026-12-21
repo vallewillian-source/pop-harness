@@ -76,7 +76,7 @@ pub use categories::Categories;
 pub(crate) use conversations::repoint_conversations_for_integration_agent;
 pub use conversations::{
     AUTO_REOPEN_CHANNELS, ConversationVisibility, Conversations, FilterConversations,
-    LIMIT_NAME_CLIENT, MemberLineAccess, OrderConversations, normalise_name_client,
+    LIMIT_NAME_CLIENT, LineFilter, MemberLineAccess, OrderConversations, normalise_name_client,
 };
 pub use department_invites::{DepartmentInvite, DepartmentInvites};
 pub use department_memberships::{DepartmentMembers, DepartmentMemberships};

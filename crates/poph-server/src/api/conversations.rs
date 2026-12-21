@@ -19,7 +19,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use poph_store::{
     AttachmentRecord, AvatarKey, AvatarVersions, ConversationAssignment, ConversationLastMessage,
     ConversationStatus, Direction, FilterConversations, HumanMessage, HumanMessageOutcome,
-    MemberLineAccess, NewHumanMessage, OrderConversations, Origin, Page, Role,
+    LineFilter, MemberLineAccess, NewHumanMessage, OrderConversations, Origin, Page, Role,
 };
 use poph_types::{
     AgentId, AttachmentId, ConversationId, DepartmentId, IntegrationId, MessageId, OrgId, Secret,
@@ -433,7 +433,7 @@ fn preview_origin(message: &ConversationLastMessage) -> &'static str {
     match message.origin {
         Origin::Agent => "agent",
         Origin::Human => "human",
-        Origin::Device => "system",
+        Origin::Device => "device",
     }
 }
 
@@ -713,6 +713,8 @@ pub struct ConversationsQuery {
     q: Option<String>,
     unread: Option<bool>,
     queue: Option<bool>,
+    line: Option<String>,
+    line_owner: Option<String>,
 }
 
 fn required_text(value: &Option<String>, field: &str) -> Result<Option<String>, ApiError> {
@@ -784,6 +786,57 @@ fn query_filter(q: &ConversationsQuery, actor: &str) -> Result<FilterConversatio
         Some(text) => Some(text),
         None => None,
     };
+    let line_owner = q.line_owner.as_deref().map(str::trim);
+    let line = match q.line.as_deref().map(str::trim) {
+        None => {
+            if line_owner.is_some() {
+                return Err(
+                    ApiError::invalid("line_owner is only allowed with line=personal")
+                        .with_details(json!({
+                            "field": "line_owner",
+                            "reason": "line_owner is only allowed with line=personal",
+                        })),
+                );
+            }
+            LineFilter::All
+        }
+        Some("company") => {
+            if line_owner.is_some() {
+                return Err(
+                    ApiError::invalid("line_owner is only allowed with line=personal")
+                        .with_details(json!({
+                            "field": "line_owner",
+                            "reason": "line_owner is only allowed with line=personal",
+                        })),
+                );
+            }
+            LineFilter::Company
+        }
+        Some("personal") => match line_owner {
+            None => LineFilter::Personal { owner: None },
+            Some("me") => LineFilter::Personal {
+                owner: Some(actor.to_owned()),
+            },
+            Some(_) => {
+                return Err(ApiError::invalid(
+                    "invalid line_owner: use me or do not send line_owner",
+                )
+                .with_details(json!({
+                    "field": "line_owner",
+                    "reason": "invalid line_owner: use me or do not send line_owner",
+                })));
+            }
+        },
+        Some(_) => {
+            return Err(ApiError::invalid(
+                "invalid line: use company, personal or do not send line",
+            )
+            .with_details(json!({
+                "field": "line",
+                "reason": "invalid line: use company, personal or do not send line",
+            })));
+        }
+    };
     Ok(FilterConversations {
         status,
         external_peer,
@@ -796,6 +849,7 @@ fn query_filter(q: &ConversationsQuery, actor: &str) -> Result<FilterConversatio
         unread_by: q.unread.unwrap_or(false).then(|| actor.to_owned()),
         queue: q.queue.unwrap_or(false),
         visibility: None,
+        line,
     })
 }
 
@@ -848,7 +902,7 @@ fn encode_recent_cursor(activity_at: i64, id: &str) -> String {
     URL_SAFE_NO_PAD.encode(format!("{activity_at}:{id}"))
 }
 
-#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations", tag="conversations", operation_id="conversations_list", security(("bearer"=[])), params(("org_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query, description = "`next_cursor` of the previous page: last id without `sort`, or the opaque cursor of `sort=recent`"), ("external_peer"=Option<String>, Query), ("status"=Option<String>, Query), ("sort"=Option<String>, Query, description = "`recent` orders by last activity, newest first, with cursor pagination"), ("last_activity_before"=Option<i64>, Query), ("assignee"=Option<String>, Query), ("unassigned"=Option<bool>, Query), ("department"=Option<String>, Query), ("channel"=Option<String>, Query), ("q"=Option<String>, Query), ("unread"=Option<bool>, Query), ("queue"=Option<bool>, Query)), responses((status=200, description="Conversations", body=ConversationPage), (status=400, description="Invalid parameter", body=crate::error::ErrorResponse)))]
+#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations", tag="conversations", operation_id="conversations_list", security(("bearer"=[])), params(("org_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query, description = "`next_cursor` of the previous page: last id without `sort`, or the opaque cursor of `sort=recent`"), ("external_peer"=Option<String>, Query), ("status"=Option<String>, Query), ("sort"=Option<String>, Query, description = "`recent` orders by last activity, newest first, with cursor pagination"), ("last_activity_before"=Option<i64>, Query), ("assignee"=Option<String>, Query), ("unassigned"=Option<bool>, Query), ("department"=Option<String>, Query), ("channel"=Option<String>, Query), ("q"=Option<String>, Query), ("unread"=Option<bool>, Query), ("queue"=Option<bool>, Query), ("line"=Option<String>, Query, description = "`company` lists conversations without a member owner, `personal` lists conversations of member-owned channels; absent lists all lines"), ("line_owner"=Option<String>, Query, description = "`me` with `line=personal` lists only conversations whose channel owner or assignee is the caller")), responses((status=200, description="Conversations", body=ConversationPage), (status=400, description="Invalid parameter", body=crate::error::ErrorResponse)))]
 pub async fn list(
     State(e): State<ServerState>,
     ident: Identity,

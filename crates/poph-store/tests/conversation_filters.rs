@@ -1,13 +1,16 @@
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use poph_store::{
-    Agent, Conversation, ConversationStatus, FilterConversations, NewAgent, NewConversation,
-    NewOrg, OrderConversations, Org, Page, Store,
+    Agent, Conversation, ConversationStatus, ConversationVisibility, Direction,
+    FilterConversations, IntegrationOwner, LineFilter, NewAgent, NewConversation, NewDepartment,
+    NewMessage, NewOrg, OrderConversations, Org, Origin, Page, Role, Store,
 };
-use poph_types::{ConversationId, OrgId};
+use poph_types::{ConversationId, DepartmentId, IntegrationId, OrgId};
+use serde_json::json;
 
 struct Scenario {
     folder: PathBuf,
@@ -74,6 +77,76 @@ impl Scenario {
                 },
             )
             .expect("creates the conversation")
+    }
+
+    fn integration(&self, org: &Org, owner: IntegrationOwner) -> IntegrationId {
+        let created = self
+            .store
+            .create_org_integration(
+                org.id,
+                owner,
+                "whatsapp".to_owned(),
+                "active".to_owned(),
+                json!({}),
+                None,
+            )
+            .expect("creates the integration");
+        created.id.parse().expect("integration id")
+    }
+
+    fn conversation_on(
+        &self,
+        org: &Org,
+        agent_id: poph_types::AgentId,
+        integration_id: Option<IntegrationId>,
+        channel: &str,
+        peer: &str,
+    ) -> Conversation {
+        self.store
+            .conversations()
+            .create(
+                org.id,
+                NewConversation {
+                    agent_id,
+                    integration_id,
+                    channel: channel.to_owned(),
+                    external_peer: Some(peer.to_owned()),
+                    target_department: None,
+                },
+            )
+            .expect("creates the conversation")
+    }
+
+    fn assign(&self, org: OrgId, conversation: ConversationId, actor: &str) {
+        self.store
+            .conversations()
+            .assign_audited(
+                org,
+                conversation,
+                Some(actor.to_owned()),
+                "user:manager".to_owned(),
+            )
+            .expect("assigns the conversation");
+    }
+
+    fn inbound(&self, org: OrgId, conversation: ConversationId) {
+        self.store
+            .messages()
+            .write(
+                org,
+                NewMessage {
+                    conversation_id: conversation,
+                    direction: Direction::Inbound,
+                    role: Role::User,
+                    origin: Origin::Agent,
+                    author_name: None,
+                    text: "hello".to_owned(),
+                    attachments_json: "[]".to_owned(),
+                    external_id: None,
+                    turn_id: None,
+                },
+            )
+            .expect("writes the inbound message");
     }
 
     fn list(&self, org: OrgId, filter: &FilterConversations) -> Vec<ConversationId> {
@@ -408,4 +481,195 @@ fn last_activity_filter_brings_only_stalled_conversations_of_org() {
         .change_status(org.id, first.id, 1, ConversationStatus::Closed, None)
         .expect("closes the first");
     assert_eq!(c.list(org.id, &open_stalled), vec![second.id]);
+}
+
+fn id_set(ids: &[ConversationId]) -> BTreeSet<String> {
+    ids.iter().map(|id| id.to_string()).collect()
+}
+
+fn expected_set(ids: &[ConversationId]) -> BTreeSet<String> {
+    id_set(ids)
+}
+
+#[test]
+fn line_filter_splits_company_and_personal_in_list_and_counts() {
+    let c = Scenario::new("line");
+    let org = c.org("a");
+    let agent = c.agent(&org, "seller");
+    let company_ai_line = c.integration(&org, IntegrationOwner::Agent(agent.id));
+    let company_none_line = c.integration(&org, IntegrationOwner::None);
+    let anchor = c
+        .store
+        .agents()
+        .no_assistant_anchor(org.id)
+        .expect("reads the anchor")
+        .expect("anchor exists");
+    let personal_a_line = c.integration(&org, IntegrationOwner::Member("user:alice".to_owned()));
+    let personal_b_line = c.integration(&org, IntegrationOwner::Member("user:bob".to_owned()));
+
+    let company_ai = c.conversation_on(&org, agent.id, Some(company_ai_line), "whatsapp", "5501");
+    let company_none = c.conversation_on(&org, anchor, Some(company_none_line), "whatsapp", "5502");
+    let company_without_line = c.conversation_on(&org, agent.id, None, "whatsapp", "5503");
+    let personal_a = c.conversation_on(&org, anchor, Some(personal_a_line), "whatsapp", "5504");
+    let personal_b_assigned_alice =
+        c.conversation_on(&org, anchor, Some(personal_b_line), "whatsapp", "5505");
+    let personal_b_assigned_carol =
+        c.conversation_on(&org, anchor, Some(personal_b_line), "whatsapp", "5506");
+    let internal = c.conversation_on(&org, agent.id, None, "internal", "5507");
+
+    c.assign(org.id, company_ai.id, "user:alice");
+    c.assign(org.id, personal_a.id, "user:bob");
+    c.assign(org.id, personal_b_assigned_alice.id, "user:alice");
+    c.assign(org.id, personal_b_assigned_carol.id, "user:carol");
+    c.inbound(org.id, company_ai.id);
+    c.inbound(org.id, personal_a.id);
+
+    let department = c
+        .store
+        .departments()
+        .create(
+            org.id,
+            NewDepartment {
+                name: "Support".to_owned(),
+                description: String::new(),
+            },
+        )
+        .expect("creates the department");
+    c.store
+        .conversations()
+        .transfer(
+            org.id,
+            company_none.id,
+            Some(department.id),
+            None,
+            "{}".to_owned(),
+        )
+        .expect("transfers the company conversation to the queue");
+    let carol_personal = c.conversation_on(&org, anchor, Some(personal_b_line), "whatsapp", "5508");
+    c.store
+        .conversations()
+        .transfer(
+            org.id,
+            carol_personal.id,
+            Some(department.id),
+            None,
+            "{}".to_owned(),
+        )
+        .expect("transfers the personal conversation to the queue");
+
+    let all = FilterConversations::default();
+    assert_eq!(
+        id_set(&c.list(org.id, &all)),
+        expected_set(&[
+            company_ai.id,
+            company_none.id,
+            company_without_line.id,
+            personal_a.id,
+            personal_b_assigned_alice.id,
+            personal_b_assigned_carol.id,
+            carol_personal.id,
+        ]),
+        "absent line lists every non-internal conversation, as before"
+    );
+
+    let company = FilterConversations {
+        line: LineFilter::Company,
+        ..Default::default()
+    };
+    assert_eq!(
+        id_set(&c.list(org.id, &company)),
+        expected_set(&[company_ai.id, company_none.id, company_without_line.id]),
+        "company excludes every personal row"
+    );
+
+    let personal = FilterConversations {
+        line: LineFilter::Personal { owner: None },
+        ..Default::default()
+    };
+    assert_eq!(
+        id_set(&c.list(org.id, &personal)),
+        expected_set(&[
+            personal_a.id,
+            personal_b_assigned_alice.id,
+            personal_b_assigned_carol.id,
+            carol_personal.id,
+        ]),
+        "personal lists only member-owned lines"
+    );
+
+    let personal_alice = FilterConversations {
+        line: LineFilter::Personal {
+            owner: Some("user:alice".to_owned()),
+        },
+        ..Default::default()
+    };
+    assert_eq!(
+        id_set(&c.list(org.id, &personal_alice)),
+        expected_set(&[personal_a.id, personal_b_assigned_alice.id]),
+        "personal with owner alice is her line plus the conversation assigned to her"
+    );
+
+    let personal_carol = FilterConversations {
+        line: LineFilter::Personal {
+            owner: Some("user:carol".to_owned()),
+        },
+        ..Default::default()
+    };
+    assert_eq!(
+        id_set(&c.list(org.id, &personal_carol)),
+        expected_set(&[personal_b_assigned_carol.id]),
+        "personal with owner carol is only the conversation assigned to her"
+    );
+
+    let company_counts = c
+        .store
+        .conversations()
+        .counts(org.id, &company, "user:alice")
+        .expect("reads the company counts");
+    assert_eq!(
+        company_counts.all, 3,
+        "company counts exclude personal rows"
+    );
+    assert_eq!(company_counts.mine, 1);
+    assert_eq!(company_counts.unread, 1);
+    assert_eq!(company_counts.queue, 1);
+
+    let personal_counts = c
+        .store
+        .conversations()
+        .counts(org.id, &personal, "user:alice")
+        .expect("reads the personal counts");
+    assert_eq!(personal_counts.all, 4);
+    assert_eq!(personal_counts.mine, 1);
+    assert_eq!(personal_counts.unread, 1);
+    assert_eq!(personal_counts.queue, 1);
+
+    let personal_me_counts = c
+        .store
+        .conversations()
+        .counts(org.id, &personal_alice, "user:alice")
+        .expect("reads the personal counts for alice");
+    assert_eq!(personal_me_counts.all, 2);
+    assert_eq!(personal_me_counts.mine, 1);
+
+    let carol_visible = FilterConversations {
+        line: LineFilter::Personal {
+            owner: Some("user:carol".to_owned()),
+        },
+        visibility: Some(ConversationVisibility {
+            actor_id: "user:carol".to_owned(),
+            departments: Vec::<DepartmentId>::new(),
+        }),
+        ..Default::default()
+    };
+    assert_eq!(
+        id_set(&c.list(org.id, &carol_visible)),
+        expected_set(&[personal_b_assigned_carol.id]),
+        "visibility still applies on top of the line filter"
+    );
+
+    assert!(
+        !id_set(&c.list(org.id, &all)).contains(&internal.id.to_string()),
+        "the internal conversation stays out of every line"
+    );
 }
