@@ -7,6 +7,8 @@ import sharp from "sharp";
 
 export const PNG_SIZES = [1024, 512];
 
+export const TRAY_PNG_SIZE = 32;
+
 export const ICO_SIZES = [16, 24, 32, 48, 64, 128, 256];
 
 export const ICNS_ENTRIES = [
@@ -137,7 +139,7 @@ export async function generateIcons(inputPath, outputDir) {
     const source = await readFile(inputPath);
     const master = await buildMaster(source);
     const pngBySize = new Map();
-    for (const size of new Set([...PNG_SIZES, ...ICO_SIZES, ...ICNS_ENTRIES.map((entry) => entry.size)])) {
+    for (const size of new Set([...PNG_SIZES, TRAY_PNG_SIZE, ...ICO_SIZES, ...ICNS_ENTRIES.map((entry) => entry.size)])) {
         pngBySize.set(size, await renderPng(master, size));
     }
     const icoEntries = [];
@@ -154,6 +156,7 @@ export async function generateIcons(inputPath, outputDir) {
     const written = [
         ["icon.png", pngBySize.get(1024)],
         ["icon-512.png", pngBySize.get(512)],
+        ["tray.png", pngBySize.get(TRAY_PNG_SIZE)],
         ["icon.ico", buildIco(icoEntries)],
         ["icon.icns", buildIcns(icnsEntries)],
     ];
@@ -174,7 +177,7 @@ async function main(argv) {
     }
     const [inputPath, outputDir] = argv;
     await generateIcons(inputPath, outputDir);
-    process.stdout.write(`icon.png 1024x1024\nicon-512.png 512x512\nicon.ico ${ICO_SIZES.join(",")}\nicon.icns ${ICNS_ENTRIES.map((entry) => entry.size).join(",")}\n`);
+    process.stdout.write(`icon.png 1024x1024\nicon-512.png 512x512\ntray.png ${TRAY_PNG_SIZE}x${TRAY_PNG_SIZE}\nicon.ico ${ICO_SIZES.join(",")}\nicon.icns ${ICNS_ENTRIES.map((entry) => entry.size).join(",")}\n`);
     return 0;
 }
 

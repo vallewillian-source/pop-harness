@@ -34,14 +34,19 @@ export interface ViewLike {
     onPageTitleUpdated(listener: (title: string, explicitSet: boolean) => void): void;
 }
 
+export interface CloseEventLike {
+    preventDefault(): void;
+}
+
 export interface WindowLike {
     loadURL(url: string): Promise<void>;
     onReadyToShow(listener: () => void): void;
     onResize(listener: () => void): void;
-    onClose(listener: () => void): void;
+    onClose(listener: (event: CloseEventLike) => void): void;
     onClosed(listener: () => void): void;
     onTitleUpdated(listener: (title: string) => void): void;
     show(): void;
+    hide(): void;
     focus(): void;
     restore(): void;
     flashFrame(flag: boolean): void;
@@ -85,6 +90,7 @@ export type CreateWindowOptions = {
     primaryWorkArea: Rect | null;
     backgroundColor: string;
     autoHideMenuBar: boolean;
+    showOnReady?: boolean;
 };
 
 export type WindowManagerDeps = {
@@ -105,6 +111,8 @@ export class WindowManager {
     private remoteFailLoadHandler: ((errorCode: number, isMainFrame: boolean) => void) | null = null;
     private windowStateHandler: ((state: WindowState) => void) | null = null;
     private windowClosedHandler: (() => void) | null = null;
+    private closeInterceptor: (() => boolean) | null = null;
+    private autoShow = true;
 
     constructor(private readonly deps: WindowManagerDeps) {}
 
@@ -118,6 +126,10 @@ export class WindowManager {
 
     setWindowClosedHandler(handler: (() => void) | null): void {
         this.windowClosedHandler = handler;
+    }
+
+    setCloseInterceptor(handler: (() => boolean) | null): void {
+        this.closeInterceptor = handler;
     }
 
     createWindow(options: CreateWindowOptions): void {
@@ -143,6 +155,7 @@ export class WindowManager {
         this.remoteView = null;
         this.remoteAttached = false;
         this.shown = false;
+        this.autoShow = options.showOnReady ?? true;
         this.remoteTitle = null;
         this.localTitle = window.getTitle();
         this.deps.onContentsCreated?.(created.contents, "local");
@@ -161,15 +174,21 @@ export class WindowManager {
             }
             window.setTitle(title);
         });
-        window.onClose(() => {
-            if (this.windowStateHandler === null || window.isDestroyed()) {
+        window.onClose((event: CloseEventLike) => {
+            if (window.isDestroyed()) {
                 return;
             }
-            const normalBounds = window.getNormalBounds();
-            this.windowStateHandler({
-                bounds: normalBounds,
-                maximized: window.isMaximized(),
-            });
+            if (this.windowStateHandler !== null) {
+                const normalBounds = window.getNormalBounds();
+                this.windowStateHandler({
+                    bounds: normalBounds,
+                    maximized: window.isMaximized(),
+                });
+            }
+            if (this.closeInterceptor !== null && this.closeInterceptor()) {
+                event.preventDefault();
+                window.hide();
+            }
         });
         window.onClosed(() => {
             if (this.window !== window) {
@@ -298,7 +317,7 @@ export class WindowManager {
     }
 
     showOnce(): void {
-        if (this.shown) {
+        if (this.shown || !this.autoShow) {
             return;
         }
         const window = this.window;
@@ -307,6 +326,15 @@ export class WindowManager {
         }
         this.shown = true;
         window.show();
+    }
+
+    hide(): void {
+        const window = this.window;
+        if (window === null || window.isDestroyed()) {
+            return;
+        }
+        this.shown = false;
+        window.hide();
     }
 
     present(): void {

@@ -67,6 +67,7 @@ export type LocalControllerOptions = {
     readState?: (statePath: string) => LocalServerState;
     defaultLocale?: string;
     now?: () => string;
+    onStartAtLoginChange?: (enabled: boolean) => void;
 };
 
 type SetupState = {
@@ -607,6 +608,9 @@ export class LocalServerController {
                 this.store.setLocalSettings(nextLocal);
             } catch {
                 return { ok: false, code: "write_failed" };
+            }
+            if (parsed.startAtLogin !== undefined && parsed.startAtLogin !== local.startAtLogin) {
+                this.options.onStartAtLoginChange?.(parsed.startAtLogin);
             }
         }
         this.setup = { ...this.setup, ...next };

@@ -58,6 +58,23 @@ Committed profiles:
 Settings live in `<userData>/settings.json` (schema 1, written atomically with mode `0600` on
 POSIX). `--pop-user-data=<dir>` sets `userData` before ready for tests and side-by-side runs.
 
+### Background mode and start at login (local server)
+
+With a local server (`server.local` profile, `serverKind: "local"`), two settings in
+`settings.json` (`local.startAtLogin`, `local.keepRunning`, changed through the
+`desktop:local-settings-set` IPC) control the app lifecycle:
+
+- **Keep running when the window is closed** — closing the window hides it instead of quitting
+  while the local server is running. The app stays alive with a tray icon (where the desktop
+  supports it) whose menu offers **Open**, **Local server…** and **Quit**; on macOS the Dock icon
+  reopens the window. Relaunching the app (single instance) presents the hidden window. **Quit**
+  from the menu or the tray stops the local server gracefully before the app exits.
+- **Start at login** — launches the app with `--background` at sign-in: the local server starts
+  but the window stays hidden until the user opens it. On macOS and Windows this uses
+  `app.setLoginItemSettings({ openAtLogin, args: ["--background"] })`; on Linux the app writes
+  `~/.config/autostart/<executableName>.desktop` (honoring `XDG_CONFIG_HOME`) with
+  `Exec=<APPIMAGE or executable> --background` and removes it when the setting is off.
+
 ## Build and run
 
 Requirements: Node.js ≥ 22.18, pnpm 12.

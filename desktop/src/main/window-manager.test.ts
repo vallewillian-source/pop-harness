@@ -63,6 +63,7 @@ class FakeWindow implements WindowLike {
     readonly loadedUrls: string[] = [];
     readonly childViews: ViewLike[] = [];
     showCount = 0;
+    hideCount = 0;
     focusCount = 0;
     restoreCount = 0;
     maximizeCount = 0;
@@ -77,7 +78,8 @@ class FakeWindow implements WindowLike {
     contentBounds: Rect = { x: 0, y: 0, width: 1200, height: 800 };
     private readyListener: (() => void) | null = null;
     private resizeListener: (() => void) | null = null;
-    private closeListener: (() => void) | null = null;
+    private closeListener: ((event: { preventDefault(): void }) => void) | null = null;
+    closePrevented = false;
     private closedListener: (() => void) | null = null;
     private titleListener: ((title: string) => void) | null = null;
 
@@ -116,7 +118,7 @@ class FakeWindow implements WindowLike {
         this.resizeListener = listener;
     }
 
-    onClose(listener: () => void): void {
+    onClose(listener: (event: { preventDefault(): void }) => void): void {
         this.closeListener = listener;
     }
 
@@ -127,6 +129,11 @@ class FakeWindow implements WindowLike {
     show(): void {
         this.showCount += 1;
         this.visible = true;
+    }
+
+    hide(): void {
+        this.hideCount += 1;
+        this.visible = false;
     }
 
     focus(): void {
@@ -206,7 +213,12 @@ class FakeWindow implements WindowLike {
     }
 
     emitClose(): void {
-        this.closeListener?.();
+        this.closePrevented = false;
+        this.closeListener?.({
+            preventDefault: () => {
+                this.closePrevented = true;
+            },
+        });
     }
 }
 
@@ -562,5 +574,94 @@ describe("WindowManager lifecycle", () => {
         manager.destroy();
         expect(manager.hasWindow()).toBe(false);
         expect(manager.isDestroyed()).toBe(true);
+    });
+
+    it("hides instead of closing when the close interceptor accepts", () => {
+        const { factory, manager } = setup();
+        const states: WindowState[] = [];
+        manager.setWindowStateHandler((state) => states.push(state));
+        manager.setCloseInterceptor(() => true);
+        manager.createWindow({
+            bounds: null,
+            maximized: false,
+            workAreas: [workArea],
+            primaryWorkArea: workArea,
+            backgroundColor: "#151719",
+            autoHideMenuBar: true,
+        });
+        const window = factory.windows[0]!;
+        window.visible = true;
+        window.emitClose();
+        expect(window.closePrevented).toBe(true);
+        expect(window.hideCount).toBe(1);
+        expect(window.isVisible()).toBe(false);
+        expect(manager.hasWindow()).toBe(true);
+        expect(states).toHaveLength(1);
+        manager.present();
+        expect(window.isVisible()).toBe(true);
+        expect(manager.isVisible()).toBe(true);
+    });
+
+    it("does not prevent close when the interceptor refuses or is cleared", () => {
+        const { factory, manager } = setup();
+        manager.setCloseInterceptor(() => false);
+        manager.createWindow({
+            bounds: null,
+            maximized: false,
+            workAreas: [workArea],
+            primaryWorkArea: workArea,
+            backgroundColor: "#151719",
+            autoHideMenuBar: true,
+        });
+        const window = factory.windows[0]!;
+        window.emitClose();
+        expect(window.closePrevented).toBe(false);
+        expect(window.hideCount).toBe(0);
+        manager.setCloseInterceptor(null);
+        window.emitClose();
+        expect(window.closePrevented).toBe(false);
+        expect(window.hideCount).toBe(0);
+    });
+
+    it("hides the window through hide without destroying it", () => {
+        const { factory, manager } = setup();
+        manager.createWindow({
+            bounds: null,
+            maximized: false,
+            workAreas: [workArea],
+            primaryWorkArea: workArea,
+            backgroundColor: "#151719",
+            autoHideMenuBar: true,
+        });
+        const window = factory.windows[0]!;
+        window.visible = true;
+        manager.hide();
+        expect(window.hideCount).toBe(1);
+        expect(manager.hasWindow()).toBe(true);
+        expect(manager.isVisible()).toBe(false);
+        manager.present();
+        expect(manager.isVisible()).toBe(true);
+    });
+
+    it("does not auto-show when created with showOnReady false until presented", () => {
+        const { factory, manager } = setup();
+        manager.createWindow({
+            bounds: null,
+            maximized: false,
+            workAreas: [workArea],
+            primaryWorkArea: workArea,
+            backgroundColor: "#151719",
+            autoHideMenuBar: true,
+            showOnReady: false,
+        });
+        const window = factory.windows[0]!;
+        window.emitReady();
+        expect(window.showCount).toBe(0);
+        manager.loadRemote("http://127.0.0.1:43123");
+        factory.views[0]!.emitFinish();
+        expect(window.showCount).toBe(0);
+        manager.present();
+        expect(window.showCount).toBe(1);
+        expect(window.isVisible()).toBe(true);
     });
 });
