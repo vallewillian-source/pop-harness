@@ -22,6 +22,6 @@ pub use socket::{
 };
 pub use webhook::{
     AttachmentToDownload, Decision, IgnoreReason, Policy, ReactionEvent, ReactionRecord,
-    ReactorKind, ReceivedEntry, SECRET_HEADER, TimestampPrecision, WebhookError, check_secret,
-    embedded_attachment, interpret, reaction_record,
+    ReactorKind, ReceivedEntry, ReceivedMedia, SECRET_HEADER, TimestampPrecision, WebhookError,
+    check_secret, embedded_attachment, interpret, reaction_record,
 };

@@ -3,8 +3,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use poph_store::{
-    ConversationStatus, FilterConversations, IntegrationOwner, NewAgent, NewChannelInboxItem,
-    NewConversation, NewDepartment, NewDeviceMessage, NewOrg, Origin, Received, Store,
+    ConversationStatus, DeviceMedia, FilterConversations, IntegrationOwner, NewAgent,
+    NewChannelInboxItem, NewConversation, NewDepartment, NewDeviceMessage, NewOrg, Origin,
+    Received, Store,
 };
 use poph_types::{AgentId, IntegrationId, OrgId};
 use rusqlite::Connection;
@@ -92,6 +93,7 @@ fn fresh(ready: &OrgReady, external_id: &str, text: &str) -> NewDeviceMessage {
         external_id: external_id.to_owned(),
         text: text.to_owned(),
         takeover: true,
+        media: None,
     }
 }
 
@@ -503,6 +505,7 @@ fn device_message_on_no_assistant_channel_keeps_transferred() {
                 external_id: "MSG-AP-NO-1".to_owned(),
                 text: "typed on the phone".to_owned(),
                 takeover: true,
+                media: None,
             },
         )
         .expect("records the device message");
@@ -577,6 +580,17 @@ fn sent_with_external_id_recognizes_only_id_of_confirmed_send() {
     let store = scenario.store();
     let ready = org_ready(store, "device-echo");
     let other = org_ready(store, "device-echo-other");
+    let second_integration: IntegrationId = store
+        .create_integration(
+            ready.org,
+            ready.agent,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+        )
+        .expect("creates a second line in the same org")
+        .id
+        .parse()
+        .expect("integration id");
 
     let received = store
         .inbox()
@@ -620,7 +634,7 @@ fn sent_with_external_id_recognizes_only_id_of_confirmed_send() {
     assert!(
         !store
             .outbox()
-            .sent_with_external_id(ready.org, "EVO-XYZ")
+            .sent_with_external_id(ready.org, ready.integration, "EVO-XYZ")
             .expect("queries the echo"),
         "before the confirmation the id does not exist"
     );
@@ -633,24 +647,66 @@ fn sent_with_external_id_recognizes_only_id_of_confirmed_send() {
     assert!(
         store
             .outbox()
-            .sent_with_external_id(ready.org, "EVO-XYZ")
+            .sent_with_external_id(ready.org, ready.integration, "EVO-XYZ")
             .expect("queries the echo"),
         "the id returned by Evolution is the echo"
     );
     assert!(
         !store
             .outbox()
-            .sent_with_external_id(other.org, "EVO-XYZ")
+            .sent_with_external_id(ready.org, second_integration, "EVO-XYZ")
+            .expect("queries the echo on another line of the same org"),
+        "a confirmed id on one line does not match another line of the same org"
+    );
+    assert!(
+        !store
+            .outbox()
+            .sent_with_external_id(other.org, other.integration, "EVO-XYZ")
             .expect("queries the echo of the other org"),
         "the echo does not cross orgs"
     );
     assert!(
         !store
             .outbox()
-            .sent_with_external_id(ready.org, "EVO-OTHER")
+            .sent_with_external_id(ready.org, ready.integration, "EVO-OTHER")
             .expect("queries another id"),
         "an unknown id is not an echo"
     );
+
+    let echo = store
+        .inbox()
+        .receive_from_device(ready.org, fresh(&ready, "EVO-XYZ", "hi"))
+        .expect("answers the confirmed echo");
+    assert_eq!(echo.situation, Received::Duplicate);
+    assert!(echo.echo, "the confirmed id is an echo inside the writer");
+    assert!(!echo.deferred);
+    assert_eq!(
+        count_rows(
+            store,
+            "SELECT COUNT(*) FROM messages WHERE external_id = 'EVO-XYZ'"
+        ),
+        0,
+        "the confirmed echo is not recorded"
+    );
+
+    let other_line = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            NewDeviceMessage {
+                integration_id: second_integration,
+                channel: "whatsapp".to_owned(),
+                peer: "5511999990000".to_owned(),
+                external_id: "EVO-XYZ".to_owned(),
+                text: "hi".to_owned(),
+                takeover: false,
+                media: None,
+            },
+        )
+        .expect("records on the other line");
+    assert_eq!(other_line.situation, Received::New);
+    assert!(!other_line.echo);
+    assert_eq!(other_line.message.external_id.as_deref(), Some("EVO-XYZ"));
 }
 
 fn seed_closed_with_outbox(
@@ -822,6 +878,7 @@ fn record_only(ready: &OrgReady, external_id: &str, text: &str) -> NewDeviceMess
         external_id: external_id.to_owned(),
         text: text.to_owned(),
         takeover: false,
+        media: None,
     }
 }
 
@@ -1116,6 +1173,7 @@ fn record_only_on_personal_channel_assigns_the_owner() {
                 external_id: "MSG-RO-MEMBER-1".to_owned(),
                 text: "typed on the personal phone".to_owned(),
                 takeover: false,
+                media: None,
             },
         )
         .expect("records the device message");
@@ -1185,6 +1243,7 @@ fn record_only_on_no_assistant_channel_keeps_department_and_anchor() {
                 external_id: "MSG-RO-NO-ASSIST-1".to_owned(),
                 text: "typed on the phone".to_owned(),
                 takeover: false,
+                media: None,
             },
         )
         .expect("records the device message");
@@ -1307,5 +1366,391 @@ fn echo_guard_matches_rendered_pending_and_sending_text_on_open_conversation() {
             "SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"
         ),
         1
+    );
+}
+
+fn open_conversation(store: &Store, ready: &OrgReady, external_id: &str) -> String {
+    let inbound = store
+        .inbox()
+        .receive_from_channel(
+            ready.org,
+            NewChannelInboxItem {
+                integration_id: ready.integration,
+                channel: "whatsapp".to_owned(),
+                external_id: external_id.to_owned(),
+                peer: "5511999990000".to_owned(),
+                event_json: "{}".to_owned(),
+                text: "hello".to_owned(),
+                attachments: Vec::new(),
+                customer_name: None,
+            },
+        )
+        .expect("customer message");
+    inbound.message.conversation_id.to_string()
+}
+
+fn insert_file_outbox(
+    store: &Store,
+    ready: &OrgReady,
+    conversation: &str,
+    payload: &serde_json::Value,
+    state: &str,
+) -> String {
+    let id = poph_types::OutboxId::generate().to_string();
+    connection(store)
+        .execute(
+            "INSERT INTO outbox
+                (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
+                 attempts, created_at)
+             VALUES (?1, ?2, ?3, ?4, 0, 'file', ?5, ?6, 0, 1795177000000)",
+            rusqlite::params![
+                &id,
+                ready.org.to_string(),
+                conversation,
+                format!("turn-{id}"),
+                payload.to_string(),
+                state,
+            ],
+        )
+        .expect("inserts the file outbox row");
+    id
+}
+
+fn device_media_message(
+    ready: &OrgReady,
+    external_id: &str,
+    text: &str,
+    media: DeviceMedia,
+) -> NewDeviceMessage {
+    NewDeviceMessage {
+        integration_id: ready.integration,
+        channel: "whatsapp".to_owned(),
+        peer: "5511999990000".to_owned(),
+        external_id: external_id.to_owned(),
+        text: text.to_owned(),
+        takeover: false,
+        media: Some(media),
+    }
+}
+
+#[test]
+fn outgoing_captioned_media_pending_is_echo_before_confirmation() {
+    let scenario = Scenario::new("media-caption-echo");
+    let store = scenario.store();
+    let ready = org_ready(store, "media-caption-echo");
+    let conversation = open_conversation(store, &ready, "MSG-MEDIA-IN-1");
+    let payload = json!({
+        "blob_ref": "org/photo.png",
+        "name": "photo.png",
+        "mime": "image/png",
+        "size_bytes": 1234,
+        "caption": "**hello**"
+    });
+    insert_file_outbox(store, &ready, &conversation, &payload, "sending");
+
+    let echo = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            device_media_message(
+                &ready,
+                "MSG-MEDIA-ECHO-1",
+                "*hello*",
+                DeviceMedia {
+                    mime: "image/jpeg".to_owned(),
+                    caption: Some("*hello*".to_owned()),
+                    name: None,
+                    declared_size: Some(999),
+                },
+            ),
+        )
+        .expect("answers the outgoing media echo");
+    assert_eq!(echo.situation, Received::Duplicate);
+    assert!(echo.echo, "the captioned outgoing media is an echo");
+    assert!(!echo.deferred);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM messages"), 1);
+    assert_eq!(
+        count_rows(
+            store,
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"
+        ),
+        0
+    );
+
+    let genuine = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            device_media_message(
+                &ready,
+                "MSG-MEDIA-PHONE-1",
+                "another caption",
+                DeviceMedia {
+                    mime: "image/jpeg".to_owned(),
+                    caption: Some("another caption".to_owned()),
+                    name: None,
+                    declared_size: Some(111),
+                },
+            ),
+        )
+        .expect("records genuine phone media");
+    assert_eq!(genuine.situation, Received::New);
+    assert!(!genuine.echo);
+    assert!(!genuine.deferred);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM messages"), 2);
+}
+
+#[test]
+fn outgoing_captioned_document_pending_is_echo_before_confirmation() {
+    let scenario = Scenario::new("media-document-echo");
+    let store = scenario.store();
+    let ready = org_ready(store, "media-document-echo");
+    let conversation = open_conversation(store, &ready, "MSG-MEDIA-IN-2");
+    let payload = json!({
+        "blob_ref": "org/report.pdf",
+        "name": "report.pdf",
+        "mime": "application/pdf",
+        "size_bytes": 4567,
+        "caption": "the report"
+    });
+    insert_file_outbox(store, &ready, &conversation, &payload, "pending");
+
+    let echo = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            device_media_message(
+                &ready,
+                "MSG-MEDIA-ECHO-2",
+                "the report",
+                DeviceMedia {
+                    mime: "application/pdf".to_owned(),
+                    caption: Some("the report".to_owned()),
+                    name: Some("report.pdf".to_owned()),
+                    declared_size: Some(4567),
+                },
+            ),
+        )
+        .expect("answers the outgoing document echo");
+    assert!(echo.echo);
+    assert!(!echo.deferred);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM messages"), 1);
+}
+
+#[test]
+fn outgoing_captionless_media_defers_then_echoes_after_confirmation() {
+    let scenario = Scenario::new("media-captionless-echo");
+    let store = scenario.store();
+    let ready = org_ready(store, "media-captionless-echo");
+    let conversation = open_conversation(store, &ready, "MSG-MEDIA-IN-3");
+    let payload = json!({
+        "blob_ref": "org/photo.png",
+        "name": "photo.png",
+        "mime": "image/png",
+        "size_bytes": 1234
+    });
+    let outbox_id = insert_file_outbox(store, &ready, &conversation, &payload, "sending");
+    let placeholder = poph_types::UnsupportedContent::File
+        .history_text()
+        .to_owned();
+    let media = DeviceMedia {
+        mime: "image/jpeg".to_owned(),
+        caption: None,
+        name: Some("image-MSG-MEDIA-ECHO-3.jpg".to_owned()),
+        declared_size: Some(888),
+    };
+
+    let deferred = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            device_media_message(&ready, "MSG-MEDIA-ECHO-3", &placeholder, media.clone()),
+        )
+        .expect("defers the ambiguous media");
+    assert!(deferred.deferred);
+    assert!(!deferred.echo);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM messages"), 1);
+
+    connection(store)
+        .execute(
+            "UPDATE outbox SET state = 'sent', external_message_id = 'MSG-MEDIA-ECHO-3' WHERE id = ?1",
+            [&outbox_id],
+        )
+        .expect("simulates the receipt confirmation");
+    let echo = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            device_media_message(&ready, "MSG-MEDIA-ECHO-3", &placeholder, media),
+        )
+        .expect("answers the confirmed media echo");
+    assert!(echo.echo);
+    assert!(!echo.deferred);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM messages"), 1);
+    assert_eq!(
+        count_rows(
+            store,
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"
+        ),
+        0
+    );
+}
+
+#[test]
+fn outgoing_captionless_media_defers_then_records_genuine_phone_media() {
+    let scenario = Scenario::new("media-captionless-genuine");
+    let store = scenario.store();
+    let ready = org_ready(store, "media-captionless-genuine");
+    let conversation = open_conversation(store, &ready, "MSG-MEDIA-IN-4");
+    let payload = json!({
+        "blob_ref": "org/photo.png",
+        "name": "photo.png",
+        "mime": "image/png",
+        "size_bytes": 1234
+    });
+    let outbox_id = insert_file_outbox(store, &ready, &conversation, &payload, "sending");
+    let placeholder = poph_types::UnsupportedContent::File
+        .history_text()
+        .to_owned();
+    let media = DeviceMedia {
+        mime: "image/jpeg".to_owned(),
+        caption: None,
+        name: Some("image-MSG-MEDIA-PHONE-2.jpg".to_owned()),
+        declared_size: Some(321),
+    };
+
+    let deferred = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            device_media_message(&ready, "MSG-MEDIA-PHONE-2", &placeholder, media.clone()),
+        )
+        .expect("defers the ambiguous media");
+    assert!(deferred.deferred);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM messages"), 1);
+
+    connection(store)
+        .execute(
+            "UPDATE outbox SET state = 'sent', external_message_id = 'EVO-OWN-MEDIA-2' WHERE id = ?1",
+            [&outbox_id],
+        )
+        .expect("simulates the receipt confirmation");
+    let genuine = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            device_media_message(&ready, "MSG-MEDIA-PHONE-2", &placeholder, media),
+        )
+        .expect("records the genuine phone media");
+    assert_eq!(genuine.situation, Received::New);
+    assert!(!genuine.echo);
+    assert!(!genuine.deferred);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM messages"), 2);
+    let row = single_line(
+        store,
+        "SELECT origin, direction, text FROM messages WHERE external_id = ?1",
+        "MSG-MEDIA-PHONE-2",
+    );
+    assert_eq!(row[0].as_deref(), Some("device"));
+    assert_eq!(row[1].as_deref(), Some("out"));
+    assert_eq!(row[2].as_deref(), Some(placeholder.as_str()));
+    assert_eq!(
+        count_rows(
+            store,
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"
+        ),
+        1
+    );
+}
+
+#[test]
+fn confirmed_outbox_id_echoes_inside_the_writer_without_external_message_id() {
+    let scenario = Scenario::new("confirmed-inside-writer");
+    let store = scenario.store();
+    let ready = org_ready(store, "confirmed-inside-writer");
+    let existing = store
+        .inbox()
+        .receive_from_channel(
+            ready.org,
+            NewChannelInboxItem {
+                integration_id: ready.integration,
+                channel: "whatsapp".to_owned(),
+                external_id: "MSG-CONFIRM-IN-1".to_owned(),
+                peer: "5511999990000".to_owned(),
+                event_json: "{}".to_owned(),
+                text: "hello".to_owned(),
+                attachments: Vec::new(),
+                customer_name: None,
+            },
+        )
+        .expect("customer message");
+    let conversation = existing.message.conversation_id;
+    let turn = store
+        .turns()
+        .start(ready.org, conversation, Some(ready.agent))
+        .expect("starts the turn")
+        .id;
+    let (_, output) = store
+        .messages()
+        .write_with_output(
+            ready.org,
+            poph_store::NewMessage {
+                conversation_id: conversation,
+                direction: poph_store::Direction::Outbound,
+                role: poph_store::Role::Assistant,
+                origin: Origin::Agent,
+                author_name: None,
+                text: "agent reply".to_owned(),
+                attachments_json: "[]".to_owned(),
+                external_id: None,
+                turn_id: Some(turn),
+            },
+            poph_store::NewOutboxItem {
+                conversation_id: conversation,
+                turn_id: turn,
+                seq: 0,
+                kind: "text".to_owned(),
+                content_json: "{\"text\":\"**agent reply**\"}".to_owned(),
+            },
+        )
+        .expect("records the reply and outbox");
+    store
+        .outbox()
+        .start_send(ready.org, output.id)
+        .expect("starts sending");
+    store
+        .outbox()
+        .confirm_send_with_id(ready.org, output.id, Some("EVO-CONFIRMED-1"))
+        .expect("confirms the sending");
+    assert_eq!(
+        count_rows(
+            store,
+            "SELECT COUNT(*) FROM messages WHERE external_id = 'EVO-CONFIRMED-1'"
+        ),
+        0,
+        "confirmation does not write the message external id"
+    );
+
+    let echo = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            record_only(&ready, "EVO-CONFIRMED-1", "*agent reply*"),
+        )
+        .expect("answers the confirmed echo");
+    assert_eq!(echo.situation, Received::Duplicate);
+    assert!(
+        echo.echo,
+        "the confirmed outbox id is checked inside the writer"
+    );
+    assert!(!echo.deferred);
+    assert_eq!(echo.conversation, conversation);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM messages"), 2);
+    assert_eq!(
+        count_rows(
+            store,
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"
+        ),
+        0
     );
 }

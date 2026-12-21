@@ -43,4 +43,4 @@ pub use metrics::{
 pub use prompt_locale::PromptLocale;
 pub use secret::{Secret, Sensitive};
 pub use unsupported_content::UnsupportedContent;
-pub use whatsapp_text::{TEXT_LIMIT, to_whatsapp, truncate};
+pub use whatsapp_text::{TEXT_LIMIT, to_whatsapp, truncate, truncate_caption};

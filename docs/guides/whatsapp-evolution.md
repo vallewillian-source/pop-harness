@@ -340,10 +340,13 @@ fake Evolution; the live self-chat proof is ARQ-09.
 **`fromMe`.** A message with `fromMe = true` is both our own send and what the customer typed on the phone.
 `Policy::accept_from_me` (`ChannelConfig::accept_from_me`) is off by default in `poph-evolution`; the server sets it
 to true in `process_event` for every WhatsApp integration, so webhook, websocket and catch-up accept it the same
-way. Our own send is discarded as echo before anything is recorded: by the `external_message_id` recorded when the
-send was confirmed, by a stored message with the same external id in the same integration, by any
-`pending`/`sending` `outbox` item of a closed candidate, or by a `pending`/`sending` text `outbox` item of the same
-conversation whose WhatsApp-rendered text equals the device text after trimming (any conversation status). The
+way. Our own send is discarded as echo before anything is recorded, all inside the same write transaction: by the
+`external_message_id` recorded when the send was confirmed (scoped to the line's integration), by a stored message
+with the same external id in the same integration, by any `pending`/`sending` `outbox` item of a closed candidate,
+by a `pending`/`sending` text `outbox` item of the active conversation whose WhatsApp-rendered text equals the
+device text after trimming, or by a `pending`/`sending` file `outbox` item whose caption and media family (or
+uncaptioned name and size) match the incoming media. Ambiguous captionless outgoing media is deferred until the
+sending receipt resolves so a genuine phone message is not lost. The
 message typed on the device enters once as `direction out`, `origin device`, no turn and no `inbox` or `outbox`
 row. On a Matrix-linked organization it is a takeover: an `open` conversation moves to `transferred` (`device_takeover`
 audit) and a closed candidate reopens as `transferred`. Outside Matrix it is record-only (`device_message` audit):

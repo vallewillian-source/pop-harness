@@ -226,13 +226,18 @@ channel's normal creation rule (open on an assistant line, `transferred` with th
 `transferred` with the department and anchor on a channel without an assistant). A device message never starts a
 turn, never creates an `inbox` processing item, never sends push and never marks a conversation unread.
 
-Echo guards run inside the same write transaction, before anything is written: (a) an `outbox` row with the same
-`external_message_id` (`sent_with_external_id`); (b) a message already stored with the same external id in the
-same integration; (c) a closed candidate with an `outbox` item in `pending` or `sending`; and (d) the same
-conversation — in any status, not only closed — with a `pending` or `sending` `text` `outbox` item whose
-WhatsApp-rendered text (`to_whatsapp` of the queued text, trimmed) equals the device text after trimming. An echo
-records nothing, reopens or creates nothing, and answers `{"received": true, "effect": "echo"}`. The same external
-id delivered twice produces one row.
+Echo guards run inside the same write transaction, before anything is created, reopened or written: (a) an `outbox`
+row of the same integration with the same `external_message_id` (`sent_with_external_id`, joined through the
+outbox conversation's integration so another line of the same organization is not affected); (b) a message already
+stored with the same external id in the same integration; (c) a closed candidate with an `outbox` item in
+`pending` or `sending`; (d) the active conversation with a `pending` or `sending` `text` `outbox` item whose
+WhatsApp-rendered text (`to_whatsapp` of the queued text, trimmed) equals the device text after trimming; and (e)
+the active conversation with a `pending` or `sending` file `outbox` item whose caption (rendered and truncated as
+the attachment send does) and media family match the incoming media, or whose name and size identify an uncaptioned
+media. Media that only possibly matches a `pending`/`sending` file send (captionless images and other ambiguous
+cases) is deferred until the sending receipt resolves; the confirmed external id then decides between echo and a
+genuine phone message. An echo records nothing, reopens or creates nothing, and answers `{"received": true,
+"effect": "echo"}`. The same external id delivered twice produces one row.
 
 Media typed on the device never becomes an empty bubble or disappears: an image or document without caption
 becomes the `UnsupportedContent::File.history_text()` placeholder (a document with caption keeps it), and phone
@@ -252,9 +257,11 @@ reopened conversation keeps an assignee.
 Proof: `crates/poph-store/tests/auto_reopen_inbound.rs` (same id, most recent of two closed, changed agent,
 duplicate delivery, auto-closed conversation, existing `transferred`),
 `crates/poph-store/tests/device_message.rs` (device takeover and record-only branches, device reopening and the
-echo guards, including the pending/sending text guard),
-`crates/poph-server/tests/webhook_evolution.rs` and `crates/poph-server/tests/evolution_websocket.rs` (device
-message over webhook, websocket text and binary frames and catch-up; placeholders for phone media; echo guards),
+echo guards, including the pending/sending text guard, confirmed ids inside the writer, cross-line isolation and
+the captioned/captionless media correlation and deferral),
+`crates/poph-server/tests/webhook_evolution.rs`, `crates/poph-server/tests/evolution_websocket.rs` and
+`crates/poph-server/tests/device_media_echo.rs` (device message over webhook, websocket text and binary frames and
+catch-up; placeholders for phone media; text and media echo guards before confirmation; genuine phone media),
 `message_after_closure_reopens_conversation` in `crates/poph-server/tests/api.rs` and
 `closed_conversation_reopens_and_turn_replies` in `crates/poph-server/tests/turn_whatsapp.rs` (the turn runs on the
 reopened conversation instead of being skipped).

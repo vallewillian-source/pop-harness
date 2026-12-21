@@ -585,6 +585,7 @@ impl Scenario {
                     external_id: external_id.to_owned(),
                     text: text.to_owned(),
                     takeover: false,
+                    media: None,
                 },
             )
             .expect("seeds the device message");

@@ -90,6 +90,7 @@ pub fn run_with(args: &[String], paths: (PathBuf, PathBuf)) -> Result<(), String
                 external_id,
                 text: expected,
                 takeover: false,
+                media: None,
             },
         )
         .map_err(store_error)?;

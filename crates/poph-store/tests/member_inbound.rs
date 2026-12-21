@@ -230,6 +230,7 @@ fn device(
         external_id: external_id.to_owned(),
         text: text.to_owned(),
         takeover: false,
+        media: None,
     }
 }
 

@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::body::Bytes;
@@ -909,7 +910,7 @@ async fn receive_inbound(
     source: EventSource,
 ) -> Result<Json<Value>, ApiError> {
     if typed_on_device(&inbound.event) {
-        return receive_from_device(state, channel, inbound, source);
+        return receive_from_device(state, channel, inbound, source).await;
     }
 
     let already_received = state
@@ -1016,32 +1017,22 @@ fn webhook_integration(
         })
 }
 
-fn receive_from_device(
+async fn receive_from_device(
     state: &ServerState,
     channel: &EvolutionChannel,
     inbound: ReceivedEntry,
     source: EventSource,
 ) -> Result<Json<Value>, ApiError> {
-    let event = inbound.event;
+    let ReceivedEntry {
+        event,
+        attachments,
+        media,
+    } = inbound;
     let peer_for_avatar = event.peer.clone();
-
-    let is_echo = state
-        .store
-        .outbox()
-        .sent_with_external_id(channel.org, &event.external_id)
-        .map_err(|error| store_failure("outbox query", &error))?;
-    if is_echo {
-        tracing::debug!(
-            target: "poph_server::evolution",
-            instance = %channel.instance,
-            "echo of our own sending discarded"
-        );
-        return Ok(Json(json!({"received": true, "effect": "echo"})));
-    }
 
     webhook_integration(state, channel)?;
 
-    if !inbound.attachments.is_empty() {
+    if !attachments.is_empty() {
         tracing::warn!(
             target: "poph_server::evolution",
             instance = %channel.instance,
@@ -1050,22 +1041,41 @@ fn receive_from_device(
     }
 
     let takeover = matrix_module_enabled(state, channel)?;
-
-    let received = state
-        .store
-        .inbox()
-        .receive_from_device(
-            channel.org,
-            NewDeviceMessage {
-                integration_id: channel.integration,
-                channel: "whatsapp".to_owned(),
-                peer: event.peer,
-                external_id: event.external_id,
-                text: event.text,
-                takeover,
-            },
-        )
-        .map_err(|error| store_failure("device message", &error))?;
+    let media = media.map(|media| poph_store::DeviceMedia {
+        mime: media.mime,
+        caption: media.caption,
+        name: media.name,
+        declared_size: media.declared_size,
+    });
+    let fresh = NewDeviceMessage {
+        integration_id: channel.integration,
+        channel: "whatsapp".to_owned(),
+        peer: event.peer,
+        external_id: event.external_id,
+        text: event.text,
+        takeover,
+        media,
+    };
+    let started = Instant::now();
+    let received = loop {
+        let received = state
+            .store
+            .inbox()
+            .receive_from_device(channel.org, fresh.clone())
+            .map_err(|error| store_failure("device message", &error))?;
+        if !received.deferred {
+            break received;
+        }
+        if started.elapsed() >= Duration::from_secs(15) {
+            tracing::warn!(
+                target: "poph_server::evolution",
+                instance = %channel.instance,
+                "device media still awaits the sending receipt; Evolution must resend the delivery"
+            );
+            return Err(unavailable());
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    };
     if received.echo {
         return Ok(Json(json!({"received": true, "effect": "echo"})));
     }

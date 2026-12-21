@@ -869,6 +869,7 @@ async fn every_inbox_writer_publishes_its_events() {
                 external_id: "device-1".to_owned(),
                 text: "from the phone".to_owned(),
                 takeover: false,
+                media: None,
             },
         )
         .expect("receives the device message");

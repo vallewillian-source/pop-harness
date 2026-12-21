@@ -984,6 +984,7 @@ fn receive_device_message(
                 external_id: external_id.to_owned(),
                 text: text.to_owned(),
                 takeover: true,
+                media: None,
             },
         )
         .expect("recebe a mensagem do aparelho");

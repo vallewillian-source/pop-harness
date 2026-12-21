@@ -6,9 +6,9 @@ use rusqlite::{OptionalExtension, Row, params};
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{
-    AttachmentRecord, ChannelIntegration, Direction, InboxItem, Message, NewChannelInboxItem,
-    NewDeviceMessage, NewInboxItem, NewInboxItemWithMessage, NewOutboxItem, Origin, OutboxItem,
-    OutboxState, Received, ReceivedFromDevice, ReceivedWithMessage, Role,
+    AttachmentRecord, ChannelIntegration, DeviceMedia, Direction, InboxItem, Message,
+    NewChannelInboxItem, NewDeviceMessage, NewInboxItem, NewInboxItemWithMessage, NewOutboxItem,
+    Origin, OutboxItem, OutboxState, Received, ReceivedFromDevice, ReceivedWithMessage, Role,
 };
 use crate::repos::conversations::{
     AUTO_REOPEN_CHANNELS, ReopenOutcome, ReopenSource, reopen_conversation_conn, write_name_client,
@@ -686,16 +686,25 @@ impl Outbox<'_> {
         })
     }
 
-    pub fn sent_with_external_id(&self, org: OrgId, external_id: &str) -> TransitionOutcome<bool> {
+    pub fn sent_with_external_id(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+        external_id: &str,
+    ) -> TransitionOutcome<bool> {
         let text_org = org.to_string();
+        let text_integration = integration.to_string();
         let external_id = external_id.trim().to_owned();
         self.0.read(move |conn| {
             let finding: Option<i64> = conn
                 .query_row(
-                    "SELECT 1 FROM outbox
-                      WHERE org_id = ?1 AND external_message_id = ?2
+                    "SELECT 1 FROM outbox o
+                       JOIN conversations c
+                         ON c.org_id = o.org_id AND c.id = o.conversation_id
+                      WHERE o.org_id = ?1 AND c.integration_id = ?2
+                        AND o.external_message_id = ?3
                       LIMIT 1",
-                    params![text_org, external_id],
+                    params![text_org, text_integration, external_id],
                     |row| row.get(0),
                 )
                 .optional()
@@ -1058,10 +1067,34 @@ impl Inbox<'_> {
             external_id,
             text,
             takeover,
+            media,
         } = fresh;
         let text_org = org.to_string();
         let text_integration = integration_id.to_string();
         self.0.write(move |conn| {
+            let message_id = poph_types::MessageId::generate().to_string();
+            if let Some(conversation) = confirmed_outbox_conversation(
+                conn,
+                &text_org,
+                &text_integration,
+                external_id.trim(),
+            )? {
+                tracing::debug!(
+                    target: "poph_store",
+                    org = %text_org,
+                    conversation = %conversation,
+                    "echo of our own sending discarded"
+                );
+                return device_unrecorded_result(
+                    org,
+                    &conversation,
+                    &message_id,
+                    &external_id,
+                    &text,
+                    now,
+                    Unrecorded::Echo,
+                );
+            }
             let already_stored: Option<(String, String)> = conn
                 .query_row(
                     "SELECT m.id, m.conversation_id
@@ -1091,27 +1124,53 @@ impl Inbox<'_> {
                     message,
                     just_transferred: false,
                     echo: false,
+                    deferred: false,
                 });
             }
 
-            let message_id = poph_types::MessageId::generate().to_string();
-            if let Some(conversation) =
-                pending_sending_text_echo(conn, &text_org, &text_integration, &peer, &text)?
-            {
-                tracing::debug!(
-                    target: "poph_store",
-                    org = %text_org,
-                    conversation = %conversation,
-                    "device message treated as echo of a pending sending; nothing recorded"
-                );
-                return device_echo_result(
-                    org,
-                    &conversation,
-                    &message_id,
-                    &external_id,
-                    &text,
-                    now,
-                );
+            match pending_sending_guard(
+                conn,
+                &text_org,
+                &text_integration,
+                &peer,
+                &text,
+                media.as_ref(),
+            )? {
+                PendingGuard::None => {}
+                PendingGuard::Echo(conversation) => {
+                    tracing::debug!(
+                        target: "poph_store",
+                        org = %text_org,
+                        conversation = %conversation,
+                        "device message treated as echo of a pending sending; nothing recorded"
+                    );
+                    return device_unrecorded_result(
+                        org,
+                        &conversation,
+                        &message_id,
+                        &external_id,
+                        &text,
+                        now,
+                        Unrecorded::Echo,
+                    );
+                }
+                PendingGuard::Deferred(conversation) => {
+                    tracing::debug!(
+                        target: "poph_store",
+                        org = %text_org,
+                        conversation = %conversation,
+                        "device media awaits the sending receipt; nothing recorded yet"
+                    );
+                    return device_unrecorded_result(
+                        org,
+                        &conversation,
+                        &message_id,
+                        &external_id,
+                        &text,
+                        now,
+                        Unrecorded::Deferred,
+                    );
+                }
             }
             let integration =
                 inbox_integration_in(conn, &text_org, &text_integration, integration_id)?;
@@ -1134,13 +1193,14 @@ impl Inbox<'_> {
                     conversation = %conversation,
                     "device message treated as echo of a pending sending; nothing recorded"
                 );
-                return device_echo_result(
+                return device_unrecorded_result(
                     org,
                     &conversation,
                     &message_id,
                     &external_id,
                     &text,
                     now,
+                    Unrecorded::Echo,
                 );
             }
             conn.execute(
@@ -1279,6 +1339,7 @@ impl Inbox<'_> {
                 message,
                 just_transferred,
                 echo: false,
+                deferred: false,
             })
         })
     }
@@ -1504,17 +1565,43 @@ fn conversation_of_text(value: &str) -> TransitionOutcome<ConversationId> {
         .map_err(|_| StoreError::Internal("conversation recorded without a valid id".to_owned()))
 }
 
-fn pending_sending_text_echo(
+fn confirmed_outbox_conversation(
+    conn: &rusqlite::Connection,
+    org: &str,
+    integration: &str,
+    external_id: &str,
+) -> TransitionOutcome<Option<String>> {
+    let external_id = external_id.trim();
+    if external_id.is_empty() {
+        return Ok(None);
+    }
+    conn.query_row(
+        "SELECT o.conversation_id FROM outbox o
+           JOIN conversations c ON c.org_id = o.org_id AND c.id = o.conversation_id
+          WHERE o.org_id = ?1 AND c.integration_id = ?2
+            AND o.external_message_id = ?3
+          ORDER BY o.created_at, o.id LIMIT 1",
+        params![org, integration, external_id],
+        |row| row.get(0),
+    )
+    .optional()
+    .map_err(StoreError::from)
+}
+
+enum PendingGuard {
+    None,
+    Echo(String),
+    Deferred(String),
+}
+
+fn pending_sending_guard(
     conn: &rusqlite::Connection,
     org: &str,
     integration: &str,
     peer: &str,
     text: &str,
-) -> TransitionOutcome<Option<String>> {
-    let target = text.trim();
-    if target.is_empty() {
-        return Ok(None);
-    }
+    media: Option<&DeviceMedia>,
+) -> TransitionOutcome<PendingGuard> {
     let active: Option<String> = conn
         .query_row(
             "SELECT id FROM conversations
@@ -1526,23 +1613,41 @@ fn pending_sending_text_echo(
         )
         .optional()
         .map_err(StoreError::from)?;
-    let candidate = match active {
-        Some(id) => Some(id),
-        None => conn
-            .query_row(
-                "SELECT id FROM conversations
-                  WHERE org_id = ?1 AND integration_id = ?2 AND external_peer = ?3
-                    AND status = 'closed'
-                  ORDER BY updated_at DESC, id LIMIT 1",
-                params![org, integration, peer],
-                |row| row.get(0),
+    let Some(conversation) = active else {
+        return Ok(PendingGuard::None);
+    };
+    if let Some(media) = media {
+        let mut statement = conn
+            .prepare(
+                "SELECT payload_json FROM outbox
+                  WHERE org_id = ?1 AND conversation_id = ?2
+                    AND state IN ('pending', 'sending') AND kind = 'file'",
             )
-            .optional()
-            .map_err(StoreError::from)?,
-    };
-    let Some(conversation) = candidate else {
-        return Ok(None);
-    };
+            .map_err(StoreError::from)?;
+        let rows = statement
+            .query_map(params![org, &conversation], |row| row.get::<_, String>(0))
+            .map_err(StoreError::from)?;
+        let mut deferred = false;
+        for row in rows {
+            let payload = row.map_err(StoreError::from)?;
+            let Some(outgoing) = outbox_media(&payload) else {
+                continue;
+            };
+            match media_guard(&outgoing, media) {
+                MediaMatch::Echo => return Ok(PendingGuard::Echo(conversation)),
+                MediaMatch::Deferred => deferred = true,
+                MediaMatch::None => {}
+            }
+        }
+        if deferred {
+            return Ok(PendingGuard::Deferred(conversation));
+        }
+        return Ok(PendingGuard::None);
+    }
+    let target = text.trim();
+    if target.is_empty() {
+        return Ok(PendingGuard::None);
+    }
     let mut statement = conn
         .prepare(
             "SELECT payload_json FROM outbox
@@ -1567,19 +1672,130 @@ fn pending_sending_text_echo(
             continue;
         };
         if poph_types::to_whatsapp(&sent_text).trim() == target {
-            return Ok(Some(conversation));
+            return Ok(PendingGuard::Echo(conversation));
         }
     }
-    Ok(None)
+    Ok(PendingGuard::None)
 }
 
-fn device_echo_result(
+struct OutboxMedia {
+    mime: String,
+    caption: Option<String>,
+    name: Option<String>,
+    size_bytes: Option<u64>,
+}
+
+fn outbox_media(payload: &str) -> Option<OutboxMedia> {
+    let value: serde_json::Value = serde_json::from_str(payload).ok()?;
+    let mime = value
+        .get("mime")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|mime| !mime.is_empty())?
+        .to_owned();
+    let caption = value
+        .get("caption")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+        .filter(|caption| !caption.trim().is_empty());
+    let name = value
+        .get("name")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+        .filter(|name| !name.trim().is_empty());
+    let size_bytes = value.get("size_bytes").and_then(serde_json::Value::as_u64);
+    Some(OutboxMedia {
+        mime,
+        caption,
+        name,
+        size_bytes,
+    })
+}
+
+enum MediaMatch {
+    None,
+    Echo,
+    Deferred,
+}
+
+fn media_guard(outgoing: &OutboxMedia, incoming: &DeviceMedia) -> MediaMatch {
+    if !mime_compatible(&outgoing.mime, &incoming.mime) {
+        return MediaMatch::None;
+    }
+    let incoming_caption = incoming
+        .caption
+        .as_deref()
+        .map(str::trim)
+        .filter(|caption| !caption.is_empty())
+        .map(str::to_owned);
+    match (outgoing.caption.as_deref(), incoming_caption) {
+        (Some(raw), Some(actual)) if caption_matches(raw, &actual) => MediaMatch::Echo,
+        (None, None) => {
+            if uncaptioned_identity(outgoing, incoming) {
+                MediaMatch::Echo
+            } else {
+                MediaMatch::Deferred
+            }
+        }
+        _ => MediaMatch::None,
+    }
+}
+
+fn caption_matches(raw: &str, actual: &str) -> bool {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return false;
+    }
+    raw == actual || poph_types::truncate_caption(raw).trim() == actual
+}
+
+fn mime_compatible(outgoing: &str, incoming: &str) -> bool {
+    let outgoing = outgoing.trim().to_ascii_lowercase();
+    let incoming = incoming.trim().to_ascii_lowercase();
+    if outgoing.is_empty() || incoming.is_empty() {
+        return false;
+    }
+    if outgoing.starts_with("image/") {
+        return incoming.starts_with("image/");
+    }
+    if outgoing.starts_with("audio/") {
+        return incoming.starts_with("audio/");
+    }
+    if outgoing.starts_with("video/") {
+        return incoming.starts_with("video/");
+    }
+    outgoing == incoming
+}
+
+fn uncaptioned_identity(outgoing: &OutboxMedia, incoming: &DeviceMedia) -> bool {
+    let name_matches = match (outgoing.name.as_deref(), incoming.name.as_deref()) {
+        (Some(left), Some(right)) => {
+            let left = left.trim();
+            let right = right.trim();
+            !left.is_empty() && left == right
+        }
+        _ => false,
+    };
+    let size_matches = matches!(
+        (outgoing.size_bytes, incoming.declared_size),
+        (Some(left), Some(right)) if left > 0 && left == right
+    );
+    name_matches && size_matches
+}
+
+enum Unrecorded {
+    Echo,
+    Deferred,
+}
+
+fn device_unrecorded_result(
     org: OrgId,
     conversation: &str,
     message_id: &str,
     external_id: &str,
     text: &str,
     now: i64,
+    disposition: Unrecorded,
 ) -> TransitionOutcome<ReceivedFromDevice> {
     let conversation_id = conversation_of_text(conversation)?;
     Ok(ReceivedFromDevice {
@@ -1602,7 +1818,8 @@ fn device_echo_result(
             created_at: now,
         },
         just_transferred: false,
-        echo: true,
+        echo: matches!(disposition, Unrecorded::Echo),
+        deferred: matches!(disposition, Unrecorded::Deferred),
     })
 }
 

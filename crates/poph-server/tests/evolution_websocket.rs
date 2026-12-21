@@ -3604,3 +3604,132 @@ async fn catchup_records_from_me_device_message_without_takeover_and_discards_se
         &[("scanned", "2"), ("new", "1"), ("ignored", "1")]
     ));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn device_event_replays_across_sources_record_one_message_and_audit() {
+    let scenario = catchup_scenario("replay-cross", "replay-a", None, CLOCK_BASE_MS).await;
+    let member = scenario.member(0).clone();
+    let event = device_event("replay-a", "MSG-REPLAY-DEV-1", "typed once");
+    let (status, body) = scenario.webhook(&member, &event).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["effect"], "device", "{body}");
+    assert_eq!(body["situation"], "new", "{body}");
+    wait_for("webhook device log", || {
+        scenario.log_lines().iter().any(|line| {
+            line.contains("message typed on the device recorded")
+                && log_has_field(line, "instance", "replay-a")
+                && log_has_field(line, "source", "webhook")
+                && log_has_field(line, "status", "new")
+        })
+    })
+    .await;
+
+    scenario.evo.emit("messages.upsert", event);
+    wait_for("websocket duplicate log", || {
+        scenario.log_lines().iter().any(|line| {
+            line.contains("message typed on the device recorded")
+                && log_has_field(line, "instance", "replay-a")
+                && log_has_field(line, "source", "websocket")
+                && log_has_field(line, "status", "duplicate")
+        })
+    })
+    .await;
+
+    scenario.evo.push_messages(
+        "replay-a",
+        vec![device_record_at(
+            "MSG-REPLAY-DEV-1",
+            "typed once",
+            CLOCK_BASE_SECS - 30,
+        )],
+    );
+    scenario
+        .evo
+        .with(|data| data.find_messages_requests.clear());
+    let state = scenario.state.clone();
+    let channel = scenario.channel("replay-a");
+    let summary = run_catchup(&state, &channel, None).await;
+    assert_eq!(summary.scanned, 1);
+    assert_eq!(summary.duplicate, 1);
+    wait_for("catchup duplicate log", || {
+        scenario.log_lines().iter().any(|line| {
+            line.contains("message typed on the device recorded")
+                && log_has_field(line, "instance", "replay-a")
+                && log_has_field(line, "source", "catchup")
+                && log_has_field(line, "status", "duplicate")
+        })
+    })
+    .await;
+
+    let conversation = scenario
+        .store
+        .conversations()
+        .list(member.org, None, Page::with_limit(5))
+        .expect("lists conversations")[0]
+        .id
+        .to_string();
+    {
+        let connection =
+            rusqlite::Connection::open(scenario.store.harness_path()).expect("opens database");
+        connection
+            .execute(
+                "INSERT INTO outbox
+                    (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
+                     attempts, created_at, sent_at, external_message_id)
+                 VALUES ('out-ws-own-1', ?1, ?2, 'turn-ws-own-1', 0, 'text',
+                     '{\"text\":\"own send\"}', 'sent', 1, ?3, ?3, 'EVO-WS-OWN-1')",
+                rusqlite::params![member.org.to_string(), &conversation, CLOCK_BASE_MS],
+            )
+            .expect("inserts confirmed send");
+    }
+    scenario.evo.emit(
+        "messages.upsert",
+        device_event("replay-a", "EVO-WS-OWN-1", "own send"),
+    );
+    wait_for("websocket own send echo log", || {
+        scenario
+            .log_lines()
+            .iter()
+            .any(|line| line.contains("echo of our own sending discarded"))
+    })
+    .await;
+
+    let connection =
+        rusqlite::Connection::open(scenario.store.harness_path()).expect("opens database");
+    let message_count: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM messages WHERE org_id = ?1",
+            [member.org.to_string()],
+            |row| row.get(0),
+        )
+        .expect("counts messages");
+    assert_eq!(
+        message_count, 1,
+        "one message across all sources and echoes"
+    );
+    let audits: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM audit_log WHERE org_id = ?1 AND action = 'device_message'",
+            [member.org.to_string()],
+            |row| row.get(0),
+        )
+        .expect("counts audits");
+    assert_eq!(audits, 1, "one audit across all sources");
+    let conversations: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM conversations WHERE org_id = ?1",
+            [member.org.to_string()],
+            |row| row.get(0),
+        )
+        .expect("counts conversations");
+    assert_eq!(conversations, 1);
+    let replay: (String, String) = connection
+        .query_row(
+            "SELECT direction, origin FROM messages WHERE org_id = ?1 AND external_id = 'MSG-REPLAY-DEV-1'",
+            [member.org.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("reads replay message");
+    assert_eq!(replay.0, "out");
+    assert_eq!(replay.1, "device");
+}

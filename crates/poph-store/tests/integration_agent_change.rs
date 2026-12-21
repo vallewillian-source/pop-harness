@@ -1618,6 +1618,7 @@ fn inbound_after_switch_to_none_uses_anchor_and_department() {
                 external_id: "MSG-SWITCH-DEVICE".to_owned(),
                 text: "typed on the phone".to_owned(),
                 takeover: false,
+                media: None,
             },
         )
         .expect("records the device message");
