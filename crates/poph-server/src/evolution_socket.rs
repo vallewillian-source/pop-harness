@@ -11,6 +11,7 @@ use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinHandle;
 
 use crate::evolution::{EventSource, EvolutionChannel, InstanceOwner, process_event};
+use crate::evolution_catchup;
 use crate::state::ServerState;
 
 pub(crate) const PER_INSTANCE_QUEUE: usize = 256;
@@ -23,6 +24,13 @@ struct Index {
     foreign: HashSet<String>,
 }
 
+#[derive(Default)]
+struct CatchupEntry {
+    running: bool,
+    pending: bool,
+    gap_floor: Option<i64>,
+}
+
 pub struct SupervisorHandle {
     wake: Notify,
     requested: AtomicU64,
@@ -31,6 +39,8 @@ pub struct SupervisorHandle {
     active: AtomicBool,
     last_event: Mutex<HashMap<String, i64>>,
     routes: Mutex<Arc<Index>>,
+    catchup: Mutex<HashMap<String, CatchupEntry>>,
+    catchup_tasks: Mutex<Vec<JoinHandle<()>>>,
 }
 
 impl Default for SupervisorHandle {
@@ -44,6 +54,8 @@ impl Default for SupervisorHandle {
             active: AtomicBool::new(false),
             last_event: Mutex::new(HashMap::new()),
             routes: Mutex::new(Arc::new(Index::default())),
+            catchup: Mutex::new(HashMap::new()),
+            catchup_tasks: Mutex::new(Vec::new()),
         }
     }
 }
@@ -164,6 +176,95 @@ impl SupervisorHandle {
             .unwrap_or_else(|poison| poison.into_inner())
             .clone()
     }
+
+    pub(crate) fn begin_catchup(&self, instance: &str) -> bool {
+        let mut guard = self
+            .catchup
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let entry = guard.entry(instance.to_owned()).or_default();
+        if entry.running {
+            entry.pending = true;
+            false
+        } else {
+            entry.running = true;
+            true
+        }
+    }
+
+    pub(crate) fn finish_catchup(&self, instance: &str) -> bool {
+        let mut guard = self
+            .catchup
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let Some(entry) = guard.get_mut(instance) else {
+            return false;
+        };
+        if entry.pending {
+            entry.pending = false;
+            return true;
+        }
+        entry.running = false;
+        false
+    }
+
+    pub(crate) fn record_gap_boundary(&self, instance: &str, at_ms: i64) {
+        let mut guard = self
+            .catchup
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let entry = guard.entry(instance.to_owned()).or_default();
+        entry.gap_floor = Some(entry.gap_floor.map_or(at_ms, |current| current.min(at_ms)));
+    }
+
+    pub(crate) fn gap_boundary(&self, instance: &str) -> Option<i64> {
+        self.catchup
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .get(instance)
+            .and_then(|entry| entry.gap_floor)
+    }
+
+    pub(crate) fn clear_gap_boundary(&self, instance: &str, covered: i64) {
+        let mut guard = self
+            .catchup
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if let Some(entry) = guard.get_mut(instance)
+            && entry.gap_floor == Some(covered)
+        {
+            entry.gap_floor = None;
+        }
+    }
+
+    pub(crate) fn track_catchup_task(&self, join: JoinHandle<()>) {
+        let mut guard = self
+            .catchup_tasks
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        guard.retain(|handle| !handle.is_finished());
+        guard.push(join);
+    }
+
+    fn abort_catchup_tasks(&self) {
+        let mut guard = self
+            .catchup_tasks
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        for handle in guard.drain(..) {
+            handle.abort();
+        }
+    }
+
+    pub(crate) fn owned_channels(&self) -> Vec<EvolutionChannel> {
+        self.routes
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .owned
+            .values()
+            .cloned()
+            .collect()
+    }
 }
 
 pub struct SupervisorTask {
@@ -260,6 +361,11 @@ async fn run(state: ServerState, mut socket: EventSocket, mut stop: watch::Recei
     let mut refresh = tokio::time::interval(INDEX_REFRESH);
     refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     refresh.tick().await;
+    let interval = Duration::from_secs(state.evolution_websocket().catchup_interval_secs.max(1));
+    let mut catchup_timer =
+        tokio::time::interval_at(tokio::time::Instant::now() + interval, interval);
+    catchup_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut connected = false;
     loop {
         tokio::select! {
             biased;
@@ -276,8 +382,22 @@ async fn run(state: ServerState, mut socket: EventSocket, mut stop: watch::Recei
                 refresh_routes(&state, &handle, &mut routes, &mut workers, &mut retired);
                 reap_retired(&mut retired);
             }
+            _ = catchup_timer.tick() => {
+                if connected {
+                    let channels: Vec<EvolutionChannel> =
+                        routes.owned.values().cloned().collect();
+                    for channel in channels {
+                        evolution_catchup::trigger(&state, channel);
+                    }
+                }
+            }
             event = socket.recv() => match event {
                 Some(event) => {
+                    let connection = match &event {
+                        SocketEvent::Connected => Some(true),
+                        SocketEvent::Disconnected { .. } => Some(false),
+                        SocketEvent::Event { .. } => None,
+                    };
                     dispatch_event(
                         &state,
                         &handle,
@@ -287,6 +407,9 @@ async fn run(state: ServerState, mut socket: EventSocket, mut stop: watch::Recei
                         event,
                     )
                     .await;
+                    if let Some(state_connected) = connection {
+                        connected = state_connected;
+                    }
                     reap_retired(&mut retired);
                 }
                 None => break,
@@ -294,6 +417,7 @@ async fn run(state: ServerState, mut socket: EventSocket, mut stop: watch::Recei
         }
     }
     handle.deactivate();
+    handle.abort_catchup_tasks();
     shutdown_workers(&mut workers, &mut retired).await;
     socket.stop().await;
 }
@@ -466,7 +590,8 @@ fn enqueue_job(
     let (sender, overflow) = ensure_worker(state, handle, workers, instance);
     match sender.try_send(job) {
         Ok(()) => {}
-        Err(mpsc::error::TrySendError::Full(_)) => {
+        Err(mpsc::error::TrySendError::Full(job)) => {
+            handle.record_gap_boundary(instance, job.event_time);
             overflow_warning(instance, event_name, &overflow)
         }
         Err(mpsc::error::TrySendError::Closed(job)) => {
@@ -479,7 +604,8 @@ fn enqueue_job(
             let (sender, overflow) = ensure_worker(state, handle, workers, instance);
             match sender.try_send(job) {
                 Ok(()) => {}
-                Err(mpsc::error::TrySendError::Full(_)) => {
+                Err(mpsc::error::TrySendError::Full(job)) => {
+                    handle.record_gap_boundary(instance, job.event_time);
                     overflow_warning(instance, event_name, &overflow)
                 }
                 Err(mpsc::error::TrySendError::Closed(_)) => {
@@ -617,7 +743,7 @@ async fn worker(
                 if open {
                     on_ready(&state, Some(&channel)).await;
                 }
-                if !ignored_response(value) {
+                if advances_watermark(value) {
                     handle.record_event_at(&instance, job.event_time);
                 }
             }
@@ -640,7 +766,37 @@ async fn worker(
     }
 }
 
-pub(crate) async fn on_ready(_state: &ServerState, _channel: Option<&EvolutionChannel>) {}
+pub(crate) async fn on_ready(state: &ServerState, channel: Option<&EvolutionChannel>) {
+    match channel {
+        Some(channel) => {
+            if channel_is_current(state, channel) {
+                evolution_catchup::trigger(state, channel.clone());
+            }
+        }
+        None => {
+            for channel in state.evolution_socket_handle().owned_channels() {
+                if channel_is_current(state, &channel) {
+                    evolution_catchup::trigger(state, channel);
+                }
+            }
+        }
+    }
+}
+
+fn channel_is_current(state: &ServerState, channel: &EvolutionChannel) -> bool {
+    let owned = state.cluster().owns_org(&channel.org.to_string());
+    let current = state
+        .whatsapp_resolver()
+        .current_owner(&channel.instance)
+        .ok()
+        .flatten();
+    owned
+        && current
+            == Some(InstanceOwner {
+                org: channel.org,
+                integration: channel.integration,
+            })
+}
 
 fn build_index(state: &ServerState) -> Index {
     let cluster = state.cluster();
@@ -697,8 +853,11 @@ fn normalized_payload(payload: &Value, event_name: &str) -> Value {
     Value::Object(object)
 }
 
-fn ignored_response(value: &Value) -> bool {
-    matches!(value.get("effect").and_then(Value::as_str), Some("none"))
+fn advances_watermark(value: &Value) -> bool {
+    matches!(
+        value.get("situation").and_then(Value::as_str),
+        Some("new") | Some("duplicate")
+    )
 }
 
 fn is_connection_open(event_name: &str, payload: &Value) -> bool {
