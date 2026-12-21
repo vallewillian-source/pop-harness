@@ -174,8 +174,12 @@ pub fn current_zoom() -> f64 {
     *CURRENT_ZOOM.lock().unwrap()
 }
 
-pub fn menu_visible_after_alt_press(visible: bool, repeat: bool) -> bool {
+pub fn menu_visible_after_toggle_press(visible: bool, repeat: bool) -> bool {
     if repeat { visible } else { !visible }
+}
+
+pub fn is_menu_toggle_key(alt: bool, ctrl: bool, keyval_name: &str) -> bool {
+    alt && !ctrl && (keyval_name == "c" || keyval_name == "C")
 }
 
 pub fn install(app_handle: &AppHandle, profile: &ProductProfile) {
@@ -190,7 +194,7 @@ pub fn install(app_handle: &AppHandle, profile: &ProductProfile) {
     #[cfg(target_os = "linux")]
     {
         let _ = window.hide_menu();
-        install_alt_toggle(&window);
+        install_menu_toggle_shortcut(&window);
     }
     #[cfg(not(target_os = "linux"))]
     let _ = &window;
@@ -420,7 +424,7 @@ pub fn toggle_menu_visibility(app_handle: &AppHandle) {
 
 fn toggle_window_menu(window: &WebviewWindow) {
     let visible = window.is_menu_visible().unwrap_or(false);
-    if menu_visible_after_alt_press(visible, false) {
+    if menu_visible_after_toggle_press(visible, false) {
         let _ = window.show_menu();
     } else {
         let _ = window.hide_menu();
@@ -428,7 +432,7 @@ fn toggle_window_menu(window: &WebviewWindow) {
 }
 
 #[cfg(target_os = "linux")]
-fn install_alt_toggle(window: &WebviewWindow) {
+fn install_menu_toggle_shortcut(window: &WebviewWindow) {
     use std::sync::Arc;
     use std::time::Instant;
     let last_toggle = Arc::new(Mutex::new(None::<Instant>));
@@ -447,7 +451,7 @@ fn install_alt_toggle(window: &WebviewWindow) {
                 }
                 return gtk::glib::Propagation::Stop;
             }
-            if !is_alt_press(event) {
+            if !is_menu_toggle_press(event) {
                 return gtk::glib::Propagation::Proceed;
             }
             let now = Instant::now();
@@ -492,14 +496,18 @@ pub fn zoom_key_action(event: &gtk::gdk::EventKey) -> Option<ZoomKey> {
 }
 
 #[cfg(target_os = "linux")]
-fn is_alt_press(event: &gtk::gdk::EventKey) -> bool {
-    use gtk::gdk::keys::Key;
-    let keyval = event.keyval();
-    keyval == Key::from_name("Alt_L") || keyval == Key::from_name("Alt_R")
+fn is_menu_toggle_press(event: &gtk::gdk::EventKey) -> bool {
+    let state = event.state();
+    let alt = state.contains(gtk::gdk::ModifierType::MOD1_MASK);
+    let ctrl = state.contains(gtk::gdk::ModifierType::CONTROL_MASK);
+    let Some(name) = event.keyval().name() else {
+        return false;
+    };
+    is_menu_toggle_key(alt, ctrl, name.as_str())
 }
 
 #[cfg(not(target_os = "linux"))]
-fn install_alt_toggle(_window: &WebviewWindow) {}
+fn install_menu_toggle_shortcut(_window: &WebviewWindow) {}
 
 #[cfg(test)]
 mod tests {
@@ -632,10 +640,25 @@ mod tests {
     }
 
     #[test]
-    fn alt_press_toggles_and_repeat_does_not() {
-        assert!(menu_visible_after_alt_press(false, false));
-        assert!(!menu_visible_after_alt_press(true, false));
-        assert!(menu_visible_after_alt_press(true, true));
-        assert!(!menu_visible_after_alt_press(false, true));
+    fn toggle_press_toggles_and_repeat_does_not() {
+        assert!(menu_visible_after_toggle_press(false, false));
+        assert!(!menu_visible_after_toggle_press(true, false));
+        assert!(menu_visible_after_toggle_press(true, true));
+        assert!(!menu_visible_after_toggle_press(false, true));
+    }
+
+    #[test]
+    fn alt_c_is_the_menu_toggle_key() {
+        assert!(is_menu_toggle_key(true, false, "c"));
+        assert!(is_menu_toggle_key(true, false, "C"));
+        assert!(!is_menu_toggle_key(true, false, "Alt_L"));
+        assert!(!is_menu_toggle_key(true, false, "Alt_R"));
+        assert!(!is_menu_toggle_key(false, false, "c"));
+        assert!(!is_menu_toggle_key(false, true, "C"));
+        assert!(!is_menu_toggle_key(true, true, "c"));
+        assert!(!is_menu_toggle_key(true, true, "C"));
+        assert!(!is_menu_toggle_key(true, false, "x"));
+        assert!(!is_menu_toggle_key(true, false, "cc"));
+        assert!(!is_menu_toggle_key(true, false, ""));
     }
 }
