@@ -7,6 +7,8 @@ on:
         description: Release version, must equal desktop/package.json version
         required: true
         type: string
+  pull_request:
+    paths: [.github/workflows/desktop-release.yml]
 
 concurrency:
   group: desktop-release-${{ github.workflow }}-${{ github.ref }}
@@ -22,6 +24,7 @@ env:
 jobs:
   release:
     name: Desktop release (${{ matrix.target }})
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     strategy:
@@ -157,3 +160,118 @@ jobs:
           name: POP-Harness-Desktop-${{ steps.version.outputs.version }}-${{ matrix.target }}
           path: release-artifacts
           retention-days: 14
+  sign:
+    name: Desktop release signatures
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: release
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve release version
+        id: version
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          node <<'NODE'
+          const { appendFileSync, readFileSync } = require("node:fs");
+          const pkg = JSON.parse(readFileSync("desktop/package.json", "utf8"));
+          const input = (process.env.INPUT_VERSION || "").trim();
+          if (input && input !== pkg.version) {
+            console.error(`version input ${input} does not equal desktop/package.json version ${pkg.version}`);
+            process.exit(1);
+          }
+          const version = input || pkg.version;
+          appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`);
+          console.log(`release version ${version}`);
+          NODE
+      - name: Import the release signing key
+        id: key
+        shell: bash
+        env:
+          GPG_SIGNING_PRIVATE_KEY: ${{ secrets.GPG_SIGNING_PRIVATE_KEY }}
+        run: |
+          test -n "$GPG_SIGNING_PRIVATE_KEY" || { echo "GPG_SIGNING_PRIVATE_KEY secret is empty"; exit 1; }
+          gnupghome="$(mktemp -d)"
+          chmod 700 "$gnupghome"
+          echo "GNUPGHOME=$gnupghome" >> "$GITHUB_ENV"
+          printf '%s' "$GPG_SIGNING_PRIVATE_KEY" | GNUPGHOME="$gnupghome" gpg --batch --import
+          fingerprint="$(GNUPGHOME="$gnupghome" gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')"
+          test -n "$fingerprint" || { echo "no secret key imported"; exit 1; }
+          test "$fingerprint" = "3D7AFBF698C4756187B1607B18EC990C79A08AFB" || { echo "unexpected signing fingerprint"; exit 1; }
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+          echo "signing fingerprint $fingerprint"
+      - name: Download the release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: POP-Harness-Desktop-${{ steps.version.outputs.version }}-*
+          path: downloaded
+          merge-multiple: false
+      - name: Collect the release files and write SHA256SUMS
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p signing
+          for suffix in linux-x86_64.AppImage macos-arm64.dmg macos-arm64.zip windows-x64-setup.exe; do
+            file="POP-Harness-Desktop-${RELEASE_VERSION}-${suffix}"
+            found="$(find downloaded -type f -name "$file" -print -quit)"
+            test -n "$found" || { echo "missing artifact file $file"; exit 1; }
+            cp "$found" "signing/$file"
+          done
+          ls -l signing
+          (cd signing && sha256sum POP-Harness-Desktop-*-linux-x86_64.AppImage POP-Harness-Desktop-*-macos-arm64.dmg POP-Harness-Desktop-*-macos-arm64.zip POP-Harness-Desktop-*-windows-x64-setup.exe | LC_ALL=C sort -k 2 > SHA256SUMS)
+          cat signing/SHA256SUMS
+      - name: Sign SHA256SUMS and the release files
+        shell: bash
+        env:
+          GPG_SIGNING_PASSPHRASE: ${{ secrets.GPG_SIGNING_PASSPHRASE }}
+          SIGNING_FINGERPRINT: ${{ steps.key.outputs.fingerprint }}
+        run: |
+          test -n "$GPG_SIGNING_PASSPHRASE" || { echo "GPG_SIGNING_PASSPHRASE secret is empty"; exit 1; }
+          test -n "$SIGNING_FINGERPRINT" || { echo "signing fingerprint is empty"; exit 1; }
+          for file in signing/SHA256SUMS signing/POP-Harness-Desktop-*.AppImage signing/POP-Harness-Desktop-*.dmg signing/POP-Harness-Desktop-*.zip signing/POP-Harness-Desktop-*.exe; do
+            gpg --batch --yes --pinentry-mode loopback --passphrase "$GPG_SIGNING_PASSPHRASE" --local-user "$SIGNING_FINGERPRINT" --armor --detach-sign --output "${file}.asc" "$file"
+          done
+          ls -l signing
+      - name: Verify the signatures
+        shell: bash
+        run: |
+          for asc in signing/*.asc; do
+            file="${asc%.asc}"
+            if ! output="$(gpg --batch --verify "$asc" "$file" 2>&1)"; then
+              printf '%s\n' "$output"
+              echo "verification failed for $file"
+              exit 1
+            fi
+            printf '%s\n' "$output"
+            printf '%s\n' "$output" | grep -q "Good signature" || { echo "no good signature for $file"; exit 1; }
+          done
+          (cd signing && sha256sum -c SHA256SUMS)
+      - name: Upload the signatures
+        uses: actions/upload-artifact@v4
+        with:
+          name: POP-Harness-Desktop-${{ steps.version.outputs.version }}-signatures
+          path: |
+            signing/SHA256SUMS
+            signing/SHA256SUMS.asc
+            signing/POP-Harness-Desktop-*.asc
+          retention-days: 14
+      - name: Release signing summary
+        shell: bash
+        env:
+          SIGNING_FINGERPRINT: ${{ steps.key.outputs.fingerprint }}
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          {
+            echo "### Release signatures ${RELEASE_VERSION}"
+            echo ""
+            echo "- Signing fingerprint: \`${SIGNING_FINGERPRINT}\`"
+            echo "- Signatures artifact: \`POP-Harness-Desktop-${RELEASE_VERSION}-signatures\`"
+            echo ""
+            echo '```'
+            ls -1 signing
+            cat signing/SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

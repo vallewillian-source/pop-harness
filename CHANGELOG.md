@@ -53,6 +53,13 @@ change; it is always marked **Breaking** in the notes.
 
 ### Added
 
+- **Desktop release artifacts are GPG-signed.** The `desktop-release` workflow gains a `sign` job
+  (`ubuntu-22.04`, after the three platform builds) that signs a combined `SHA256SUMS` covering the
+  four release files plus a detached `.asc` per asset, and uploads
+  `POP-Harness-Desktop-<version>-signatures`. The dedicated release-signing public key
+  (fingerprint `3D7AFBF698C4756187B1607B18EC990C79A08AFB`, expires 2029-12-20) is committed at
+  `keys/pop-harness-release-signing.asc`; see Release signing in
+  [`docs/guides/desktop-app.md`](docs/guides/desktop-app.md).
 - **Websocket inbound mode for Evolution, with a doctor check and operator guide.** `[evolution].inbound = "websocket"`
   makes poph open an outbound Socket.IO connection to Evolution and receive every instance's events over it
   (default `webhook` unchanged), for deployments Evolution cannot call back (rootless Docker, a laptop, a
