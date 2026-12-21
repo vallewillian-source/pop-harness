@@ -1,11 +1,8 @@
-import { useI18n } from "../../../../src/i18n";
-import { EmptyState, Screen } from "../../../../src/ui";
+import { useLocalSearchParams } from "expo-router";
+import { InboxListScreen } from "../../../../src/features/inbox";
 
-export default function InboxPlaceholderScreen() {
-    const { translate } = useI18n();
-    return (
-        <Screen title={translate("inbox.pageTitle")} testID="inbox-placeholder">
-            <EmptyState title={translate("navigation.comingSoon")} />
-        </Screen>
-    );
+export default function InboxRoute() {
+    const params = useLocalSearchParams<{ orgId?: string | string[] }>();
+    const raw = Array.isArray(params.orgId) ? params.orgId[0] : params.orgId;
+    return <InboxListScreen orgId={raw ?? ""} />;
 }
