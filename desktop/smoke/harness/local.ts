@@ -201,7 +201,7 @@ export async function chooseLocalAndCompleteSetup(
     options: SetupDriverOptions = {},
 ): Promise<Page> {
     const capture = options.captureStep;
-    await page.getByRole("button", { name: /Use this computer as the server/ }).click();
+    await page.getByRole("radio", { name: /Use this computer as the server/ }).click();
     await page.getByRole("button", { name: "Continue", exact: true }).click();
     await page.getByRole("heading", { level: 1, name: "Checking this computer" }).waitFor({ timeout: 30_000 });
     const continueCheck = page.getByRole("button", { name: "Continue", exact: true });
@@ -245,7 +245,7 @@ export async function finishSetupFromOrgStep(page: Page, options: SetupDriverOpt
     if (capture !== undefined) {
         await capture("knowledge", page);
     }
-    await page.getByRole("button", { name: /Set up later/ }).click();
+    await page.getByRole("radio", { name: /Set up later/ }).click();
     await page.getByRole("button", { name: "Start installation" }).click();
     await page.getByRole("heading", { level: 1, name: "Setting up your local server" }).waitFor({ timeout: 30_000 });
     if (capture !== undefined) {

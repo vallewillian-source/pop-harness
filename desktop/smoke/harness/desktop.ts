@@ -87,6 +87,9 @@ export function electronEnv(): Record<string, string> {
     env["LANG"] = "en_US.UTF-8";
     env["LC_ALL"] = "en_US.UTF-8";
     env["PATH"] = `${requireEnv("POPH_SMOKE_FAKE_BIN")}:${env["PATH"] ?? ""}`;
+    if (typeof process.env.POPH_SMOKE_SERVER_BIN === "string" && process.env.POPH_SMOKE_SERVER_BIN !== "") {
+        env["POPH_SERVER_BIN_DIR"] = process.env.POPH_SMOKE_SERVER_BIN;
+    }
     env["POPH_SMOKE_OPEN_LOG"] = openLogPath();
     env["POPH_SMOKE_FAKE_NOTIFIER_LOG"] = notifierLogPath(tempRoot());
     const electronTmp = join(tempRoot(), "electron-tmp");

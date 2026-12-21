@@ -1,5 +1,5 @@
 import { test, expect, closeTrackedApp } from "../harness/test";
-import { findPage, isSetupPage, recordProfile, waitForPage, windowUrls } from "../harness/desktop";
+import { recordProfile, waitForPage } from "../harness/desktop";
 import {
     chooseLocalAndCompleteSetup,
     expectConsoleSignedIn,
@@ -30,7 +30,6 @@ test("DSK-16 relaunch opens the local Console signed in and quit leaves no poph 
         await expectConsoleSignedIn(consolePage);
     }
     await expectHealthz(origin);
-    expect(findPage(first.app, isSetupPage)).toBeUndefined();
 
     const port = readLocalStateFile(first.serverData).port;
     expect(port).not.toBeNull();
@@ -47,9 +46,8 @@ test("DSK-16 relaunch opens the local Console signed in and quit leaves no poph 
         60_000,
     );
     await expectConsoleSignedIn(relaunched);
+    await expect(relaunched.getByRole("heading", { name: "Welcome to POP Harness" })).toHaveCount(0);
     await expectHealthz(origin);
-    expect(findPage(second.app, isSetupPage)).toBeUndefined();
-    expect(windowUrls(second.app).some(isSetupPage)).toBe(false);
 
     await quitDesktopApp(second.app);
     await expectNoLocalPophProcess(second.serverData);

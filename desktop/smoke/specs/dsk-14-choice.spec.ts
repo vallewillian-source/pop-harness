@@ -18,8 +18,8 @@ test("DSK-14 clean profile shows the choice page", async ({}, testInfo) => {
     });
     const setup = await waitForSetupPage(app);
     await expect(setup.getByRole("heading", { level: 1, name: "Welcome to POP Harness" })).toBeVisible();
-    await expect(setup.getByRole("button", { name: /Use this computer as the server/ })).toBeVisible();
-    await expect(setup.getByRole("button", { name: /Connect to an existing server/ })).toBeVisible();
+    await expect(setup.getByRole("radio", { name: /Use this computer as the server/ })).toBeVisible();
+    await expect(setup.getByRole("radio", { name: /Connect to an existing server/ })).toBeVisible();
     await expect(setup.getByText("Recommended")).toBeVisible();
     await expect(setup.getByRole("button", { name: "Continue", exact: true })).toBeVisible();
     expect(findPage(app, isConnectPage)).toBeUndefined();

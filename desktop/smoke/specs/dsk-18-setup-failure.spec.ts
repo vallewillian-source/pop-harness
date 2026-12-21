@@ -16,7 +16,7 @@ test("DSK-18 busy ports fail the check with Try again and setup recovers", async
     try {
         const { app, serverData } = await launchLocalApp("dsk-18");
         const setup = await waitForSetupPage(app);
-        await setup.getByRole("button", { name: /Use this computer as the server/ }).click();
+        await setup.getByRole("radio", { name: /Use this computer as the server/ }).click();
         await setup.getByRole("button", { name: "Continue", exact: true }).click();
         await setup.getByRole("heading", { level: 1, name: "Checking this computer" }).waitFor({ timeout: 30_000 });
         await expect(setup.getByText("Already in use by another app. Close it and try again.")).toBeVisible({

@@ -60,7 +60,7 @@ test("DSK-17 switch local to remote stops the local server and back to local nee
     await expect(choice.getByRole("heading", { level: 1, name: "Welcome to POP Harness" })).toBeVisible();
     await captureLocal(choice, testInfo, "dsk-17-choice", "dark");
     await captureLocal(choice, testInfo, "dsk-17-choice", "light");
-    await choice.getByRole("button", { name: /Use this computer as the server/ }).click();
+    await choice.getByRole("radio", { name: /Use this computer as the server/ }).click();
     await choice.getByRole("button", { name: "Continue", exact: true }).click();
     const backLocal = await waitForPage(app, (url) => url.startsWith(origin), "local Console after switching back", 60_000);
     await expectConsoleSignedIn(backLocal);

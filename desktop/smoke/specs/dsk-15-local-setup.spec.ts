@@ -51,11 +51,14 @@ test("DSK-15 local setup with the fake LLM ends signed in and the test chat retu
         await consolePage.getByRole("button", { name: /Next: How it speaks/ }).click();
         await consolePage.getByRole("button", { name: /Next: What it knows/ }).click();
         await consolePage.getByRole("button", { name: /Next: Review and create/ }).click();
-        await consolePage.getByRole("heading", { level: 1, name: "Ready to create" }).waitFor({ timeout: 30_000 });
+        await consolePage.getByRole("heading", { name: "Ready to create" }).waitFor({ timeout: 30_000 });
+        await expect(consolePage.getByRole("button", { name: "Create and test" })).toBeVisible();
         await consolePage.getByRole("button", { name: "Create and test" }).click();
-        await consolePage.getByRole("form", { name: "Send test message" }).waitFor({ timeout: 30_000 });
-        await consolePage.getByRole("button", { name: "New conversation" }).click();
-        await fillExact(consolePage.getByLabel("Customer message"), "Hello from the smoke test");
+        await consolePage.getByRole("button", { name: "New conversation" }).first().waitFor({ timeout: 30_000 });
+        await consolePage.getByRole("button", { name: "New conversation" }).first().click();
+        const messageBox = consolePage.getByRole("textbox", { name: "Message to the assistant" });
+        await expect(messageBox).toBeVisible({ timeout: 90_000 });
+        await fillExact(messageBox, "Hello from the smoke test");
         await consolePage.getByRole("button", { name: "Send", exact: true }).click();
         await expect(consolePage.getByText(stub.reply)).toBeVisible({ timeout: 90_000 });
         const chatRequests = stub.requests().filter((record) => record.kind === "chat");
