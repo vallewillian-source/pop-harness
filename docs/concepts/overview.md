@@ -61,7 +61,7 @@ These decisions came from the original specification and still hold. Later ones 
 | D3 | Conversation and message history local, in SQLite, with retention configurable per org (default 30 days). |
 | D4 | Static routing per org between instances. |
 | D5 | Customer files: images and PDF/Office as text. No audio. |
-| D6 | LLM: antigravity2api, model `gemini-3.8-flash-tiered` by default, configurable per agent. |
+| D6 | LLM: OpenAI-compatible provider `openai_compativel`, with `antigravity2api` accepted as a legacy name; model configured in `[llm]` and per agent. |
 | D7 | Embedding: same model as POP Atende (`paraphrase-multilingual-MiniLM-L12-v2`), local. |
 | D8 | Jev decides what is a choice among known options; the LLM only writes text. Jev chooses, ranks or abstains; the code validates and executes; a Jev failure falls back to the behavior without it. |
 | D9 | Internal administrative Console, with token login (global or per org). |

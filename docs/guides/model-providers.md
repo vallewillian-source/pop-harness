@@ -68,17 +68,18 @@ not cover this crate: the ARM check is the build on the ARM64 test machine.
 ```toml
 [llm]
 provider = "openai_compativel"
-url_base = "https://api.exemplo.com/v1"
-key_env = "MINHA_CHAVE_LLM"
-model = "meu-model"
+url_base = "https://api.openai.com/v1"   # any OpenAI-compatible endpoint with streaming and tool calls
+model    = "<your-model>"
+key_env  = "LLM_API_KEY"                 # name of the variable that holds the key
 ```
 
 `llm.provider` accepts `openai_compativel` and `antigravity2api` (`provider_llm_accepted`, in
 `crates/poph-types/src/config.rs`): both names use the **same** client, with no different behaviour.
 `url_base` must start with `http://` or `https://`. `key_env` is the **name of the environment variable**
-that holds the key — the value never goes into the configuration file. The other fields of the block
-(`model_turn_refusal`, `timeout_seconds`, `retries`, `simultaneous`, `temperature`, `max_output_tokens`)
-follow the table in `configuration.md`.
+that holds the key — the value never goes into the configuration file. Existing installations whose
+environment provides `ANTIGRAVITY_API_KEY` keep it by setting `key_env = "ANTIGRAVITY_API_KEY"` in `[llm]`.
+The other fields of the block (`model_turn_refusal`, `timeout_seconds`, `retries`, `simultaneous`,
+`temperature`, `max_output_tokens`) follow the table in `configuration.md`.
 
 Use this form when every agent in the instance should talk to the same endpoint, or to swap the default
 gateway. There is no per-agent choice: all of them fall into that client.
@@ -87,17 +88,19 @@ gateway. There is no per-agent choice: all of them fall into that client.
 
 ```toml
 [llm]
-model = "gemini-3.8-flash-tiered"
-key_env = "ANTIGRAVITY_API_KEY"
+provider = "openai_compativel"
+url_base = "https://api.openai.com/v1"
+model = "<your-model>"
+key_env = "LLM_API_KEY"
 
-[providers.openai-forte]
-url_base = "https://api.exemplo.com/v1"
-key_env = "CHAVE_DO_FORTE"
-model = "gpt-de-exemplo"
+[providers.strong]
+url_base = "https://api.example.com/v1"
+key_env = "STRONG_LLM_KEY"
+model = "strong-model"
 simultaneous = 4
 ```
 
-The provider name (`openai-forte` in the example) may only contain lowercase letters, digits, `-` and `_`, and
+The provider name (`strong` in the example) may only contain lowercase letters, digits, `-` and `_`, and
 may not be `openai_compativel` or `antigravity2api`: those two are protocol names, reserved. Every field of
 the block is optional; whatever is omitted is inherited from `[llm]` (`ProviderConfig::efetivo`, in
 `crates/poph-types/src/config.rs`). If `url_base` or `key_env` are empty at both levels, validation refuses
@@ -124,13 +127,22 @@ Use this form when you need more than one provider at the same time, with differ
 agent. The rolling summary stays on the default provider (decision taken in PV-02); the per-agent choice
 applies to the turn.
 
+### Local endpoints
+
+Ollama (`url_base = "http://127.0.0.1:11434/v1"`, with a model pulled locally) and LM Studio
+(`url_base = "http://127.0.0.1:1234/v1"`) serve an OpenAI-compatible endpoint on the local machine. Use the
+same `[llm]` block with `provider = "openai_compativel"`, the local address and the name of a pulled or loaded
+model; `LLM_API_KEY` may hold any non-empty value, since the local servers ignore the header. The endpoint
+must support streaming and tool calls.
+
 ## 4. Rules that belong to the gateway, not to the contract
 
-`llm.model_turn_refusal` (default `true`) was born from an HTTP 400 answer from `antigravity2api`:
-"Requests ending with a model turn are not supported". With `true`, `validate_request`
-(`crates/poph-core/src/llm/provider.rs`) refuses before sending a request whose last message is from the
-model, and the error mentions the option. In a provider that accepts that format, set `false` in `[llm]` or in
-the provider block: the client sends the request normally.
+`llm.model_turn_refusal` (default `true`) is a rule for gateways that reject a request whose last message is
+from the model. It was observed on `antigravity2api`, which answered HTTP 400 with "Requests ending with a
+model turn are not supported". With `true`, `validate_request` (`crates/poph-core/src/llm/provider.rs`)
+refuses before sending a request whose last message is from the model, and the error mentions the option. In
+a provider or gateway that accepts that format, set `false` in `[llm]` or in the provider block: the client
+sends the request normally.
 
 The other checks of `validate_request` apply to any provider: a request without a message, a tool without a name
 or with a repeated name, an image type outside the four accepted ones and an empty image.

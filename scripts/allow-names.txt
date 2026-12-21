@@ -906,6 +906,7 @@ name	ListJson_OrgJson	published openapi schema: ListJson_OrgJson
 name	ListJson_TokenJson	published openapi schema: ListJson_TokenJson
 name	ListJson_Value	published openapi schema: ListJson_Value
 name	llm	published json field: llm
+name	LLM_API_KEY	published environment variable: LLM_API_KEY
 name	LlmCapabilityJson	published openapi schema: LlmCapabilityJson
 name	loaded_agents	published json field: loaded_agents
 name	log	published toml key: log

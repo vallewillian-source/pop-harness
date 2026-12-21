@@ -536,7 +536,7 @@ They never go into a file, report, log or API response. `poph doctor` only shows
 | Variable | Use | Required |
 |---|---|---|
 | `POPH_CIPHER_KEY` | encryption key for stored secrets (AES-256-GCM, from HR-07) | always |
-| `ANTIGRAVITY_API_KEY` | LLM provider | always |
+| variable named by `llm.key_env` (`LLM_API_KEY` in the examples) | model provider | for the agent to answer |
 | `TYPESAFE_API_KEY` | Jev | only with `jev.active = true` |
 | `EVOLUTION_API_KEY` | Evolution (WhatsApp) | only with the `[evolution]` section |
 | `POPH_CLUSTER_SECRET` | shared secret between instances (forwarding HMAC, HR-50b) | only with a `cluster.toml` that declares instances |
@@ -546,8 +546,9 @@ They never go into a file, report, log or API response. `poph doctor` only shows
 | `POPH_MATRIX_HS_TOKEN` | Application Service token that Synapse presents to Harness | only with `[matrix] enabled = true` |
 | `POPH_MATRIX_ADMIN_TOKEN` | Synapse administrative API (deletes expired media) | **phase 2**; not read yet |
 
-The names `ANTIGRAVITY_API_KEY`, `TYPESAFE_API_KEY` and `EVOLUTION_API_KEY` are the same as in POP Atende, so the
-same environment can be reused. An empty value or one with only spaces counts as missing.
+`TYPESAFE_API_KEY` and `EVOLUTION_API_KEY` keep the same names in existing installations, so the same
+environment can be reused. Existing installations whose environment provides `ANTIGRAVITY_API_KEY` keep it by
+setting `key_env = "ANTIGRAVITY_API_KEY"` in `[llm]`. An empty value or one with only spaces counts as missing.
 
 The Matrix module has its own rule: **off, nothing from it is loaded**. Without `[matrix]` in the file, or with
 `enabled = false`, the section's configuration is not checked (it may be empty), the two tokens are not read,
