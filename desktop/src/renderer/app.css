@@ -564,13 +564,9 @@ body {
     overflow-wrap: anywhere;
 }
 
-.setup-title:focus {
-    outline: none;
-}
-
+.setup-title:focus,
 .setup-title:focus-visible {
-    outline: 2px solid var(--poph-accent-ink);
-    outline-offset: 2px;
+    outline: none;
 }
 
 .setup-subtitle {
