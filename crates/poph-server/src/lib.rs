@@ -10,6 +10,7 @@ pub mod cluster;
 pub mod console;
 pub mod error;
 pub mod evolution;
+pub mod evolution_catchup;
 pub mod evolution_socket;
 pub mod flow_effects;
 pub mod flow_metrics;

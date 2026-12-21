@@ -783,6 +783,21 @@ pub(crate) fn output_row(row: &Row<'_>) -> rusqlite::Result<OutboxItem> {
 }
 
 impl Inbox<'_> {
+    pub fn last_channel_received_at(
+        &self,
+        integration: IntegrationId,
+    ) -> TransitionOutcome<Option<i64>> {
+        let text_integration = integration.to_string();
+        self.0.read(move |conn| {
+            conn.query_row(
+                "SELECT MAX(received_at) FROM inbox WHERE integration_id = ?1",
+                params![&text_integration],
+                |row| row.get::<_, Option<i64>>(0),
+            )
+            .map_err(StoreError::from)
+        })
+    }
+
     pub fn delivery_received(
         &self,
         integration: poph_types::IntegrationId,
@@ -1573,5 +1588,132 @@ impl Messages<'_> {
             }
             Ok(attachments)
         })
+    }
+}
+
+#[cfg(test)]
+mod last_channel_received_at_tests {
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+
+    use poph_types::{IntegrationId, OrgId};
+
+    use super::*;
+    use crate::model::{NewInboxItem, NewOrg};
+
+    struct Fixture {
+        folder: PathBuf,
+        store: Option<Store>,
+        now: Arc<AtomicI64>,
+    }
+
+    impl Fixture {
+        fn new(label: &str) -> Self {
+            static COUNTER: AtomicUsize = AtomicUsize::new(0);
+            let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let folder = std::env::temp_dir().join(format!(
+                "poph-last-channel-received-{label}-{}-{n}",
+                std::process::id()
+            ));
+            let _ = fs::remove_dir_all(&folder);
+            fs::create_dir_all(&folder).expect("creates the test folder");
+            let now = Arc::new(AtomicI64::new(1_797_900_000_000));
+            let tick = Arc::clone(&now);
+            let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
+                .expect("opens the database")
+                .with_clock(Arc::new(move || tick.load(Ordering::SeqCst)));
+            Self {
+                folder,
+                store: Some(store),
+                now,
+            }
+        }
+
+        fn store(&self) -> &Store {
+            self.store.as_ref().expect("live store")
+        }
+
+        fn org(&self, slug: &str) -> OrgId {
+            self.store()
+                .orgs()
+                .create(NewOrg {
+                    name: format!("Org {slug}"),
+                    slug: slug.to_owned(),
+                    config_json: String::new(),
+                })
+                .expect("creates the org")
+                .id
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = self.store.take();
+            let _ = fs::remove_dir_all(&self.folder);
+        }
+    }
+
+    fn entry(integration: IntegrationId, external_id: &str) -> NewInboxItem {
+        NewInboxItem {
+            integration_id: integration,
+            external_id: external_id.to_owned(),
+            event_json: "{}".to_owned(),
+        }
+    }
+
+    #[test]
+    fn returns_none_until_the_integration_receives_and_then_the_latest_time() {
+        let fixture = Fixture::new("max");
+        let store = fixture.store();
+        let org = fixture.org("last-received");
+        let integration = IntegrationId::generate();
+        let other = IntegrationId::generate();
+
+        assert_eq!(
+            store
+                .inbox()
+                .last_channel_received_at(integration)
+                .expect("empty query"),
+            None
+        );
+
+        store
+            .inbox()
+            .receive(org, entry(integration, "MSG-1"))
+            .expect("first entry");
+        assert_eq!(
+            store
+                .inbox()
+                .last_channel_received_at(integration)
+                .expect("first query"),
+            Some(1_797_900_000_000)
+        );
+
+        fixture.now.store(1_797_900_045_000, Ordering::SeqCst);
+        store
+            .inbox()
+            .receive(org, entry(integration, "MSG-2"))
+            .expect("second entry");
+        fixture.now.store(1_797_900_015_000, Ordering::SeqCst);
+        store
+            .inbox()
+            .receive(org, entry(integration, "MSG-3"))
+            .expect("third entry");
+        assert_eq!(
+            store
+                .inbox()
+                .last_channel_received_at(integration)
+                .expect("latest query"),
+            Some(1_797_900_045_000)
+        );
+        assert_eq!(
+            store
+                .inbox()
+                .last_channel_received_at(other)
+                .expect("other integration"),
+            None
+        );
     }
 }

@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
@@ -27,6 +28,7 @@ use poph_server::cluster::LiveCluster;
 use poph_server::evolution::{
     EvolutionChannel, EvolutionRuntime, channels_from_config, effective_instance_name,
 };
+use poph_server::evolution_catchup::run_catchup;
 use poph_store::{Direction, NewAgent, NewOrg, OutboxState, Page, Store, TurnState};
 use poph_types::config::{
     ClusterConfig, ClusterInstance, EvolutionConfig, EvolutionInbound, EvolutionInstanceConfig,
@@ -107,6 +109,11 @@ struct DownloadGate {
     release: Arc<Notify>,
 }
 
+struct FindGate {
+    entered: Arc<Notify>,
+    release: Arc<Notify>,
+}
+
 struct FakeData {
     key: String,
     webhook_calls: Vec<(String, Value)>,
@@ -122,6 +129,10 @@ struct FakeData {
     settings: Vec<(String, Value)>,
     downloads: Vec<String>,
     download_gate: Option<DownloadGate>,
+    find_messages: HashMap<String, Vec<Value>>,
+    find_messages_requests: Vec<(String, Value)>,
+    find_messages_failures: usize,
+    find_messages_gate: Option<FindGate>,
     sockets: Vec<mpsc::UnboundedSender<SocketCommand>>,
 }
 
@@ -142,6 +153,10 @@ impl FakeData {
             settings: Vec::new(),
             downloads: Vec::new(),
             download_gate: None,
+            find_messages: HashMap::new(),
+            find_messages_requests: Vec::new(),
+            find_messages_failures: 0,
+            find_messages_gate: None,
             sockets: Vec::new(),
         }
     }
@@ -189,6 +204,37 @@ impl FakeEvolution {
         self.with(|data| {
             data.open_instances.insert(instance.to_owned());
         });
+    }
+
+    fn push_messages(&self, instance: &str, records: Vec<Value>) {
+        self.with(|data| {
+            data.find_messages
+                .entry(instance.to_owned())
+                .or_default()
+                .extend(records);
+        });
+    }
+
+    fn fail_find_messages(&self, times: usize) {
+        self.with(|data| {
+            data.find_messages_failures = times;
+        });
+    }
+
+    fn gate_find_messages(&self) -> (Arc<Notify>, Arc<Notify>) {
+        let entered = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        self.with(|data| {
+            data.find_messages_gate = Some(FindGate {
+                entered: Arc::clone(&entered),
+                release: Arc::clone(&release),
+            });
+        });
+        (entered, release)
+    }
+
+    fn find_messages_requests(&self) -> Vec<(String, Value)> {
+        self.read(|data| data.find_messages_requests.clone())
     }
 
     fn ping(&self) {
@@ -355,6 +401,122 @@ async fn download_media(
     )
 }
 
+fn record_timestamp_ms(record: &Value) -> Option<i64> {
+    let value = record.get("messageTimestamp")?;
+    let raw = match value {
+        Value::Number(number) => number.as_i64()?,
+        Value::String(text) => text.trim().parse::<i64>().ok()?,
+        _ => return None,
+    };
+    if raw <= 0 {
+        return None;
+    }
+    Some(if raw > 10_000_000_000 {
+        raw
+    } else {
+        raw.saturating_mul(1000)
+    })
+}
+
+async fn find_messages(
+    State(fake): State<FakeEvolution>,
+    Path(instance): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> (StatusCode, Json<Value>) {
+    if !fake.authorized(&headers) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"message": "Unauthorized"})),
+        );
+    }
+    let recovery = body.pointer("/where/messageType").is_none();
+    let failed = {
+        let mut data = fake.lock();
+        data.find_messages_requests
+            .push((instance.clone(), body.clone()));
+        if recovery && data.find_messages_failures > 0 {
+            data.find_messages_failures -= 1;
+            true
+        } else {
+            false
+        }
+    };
+    let gate = if recovery {
+        fake.with(|data| data.find_messages_gate.take())
+    } else {
+        None
+    };
+    if let Some(gate) = gate {
+        gate.entered.notify_one();
+        gate.release.notified().await;
+    }
+    if failed {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"message": "Service Unavailable"})),
+        );
+    }
+    if !recovery {
+        return (
+            StatusCode::OK,
+            Json(json!({"messages": {"records": [], "total": 0, "pages": 0}})),
+        );
+    }
+    let gte = body
+        .pointer("/where/messageTimestamp/gte")
+        .and_then(Value::as_i64)
+        .unwrap_or(i64::MIN);
+    let lte = body
+        .pointer("/where/messageTimestamp/lte")
+        .and_then(Value::as_i64)
+        .unwrap_or(i64::MAX);
+    let page = body.get("page").and_then(Value::as_u64).unwrap_or(1).max(1) as usize;
+    let offset = body
+        .get("offset")
+        .and_then(Value::as_u64)
+        .unwrap_or(50)
+        .max(1) as usize;
+    let (slice, total, pages) = fake.with(|data| {
+        let mut indexed: Vec<(i64, usize)> = data
+            .find_messages
+            .get(&instance)
+            .map(|records| {
+                records
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, record)| {
+                        let timestamp = record_timestamp_ms(record)?;
+                        (timestamp >= gte && timestamp <= lte).then_some((timestamp, index))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        indexed.sort_by(|left, right| right.0.cmp(&left.0).then(left.1.cmp(&right.1)));
+        let total = indexed.len();
+        let pages = total.div_ceil(offset);
+        let start = (page - 1).saturating_mul(offset);
+        let slice: Vec<Value> = if start >= total {
+            Vec::new()
+        } else {
+            let end = (start + offset).min(total);
+            let records = data
+                .find_messages
+                .get(&instance)
+                .expect("records of the instance");
+            indexed[start..end]
+                .iter()
+                .map(|(_, index)| records[*index].clone())
+                .collect()
+        };
+        (slice, total, pages)
+    });
+    (
+        StatusCode::OK,
+        Json(json!({"messages": {"records": slice, "total": total, "pages": pages}})),
+    )
+}
+
 async fn connection_state(
     State(fake): State<FakeEvolution>,
     Path(instance): Path<String>,
@@ -498,6 +660,7 @@ async fn start_fake_evolution(key: &str) -> (String, FakeEvolution) {
         .route("/settings/set/{instance}", post(set_settings))
         .route("/instance/connect/{instance}", get(connect_instance))
         .route("/message/sendText/{instance}", post(send_text))
+        .route("/chat/findMessages/{instance}", post(find_messages))
         .with_state(fake.clone());
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
@@ -587,6 +750,7 @@ struct Scenario {
     logs: Arc<Mutex<Vec<u8>>>,
     state: ServerState,
     llm: Option<Arc<FakeProvider>>,
+    clock: Option<Arc<AtomicI64>>,
     disable: Option<oneshot::Sender<()>>,
     finished: Option<oneshot::Receiver<()>>,
 }
@@ -605,6 +769,48 @@ async fn build(
     webhook_base_url: Option<&str>,
     cluster: ClusterFixture,
     scripts: Option<Vec<Script>>,
+) -> Scenario {
+    build_inner(
+        label,
+        mode,
+        instances,
+        webhook_base_url,
+        cluster,
+        scripts,
+        None,
+    )
+    .await
+}
+
+async fn build_timed(
+    label: &str,
+    mode: EvolutionInbound,
+    instances: &[(&str, &str)],
+    webhook_base_url: Option<&str>,
+    cluster: ClusterFixture,
+    scripts: Option<Vec<Script>>,
+    now_ms: i64,
+) -> Scenario {
+    build_inner(
+        label,
+        mode,
+        instances,
+        webhook_base_url,
+        cluster,
+        scripts,
+        Some(Arc::new(AtomicI64::new(now_ms))),
+    )
+    .await
+}
+
+async fn build_inner(
+    label: &str,
+    mode: EvolutionInbound,
+    instances: &[(&str, &str)],
+    webhook_base_url: Option<&str>,
+    cluster: ClusterFixture,
+    scripts: Option<Vec<Script>>,
+    clock: Option<Arc<AtomicI64>>,
 ) -> Scenario {
     let logs = captured_logs();
     let stamp = SystemTime::now()
@@ -625,7 +831,15 @@ async fn build(
     }];
     config.validate().expect("valid base configuration");
 
-    let store = Arc::new(Store::open(&config).expect("opens the database"));
+    let store = Arc::new(match &clock {
+        Some(now) => {
+            let now = Arc::clone(now);
+            Store::open(&config)
+                .expect("opens the database")
+                .with_clock(Arc::new(move || now.load(Ordering::SeqCst)))
+        }
+        None => Store::open(&config).expect("opens the database"),
+    });
     let key = format!("evolution-key-{label}");
     let (url, evo) = start_fake_evolution(&key).await;
 
@@ -788,6 +1002,7 @@ async fn build(
         logs,
         state: state_view,
         llm,
+        clock,
         disable: Some(disable),
         finished: Some(finished),
     };
@@ -824,6 +1039,34 @@ impl Scenario {
     async fn wait_reconciled(&self) {
         wait_for("startup inbound reconciliation", || {
             self.state.inbound_reconciled()
+        })
+        .await;
+    }
+
+    fn set_clock(&self, ms: i64) {
+        if let Some(clock) = &self.clock {
+            clock.store(ms, Ordering::SeqCst);
+        }
+    }
+
+    fn channel(&self, instance: &str) -> EvolutionChannel {
+        self.state
+            .evolution_channels
+            .iter()
+            .find(|channel| channel.instance == instance)
+            .cloned()
+            .expect("configured channel")
+    }
+
+    async fn wait_catchup_finished(&self, instance: &str, minimum: usize) {
+        wait_for("catch-up finished log", || {
+            self.log_lines()
+                .iter()
+                .filter(|line| {
+                    line.contains("catch-up finished") && log_has_field(line, "instance", instance)
+                })
+                .count()
+                >= minimum
         })
         .await;
     }
@@ -998,21 +1241,84 @@ async fn wait_for(label: &str, mut condition: impl FnMut() -> bool) {
     panic!("timed out waiting for {label}");
 }
 
+fn message_record_at(id: &str, text: &str, timestamp_secs: i64) -> Value {
+    message_record_from(PHONE, id, text, timestamp_secs, false)
+}
+
+fn message_record_from(
+    phone: &str,
+    id: &str,
+    text: &str,
+    timestamp_secs: i64,
+    from_me: bool,
+) -> Value {
+    json!({
+        "key": {
+            "id": id,
+            "remoteJid": format!("{phone}@s.whatsapp.net"),
+            "fromMe": from_me
+        },
+        "pushName": "Test Customer",
+        "messageType": "conversation",
+        "message": {"conversation": text},
+        "messageTimestamp": timestamp_secs
+    })
+}
+
 fn message_event(instance: &str, id: &str, text: &str) -> Value {
+    message_event_at(instance, id, text, 1795177000)
+}
+
+fn message_event_at(instance: &str, id: &str, text: &str, timestamp_secs: i64) -> Value {
+    message_event_from(instance, id, text, PHONE, timestamp_secs)
+}
+
+fn message_event_from(
+    instance: &str,
+    id: &str,
+    text: &str,
+    phone: &str,
+    timestamp_secs: i64,
+) -> Value {
     json!({
         "event": "messages.upsert",
         "instance": instance,
-        "data": {
-            "key": {"id": id, "remoteJid": format!("{PHONE}@s.whatsapp.net"), "fromMe": false},
-            "pushName": "Test Customer",
-            "messageType": "conversation",
-            "message": {"conversation": text},
-            "messageTimestamp": 1795177000
-        }
+        "data": message_record_from(phone, id, text, timestamp_secs, false)
+    })
+}
+
+fn device_record_at(id: &str, text: &str, timestamp_secs: i64) -> Value {
+    message_record_from(PHONE, id, text, timestamp_secs, true)
+}
+
+fn reaction_record_at(id: &str, target: &str, timestamp_secs: i64) -> Value {
+    json!({
+        "key": {
+            "id": id,
+            "remoteJid": format!("{PHONE}@s.whatsapp.net"),
+            "fromMe": true
+        },
+        "messageType": "reactionMessage",
+        "message": {
+            "reactionMessage": {
+                "key": {
+                    "id": target,
+                    "remoteJid": format!("{PHONE}@s.whatsapp.net"),
+                    "fromMe": false
+                },
+                "text": "👍",
+                "senderTimestampMs": timestamp_secs * 1000
+            }
+        },
+        "messageTimestamp": timestamp_secs
     })
 }
 
 fn image_event(instance: &str, id: &str, caption: &str) -> Value {
+    image_event_at(instance, id, caption, 1795177000)
+}
+
+fn image_event_at(instance: &str, id: &str, caption: &str, timestamp_secs: i64) -> Value {
     json!({
         "event": "messages.upsert",
         "instance": instance,
@@ -1028,7 +1334,7 @@ fn image_event(instance: &str, id: &str, caption: &str) -> Value {
                 "mediaKey": "fake-media-key",
                 "jpegThumbnail": "ZmFrZS10aHVtYg=="
             }},
-            "messageTimestamp": 1795177000
+            "messageTimestamp": timestamp_secs
         }
     })
 }
@@ -2148,4 +2454,803 @@ async fn graceful_shutdown_cancels_gated_worker_and_queued_job() {
     assert_eq!(scenario.inbox_rows(), 1);
     assert_eq!(scenario.pending(first.org), 0);
     assert_eq!(scenario.turns_count(), 0);
+}
+
+const CLOCK_BASE_MS: i64 = 1_797_900_000_000;
+const CLOCK_BASE_SECS: i64 = 1_797_900_000;
+
+fn recovery_requests(scenario: &Scenario) -> Vec<(String, Value)> {
+    scenario
+        .evo
+        .find_messages_requests()
+        .into_iter()
+        .filter(|(_, body)| body.pointer("/where/messageType").is_none())
+        .collect()
+}
+
+fn request_window(body: &Value) -> (i64, i64) {
+    (
+        body.pointer("/where/messageTimestamp/gte")
+            .and_then(Value::as_i64)
+            .expect("window gte"),
+        body.pointer("/where/messageTimestamp/lte")
+            .and_then(Value::as_i64)
+            .expect("window lte"),
+    )
+}
+
+fn catchup_log_has(scenario: &Scenario, instance: &str, fields: &[(&str, &str)]) -> bool {
+    scenario.log_lines().iter().any(|line| {
+        line.contains("catch-up finished")
+            && log_has_field(line, "instance", instance)
+            && fields
+                .iter()
+                .all(|(key, value)| log_has_field(line, key, value))
+    })
+}
+
+async fn catchup_scenario(
+    label: &str,
+    instance: &str,
+    scripts: Option<Vec<Script>>,
+    now_ms: i64,
+) -> Scenario {
+    let scenario = build_timed(
+        label,
+        EvolutionInbound::Websocket,
+        &[("a", instance)],
+        None,
+        ClusterFixture::None,
+        scripts,
+        now_ms,
+    )
+    .await;
+    scenario.wait_connected(1).await;
+    scenario.wait_reconciled().await;
+    scenario.wait_catchup_finished(instance, 1).await;
+    scenario
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn catchup_after_reconnect_records_gap_messages_once_and_queues_turns_once() {
+    let scenario = catchup_scenario(
+        "catchup-reconnect",
+        "reconnect-a",
+        Some(vec![response(REPLY), response(REPLY), response(REPLY)]),
+        CLOCK_BASE_MS,
+    )
+    .await;
+    let member = scenario.member(0).clone();
+    for phone in ["5511999990001", "5511999990002", "5511999990003"] {
+        let id = format!("MSG-GAP-{phone}");
+        let record = message_record_from(phone, &id, "recovered", CLOCK_BASE_SECS - 60, false);
+        scenario.evo.push_messages("reconnect-a", vec![record]);
+    }
+    scenario.evo.drop_socket();
+    scenario.wait_connected(2).await;
+    wait_for("three recovered inbox rows", || scenario.inbox_rows() == 3).await;
+    wait_for("three turns completed", || scenario.turns_count() == 3).await;
+    wait_for("three replies sent", || {
+        scenario.sent_outbox(member.org) == 3
+    })
+    .await;
+    assert_eq!(scenario.pending(member.org), 0);
+    assert_eq!(scenario.llm_received(), 3);
+    let mut ids = scenario.external_ids();
+    ids.sort();
+    assert_eq!(
+        ids,
+        vec![
+            "MSG-GAP-5511999990001",
+            "MSG-GAP-5511999990002",
+            "MSG-GAP-5511999990003"
+        ]
+    );
+    assert!(catchup_log_has(
+        &scenario,
+        "reconnect-a",
+        &[("scanned", "3"), ("new", "3"), ("duplicate", "0")]
+    ));
+    let catchup_new = scenario
+        .log_lines()
+        .iter()
+        .filter(|line| {
+            line.contains("WhatsApp message recorded")
+                && log_has_field(line, "instance", "reconnect-a")
+                && log_has_field(line, "source", "catchup")
+                && log_has_field(line, "status", "new")
+        })
+        .count();
+    assert_eq!(
+        catchup_new, 3,
+        "each recovered message logged as catchup new"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn catchup_race_with_live_event_records_one_inbox_row() {
+    let scenario = catchup_scenario("catchup-race", "race-a", None, CLOCK_BASE_MS).await;
+    let member = scenario.member(0).clone();
+    let record = message_record_at("MSG-RACE-1", "same message", CLOCK_BASE_SECS - 30);
+    scenario.evo.push_messages("race-a", vec![record.clone()]);
+    scenario
+        .evo
+        .with(|data| data.find_messages_requests.clear());
+    let (entered, release) = scenario.evo.gate_find_messages();
+    let state = scenario.state.clone();
+    let channel = scenario.channel("race-a");
+    let task = tokio::spawn(async move { run_catchup(&state, &channel, None).await });
+    tokio::time::timeout(Duration::from_secs(5), entered.notified())
+        .await
+        .expect("findMessages request entered the gate");
+    scenario.evo.emit(
+        "messages.upsert",
+        json!({"event": "messages.upsert", "instance": "race-a", "data": record}),
+    );
+    wait_for("live inbox row", || {
+        scenario.inbox_rows() == 1 && scenario.pending(member.org) == 1
+    })
+    .await;
+    release.notify_one();
+    let summary = task.await.expect("catch-up task");
+    assert_eq!(summary.scanned, 1, "catch-up scanned");
+    assert_eq!(summary.new, 0, "catch-up new");
+    assert_eq!(summary.duplicate, 1, "catch-up duplicate");
+    assert_eq!(scenario.inbox_rows(), 1, "one inbox row after the race");
+    assert_eq!(scenario.external_ids(), vec!["MSG-RACE-1".to_owned()]);
+    assert_eq!(scenario.pending(member.org), 1, "one pending entry");
+    wait_for("both path logs", || {
+        recorded_log(&scenario, "race-a", "websocket", "new").is_some()
+            && recorded_log(&scenario, "race-a", "catchup", "duplicate").is_some()
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn catchup_clamps_window_to_max_lookback() {
+    let scenario = catchup_scenario("catchup-lookback", "lookback-a", None, CLOCK_BASE_MS).await;
+    let old_sec = CLOCK_BASE_SECS - 7 * 3600;
+    let recent_sec = CLOCK_BASE_SECS - 60;
+    scenario.evo.push_messages(
+        "lookback-a",
+        vec![
+            message_record_at("MSG-OLD-1", "too old", old_sec),
+            message_record_at("MSG-RECENT-1", "recent", recent_sec),
+        ],
+    );
+    scenario
+        .evo
+        .with(|data| data.find_messages_requests.clear());
+    let state = scenario.state.clone();
+    let channel = scenario.channel("lookback-a");
+    let summary = run_catchup(&state, &channel, Some(old_sec * 1000)).await;
+    let expected_since = CLOCK_BASE_MS - 21_600_000;
+    assert_eq!(summary.since_ms, expected_since);
+    assert_eq!(summary.until_ms, CLOCK_BASE_MS);
+    assert_eq!(summary.scanned, 1);
+    assert_eq!(summary.new, 1);
+    let requests = recovery_requests(&scenario);
+    assert_eq!(requests.len(), 1);
+    assert_eq!(
+        request_window(&requests[0].1),
+        (expected_since, CLOCK_BASE_MS)
+    );
+    assert_eq!(scenario.external_ids(), vec!["MSG-RECENT-1".to_owned()]);
+    assert_eq!(
+        scenario.pending(scenario.member(0).org),
+        1,
+        "only the recent message is pending"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn catchup_records_from_me_device_message_and_discards_echo() {
+    let scenario = catchup_scenario("catchup-device", "device-a", None, CLOCK_BASE_MS).await;
+    let member = scenario.member(0).clone();
+    scenario
+        .store
+        .matrix()
+        .enable(member.org)
+        .expect("enables matrix module");
+    let (status, body) = scenario
+        .webhook(
+            &member,
+            &message_event_at("device-a", "MSG-NORMAL-1", "hello", CLOCK_BASE_SECS - 300),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["situation"], "new");
+    wait_for("normal inbox row", || scenario.inbox_rows() == 1).await;
+    let conversation = scenario
+        .store
+        .conversations()
+        .list(member.org, None, Page::with_limit(5))
+        .expect("lists conversations")[0]
+        .id
+        .to_string();
+    {
+        let connection =
+            rusqlite::Connection::open(scenario.store.harness_path()).expect("opens database");
+        connection
+            .execute(
+                "INSERT INTO outbox
+                    (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
+                     attempts, created_at, sent_at, external_message_id)
+                 VALUES ('out-echo-1', ?1, ?2, 'turn-echo-1', 0, 'text', '{\"text\":\"echo\"}',
+                     'sent', 1, ?3, ?3, 'MSG-ECHO-1')",
+                rusqlite::params![member.org.to_string(), &conversation, CLOCK_BASE_MS],
+            )
+            .expect("inserts confirmed outgoing message");
+    }
+    scenario.evo.push_messages(
+        "device-a",
+        vec![
+            device_record_at("MSG-DEV-1", "answered on the phone", CLOCK_BASE_SECS - 60),
+            device_record_at("MSG-ECHO-1", "echo", CLOCK_BASE_SECS - 30),
+        ],
+    );
+    scenario
+        .evo
+        .with(|data| data.find_messages_requests.clear());
+    let state = scenario.state.clone();
+    let channel = scenario.channel("device-a");
+    let summary = run_catchup(&state, &channel, None).await;
+    assert_eq!(summary.scanned, 2);
+    assert_eq!(summary.new, 1);
+    assert_eq!(summary.ignored, 1);
+    assert_eq!(summary.duplicate, 0);
+    let connection =
+        rusqlite::Connection::open(scenario.store.harness_path()).expect("opens database");
+    let (direction, origin, turn_id, text): (String, String, Option<String>, String) = connection
+        .query_row(
+            "SELECT direction, origin, turn_id, text FROM messages WHERE external_id = 'MSG-DEV-1'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .expect("device message row");
+    assert_eq!(direction, "out");
+    assert_eq!(origin, "device");
+    assert_eq!(turn_id, None);
+    assert_eq!(text, "answered on the phone");
+    let conversation_status: String = connection
+        .query_row(
+            "SELECT status FROM conversations WHERE id = ?1",
+            [&conversation],
+            |row| row.get(0),
+        )
+        .expect("conversation status");
+    assert_eq!(conversation_status, "transferred");
+    let echo_count: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM messages WHERE external_id = 'MSG-ECHO-1'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("counts echo rows");
+    assert_eq!(echo_count, 0, "echo of our own send is discarded");
+    assert_eq!(scenario.external_ids(), vec!["MSG-NORMAL-1".to_owned()]);
+    assert_eq!(scenario.pending(member.org), 1);
+    wait_for("device message log", || {
+        scenario.log_lines().iter().any(|line| {
+            line.contains("message typed on the device recorded")
+                && log_has_field(line, "instance", "device-a")
+                && log_has_field(line, "source", "catchup")
+                && log_has_field(line, "status", "new")
+        })
+    })
+    .await;
+    assert!(catchup_log_has(
+        &scenario,
+        "device-a",
+        &[("scanned", "2"), ("new", "1"), ("ignored", "1")]
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn catchup_skips_reaction_records() {
+    let scenario = catchup_scenario("catchup-reaction", "reaction-a", None, CLOCK_BASE_MS).await;
+    scenario.evo.push_messages(
+        "reaction-a",
+        vec![
+            message_record_at("MSG-REACT-TARGET", "normal", CLOCK_BASE_SECS - 30),
+            reaction_record_at("MSG-REACT-1", "MSG-REACT-TARGET", CLOCK_BASE_SECS - 60),
+        ],
+    );
+    scenario
+        .evo
+        .with(|data| data.find_messages_requests.clear());
+    let state = scenario.state.clone();
+    let channel = scenario.channel("reaction-a");
+    let summary = run_catchup(&state, &channel, None).await;
+    assert_eq!(summary.scanned, 2);
+    assert_eq!(summary.new, 1);
+    assert_eq!(summary.ignored, 1);
+    assert_eq!(summary.duplicate, 0);
+    assert_eq!(scenario.external_ids(), vec!["MSG-REACT-TARGET".to_owned()]);
+    let connection =
+        rusqlite::Connection::open(scenario.store.harness_path()).expect("opens database");
+    let reactions: i64 = connection
+        .query_row("SELECT COUNT(*) FROM message_reactions", [], |row| {
+            row.get(0)
+        })
+        .expect("counts reactions");
+    let events: i64 = connection
+        .query_row("SELECT COUNT(*) FROM message_reaction_events", [], |row| {
+            row.get(0)
+        })
+        .expect("counts reaction events");
+    assert_eq!(reactions, 0, "reaction records are skipped");
+    assert_eq!(events, 0, "reaction records are skipped");
+    assert!(catchup_log_has(
+        &scenario,
+        "reaction-a",
+        &[("scanned", "2"), ("new", "1"), ("ignored", "1")]
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn catchup_paginates_across_three_pages() {
+    let scenario = catchup_scenario("catchup-pages", "pages-a", None, CLOCK_BASE_MS).await;
+    let records: Vec<Value> = (0..103)
+        .map(|index| {
+            message_record_at(
+                &format!("MSG-PAGE-{index:03}"),
+                "paginated",
+                CLOCK_BASE_SECS - 300 + index as i64,
+            )
+        })
+        .collect();
+    scenario.evo.push_messages("pages-a", records);
+    scenario
+        .evo
+        .with(|data| data.find_messages_requests.clear());
+    let state = scenario.state.clone();
+    let channel = scenario.channel("pages-a");
+    let summary = run_catchup(&state, &channel, None).await;
+    assert_eq!(summary.pages, 3);
+    assert_eq!(summary.scanned, 103);
+    assert_eq!(summary.new, 103);
+    assert_eq!(summary.duplicate, 0);
+    assert!(!summary.truncated);
+    assert!(!summary.fetch_failed);
+    let requests = recovery_requests(&scenario);
+    assert_eq!(requests.len(), 3);
+    let expected_window = (CLOCK_BASE_MS - 21_600_000, CLOCK_BASE_MS);
+    for (index, (instance, body)) in requests.iter().enumerate() {
+        assert_eq!(instance, "pages-a");
+        assert_eq!(body["page"], json!(index + 1));
+        assert_eq!(body["offset"], json!(50));
+        assert_eq!(request_window(body), expected_window);
+    }
+    assert_eq!(scenario.inbox_rows(), 103);
+    assert_eq!(scenario.external_ids().len(), 103);
+    assert!(catchup_log_has(
+        &scenario,
+        "pages-a",
+        &[
+            ("scanned", "103"),
+            ("new", "103"),
+            ("duplicate", "0"),
+            ("pages", "3")
+        ]
+    ));
+    assert!(!scenario.has_log(|line| {
+        line.contains("page cap") && log_has_field(line, "instance", "pages-a")
+    }));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn catchup_page_cap_warns_and_stops_at_hundred_pages() {
+    let scenario = catchup_scenario("catchup-page-cap", "pages-cap", None, CLOCK_BASE_MS).await;
+    let records: Vec<Value> = (0..5050)
+        .map(|index| {
+            reaction_record_at(
+                &format!("MSG-CAP-R-{index:05}"),
+                "MSG-CAP-TARGET",
+                CLOCK_BASE_SECS - 60,
+            )
+        })
+        .collect();
+    scenario.evo.push_messages("pages-cap", records);
+    scenario
+        .evo
+        .with(|data| data.find_messages_requests.clear());
+    let state = scenario.state.clone();
+    let channel = scenario.channel("pages-cap");
+    let summary = run_catchup(&state, &channel, None).await;
+    assert!(summary.truncated);
+    assert_eq!(summary.pages, 100);
+    assert_eq!(summary.scanned, 5000);
+    assert_eq!(summary.ignored, 5000);
+    assert_eq!(scenario.inbox_rows(), 0);
+    let requests = recovery_requests(&scenario);
+    assert_eq!(requests.len(), 100);
+    for (index, (_, body)) in requests.iter().enumerate() {
+        assert_eq!(body["page"], json!(index + 1));
+    }
+    assert!(scenario.has_log(|line| {
+        line.contains("catch-up stopped at the page cap")
+            && log_has_field(line, "instance", "pages-cap")
+            && log_has_field(line, "outcome", "page_cap")
+    }));
+    assert!(catchup_log_has(
+        &scenario,
+        "pages-cap",
+        &[("scanned", "5000"), ("new", "0"), ("ignored", "5000")]
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn catchup_failure_is_logged_and_retried_on_next_trigger() {
+    let scenario = catchup_scenario("catchup-failure", "fail-a", None, CLOCK_BASE_MS).await;
+    scenario.evo.fail_find_messages(1);
+    scenario
+        .evo
+        .emit("connection.update", state_event("fail-a", "open"));
+    wait_for("findMessages failure log", || {
+        scenario.log_lines().iter().any(|line| {
+            line.contains("catch-up findMessages failed")
+                && log_has_field(line, "instance", "fail-a")
+                && log_has_field(line, "outcome", "find_messages_failed")
+                && log_has_field(line, "status", "503")
+        })
+    })
+    .await;
+    wait_for("failed pass summary", || {
+        scenario
+            .log_lines()
+            .iter()
+            .filter(|line| {
+                line.contains("catch-up finished")
+                    && log_has_field(line, "instance", "fail-a")
+                    && log_has_field(line, "fetch_failed", "true")
+            })
+            .count()
+            >= 1
+    })
+    .await;
+    assert_eq!(scenario.inbox_rows(), 0);
+    scenario.evo.push_messages(
+        "fail-a",
+        vec![message_record_at(
+            "MSG-RETRY-1",
+            "retried",
+            CLOCK_BASE_SECS - 30,
+        )],
+    );
+    scenario
+        .evo
+        .emit("connection.update", state_event("fail-a", "open"));
+    wait_for("retried catch-up row", || scenario.inbox_rows() == 1).await;
+    assert_eq!(scenario.external_ids(), vec!["MSG-RETRY-1".to_owned()]);
+    assert!(catchup_log_has(
+        &scenario,
+        "fail-a",
+        &[("scanned", "1"), ("new", "1"), ("duplicate", "0")]
+    ));
+    wait_for("retried catch-up source log", || {
+        recorded_log(&scenario, "fail-a", "catchup", "new").is_some()
+    })
+    .await;
+    scenario.evo.emit(
+        "messages.upsert",
+        message_event_at("fail-a", "MSG-LIVE-1", "still alive", CLOCK_BASE_SECS - 10),
+    );
+    wait_for("live row after failure", || scenario.inbox_rows() == 2).await;
+    wait_for("live source log after failure", || {
+        recorded_log(&scenario, "fail-a", "websocket", "new").is_some()
+    })
+    .await;
+    assert!(scenario.state.evolution_socket_active());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ignored_events_before_open_do_not_move_watermark_past_gap() {
+    let base = 1_797_800_000_000i64;
+    let base_sec = base / 1000;
+    let scenario = catchup_scenario("catchup-watermark", "watermark-gap-a", None, base).await;
+    let member = scenario.member(0).clone();
+    scenario.evo.emit(
+        "messages.upsert",
+        message_event_at("watermark-gap-a", "MSG-BASE-1", "baseline", base_sec - 60),
+    );
+    wait_for("baseline watermark", || {
+        scenario.inbox_rows() == 1
+            && scenario.state.last_websocket_event_at("watermark-gap-a")
+                == Some((base_sec - 60) * 1000)
+    })
+    .await;
+    let next = base + 600_000;
+    let next_sec = next / 1000;
+    scenario.set_clock(next);
+    scenario.evo.push_messages(
+        "watermark-gap-a",
+        vec![message_record_at(
+            "MSG-WGAP-1",
+            "missed during gap",
+            base_sec + 300,
+        )],
+    );
+    scenario.evo.emit(
+        "messages.upsert",
+        json!({
+            "event": "messages.upsert",
+            "instance": "watermark-gap-a",
+            "data": {
+                "key": {
+                    "id": "MSG-IGNORED-1",
+                    "remoteJid": format!("{PHONE}@s.whatsapp.net"),
+                    "fromMe": false
+                },
+                "message": {},
+                "messageTimestamp": next_sec
+            }
+        }),
+    );
+    scenario
+        .evo
+        .with(|data| data.find_messages_requests.clear());
+    scenario
+        .evo
+        .emit("connection.update", state_event("watermark-gap-a", "open"));
+    wait_for("connected state", || {
+        scenario.integration_state(&member) == "connected"
+    })
+    .await;
+    wait_for("gap inbox row", || scenario.inbox_rows() == 2).await;
+    assert_eq!(
+        scenario.state.last_websocket_event_at("watermark-gap-a"),
+        Some((base_sec - 60) * 1000),
+        "ignored event and open event do not move the watermark past the gap"
+    );
+    let mut ids = scenario.external_ids();
+    ids.sort();
+    assert_eq!(ids, vec!["MSG-BASE-1".to_owned(), "MSG-WGAP-1".to_owned()]);
+    let requests = recovery_requests(&scenario);
+    assert!(!requests.is_empty());
+    assert_eq!(request_window(&requests[0].1), (base - 120_000, next));
+    assert!(catchup_log_has(
+        &scenario,
+        "watermark-gap-a",
+        &[("scanned", "1"), ("new", "1")]
+    ));
+    let catchup_rows = scenario
+        .log_lines()
+        .iter()
+        .filter(|line| {
+            line.contains("WhatsApp message recorded")
+                && log_has_field(line, "instance", "watermark-gap-a")
+                && log_has_field(line, "source", "catchup")
+                && log_has_field(line, "status", "new")
+        })
+        .count();
+    assert_eq!(catchup_rows, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn overflow_during_gated_attachment_preserves_earliest_gap_boundary() {
+    let scenario = catchup_scenario("catchup-overflow", "overflow-a", None, CLOCK_BASE_MS).await;
+    let (entered, release) = scenario.evo.gate_download("MSG-OVER-GATE");
+    scenario.evo.emit(
+        "messages.upsert",
+        image_event_at("overflow-a", "MSG-OVER-GATE", "gated", CLOCK_BASE_SECS),
+    );
+    tokio::time::timeout(Duration::from_secs(5), entered.notified())
+        .await
+        .expect("download started");
+    for index in 0..256 {
+        scenario.evo.emit(
+            "send.message",
+            json!({
+                "event": "send.message",
+                "instance": "overflow-a",
+                "data": {"id": format!("IGNORED-{index}")}
+            }),
+        );
+    }
+    for index in 0..3 {
+        let record = message_record_at(
+            &format!("MSG-OVER-DROP-{index}"),
+            "dropped during gate",
+            CLOCK_BASE_SECS + 5,
+        );
+        scenario
+            .evo
+            .push_messages("overflow-a", vec![record.clone()]);
+        scenario.evo.emit(
+            "messages.upsert",
+            json!({"event": "messages.upsert", "instance": "overflow-a", "data": record}),
+        );
+    }
+    wait_for("three queue_full overflow logs", || {
+        scenario
+            .log_lines()
+            .iter()
+            .filter(|line| {
+                line.contains("queue_full") && log_has_field(line, "instance", "overflow-a")
+            })
+            .count()
+            >= 3
+    })
+    .await;
+    let next = CLOCK_BASE_MS + 300_000;
+    scenario.set_clock(next);
+    scenario
+        .evo
+        .with(|data| data.find_messages_requests.clear());
+    release.notify_one();
+    wait_for("recovered inbox rows", || scenario.inbox_rows() == 4).await;
+    let mut ids = scenario.external_ids();
+    ids.sort();
+    assert_eq!(
+        ids,
+        vec![
+            "MSG-OVER-DROP-0".to_owned(),
+            "MSG-OVER-DROP-1".to_owned(),
+            "MSG-OVER-DROP-2".to_owned(),
+            "MSG-OVER-GATE".to_owned(),
+        ]
+    );
+    let expected_since = CLOCK_BASE_MS + 5_000 - 120_000;
+    let requests = recovery_requests(&scenario);
+    assert!(!requests.is_empty());
+    assert_eq!(request_window(&requests[0].1), (expected_since, next));
+    assert!(catchup_log_has(
+        &scenario,
+        "overflow-a",
+        &[("scanned", "3"), ("new", "3"), ("duplicate", "0")]
+    ));
+    let catchup_rows = scenario
+        .log_lines()
+        .iter()
+        .filter(|line| {
+            line.contains("WhatsApp message recorded")
+                && log_has_field(line, "instance", "overflow-a")
+                && log_has_field(line, "source", "catchup")
+                && log_has_field(line, "status", "new")
+        })
+        .count();
+    assert_eq!(catchup_rows, 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn catchup_checkpoint_second_pass_reports_duplicates() {
+    let scenario =
+        catchup_scenario("catchup-checkpoint", "checkpoint-a", None, CLOCK_BASE_MS).await;
+    scenario.evo.push_messages(
+        "checkpoint-a",
+        vec![
+            message_record_at("MSG-CK-1", "one", CLOCK_BASE_SECS - 30),
+            message_record_at("MSG-CK-2", "two", CLOCK_BASE_SECS - 20),
+            message_record_at("MSG-CK-3", "three", CLOCK_BASE_SECS - 10),
+        ],
+    );
+    let state = scenario.state.clone();
+    let channel = scenario.channel("checkpoint-a");
+    let first = run_catchup(&state, &channel, None).await;
+    assert_eq!(first.scanned, 3);
+    assert_eq!(first.new, 3);
+    assert_eq!(first.duplicate, 0);
+    let second = run_catchup(&state, &channel, None).await;
+    assert_eq!(second.scanned, 3);
+    assert_eq!(second.new, 0);
+    assert_eq!(second.duplicate, 3);
+    assert_eq!(second.ignored, 0);
+    assert_eq!(scenario.inbox_rows(), 3);
+    wait_for("ordered catch-up checkpoint logs", || {
+        let lines = scenario.log_lines();
+        let first = lines.iter().position(|line| {
+            line.contains("catch-up finished")
+                && log_has_field(line, "instance", "checkpoint-a")
+                && log_has_field(line, "scanned", "3")
+                && log_has_field(line, "new", "3")
+                && log_has_field(line, "duplicate", "0")
+        });
+        let second = lines.iter().position(|line| {
+            line.contains("catch-up finished")
+                && log_has_field(line, "instance", "checkpoint-a")
+                && log_has_field(line, "scanned", "3")
+                && log_has_field(line, "new", "0")
+                && log_has_field(line, "duplicate", "3")
+        });
+        matches!((first, second), (Some(before), Some(after)) if before < after)
+    })
+    .await;
+    let lines: Vec<String> = scenario
+        .log_lines()
+        .into_iter()
+        .filter(|line| {
+            line.contains("catch-up finished") && log_has_field(line, "instance", "checkpoint-a")
+        })
+        .collect();
+    println!("catch-up checkpoint demo:\n{}", lines.join("\n"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn catchup_warns_when_history_is_missing_but_live_events_were_seen() {
+    let scenario =
+        catchup_scenario("catchup-missing-history", "history-a", None, CLOCK_BASE_MS).await;
+    scenario.evo.emit(
+        "messages.upsert",
+        message_event_at("history-a", "MSG-HIST-1", "live", CLOCK_BASE_SECS - 30),
+    );
+    wait_for("live inbox row", || scenario.inbox_rows() == 1).await;
+    wait_for("live watermark", || {
+        scenario.state.last_websocket_event_at("history-a") == Some((CLOCK_BASE_SECS - 30) * 1000)
+    })
+    .await;
+    let state = scenario.state.clone();
+    let channel = scenario.channel("history-a");
+    let summary = run_catchup(&state, &channel, Some((CLOCK_BASE_SECS - 30) * 1000)).await;
+    assert_eq!(summary.scanned, 0);
+    assert!(scenario.has_log(|line| {
+        line.contains("DATABASE_SAVE_DATA_NEW_MESSAGE")
+            && log_has_field(line, "instance", "history-a")
+            && log_has_field(line, "outcome", "history_missing")
+    }));
+    assert_eq!(scenario.inbox_rows(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn catchup_coalesces_triggers_and_runs_one_pass_at_a_time() {
+    let scenario = catchup_scenario("catchup-serial", "serial-a", None, CLOCK_BASE_MS).await;
+    scenario.evo.push_messages(
+        "serial-a",
+        vec![message_record_at(
+            "MSG-SERIAL-1",
+            "serial",
+            CLOCK_BASE_SECS - 30,
+        )],
+    );
+    scenario
+        .evo
+        .with(|data| data.find_messages_requests.clear());
+    let (entered, release) = scenario.evo.gate_find_messages();
+    scenario
+        .evo
+        .emit("connection.update", state_event("serial-a", "open"));
+    tokio::time::timeout(Duration::from_secs(5), entered.notified())
+        .await
+        .expect("first findMessages request entered the gate");
+    scenario
+        .evo
+        .emit("connection.update", state_event("serial-a", "open"));
+    scenario
+        .evo
+        .emit("connection.update", state_event("serial-a", "open"));
+    wait_for("three open events processed", || {
+        scenario
+            .log_lines()
+            .iter()
+            .filter(|line| {
+                line.contains("WhatsApp connection state updated")
+                    && log_has_field(line, "instance", "serial-a")
+            })
+            .count()
+            >= 3
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(
+        recovery_requests(&scenario).len(),
+        1,
+        "no second pass starts while the first is running"
+    );
+    release.notify_one();
+    wait_for("two catch-up passes finished", || {
+        scenario
+            .log_lines()
+            .iter()
+            .filter(|line| {
+                line.contains("catch-up finished") && log_has_field(line, "instance", "serial-a")
+            })
+            .count()
+            >= 3
+    })
+    .await;
+    assert_eq!(
+        recovery_requests(&scenario).len(),
+        2,
+        "coalesced triggers run one extra pass"
+    );
 }
