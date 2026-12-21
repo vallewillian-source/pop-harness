@@ -9,6 +9,7 @@ import { useNewThread } from "../history/useNewThread";
 import { BotHeader } from "./BotHeader";
 import { BotMessageList } from "./BotMessageList";
 import { useBotTurn } from "./useBotTurn";
+import { BotTray } from "../tray/BotTray";
 
 export type BotThreadScreenProps = {
     orgId: string;
@@ -92,6 +93,7 @@ export function BotThreadScreen({ orgId, threadId }: BotThreadScreenProps) {
                 />
             }
         >
+            <BotTray orgId={orgId} threadId={threadId} />
             <BotMessageList messages={messages} onOpenConversation={handleOpenConversation} />
             {shownError === null ? null : (
                 <AppText testID="bot-thread-error" role="alert" tone="danger" variant="bodySm">

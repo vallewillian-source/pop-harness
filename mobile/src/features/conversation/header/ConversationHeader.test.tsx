@@ -1,14 +1,19 @@
 jest.mock("@console/platform", () =>
     jest.requireActual("../../../platform/testPlatform").createMockPlatformModule(),
 );
+jest.mock("expo-router", () => ({
+    useRouter: () => ({ push: jest.fn() }),
+}));
+jest.mock("../../../session", () => ({
+    useSession: () => ({ level: "write" }),
+}));
 
 import "../../../ui/testMocks";
 import type { ReactElement } from "react";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import type { InboxConversation } from "@console/api/inbox";
-import { I18nProvider, setLocale } from "../../../i18n";
+import { I18nProvider, setLocale, translate } from "../../../i18n";
 import { ThemeProvider } from "../../../theme";
-import { AskBotSlot } from "./AskBotSlot";
 import { ConversationHeader } from "./ConversationHeader";
 import { ownerStatusKey } from "./conversationLabels";
 
@@ -119,8 +124,20 @@ describe("ConversationHeader", () => {
         );
     });
 
-    it("keeps the assistant action placeholder slot empty until the bot task fills it", () => {
-        const slot = AskBotSlot({ orgId: "org_1", conversation: conversation() });
-        expect(slot).toBeNull();
+    it("shows the ask assistant action in the assistant slot", async () => {
+        await wrap(
+            <ConversationHeader
+                orgId="org_1"
+                conversation={conversation()}
+                channelLabel="WhatsApp"
+                owner="ai"
+                onBack={jest.fn()}
+                onOpenDetails={jest.fn()}
+            />,
+        );
+        const ask = screen.getByTestId("conversation-ask-bot");
+        expect(ask.props.accessibilityLabel).toBe(
+            translate("bot.askPopBot", { bot: translate("assistant.headerTitle") }),
+        );
     });
 });
