@@ -147,6 +147,7 @@ function AttachmentItem({
                   };
         return (
             <View
+                ref={source.targetRef}
                 testID={`attachment-image-card-${attachment.id}`}
                 style={{
                     gap: spacing.md,
@@ -204,7 +205,11 @@ function AttachmentItem({
                             height: 165,
                             maxWidth: "100%",
                             borderRadius: radii.item,
+                            borderWidth: 1,
+                            borderColor: tokens.popLine,
                             overflow: "hidden",
+                            alignItems: "center",
+                            justifyContent: "center",
                             backgroundColor: tokens.popSurfaceCard,
                         }}
                     >
@@ -225,6 +230,7 @@ function AttachmentItem({
 
     return (
         <View
+            ref={source.targetRef}
             testID={`attachment-file-${attachment.id}`}
             style={{
                 paddingHorizontal: spacing.md,

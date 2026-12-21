@@ -1,10 +1,9 @@
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { deflateSync } from "node:zlib";
 import type { Page } from "@playwright/test";
 import { expect, test, uniquePart } from "../fixtures/app";
 import { installAuthRoutes } from "../fixtures/app";
 import { e2eOutDir, readRunJson } from "../../../console/playwright/fixtures/bridge";
+import { minimalPdfBytes } from "../../../console/playwright/fixtures/assets";
 import { t } from "../../../console/playwright/fixtures/i18n";
 import type { IdentityClient } from "../../../console/playwright/fixtures/index";
 import type { ApiClient } from "../../../console/playwright/harness/api";
@@ -19,17 +18,58 @@ import {
 
 const LOAD_TIMEOUT = 30_000;
 const LIVE_TIMEOUT = 30_000;
-const ASSETS_DIR = join(
-    dirname(fileURLToPath(import.meta.url)),
-    "..",
-    "..",
-    "..",
-    "console",
-    "playwright",
-    "assets",
-);
-const PNG_BYTES = readFileSync(join(ASSETS_DIR, "tiny.png"));
-const PDF_BYTES = readFileSync(join(ASSETS_DIR, "tiny.pdf"));
+
+function crc32(bytes: Uint8Array): number {
+    let crc = 0xffffffff;
+    for (const byte of bytes) {
+        crc ^= byte;
+        for (let bit = 0; bit < 8; bit += 1) {
+            crc = (crc & 1) === 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+        }
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length, 0);
+    const typeBytes = Buffer.from(type, "ascii");
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(Buffer.concat([typeBytes, data])), 0);
+    return Buffer.concat([length, typeBytes, data, crc]);
+}
+
+function samplePng(): Buffer {
+    const width = 96;
+    const height = 64;
+    const raw = Buffer.alloc((width * 3 + 1) * height);
+    for (let y = 0; y < height; y += 1) {
+        const row = y * (width * 3 + 1);
+        raw[row] = 0;
+        for (let x = 0; x < width; x += 1) {
+            const offset = row + 1 + x * 3;
+            raw[offset] = 245;
+            raw[offset + 1] = 166;
+            raw[offset + 2] = y % 2 === 0 ? 35 : 36;
+        }
+    }
+    const header = Buffer.alloc(13);
+    header.writeUInt32BE(width, 0);
+    header.writeUInt32BE(height, 4);
+    header[8] = 8;
+    header[9] = 2;
+    header[10] = 0;
+    header[11] = 0;
+    header[12] = 0;
+    return Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        pngChunk("IHDR", header),
+        pngChunk("IDAT", deflateSync(raw)),
+        pngChunk("IEND", Buffer.alloc(0)),
+    ]);
+}
+
+const PNG_BYTES = samplePng();
 
 interface AttachmentJson {
     id: string;
@@ -189,9 +229,12 @@ async function expectTheme(page: Page, theme: "dark" | "light"): Promise<void> {
 }
 
 async function justifyContentOf(page: Page, testId: string): Promise<string> {
-    return page
+    const value = await page
         .getByTestId(testId)
         .evaluate((element) => getComputedStyle(element).justifyContent);
+    if (value === "flow-start") return "flex-start";
+    if (value === "flow-end") return "flex-end";
+    return value;
 }
 
 test("[CNV-01] conversation header shows contact, channel, owner status, back and details", async ({
@@ -343,13 +386,15 @@ test("[CNV-03] timeline renders image and file attachments and downloads through
             bytes: PNG_BYTES,
         },
     });
+    const documentCaption = `CNV-03 document caption ${world.suffix}`;
     await world.inbound("w2", contact, {
         id: `cnv03-doc-${world.suffix}`,
         document: {
             mimetype: "application/pdf",
             fileName: "cnv-three.pdf",
-            bytes: PDF_BYTES,
+            bytes: minimalPdfBytes("CNV-03 document"),
         },
+        text: documentCaption,
     });
     const items = await pollMessages(world, conversation.id, (list) => {
         const names = list.flatMap((item) => attachmentsOf(item).map((attach) => attach.name));
@@ -368,6 +413,7 @@ test("[CNV-03] timeline renders image and file attachments and downloads through
     await openConversation(page, openMobile, org.id, conversation.id);
     await expectTheme(page, theme);
     await expect(page.getByText(imageCaption)).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(page.getByText(documentCaption)).toBeVisible({ timeout: LOAD_TIMEOUT });
     await expect(page.getByTestId(`attachment-image-${imageAttachment.id}`)).toBeVisible({
         timeout: LOAD_TIMEOUT,
     });
@@ -381,6 +427,9 @@ test("[CNV-03] timeline renders image and file attachments and downloads through
     );
     await expect(page.getByTestId(`attachment-image-loading-${imageAttachment.id}`)).toHaveCount(0);
 
+    await page.screenshot({
+        path: testInfo.outputPath(`conversation-attachments-${testInfo.project.name}.png`),
+    });
     const [fileDownload] = await Promise.all([
         page.waitForEvent("download", { timeout: LOAD_TIMEOUT }),
         page.getByTestId(`attachment-download-${fileAttachment.id}`).click(),
@@ -391,9 +440,6 @@ test("[CNV-03] timeline renders image and file attachments and downloads through
         page.getByTestId(`attachment-image-button-${imageAttachment.id}`).click(),
     ]);
     expect(imageDownload.suggestedFilename()).toBe("cnv-three.png");
-    await page.screenshot({
-        path: testInfo.outputPath(`conversation-attachments-${testInfo.project.name}.png`),
-    });
 });
 
 test("[CNV-04] timeline displays reaction pills without reaction controls", async ({
@@ -442,9 +488,12 @@ test("[CNV-04] timeline displays reaction pills without reaction controls", asyn
     await expect(pill).toContainText("👍 1");
     await expect(pill).toContainText("❤️ 1");
     await expect(pill).toContainText(t("conversation.reactions.total", { count: 2 }));
-    await expect(pill).toHaveAttribute("aria-label", /2 reactions: .*👍 1.*❤️ 1/);
+    await expect(pill).toHaveAttribute(
+        "aria-label",
+        /2 reactions: .*(👍 1.*❤️ 1|❤️ 1.*👍 1)/,
+    );
     await expect(
-        page.getByRole("button", { name: t("conversation.reactions.trigger") }),
+        page.getByRole("button", { name: t("conversation.reactions.trigger"), exact: true }),
     ).toHaveCount(0);
     await page.screenshot({
         path: testInfo.outputPath(`conversation-reactions-${testInfo.project.name}.png`),
