@@ -7,8 +7,6 @@ on:
         description: Release version, must equal desktop/package.json version
         required: true
         type: string
-  pull_request:
-    paths: [.github/workflows/desktop-release.yml]
 
 concurrency:
   group: desktop-release-${{ github.workflow }}-${{ github.ref }}
