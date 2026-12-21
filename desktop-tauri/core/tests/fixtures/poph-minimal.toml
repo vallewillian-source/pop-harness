@@ -1,0 +1,19 @@
+[server]
+address = "127.0.0.1"
+port = 7481
+
+[data]
+directory = "/srv/data"
+
+[log]
+level = "info"
+format = "json"
+
+[auth]
+mode = "token"
+
+[ui]
+default_locale = "en-US"
+
+[media]
+backend = "disk"
