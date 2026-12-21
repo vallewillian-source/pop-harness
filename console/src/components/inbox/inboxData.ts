@@ -24,6 +24,7 @@ import {
 import type { TranslationKey } from "../../i18n/catalog";
 import { formatPhone } from "../../i18n/format";
 import type { TranslationParams } from "../../i18n/types";
+import { platform } from "../../platform";
 
 export const INBOX_PAGE_LIMIT = 40;
 
@@ -367,15 +368,10 @@ export function useInboxWhatsappNumbers(orgId: string): WhatsappNumberMap {
         listener();
         if (entry.value === null && entry.pending === null) void fetchNumbers(orgId, entry);
         const onFocus = () => updateResourceOnFocus(orgId, entry, fetchNumbers);
-        const onVisibility = () => {
-            if (document.visibilityState === "visible") onFocus();
-        };
-        window.addEventListener("focus", onFocus);
-        document.addEventListener("visibilitychange", onVisibility);
+        const unsubscribe = platform().appFocus.subscribe(onFocus);
         return () => {
             entry.listeners.delete(listener);
-            window.removeEventListener("focus", onFocus);
-            document.removeEventListener("visibilitychange", onVisibility);
+            unsubscribe();
             if (entry.listeners.size === 0) numberResources.delete(orgId);
         };
     }, [orgId]);
@@ -761,15 +757,10 @@ export function useInboxDepartments(orgId: string): Department[] {
         listener();
         if (entry.value === null && entry.pending === null) void fetchDepartments(orgId, entry);
         const onFocus = () => updateResourceOnFocus(orgId, entry, fetchDepartments);
-        const onVisibility = () => {
-            if (document.visibilityState === "visible") onFocus();
-        };
-        window.addEventListener("focus", onFocus);
-        document.addEventListener("visibilitychange", onVisibility);
+        const unsubscribe = platform().appFocus.subscribe(onFocus);
         return () => {
             entry.listeners.delete(listener);
-            window.removeEventListener("focus", onFocus);
-            document.removeEventListener("visibilitychange", onVisibility);
+            unsubscribe();
             if (entry.listeners.size === 0) departmentResources.delete(orgId);
         };
     }, [orgId]);

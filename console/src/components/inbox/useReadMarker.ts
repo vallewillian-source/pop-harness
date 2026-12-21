@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { markConversationRead } from "../../api/inbox";
 import { markInternalRead } from "../../api/internalChat";
+import { platform } from "../../platform";
 
 const TIMED_RETRY_DELAYS = [1500, 3000, 6000];
 
@@ -41,30 +42,19 @@ function useMarkerRunner({
     }, [conversationId]);
 
     useEffect(() => {
-        const wakeOnFocus = () => setWake((value) => value + 1);
-        const wakeOnVisible = () => {
-            if (document.visibilityState === "visible") {
-                setWake((value) => value + 1);
-            }
-        };
-        window.addEventListener("focus", wakeOnFocus);
-        document.addEventListener("visibilitychange", wakeOnVisible);
-        return () => {
-            window.removeEventListener("focus", wakeOnFocus);
-            document.removeEventListener("visibilitychange", wakeOnVisible);
-        };
+        return platform().appFocus.subscribe(() => setWake((value) => value + 1));
     }, []);
 
     useEffect(() => {
         if (!enabled || !ready || conversationId === null || targetId === null) return;
-        if (document.visibilityState !== "visible") return;
+        if (!platform().appFocus.isVisible()) return;
         if (marked.current !== null && targetId <= marked.current) return;
         let cancelled = false;
         let timer: ReturnType<typeof setTimeout> | null = null;
         let attempt = 0;
         const run = () => {
             if (cancelled) return;
-            if (document.visibilityState !== "visible") return;
+            if (!platform().appFocus.isVisible()) return;
             if (marked.current !== null && targetId <= marked.current) return;
             setMarking(true);
             markRef

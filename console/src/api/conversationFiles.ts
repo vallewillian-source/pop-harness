@@ -1,10 +1,13 @@
 import { getToken, requestBytes, type BinaryRequestOptions, type BinaryResponse } from "./client";
 import { attachmentPath, type ConversationAttachment, type SentMessage } from "./conversation";
 import type { InternalMessage } from "./internalChat";
+import { platform } from "../platform";
 
 export const MAX_FILES_PER_SEND = 10;
 export const CAPTION_MAX_CHARS = 1024;
 export const DEFAULT_MAX_FILE_BYTES = 20_971_520;
+
+const OPENXML_MIME_PREFIX = "application/vnd.openxmlformats-officedocument";
 
 export const ACCEPTED_FILE_MIME_TYPES = [
     "image/jpeg",
@@ -12,9 +15,9 @@ export const ACCEPTED_FILE_MIME_TYPES = [
     "image/webp",
     "image/gif",
     "application/pdf",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    `${OPENXML_MIME_PREFIX}.wordprocessingml.document`,
+    `${OPENXML_MIME_PREFIX}.spreadsheetml.sheet`,
+    `${OPENXML_MIME_PREFIX}.presentationml.presentation`,
     "application/vnd.ms-excel",
 ] as const;
 
@@ -320,17 +323,7 @@ export function fetchAttachment(
 }
 
 export function triggerBlobDownload(url: string, name: string): void {
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = name;
-    anchor.rel = "noopener";
-    anchor.style.display = "none";
-    document.body.appendChild(anchor);
-    try {
-        anchor.click();
-    } finally {
-        anchor.remove();
-    }
+    platform().download(url, name);
 }
 
 export function revokeBlobUrlSoon(url: string): void {

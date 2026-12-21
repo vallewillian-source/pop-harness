@@ -130,6 +130,16 @@ The Console is dressed by the `[ui]` block of `poph.toml`. The keys, defaults an
   automatic choice unless the person already chose a language with the toggle. See
   [`configuration.md`](configuration.md#console-customization-ui) for the full order.
 
+## Platform adapters
+
+`console/src/platform/index.ts` is the only Console module that reads browser globals such as `window`,
+`document`, `localStorage`, `sessionStorage` and `import.meta.env`. `platform()` exposes `storage`,
+`sessionStorage`, `appFocus`, `documentLanguage`, `navigateHard`, `download`, `fetch`, `streamFetch`, `apiBase`
+and `authBase`; each default delegates to the browser exactly as the Console did before, so the web behaviour
+is unchanged. `configurePlatform(overrides)` replaces only the supplied adapters. The Console itself never
+calls it; another host, such as the mobile app importing the shared Console modules, configures the adapters
+once at startup before rendering.
+
 ## Authentication and scope
 
 - The same login screen accepts an **administrative token** (`pophg_…` global, `poph_…` org) or an

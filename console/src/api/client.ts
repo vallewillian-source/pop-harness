@@ -1,6 +1,7 @@
 
 import type { components } from "./schema";
 import { translate } from "../i18n";
+import { platform } from "../platform";
 
 export type Org = components["schemas"]["OrgJson"];
 export type OrgList = components["schemas"]["ListJson_OrgJson"];
@@ -95,8 +96,6 @@ function authorization(headers: Headers): Headers {
     return headers;
 }
 
-const BASE = "";
-
 function networkMessage(error: unknown): string {
     const reason = error instanceof Error ? error.message : String(error);
     return translate("client.networkError", { reason: reason });
@@ -119,7 +118,8 @@ export async function request<T>(
 
     const send = async (): Promise<Response> => {
         try {
-            return await fetch(`${BASE}${path}`, {
+            const adapter = platform();
+            return await adapter.fetch(`${adapter.apiBase}${path}`, {
                 ...init,
                 headers: authorization(headers),
             });
@@ -191,7 +191,8 @@ export async function requestFlow(
 
     const send = async (): Promise<Response> => {
         try {
-            return await fetch(`${BASE}${path}`, {
+            const adapter = platform();
+            return await adapter.streamFetch(`${adapter.apiBase}${path}`, {
                 ...init,
                 headers: authorization(headers),
             });
@@ -238,7 +239,8 @@ export async function requestBytes(
 
     const send = async (): Promise<Response> => {
         try {
-            return await fetch(`${BASE}${path}`, {
+            const adapter = platform();
+            return await adapter.fetch(`${adapter.apiBase}${path}`, {
                 method: "GET",
                 headers: authorization(headers),
             });
@@ -281,7 +283,10 @@ export type Health = {
 export async function health(): Promise<Health> {
     let response: Response;
     try {
-        response = await fetch(`${BASE}/healthz`, { headers: { accept: "application/json" } });
+        const adapter = platform();
+        response = await adapter.fetch(`${adapter.apiBase}/healthz`, {
+            headers: { accept: "application/json" },
+        });
     } catch (error) {
         throw new ApiError(0, "network", networkMessage(error));
     }
