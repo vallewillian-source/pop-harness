@@ -2,6 +2,7 @@ pub mod avatar;
 pub mod client;
 pub mod error;
 pub mod integration;
+pub mod socket;
 pub mod text;
 pub mod webhook;
 
@@ -16,6 +17,9 @@ pub use client::{
 };
 pub use error::EvolutionError;
 pub use integration::{AttachmentSource, ChannelConfig, DiskBlobs, WhatsAppEvolution};
+pub use socket::{
+    DisconnectReason, EventSocket, MAX_FRAME_BYTES, SocketError, SocketEvent, SocketOptions,
+};
 pub use text::{TEXT_LIMIT, to_whatsapp, truncate};
 pub use webhook::{
     AttachmentToDownload, Decision, IgnoreReason, Policy, ReactionEvent, ReactionRecord,
