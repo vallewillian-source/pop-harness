@@ -53,6 +53,17 @@ change; it is always marked **Breaking** in the notes.
 
 ### Added
 
+- **Websocket inbound mode for Evolution, with a doctor check and operator guide.** `[evolution].inbound = "websocket"`
+  makes poph open an outbound Socket.IO connection to Evolution and receive every instance's events over it
+  (default `webhook` unchanged), for deployments Evolution cannot call back (rootless Docker, a laptop, a
+  changing DHCP address, the desktop app); the per-instance webhook is disabled in this mode, and messages
+  missed while the socket was down are recovered from Evolution's store on reconnect and periodically
+  (`[evolution.websocket]` lookback, overlap, interval and reconnect backoff). `poph doctor` gains an
+  `Evolution event socket` check in websocket mode (ok / auth refused / unreachable / protocol error, key never
+  printed). The mode choice, the required Evolution environment (`WEBSOCKET_ENABLED`, `WEBSOCKET_GLOBAL_EVENTS`,
+  `WEBSOCKET_ALLOWED_HOSTS` matching no address, `DATABASE_SAVE_DATA_NEW_MESSAGE`), the security note and
+  rollback are documented in
+  [`docs/guides/whatsapp-evolution.md`](docs/guides/whatsapp-evolution.md#inbound-modes).
 - **Official MCP server, guide and smoke proof.** `POST /mcp` exposes the administrative API to
   MCP clients (protocol versions 2026-07-28 and 2025-11-25) with per-org enablement in
   **Company → MCP**, `mcp`-audience keys at `read`/`write`/`admin` levels, toolsets with URL
