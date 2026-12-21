@@ -385,6 +385,7 @@ impl KeyringBackend for MemoryKeyring {
     }
 }
 
+#[derive(Clone)]
 pub struct SecretsOptions {
     pub keyring: Option<Arc<dyn KeyringBackend>>,
     pub service: String,
