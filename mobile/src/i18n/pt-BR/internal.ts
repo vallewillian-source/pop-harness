@@ -1,1 +1,3 @@
-export const internal: Record<string, string> = {};
+export const internal: Record<string, string> = {
+    sending: "Enviando…",
+};
