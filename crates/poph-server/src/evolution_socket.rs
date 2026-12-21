@@ -1,32 +1,137 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use poph_evolution::{EventSocket, SocketEvent, SocketOptions};
 use poph_types::config::EvolutionInbound;
+use poph_types::{IntegrationId, OrgId};
 use serde_json::Value;
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinHandle;
 
-use crate::evolution::{EventSource, EvolutionChannel, process_event};
+use crate::evolution::{EventSource, EvolutionChannel, InstanceOwner, process_event};
 use crate::state::ServerState;
 
 pub(crate) const PER_INSTANCE_QUEUE: usize = 256;
 pub(crate) const INDEX_REFRESH: Duration = Duration::from_secs(30);
+const LABEL_LIMIT: usize = 64;
 
 #[derive(Default)]
+struct Index {
+    owned: HashMap<String, EvolutionChannel>,
+    foreign: HashSet<String>,
+}
+
 pub struct SupervisorHandle {
     wake: Notify,
+    requested: AtomicU64,
+    applied: AtomicU64,
+    applied_tx: watch::Sender<u64>,
+    active: AtomicBool,
     last_event: Mutex<HashMap<String, i64>>,
+    routes: Mutex<Arc<Index>>,
+}
+
+impl Default for SupervisorHandle {
+    fn default() -> Self {
+        let (applied_tx, _) = watch::channel(0);
+        Self {
+            wake: Notify::new(),
+            requested: AtomicU64::new(0),
+            applied: AtomicU64::new(0),
+            applied_tx,
+            active: AtomicBool::new(false),
+            last_event: Mutex::new(HashMap::new()),
+            routes: Mutex::new(Arc::new(Index::default())),
+        }
+    }
 }
 
 impl SupervisorHandle {
-    pub fn wake(&self) {
+    pub fn wake(&self) -> u64 {
+        let ticket = self.requested.fetch_add(1, Ordering::SeqCst) + 1;
         self.wake.notify_one();
+        ticket
+    }
+
+    pub(crate) fn request_refresh(&self) -> Option<u64> {
+        self.active.load(Ordering::SeqCst).then(|| self.wake())
+    }
+
+    pub(crate) fn is_active(&self) -> bool {
+        self.active.load(Ordering::SeqCst)
+    }
+
+    fn activate(&self) {
+        self.active.store(true, Ordering::SeqCst);
+    }
+
+    fn deactivate(&self) {
+        self.active.store(false, Ordering::SeqCst);
+        let _ = self.applied_tx.send(u64::MAX);
+    }
+
+    pub(crate) async fn wait_refreshed(&self, ticket: u64) {
+        let mut receiver = self.applied_tx.subscribe();
+        loop {
+            if !self.is_active() || self.applied.load(Ordering::SeqCst) >= ticket {
+                return;
+            }
+            if receiver.changed().await.is_err() {
+                return;
+            }
+            let _ = receiver.borrow_and_update();
+        }
+    }
+
+    async fn wait_refresh_settled(&self) {
+        let mut receiver = self.applied_tx.subscribe();
+        loop {
+            if !self.is_active() {
+                return;
+            }
+            let ticket = self.requested.load(Ordering::SeqCst);
+            if self.applied.load(Ordering::SeqCst) >= ticket {
+                return;
+            }
+            if receiver.changed().await.is_err() {
+                return;
+            }
+            let _ = receiver.borrow_and_update();
+        }
     }
 
     async fn wake_requested(&self) {
         self.wake.notified().await;
+    }
+
+    fn publish_index(&self, index: Arc<Index>, ticket: u64) {
+        {
+            let mut routes = self
+                .routes
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            *routes = index;
+        }
+        let applied = self.applied.fetch_max(ticket, Ordering::SeqCst).max(ticket);
+        let _ = self.applied_tx.send(applied);
+    }
+
+    fn current_route(&self, instance: &str) -> Option<EvolutionChannel> {
+        let routes = self
+            .routes
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        routes.owned.get(instance).cloned()
+    }
+
+    fn is_foreign(&self, instance: &str) -> bool {
+        let routes = self
+            .routes
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        routes.foreign.contains(instance)
     }
 
     pub fn record_event_at(&self, instance: &str, at_ms: i64) {
@@ -34,7 +139,15 @@ impl SupervisorHandle {
             .last_event
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
-        guard.insert(instance.to_owned(), at_ms);
+        let entry = guard.entry(instance.to_owned()).or_insert(at_ms);
+        *entry = (*entry).max(at_ms);
+    }
+
+    fn forget_event_at(&self, instance: &str) {
+        self.last_event
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .remove(instance);
     }
 
     pub fn last_event_at(&self, instance: &str) -> Option<i64> {
@@ -53,14 +166,55 @@ impl SupervisorHandle {
     }
 }
 
+pub struct SupervisorTask {
+    stop: watch::Sender<bool>,
+    join: JoinHandle<()>,
+}
+
+impl SupervisorTask {
+    pub async fn stop(self) {
+        let _ = self.stop.send(true);
+        let _ = self.join.await;
+    }
+}
+
 struct Job {
-    channel: EvolutionChannel,
+    org: OrgId,
+    integration: IntegrationId,
     event_name: String,
     payload: Value,
     event_time: i64,
 }
 
-pub fn start(state: &ServerState) -> Option<JoinHandle<()>> {
+struct Worker {
+    sender: mpsc::Sender<Job>,
+    overflow: Arc<AtomicBool>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl Worker {
+    fn take_handle(&mut self) -> Option<JoinHandle<()>> {
+        self.handle.take()
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        if let Some(handle) = &self.handle {
+            handle.abort();
+        }
+    }
+}
+
+struct ActiveGuard(Arc<SupervisorHandle>);
+
+impl Drop for ActiveGuard {
+    fn drop(&mut self) {
+        self.0.deactivate();
+    }
+}
+
+pub fn start(state: &ServerState) -> Option<SupervisorTask> {
     if state.evolution_inbound() != EvolutionInbound::Websocket {
         return None;
     }
@@ -87,40 +241,156 @@ pub fn start(state: &ServerState) -> Option<JoinHandle<()>> {
             return None;
         }
     };
+    let handle = state.evolution_socket_handle();
+    handle.activate();
+    let (stop, stop_rx) = watch::channel(false);
     let state = state.clone();
-    Some(tokio::spawn(async move { run(state, socket).await }))
+    let join = tokio::spawn(async move { run(state, socket, stop_rx).await });
+    Some(SupervisorTask { stop, join })
 }
 
-async fn run(state: ServerState, mut socket: EventSocket) {
+async fn run(state: ServerState, mut socket: EventSocket, mut stop: watch::Receiver<bool>) {
     let handle = state.evolution_socket_handle();
-    let mut routes = build_index(&state);
-    let mut workers: HashMap<String, mpsc::Sender<Job>> = HashMap::new();
+    let _active = ActiveGuard(Arc::clone(&handle));
+    let mut routes = Arc::new(build_index(&state));
+    let ticket = handle.requested.load(Ordering::SeqCst);
+    handle.publish_index(Arc::clone(&routes), ticket);
+    let mut workers: HashMap<String, Worker> = HashMap::new();
+    let mut retired: Vec<JoinHandle<()>> = Vec::new();
     let mut refresh = tokio::time::interval(INDEX_REFRESH);
     refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     refresh.tick().await;
     loop {
         tokio::select! {
-            event = socket.recv() => match event {
-                Some(event) => {
-                    dispatch_event(&state, &handle, &mut routes, &mut workers, event).await;
+            biased;
+            stopped = stop.changed() => {
+                if stopped.is_err() || *stop.borrow() {
+                    break;
                 }
-                None => break,
-            },
+            }
             _ = handle.wake_requested() => {
-                routes = build_index(&state);
+                refresh_routes(&state, &handle, &mut routes, &mut workers, &mut retired);
+                reap_retired(&mut retired);
             }
             _ = refresh.tick() => {
-                routes = build_index(&state);
+                refresh_routes(&state, &handle, &mut routes, &mut workers, &mut retired);
+                reap_retired(&mut retired);
+            }
+            event = socket.recv() => match event {
+                Some(event) => {
+                    dispatch_event(
+                        &state,
+                        &handle,
+                        &mut routes,
+                        &mut workers,
+                        &mut retired,
+                        event,
+                    )
+                    .await;
+                    reap_retired(&mut retired);
+                }
+                None => break,
             }
         }
+    }
+    handle.deactivate();
+    shutdown_workers(&mut workers, &mut retired).await;
+    socket.stop().await;
+}
+
+fn refresh_routes(
+    state: &ServerState,
+    handle: &Arc<SupervisorHandle>,
+    routes: &mut Arc<Index>,
+    workers: &mut HashMap<String, Worker>,
+    retired: &mut Vec<JoinHandle<()>>,
+) {
+    let ticket = handle.requested.load(Ordering::SeqCst);
+    let next = Arc::new(build_index(state));
+    let mut removed = HashSet::new();
+    for instance in routes.owned.keys() {
+        let keep = next.owned.get(instance).is_some_and(|current| {
+            routes
+                .owned
+                .get(instance)
+                .is_some_and(|old| same_identity(old, current))
+        });
+        if !keep {
+            handle.forget_event_at(instance);
+            removed.insert(instance.clone());
+        }
+    }
+    for instance in workers.keys().cloned().collect::<Vec<_>>() {
+        let keep = routes
+            .owned
+            .get(&instance)
+            .zip(next.owned.get(&instance))
+            .is_some_and(|(old, current)| same_identity(old, current));
+        if !keep {
+            removed.insert(instance);
+        }
+    }
+    for instance in removed {
+        retire_worker(&instance, workers, retired);
+        let outcome = if next.foreign.contains(&instance) {
+            "foreign_org"
+        } else {
+            "stale_route"
+        };
+        tracing::debug!(
+            target: "poph_server::evolution",
+            instance = %drop_label(&instance),
+            outcome,
+            "websocket route retired"
+        );
+    }
+    handle.publish_index(Arc::clone(&next), ticket);
+    *routes = next;
+}
+
+fn retire_worker(
+    instance: &str,
+    workers: &mut HashMap<String, Worker>,
+    retired: &mut Vec<JoinHandle<()>>,
+) {
+    if let Some(mut worker) = workers.remove(instance)
+        && let Some(join) = worker.take_handle()
+    {
+        join.abort();
+        retired.push(join);
+    }
+}
+
+fn reap_retired(retired: &mut Vec<JoinHandle<()>>) {
+    retired.retain(|handle| !handle.is_finished());
+}
+
+async fn shutdown_workers(
+    workers: &mut HashMap<String, Worker>,
+    retired: &mut Vec<JoinHandle<()>>,
+) {
+    let mut handles = Vec::new();
+    for (_, mut worker) in workers.drain() {
+        if let Some(join) = worker.take_handle() {
+            join.abort();
+            handles.push(join);
+        }
+    }
+    for join in retired.drain(..) {
+        join.abort();
+        handles.push(join);
+    }
+    for join in handles {
+        let _ = join.await;
     }
 }
 
 async fn dispatch_event(
     state: &ServerState,
     handle: &Arc<SupervisorHandle>,
-    routes: &mut HashMap<String, EvolutionChannel>,
-    workers: &mut HashMap<String, mpsc::Sender<Job>>,
+    routes: &mut Arc<Index>,
+    workers: &mut HashMap<String, Worker>,
+    retired: &mut Vec<JoinHandle<()>>,
     event: SocketEvent,
 ) {
     match event {
@@ -142,112 +412,251 @@ async fn dispatch_event(
             let Some(instance) = payload_instance(&payload) else {
                 tracing::debug!(
                     target: "poph_server::evolution",
-                    event = %name,
+                    event = %drop_label(&name),
                     outcome = "missing_instance",
                     "websocket event dropped"
                 );
                 return;
             };
-            let Some(channel) = routes.get(&instance).cloned() else {
-                tracing::debug!(
-                    target: "poph_server::evolution",
-                    instance = %instance,
-                    event = %name,
-                    outcome = "unknown_instance",
-                    "websocket event dropped"
-                );
-                return;
+            let channel = match routes.owned.get(&instance) {
+                Some(channel) => channel.clone(),
+                None => {
+                    refresh_routes(state, handle, routes, workers, retired);
+                    match routes.owned.get(&instance) {
+                        Some(channel) => channel.clone(),
+                        None => {
+                            let outcome = if routes.foreign.contains(&instance) {
+                                "foreign_org"
+                            } else {
+                                "unknown_instance"
+                            };
+                            tracing::debug!(
+                                target: "poph_server::evolution",
+                                instance = %drop_label(&instance),
+                                event = %drop_label(&name),
+                                outcome,
+                                "websocket event dropped"
+                            );
+                            return;
+                        }
+                    }
+                }
             };
-            let mut channel = channel;
-            channel.attachment_limit = state.media_limit();
-            let event_time = event_timestamp_ms(&payload).unwrap_or_else(now_ms);
             let job = Job {
-                channel,
-                event_name: name,
+                org: channel.org,
+                integration: channel.integration,
+                event_name: name.clone(),
+                event_time: event_timestamp_ms(&payload).unwrap_or_else(now_ms),
                 payload,
-                event_time,
             };
-            let sender = ensure_worker(state, handle, workers, &instance);
-            let job = match sender.send(job).await {
-                Ok(()) => return,
-                Err(error) => error.0,
-            };
-            workers.remove(&instance);
-            let sender = ensure_worker(state, handle, workers, &instance);
-            let _ = sender.send(job).await;
+            enqueue_job(state, handle, workers, retired, &instance, &name, job);
         }
     }
+}
+
+fn enqueue_job(
+    state: &ServerState,
+    handle: &Arc<SupervisorHandle>,
+    workers: &mut HashMap<String, Worker>,
+    retired: &mut Vec<JoinHandle<()>>,
+    instance: &str,
+    event_name: &str,
+    job: Job,
+) {
+    let (sender, overflow) = ensure_worker(state, handle, workers, instance);
+    match sender.try_send(job) {
+        Ok(()) => {}
+        Err(mpsc::error::TrySendError::Full(_)) => {
+            overflow_warning(instance, event_name, &overflow)
+        }
+        Err(mpsc::error::TrySendError::Closed(job)) => {
+            if let Some(mut worker) = workers.remove(instance)
+                && let Some(join) = worker.take_handle()
+            {
+                join.abort();
+                retired.push(join);
+            }
+            let (sender, overflow) = ensure_worker(state, handle, workers, instance);
+            match sender.try_send(job) {
+                Ok(()) => {}
+                Err(mpsc::error::TrySendError::Full(_)) => {
+                    overflow_warning(instance, event_name, &overflow)
+                }
+                Err(mpsc::error::TrySendError::Closed(_)) => {
+                    tracing::warn!(
+                        target: "poph_server::evolution",
+                        instance = %drop_label(instance),
+                        event = %drop_label(event_name),
+                        outcome = "worker_closed",
+                        "websocket event dropped because the worker closed"
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn overflow_warning(instance: &str, event_name: &str, overflow: &Arc<AtomicBool>) {
+    overflow.store(true, Ordering::SeqCst);
+    tracing::warn!(
+        target: "poph_server::evolution",
+        instance = %drop_label(instance),
+        event = %drop_label(event_name),
+        outcome = "queue_full",
+        "websocket event overflowed the instance queue and is left for catch-up"
+    );
 }
 
 fn ensure_worker(
     state: &ServerState,
     handle: &Arc<SupervisorHandle>,
-    workers: &mut HashMap<String, mpsc::Sender<Job>>,
+    workers: &mut HashMap<String, Worker>,
     instance: &str,
-) -> mpsc::Sender<Job> {
+) -> (mpsc::Sender<Job>, Arc<AtomicBool>) {
     if let Some(existing) = workers.get(instance) {
-        return existing.clone();
+        return (existing.sender.clone(), Arc::clone(&existing.overflow));
     }
     let (sender, receiver) = mpsc::channel(PER_INSTANCE_QUEUE);
+    let overflow = Arc::new(AtomicBool::new(false));
     let worker_state = state.clone();
     let worker_handle = Arc::clone(handle);
-    tokio::spawn(async move { worker(worker_state, worker_handle, receiver).await });
-    workers.insert(instance.to_owned(), sender.clone());
-    sender
+    let worker_instance = instance.to_owned();
+    let worker_overflow = Arc::clone(&overflow);
+    let join = tokio::spawn(async move {
+        worker(
+            worker_state,
+            worker_handle,
+            worker_instance,
+            receiver,
+            worker_overflow,
+        )
+        .await
+    });
+    workers.insert(
+        instance.to_owned(),
+        Worker {
+            sender: sender.clone(),
+            overflow: Arc::clone(&overflow),
+            handle: Some(join),
+        },
+    );
+    (sender, overflow)
 }
 
-async fn worker(state: ServerState, handle: Arc<SupervisorHandle>, mut jobs: mpsc::Receiver<Job>) {
+async fn worker(
+    state: ServerState,
+    handle: Arc<SupervisorHandle>,
+    instance: String,
+    mut jobs: mpsc::Receiver<Job>,
+    overflow: Arc<AtomicBool>,
+) {
     while let Some(job) = jobs.recv().await {
+        handle.wait_refresh_settled().await;
+        if !handle.is_active() {
+            break;
+        }
+        let Some(mut channel) = handle.current_route(&instance) else {
+            let outcome = if handle.is_foreign(&instance) {
+                "foreign_org"
+            } else {
+                "stale_route"
+            };
+            tracing::debug!(
+                target: "poph_server::evolution",
+                instance = %drop_label(&instance),
+                outcome,
+                "stale websocket event dropped"
+            );
+            if overflow.swap(false, Ordering::SeqCst) {
+                on_ready(&state, None).await;
+            }
+            continue;
+        };
+        if channel.org != job.org || channel.integration != job.integration {
+            tracing::debug!(
+                target: "poph_server::evolution",
+                instance = %drop_label(&instance),
+                outcome = "stale_route",
+                "stale websocket event dropped"
+            );
+            if overflow.swap(false, Ordering::SeqCst) {
+                on_ready(&state, None).await;
+            }
+            continue;
+        }
+        let owner = state
+            .whatsapp_resolver()
+            .current_owner(&instance)
+            .ok()
+            .flatten();
+        let expected = InstanceOwner {
+            org: job.org,
+            integration: job.integration,
+        };
+        let owned = state.cluster().owns_org(&job.org.to_string());
+        if !owned || owner != Some(expected) {
+            let outcome = if owned { "stale_route" } else { "foreign_org" };
+            tracing::debug!(
+                target: "poph_server::evolution",
+                instance = %drop_label(&instance),
+                outcome,
+                "stale websocket event dropped"
+            );
+            if overflow.swap(false, Ordering::SeqCst) {
+                on_ready(&state, None).await;
+            }
+            continue;
+        }
+        channel.attachment_limit = state.media_limit();
         let payload = normalized_payload(&job.payload, &job.event_name);
         let open = is_connection_open(&job.event_name, &payload);
-        let channel = job.channel;
-        let instance = channel.instance.clone();
         let processed =
             process_event(&state, channel.clone(), &payload, EventSource::Websocket).await;
         match &processed {
-            Ok(_) => {}
+            Ok(value) => {
+                if open {
+                    on_ready(&state, Some(&channel)).await;
+                }
+                if !ignored_response(value) {
+                    handle.record_event_at(&instance, job.event_time);
+                }
+            }
             Err(error) => {
                 tracing::warn!(
                     target: "poph_server::evolution",
-                    instance = %instance,
+                    instance = %drop_label(&instance),
                     code = error.code(),
                     status = error.status().as_u16(),
                     "websocket event processing failed"
                 );
+                if open {
+                    on_ready(&state, Some(&channel)).await;
+                }
             }
         }
-        if open {
+        if overflow.swap(false, Ordering::SeqCst) {
             on_ready(&state, Some(&channel)).await;
-        }
-        if processed.is_ok() {
-            handle.record_event_at(&instance, job.event_time);
         }
     }
 }
 
 pub(crate) async fn on_ready(_state: &ServerState, _channel: Option<&EvolutionChannel>) {}
 
-fn build_index(state: &ServerState) -> HashMap<String, EvolutionChannel> {
+fn build_index(state: &ServerState) -> Index {
     let cluster = state.cluster();
-    let local = cluster
-        .declares_cluster()
-        .then(|| cluster.config.instance_id.trim().to_owned());
-    let mut routes = HashMap::new();
+    let mut index = Index::default();
     for channel in state.whatsapp_resolver().all() {
-        if let Some(local) = local.as_deref() {
-            let org = channel.org.to_string();
-            let destination = cluster
-                .config
-                .org_instance(&org)
-                .map(str::trim)
-                .unwrap_or(local);
-            if destination != local {
-                continue;
-            }
+        if cluster.owns_org(&channel.org.to_string()) {
+            index.owned.insert(channel.instance.clone(), channel);
+        } else {
+            index.foreign.insert(channel.instance.clone());
         }
-        routes.insert(channel.instance.clone(), channel);
     }
-    routes
+    index
+}
+
+fn same_identity(left: &EvolutionChannel, right: &EvolutionChannel) -> bool {
+    left.org == right.org && left.integration == right.integration
 }
 
 fn payload_instance(payload: &Value) -> Option<String> {
@@ -257,6 +666,20 @@ fn payload_instance(payload: &Value) -> Option<String> {
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
+}
+
+fn drop_label(value: &str) -> String {
+    let trimmed = value.trim();
+    let valid = !trimmed.is_empty()
+        && trimmed.len() <= LABEL_LIMIT
+        && trimmed.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.')
+        });
+    if valid {
+        trimmed.to_owned()
+    } else {
+        "<invalid>".to_owned()
+    }
 }
 
 fn normalized_payload(payload: &Value, event_name: &str) -> Value {
@@ -272,6 +695,10 @@ fn normalized_payload(payload: &Value, event_name: &str) -> Value {
         object.insert("event".to_owned(), Value::String(event_name.to_owned()));
     }
     Value::Object(object)
+}
+
+fn ignored_response(value: &Value) -> bool {
+    matches!(value.get("effect").and_then(Value::as_str), Some("none"))
 }
 
 fn is_connection_open(event_name: &str, payload: &Value) -> bool {

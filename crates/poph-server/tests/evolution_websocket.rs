@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -97,6 +97,7 @@ struct Handshake {
 
 enum SocketCommand {
     Emit { name: String, payload: Value },
+    Ping,
     Drop,
 }
 
@@ -109,8 +110,10 @@ struct DownloadGate {
 struct FakeData {
     key: String,
     webhook_calls: Vec<(String, Value)>,
-    connection_state_calls: usize,
-    fetch_instances_calls: usize,
+    connection_state_calls: Vec<String>,
+    fetch_instances: Vec<String>,
+    open_instances: HashSet<String>,
+    client_frames: Vec<String>,
     handshakes: Vec<Handshake>,
     connections: usize,
     handshaked: usize,
@@ -127,8 +130,10 @@ impl FakeData {
         Self {
             key: key.to_owned(),
             webhook_calls: Vec::new(),
-            connection_state_calls: 0,
-            fetch_instances_calls: 0,
+            connection_state_calls: Vec::new(),
+            fetch_instances: Vec::new(),
+            open_instances: HashSet::new(),
+            client_frames: Vec::new(),
             handshakes: Vec::new(),
             connections: 0,
             handshaked: 0,
@@ -178,6 +183,23 @@ impl FakeEvolution {
             });
         });
         (entered, release)
+    }
+
+    fn set_open(&self, instance: &str) {
+        self.with(|data| {
+            data.open_instances.insert(instance.to_owned());
+        });
+    }
+
+    fn ping(&self) {
+        let sender = self
+            .read(|data| data.sockets.last().cloned())
+            .expect("websocket connection");
+        sender.send(SocketCommand::Ping).expect("ping command");
+    }
+
+    fn client_frames(&self) -> Vec<String> {
+        self.read(|data| data.client_frames.clone())
     }
 
     fn emit(&self, name: &str, payload: Value) {
@@ -242,6 +264,7 @@ async fn run_socket(
             message = stream.next() => match message {
                 Some(Ok(WsMessage::Text(text))) => {
                     let text = text.to_string();
+                    fake.with(|data| data.client_frames.push(text.clone()));
                     if !connected && text == "40" {
                         connected = true;
                         fake.with(|data| data.handshaked += 1);
@@ -264,6 +287,11 @@ async fn run_socket(
                         serde_json::to_string(&json!([name, payload])).expect("event frame")
                     );
                     if sink.send(WsMessage::Text(frame.into())).await.is_err() {
+                        break;
+                    }
+                }
+                Some(SocketCommand::Ping) => {
+                    if sink.send(WsMessage::Text("2".into())).await.is_err() {
                         break;
                     }
                 }
@@ -338,10 +366,17 @@ async fn connection_state(
             Json(json!({"message": "Unauthorized"})),
         );
     }
-    fake.with(|data| data.connection_state_calls += 1);
+    let state = fake.with(|data| {
+        data.connection_state_calls.push(instance.clone());
+        if data.open_instances.contains(&instance) {
+            "open"
+        } else {
+            "close"
+        }
+    });
     (
         StatusCode::OK,
-        Json(json!({"instance": {"instanceName": instance, "state": "close"}})),
+        Json(json!({"instance": {"instanceName": instance, "state": state}})),
     )
 }
 
@@ -356,11 +391,11 @@ async fn fetch_instances(
             Json(json!({"message": "Unauthorized"})),
         );
     }
-    fake.with(|data| data.fetch_instances_calls += 1);
     let name = query
         .get("instanceName")
         .cloned()
         .unwrap_or_else(|| "store-a".to_owned());
+    fake.with(|data| data.fetch_instances.push(name.clone()));
     (
         StatusCode::OK,
         Json(json!([{
@@ -553,6 +588,14 @@ struct Scenario {
     state: ServerState,
     llm: Option<Arc<FakeProvider>>,
     disable: Option<oneshot::Sender<()>>,
+    finished: Option<oneshot::Receiver<()>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ClusterFixture {
+    None,
+    LocalOwned,
+    RemoteOwned,
 }
 
 async fn build(
@@ -560,7 +603,7 @@ async fn build(
     mode: EvolutionInbound,
     instances: &[(&str, &str)],
     webhook_base_url: Option<&str>,
-    cluster: bool,
+    cluster: ClusterFixture,
     scripts: Option<Vec<Script>>,
 ) -> Scenario {
     let logs = captured_logs();
@@ -679,10 +722,17 @@ async fn build(
         .expect("server state")
         .with_evolution_channels(channels)
         .with_evolution_runtime(runtime);
-    if cluster {
+    if cluster != ClusterFixture::None {
         let mut orgs = BTreeMap::new();
-        for member in members.iter().skip(1) {
-            orgs.insert(member.org.to_string(), "node-b".to_owned());
+        for (index, member) in members.iter().enumerate() {
+            let foreign = match cluster {
+                ClusterFixture::None => false,
+                ClusterFixture::LocalOwned => index > 0,
+                ClusterFixture::RemoteOwned => true,
+            };
+            if foreign {
+                orgs.insert(member.org.to_string(), "node-b".to_owned());
+            }
         }
         state = state.with_cluster(LiveCluster {
             path: folder.join("cluster.toml"),
@@ -716,11 +766,13 @@ async fn build(
         .expect("ephemeral port");
     let address = listener.local_addr().expect("local address");
     let (disable, signal) = oneshot::channel();
+    let (finished_tx, finished) = oneshot::channel();
     tokio::spawn(async move {
         let _ = poph_server::serve_at(listener, state, async {
             let _ = signal.await;
         })
         .await;
+        let _ = finished_tx.send(());
     });
     let scenario = Scenario {
         base: format!("http://{address}"),
@@ -737,6 +789,7 @@ async fn build(
         state: state_view,
         llm,
         disable: Some(disable),
+        finished: Some(finished),
     };
     scenario.wait_until_up().await;
     scenario
@@ -766,6 +819,29 @@ impl Scenario {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         panic!("server did not start");
+    }
+
+    async fn wait_reconciled(&self) {
+        wait_for("startup inbound reconciliation", || {
+            self.state.inbound_reconciled()
+        })
+        .await;
+    }
+
+    async fn shutdown(&mut self) {
+        if let Some(disable) = self.disable.take() {
+            let _ = disable.send(());
+        }
+        if let Some(finished) = self.finished.take() {
+            tokio::time::timeout(Duration::from_secs(10), finished)
+                .await
+                .expect("serve_at finished")
+                .expect("serve_at completion");
+        }
+    }
+
+    fn has_log(&self, predicate: impl Fn(&str) -> bool) -> bool {
+        self.log_lines().iter().any(|line| predicate(line))
     }
 
     fn member(&self, index: usize) -> &Member {
@@ -868,6 +944,13 @@ impl Scenario {
         self.llm.as_ref().map_or(0, |llm| llm.received().len())
     }
 
+    fn turns_count(&self) -> i64 {
+        rusqlite::Connection::open(self.store.harness_path())
+            .expect("opens the database")
+            .query_row("SELECT COUNT(*) FROM turns", [], |row| row.get(0))
+            .expect("counts turns")
+    }
+
     async fn webhook(&self, member: &Member, body: &Value) -> (StatusCode, Value) {
         let response = self
             .client
@@ -962,6 +1045,135 @@ fn log_has_field(line: &str, key: &str, value: &str) -> bool {
     line.contains(&format!("{key}={value}")) || line.contains(&format!("{key}=\"{value}\""))
 }
 
+fn recorded_log(scenario: &Scenario, instance: &str, source: &str, status: &str) -> Option<usize> {
+    let lines = scenario.log_lines();
+    lines.iter().position(|line| {
+        line.contains("WhatsApp message recorded")
+            && log_has_field(line, "instance", instance)
+            && log_has_field(line, "source", source)
+            && log_has_field(line, "status", status)
+    })
+}
+
+fn dropped_log(scenario: &Scenario, instance: &str, outcome: &str) -> bool {
+    scenario.log_lines().iter().any(|line| {
+        (line.contains("websocket event dropped")
+            || line.contains("stale websocket event dropped")
+            || line.contains("websocket route retired"))
+            && log_has_field(line, "instance", instance)
+            && log_has_field(line, "outcome", outcome)
+    })
+}
+
+fn create_metadata_integration(
+    store: &Store,
+    label: &str,
+    instance: Option<&str>,
+) -> (OrgId, AgentId, IntegrationId) {
+    let org = store
+        .orgs()
+        .create(NewOrg {
+            name: format!("Org {label}"),
+            slug: format!("org-{label}"),
+            config_json: String::new(),
+        })
+        .expect("creates the org")
+        .id;
+    let agent = store
+        .agents()
+        .create(
+            org,
+            NewAgent {
+                name: format!("Attendant {label}"),
+                slug: format!("attendant-{label}"),
+                model: "gemini-3.8-flash-tiered".to_owned(),
+                ..Default::default()
+            },
+        )
+        .expect("creates the agent")
+        .id;
+    let created = match instance {
+        Some(name) => store.create_integration_with_config(
+            org,
+            agent,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({"evolution_instance_name": name}),
+            None,
+        ),
+        None => store.create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned()),
+    };
+    let integration: IntegrationId = created
+        .expect("creates the integration")
+        .id
+        .parse()
+        .expect("integration id");
+    (org, agent, integration)
+}
+
+fn write_cluster_file(scenario: &Scenario, org: OrgId, owner: Option<&str>) {
+    let mut orgs = BTreeMap::new();
+    if let Some(owner) = owner {
+        orgs.insert(org.to_string(), owner.to_owned());
+    }
+    let config = ClusterConfig {
+        instance_id: "node-a".to_owned(),
+        default_instance: Some("node-a".to_owned()),
+        instances: vec![
+            ClusterInstance {
+                id: "node-a".to_owned(),
+                url: "http://127.0.0.1:1".to_owned(),
+            },
+            ClusterInstance {
+                id: "node-b".to_owned(),
+                url: "http://127.0.0.1:2".to_owned(),
+            },
+        ],
+        orgs,
+    };
+    fs::write(
+        scenario.folder.join("cluster.toml"),
+        toml::to_string(&config).expect("cluster toml"),
+    )
+    .expect("writes the cluster file");
+}
+
+async fn rename_integration_via_api(
+    scenario: &Scenario,
+    org: OrgId,
+    agent: AgentId,
+    integration: IntegrationId,
+    from: &str,
+    to: &str,
+) {
+    scenario
+        .store
+        .set_integration_connection_state_for_instance(org, integration, None, from, "disconnected")
+        .expect("marks the integration disconnected");
+    let version = scenario
+        .store
+        .get_integration(org, agent, integration)
+        .expect("integration")
+        .version;
+    let response = scenario
+        .client
+        .patch(format!(
+            "{}/admin/v1/orgs/{}/agents/{}/integrations/{}",
+            scenario.base, org, agent, integration
+        ))
+        .bearer_auth(TOKEN_GLOBAL)
+        .header("If-Match", version.to_string())
+        .json(&json!({"config_json": {"evolution_instance_name": to}}))
+        .send()
+        .await
+        .expect("rename request");
+    let status = response.status();
+    let raw = response.text().await.unwrap_or_default();
+    let body: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+    assert_eq!(status, StatusCode::OK, "{raw}");
+    assert_eq!(body["configuration"]["evolution_instance_name"], to);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn websocket_message_queues_turn_like_webhook() {
     let ws = build(
@@ -969,7 +1181,7 @@ async fn websocket_message_queues_turn_like_webhook() {
         EvolutionInbound::Websocket,
         &[("a", "store-a")],
         None,
-        false,
+        ClusterFixture::None,
         Some(vec![response(REPLY)]),
     )
     .await;
@@ -978,7 +1190,7 @@ async fn websocket_message_queues_turn_like_webhook() {
         EvolutionInbound::Webhook,
         &[("a", "store-a")],
         Some("http://harness.test"),
-        false,
+        ClusterFixture::None,
         Some(vec![response(REPLY)]),
     )
     .await;
@@ -1048,7 +1260,7 @@ async fn duplicate_event_over_websocket_and_webhook_records_one_inbox_row() {
         EvolutionInbound::Websocket,
         &[("a", "store-dup")],
         None,
-        false,
+        ClusterFixture::None,
         None,
     )
     .await;
@@ -1065,25 +1277,21 @@ async fn duplicate_event_over_websocket_and_webhook_records_one_inbox_row() {
     assert_eq!(scenario.inbox_rows(), 1, "one inbox row after both paths");
     assert_eq!(scenario.external_ids(), vec!["MSG-DUP-1".to_owned()]);
 
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    wait_for("ordered duplicate logs", || {
+        matches!(
+            (
+                recorded_log(&scenario, "store-dup", "websocket", "new"),
+                recorded_log(&scenario, "store-dup", "webhook", "duplicate"),
+            ),
+            (Some(first), Some(second)) if first < second
+        )
+    })
+    .await;
     let lines: Vec<String> = scenario
         .log_lines()
         .into_iter()
         .filter(|line| line.contains("WhatsApp message recorded") && line.contains("store-dup"))
         .collect();
-    assert!(
-        lines
-            .iter()
-            .any(|line| log_has_field(line, "source", "websocket")
-                && log_has_field(line, "status", "new")),
-        "missing websocket new log: {lines:?}"
-    );
-    assert!(
-        lines
-            .iter()
-            .any(|line| log_has_field(line, "status", "duplicate")),
-        "missing duplicate log: {lines:?}"
-    );
     println!("websocket duplicate demo:\n{}", lines.join("\n"));
 }
 
@@ -1094,11 +1302,12 @@ async fn connection_update_open_marks_connected_and_syncs_owner_phone() {
         EvolutionInbound::Websocket,
         &[("a", "store-a")],
         None,
-        false,
+        ClusterFixture::None,
         None,
     )
     .await;
     scenario.wait_connected(1).await;
+    scenario.wait_reconciled().await;
     let member = scenario.member(0).clone();
     scenario
         .evo
@@ -1108,10 +1317,78 @@ async fn connection_update_open_marks_connected_and_syncs_owner_phone() {
             && scenario.integration_phone(&member).as_deref() == Some(OWNER_PHONE)
     })
     .await;
-    assert!(
-        scenario.evo.read(|data| data.fetch_instances_calls) >= 1,
-        "owner phone sync must call fetchInstances"
+    assert_eq!(
+        scenario.evo.read(|data| data.fetch_instances.clone()),
+        vec!["store-a".to_owned()],
+        "owner phone sync must call fetchInstances once for this instance"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cluster_reconciliation_only_touches_owned_instances() {
+    let scenario = build(
+        "cluster-reconcile",
+        EvolutionInbound::Websocket,
+        &[("a", "cluster-owned"), ("b", "cluster-foreign")],
+        None,
+        ClusterFixture::LocalOwned,
+        None,
+    )
+    .await;
+    scenario.wait_reconciled().await;
+    let owned = scenario.member(0).clone();
+    let foreign = scenario.member(1).clone();
+    let startup_calls = scenario.evo.read(|data| data.webhook_calls.clone());
+    assert_eq!(
+        startup_calls.len(),
+        1,
+        "only the owned instance is reconciled: {startup_calls:?}"
+    );
+    assert_eq!(startup_calls[0].0, "cluster-owned");
+    assert_eq!(
+        startup_calls[0].1,
+        json!({"webhook": {"enabled": false, "url": "", "events": []}})
+    );
+    assert_eq!(
+        scenario
+            .evo
+            .read(|data| data.connection_state_calls.clone()),
+        vec!["cluster-owned".to_owned()]
+    );
+    assert!(scenario.evo.read(|data| data.fetch_instances.is_empty()));
+
+    scenario.evo.with(|data| {
+        data.webhook_calls.clear();
+        data.connection_state_calls.clear();
+        data.fetch_instances.clear();
+    });
+    scenario.evo.set_open("cluster-owned");
+    scenario.evo.set_open("cluster-foreign");
+    let summary =
+        poph_server::evolution::reconcile_inbound(&scenario.state, EvolutionInbound::Websocket)
+            .await;
+    assert_eq!(summary.disabled, 1);
+    assert_eq!(summary.failed, 0);
+    let calls = scenario.evo.read(|data| data.webhook_calls.clone());
+    assert_eq!(calls.len(), 1, "only owned webhook disabled: {calls:?}");
+    assert_eq!(calls[0].0, "cluster-owned");
+    assert_eq!(
+        scenario
+            .evo
+            .read(|data| data.connection_state_calls.clone()),
+        vec!["cluster-owned".to_owned()],
+        "only the owned instance is queried"
+    );
+    assert_eq!(
+        scenario.evo.read(|data| data.fetch_instances.clone()),
+        vec!["cluster-owned".to_owned()],
+        "only the owned instance syncs the owner phone"
+    );
+    assert_eq!(
+        scenario.integration_phone(&owned).as_deref(),
+        Some(OWNER_PHONE)
+    );
+    assert_eq!(scenario.integration_phone(&foreign), None);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1119,26 +1396,27 @@ async fn unknown_instance_and_other_node_org_are_dropped_without_rows() {
     let scenario = build(
         "cluster-filter",
         EvolutionInbound::Websocket,
-        &[("a", "store-a"), ("b", "store-b")],
+        &[("a", "cluster-a"), ("b", "cluster-b")],
         None,
-        true,
+        ClusterFixture::LocalOwned,
         None,
     )
     .await;
     scenario.wait_connected(1).await;
+    scenario.wait_reconciled().await;
     let owned = scenario.member(0).clone();
     let foreign = scenario.member(1).clone();
     scenario.evo.emit(
         "messages.upsert",
-        message_event("ghost", "MSG-GHOST-1", "ghost text"),
+        message_event("ghost-cluster", "MSG-GHOST-1", "ghost text"),
     );
     scenario.evo.emit(
         "messages.upsert",
-        message_event("store-b", "MSG-FOREIGN-1", "foreign text"),
+        message_event("cluster-b", "MSG-FOREIGN-1", "foreign text"),
     );
     scenario.evo.emit(
         "messages.upsert",
-        message_event("store-a", "MSG-OWNED-1", "owned text"),
+        message_event("cluster-a", "MSG-OWNED-1", "owned text"),
     );
     wait_for("owned inbox row", || scenario.inbox_rows() == 1).await;
     wait_for("owned pending row", || scenario.pending(owned.org) == 1).await;
@@ -1149,16 +1427,20 @@ async fn unknown_instance_and_other_node_org_are_dropped_without_rows() {
     );
     assert_eq!(scenario.pending(foreign.org), 0);
     assert_eq!(scenario.conversation_count(foreign.org), 0);
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    let lines = scenario.log_lines();
+    wait_for("drop reason logs", || {
+        dropped_log(&scenario, "ghost-cluster", "unknown_instance")
+            && dropped_log(&scenario, "cluster-b", "foreign_org")
+    })
+    .await;
     assert!(
-        lines.iter().any(|line| line.contains("unknown_instance")),
-        "unknown instance must be logged at debug"
+        !scenario.has_log(|line| {
+            line.contains("websocket event processing failed")
+                && (line.contains("ghost-cluster") || line.contains("cluster-b"))
+        }),
+        "dropped events must not produce processing errors"
     );
     assert!(
-        !lines
-            .iter()
-            .any(|line| line.contains("ghost text") || line.contains("foreign text")),
+        !scenario.has_log(|line| line.contains("ghost text") || line.contains("foreign text")),
         "dropped events must not log payload text"
     );
 }
@@ -1168,20 +1450,17 @@ async fn startup_disables_webhooks_in_websocket_mode() {
     let scenario = build(
         "startup-ws",
         EvolutionInbound::Websocket,
-        &[("a", "store-a"), ("b", "store-b")],
+        &[("a", "startup-a"), ("b", "startup-b")],
         Some("http://ignored.example.test"),
-        false,
+        ClusterFixture::None,
         None,
     )
     .await;
-    wait_for("webhook disable calls", || {
-        scenario.evo.read(|data| data.webhook_calls.len()) >= 2
-    })
-    .await;
+    scenario.wait_reconciled().await;
     let calls = scenario.evo.read(|data| data.webhook_calls.clone());
     let mut names: Vec<String> = calls.iter().map(|(name, _)| name.clone()).collect();
     names.sort();
-    assert_eq!(names, vec!["store-a".to_owned(), "store-b".to_owned()]);
+    assert_eq!(names, vec!["startup-a".to_owned(), "startup-b".to_owned()]);
     for (_, body) in &calls {
         assert_eq!(
             body,
@@ -1209,27 +1488,24 @@ async fn startup_registers_webhook_and_never_opens_websocket_in_webhook_mode() {
     let scenario = build(
         "startup-hook",
         EvolutionInbound::Webhook,
-        &[("a", "store-a")],
+        &[("a", "hook-start")],
         Some("http://harness.test"),
-        false,
+        ClusterFixture::None,
         None,
     )
     .await;
-    wait_for("webhook registration call", || {
-        scenario.evo.read(|data| data.webhook_calls.len()) >= 1
-    })
-    .await;
+    scenario.wait_reconciled().await;
     let member = scenario.member(0).clone();
     let calls = scenario.evo.read(|data| data.webhook_calls.clone());
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].0, "store-a");
+    assert_eq!(calls[0].0, "hook-start");
     assert_eq!(
         calls[0].1,
         json!({
             "webhook": {
                 "enabled": true,
                 "url": format!(
-                    "http://harness.test/webhook/evolution/{}/store-a",
+                    "http://harness.test/webhook/evolution/{}/hook-start",
                     member.org
                 ),
                 "byEvents": false,
@@ -1239,7 +1515,10 @@ async fn startup_registers_webhook_and_never_opens_websocket_in_webhook_mode() {
             }
         })
     );
-    tokio::time::sleep(Duration::from_millis(250)).await;
+    assert!(
+        !scenario.state.evolution_socket_active(),
+        "webhook mode must not start the websocket supervisor"
+    );
     assert_eq!(
         scenario.evo.read(|data| data.connections),
         0,
@@ -1255,11 +1534,12 @@ async fn connect_route_in_websocket_mode_wakes_supervisor_for_new_instance() {
         EvolutionInbound::Websocket,
         &[],
         None,
-        false,
+        ClusterFixture::None,
         None,
     )
     .await;
     scenario.wait_connected(1).await;
+    scenario.wait_reconciled().await;
 
     let org = scenario
         .store
@@ -1325,16 +1605,10 @@ async fn connect_route_in_websocket_mode_wakes_supervisor_for_new_instance() {
         json!({"webhook": {"enabled": false, "url": "", "events": []}})
     );
 
-    for _ in 0..50 {
-        scenario.evo.emit(
-            "messages.upsert",
-            message_event(&derived, "MSG-NEW-1", "new instance message"),
-        );
-        if scenario.inbox_rows() == 1 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    scenario.evo.emit(
+        "messages.upsert",
+        message_event(&derived, "MSG-NEW-1", "new instance message"),
+    );
     wait_for("new instance event ingested", || scenario.inbox_rows() == 1).await;
     assert_eq!(scenario.pending(org), 1);
     assert_eq!(scenario.external_ids(), vec!["MSG-NEW-1".to_owned()]);
@@ -1357,7 +1631,7 @@ async fn dropped_socket_reconnects_and_keeps_ingesting() {
         EvolutionInbound::Websocket,
         &[("a", "store-a")],
         None,
-        false,
+        ClusterFixture::None,
         None,
     )
     .await;
@@ -1400,7 +1674,7 @@ async fn slow_attachment_on_one_instance_does_not_delay_another() {
         EvolutionInbound::Websocket,
         &[("a", "store-a"), ("b", "store-b")],
         None,
-        false,
+        ClusterFixture::None,
         None,
     )
     .await;
@@ -1441,4 +1715,449 @@ async fn slow_attachment_on_one_instance_does_not_delay_another() {
         scenario.external_ids(),
         vec!["MSG-FAST-1".to_owned(), "MSG-SLOW-IMG".to_owned()]
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn connect_route_already_open_in_websocket_mode_disables_webhook_and_refreshes_index() {
+    let scenario = build(
+        "connect-open",
+        EvolutionInbound::Websocket,
+        &[],
+        None,
+        ClusterFixture::None,
+        None,
+    )
+    .await;
+    scenario.wait_connected(1).await;
+    scenario.wait_reconciled().await;
+    let (org, agent, integration) =
+        create_metadata_integration(&scenario.store, "connect-open-meta", None);
+    let derived = effective_instance_name(&json!({}), None, integration);
+    scenario.evo.set_open(&derived);
+    let version = scenario
+        .store
+        .get_integration(org, agent, integration)
+        .expect("integration")
+        .version;
+    let response = scenario
+        .client
+        .post(format!(
+            "{}/admin/v1/orgs/{}/agents/{}/integrations/{}/whatsapp/qrcode",
+            scenario.base, org, agent, integration
+        ))
+        .bearer_auth(TOKEN_GLOBAL)
+        .header("If-Match", version.to_string())
+        .json(&json!({}))
+        .send()
+        .await
+        .expect("qrcode request");
+    let status = response.status();
+    let raw = response.text().await.unwrap_or_default();
+    let body: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+    assert_eq!(status, StatusCode::OK, "{raw}");
+    assert_eq!(body["state"], "open");
+    assert_eq!(body["connection_state"], "connected");
+    assert_eq!(body["inbound"], "ready");
+    let disables: Vec<(String, Value)> = scenario
+        .evo
+        .read(|data| data.webhook_calls.clone())
+        .into_iter()
+        .filter(|(name, _)| name == &derived)
+        .collect();
+    assert_eq!(disables.len(), 1, "webhook disabled for the open instance");
+    assert_eq!(
+        disables[0].1,
+        json!({"webhook": {"enabled": false, "url": "", "events": []}})
+    );
+    assert!(
+        scenario
+            .evo
+            .read(|data| data.fetch_instances.contains(&derived)),
+        "owner phone sync queried the new instance"
+    );
+    scenario.evo.emit(
+        "messages.upsert",
+        message_event(&derived, "MSG-OPEN-1", "open instance message"),
+    );
+    wait_for("already-open instance event ingested", || {
+        scenario.inbox_rows() == 1
+    })
+    .await;
+    assert_eq!(scenario.pending(org), 1);
+    assert_eq!(scenario.external_ids(), vec!["MSG-OPEN-1".to_owned()]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn webhook_connect_open_branch_keeps_registration_untouched() {
+    let scenario = build(
+        "hook-open",
+        EvolutionInbound::Webhook,
+        &[("a", "hook-open-inst")],
+        Some("http://harness.test"),
+        ClusterFixture::None,
+        None,
+    )
+    .await;
+    scenario.wait_reconciled().await;
+    let member = scenario.member(0).clone();
+    scenario.evo.set_open(&member.instance);
+    let calls_before = scenario.evo.read(|data| data.webhook_calls.len());
+    assert_eq!(calls_before, 1);
+    let version = scenario
+        .store
+        .get_integration(member.org, member.agent, member.integration)
+        .expect("integration")
+        .version;
+    let response = scenario
+        .client
+        .post(format!(
+            "{}/admin/v1/orgs/{}/agents/{}/integrations/{}/whatsapp/qrcode",
+            scenario.base, member.org, member.agent, member.integration
+        ))
+        .bearer_auth(TOKEN_GLOBAL)
+        .header("If-Match", version.to_string())
+        .json(&json!({}))
+        .send()
+        .await
+        .expect("qrcode request");
+    let status = response.status();
+    let raw = response.text().await.unwrap_or_default();
+    let body: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+    assert_eq!(status, StatusCode::OK, "{raw}");
+    assert_eq!(body["state"], "open");
+    assert_eq!(body["connection_state"], "connected");
+    assert_eq!(body["phone"], OWNER_PHONE);
+    assert_eq!(body["inbound"], "ready");
+    assert_eq!(
+        scenario.evo.read(|data| data.webhook_calls.len()),
+        calls_before,
+        "webhook mode open branch does not register again"
+    );
+    assert_eq!(scenario.integration_state(&member), "connected");
+    assert!(!scenario.state.evolution_socket_active());
+    assert_eq!(scenario.evo.read(|data| data.connections), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn integration_rename_drops_old_instance_immediately_and_routes_new_name() {
+    let scenario = build(
+        "rename",
+        EvolutionInbound::Websocket,
+        &[],
+        None,
+        ClusterFixture::None,
+        None,
+    )
+    .await;
+    scenario.wait_connected(1).await;
+    scenario.wait_reconciled().await;
+    let (org, agent, integration) =
+        create_metadata_integration(&scenario.store, "rename-meta", Some("route-x"));
+    scenario.evo.emit(
+        "messages.upsert",
+        message_event("route-x", "MSG-X-1", "first"),
+    );
+    wait_for("first dynamic instance row", || scenario.inbox_rows() == 1).await;
+    assert_eq!(scenario.pending(org), 1);
+
+    rename_integration_via_api(&scenario, org, agent, integration, "route-x", "route-y").await;
+    scenario.evo.emit(
+        "messages.upsert",
+        message_event("route-x", "MSG-X-STALE", "stale"),
+    );
+    scenario.evo.emit(
+        "messages.upsert",
+        message_event("route-y", "MSG-Y-1", "new name"),
+    );
+    wait_for("renamed instance row ingested", || {
+        scenario.inbox_rows() == 2
+    })
+    .await;
+    let ids = scenario.external_ids();
+    assert_eq!(ids.len(), 2, "stale event must not write: {ids:?}");
+    assert!(ids.contains(&"MSG-X-1".to_owned()));
+    assert!(ids.contains(&"MSG-Y-1".to_owned()));
+    assert!(!ids.contains(&"MSG-X-STALE".to_owned()));
+    wait_for("old route drop reason", || {
+        dropped_log(&scenario, "route-x", "unknown_instance")
+            || dropped_log(&scenario, "route-x", "stale_route")
+    })
+    .await;
+    assert!(!scenario.has_log(|line| {
+        line.contains("websocket event processing failed") && line.contains("route-x")
+    }));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn renamed_integration_discards_queued_stale_job_after_gate() {
+    let scenario = build(
+        "rename-gate",
+        EvolutionInbound::Websocket,
+        &[],
+        None,
+        ClusterFixture::None,
+        None,
+    )
+    .await;
+    scenario.wait_connected(1).await;
+    scenario.wait_reconciled().await;
+    let (org_a, agent_a, integration_a) =
+        create_metadata_integration(&scenario.store, "rename-gate-a", Some("gate-x"));
+    let (org_b, _agent_b, _integration_b) =
+        create_metadata_integration(&scenario.store, "rename-gate-b", Some("gate-b"));
+    let (entered, release) = scenario.evo.gate_download("MSG-GATE-IMG");
+    scenario.evo.emit(
+        "messages.upsert",
+        image_event("gate-x", "MSG-GATE-IMG", "gated"),
+    );
+    tokio::time::timeout(Duration::from_secs(5), entered.notified())
+        .await
+        .expect("download started");
+    scenario.evo.emit(
+        "messages.upsert",
+        message_event("gate-x", "MSG-GATE-QUEUED", "queued behind gate"),
+    );
+    scenario.evo.emit(
+        "messages.upsert",
+        message_event("gate-b", "MSG-GATE-B", "marker"),
+    );
+    wait_for("marker instance row", || scenario.inbox_rows() == 1).await;
+    assert_eq!(scenario.pending(org_b), 1);
+
+    rename_integration_via_api(&scenario, org_a, agent_a, integration_a, "gate-x", "gate-y").await;
+    scenario.state.refresh_evolution_socket().await;
+    assert!(
+        dropped_log(&scenario, "gate-x", "stale_route"),
+        "old worker route must be retired with a reason"
+    );
+    release.notify_one();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(scenario.inbox_rows(), 1);
+    assert_eq!(scenario.external_ids(), vec!["MSG-GATE-B".to_owned()]);
+    assert_eq!(scenario.pending(org_a), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cluster_reload_drops_events_from_old_owner_immediately() {
+    let scenario = build(
+        "cluster-move-out",
+        EvolutionInbound::Websocket,
+        &[("a", "move-out")],
+        None,
+        ClusterFixture::LocalOwned,
+        None,
+    )
+    .await;
+    scenario.wait_connected(1).await;
+    scenario.wait_reconciled().await;
+    let member = scenario.member(0).clone();
+    scenario.evo.emit(
+        "messages.upsert",
+        message_event("move-out", "MSG-BEFORE", "before"),
+    );
+    wait_for("owned row before reload", || scenario.inbox_rows() == 1).await;
+    write_cluster_file(&scenario, member.org, Some("node-b"));
+    poph_server::cluster::reload(&scenario.state).expect("cluster reload");
+    scenario.evo.emit(
+        "messages.upsert",
+        message_event("move-out", "MSG-AFTER", "after"),
+    );
+    wait_for("foreign drop after reload", || {
+        dropped_log(&scenario, "move-out", "foreign_org")
+    })
+    .await;
+    assert_eq!(scenario.inbox_rows(), 1);
+    assert_eq!(scenario.external_ids(), vec!["MSG-BEFORE".to_owned()]);
+    assert_eq!(
+        scenario
+            .store
+            .get_integration(member.org, member.agent, member.integration)
+            .expect("integration")
+            .status,
+        "active"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cluster_reload_assigns_org_to_local_and_accepts_immediately() {
+    let scenario = build(
+        "cluster-move-in",
+        EvolutionInbound::Websocket,
+        &[("a", "move-in")],
+        None,
+        ClusterFixture::RemoteOwned,
+        None,
+    )
+    .await;
+    scenario.wait_connected(1).await;
+    scenario.wait_reconciled().await;
+    assert!(scenario.evo.read(|data| data.webhook_calls.is_empty()));
+    assert!(
+        scenario
+            .evo
+            .read(|data| data.connection_state_calls.is_empty())
+    );
+    let member = scenario.member(0).clone();
+    write_cluster_file(&scenario, member.org, None);
+    poph_server::cluster::reload(&scenario.state).expect("cluster reload");
+    scenario.evo.emit(
+        "messages.upsert",
+        message_event("move-in", "MSG-MOVE-IN", "new owner"),
+    );
+    wait_for("event accepted after becoming owned", || {
+        scenario.inbox_rows() == 1
+    })
+    .await;
+    assert_eq!(scenario.pending(member.org), 1);
+    assert_eq!(scenario.external_ids(), vec!["MSG-MOVE-IN".to_owned()]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn saturated_queue_does_not_block_other_instances_or_heartbeat() {
+    let mut scenario = build(
+        "saturation",
+        EvolutionInbound::Websocket,
+        &[("a", "sat-a"), ("b", "sat-b")],
+        None,
+        ClusterFixture::None,
+        None,
+    )
+    .await;
+    scenario.wait_connected(1).await;
+    scenario.wait_reconciled().await;
+    let first = scenario.member(0).clone();
+    let second = scenario.member(1).clone();
+    let (entered, release) = scenario.evo.gate_download("MSG-SAT-IMG");
+    scenario.evo.emit(
+        "messages.upsert",
+        image_event("sat-a", "MSG-SAT-IMG", "gated"),
+    );
+    tokio::time::timeout(Duration::from_secs(5), entered.notified())
+        .await
+        .expect("download started");
+    for index in 0..260 {
+        scenario.evo.emit(
+            "messages.upsert",
+            message_event("sat-a", &format!("MSG-SAT-{index}"), "queued"),
+        );
+    }
+    scenario.evo.ping();
+    scenario.evo.emit(
+        "messages.upsert",
+        message_event("sat-b", "MSG-SAT-B", "other instance"),
+    );
+    wait_for("other instance row during saturation", || {
+        scenario.pending(second.org) == 1
+    })
+    .await;
+    wait_for("heartbeat pong during saturation", || {
+        scenario
+            .evo
+            .client_frames()
+            .iter()
+            .any(|frame| frame == "3")
+    })
+    .await;
+    wait_for("overflow warning log", || {
+        scenario
+            .has_log(|line| line.contains("queue_full") && log_has_field(line, "instance", "sat-a"))
+    })
+    .await;
+    assert_eq!(scenario.pending(first.org), 0);
+    assert_eq!(scenario.inbox_rows(), 1);
+    scenario.shutdown().await;
+    release.notify_one();
+    assert!(!scenario.state.evolution_socket_active());
+    assert_eq!(scenario.inbox_rows(), 1);
+    assert_eq!(scenario.external_ids(), vec!["MSG-SAT-B".to_owned()]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ignored_event_does_not_advance_last_event_time() {
+    let scenario = build(
+        "watermark",
+        EvolutionInbound::Websocket,
+        &[("a", "watermark-a")],
+        None,
+        ClusterFixture::None,
+        None,
+    )
+    .await;
+    scenario.wait_connected(1).await;
+    scenario.wait_reconciled().await;
+    scenario.evo.emit(
+        "messages.upsert",
+        message_event("watermark-a", "MSG-W-1", "first"),
+    );
+    wait_for("first timestamp recorded", || {
+        scenario.inbox_rows() == 1
+            && scenario.state.last_websocket_event_at("watermark-a") == Some(1_795_177_000_000)
+    })
+    .await;
+    scenario.evo.emit(
+        "send.message",
+        json!({
+            "event": "send.message",
+            "instance": "watermark-a",
+            "data": {"messageTimestamp": 1795577000}
+        }),
+    );
+    scenario.evo.emit("messages.upsert", {
+        let mut event = message_event("watermark-a", "MSG-W-2", "second");
+        event["data"]["messageTimestamp"] = json!(1795177001);
+        event
+    });
+    wait_for("second timestamp recorded", || {
+        scenario.inbox_rows() == 2
+            && scenario.state.last_websocket_event_at("watermark-a") == Some(1_795_177_001_000)
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn graceful_shutdown_cancels_gated_worker_and_queued_job() {
+    let mut scenario = build(
+        "shutdown",
+        EvolutionInbound::Websocket,
+        &[("a", "shut-a"), ("b", "shut-b")],
+        None,
+        ClusterFixture::None,
+        None,
+    )
+    .await;
+    scenario.wait_connected(1).await;
+    scenario.wait_reconciled().await;
+    let first = scenario.member(0).clone();
+    let second = scenario.member(1).clone();
+    let (entered, release) = scenario.evo.gate_download("MSG-SHUT-IMG");
+    scenario.evo.emit(
+        "messages.upsert",
+        image_event("shut-a", "MSG-SHUT-IMG", "gated"),
+    );
+    tokio::time::timeout(Duration::from_secs(5), entered.notified())
+        .await
+        .expect("download started");
+    scenario.evo.emit(
+        "messages.upsert",
+        message_event("shut-a", "MSG-SHUT-QUEUED", "queued behind gate"),
+    );
+    scenario.evo.emit(
+        "messages.upsert",
+        message_event("shut-b", "MSG-SHUT-B", "marker"),
+    );
+    wait_for("marker row before shutdown", || {
+        scenario.pending(second.org) == 1
+    })
+    .await;
+    scenario.shutdown().await;
+    assert!(!scenario.state.evolution_socket_active());
+    assert_eq!(scenario.inbox_rows(), 1);
+    assert_eq!(scenario.external_ids(), vec!["MSG-SHUT-B".to_owned()]);
+    assert_eq!(scenario.pending(first.org), 0);
+    assert_eq!(scenario.turns_count(), 0);
+    release.notify_one();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(scenario.inbox_rows(), 1);
+    assert_eq!(scenario.pending(first.org), 0);
+    assert_eq!(scenario.turns_count(), 0);
 }

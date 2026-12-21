@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -105,6 +106,7 @@ pub struct ServerState {
     pub(crate) whatsapp_mutation_lock: Arc<tokio::sync::Mutex<()>>,
     pub(crate) mcp_cache: Arc<crate::mcp::settings::SettingsCache>,
     evolution_socket: Arc<crate::evolution_socket::SupervisorHandle>,
+    inbound_reconciled: Arc<AtomicBool>,
 }
 
 pub const RESERVATION_TTL: Duration = Duration::from_secs(30 * 60);
@@ -326,6 +328,7 @@ impl ServerState {
             avatar_cdn_base: None,
             mcp_cache: Arc::new(crate::mcp::settings::SettingsCache::new()),
             evolution_socket: Arc::default(),
+            inbound_reconciled: Arc::new(AtomicBool::new(false)),
         };
         if media_check.is_s3() {
             spawn_media_check(media_check);
@@ -501,6 +504,7 @@ impl ServerState {
             .cluster
             .write()
             .unwrap_or_else(|poison| poison.into_inner()) = new;
+        self.evolution_socket.wake();
     }
 
     pub fn with_evolution_channels(mut self, channels: Vec<EvolutionChannel>) -> Self {
@@ -676,12 +680,30 @@ impl ServerState {
         self.evolution_socket.wake();
     }
 
+    pub async fn refresh_evolution_socket(&self) {
+        if let Some(ticket) = self.evolution_socket.request_refresh() {
+            self.evolution_socket.wait_refreshed(ticket).await;
+        }
+    }
+
+    pub fn evolution_socket_active(&self) -> bool {
+        self.evolution_socket.is_active()
+    }
+
     pub(crate) fn evolution_socket_handle(&self) -> Arc<crate::evolution_socket::SupervisorHandle> {
         Arc::clone(&self.evolution_socket)
     }
 
     pub fn last_websocket_event_at(&self, instance: &str) -> Option<i64> {
         self.evolution_socket.last_event_at(instance)
+    }
+
+    pub fn inbound_reconciled(&self) -> bool {
+        self.inbound_reconciled.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn mark_inbound_reconciled(&self) {
+        self.inbound_reconciled.store(true, Ordering::SeqCst);
     }
 }
 

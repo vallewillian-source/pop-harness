@@ -1110,6 +1110,7 @@ async fn create_integration(
         Err(error) => return Err(error.into()),
     };
     super::audit::register(e, ident, Some(org), "create", "integration", v.id.clone())?;
+    e.wake_evolution_socket();
     Ok((
         StatusCode::CREATED,
         Json(value(v, e.encryption_key.as_deref())),
@@ -1551,6 +1552,7 @@ async fn update_integration(
     };
     drop(state_guard);
     drop(name_guard);
+    e.wake_evolution_socket();
     if !changing_target {
         super::audit::register(e, ident, Some(org), "update", "integration", id.to_string())?;
     }
@@ -1707,6 +1709,7 @@ async fn delete_integration(
         IntegrationScope::Org => e.store.delete_org_integration(org, id)?,
     }
     super::audit::register(e, ident, Some(org), "delete", "integration", id.to_string())?;
+    e.wake_evolution_socket();
     let mut response = json!({"deleted":true});
     if let Some(outcome) = evolution_outcome {
         response["details"] = json!({ "evolution": outcome });

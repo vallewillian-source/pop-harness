@@ -78,10 +78,11 @@ where
     let output = whatsapp_output::start(&state);
     let effects = flow_effects::start(&state);
     let evolution_socket = evolution_socket::start(&state);
-    let resolver = state.whatsapp_resolver();
     let inbound_mode = state.evolution_inbound();
-    tokio::spawn(async move {
-        let summary = evolution::reconcile_inbound(&resolver, inbound_mode).await;
+    let reconcile_state = state.clone();
+    let reconcile = tokio::spawn(async move {
+        let summary = evolution::reconcile_inbound(&reconcile_state, inbound_mode).await;
+        reconcile_state.mark_inbound_reconciled();
         if summary.failed > 0 {
             tracing::warn!(
                 target: "poph_server::evolution",
@@ -114,8 +115,10 @@ where
     let result = axum::serve(listener, router(state))
         .with_graceful_shutdown(desligamento)
         .await;
+    reconcile.abort();
+    let _ = reconcile.await;
     if let Some(evolution_socket) = evolution_socket {
-        evolution_socket.abort();
+        evolution_socket.stop().await;
     }
     if let Some(matrix) = matrix {
         matrix.stop().await;

@@ -232,6 +232,31 @@ impl WhatsAppResolver {
         Ok(owners.remove(name).unwrap_or_default())
     }
 
+    pub(crate) fn current_owner(&self, name: &str) -> TransitionOutcome<Option<InstanceOwner>> {
+        let (owners, rows) = self.scan()?;
+        let Some(owner) = only_owner(&owners, name) else {
+            return Ok(None);
+        };
+        if let Some(row) = rows
+            .iter()
+            .find(|row| row.org_id == owner.org && row.id == owner.integration)
+        {
+            if is_archived(&row.status) {
+                return Ok(None);
+            }
+            let declared = self.declared_for_integration(row.org_id, row.id);
+            let effective = effective_instance_name(
+                &row.config_json,
+                declared.map(|channel| channel.instance.as_str()),
+                row.id,
+            );
+            if effective != name {
+                return Ok(None);
+            }
+        }
+        Ok(Some(owner))
+    }
+
     pub(crate) fn owns_instance_uniquely(
         &self,
         name: &str,
@@ -520,12 +545,13 @@ pub async fn reconcile_webhooks(resolver: &WhatsAppResolver) -> ReconcileSummary
 }
 
 pub async fn reconcile_inbound(
-    resolver: &WhatsAppResolver,
+    state: &ServerState,
     mode: EvolutionInbound,
 ) -> InboundReconcileSummary {
+    let resolver = state.whatsapp_resolver();
     match mode {
         EvolutionInbound::Webhook => {
-            let summary = reconcile_webhooks(resolver).await;
+            let summary = reconcile_webhooks(&resolver).await;
             InboundReconcileSummary {
                 registered: summary.registered,
                 disabled: 0,
@@ -534,9 +560,13 @@ pub async fn reconcile_inbound(
             }
         }
         EvolutionInbound::Websocket => {
-            warn_webhook_ignored(resolver, mode);
+            warn_webhook_ignored(&resolver, mode);
+            let cluster = state.cluster();
             let mut summary = InboundReconcileSummary::default();
             for channel in resolver.all() {
+                if !cluster.owns_org(&channel.org.to_string()) {
+                    continue;
+                }
                 let Some(client) = channel.client.as_ref() else {
                     continue;
                 };
@@ -564,7 +594,7 @@ pub async fn reconcile_inbound(
                 if let Ok(raw) = client.connection_state().await
                     && raw.trim() == "open"
                 {
-                    sync_owner_phone(resolver, &channel).await;
+                    sync_owner_phone(&resolver, &channel).await;
                 }
             }
             summary
@@ -585,7 +615,7 @@ pub async fn register_inbound(
                 return Ok(Registration::NotConfigured);
             };
             client.disable_webhook().await?;
-            state.wake_evolution_socket();
+            state.refresh_evolution_socket().await;
             Ok(Registration::Registered)
         }
     }

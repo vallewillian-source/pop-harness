@@ -402,6 +402,15 @@ async fn qrcode_for(
     let previous_state = target.integration.connection_state.clone();
     if optional_state(&target.client).await.as_deref() == Some("open") {
         write_state(&e, &target, "connected")?;
+        let inbound = if mode == EvolutionInbound::Websocket {
+            match register_inbound(&e, &resolver, &target.channel).await {
+                Ok(Registration::Registered) => "ready",
+                Ok(Registration::NotConfigured) => "not_configured",
+                Err(error) => return Err(inbound_error(error, mode)),
+            }
+        } else {
+            inbound_state(&resolver, &target.channel, mode)
+        };
         let phone = target.client.owner_phone().await;
         return Ok(Json(json!({
             "integration_id": target.id(),
@@ -411,7 +420,7 @@ async fn qrcode_for(
             "qrcode": Value::Null,
             "pairing_code": Value::Null,
             "phone": phone,
-            "inbound": inbound_state(&resolver, &target.channel, mode),
+            "inbound": inbound,
         })));
     }
 

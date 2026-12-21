@@ -292,15 +292,15 @@ pub async fn middleware(
         return next.run(request).await;
     };
     let local = cluster.config.instance_id.trim().to_owned();
+    if cluster.owns_org(org) {
+        return next.run(request).await;
+    }
     let destination = cluster
         .config
         .org_instance(org)
         .map(str::trim)
         .unwrap_or(local.as_str())
         .to_owned();
-    if destination == local {
-        return next.run(request).await;
-    }
     let org = org.to_owned();
     forward(&cluster, &org, &destination, request, state.media_limit()).await
 }
