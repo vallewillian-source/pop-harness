@@ -1,5 +1,6 @@
 import { ApiError } from "../api/client";
 import { translate } from "../i18n";
+import { platform } from "../platform";
 
 export type HumanOrganization = {
     org_id: string;
@@ -21,10 +22,8 @@ export type HumanAuth = {
     user: HumanUser;
 };
 
-export const AUTH_BASE = (import.meta.env.VITE_AUTH_BASE ?? "").trim().replace(/\/+$/, "");
-
 function endpoint(path: string): string {
-    return `${AUTH_BASE}${path}`;
+    return `${platform().authBase}${path}`;
 }
 
 function networkError(reason: unknown): ApiError {
@@ -110,7 +109,7 @@ export async function loginWithPassword(
 ): Promise<HumanAuth> {
     let response: Response;
     try {
-        response = await fetch(endpoint("/v1/auth/login"), {
+        response = await platform().fetch(endpoint("/v1/auth/login"), {
             method: "POST",
             credentials: "include",
             headers: { "content-type": "application/json", accept: "application/json" },
@@ -137,7 +136,7 @@ export type SignupPayload = {
 export async function signupWithPassword(payload: SignupPayload): Promise<HumanAuth> {
     let response: Response;
     try {
-        response = await fetch(endpoint("/v1/auth/signup"), {
+        response = await platform().fetch(endpoint("/v1/auth/signup"), {
             method: "POST",
             credentials: "include",
             headers: { "content-type": "application/json", accept: "application/json" },
@@ -152,7 +151,7 @@ export async function signupWithPassword(payload: SignupPayload): Promise<HumanA
 export async function requestPasswordReset(email: string): Promise<void> {
     let response: Response;
     try {
-        response = await fetch(endpoint("/v1/auth/password/forgot"), {
+        response = await platform().fetch(endpoint("/v1/auth/password/forgot"), {
             method: "POST",
             credentials: "include",
             headers: { "content-type": "application/json", accept: "application/json" },
@@ -167,7 +166,7 @@ export async function requestPasswordReset(email: string): Promise<void> {
 export async function resetPassword(token: string, newPassword: string): Promise<void> {
     let response: Response;
     try {
-        response = await fetch(endpoint("/v1/auth/password/reset"), {
+        response = await platform().fetch(endpoint("/v1/auth/password/reset"), {
             method: "POST",
             credentials: "include",
             headers: { "content-type": "application/json", accept: "application/json" },
@@ -192,7 +191,7 @@ export async function refreshHumanSession(): Promise<HumanAuth> {
 async function performRefresh(): Promise<HumanAuth> {
     let response: Response;
     try {
-        response = await fetch(endpoint("/v1/auth/refresh"), {
+        response = await platform().fetch(endpoint("/v1/auth/refresh"), {
             method: "POST",
             credentials: "include",
             headers: { accept: "application/json" },
@@ -212,7 +211,7 @@ export type SwitchOrgResult = {
 export async function switchOrg(tenantId: string, accessToken: string): Promise<SwitchOrgResult> {
     let response: Response;
     try {
-        response = await fetch(endpoint("/v1/auth/switch-org"), {
+        response = await platform().fetch(endpoint("/v1/auth/switch-org"), {
             method: "POST",
             credentials: "include",
             headers: {
@@ -272,7 +271,7 @@ export async function reauthenticateHuman(
 ): Promise<HumanReauth> {
     let response: Response;
     try {
-        response = await fetch(endpoint("/v1/auth/reauthenticate"), {
+        response = await platform().fetch(endpoint("/v1/auth/reauthenticate"), {
             method: "POST",
             credentials: "include",
             headers: { "content-type": "application/json", accept: "application/json" },
@@ -315,7 +314,7 @@ export function reauthAuthTime(value: string): number | null {
 
 export async function logoutHumanSession(accessToken: string): Promise<void> {
     try {
-        await fetch(endpoint("/v1/auth/logout"), {
+        await platform().fetch(endpoint("/v1/auth/logout"), {
             method: "POST",
             credentials: "include",
             headers: { authorization: `Bearer ${accessToken}`, accept: "application/json" },

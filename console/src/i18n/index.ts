@@ -1,4 +1,5 @@
 import { useSyncExternalStore, type ReactNode } from "react";
+import { platform } from "../platform";
 import { flatCatalogs, type TranslationKey } from "./catalog";
 import {
     formatCurrency,
@@ -25,7 +26,7 @@ function isLocale(value: unknown): value is Locale {
 
 function readStoredLocale(): Locale | null {
     try {
-        const stored = globalThis.localStorage?.getItem(STORAGE_KEY);
+        const stored = platform().storage.getItem(STORAGE_KEY);
         return isLocale(stored) ? stored : null;
     } catch {
         return null;
@@ -54,7 +55,7 @@ function navigatorLocale(): Locale | null {
 
 function clearStoredLocale(): void {
     try {
-        globalThis.localStorage?.removeItem(STORAGE_KEY);
+        platform().storage.removeItem(STORAGE_KEY);
     } catch {
         return;
     }
@@ -62,7 +63,7 @@ function clearStoredLocale(): void {
 
 function persistLocale(locale: Locale): void {
     try {
-        globalThis.localStorage?.setItem(STORAGE_KEY, locale);
+        platform().storage.setItem(STORAGE_KEY, locale);
     } catch {
         return;
     }
@@ -95,8 +96,7 @@ export function translate(key: TranslationKey, params?: TranslationParams): stri
 }
 
 function applyDocument(locale: Locale): void {
-    if (typeof document === "undefined") return;
-    document.documentElement.lang = locale;
+    platform().documentLanguage.set(locale);
 }
 
 function changeLocale(locale: Locale): void {

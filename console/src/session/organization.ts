@@ -1,6 +1,7 @@
 import type { Org } from "../api/client";
 import { highestRole, levelForRole, type AccessLevel, type SessionRole } from "./access";
 import type { HumanOrganization, HumanUser } from "./human";
+import { platform, sessionStore } from "../platform";
 
 export const ACTIVE_TENANT_KEY = "poph-console.activeTenant";
 export const ORG_NOTICE_KEY = "poph-console.orgNotice";
@@ -35,7 +36,7 @@ export class OrgSwitchError extends Error {
 
 export function readActiveTenant(): string | null {
     try {
-        const value = window.sessionStorage.getItem(ACTIVE_TENANT_KEY)?.trim() ?? "";
+        const value = sessionStore().getItem(ACTIVE_TENANT_KEY)?.trim() ?? "";
         return value === "" ? null : value;
     } catch {
         return null;
@@ -44,7 +45,7 @@ export function readActiveTenant(): string | null {
 
 export function writeActiveTenant(tenantId: string): void {
     try {
-        window.sessionStorage.setItem(ACTIVE_TENANT_KEY, tenantId);
+        sessionStore().setItem(ACTIVE_TENANT_KEY, tenantId);
     } catch {
         return;
     }
@@ -52,7 +53,7 @@ export function writeActiveTenant(tenantId: string): void {
 
 export function clearActiveTenant(): void {
     try {
-        window.sessionStorage.removeItem(ACTIVE_TENANT_KEY);
+        sessionStore().removeItem(ACTIVE_TENANT_KEY);
     } catch {
         return;
     }
@@ -64,7 +65,7 @@ function isNoticeReason(value: string | null): value is OrgNoticeReason {
 
 export function writeOrgNotice(reason: OrgNoticeReason): void {
     try {
-        window.sessionStorage.setItem(ORG_NOTICE_KEY, reason);
+        sessionStore().setItem(ORG_NOTICE_KEY, reason);
     } catch {
         return;
     }
@@ -72,7 +73,7 @@ export function writeOrgNotice(reason: OrgNoticeReason): void {
 
 export function readOrgNotice(): OrgNoticeReason | null {
     try {
-        const value = window.sessionStorage.getItem(ORG_NOTICE_KEY);
+        const value = sessionStore().getItem(ORG_NOTICE_KEY);
         return isNoticeReason(value) ? value : null;
     } catch {
         return null;
@@ -87,7 +88,7 @@ export function consumeOrgNotice(): OrgNoticeReason | null {
 
 export function clearOrgNotice(): void {
     try {
-        window.sessionStorage.removeItem(ORG_NOTICE_KEY);
+        sessionStore().removeItem(ORG_NOTICE_KEY);
     } catch {
         return;
     }
@@ -116,7 +117,7 @@ export function orgHomePath(orgId: string): string {
 }
 
 export function navigateToOrgHome(orgId: string): void {
-    window.location.assign(orgHomePath(orgId));
+    platform().navigateHard(orgHomePath(orgId));
 }
 
 export function findActiveOrg(
