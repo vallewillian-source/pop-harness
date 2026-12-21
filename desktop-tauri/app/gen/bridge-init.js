@@ -141,6 +141,7 @@
   }
 
   var TAURI_APP_ORIGIN = "tauri://localhost";
+  var WINDOWS_APP_ORIGIN = "http://tauri.localhost";
   var SERVER_ORIGIN_GLOBAL = "__POPH_SERVER_ORIGIN__";
   function normalizeServerOrigin(value) {
     if (typeof value !== "string") {
@@ -156,8 +157,11 @@
       return trimmed.replace(/\/+$/, "");
     }
   }
+  function isAppOrigin(origin) {
+    return origin === TAURI_APP_ORIGIN || origin === WINDOWS_APP_ORIGIN;
+  }
   function installBridges(win, api, serverOrigin) {
-    if (win.location.origin === TAURI_APP_ORIGIN) {
+    if (isAppOrigin(win.location.origin)) {
       win.desktop = createDesktopBridge(api);
       return { desktop: true, consoleHost: false };
     }

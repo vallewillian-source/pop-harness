@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <title>probe-local</title>
+    </head>
+    <body>
+        <script>
+            (function () {
+                var params = new URLSearchParams(location.search);
+                var expected = params.get("expected");
+                var okPort = params.get("ok");
+                var failPort = params.get("fail");
+                var desktop = window.desktop;
+                var hasDesktop =
+                    typeof desktop === "object" &&
+                    desktop !== null &&
+                    typeof desktop.testServer === "function";
+                if (!hasDesktop || !okPort || !failPort) {
+                    return;
+                }
+                var port = location.origin === expected ? okPort : failPort;
+                desktop.testServer("http://127.0.0.1:" + port).catch(function () {});
+            })();
+        </script>
+    </body>
+</html>

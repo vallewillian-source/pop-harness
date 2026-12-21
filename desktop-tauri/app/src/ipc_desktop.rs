@@ -38,7 +38,10 @@ pub(crate) fn is_trusted_app_sender(webview: &tauri::Webview, state: &AppState) 
     if origin_for_current_url(text).as_deref() != Some(state.shared.app_origin.as_str()) {
         return false;
     }
-    APP_PAGE_PATHS.contains(&url.path())
+    if APP_PAGE_PATHS.contains(&url.path()) {
+        return true;
+    }
+    state.shared.proof_hooks() && url.path() == "/probe-local.html"
 }
 
 pub(crate) fn probe_result_value(result: &ProbeResult) -> Value {

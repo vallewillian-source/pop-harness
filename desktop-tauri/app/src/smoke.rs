@@ -1,10 +1,23 @@
 use crate::menu;
 use crate::shell_glue::AppState;
+use poph_desktop_tauri_core::shell::{CancelAction, SaveServerResult};
 use serde_json::Value;
 use tauri::{AppHandle, Manager, State};
 
 pub const SMOKE_HOOKS_ENV: &str = "POPH_SMOKE_HOOKS";
 pub const SMOKE_HOOKS_FLAG: &str = "--pop-smoke-hooks";
+pub const PROOF_HOOKS_ENV: &str = "POPH_PROOF_HOOKS";
+pub const PROOF_HOOKS_FLAG: &str = "--pop-proof-hooks";
+
+pub fn proof_hooks_enabled(env_value: Option<&str>, argv: &[String]) -> bool {
+    let Some(raw) = env_value else {
+        return false;
+    };
+    if raw.trim().is_empty() {
+        return false;
+    }
+    argv.iter().any(|arg| arg == PROOF_HOOKS_FLAG)
+}
 
 pub fn smoke_hooks_enabled(
     env_value: Option<&str>,
@@ -97,4 +110,46 @@ pub async fn smoke_window_state(
         .map(|value| value.to_string());
     let windows = handle.webview_windows().len();
     Ok(serde_json::json!({ "title": title, "url": url, "windows": windows }))
+}
+
+#[tauri::command]
+pub async fn proof_switch_server(
+    webview: tauri::Webview,
+    state: State<'_, AppState>,
+    origin: String,
+) -> Result<bool, String> {
+    if !state.shared.proof_hooks() {
+        return Err("Proof hooks are not available".to_string());
+    }
+    if !crate::console_host::is_trusted_server_webview(&webview, &state.shared) {
+        return Err(crate::ipc_desktop::untrusted_sender_error());
+    }
+    state.shell.cancel(Some(CancelAction::ChangeServer)).await;
+    let probe = state.shell.test_server(&origin).await;
+    if !probe.is_ok() {
+        return Err("Proof server probe failed".to_string());
+    }
+    match state.shell.save_server(&origin).await {
+        SaveServerResult::Ok { .. } => Ok(true),
+        SaveServerResult::Err(code) => Err(code.as_str().to_string()),
+    }
+}
+
+#[tauri::command]
+pub async fn proof_quit(
+    webview: tauri::Webview,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    if !state.shared.proof_hooks() {
+        return Err("Proof hooks are not available".to_string());
+    }
+    if !crate::console_host::is_trusted_server_webview(&webview, &state.shared) {
+        return Err(crate::ipc_desktop::untrusted_sender_error());
+    }
+    let handle = state.shared.app_handle().clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        handle.exit(0);
+    });
+    Ok(true)
 }

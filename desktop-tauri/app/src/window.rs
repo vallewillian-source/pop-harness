@@ -1,4 +1,6 @@
 use crate::shell_glue::Shared;
+#[cfg(not(target_os = "linux"))]
+use crate::shell_glue::{BRIDGE_BUNDLE, render_bridge_init_script};
 use crate::window_state;
 use poph_desktop_tauri_core::geometry::{WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH};
 use poph_desktop_tauri_core::guards::{
@@ -7,21 +9,26 @@ use poph_desktop_tauri_core::guards::{
 };
 use poph_desktop_tauri_core::product::ProductProfile;
 use poph_desktop_tauri_core::settings::Settings;
+#[cfg(not(target_os = "linux"))]
+use poph_desktop_tauri_core::settings::{SettingsStore, empty_settings};
 use poph_desktop_tauri_core::shell::ShellController;
 use std::path::PathBuf;
 use std::sync::Arc;
+#[cfg(not(target_os = "linux"))]
+use std::sync::Mutex;
 use tauri::webview::{NewWindowFeatures, NewWindowResponse};
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
 
 pub fn create_main_window(
-    app: &tauri::App,
+    app: &AppHandle,
     shared: &Arc<Shared>,
     settings: &Settings,
     webview_data_dir: Option<PathBuf>,
     dev_url: Option<Url>,
     product_name: String,
+    initialization_script: Option<&str>,
 ) -> tauri::Result<WebviewWindow> {
-    let (bounds, _saved_maximized) = window_state::initial_geometry_for_app(app.handle(), settings);
+    let (bounds, _saved_maximized) = window_state::initial_geometry_for_app(app, settings);
     let initial_url = match dev_url {
         Some(url) => WebviewUrl::External(url),
         None => WebviewUrl::App(PathBuf::from("connect.html")),
@@ -45,7 +52,58 @@ pub fn create_main_window(
     if let Some(directory) = webview_data_dir {
         builder = builder.data_directory(directory);
     }
+    if let Some(script) = initialization_script {
+        builder = builder.initialization_script(script.to_string());
+    }
     builder.build()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn rebuild_main_window(
+    app_handle: &AppHandle,
+    shared: &Arc<Shared>,
+    shell: &Arc<ShellController>,
+    profile: &ProductProfile,
+    settings: &Arc<Mutex<SettingsStore>>,
+    webview_data_dir: Option<PathBuf>,
+    dev_url: Option<Url>,
+    product_name: &str,
+    bridge_origin: Option<&str>,
+) -> Option<WebviewWindow> {
+    let current_settings = settings
+        .lock()
+        .map(|mut store| store.load())
+        .unwrap_or_else(|_| empty_settings());
+    let was_visible = shared
+        .main_window()
+        .and_then(|window| window.is_visible().ok())
+        .unwrap_or(true);
+    if let Some(window) = shared.main_window() {
+        let _ = window.destroy();
+    }
+    for _ in 0..200 {
+        if shared.main_window().is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let script = render_bridge_init_script(bridge_origin, BRIDGE_BUNDLE);
+    let window = create_main_window(
+        app_handle,
+        shared,
+        &current_settings,
+        webview_data_dir,
+        dev_url,
+        product_name.to_string(),
+        Some(&script),
+    )
+    .ok()?;
+    if !was_visible {
+        let _ = window.hide();
+    }
+    window_state::attach(&window, settings.clone());
+    initialize_webview(&window, shared, shell, profile);
+    Some(window)
 }
 
 pub fn navigation_allowed(shared: &Arc<Shared>, url: &Url) -> bool {

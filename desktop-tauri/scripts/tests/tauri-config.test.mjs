@@ -151,7 +151,7 @@ test("buildTauriConfig overlays product, version, icons and resources", () => {
     assert.ok(destinations.includes("server/poph-extractor"));
     assert.ok(destinations.includes("tray.png"));
     assert.equal(baseConfig.productName, "POP Harness (Tauri)");
-    assert.equal(baseConfig.mainBinaryName, undefined);
+    assert.equal(baseConfig.mainBinaryName, "pop-harness-tauri");
 });
 
 test("buildTauriConfig omits server and tray resources when they are absent", () => {
@@ -216,4 +216,27 @@ test("main writes the generated config and the desktop template", () => {
     assert.equal(config.bundle.linux.deb.desktopTemplate, templateOut);
     assert.ok(existsSync(templateOut));
     assert.match(readFileSync(templateOut, "utf8"), /^StartupWMClass=pop-harness-tauri$/m);
+});
+
+test("windows resources keep the exe suffix and macOS config carries signing and ATS", () => {
+    const product = readJson(path.join(popHarnessDir, "product.json"));
+    const serverBin = fakeServerBinDir();
+    writeFileSync(path.join(serverBin, "poph.exe"), "poph-bytes");
+    writeFileSync(path.join(serverBin, "poph-extractor.exe"), "extractor-bytes");
+    const resources = collectResources({ productDir: popHarnessDir, serverBin, platform: "win" });
+    assert.equal(resources[path.join(serverBin, "poph.exe")], "server/poph.exe");
+    assert.equal(resources[path.join(serverBin, "poph-extractor.exe")], "server/poph-extractor.exe");
+    const config = buildTauriConfig({
+        base: baseConfig,
+        product,
+        variant,
+        version: "0.3.0",
+        frontendDist: "/staging/renderer",
+        icons: ["/staging/icons/32x32.png"],
+        resources,
+        desktopTemplate: null,
+    });
+    assert.equal(config.bundle.macOS.signingIdentity, "-");
+    assert.equal(config.bundle.macOS.hardenedRuntime, false);
+    assert.ok(existsSync(config.bundle.macOS.infoPlist));
 });

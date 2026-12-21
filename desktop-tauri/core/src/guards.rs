@@ -154,6 +154,12 @@ fn app_style_origin(parsed: &Url) -> Option<String> {
 }
 
 fn matches_app_origin(parsed: &Url, app_origin: &str) -> bool {
+    if is_http_or_https(parsed) {
+        if has_credentials(parsed) {
+            return false;
+        }
+        return parsed.origin().ascii_serialization() == app_origin;
+    }
     match app_style_origin(parsed) {
         Some(origin) => origin == app_origin,
         None => false,
@@ -179,12 +185,17 @@ pub fn decide_navigation(
         };
     };
     let scheme = parsed.scheme().to_string();
-    if is_app_scheme(&scheme) {
-        if policy.allow_app_origin && matches_app_origin(&parsed, &context.app_origin) {
+    if matches_app_origin(&parsed, &context.app_origin) {
+        if policy.allow_app_origin {
             return NavigationDecision::Allow {
                 reason: "app_origin",
             };
         }
+        return NavigationDecision::Deny {
+            reason: "app_origin_disallowed".to_string(),
+        };
+    }
+    if is_app_scheme(&scheme) {
         return NavigationDecision::Deny {
             reason: if policy.allow_app_origin {
                 "foreign_app_origin".to_string()

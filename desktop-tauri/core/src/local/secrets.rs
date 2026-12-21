@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -786,16 +787,18 @@ fn write_secrets_file(path: &Path, content: &str) -> bool {
     let temporary = temporary_path(path);
     let result = (|| -> std::io::Result<()> {
         ensure_private_dir(folder)?;
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(SECRETS_FILE_MODE)
-            .open(&temporary)?;
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        options.mode(SECRETS_FILE_MODE);
+        let mut file = options.open(&temporary)?;
         file.write_all(content.as_bytes())?;
         file.sync_all()?;
         drop(file);
+        #[cfg(unix)]
         fs::set_permissions(&temporary, fs::Permissions::from_mode(SECRETS_FILE_MODE))?;
         fs::rename(&temporary, path)?;
+        #[cfg(unix)]
         fs::set_permissions(path, fs::Permissions::from_mode(SECRETS_FILE_MODE))?;
         if let Ok(directory) = fs::File::open(folder) {
             let _ = directory.sync_all();
@@ -815,8 +818,11 @@ fn ensure_private_dir(folder: &Path) -> std::io::Result<()> {
     }
     if !folder.exists() {
         let mut builder = DirBuilder::new();
-        builder.recursive(true).mode(SECRETS_DIR_MODE);
+        builder.recursive(true);
+        #[cfg(unix)]
+        builder.mode(SECRETS_DIR_MODE);
         builder.create(folder)?;
+        #[cfg(unix)]
         fs::set_permissions(folder, fs::Permissions::from_mode(SECRETS_DIR_MODE))?;
     }
     Ok(())
@@ -846,7 +852,6 @@ mod tests {
     use base64::engine::general_purpose::STANDARD;
     use serde_json::{Value, json};
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -880,7 +885,9 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn mode_of(path: &Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
         fs::metadata(path).expect("metadata").permissions().mode() & 0o777
     }
 
@@ -947,6 +954,7 @@ mod tests {
         assert!(is_valid_cipher_key(&ensured.record.cipher_key));
         assert_eq!(ensured.record.llm_key.as_deref(), Some("sk-default"));
         assert_eq!(ensured.record.admin_token, None);
+        #[cfg(unix)]
         assert_eq!(mode_of(&path), SECRETS_FILE_MODE);
         let contents = fs::read_to_string(&path).expect("secrets content");
         assert!(!contents.contains(&ensured.record.cipher_key));
@@ -990,6 +998,7 @@ mod tests {
         assert!(ensured.created);
         assert_eq!(ensured.backend, SecretsBackend::File0600);
         assert!(ensured.fallback_notice);
+        #[cfg(unix)]
         assert_eq!(mode_of(&path), SECRETS_FILE_MODE);
         let envelope: Value =
             serde_json::from_str(&fs::read_to_string(&path).expect("content")).expect("json");
@@ -1018,7 +1027,9 @@ mod tests {
         let parent = dir.path().join("profile").join("local");
         let path = parent.join("secrets.bin");
         ensure_secrets(&path, &SecretsOptions::file_only(), None).expect("ensure");
+        #[cfg(unix)]
         assert_eq!(mode_of(&parent), 0o700);
+        #[cfg(unix)]
         assert_eq!(mode_of(&path), SECRETS_FILE_MODE);
     }
 

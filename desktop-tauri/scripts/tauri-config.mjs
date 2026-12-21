@@ -93,6 +93,20 @@ export function buildTauriConfig({
             desktopTemplate,
         };
     }
+    const infoPlist = path.resolve(
+        path.dirname(fileURLToPath(import.meta.url)),
+        "..",
+        "app",
+        "Info.plist",
+    );
+    if (existsSync(infoPlist)) {
+        config.bundle.macOS = {
+            ...config.bundle.macOS,
+            signingIdentity: "-",
+            hardenedRuntime: false,
+            infoPlist,
+        };
+    }
     return config;
 }
 
@@ -132,7 +146,7 @@ function readJson(filePath) {
     return JSON.parse(readFileSync(filePath, "utf8"));
 }
 
-export function collectResources({ productDir, serverBin }) {
+export function collectResources({ productDir, serverBin, platform }) {
     const resources = {};
     resources[path.join(productDir, "product.json")] = "product.json";
     const trayIcon = path.join(productDir, "icons", "tray.png");
@@ -140,8 +154,11 @@ export function collectResources({ productDir, serverBin }) {
         resources[trayIcon] = "tray.png";
     }
     if (serverBin) {
-        resources[path.join(serverBin, "poph")] = "server/poph";
-        resources[path.join(serverBin, "poph-extractor")] = "server/poph-extractor";
+        const suffix = platform === "win" ? ".exe" : "";
+        const pophName = `poph${suffix}`;
+        const extractorName = `poph-extractor${suffix}`;
+        resources[path.join(serverBin, pophName)] = `server/${pophName}`;
+        resources[path.join(serverBin, extractorName)] = `server/${extractorName}`;
     }
     return resources;
 }
@@ -156,6 +173,7 @@ export function main(argv) {
     const desktopTemplateOut = path.resolve(requireValue(argv, "--desktop-template-out"));
     const serverBinValue = optionalValue(argv, "--server-bin");
     const serverBin = serverBinValue ? path.resolve(serverBinValue) : null;
+    const platform = optionalValue(argv, "--platform") ?? "linux";
     const icons = repeatedValues(argv, "--icon").map((value) => path.resolve(value));
     if (icons.length === 0) {
         throw new Error("at least one --icon value is required");
@@ -172,7 +190,7 @@ export function main(argv) {
         version,
         frontendDist,
         icons,
-        resources: collectResources({ productDir, serverBin }),
+        resources: collectResources({ productDir, serverBin, platform }),
         desktopTemplate: desktopTemplateOut,
     });
     writeFileSync(output, `${JSON.stringify(config, null, 2)}\n`, "utf8");

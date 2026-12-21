@@ -5,6 +5,7 @@ import type { InvokeApi, TauriWindow } from "./invoke.js";
 import { createInvokeApi } from "./invoke.js";
 
 export const TAURI_APP_ORIGIN = "tauri://localhost";
+export const WINDOWS_APP_ORIGIN = "http://tauri.localhost";
 
 export const SERVER_ORIGIN_GLOBAL = "__POPH_SERVER_ORIGIN__";
 
@@ -35,12 +36,16 @@ export function normalizeServerOrigin(value: unknown): string | null {
     }
 }
 
+export function isAppOrigin(origin: string): boolean {
+    return origin === TAURI_APP_ORIGIN || origin === WINDOWS_APP_ORIGIN;
+}
+
 export function installBridges(
     win: BridgeWindow,
     api: InvokeApi,
     serverOrigin: unknown,
 ): BridgeInstall {
-    if (win.location.origin === TAURI_APP_ORIGIN) {
+    if (isAppOrigin(win.location.origin)) {
         win.desktop = createDesktopBridge(api);
         return { desktop: true, consoleHost: false };
     }

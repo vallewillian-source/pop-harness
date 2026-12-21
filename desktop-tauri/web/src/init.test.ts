@@ -3,7 +3,9 @@ import type { InvokeApi } from "./invoke.js";
 import {
     SERVER_ORIGIN_GLOBAL,
     TAURI_APP_ORIGIN,
+    WINDOWS_APP_ORIGIN,
     installBridges,
+    isAppOrigin,
     normalizeServerOrigin,
     renderBridgeInitScript,
 } from "./init.js";
@@ -21,17 +23,24 @@ function fakeWindow(origin: string): BridgeWindow {
 }
 
 describe("installBridges", () => {
-    it("uses tauri://localhost as the single app origin constant", () => {
+    it("accepts the native and Windows app origins", () => {
         expect(TAURI_APP_ORIGIN).toBe("tauri://localhost");
+        expect(WINDOWS_APP_ORIGIN).toBe("http://tauri.localhost");
+        expect(isAppOrigin(TAURI_APP_ORIGIN)).toBe(true);
+        expect(isAppOrigin(WINDOWS_APP_ORIGIN)).toBe(true);
+        expect(isAppOrigin("http://tauri.localhost.evil.test")).toBe(false);
+        expect(isAppOrigin("http://localhost.evil.test")).toBe(false);
     });
 
     it("defines only desktop on the app origin", () => {
-        const win = fakeWindow(TAURI_APP_ORIGIN);
-        const installed = installBridges(win, fakeApi(), "http://127.0.0.1:7480");
-        expect(installed).toEqual({ desktop: true, consoleHost: false });
-        expect(win.desktop).toBeDefined();
-        expect(win.desktop?.getServer).toBeTypeOf("function");
-        expect(win.consoleHost).toBeUndefined();
+        for (const origin of [TAURI_APP_ORIGIN, WINDOWS_APP_ORIGIN]) {
+            const win = fakeWindow(origin);
+            const installed = installBridges(win, fakeApi(), "http://127.0.0.1:7480");
+            expect(installed).toEqual({ desktop: true, consoleHost: false });
+            expect(win.desktop).toBeDefined();
+            expect(win.desktop?.getServer).toBeTypeOf("function");
+            expect(win.consoleHost).toBeUndefined();
+        }
     });
 
     it("defines only consoleHost on the configured server origin", () => {

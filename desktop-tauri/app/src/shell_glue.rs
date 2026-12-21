@@ -15,6 +15,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Url, WebviewWindow, ipc::CapabilityBuilder};
 
+#[cfg(target_os = "windows")]
+pub const APP_ORIGIN: &str = "http://tauri.localhost";
+#[cfg(not(target_os = "windows"))]
 pub const APP_ORIGIN: &str = "tauri://localhost";
 pub const BRIDGE_BUNDLE: &str = include_str!("../gen/bridge-init.js");
 const REMOTE_CAPABILITY_PERMISSIONS: [&str; 5] = [
@@ -25,6 +28,9 @@ const REMOTE_CAPABILITY_PERMISSIONS: [&str; 5] = [
     "core:event:allow-unlisten",
 ];
 const EXTERNAL_OPEN_DEDUPE_MS: u64 = 250;
+
+#[cfg(not(target_os = "linux"))]
+pub type BridgeRebuilder = Arc<dyn Fn(Option<&str>) + Send + Sync>;
 
 #[derive(Clone, Debug)]
 pub struct GuardState {
@@ -43,6 +49,9 @@ pub struct Shared {
     child_counter: AtomicU64,
     smoke_notifier: AtomicBool,
     smoke_hooks: AtomicBool,
+    proof_hooks: AtomicBool,
+    #[cfg(not(target_os = "linux"))]
+    bridge_rebuilder: Mutex<Option<BridgeRebuilder>>,
 }
 
 impl Shared {
@@ -66,6 +75,9 @@ impl Shared {
             child_counter: AtomicU64::new(0),
             smoke_notifier: AtomicBool::new(false),
             smoke_hooks: AtomicBool::new(false),
+            proof_hooks: AtomicBool::new(false),
+            #[cfg(not(target_os = "linux"))]
+            bridge_rebuilder: Mutex::new(None),
         }
     }
 
@@ -99,6 +111,23 @@ impl Shared {
 
     pub fn smoke_hooks(&self) -> bool {
         self.smoke_hooks.load(Ordering::SeqCst)
+    }
+
+    pub fn set_proof_hooks(&self, enabled: bool) {
+        self.proof_hooks.store(enabled, Ordering::SeqCst);
+    }
+
+    pub fn proof_hooks(&self) -> bool {
+        self.proof_hooks.load(Ordering::SeqCst)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn set_bridge_rebuilder(&self, rebuilder: BridgeRebuilder) {
+        *self.bridge_rebuilder.lock().unwrap() = Some(rebuilder);
+    }
+
+    pub fn mark_bridge_installed(&self, server_origin: Option<&str>) {
+        *self.bridge_state.lock().unwrap() = Some(server_origin.map(str::to_string));
     }
 
     pub fn set_guard_context(&self, context: &GuardContext) {
@@ -143,6 +172,11 @@ impl Shared {
                     .permission("allow-smoke-menu-state")
                     .permission("allow-smoke-window-state");
             }
+            if self.proof_hooks.load(Ordering::SeqCst) {
+                capability = capability
+                    .permission("allow-proof-switch-server")
+                    .permission("allow-proof-quit");
+            }
             if self.app_handle.add_capability(capability).is_ok() {
                 added.insert(origin);
             }
@@ -159,14 +193,26 @@ impl Shared {
                 return;
             }
         }
-        let Some(window) = self.main_window() else {
-            return;
-        };
-        let source = render_bridge_init_script(current.as_deref(), BRIDGE_BUNDLE);
-        let result = window.with_webview(move |platform| {
-            install_webkit_user_script(platform, source);
-        });
-        if result.is_ok() {
+        #[cfg(target_os = "linux")]
+        {
+            let Some(window) = self.main_window() else {
+                return;
+            };
+            let source = render_bridge_init_script(current.as_deref(), BRIDGE_BUNDLE);
+            let result = window.with_webview(move |platform| {
+                install_webkit_user_script(platform, source);
+            });
+            if result.is_ok() {
+                *self.bridge_state.lock().unwrap() = Some(current);
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let rebuilder = self.bridge_rebuilder.lock().unwrap().clone();
+            let Some(rebuilder) = rebuilder else {
+                return;
+            };
+            rebuilder(current.as_deref());
             *self.bridge_state.lock().unwrap() = Some(current);
         }
     }
@@ -254,9 +300,6 @@ fn install_webkit_user_script(platform: tauri::webview::PlatformWebview, source:
         *slot = Some(script);
     });
 }
-
-#[cfg(not(target_os = "linux"))]
-fn install_webkit_user_script(_platform: tauri::webview::PlatformWebview, _source: String) {}
 
 #[cfg(target_os = "linux")]
 thread_local! {

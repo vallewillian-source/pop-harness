@@ -26,6 +26,8 @@ const COMMANDS: &[&str] = &[
     "smoke_menu_event",
     "smoke_menu_state",
     "smoke_window_state",
+    "proof_switch_server",
+    "proof_quit",
 ];
 
 fn main() {

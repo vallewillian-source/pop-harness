@@ -1,7 +1,7 @@
 use poph_desktop_tauri_core::guards::{
-    ALLOWED_PERMISSIONS, GuardContext, NavigationPolicy, blob_origin, decide_navigation,
-    decide_permission, decide_window_open, is_allowed_external_url, is_offline_failure_trigger,
-    origin_for_current_url,
+    ALLOWED_PERMISSIONS, GuardContext, LOCAL_CONTENTS_POLICY, NavigationPolicy,
+    REMOTE_CONTENTS_POLICY, blob_origin, decide_navigation, decide_permission, decide_window_open,
+    is_allowed_external_url, is_app_origin_url, is_offline_failure_trigger, origin_for_current_url,
 };
 
 fn http_context() -> GuardContext {
@@ -791,4 +791,51 @@ fn origin_for_current_url_handles_http_and_app_origins() {
     assert_eq!(origin_for_current_url(""), None);
     assert_eq!(origin_for_current_url("not a url"), None);
     assert_eq!(origin_for_current_url("app://user:pass@local/x"), None);
+}
+
+#[test]
+fn windows_local_app_origin_is_allowed_and_scoped_to_the_app_policy() {
+    let context = GuardContext::new(
+        Some("http://127.0.0.1:43123".to_string()),
+        None,
+        "http://tauri.localhost",
+    );
+    assert_eq!(
+        decide_navigation(
+            "http://tauri.localhost/connect.html",
+            true,
+            &context,
+            LOCAL_CONTENTS_POLICY,
+        )
+        .action(),
+        "allow"
+    );
+    assert_eq!(
+        decide_navigation(
+            "http://tauri.localhost/connect.html",
+            true,
+            &context,
+            REMOTE_CONTENTS_POLICY,
+        )
+        .action(),
+        "deny"
+    );
+    assert_eq!(
+        decide_navigation(
+            "http://tauri.localhost.evil.test/connect.html",
+            true,
+            &context,
+            LOCAL_CONTENTS_POLICY,
+        )
+        .action(),
+        "external"
+    );
+    assert_eq!(
+        origin_for_current_url("http://tauri.localhost/connect.html"),
+        Some("http://tauri.localhost".to_string())
+    );
+    assert!(is_app_origin_url(
+        "http://tauri.localhost/probe-local.html",
+        "http://tauri.localhost"
+    ));
 }

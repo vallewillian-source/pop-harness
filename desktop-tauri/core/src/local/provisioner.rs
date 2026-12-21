@@ -546,10 +546,16 @@ pub fn is_valid_organization_slug(slug: &str) -> bool {
     SLUG_PATTERN.is_match(slug)
 }
 
+#[cfg(unix)]
 pub fn default_free_disk_bytes(directory: &str) -> Option<u64> {
     rustix::fs::statvfs(directory)
         .ok()
         .map(|stats| stats.f_bavail.saturating_mul(stats.f_bsize))
+}
+
+#[cfg(not(unix))]
+pub fn default_free_disk_bytes(_directory: &str) -> Option<u64> {
+    None
 }
 
 fn is_executable_file(path: &str) -> bool {

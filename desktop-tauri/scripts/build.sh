@@ -3,23 +3,23 @@ set -euo pipefail
 
 usage() {
     cat <<'EOF'
-Usage: build.sh --product <dir> --output <dir> [--server-bin <dir>] [--dir] [--fix-bundled-libs]
+Usage: build.sh --product <dir> --output <dir> [--server-bin <dir>] [--probe-page <file>] [--dir] [--fix-bundled-libs]
 
-Builds the Tauri desktop shell for one product profile and packages it as a
-Linux AppImage (or as an unpacked --dir build). The product name, binary name,
-identifier and desktop entry carry the variant suffixes from variant.json, so
-the result installs next to the Electron app without confusion: product name
-"<name> (Tauri)", binary "<executable>-tauri", embedded desktop entry named
-after the product name with StartupWMClass set to the binary name. The
-installer names the installed desktop file "<executable>-tauri.desktop".
+Builds the Tauri desktop shell for one product profile for the host platform:
+a Linux AppImage, a macOS .app/.dmg/.zip bundle or a Windows NSIS setup (or
+an unpacked --dir build). The product name, binary name, identifier and
+desktop entry carry the variant suffixes from variant.json. The server
+binaries are bundled as resources under server/ with the host binary suffix.
 
 Options:
   --product <dir>       Product profile directory containing product.json and icons/ (required).
-  --output <dir>        Output directory for the AppImage or unpacked build (required).
-  --server-bin <dir>    Directory with poph and poph-extractor binaries. Required when the
-                        profile has server.local = true and refused otherwise. The binaries
-                        are bundled as resources under server/.
-  --dir                 Build an unpacked binary (tauri build --no-bundle) instead of an AppImage.
+  --output <dir>        Output directory for the bundles or unpacked build (required).
+  --server-bin <dir>    Directory with poph and poph-extractor binaries for the host.
+                        Required when the profile has server.local = true and refused
+                        otherwise. The binaries are bundled as resources under server/.
+  --probe-page <file>   Copy a local probe fixture page into the frontend dist as
+                        probe-local.html for the UNI-01 proof harness.
+  --dir                 Build an unpacked binary (tauri build --no-bundle).
   --fix-bundled-libs    Remove the bundled Wayland/xcb libraries listed in fix-appimage.sh
                         from the AppImage. Not needed on this host; the fix repacks the image
                         and needs appimagetool in PATH.
@@ -57,16 +57,25 @@ cleanup() {
 trap cleanup EXIT
 
 file_size() {
-    stat -c %s "$1"
+    if [ "$(uname -s)" = "Darwin" ]; then
+        stat -f %z "$1"
+    else
+        stat -c %s "$1"
+    fi
 }
 
 sha256_of() {
-    sha256sum "$1" | cut -d' ' -f1
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | cut -d' ' -f1
+    else
+        shasum -a 256 "$1" | cut -d' ' -f1
+    fi
 }
 
 product_arg=""
 output_arg=""
 server_bin_arg=""
+probe_page_arg=""
 unpacked=0
 fix_libs=0
 
@@ -85,6 +94,11 @@ while [ "$#" -gt 0 ]; do
         --server-bin)
             [ "$#" -ge 2 ] || die "--server-bin requires a directory"
             server_bin_arg="$2"
+            shift 2
+            ;;
+        --probe-page)
+            [ "$#" -ge 2 ] || die "--probe-page requires a file"
+            probe_page_arg="$2"
             shift 2
             ;;
         --dir)
@@ -124,6 +138,24 @@ case "$output_arg" in
     *) output="$(pwd)/$output_arg" ;;
 esac
 
+case "$(uname -s)" in
+    Linux*) host_platform="linux" ;;
+    Darwin*) host_platform="mac" ;;
+    MINGW*|MSYS*|CYGWIN*|Windows_NT) host_platform="win" ;;
+    *) die "unsupported host platform: $(uname -s)" 3 ;;
+esac
+
+probe_page=""
+if [ -n "$probe_page_arg" ]; then
+    if [ -f "$probe_page_arg" ]; then
+        probe_page="$probe_page_arg"
+    elif [ -f "$repo_root/$probe_page_arg" ]; then
+        probe_page="$repo_root/$probe_page_arg"
+    else
+        die "probe page not found: $probe_page_arg"
+    fi
+fi
+
 command -v node >/dev/null || die "node not found in PATH" 127
 command -v pnpm >/dev/null || die "pnpm not found in PATH" 127
 command -v cargo >/dev/null || die "cargo not found in PATH" 127
@@ -151,7 +183,7 @@ if [ -n "$server_bin_arg" ]; then
     else
         die "server-bin directory not found: $server_bin_arg"
     fi
-    node "$desktop/scripts/server-bin-check.mjs" "$server_bin" linux
+    node "$desktop/scripts/server-bin-check.mjs" "$server_bin" "$host_platform"
 fi
 
 staging="$(mktemp -d)"
@@ -167,6 +199,9 @@ printf 'product %s version=%s executable=%s\n' "$profile_id" "$version" "$varian
     ELECTRON_SKIP_BINARY_DOWNLOAD=1 pnpm install --frozen-lockfile
     pnpm exec vite build --config "$desktop/vite.renderer.config.ts" --outDir "$renderer_dir"
 )
+if [ -n "$probe_page" ]; then
+    cp "$probe_page" "$renderer_dir/probe-local.html"
+fi
 
 if [ ! -d "$desktop_tauri/node_modules" ]; then
     pnpm --dir "$desktop_tauri" install --frozen-lockfile
@@ -184,6 +219,12 @@ else
     cp "$product/icons/icon.png" "$icons_dir/1024x1024.png"
     icon_args+=(--icon "$icons_dir/512x512.png" --icon "$icons_dir/1024x1024.png")
 fi
+if [ "$host_platform" = "mac" ] && [ -f "$product/icons/icon.icns" ]; then
+    icon_args+=(--icon "$product/icons/icon.icns")
+fi
+if [ "$host_platform" = "win" ] && [ -f "$product/icons/icon.ico" ]; then
+    icon_args+=(--icon "$product/icons/icon.ico")
+fi
 
 config_args=(
     --product "$product"
@@ -193,6 +234,7 @@ config_args=(
     --frontend-dist "$renderer_dir"
     --desktop-template-out "$staging/$variant_executable.desktop.template"
     --output "$staging/tauri.conf.json"
+    --platform "$host_platform"
     "${icon_args[@]}"
 )
 if [ -n "$server_bin" ]; then
@@ -207,10 +249,15 @@ export CARGO_PROFILE_RELEASE_DEBUG="${CARGO_PROFILE_RELEASE_DEBUG:-0}"
 export NO_STRIP=1
 export APPIMAGE_EXTRACT_AND_RUN=1
 
-if [ -z "${GSTREAMER_PLUGINS_DIR:-}" ] && [ ! -d /usr/lib/gstreamer-1.0 ] && [ -d /usr/lib64/gstreamer-1.0 ]; then
-    export GSTREAMER_PLUGINS_DIR=/usr/lib64/gstreamer-1.0
+if [ -z "${GSTREAMER_PLUGINS_DIR:-}" ]; then
+    for gstreamer_candidate in /usr/lib/gstreamer-1.0 /usr/lib/x86_64-linux-gnu/gstreamer-1.0 /usr/lib64/gstreamer-1.0; do
+        if [ -d "$gstreamer_candidate" ]; then
+            export GSTREAMER_PLUGINS_DIR="$gstreamer_candidate"
+            break
+        fi
+    done
 fi
-if [ -z "${GSTREAMER_HELPERS_DIR:-}" ] && [ -d /usr/lib64/gstreamer-1.0 ] && [ -d /usr/libexec/gstreamer-1.0 ]; then
+if [ -z "${GSTREAMER_HELPERS_DIR:-}" ] && [ -d /usr/libexec/gstreamer-1.0 ]; then
     export GSTREAMER_HELPERS_DIR=/usr/libexec/gstreamer-1.0
 fi
 
@@ -221,7 +268,11 @@ tauri_args=(build --config "$staging/tauri.conf.json")
 if [ "$unpacked" -eq 1 ]; then
     tauri_args+=(--no-bundle)
 else
-    tauri_args+=(--bundles appimage)
+    case "$host_platform" in
+        linux) tauri_args+=(--bundles appimage) ;;
+        mac) tauri_args+=(--bundles app,dmg) ;;
+        win) tauri_args+=(--bundles nsis) ;;
+    esac
 fi
 
 (
@@ -232,14 +283,22 @@ fi
 mkdir -p "$output"
 
 if [ "$unpacked" -eq 1 ]; then
-    binary="$CARGO_TARGET_DIR/release/$variant_executable"
+    binary_name="$variant_executable"
+    server_suffix=""
+    if [ "$host_platform" = "win" ]; then
+        binary_name="$variant_executable.exe"
+        server_suffix=".exe"
+    fi
+    binary="$CARGO_TARGET_DIR/release/$binary_name"
     if [ ! -f "$binary" ]; then
         echo "error: unpacked binary not found: $binary" >&2
         ls -la "$CARGO_TARGET_DIR/release" >&2
         exit 1
     fi
-    cp "$binary" "$output/$variant_executable"
-    chmod 755 "$output/$variant_executable"
+    cp "$binary" "$output/$binary_name"
+    if [ "$host_platform" != "win" ]; then
+        chmod 755 "$output/$binary_name"
+    fi
     resources_source=""
     if [ -d "$CARGO_TARGET_DIR/release/resources" ]; then
         resources_source="$CARGO_TARGET_DIR/release/resources"
@@ -254,97 +313,137 @@ if [ "$unpacked" -eq 1 ]; then
         fi
         if [ -n "$server_bin" ]; then
             mkdir -p "$output/resources/server"
-            cp "$server_bin/poph" "$output/resources/server/poph"
-            cp "$server_bin/poph-extractor" "$output/resources/server/poph-extractor"
-            chmod 755 "$output/resources/server/poph" "$output/resources/server/poph-extractor"
+            cp "$server_bin/poph$server_suffix" "$output/resources/server/poph$server_suffix"
+            cp "$server_bin/poph-extractor$server_suffix" "$output/resources/server/poph-extractor$server_suffix"
+            if [ "$host_platform" != "win" ]; then
+                chmod 755 "$output/resources/server/poph$server_suffix" "$output/resources/server/poph-extractor$server_suffix"
+            fi
         fi
     fi
-    printf 'artifact %s size=%s sha256=%s\n' "$output/$variant_executable" "$(file_size "$output/$variant_executable")" "$(sha256_of "$output/$variant_executable")"
+    printf 'artifact %s size=%s sha256=%s\n' "$output/$binary_name" "$(file_size "$output/$binary_name")" "$(sha256_of "$output/$binary_name")"
     printf 'output=%s\n' "$output"
     exit 0
 fi
 
-bundle_dir="$CARGO_TARGET_DIR/release/bundle/appimage"
-image=""
-while IFS= read -r candidate; do
-    [ -n "$candidate" ] || continue
-    image="$candidate"
-done < <(find "$bundle_dir" -maxdepth 1 -type f -name '*.AppImage' -newer "$stamp" 2>/dev/null | sort)
+case "$host_platform" in
+    linux)
+        bundle_dir="$CARGO_TARGET_DIR/release/bundle/appimage"
+        image=""
+        while IFS= read -r candidate; do
+            [ -n "$candidate" ] || continue
+            image="$candidate"
+        done < <(find "$bundle_dir" -maxdepth 1 -type f -name '*.AppImage' -newer "$stamp" 2>/dev/null | sort)
 
-if [ -z "$image" ]; then
-    while IFS= read -r candidate; do
-        [ -n "$candidate" ] || continue
-        image="$candidate"
-    done < <(find "$bundle_dir" -maxdepth 1 -type f -name '*.AppImage' 2>/dev/null | sort)
-fi
+        if [ -z "$image" ]; then
+            while IFS= read -r candidate; do
+                [ -n "$candidate" ] || continue
+                image="$candidate"
+            done < <(find "$bundle_dir" -maxdepth 1 -type f -name '*.AppImage' 2>/dev/null | sort)
+        fi
 
-if [ -z "$image" ] || [ ! -f "$image" ]; then
-    echo "error: no AppImage produced under $bundle_dir" >&2
-    exit 1
-fi
+        if [ -z "$image" ] || [ ! -f "$image" ]; then
+            echo "error: no AppImage produced under $bundle_dir" >&2
+            exit 1
+        fi
 
-if [ "$fix_libs" -eq 1 ]; then
-    bash "$desktop_tauri/scripts/fix-appimage.sh" --remove-bundled-libs "$image"
-else
-    bash "$desktop_tauri/scripts/fix-appimage.sh" "$image"
-fi
+        if [ "$fix_libs" -eq 1 ]; then
+            bash "$desktop_tauri/scripts/fix-appimage.sh" --remove-bundled-libs "$image"
+        else
+            bash "$desktop_tauri/scripts/fix-appimage.sh" "$image"
+        fi
 
-extract_dir="$(mktemp -d)"
-if ! (cd "$extract_dir" && APPIMAGE_EXTRACT_AND_RUN=1 "$image" --appimage-extract >/dev/null 2>&1); then
-    echo "error: could not extract $image" >&2
-    rm -rf "$extract_dir"
-    exit 1
-fi
-appdir="$extract_dir/squashfs-root"
-
-desktop_file="$(find "$appdir" -maxdepth 1 \( -type f -o -type l \) -name '*.desktop' -print -quit)"
-if [ -z "$desktop_file" ]; then
-    echo "error: no desktop entry embedded in $image" >&2
-    rm -rf "$extract_dir"
-    exit 1
-fi
-printf 'embedded-desktop %s\n' "$(basename "$desktop_file")"
-grep -E '^(Name|Exec|Icon|StartupWMClass)=' "$desktop_file" || true
-if ! grep -Eq '^Name=.* \(Tauri\)$' "$desktop_file"; then
-    echo "error: embedded desktop Name does not end with (Tauri)" >&2
-    rm -rf "$extract_dir"
-    exit 1
-fi
-if ! grep -Fq -- "StartupWMClass=$variant_executable" "$desktop_file"; then
-    echo "error: embedded desktop StartupWMClass is not $variant_executable" >&2
-    rm -rf "$extract_dir"
-    exit 1
-fi
-if ! grep -Fq -- "Icon=$variant_executable" "$desktop_file"; then
-    echo "error: embedded desktop Icon is not $variant_executable" >&2
-    rm -rf "$extract_dir"
-    exit 1
-fi
-printf 'verified desktop entry %s\n' "$desktop_file"
-
-if [ -n "$server_bin" ]; then
-    for server_name in poph poph-extractor; do
-        bundled="$(find "$appdir" -type f -name "$server_name" -print -quit)"
-        if [ -z "$bundled" ]; then
-            echo "error: bundled server binary $server_name not found in $image" >&2
+        extract_dir="$(mktemp -d)"
+        if ! (cd "$extract_dir" && APPIMAGE_EXTRACT_AND_RUN=1 "$image" --appimage-extract >/dev/null 2>&1); then
+            echo "error: could not extract $image" >&2
             rm -rf "$extract_dir"
             exit 1
         fi
-        description="$(file "$bundled")"
-        printf 'bundled %s %s\n' "$server_name" "$description"
-        case "$description" in
-            *"ELF 64-bit"*x86-64*) ;;
-            *)
-                echo "error: bundled $server_name is not an ELF x86-64 binary" >&2
-                rm -rf "$extract_dir"
-                exit 1
-                ;;
-        esac
-    done
-fi
-rm -rf "$extract_dir"
+        appdir="$extract_dir/squashfs-root"
 
-renamed="$output/$variant_executable-$version-x86_64.AppImage"
-cp "$image" "$renamed"
-printf 'artifact %s size=%s sha256=%s\n' "$renamed" "$(file_size "$renamed")" "$(sha256_of "$renamed")"
+        desktop_file="$(find "$appdir" -maxdepth 1 \( -type f -o -type l \) -name '*.desktop' -print -quit)"
+        if [ -z "$desktop_file" ]; then
+            echo "error: no desktop entry embedded in $image" >&2
+            rm -rf "$extract_dir"
+            exit 1
+        fi
+        printf 'embedded-desktop %s\n' "$(basename "$desktop_file")"
+        grep -E '^(Name|Exec|Icon|StartupWMClass)=' "$desktop_file" || true
+        if ! grep -Eq '^Name=.* \(Tauri\)$' "$desktop_file"; then
+            echo "error: embedded desktop Name does not end with (Tauri)" >&2
+            rm -rf "$extract_dir"
+            exit 1
+        fi
+        if ! grep -Fq -- "StartupWMClass=$variant_executable" "$desktop_file"; then
+            echo "error: embedded desktop StartupWMClass is not $variant_executable" >&2
+            rm -rf "$extract_dir"
+            exit 1
+        fi
+        if ! grep -Fq -- "Icon=$variant_executable" "$desktop_file"; then
+            echo "error: embedded desktop Icon is not $variant_executable" >&2
+            rm -rf "$extract_dir"
+            exit 1
+        fi
+        printf 'verified desktop entry %s\n' "$desktop_file"
+
+        if [ -n "$server_bin" ]; then
+            for server_name in poph poph-extractor; do
+                bundled="$(find "$appdir" -type f -name "$server_name" -print -quit)"
+                if [ -z "$bundled" ]; then
+                    echo "error: bundled server binary $server_name not found in $image" >&2
+                    rm -rf "$extract_dir"
+                    exit 1
+                fi
+                description="$(file "$bundled")"
+                printf 'bundled %s %s\n' "$server_name" "$description"
+                case "$description" in
+                    *"ELF 64-bit"*x86-64*) ;;
+                    *)
+                        echo "error: bundled $server_name is not an ELF x86-64 binary" >&2
+                        rm -rf "$extract_dir"
+                        exit 1
+                        ;;
+                esac
+            done
+        fi
+        rm -rf "$extract_dir"
+
+        renamed="$output/$variant_executable-$version-x86_64.AppImage"
+        cp "$image" "$renamed"
+        printf 'artifact %s size=%s sha256=%s\n' "$renamed" "$(file_size "$renamed")" "$(sha256_of "$renamed")"
+        ;;
+    mac)
+        bundle_root="$CARGO_TARGET_DIR/release/bundle"
+        app_path="$(find "$bundle_root/macos" -type d -name '*.app' -print -quit 2>/dev/null)"
+        if [ -z "$app_path" ] || [ ! -d "$app_path" ]; then
+            echo "error: no .app produced under $bundle_root/macos" >&2
+            exit 1
+        fi
+        dmg_path="$(find "$bundle_root/dmg" -type f -name '*.dmg' -print -quit 2>/dev/null)"
+        if [ -z "$dmg_path" ] || [ ! -f "$dmg_path" ]; then
+            echo "error: no .dmg produced under $bundle_root/dmg" >&2
+            exit 1
+        fi
+        app_out="$output/$(basename "$app_path")"
+        rm -rf "$app_out"
+        cp -R "$app_path" "$app_out"
+        zip_out="$output/$variant_executable-$version-macos-arm64.zip"
+        ditto -c -k --sequesterRsrc --keepParent "$app_out" "$zip_out"
+        dmg_out="$output/$variant_executable-$version-macos-arm64.dmg"
+        cp "$dmg_path" "$dmg_out"
+        printf 'artifact %s size=%s sha256=%s\n' "$app_out" "$(du -sk "$app_out" | cut -f1)KiB" "directory"
+        printf 'artifact %s size=%s sha256=%s\n' "$dmg_out" "$(file_size "$dmg_out")" "$(sha256_of "$dmg_out")"
+        printf 'artifact %s size=%s sha256=%s\n' "$zip_out" "$(file_size "$zip_out")" "$(sha256_of "$zip_out")"
+        ;;
+    win)
+        bundle_root="$CARGO_TARGET_DIR/release/bundle/nsis"
+        setup_path="$(find "$bundle_root" -type f -name '*.exe' -print -quit 2>/dev/null)"
+        if [ -z "$setup_path" ] || [ ! -f "$setup_path" ]; then
+            echo "error: no NSIS setup produced under $bundle_root" >&2
+            exit 1
+        fi
+        setup_out="$output/$variant_executable-$version-x64-setup.exe"
+        cp "$setup_path" "$setup_out"
+        printf 'artifact %s size=%s sha256=%s\n' "$setup_out" "$(file_size "$setup_out")" "$(sha256_of "$setup_out")"
+        ;;
+esac
 printf 'output=%s\n' "$output"
