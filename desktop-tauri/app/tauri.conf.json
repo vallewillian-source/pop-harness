@@ -1,5 +1,6 @@
 {
     "productName": "POP Harness (Tauri)",
+    "mainBinaryName": "pop-harness-tauri",
     "version": "0.3.0",
     "identifier": "io.github.vallewillian-source.popharness.tauri",
     "build": {
@@ -9,7 +10,7 @@
         "withGlobalTauri": false,
         "windows": [],
         "security": {
-            "csp": null
+            "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost"
         }
     },
     "bundle": {

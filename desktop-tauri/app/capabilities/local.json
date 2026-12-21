@@ -1,0 +1,30 @@
+{
+    "$schema": "../gen/schemas/desktop-schema.json",
+    "identifier": "local",
+    "description": "Allows the local app pages to call the desktop commands.",
+    "windows": ["main"],
+    "webviews": ["main"],
+    "local": true,
+    "permissions": [
+        "allow-desktop-get-server",
+        "allow-desktop-test-server",
+        "allow-desktop-save-server",
+        "allow-desktop-cancel",
+        "allow-desktop-retry",
+        "allow-desktop-locale",
+        "allow-desktop-local-state",
+        "allow-desktop-local-check",
+        "allow-desktop-local-run-step",
+        "allow-desktop-local-cancel",
+        "allow-desktop-local-settings-get",
+        "allow-desktop-local-settings-set",
+        "allow-desktop-local-start",
+        "allow-desktop-local-stop",
+        "allow-desktop-local-restart",
+        "allow-desktop-local-reveal-token",
+        "allow-desktop-local-open-folder",
+        "allow-desktop-choose",
+        "allow-desktop-local-test-llm",
+        "allow-desktop-back-to-choice"
+    ]
+}
