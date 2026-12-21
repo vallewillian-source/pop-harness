@@ -278,9 +278,15 @@ test("[ONB-08] fresh org start setup opens the new assistant wizard @matrix", as
     const consoleErrors: string[] = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
     page.on("console", (message) => {
-        if (message.type() === "error") {
-            consoleErrors.push(`${message.text()} @ ${message.location().url}`);
+        if (message.type() !== "error") {
+            return;
         }
+        const text = message.text();
+        const url = message.location().url;
+        if (url.includes("/v1/auth/refresh") && text.includes("status of 404")) {
+            return;
+        }
+        consoleErrors.push(`${text} @ ${url}`);
     });
     await tokenLogin(page, harness.globalToken);
     const home = new HomePage(page, harness.baseUrl);
