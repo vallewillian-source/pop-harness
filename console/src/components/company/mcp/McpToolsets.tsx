@@ -6,7 +6,9 @@ import type { TranslationKey } from "../../../i18n/catalog";
 export type McpToolsetsProps = {
     toolsets: McpToolset[];
     enabled: Record<string, boolean>;
+    writes: Record<string, boolean>;
     onToggle: (id: string, value: boolean) => void;
+    onToggleWrites: (id: string, value: boolean) => void;
     readOnly: boolean;
 };
 
@@ -60,7 +62,14 @@ export function flagLabelKey(flag: string): TranslationKey | undefined {
     return FLAG_LABEL[flag];
 }
 
-export function McpToolsets({ toolsets, enabled, onToggle, readOnly }: McpToolsetsProps) {
+export function McpToolsets({
+    toolsets,
+    enabled,
+    writes,
+    onToggle,
+    onToggleWrites,
+    readOnly,
+}: McpToolsetsProps) {
     const { translate: t } = useI18n();
 
     return (
@@ -84,6 +93,8 @@ export function McpToolsets({ toolsets, enabled, onToggle, readOnly }: McpToolse
                     const descriptionKey = TOOLSET_DESCRIPTION[toolset.id];
                     const name = nameKey === undefined ? toolset.id : t(nameKey);
                     const active = enabled[toolset.id] ?? toolset.enabled;
+                    const writesOn = writes[toolset.id] ?? toolset.writes;
+                    const writesHintId = `poph-mcp-writes-hint-${toolset.id}`;
                     return (
                         <article
                             key={toolset.id}
@@ -125,18 +136,41 @@ export function McpToolsets({ toolsets, enabled, onToggle, readOnly }: McpToolse
                                     </div>
                                 )}
                             </div>
-                            <SofaSwitch
-                                label={
-                                    <span className="poph-mcp-sr">
-                                        {t("company.mcpToggleToolset", { name })}
-                                    </span>
-                                }
-                                checked={active}
-                                disabled={readOnly}
-                                onChange={(event) =>
-                                    onToggle(toolset.id, event.target.checked)
-                                }
-                            />
+                            <div className="poph-mcp-toolset__controls">
+                                <SofaSwitch
+                                    label={
+                                        <span className="poph-mcp-sr">
+                                            {t("company.mcpToggleToolset", { name })}
+                                        </span>
+                                    }
+                                    checked={active}
+                                    disabled={readOnly}
+                                    onChange={(event) =>
+                                        onToggle(toolset.id, event.target.checked)
+                                    }
+                                />
+                                {active && toolset.write_tools > 0 && (
+                                    <div className="poph-mcp-toolset__writes">
+                                        <SofaSwitch
+                                            className="poph-mcp-toolset__writes-switch"
+                                            label={t("company.mcpAllowWrites")}
+                                            aria-label={t("company.mcpToggleWrites", { name })}
+                                            aria-describedby={writesHintId}
+                                            checked={writesOn}
+                                            disabled={readOnly}
+                                            onChange={(event) =>
+                                                onToggleWrites(toolset.id, event.target.checked)
+                                            }
+                                        />
+                                        <p
+                                            id={writesHintId}
+                                            className="poph-mcp-toolset__writes-hint poph-co-muted"
+                                        >
+                                            {t("company.mcpWritesHint")}
+                                        </p>
+                                    </div>
+                                )}
+                            </div>
                         </article>
                     );
                 })}

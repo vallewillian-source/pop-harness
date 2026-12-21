@@ -26,6 +26,9 @@ export const mcp = {
     mcpToolsetsBody:
         "Escolha quais grupos de ferramentas os clientes de IA enxergam. A mudança vale na próxima requisição depois de salvar.",
     mcpToggleToolset: "Ligar ou desligar {name}",
+    mcpAllowWrites: "Permitir escritas",
+    mcpToggleWrites: "Permitir escritas para {name}",
+    mcpWritesHint: "Liga ferramentas de escrita que enviam para clientes ou alteram dados.",
     mcpToolsetCounts: "{read} leitura · {write} escrita",
     mcpFlagExternal: "Envia para clientes",
     mcpFlagAiCost: "Pode gerar custo de modelo",

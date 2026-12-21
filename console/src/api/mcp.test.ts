@@ -28,6 +28,7 @@ const SETTINGS: McpSettings = {
         {
             id: "org",
             enabled: true,
+            writes: false,
             flags: [],
             tools: 6,
             read_tools: 4,
@@ -65,7 +66,7 @@ describe("MCP settings requests", () => {
         const result = await updateMcpSettings(ORG, {
             enabled: true,
             external_actions: "always_confirm",
-            toolsets: [{ id: "org", enabled: false }],
+            toolsets: [{ id: "org", enabled: false, writes: true }],
             version: 0,
         });
         expect(result).toEqual(saved);
@@ -73,7 +74,7 @@ describe("MCP settings requests", () => {
         expect(call?.body).toEqual({
             enabled: true,
             external_actions: "always_confirm",
-            toolsets: [{ id: "org", enabled: false }],
+            toolsets: [{ id: "org", enabled: false, writes: true }],
             version: 0,
         });
     });

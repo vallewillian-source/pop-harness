@@ -68,8 +68,26 @@ global-only.
 ## Toolsets and URL filters
 
 The org setting enables toolsets (on/off per group, with read/write counts and flags for
-external, model-cost and destructive tools). Defaults: reads of the safe groups on, `inbox`
-writes and `agent_testing` (may incur model cost) off.
+external, model-cost and destructive tools) and, per enabled toolset, whether its write tools are
+allowed. Defaults: reads of the safe groups on, `agent_testing` (may incur model cost) off, and
+writes off for the toolsets that change data or reach customers (`inbox`, `agents`, `knowledge`,
+`catalog`, `team`, `channels`, `flows`, `cases`); the other toolsets (`org`, `platform`,
+`internal`, `agent_testing`, `analytics`, `events`, `access`) start with their writes enabled.
+
+**Allowing writes.** An admin turns writes on per toolset in **Company → MCP → Toolsets** with the
+"Allow writes" switch, or through `PUT /admin/v1/orgs/{org_id}/mcp` with
+`toolsets: [{"id": "inbox", "enabled": true, "writes": true}]`. The switch is shown only for an
+enabled toolset that has write tools; disabling the toolset hides the switch and saves `writes` as
+`false`. Omitting `writes` uses the toolset default, and `writes: true` on a disabled toolset is
+refused with `400 invalid_request`. The key also needs the `write` or `admin` level: a `read` key
+still cannot list or call write tools.
+
+**Warning.** Write tools can change records and, in toolsets flagged **Sends to customers** such as
+`inbox`, send messages and files to real customers. Enable writes only for the groups the client
+needs, and keep the external-action policy on `confirm_when_supported` (default) or
+`always_confirm` so customer-facing calls are confirmed; see
+[External-action policy](#external-action-policy-and-prompt-injection). Destructive and external
+tools stay marked with their flags and annotations.
 
 A client may narrow further per connection with query parameters on `/mcp`:
 

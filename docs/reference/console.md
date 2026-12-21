@@ -958,7 +958,9 @@ contract in [`api.md`](api.md); the operator guide is
 - **Status** — enable switch for the organization (disabled while the instance switch
   `[mcp] enabled` is off), endpoint URL with copy button, protocol versions and server version.
 - **Toolsets** — one toggle per toolset with read/write counts and flags (sends to customers, may
-  incur model cost, destructive). Changes apply on save.
+  incur model cost, destructive). An enabled toolset with write tools also shows a secondary
+  "Allow writes" switch with a short hint: off hides and denies the write tools of that group; a
+  disabled toolset hides the writes switch and is saved with writes off. Changes apply on save.
 - **Safety** — the external-action policy (`confirm_when_supported`, `always_confirm`, `off`) and
   the rate/upload limits in effect.
 - **MCP keys** — list filtered by `audience=mcp`, create with label and level (`read`, `write`,

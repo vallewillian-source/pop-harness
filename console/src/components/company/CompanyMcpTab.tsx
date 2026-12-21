@@ -63,6 +63,12 @@ function toolsetMap(settings: McpSettings): Record<string, boolean> {
     return map;
 }
 
+function writeMap(settings: McpSettings): Record<string, boolean> {
+    const map: Record<string, boolean> = {};
+    for (const toolset of settings.toolsets) map[toolset.id] = toolset.writes;
+    return map;
+}
+
 export type CompanyMcpTabProps = {
     org: Org;
 };
@@ -85,6 +91,7 @@ export function CompanyMcpTab({ org }: CompanyMcpTabProps) {
     const [enabled, setEnabled] = useState(false);
     const [policy, setPolicy] = useState<ExternalActionPolicy>(DEFAULT_POLICY);
     const [toolsets, setToolsets] = useState<Record<string, boolean>>({});
+    const [writes, setWrites] = useState<Record<string, boolean>>({});
     const [notice, setNotice] = useState<Notice | null>(null);
     const [saveError, setSaveError] = useState<string | null>(null);
     const [conflict, setConflict] = useState<string | null>(null);
@@ -95,6 +102,7 @@ export function CompanyMcpTab({ org }: CompanyMcpTabProps) {
         setEnabled(value.enabled);
         setPolicy(policyOf(value.external_actions));
         setToolsets(toolsetMap(value));
+        setWrites(writeMap(value));
     }, []);
 
     const load = useCallback(async () => {
@@ -127,9 +135,11 @@ export function CompanyMcpTab({ org }: CompanyMcpTabProps) {
         settings !== null &&
         (enabled !== settings.enabled ||
             policy !== savedPolicy ||
-            settings.toolsets.some(
-                (toolset) => (toolsets[toolset.id] ?? toolset.enabled) !== toolset.enabled,
-            ));
+            settings.toolsets.some((toolset) => {
+                const active = toolsets[toolset.id] ?? toolset.enabled;
+                const activeWrites = active && (writes[toolset.id] ?? toolset.writes);
+                return active !== toolset.enabled || activeWrites !== toolset.writes;
+            }));
 
     async function save(): Promise<boolean> {
         if (settings === null || saving) return false;
@@ -141,10 +151,14 @@ export function CompanyMcpTab({ org }: CompanyMcpTabProps) {
             const body: UpdateMcpSettings = {
                 enabled,
                 external_actions: policy,
-                toolsets: settings.toolsets.map((toolset) => ({
-                    id: toolset.id,
-                    enabled: toolsets[toolset.id] ?? toolset.enabled,
-                })),
+                toolsets: settings.toolsets.map((toolset) => {
+                    const active = toolsets[toolset.id] ?? toolset.enabled;
+                    return {
+                        id: toolset.id,
+                        enabled: active,
+                        writes: active && (writes[toolset.id] ?? toolset.writes),
+                    };
+                }),
                 version: settings.version,
             };
             const saved = await updateMcpSettings(org.id, body);
@@ -179,7 +193,7 @@ export function CompanyMcpTab({ org }: CompanyMcpTabProps) {
             },
         });
         return () => guard.register(null);
-    }, [guard, dirty, saving, enabled, policy, toolsets, settings, org.id, t]);
+    }, [guard, dirty, saving, enabled, policy, toolsets, writes, settings, org.id, t]);
 
     async function reloadConflict() {
         try {
@@ -189,6 +203,13 @@ export function CompanyMcpTab({ org }: CompanyMcpTabProps) {
                 const next = { ...current };
                 for (const toolset of fresh.toolsets) {
                     if (!(toolset.id in next)) next[toolset.id] = toolset.enabled;
+                }
+                return next;
+            });
+            setWrites((current) => {
+                const next = { ...current };
+                for (const toolset of fresh.toolsets) {
+                    if (!(toolset.id in next)) next[toolset.id] = toolset.writes;
                 }
                 return next;
             });
@@ -205,6 +226,7 @@ export function CompanyMcpTab({ org }: CompanyMcpTabProps) {
         setEnabled(settings.enabled);
         setPolicy(savedPolicy);
         setToolsets(toolsetMap(settings));
+        setWrites(writeMap(settings));
         setSaveError(null);
         setConflict(null);
     }
@@ -321,8 +343,12 @@ export function CompanyMcpTab({ org }: CompanyMcpTabProps) {
                         <McpToolsets
                             toolsets={settings.toolsets}
                             enabled={toolsets}
+                            writes={writes}
                             onToggle={(id, value) =>
                                 setToolsets((current) => ({ ...current, [id]: value }))
+                            }
+                            onToggleWrites={(id, value) =>
+                                setWrites((current) => ({ ...current, [id]: value }))
                             }
                             readOnly={readOnly}
                         />
