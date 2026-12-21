@@ -1,9 +1,11 @@
 pub mod geometry;
+pub mod guards;
 pub mod local;
 pub mod locale;
 pub mod probe;
 pub mod product;
 pub mod settings;
+pub mod shell;
 pub mod url;
 pub mod variant;
 
