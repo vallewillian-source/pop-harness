@@ -7,7 +7,11 @@ import { closeTrackedApp, trackApp } from "./test";
 
 export { closeTrackedApp };
 
-export type ServerProfile = "prompt" | "fixed";
+export type ServerProfile = "prompt" | "fixed" | "local";
+
+export type LaunchOptions = {
+    serverDataDir?: string;
+};
 
 export type PophState = {
     schema: number;
@@ -91,18 +95,31 @@ export function electronEnv(): Record<string, string> {
     return env;
 }
 
-export async function launchDesktopApp(profile: ServerProfile, userDataPath: string): Promise<ElectronApplication> {
+export async function launchDesktopApp(
+    profile: ServerProfile,
+    userDataPath: string,
+    options: LaunchOptions = {},
+): Promise<ElectronApplication> {
     const profileDir =
-        profile === "prompt" ? requireEnv("POPH_SMOKE_PROMPT_PROFILE") : requireEnv("POPH_SMOKE_FIXED_PROFILE");
+        profile === "prompt"
+            ? requireEnv("POPH_SMOKE_PROMPT_PROFILE")
+            : profile === "local"
+              ? requireEnv("POPH_SMOKE_LOCAL_PROFILE")
+              : requireEnv("POPH_SMOKE_FIXED_PROFILE");
     mkdirSync(userDataPath, { recursive: true });
+    const args = [
+        requireEnv("POPH_SMOKE_APP_ASAR"),
+        "--pop-product",
+        profileDir,
+        "--pop-user-data",
+        userDataPath,
+    ];
+    if (typeof options.serverDataDir === "string" && options.serverDataDir !== "") {
+        mkdirSync(options.serverDataDir, { recursive: true });
+        args.push("--pop-server-data", options.serverDataDir);
+    }
     const app = await electron.launch({
-        args: [
-            requireEnv("POPH_SMOKE_APP_ASAR"),
-            "--pop-product",
-            profileDir,
-            "--pop-user-data",
-            userDataPath,
-        ],
+        args,
         cwd: DESKTOP_DIR(),
         chromiumSandbox: true,
         timeout: 30_000,
@@ -113,6 +130,8 @@ export async function launchDesktopApp(profile: ServerProfile, userDataPath: str
 
 export const isConnectPage = (url: string): boolean => url.startsWith("app://local/connect.html");
 export const isOfflinePage = (url: string): boolean => url.startsWith("app://local/offline.html");
+export const isSetupPage = (url: string): boolean => url.startsWith("app://local/setup.html");
+export const isLocalServerPage = (url: string): boolean => url.startsWith("app://local/local-server.html");
 
 export function isRemoteUrl(url: string, origin: string = serverOrigin()): boolean {
     return url === origin || url.startsWith(`${origin}/`);
@@ -348,4 +367,36 @@ export async function captureConsole(
     theme: "dark" | "light",
 ): Promise<string> {
     return captureThemed(page, testInfo, baseName, theme, "console");
+}
+
+export async function captureConsoleSignedIn(
+    page: Page,
+    testInfo: TestInfo,
+    baseName: string,
+    theme: "dark" | "light",
+): Promise<string> {
+    await page.emulateMedia({ colorScheme: theme });
+    const current = await page.evaluate(() => document.documentElement.getAttribute("data-theme"));
+    if (current !== theme) {
+        await page.evaluate((value) => window.localStorage.setItem("poph-console.theme", value), theme);
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.getByRole("link", { name: "Assistants" }).waitFor({ state: "visible", timeout: 30_000 });
+    }
+    await page.waitForFunction(
+        (value) => document.documentElement.getAttribute("data-theme") === value,
+        theme,
+        { polling: 100, timeout: 20_000 },
+    );
+    const dir = join(outDir(), "screenshots");
+    mkdirSync(dir, { recursive: true });
+    const fileName = `${baseName}-${theme}.png`;
+    const filePath = join(dir, fileName);
+    await page.screenshot({ path: filePath });
+    const relative = `screenshots/${fileName}`;
+    await testInfo.attach(`screenshot:${fileName}`, { path: filePath, contentType: "image/png" });
+    await testInfo.attach(`smoke-screenshot:${fileName}`, {
+        body: Buffer.from(JSON.stringify({ name: fileName, path: relative }), "utf8"),
+        contentType: "application/x-smoke-screenshot",
+    });
+    return relative;
 }
