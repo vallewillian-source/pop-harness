@@ -30,7 +30,9 @@ describe("ShellTabBar", () => {
         );
         expect(screen.getByTestId("tab-inbox").props.accessibilityLabel).toBe("Customer service");
         expect(screen.getByTestId("tab-internal").props.accessibilityLabel).toBe("Internal");
-        expect(screen.getByTestId("tab-bot").props.accessibilityLabel).toBe("POP Bot");
+        expect(screen.getByTestId("tab-bot").props.accessibilityLabel).toBe(
+            flatCatalogs["en-US"]["assistant.headerTitle"],
+        );
         expect(screen.getByTestId("tab-account").props.accessibilityLabel).toBe("Account");
         expect(screen.getByTestId("tab-inbox").props.accessibilityState).toEqual({
             selected: true,
