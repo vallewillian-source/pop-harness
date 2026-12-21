@@ -1131,6 +1131,7 @@ name	poph_avatars_route_304_total	published metric: poph_avatars_route_304_total
 name	poph_avatars_route_404_total	published metric: poph_avatars_route_404_total
 name	poph_avatars_route_other_total	published metric: poph_avatars_route_other_total
 name	poph_avatars_stored_bytes	published metric: poph_avatars_stored_bytes
+name	POPH_BINARY	published environment variable: POPH_BINARY
 name	poph_calls_evolution_apply_instance_settings_total	published metric: poph_calls_evolution_apply_instance_settings_total
 name	poph_calls_evolution_connect_total	published metric: poph_calls_evolution_connect_total
 name	poph_calls_evolution_connection_state_total	published metric: poph_calls_evolution_connection_state_total
@@ -1179,6 +1180,7 @@ name	poph_errors_llm_total	published metric: poph_errors_llm_total
 name	POPH_EVO_SECRET_STORE	published environment variable: POPH_EVO_SECRET_STORE
 name	POPH_EVOLUTION_REAL_KEY	published environment variable: POPH_EVOLUTION_REAL_KEY
 name	POPH_EVOLUTION_REAL_URL	published environment variable: POPH_EVOLUTION_REAL_URL
+name	POPH_EXTRACTOR_BINARY	published environment variable: POPH_EXTRACTOR_BINARY
 name	POPH_FLOWS_ACTIVE	published environment variable: POPH_FLOWS_ACTIVE
 name	poph_flows_cache_bytes	published metric: poph_flows_cache_bytes
 name	poph_flows_cache_errors_total	published metric: poph_flows_cache_errors_total
@@ -1258,7 +1260,9 @@ name	poph_rag_db_bytes	published metric: poph_rag_db_bytes
 name	POPH_RAM_CAP_MB	published environment variable: POPH_RAM_CAP_MB
 name	POPH_RETENTION_DAYS	published environment variable: POPH_RETENTION_DAYS
 name	POPH_SERVER_ADDRESS	published environment variable: POPH_SERVER_ADDRESS
+name	POPH_SERVER_BIN_DIR	published environment variable: POPH_SERVER_BIN_DIR
 name	POPH_SERVER_PORT	published environment variable: POPH_SERVER_PORT
+name	POPH_SMOKE_FAKE_NOTIFIER_LOG	published environment variable: POPH_SMOKE_FAKE_NOTIFIER_LOG
 name	POPH_TEST_S3_	published environment variable: POPH_TEST_S3_
 name	poph_tokens_total	published metric: poph_tokens_total
 name	poph_turn_queue	published metric: poph_turn_queue
