@@ -34,6 +34,7 @@ import {
     useRunningTurn,
 } from "@console/components/inbox/useConversation";
 import { useReadMarker } from "@console/components/inbox/useReadMarker";
+import { ConversationComposerSlot } from "../../../../../src/features/conversation/composer";
 import {
     ConversationHeader,
     channelLabelKey,
@@ -58,8 +59,8 @@ export type ComposerSlotProps = {
     onRefresh: () => void;
 };
 
-export function ComposerSlot(_props: ComposerSlotProps): ReactNode {
-    return null;
+export function ComposerSlot(props: ComposerSlotProps): ReactNode {
+    return <ConversationComposerSlot {...props} />;
 }
 
 function turnIdOf(event: OrgEvent): string | null {
