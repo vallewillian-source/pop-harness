@@ -25,6 +25,7 @@ const ALLOWED = new Set([
     "console/src/api/agents.ts",
     "console/src/api/structure.ts",
     "console/src/api/conversation.ts",
+    "console/src/api/agentAvatars.ts",
     "console/src/api/conversationFiles.ts",
     "console/src/api/avatars.ts",
     "console/src/components/inbox/conversationData.ts",
