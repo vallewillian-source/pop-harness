@@ -1,0 +1,249 @@
+# Desktop app: install and local server
+
+This page installs the POP Harness desktop app on Linux, macOS or Windows and sets up a POP
+Harness server on the same computer, or connects the app to an existing server. The shell's
+architecture, security model and build steps are in the
+[desktop app guide](../guides/desktop-app.md).
+
+## Requirements
+
+- **Linux x64:** the `AppImage`, `rpm` or `deb` package. Running the AppImage directly needs FUSE 2
+  (`libfuse2`); without it, extract the image once and run its `AppRun` (see [Install](#install)).
+  The Chromium sandbox needs unprivileged user namespaces (`unshare -Ur true` must succeed); the
+  AppImage launcher refuses to start otherwise.
+- **macOS arm64 (Apple silicon):** the `.dmg` or `.zip` build.
+- **Windows x64:** the per-user setup `.exe`.
+- **Disk:** at least 1 GB free in the server folder; the optional search model adds about 127 MB.
+- **Model provider (optional at first):** an OpenAI-compatible endpoint with its base URL, model
+  name and API key, so the agent can answer. You can configure it later.
+- **Internet (optional at first):** needed to download the search model during setup; if you skip
+  it, knowledge-base and product search stay off until the model is installed.
+
+## Install
+
+### Linux
+
+Download `POP-Harness-Desktop-<version>-linux-x86_64.AppImage` and make it executable, or install
+the `rpm`/`deb` package from the same release:
+
+```bash
+chmod +x POP-Harness-Desktop-<version>-linux-x86_64.AppImage
+./POP-Harness-Desktop-<version>-linux-x86_64.AppImage
+```
+
+If the app does not start because FUSE is missing, install FUSE 2 (`libfuse2` on Debian/Ubuntu) or
+extract the image once and run the launcher:
+
+```bash
+./POP-Harness-Desktop-<version>-linux-x86_64.AppImage --appimage-extract
+./squashfs-root/AppRun
+```
+
+Do not start the app with `--no-sandbox`: if it refuses to start because user namespaces are
+unavailable, enable them on the host instead.
+
+### macOS (Apple silicon)
+
+Open the `.dmg` (or unzip the `.zip`) and copy **POP Harness** to **Applications**. The build is
+signed ad-hoc, not notarized, so Gatekeeper blocks the first launch. Allow it in **System Settings
+→ Privacy & Security → Open Anyway**, or remove the quarantine flag from Terminal:
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/POP Harness.app"
+```
+
+### Windows x64
+
+Run `POP-Harness-Desktop-<version>-windows-x64-setup.exe` and choose an installation folder; the
+installer is per-user and needs no administrator rights. If SmartScreen shows "Windows protected
+your PC", choose **More info → Run anyway**. The build is not code-signed yet.
+
+## First launch: choose how to run the server
+
+The first launch on a clean profile shows a choice page:
+
+- **Use this computer as the server** (recommended) opens the local setup wizard. The app creates a
+  server folder on this computer, writes `poph.toml`, starts the bundled `poph serve` process bound
+  to `127.0.0.1`, creates your organization and signs the Console in automatically. No terminal is
+  needed.
+- **Connect to an existing server** opens the address page. Enter a host, `host:port` or a full
+  `http(s)` origin; the app checks `/healthz` and `/admin/v1/ui-config`, then loads that server's
+  Console, where you sign in with its access token (or the external identity it is configured with).
+
+An existing installation with a saved remote server keeps opening that server after the upgrade;
+the settings file migrates from schema 1 to schema 2 without losing the saved address. Use
+**Server → Change server…** to reach the choice page later.
+
+### The local setup wizard
+
+1. **System check** (automatic): operating system, free disk space (at least 1 GB), memory when the
+   platform reports it, a free loopback port (7480 preferred, or the first free port in 7481–7499),
+   write access to the server folder, and that the bundled `poph` binary runs.
+2. **Your organization**: organization name (default "My organization") and Console language
+   (English or Brazilian Portuguese).
+3. **AI model**: provider address, model name and API key. **Test connection** calls
+   `GET {url_base}/models` with a 5-second timeout and sends no completion; **Configure later**
+   skips the provider (the server and the Console still work, the agent cannot answer yet).
+4. **Knowledge search**: download the search model now (about 127 MB) or set it up later. Without
+   it the server runs, but knowledge-base and product search stay off.
+5. **Installing**: creates the data and log folders, writes the configuration, initializes the
+   database, downloads the search model, starts the server and creates the organization. A failed
+   step shows its error and **Try again** resumes from that step; **Cancel** stops the current step
+   and keeps the completed steps in `state.json`, so the next setup resumes from the first
+   unfinished step.
+6. **Done**: shows the local address, a **Start POP Harness when I sign in** checkbox (on by
+   default) and **Open Console**, which loads the Console signed in.
+
+## What the local server is and is not
+
+- **Loopback only.** It listens on `127.0.0.1` and nowhere else; other computers cannot reach it.
+- **Runs while the app runs.** The server is a child process of the desktop app. With **Keep running
+  when the window is closed** enabled on the Local server page, closing the window hides the app to
+  the tray (where the desktop provides one; the menu offers **Open**, **Local server…** and
+  **Quit**). On macOS the Dock icon reopens the window; launching the app again focuses the
+  existing window. **Quit** stops the local server gracefully.
+- **Start at login** launches the app hidden with `--background` at sign-in: the local server starts
+  without showing the window. On Linux the app writes an XDG autostart entry under
+  `~/.config/autostart`; on macOS and Windows it uses the OS login item.
+- **Not an OS service.** There is no daemon that keeps serving without the app or before you sign
+  in.
+- **Not included in this version:** WhatsApp through EvolutionAPI, Matrix, Jev, flows or the
+  calendar services on the local server; LAN or Internet exposure, TLS, a reverse proxy or firewall
+  rules; email/password accounts (the local server uses token mode and the app signs the Console
+  in for it); multiple local servers; auto-update; a backup or restore screen.
+
+## Data, logs and settings
+
+| OS | Server folder | App settings (`settings.json`) |
+| --- | --- | --- |
+| Linux | `$XDG_DATA_HOME/pop-harness/server`, default `~/.local/share/pop-harness/server` | `$XDG_CONFIG_HOME/POP Harness/settings.json`, default `~/.config/POP Harness/settings.json` |
+| macOS | `~/Library/Application Support/POP Harness/server` | `~/Library/Application Support/POP Harness/settings.json` |
+| Windows | `%LOCALAPPDATA%\POP Harness\server` | `%APPDATA%\POP Harness\settings.json` |
+
+Inside the server folder:
+
+| Item | Content |
+| --- | --- |
+| `poph.toml` | Server configuration: `127.0.0.1`, the chosen port, the `data` folder, the provider URL and model (no API key), `[auth] mode = "token"`, disk media, the Console language and the hash-only global token entry. Mode `0600`. |
+| `secrets.bin` | The secrets: `POPH_CIPHER_KEY`, the model API key and the local access token. Encrypted with the OS keyring through Electron `safeStorage` when available; otherwise stored with owner-only `0600` permissions (`"backend": "file_0600"`). |
+| `state.json` | Server status, port, version, last error and completed setup steps. Mode `0600`. |
+| `data/` | `harness.db`, `rag.db`, `blobs/`, `models/` (search model) and `avatars/`. |
+| `logs/poph.log` | Server output with secrets redacted, rotated at 10 MB; three files: `poph.log`, `poph.log.1`, `poph.log.2`. |
+
+The Local server page has **Open data folder** and **Open logs folder** buttons. For tests and
+side-by-side runs, `--pop-user-data=<dir>` overrides the app data folder and
+`--pop-server-data=<dir>` overrides the server folder; the normal app uses the paths above.
+`settings.json` stores the server mode, the saved remote address, the window state and the local
+preferences (`startAtLogin`, `keepRunning`).
+
+## Back up and restore
+
+The app has no backup screen. Use the bundled `poph` binary against the same server folder, with
+the server stopped (quit the app first) so nothing writes to the database while the backup runs.
+
+Find the bundled `poph`:
+
+- **Linux AppImage:** extract it once and run the binary inside:
+  ```bash
+  ./POP-Harness-Desktop-<version>-linux-x86_64.AppImage --appimage-extract
+  ./squashfs-root/resources/server/poph --version
+  ```
+  An `rpm`/`deb` installation keeps the binary under the installed app's
+  `resources/server/poph`.
+- **macOS:** `/Applications/POP Harness.app/Contents/Resources/server/poph`
+- **Windows:** `resources\server\poph.exe` inside the installation folder chosen during setup
+  (the per-user installer defaults to a folder under `%LOCALAPPDATA%\Programs`).
+
+List the organization slug, export it and optionally restore it (use the server folder from the
+table above):
+
+```bash
+POPH="<path to bundled poph>"
+CONFIG="<server folder>/poph.toml"
+"$POPH" --config "$CONFIG" --offline org list
+"$POPH" --config "$CONFIG" --offline backup export <org-slug> --out <file> --with-conversations
+"$POPH" --config "$CONFIG" --offline backup import <file>
+```
+
+The file carries the organization configuration, agents and instructions, knowledge base, file
+library with the attachment bytes and, with `--with-conversations`, the conversations and turns. It
+never includes admin tokens, audit records or integration secrets; without `--with-conversations`
+it has no conversations. Use `--overwrite` only to replace what already exists. Details and
+conflict rules are in the
+[backup and restore runbook](../guides/operations/backup-and-restore.md) and the
+[backup format](../reference/backup-format.md).
+
+To install the search model later (quit the app first; the download needs internet):
+
+```bash
+"$POPH" --config "$CONFIG" model install
+```
+
+## Switch between the local server and a remote server
+
+- **Use a remote server instead.** **Server → Change server…** opens the choice page; choose
+  **Connect to an existing server** and enter the remote address (if the local server is running,
+  the app stops it first). From the Local server page, **Use a remote server instead** opens a
+  **Stop the local server?** dialog that explains the local server will stop and its data will be
+  kept; **Stop** confirms and opens the address page.
+- **Back to the local server.** Choose **Server → Change server…** and **Use this computer as the
+  server**, or open **Server → Local server…** and choose **Start**. When the local server is
+  already configured it starts and opens the Console without reinstalling; if setup was never
+  finished, the wizard resumes from the first unfinished step.
+- Switching never deletes the local server's data; the server folder stays on this computer.
+
+## Troubleshooting
+
+- **Port already in use.** The local server prefers port 7480 and picks the first free port in
+  7481–7499, skipping the ports of the local development stack. If no candidate is free, the setup
+  check marks the port as failed ("Already in use by another app") and a start fails with "Server
+  failed to start". Close the program holding the port, then choose **Try again** or **Start** on
+  the Local server page. The chosen port is saved in `poph.toml`.
+- **No OS keyring (secrets fallback).** On Linux without a keyring service, when Electron reports
+  the `basic_text` backend, or whenever `safeStorage` is unavailable, setup still completes and
+  writes `secrets.bin` with owner-only `0600` permissions and no OS encryption (`"backend":
+  "file_0600"` in the file). Protect your user account and do not copy `secrets.bin`; install and
+  unlock a keyring (libsecret or KWallet) to encrypt it.
+- **Search model download failed.** The Installing screen pauses at "Download search model (~127
+  MB)" with the error details; **Try again** resumes from that step. If you chose **Set up later**,
+  run `model install` with the bundled `poph` when you want search (see above); until then the
+  server and Console work and knowledge-base and product search are off.
+- **SmartScreen or Gatekeeper warnings.** The app is not notarized on macOS and not code-signed on
+  Windows. Use **System Settings → Privacy & Security → Open Anyway** or `xattr` on macOS, and
+  **More info → Run anyway** on Windows; see [Install](#install).
+- **The window disappeared after closing it.** With **Keep running when the window is closed** on,
+  closing the window hides the app to the tray while the local server keeps running. Reopen it from
+  the tray (or launch the app again) and choose **Quit** to stop the local server.
+- **The offline page appears.** The app could not reach the server at the saved address; while the
+  page is visible the app retries every 10 seconds. With the local server selected, **Local
+  server…** on the offline page opens the Local server page to start or restart the server; with a
+  remote server, check the address and choose **Try again** or **Change server**.
+- **Disk space or permissions.** Setup needs at least 1 GB free in the server folder and a writable
+  folder; free space or fix permissions and choose **Try again**.
+
+## Uninstall
+
+Quit the app first so the local server stops. Deleting the server folder removes the databases,
+knowledge base and settings for good; export a backup first if you need one.
+
+- **Linux:** remove the AppImage file (or uninstall the `rpm`/`deb` package), then delete the server
+  folder (`~/.local/share/pop-harness/server`, or `$XDG_DATA_HOME/pop-harness/server`), the app
+  settings folder (`~/.config/POP Harness`) and, if **Start at login** was on,
+  `~/.config/autostart/pop-harness.desktop`.
+- **macOS:** quit, turn off **Start at login** if it is on, move `/Applications/POP Harness.app` to
+  the Trash, and delete `~/Library/Application Support/POP Harness` (`settings.json` and the whole
+  `server` folder). The `safeStorage` keychain entry created for the app can be removed in Keychain
+  Access.
+- **Windows:** uninstall **POP Harness** from **Settings → Apps**, then delete the settings folder
+  `%APPDATA%\POP Harness` and the server folder `%LOCALAPPDATA%\POP Harness`. Turn off the start-up
+  entry if it remains in **Settings → Apps → Startup**.
+
+## Limitations
+
+- The local server is reachable only from this computer and runs while the app runs; there is no OS
+  service, LAN access, TLS, auto-update or paid signing certificate.
+- The local-server build ships only for Linux x64, macOS arm64 and Windows x64.
+- Backup, restore and removing local data are manual/CLI operations; the app has no backup or reset
+  screen.
+- The PDF/Office extractor applies its memory cap on Linux, a best-effort cap on macOS and none on
+  Windows; its time and output limits apply on all three.

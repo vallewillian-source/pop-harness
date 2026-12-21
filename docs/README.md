@@ -8,7 +8,8 @@ the conversation to a person when needed.
 
 ## Start here
 
-- **Evaluate it** — [Getting started](getting-started/README.md): the quick start, a Console tour and the
+- **Evaluate it** — [Getting started](getting-started/README.md) and the
+  [desktop install guide](getting-started/desktop.md): the desktop app, the quick start, a Console tour and the
   first-flow tutorial.
 - **Run it in production** — [Operations](guides/operations/README.md) and [Configuration](reference/configuration.md).
 - **Integrate with it** — [API](reference/api.md), [Channel contract](reference/channel-contract.md) and
@@ -20,10 +21,14 @@ the conversation to a person when needed.
 
 ### Getting started
 
-The evaluator path: run it, look around the Console, and work one flow end to end.
+The evaluator path: install the desktop app or run it from the terminal, look around the Console, and work
+one flow end to end.
 
-- [Getting started](getting-started/README.md) — the four-step path: quick start, Console tour, first flow,
-  where next.
+- [Getting started](getting-started/README.md) — the path: desktop app or terminal quick start, Console tour,
+  first flow, where next.
+- [Desktop app install and local server](getting-started/desktop.md) — install on Linux, macOS or Windows,
+  the first-run choice, the local setup wizard, data and log folders, backup, switching servers,
+  troubleshooting and uninstall.
 - [Your first flow](getting-started/first-flow.md) — validate, publish, release and trigger an example flow.
 
 ### Concepts
@@ -64,6 +69,8 @@ How-to pages for operators and integrators.
   - [Matrix acceptance script](guides/operations/matrix-acceptance.md) — the rules the acceptance script
     relies on.
 - [Model providers](guides/model-providers.md) — pointing the Harness at a model service.
+- [Desktop app](guides/desktop-app.md) — the Electron shell for the Console: product profiles, server modes,
+  the managed local server, security model, builds per platform, smoke suite and troubleshooting.
 - [WhatsApp through EvolutionAPI](guides/whatsapp-evolution.md) — the EvolutionAPI client, webhook and output.
 - [Channel plugin example](guides/channel-plugin-example.md) — a worked example of a channel plugin.
 - [Matrix local environment](guides/matrix-local-environment.md) — an isolated development Synapse with two

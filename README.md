@@ -182,6 +182,8 @@ Design priorities, in order: deliver the message as fast as possible; use little
 
 You will build the project, create an org with an agent, and chat with it from the terminal and the Console.
 
+**Desktop app.** Install the POP Harness desktop app for Linux x64, macOS arm64 or Windows x64 and choose **Use this computer as the server** to run a local server without a terminal, or connect to an existing server: see the [desktop install guide](docs/getting-started/desktop.md) and the [desktop app guide](docs/guides/desktop-app.md).
+
 ### Requirements
 
 - Linux (x86_64 or ARM64) with a C compiler (`gcc` or `clang`): SQLite and TLS compile C code.
