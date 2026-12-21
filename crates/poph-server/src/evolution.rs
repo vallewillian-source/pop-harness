@@ -562,7 +562,7 @@ pub async fn reconcile_inbound(
         EvolutionInbound::Websocket => {
             warn_webhook_ignored(&resolver, mode);
             let cluster = state.cluster();
-            let mut summary = InboundReconcileSummary::default();
+            let summary = InboundReconcileSummary::default();
             for channel in resolver.all() {
                 if !cluster.owns_org(&channel.org.to_string()) {
                     continue;
@@ -570,27 +570,6 @@ pub async fn reconcile_inbound(
                 let Some(client) = channel.client.as_ref() else {
                     continue;
                 };
-                match client.disable_webhook().await {
-                    Ok(_) => {
-                        summary.disabled += 1;
-                        tracing::info!(
-                            target: "poph_server::evolution",
-                            org = %channel.org,
-                            instance = %channel.instance,
-                            "webhook disabled for websocket inbound"
-                        );
-                    }
-                    Err(error) => {
-                        summary.failed += 1;
-                        tracing::warn!(
-                            target: "poph_server::evolution",
-                            org = %channel.org,
-                            instance = %channel.instance,
-                            reason = %error,
-                            "webhook disable failed in websocket inbound"
-                        );
-                    }
-                }
                 if let Ok(raw) = client.connection_state().await
                     && raw.trim() == "open"
                 {
@@ -611,10 +590,9 @@ pub async fn register_inbound(
         EvolutionInbound::Webhook => register_webhook(resolver, channel).await,
         EvolutionInbound::Websocket => {
             warn_webhook_ignored(resolver, EvolutionInbound::Websocket);
-            let Some(client) = channel.client.as_ref() else {
+            if channel.client.is_none() {
                 return Ok(Registration::NotConfigured);
-            };
-            client.disable_webhook().await?;
+            }
             state.refresh_evolution_socket().await;
             Ok(Registration::Registered)
         }

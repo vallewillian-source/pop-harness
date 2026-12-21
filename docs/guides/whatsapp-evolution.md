@@ -98,7 +98,20 @@ url_base = "http://127.0.0.1:18081"
 inbound = "websocket"
 ```
 
-In websocket mode there is no webhook registration: poph disables the webhook of each instance it owns, and a
+In websocket mode poph registers no webhook and does not change Evolution's webhook configuration. A
+previously registered webhook stays enabled until the operator disables it manually; poph deduplicates rows, so
+events delivered through both paths are recorded once, but Evolution keeps retrying a failing webhook delivery
+up to its retry limit. Disable it at cutover with the Evolution REST call, using the `apikey` header:
+
+```http
+POST {url_base}/webhook/set/{instance}
+apikey: <EVOLUTION_API_KEY>
+Content-Type: application/json
+
+{"webhook":{"enabled":false,"url":"","events":[]}}
+```
+
+poph no longer sends that request automatically (at startup, connect or in the background). A
 `webhook_base_url` left in the file is accepted and ignored (the server warns once). The connection uses
 `EVOLUTION_API_KEY`, as every other Evolution call.
 
@@ -137,9 +150,11 @@ The tuning lives in `[evolution.websocket]`:
 | `reconnect_max_backoff_secs` | `30` | 1 to 600 | Cap of the socket reconnect backoff. |
 
 **Switching modes and rollback.** Restarting `poph serve` applies a mode change from `[evolution].inbound`.
-Switching to `websocket` disables each instance's webhook at startup and on pairing. Rolling back is the
-reverse: set `inbound = "webhook"`, keep a reachable `webhook_base_url`, and restart — the startup
-re-registration registers the webhook of every resolved instance again, with the current secret, so no
+Switching to `websocket` does not disable the webhooks registered in webhook mode; the old webhook stays
+enabled in Evolution until the operator disables it manually at cutover with the `POST /webhook/set/{instance}`
+call above (this stops Evolution's retries and double-delivery attempts; poph deduplicates rows anyway).
+Rolling back is the reverse: set `inbound = "webhook"`, keep a reachable `webhook_base_url`, and restart — the
+startup re-registration registers the webhook of every resolved instance again, with the current secret, so no
 re-pairing is needed. The Evolution environment variables above are harmless in webhook mode.
 
 **Troubleshooting by log line.**

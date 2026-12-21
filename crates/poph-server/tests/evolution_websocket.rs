@@ -1338,16 +1338,9 @@ async fn cluster_reconciliation_only_touches_owned_instances() {
     scenario.wait_reconciled().await;
     let owned = scenario.member(0).clone();
     let foreign = scenario.member(1).clone();
-    let startup_calls = scenario.evo.read(|data| data.webhook_calls.clone());
-    assert_eq!(
-        startup_calls.len(),
-        1,
-        "only the owned instance is reconciled: {startup_calls:?}"
-    );
-    assert_eq!(startup_calls[0].0, "cluster-owned");
-    assert_eq!(
-        startup_calls[0].1,
-        json!({"webhook": {"enabled": false, "url": "", "events": []}})
+    assert!(
+        scenario.evo.read(|data| data.webhook_calls.is_empty()),
+        "websocket reconciliation must not POST /webhook/set"
     );
     assert_eq!(
         scenario
@@ -1367,11 +1360,12 @@ async fn cluster_reconciliation_only_touches_owned_instances() {
     let summary =
         poph_server::evolution::reconcile_inbound(&scenario.state, EvolutionInbound::Websocket)
             .await;
-    assert_eq!(summary.disabled, 1);
+    assert_eq!(summary.disabled, 0);
     assert_eq!(summary.failed, 0);
-    let calls = scenario.evo.read(|data| data.webhook_calls.clone());
-    assert_eq!(calls.len(), 1, "only owned webhook disabled: {calls:?}");
-    assert_eq!(calls[0].0, "cluster-owned");
+    assert!(
+        scenario.evo.read(|data| data.webhook_calls.is_empty()),
+        "websocket reconciliation must leave webhooks untouched"
+    );
     assert_eq!(
         scenario
             .evo
@@ -1404,6 +1398,10 @@ async fn unknown_instance_and_other_node_org_are_dropped_without_rows() {
     .await;
     scenario.wait_connected(1).await;
     scenario.wait_reconciled().await;
+    assert!(
+        scenario.evo.read(|data| data.webhook_calls.is_empty()),
+        "websocket mode must not POST /webhook/set while routing events"
+    );
     let owned = scenario.member(0).clone();
     let foreign = scenario.member(1).clone();
     scenario.evo.emit(
@@ -1446,7 +1444,7 @@ async fn unknown_instance_and_other_node_org_are_dropped_without_rows() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn startup_disables_webhooks_in_websocket_mode() {
+async fn startup_never_mutates_previously_registered_webhooks_in_websocket_mode() {
     let scenario = build(
         "startup-ws",
         EvolutionInbound::Websocket,
@@ -1457,17 +1455,20 @@ async fn startup_disables_webhooks_in_websocket_mode() {
     )
     .await;
     scenario.wait_reconciled().await;
-    let calls = scenario.evo.read(|data| data.webhook_calls.clone());
-    let mut names: Vec<String> = calls.iter().map(|(name, _)| name.clone()).collect();
-    names.sort();
-    assert_eq!(names, vec!["startup-a".to_owned(), "startup-b".to_owned()]);
-    for (_, body) in &calls {
-        assert_eq!(
-            body,
-            &json!({"webhook": {"enabled": false, "url": "", "events": []}})
-        );
-    }
     scenario.wait_connected(1).await;
+    scenario.evo.emit(
+        "messages.upsert",
+        message_event("startup-a", "MSG-STARTUP-1", "startup message"),
+    );
+    wait_for("startup instance message ingested", || {
+        scenario.inbox_rows() == 1
+    })
+    .await;
+    assert!(
+        scenario.evo.read(|data| data.webhook_calls.is_empty()),
+        "websocket mode must leave existing webhooks untouched: {:?}",
+        scenario.evo.read(|data| data.webhook_calls.clone())
+    );
     let handshakes = scenario.evo.read(|data| data.handshakes.clone());
     assert_eq!(handshakes.len(), 1);
     assert_eq!(handshakes[0].path, "/socket.io/");
@@ -1592,17 +1593,10 @@ async fn connect_route_in_websocket_mode_wakes_supervisor_for_new_instance() {
     assert_eq!(status, StatusCode::OK, "{raw}");
     assert_eq!(body["inbound"], "ready");
     assert_eq!(body["instance"], derived);
-
-    let disables: Vec<(String, Value)> = scenario
-        .evo
-        .read(|data| data.webhook_calls.clone())
-        .into_iter()
-        .filter(|(name, _)| name == &derived)
-        .collect();
-    assert_eq!(disables.len(), 1, "webhook disabled for the new instance");
-    assert_eq!(
-        disables[0].1,
-        json!({"webhook": {"enabled": false, "url": "", "events": []}})
+    assert!(
+        scenario.evo.read(|data| data.webhook_calls.is_empty()),
+        "websocket connect must not POST /webhook/set: {:?}",
+        scenario.evo.read(|data| data.webhook_calls.clone())
     );
 
     scenario.evo.emit(
@@ -1718,7 +1712,7 @@ async fn slow_attachment_on_one_instance_does_not_delay_another() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn connect_route_already_open_in_websocket_mode_disables_webhook_and_refreshes_index() {
+async fn connect_route_already_open_in_websocket_mode_wakes_supervisor_and_refreshes_index() {
     let scenario = build(
         "connect-open",
         EvolutionInbound::Websocket,
@@ -1758,16 +1752,10 @@ async fn connect_route_already_open_in_websocket_mode_disables_webhook_and_refre
     assert_eq!(body["state"], "open");
     assert_eq!(body["connection_state"], "connected");
     assert_eq!(body["inbound"], "ready");
-    let disables: Vec<(String, Value)> = scenario
-        .evo
-        .read(|data| data.webhook_calls.clone())
-        .into_iter()
-        .filter(|(name, _)| name == &derived)
-        .collect();
-    assert_eq!(disables.len(), 1, "webhook disabled for the open instance");
-    assert_eq!(
-        disables[0].1,
-        json!({"webhook": {"enabled": false, "url": "", "events": []}})
+    assert!(
+        scenario.evo.read(|data| data.webhook_calls.is_empty()),
+        "websocket already-open connect must not POST /webhook/set: {:?}",
+        scenario.evo.read(|data| data.webhook_calls.clone())
     );
     assert!(
         scenario
