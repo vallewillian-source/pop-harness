@@ -29,6 +29,7 @@ const ALLOWED = new Set([
     "console/src/components/inbox/conversationData.ts",
     "console/src/components/inbox/useConversation.ts",
     "console/src/components/internal/internalData.ts",
+    "console/src/components/inbox/useDrafts.ts",
     "console/src/components/inbox/useReadMarker.ts",
     "console/src/hooks/useOrgEvents.ts",
     "console/src/hooks/useAttachmentSource.ts",
