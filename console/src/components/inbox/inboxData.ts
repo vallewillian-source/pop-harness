@@ -55,7 +55,7 @@ export const INBOX_CHANNELS: readonly string[] = ["whatsapp", "site", "matrix"];
 export type InboxOwnerKind = "human-you" | "human-other" | "ai" | "queue" | "closed";
 
 export function buildInboxQuery(filters: InboxFilters): InboxQuery {
-    const query: InboxQuery = { limit: INBOX_PAGE_LIMIT, sort: "recent" };
+    const query: InboxQuery = { limit: INBOX_PAGE_LIMIT, sort: "recent", line: "company" };
     if (filters.scope === "mine") query.assignee = "me";
     if (filters.scope === "queue") query.queue = true;
     if (filters.scope === "ai") {

@@ -196,6 +196,22 @@ describe("mine scope and closed conversations", () => {
         });
     });
 
+    it("always sends line=company so personal lines stay out of every Atendimento scope", () => {
+        const scopes: InboxFilters["scope"][] = ["all", "queue", "mine", "ai", "closed"];
+        for (const scope of scopes) {
+            expect(buildInboxQuery({ ...EMPTY_INBOX_FILTERS, scope }).line).toBe("company");
+        }
+        expect(
+            buildInboxQuery({
+                ...EMPTY_INBOX_FILTERS,
+                scope: "mine",
+                department: "dep_1",
+                unread: true,
+                search: "ana",
+            }),
+        ).toMatchObject({ line: "company", department: "dep_1", unread: true, q: "ana" });
+    });
+
     it("counts closed conversations in the fallback counter", () => {
         expect(inboxCounts([openMine, closedMine], "actor_1").closed).toBe(1);
     });

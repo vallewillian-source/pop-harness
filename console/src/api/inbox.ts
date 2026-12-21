@@ -137,6 +137,8 @@ export type InboxQuery = {
     unread?: boolean;
     q?: string;
     queue?: boolean;
+    line?: "company" | "personal";
+    line_owner?: "me";
 };
 
 export type InboxPage = {
@@ -189,6 +191,8 @@ function queryString(query: InboxQuery): string {
     if (query.unread !== undefined) parameters.set("unread", String(query.unread));
     if (query.q) parameters.set("q", query.q);
     if (query.queue !== undefined) parameters.set("queue", String(query.queue));
+    if (query.line) parameters.set("line", query.line);
+    if (query.line_owner) parameters.set("line_owner", query.line_owner);
     const text = parameters.toString();
     return text ? `?${text}` : "";
 }
@@ -231,7 +235,17 @@ export async function loadUnreadCounts(org: string): Promise<Record<string, numb
 }
 
 export async function loadUnreadConversationCount(org: string): Promise<number> {
-    const page = await listConversations(org, { limit: 1 });
+    const page = await listConversations(org, { limit: 1, line: "company" });
+    return page.counts?.unread ?? 0;
+}
+
+export async function loadUnreadPersonalConversationCount(org: string): Promise<number> {
+    const page = await listConversations(org, {
+        limit: 1,
+        line: "personal",
+        line_owner: "me",
+        unread: true,
+    });
     return page.counts?.unread ?? 0;
 }
 

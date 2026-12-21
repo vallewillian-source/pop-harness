@@ -352,7 +352,7 @@ test("[OWN-02] team connect whatsapp preselects the member and channels of name 
     expect((await listOrgIntegrations(current, org)).length).toBe(countBefore);
 });
 
-test("[OWN-03] inbound on a member line lands live in comigo with zero turns @whatsapp-sink @human @matrix", async ({
+test("[OWN-03] inbound on a member line stays out of comigo, raises the mine title and the Internas counter, with zero turns @whatsapp-sink @human @matrix", async ({
     loginAs,
     sink,
     llm,
@@ -374,16 +374,12 @@ test("[OWN-03] inbound on a member line lands live in comigo with zero turns @wh
     const outboundBefore = (await sink.outbound(line.instance)).length;
     const marker = `own03 inbound ${uniquePart()}`;
     const jid = uniqueJid();
-    const started = Date.now();
     await sink.inbound.text(line.instance, {
         id: `own03-${randomUUID()}`,
         text: marker,
         jid,
         pushName: `Owner Contact ${uniquePart()}`,
     });
-    await expect(inbox.preview(marker)).toBeVisible({ timeout: 10_000 });
-    const elapsed = Date.now() - started;
-    expect(elapsed).toBeLessThanOrEqual(3000);
     const conversation = await waitForConversation(
         current,
         org,
@@ -395,7 +391,16 @@ test("[OWN-03] inbound on a member line lands live in comigo with zero turns @wh
     expect(conversation.target_department_id).toBeNull();
     expect(conversation.channel_owner_actor_id).toBe("user:usr_e2e_member");
     expect(await listTurns(current, org, conversation.id)).toHaveLength(0);
+    await expect(inbox.preview(marker)).toHaveCount(0);
     await expect.poll(() => page.title(), { timeout: 10_000 }).toMatch(/^\(1\) /);
+    const internal = page.getByRole("link", {
+        name: new RegExp(`^${t("shell.navInternal")}`),
+    });
+    await expect(internal).toContainText("1", { timeout: 30_000 });
+    const atendimento = page.getByRole("link", {
+        name: new RegExp(`^${t("shell.navInbox")}`),
+    });
+    await expect(atendimento.locator(".poph-navrail__count")).toHaveCount(0);
     await page.waitForTimeout(800);
     expect(
         (await llm.requests()).filter((request) =>
@@ -404,6 +409,70 @@ test("[OWN-03] inbound on a member line lands live in comigo with zero turns @wh
     ).toHaveLength(0);
     expect((await sink.outbound(line.instance)).length).toBe(outboundBefore);
     expect(await listTurns(current, org, conversation.id)).toHaveLength(0);
+});
+
+test("[PCH-E2E-01] Atendimento scopes and rail counters exclude personal lines @whatsapp-sink @human @matrix", async ({
+    loginAs,
+    sink,
+}, testInfo) => {
+    const current = stack();
+    const { org, department } = await seedOrg("pch01");
+    const assistant = await seedOwnersAssistant(current, org, department.id, "pch01");
+    const companyLine = await connectLine(current, org, sink, {
+        label: "pch01-company",
+        agentId: String(assistant.id),
+    });
+    const personalLine = await connectLine(current, org, sink, {
+        label: "pch01-personal",
+        ownerActorId: "user:usr_e2e_member",
+    });
+    const companyMarker = `pch01 company ${uniquePart()}`;
+    const personalMarker = `pch01 personal ${uniquePart()}`;
+    await sink.inbound.text(companyLine.instance, {
+        id: `pch01-company-${randomUUID()}`,
+        text: companyMarker,
+        jid: uniqueJid(),
+        pushName: `Company Contact ${uniquePart()}`,
+    });
+    await sink.inbound.text(personalLine.instance, {
+        id: `pch01-personal-${randomUUID()}`,
+        text: personalMarker,
+        jid: uniqueJid(),
+        pushName: `Personal Contact ${uniquePart()}`,
+    });
+    const companyConversation = await waitForConversation(
+        current,
+        org,
+        (item) => item.integration_id === companyLine.integration.id,
+    );
+    const personalConversation = await waitForConversation(
+        current,
+        org,
+        (item) => item.integration_id === personalLine.integration.id,
+    );
+    expect(companyConversation.channel_owner_actor_id ?? null).toBeNull();
+    expect(personalConversation.channel_owner_actor_id).toBe("user:usr_e2e_member");
+    const memberContext = await loginAs("operator", memberUser(org), {
+        org,
+        baseUrl: current.baseUrl,
+    });
+    const page = await memberContext.newPage();
+    const inbox = new InboxPage(page, current.baseUrl);
+    await inbox.goto(org.id);
+    await expect(inbox.listRegion()).toBeVisible({ timeout: 30_000 });
+    await expect(inbox.preview(companyMarker)).toBeVisible({ timeout: 30_000 });
+    await expect(inbox.preview(personalMarker)).toHaveCount(0);
+    const atendimento = page.getByRole("link", {
+        name: new RegExp(`^${t("shell.navInbox")}`),
+    });
+    await expect(atendimento).toContainText("1", { timeout: 30_000 });
+    const internal = page.getByRole("link", {
+        name: new RegExp(`^${t("shell.navInternal")}`),
+    });
+    await expect(internal).toContainText("1", { timeout: 30_000 });
+    await page.screenshot({
+        path: join(e2eOutDir(), `pch-e2e-01-${testInfo.project.name}.png`),
+    });
 });
 
 test("[OWN-04] owner push subscription receives one encrypted web push and other operators none @whatsapp-sink @human @matrix", async ({
@@ -543,7 +612,7 @@ test("[OWN-05] another operator cannot list, read or stream the member conversat
         const managerInbox = new InboxPage(managerPage, current.baseUrl);
         await managerInbox.goto(org.id);
         await expect(managerInbox.listRegion()).toBeVisible({ timeout: 30_000 });
-        await expect(managerInbox.preview(marker)).toBeVisible({ timeout: 30_000 });
+        await expect(managerInbox.preview(marker)).toHaveCount(0);
     } finally {
         await recorder.stop().catch(() => undefined);
     }
