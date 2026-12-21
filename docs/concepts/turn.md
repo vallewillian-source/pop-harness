@@ -306,7 +306,7 @@ Turn assembly (engine, model, base, products, Jev, transfer) is the same in both
 `crates/poph/src/assembly.rs`. `chat` keeps its own metrics, outside `/metrics`; `serve` publishes its metrics
 on `/metrics`.
 
-Without the provider key (`llm.key_env`, `ANTIGRAVITY_API_KEY` by default) the server still starts and keeps
+Without the provider key (the variable named by `llm.key_env`) the server still starts and keeps
 receiving: messages wait in the incoming queue and are answered once the server is restarted with the key. With
 the key, the base and the agent catalog of the configured instances are checked before attending.
 
@@ -330,7 +330,7 @@ conversations.
 
 ### Without the model key
 
-Without `ANTIGRAVITY_API_KEY`, `poph serve` starts normally and keeps receiving messages, but does not run turns.
+Without the variable named by `llm.key_env`, `poph serve` starts normally and keeps receiving messages, but does not run turns.
 The warning is printed at startup. Messages stay in the queue (they are not lost) and are answered when the server
 starts with the key. Changing the key or the interval requires restarting the server.
 

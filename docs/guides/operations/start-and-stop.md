@@ -5,7 +5,7 @@
 **Prerequisites:**
 
 - compiled binary (`cargo build -p poph`);
-- `POPH_CIPHER_KEY` and `ANTIGRAVITY_API_KEY` set in the session environment;
+- `POPH_CIPHER_KEY` and the variable named by `llm.key_env` (`LLM_API_KEY` in the example below) set in the session environment;
 - `poph.toml` written (see the example above).
 
 ## Commands
@@ -15,7 +15,7 @@ Check the environment and prepare the databases (server stopped):
 ```bash
 cd pop-harness
 export POPH_CIPHER_KEY='<cipher key, kept outside the repository>'
-export ANTIGRAVITY_API_KEY='<LLM provider key>'
+export LLM_API_KEY='<LLM provider key>'
 ./target/debug/poph --config /tmp/hr58b-run/a/poph.toml doctor
 ./target/debug/poph --config /tmp/hr58b-run/a/poph.toml migrate
 ```

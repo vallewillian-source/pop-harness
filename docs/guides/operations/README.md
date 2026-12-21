@@ -24,7 +24,7 @@ running the binary from commit `eff9dd1f` (forwarding of HR-50b-2), in `/tmp/hr5
 | Databases | `harness.db` (data) and `rag.db` (search), inside the folder set in `[data] directory` |
 | Attachments and model | the `blobs/` and `models/` folders inside the data folder |
 | Logs | there is no dedicated log file: the server writes to the terminal (standard error). To run in the background, redirect to a file (see [Runbook 1](start-and-stop.md)) |
-| Secrets | only in environment variables, never in `poph.toml`: `POPH_CIPHER_KEY` and `ANTIGRAVITY_API_KEY` (required); `TYPESAFE_API_KEY` (only with Jev on); `EVOLUTION_API_KEY` (only with WhatsApp) |
+| Secrets | only in environment variables, never in `poph.toml`: `POPH_CIPHER_KEY` (required) and the variable named by `llm.key_env` (`LLM_API_KEY` in the examples, required for the agent to answer); `TYPESAFE_API_KEY` (only with Jev on); `EVOLUTION_API_KEY` (only with WhatsApp) |
 
 Example `poph.toml` used in the verification (the default port is 7480; non-default values are not required):
 
