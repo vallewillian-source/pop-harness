@@ -267,6 +267,55 @@ test("[ONB-07] hero dismissal persists after reload and operation counters open 
     ).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
 });
 
+test("[ONB-08] fresh org start setup opens the new assistant wizard @matrix", async (
+    { page, api, harness, tokenLogin, prefs },
+    testInfo,
+) => {
+    const org = await freshOrg(api, harness);
+    const theme = testInfo.project.name.includes("dark") ? "dark" : "light";
+    await prefs(page.context(), { theme, locale: "en-US" });
+    const pageErrors: string[] = [];
+    const consoleErrors: string[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    page.on("console", (message) => {
+        if (message.type() !== "error") {
+            return;
+        }
+        const text = message.text();
+        const url = message.location().url;
+        if (url.includes("/v1/auth/refresh") && text.includes("status of 404")) {
+            return;
+        }
+        consoleErrors.push(`${text} @ ${url}`);
+    });
+    await tokenLogin(page, harness.globalToken);
+    const home = new HomePage(page, harness.baseUrl);
+    await home.gotoHome(org.id);
+    await expect(home.emptyHero()).toBeVisible({ timeout: 30_000 });
+    await home.startSetupButton().click();
+    await expect.poll(() => page.url(), { timeout: 30_000 }).toContain(`/orgs/${org.id}/agents/new`);
+    const wizard = new WizardPage(page, harness.baseUrl);
+    await expect(wizard.heading()).toBeVisible({ timeout: 30_000 });
+    await expect
+        .poll(() => page.evaluate(() => document.documentElement.getAttribute("data-theme")), {
+            timeout: 15_000,
+        })
+        .toBe(theme);
+    await expect
+        .poll(
+            () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+            { timeout: 15_000, message: "horizontal overflow on assistant wizard" },
+        )
+        .toBe(true);
+    expect(pageErrors, "pageerror on assistant wizard").toEqual([]);
+    expect(consoleErrors, "console.error on assistant wizard").toEqual([]);
+    const body = await page.screenshot();
+    await testInfo.attach(`${testInfo.project.name}/onboarding-wizard.png`, {
+        body,
+        contentType: "image/png",
+    });
+});
+
 test("[ONB-01-06] full onboarding flow from fresh org to live home @smoke", async ({
     page,
     api,

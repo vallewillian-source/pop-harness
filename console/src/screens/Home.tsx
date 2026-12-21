@@ -15,6 +15,7 @@ import {
     type HomeStepId,
 } from "../components/shell/homeData";
 import { usePeople } from "../hooks/usePeople";
+import { useSession } from "../session/Session";
 import { personNameFallback } from "../api/people";
 import { HeroStatus, type HeroTone } from "../components/home/HeroStatus";
 import {
@@ -100,6 +101,7 @@ function buildSteps(
     readiness: HomeReadiness,
     orgId: string,
     translate: Translate,
+    canWrite: boolean,
 ): HomeStep[] {
     const base = `/orgs/${encodeURIComponent(orgId)}`;
     const first = data.agents[0];
@@ -135,7 +137,7 @@ function buildSteps(
             ),
             meta: first?.name,
             action: readiness.done.assistant ? undefined : translate("home.emptyAssistantsAction"),
-            to: `${base}/agents`,
+            to: canWrite ? `${base}/agents/new` : `${base}/agents`,
             done: readiness.done.assistant,
         },
         {
@@ -176,6 +178,7 @@ export function Home() {
     const navigate = useNavigate();
     const { translate, locale } = useI18n();
     const { data, loading, error, reload } = useHomeData(orgId);
+    const { canWrite } = useSession();
     const { people } = usePeople(orgId);
     const operation = useHomeOperation(orgId);
     const memberName = useMemo(() => {
@@ -310,9 +313,9 @@ export function Home() {
     const heroTo = success
         ? `${base}/inbox`
         : empty
-          ? readiness.done.company
-              ? `${base}/agents`
-              : `${base}/empresa`
+          ? canWrite
+              ? `${base}/agents/new`
+              : `${base}/agents`
           : readiness.latestTestFailed
             ? testChatTo
             : pendingStep === "channel"
@@ -325,8 +328,8 @@ export function Home() {
 
     const steps = useMemo(() => {
         if (data === null) return [];
-        return buildSteps(data, readiness, orgId, translate);
-    }, [data, readiness, translate, locale, orgId]);
+        return buildSteps(data, readiness, orgId, translate, canWrite);
+    }, [data, readiness, translate, locale, orgId, canWrite]);
 
     const showError = error !== null && data === null;
     const showSkeleton = loading && data === null && !showError;
@@ -400,7 +403,7 @@ export function Home() {
                             </div>
                             {data.agents.length === 0 ? (
                                 <div className="poph-hm-assistants__grid">
-                                    <AssistantEmpty orgId={orgId} />
+                                    <AssistantEmpty orgId={orgId} canWrite={canWrite} />
                                 </div>
                             ) : (
                                 <div className="poph-hm-assistants__grid">

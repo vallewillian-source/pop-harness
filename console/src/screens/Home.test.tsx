@@ -51,7 +51,7 @@ const ORG = "org_1";
 const NOW = 1_700_000_000_000;
 const SESSION_KEY = "poph-console.sessao";
 
-function prepareTokenSession(): void {
+function prepareTokenSession(level = "admin"): void {
     window.sessionStorage.setItem(
         SESSION_KEY,
         JSON.stringify({
@@ -60,7 +60,7 @@ function prepareTokenSession(): void {
             orgs: [{ id: ORG, name: "Example" }],
             kind: "token",
             role: null,
-            level: "admin",
+            level,
             user: null,
         }),
     );
@@ -281,6 +281,7 @@ function renderHome() {
                         path="/orgs/:orgId/agents/:agentId/test-chat"
                         element={<div>Test chat page</div>}
                     />
+                    <Route path="/orgs/:orgId/agents/new" element={<div>New assistant wizard</div>} />
                     <Route path="/orgs/:orgId/agents" element={<div>Agents page</div>} />
                     <Route path="/orgs/:orgId/knowledge" element={<div>Knowledge page</div>} />
                 </Routes>
@@ -422,12 +423,29 @@ describe("Home setup stages", () => {
         expect(screen.getAllByText("Connect WhatsApp")).toHaveLength(1);
     });
 
-    it("empty stage points the CTA at the assistants when the company already exists", async () => {
+    it("empty stage points the CTA at the new assistant wizard for write users", async () => {
         const user = userEvent.setup();
         store.data = dataWith(0);
 
         renderHome();
 
+        expect(
+            await screen.findByRole("link", { name: /Create first assistant/ }),
+        ).toHaveAttribute("href", `/orgs/${ORG}/agents/new`);
+        await user.click(await screen.findByRole("button", { name: "Start setup" }));
+        expect(await screen.findByText("New assistant wizard")).toBeVisible();
+    });
+
+    it("empty stage points the CTA at the assistants list for read-only users", async () => {
+        const user = userEvent.setup();
+        prepareTokenSession("read");
+        store.data = dataWith(0);
+
+        renderHome();
+
+        expect(
+            await screen.findByRole("link", { name: /Create first assistant/ }),
+        ).toHaveAttribute("href", `/orgs/${ORG}/agents`);
         await user.click(await screen.findByRole("button", { name: "Start setup" }));
         expect(await screen.findByText("Agents page")).toBeVisible();
     });
