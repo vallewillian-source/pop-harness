@@ -1,5 +1,7 @@
+use crate::background::BackgroundState;
 use async_trait::async_trait;
 use poph_desktop_tauri_core::guards::{GuardContext, is_allowed_external_url};
+use poph_desktop_tauri_core::local::controller::LocalServerController;
 use poph_desktop_tauri_core::locale::Locale;
 use poph_desktop_tauri_core::probe::{ProbeErrorCode, ProbeResult, ReqwestClient, probe_server};
 use poph_desktop_tauri_core::settings::{ServerKind, Settings, SettingsStore};
@@ -256,6 +258,8 @@ pub struct AppState {
     pub user_data_dir: PathBuf,
     pub webview_data_dir: Option<PathBuf>,
     pub server_data_dir: Option<PathBuf>,
+    pub local: Arc<LocalServerController>,
+    pub background: Arc<BackgroundState>,
 }
 
 pub struct StorePort {

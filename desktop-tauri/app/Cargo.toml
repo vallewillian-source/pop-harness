@@ -22,11 +22,12 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 async-trait = "0.1"
 base64 = "0.22"
+png = "0.18"
 poph-desktop-tauri-core = { path = "../core" }
 serde.workspace = true
 serde_json.workspace = true
 notify-rust = { version = "4.19.1", default-features = false, features = ["z"] }
-tauri = { version = "2", features = ["dynamic-acl", "devtools"] }
+tauri = { version = "2", features = ["dynamic-acl", "devtools", "tray-icon"] }
 tokio = { version = "1", features = ["rt", "sync", "time"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

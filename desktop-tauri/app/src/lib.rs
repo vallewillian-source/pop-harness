@@ -121,10 +121,29 @@ fn setup(app: &mut tauri::App, argv: Vec<String>) -> Result<(), Box<dyn std::err
     let settings = Arc::new(Mutex::new(store));
     let locale = detect_locale();
     let logo_data_url = load_profile_logo(&profile_dir);
+    let background_requested = background::parse_background_flag(&argv);
+    let local = background::create_local_controller(
+        app.handle(),
+        &profile,
+        &variant,
+        locale,
+        settings.clone(),
+        is_packaged,
+        server_data_dir.as_deref(),
+    );
+    let background_state = Arc::new(background::BackgroundState::new(
+        app.handle().clone(),
+        settings.clone(),
+        local.clone(),
+    ));
     let shared = Arc::new(Shared::new(
         app.handle().clone(),
         APP_ORIGIN.to_string(),
         "main".to_string(),
+    ));
+    let local_port = Arc::new(ipc_local::LocalPort::new(
+        local.clone(),
+        background_state.clone(),
     ));
     let shell = Arc::new(ShellController::new(
         ShellOptions {
@@ -132,7 +151,7 @@ fn setup(app: &mut tauri::App, argv: Vec<String>) -> Result<(), Box<dyn std::err
             logo_data_url,
             locale,
             app_origin: Some(APP_ORIGIN.to_string()),
-            local: None,
+            local: Some(local_port),
         },
         Arc::new(StorePort::new(settings.clone())),
         Arc::new(AppSurface::new(shared.clone())),
@@ -148,6 +167,8 @@ fn setup(app: &mut tauri::App, argv: Vec<String>) -> Result<(), Box<dyn std::err
         user_data_dir: user_data_dir.clone(),
         webview_data_dir: webview_data_dir.clone(),
         server_data_dir,
+        local,
+        background: background_state,
     });
 
     single_instance::bind_app_handle(app.handle().clone());
@@ -157,6 +178,8 @@ fn setup(app: &mut tauri::App, argv: Vec<String>) -> Result<(), Box<dyn std::err
     }
 
     title::set_product_name(&profile.product_name);
+    background::apply_initial_login_item(&profile, initial_settings.local.start_at_login);
+
     let window = window::create_main_window(
         app,
         &shared,
@@ -165,6 +188,7 @@ fn setup(app: &mut tauri::App, argv: Vec<String>) -> Result<(), Box<dyn std::err
         dev_url.clone(),
         profile.product_name.clone(),
     )?;
+    background::apply_start_hidden(&window, background_requested);
     window_state::attach(&window, settings.clone());
     window::initialize_webview(&window, &shared, &shell, &profile);
     menu::install(app.handle(), &profile);
@@ -185,8 +209,10 @@ fn setup(app: &mut tauri::App, argv: Vec<String>) -> Result<(), Box<dyn std::err
         }
         None => {
             let start_shell = shell.clone();
+            let start_app = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 start_shell.start().await;
+                background::sync_tray(&start_app);
             });
         }
     }

@@ -2668,6 +2668,7 @@ dependencies = [
  "base64 0.22.1",
  "gtk",
  "notify-rust",
+ "png",
  "poph-desktop-tauri-core",
  "serde",
  "serde_json",

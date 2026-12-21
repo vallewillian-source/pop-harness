@@ -38,6 +38,39 @@ pub async fn console_host_notify(
     Ok(false)
 }
 
+static LOCAL_SESSION_LAST_GRANT: std::sync::LazyLock<std::sync::Mutex<Option<std::time::Instant>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(None));
+
+fn local_session_rate_window_allows(
+    last: Option<std::time::Instant>,
+    now: std::time::Instant,
+) -> bool {
+    match last {
+        Some(previous) => now.duration_since(previous) >= std::time::Duration::from_millis(1000),
+        None => true,
+    }
+}
+
+fn local_session_rate_allows(now: std::time::Instant) -> bool {
+    let mut last = LOCAL_SESSION_LAST_GRANT.lock().expect("local session lock");
+    if !local_session_rate_window_allows(*last, now) {
+        return false;
+    }
+    *last = Some(now);
+    true
+}
+
+fn local_session_payload(
+    current_origin: Option<&str>,
+    session: Option<poph_desktop_tauri_core::local::controller::ManagedSession>,
+) -> Option<Value> {
+    let session = session?;
+    if current_origin != Some(session.origin.as_str()) {
+        return None;
+    }
+    Some(serde_json::json!({"token": session.token}))
+}
+
 #[tauri::command]
 pub async fn console_host_local_session(
     webview: tauri::Webview,
@@ -46,5 +79,65 @@ pub async fn console_host_local_session(
     if !is_trusted_server_sender(&webview, &state) {
         return Err(untrusted_sender_error());
     }
-    Ok(None)
+    let Ok(url) = webview.url() else {
+        return Ok(None);
+    };
+    let current_origin = origin_for_current_url(url.as_str());
+    let Some(payload) =
+        local_session_payload(current_origin.as_deref(), state.local.managed_session())
+    else {
+        return Ok(None);
+    };
+    if !local_session_rate_allows(std::time::Instant::now()) {
+        return Ok(None);
+    }
+    Ok(Some(payload))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use poph_desktop_tauri_core::local::controller::ManagedSession;
+    use std::time::{Duration, Instant};
+
+    fn session() -> ManagedSession {
+        ManagedSession {
+            origin: "http://127.0.0.1:7480".to_string(),
+            token: "poph_gt_test".to_string(),
+        }
+    }
+
+    #[test]
+    fn local_session_payload_requires_the_managed_local_origin() {
+        let payload = local_session_payload(Some("http://127.0.0.1:7480"), Some(session()))
+            .expect("matching origin returns a token payload");
+        assert_eq!(payload, serde_json::json!({"token": "poph_gt_test"}));
+        assert_eq!(
+            local_session_payload(Some("http://127.0.0.1:18491"), Some(session())),
+            None
+        );
+        assert_eq!(
+            local_session_payload(Some("http://localhost:7480"), Some(session())),
+            None
+        );
+        assert_eq!(local_session_payload(None, Some(session())), None);
+        assert_eq!(
+            local_session_payload(Some("http://127.0.0.1:7480"), None),
+            None
+        );
+    }
+
+    #[test]
+    fn local_session_rate_window_allows_one_grant_per_second() {
+        let start = Instant::now();
+        assert!(local_session_rate_window_allows(None, start));
+        assert!(!local_session_rate_window_allows(
+            Some(start),
+            start + Duration::from_millis(999)
+        ));
+        assert!(local_session_rate_window_allows(
+            Some(start),
+            start + Duration::from_millis(1000)
+        ));
+    }
 }
