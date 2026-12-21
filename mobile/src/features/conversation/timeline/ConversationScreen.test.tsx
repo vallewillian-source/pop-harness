@@ -375,7 +375,7 @@ describe("ConversationScreen", () => {
         await view.unmount();
     });
 
-    it("keeps the ComposerSlot export point empty for the composer task", () => {
+    it("exposes the ComposerSlot export point for the composer task", () => {
         const slot = ComposerSlot({
             orgId: "org_1",
             conversationId: "conv_1",
@@ -395,6 +395,6 @@ describe("ConversationScreen", () => {
             onMessageSent: jest.fn(),
             onRefresh: jest.fn(),
         });
-        expect(slot).toBeNull();
+        expect(slot).not.toBeNull();
     });
 });
