@@ -1,1 +1,5 @@
-export const conversation: Record<string, string> = {};
+export const conversation: Record<string, string> = {
+    dayToday: "Hoje",
+    dayYesterday: "Ontem",
+    backToConversation: "Voltar para a conversa",
+};
