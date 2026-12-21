@@ -271,6 +271,14 @@ impl Inner {
     }
 }
 
+pub struct ShellOptions {
+    pub profile: ProductProfile,
+    pub logo_data_url: Option<String>,
+    pub locale: Locale,
+    pub app_origin: Option<String>,
+    pub local: Option<Arc<dyn LocalServerPort>>,
+}
+
 pub struct ShellController {
     profile: ProductProfile,
     logo_data_url: Option<String>,
@@ -285,24 +293,20 @@ pub struct ShellController {
 
 impl ShellController {
     pub fn new(
-        profile: ProductProfile,
-        logo_data_url: Option<String>,
-        locale: Locale,
-        app_origin: Option<String>,
+        options: ShellOptions,
         store: Arc<dyn ShellSettings>,
         surface: Arc<dyn ShellSurface>,
         probe: Arc<dyn ProbePort>,
-        local: Option<Arc<dyn LocalServerPort>>,
     ) -> Self {
         Self {
-            profile,
-            logo_data_url,
-            locale,
-            app_origin: app_origin.unwrap_or_else(|| APP_ORIGIN.to_string()),
+            profile: options.profile,
+            logo_data_url: options.logo_data_url,
+            locale: options.locale,
+            app_origin: options.app_origin.unwrap_or_else(|| APP_ORIGIN.to_string()),
             store,
             surface,
             probe,
-            local,
+            local: options.local,
             inner: Mutex::new(Inner::new()),
         }
     }

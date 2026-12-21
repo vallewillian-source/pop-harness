@@ -9,18 +9,27 @@ homepage.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "pop-harness-tauri-spike"
+name = "pop-harness-tauri"
 path = "src/main.rs"
+
+[lib]
+name = "poph_desktop_tauri_app"
+path = "src/lib.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+async-trait = "0.1"
+base64 = "0.22"
 poph-desktop-tauri-core = { path = "../core" }
-notify-rust = "4.19"
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = ["dynamic-acl"] }
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = { version = "3.1", features = ["v2_40"] }
 
 [lints]
 workspace = true

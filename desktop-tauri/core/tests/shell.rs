@@ -7,8 +7,8 @@ use poph_desktop_tauri_core::product::{ProductProfile, ProductServerConfig};
 use poph_desktop_tauri_core::settings::{ServerKind, Settings, empty_settings};
 use poph_desktop_tauri_core::shell::{
     AppPage, CancelAction, LocalServerPort, ProbePort, RetryResult, SaveServerErrorCode,
-    SaveServerResult, ServerChoice, ShellController, ShellMode, ShellSettings, ShellSurface,
-    offline_retry_interval_ms,
+    SaveServerResult, ServerChoice, ShellController, ShellMode, ShellOptions, ShellSettings,
+    ShellSurface, offline_retry_interval_ms,
 };
 use std::collections::VecDeque;
 use std::future::Future;
@@ -253,9 +253,16 @@ impl ProbePort for ImmediateProbe {
     }
 }
 
+type ProbeRequest = (String, oneshot::Sender<ProbeResult>);
+type ControlProbeParts = (
+    Arc<ControlProbe>,
+    Arc<Mutex<Vec<String>>>,
+    mpsc::UnboundedReceiver<ProbeRequest>,
+);
+
 struct ControlProbe {
     calls: Arc<Mutex<Vec<String>>>,
-    requests: mpsc::UnboundedSender<(String, oneshot::Sender<ProbeResult>)>,
+    requests: mpsc::UnboundedSender<ProbeRequest>,
 }
 
 #[async_trait]
@@ -270,11 +277,7 @@ impl ProbePort for ControlProbe {
     }
 }
 
-fn control_probe() -> (
-    Arc<ControlProbe>,
-    Arc<Mutex<Vec<String>>>,
-    mpsc::UnboundedReceiver<(String, oneshot::Sender<ProbeResult>)>,
-) {
+fn control_probe() -> ControlProbeParts {
     let calls = Arc::new(Mutex::new(Vec::new()));
     let (sender, receiver) = mpsc::unbounded_channel();
     (
@@ -419,14 +422,16 @@ fn setup_probe(
     let store = Arc::new(FakeStore::new(settings_for(saved_server, server_kind)));
     let surface = Arc::new(FakeSurface::new());
     let controller = Arc::new(ShellController::new(
-        profile,
-        Some("data:image/png;base64,AAAA".to_string()),
-        Locale::PtBr,
-        Some("app://local".to_string()),
+        ShellOptions {
+            profile,
+            logo_data_url: Some("data:image/png;base64,AAAA".to_string()),
+            locale: Locale::PtBr,
+            app_origin: Some("app://local".to_string()),
+            local: local.clone().map(|value| value as Arc<dyn LocalServerPort>),
+        },
         store.clone(),
         surface.clone(),
         probe,
-        local.clone().map(|value| value as Arc<dyn LocalServerPort>),
     ));
     Harness {
         controller,
