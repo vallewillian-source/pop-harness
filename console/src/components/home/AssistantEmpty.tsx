@@ -5,16 +5,21 @@ import { useI18n } from "../../i18n";
 
 export type AssistantEmptyProps = {
     orgId: string;
+    canWrite?: boolean;
 };
 
-export function AssistantEmpty({ orgId }: AssistantEmptyProps) {
+export function AssistantEmpty({ orgId, canWrite = false }: AssistantEmptyProps) {
     const { translate } = useI18n();
     const navigate = useNavigate();
     return (
         <button
             type="button"
             className="poph-hm-assistant-slot poph-hm-assistant-empty"
-            onClick={() => navigate(`/orgs/${encodeURIComponent(orgId)}/agents`)}
+            onClick={() =>
+                navigate(
+                    `/orgs/${encodeURIComponent(orgId)}${canWrite ? "/agents/new" : "/agents"}`,
+                )
+            }
         >
             <span className="poph-hm-assistant-slot__icon">
                 <IconBotOutline size={18} />

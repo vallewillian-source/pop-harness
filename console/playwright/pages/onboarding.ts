@@ -50,6 +50,10 @@ export class HomePage {
         return this.page.getByRole("button", { name: t("home.heroDismiss") });
     }
 
+    startSetupButton(): Locator {
+        return this.page.getByRole("button", { name: t("home.heroEmptyAction"), exact: true });
+    }
+
     operationLink(title: string): Locator {
         return this.page.getByRole("link", { name: new RegExp(escapeRegExp(title)) });
     }
@@ -106,6 +110,10 @@ export class WizardPage {
 
     async gotoNew(orgId: string): Promise<void> {
         await this.page.goto(`${this.baseUrl}/orgs/${encodeURIComponent(orgId)}/agents/new`);
+    }
+
+    heading(): Locator {
+        return this.page.getByRole("heading", { name: t("agentWizard.pageTitle") });
     }
 
     nameInput(): Locator {
