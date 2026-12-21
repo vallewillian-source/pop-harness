@@ -168,7 +168,9 @@ export function main(argv) {
     const variantPath = path.resolve(requireValue(argv, "--variant"));
     const basePath = path.resolve(requireValue(argv, "--base-config"));
     const version = requireValue(argv, "--version");
-    const frontendDist = path.resolve(requireValue(argv, "--frontend-dist"));
+    const frontendDistPath = path.resolve(requireValue(argv, "--frontend-dist"));
+    const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "app");
+    const frontendDist = path.relative(appDir, frontendDistPath).split(path.sep).join("/");
     const output = path.resolve(requireValue(argv, "--output"));
     const desktopTemplateOut = path.resolve(requireValue(argv, "--desktop-template-out"));
     const serverBinValue = optionalValue(argv, "--server-bin");

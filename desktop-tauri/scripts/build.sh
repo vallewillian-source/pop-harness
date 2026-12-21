@@ -186,7 +186,9 @@ if [ -n "$server_bin_arg" ]; then
     node "$desktop/scripts/server-bin-check.mjs" "$server_bin" "$host_platform"
 fi
 
-staging="$(mktemp -d)"
+staging_base="$desktop_tauri/target"
+mkdir -p "$staging_base"
+staging="$(mktemp -d "$staging_base/staging.XXXXXX")"
 renderer_dir="$staging/renderer"
 icons_dir="$staging/icons"
 mkdir -p "$renderer_dir" "$icons_dir"
