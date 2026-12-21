@@ -1,9 +1,19 @@
 # Getting started
 
-The evaluator path through POP Harness, in four steps: run it locally, look around the Console, work one
-small flow end to end, and then read deeper. It assumes no prior knowledge of the project.
+The evaluator path through POP Harness, in a few steps: install the desktop app or run it from the terminal,
+look around the Console, work one small flow end to end, and then read deeper. It assumes no prior knowledge
+of the project.
 
-## 1. Run the quick start
+## 1. Install the desktop app
+
+The fastest path is the [desktop app](desktop.md) for Linux x64, macOS arm64 or Windows x64. Install it, then
+choose **Use this computer as the server** to set up a local server on this computer (the app downloads and
+manages the server and opens the Console signed in) or **Connect to an existing server**. Setup asks for an
+organization name, an optional OpenAI-compatible model provider and whether to download the search model;
+no terminal is needed. The page also covers the data and log folders, backup and restore, switching between
+local and remote servers, troubleshooting and uninstall.
+
+## 2. Run the quick start from the terminal
 
 Follow the [Quick start](../../README.md#quick-start) in the root README. You will build the binary, write a
 minimal `poph.toml`, set the secret variables in the environment only, create the first org and agent, and
@@ -16,7 +26,7 @@ Two things from that page matter for everything after it:
 - The global token printed once by `poph token global` is how you sign in to the Console. Keep it somewhere
   safe; only its hash goes into `poph.toml`.
 
-## 2. Take a short tour of the Console
+## 3. Take a short tour of the Console
 
 Start the server with `poph --config poph.toml serve` and open the Console at the address from the quick
 start. The screens worth a first look, each documented screen by screen in
@@ -34,14 +44,16 @@ start. The screens worth a first look, each documented screen by screen in
 - [Test chat of the agent](../reference/console.md#test-chat-of-the-agent) — a conversation with the agent
   through the same turn WhatsApp uses, without WhatsApp.
 
-## 3. Run your first flow
+## 4. Run your first flow
 
 Continue to the [first-flow tutorial](first-flow.md). It starts from the state the quick start leaves behind,
 validates one of the example flows shipped in `tests/flows/examples/`, publishes it, releases it to the
 agent, and triggers it from the test chat.
 
-## 4. Where next
+## 5. Where next
 
+- To install or run the desktop app, start at [the desktop install guide](desktop.md) and the
+  [desktop app guide](../guides/desktop-app.md).
 - To understand how a message becomes a reply, read the [overview](../concepts/overview.md) and then the
   [turn](../concepts/turn.md).
 - To operate an installed app, start at the [operational runbooks](../guides/operations/README.md).
