@@ -18,6 +18,7 @@ export type BotStreamFixtureEvent =
       }
     | { type: "message.text"; delta: string }
     | { type: "ui.request"; callId: string; actions: unknown[] }
+    | { type: "tray.update"; threadId: string; items: unknown[] }
     | {
           type: "message.end";
           turnId: string;
@@ -47,6 +48,11 @@ export function botStreamFrames(events: BotStreamFixtureEvent[]): string {
                     return frame("ui.request", {
                         call_id: event.callId,
                         actions: event.actions,
+                    });
+                case "tray.update":
+                    return frame("tray.update", {
+                        thread_id: event.threadId,
+                        items: event.items,
                     });
                 case "message.end":
                     return frame("message.end", {

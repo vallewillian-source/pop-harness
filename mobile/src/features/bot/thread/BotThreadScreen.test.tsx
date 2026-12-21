@@ -20,6 +20,10 @@ jest.mock("@console/api/assistant", () => ({
     cancelTurn: jest.fn(),
     sendUiResults: jest.fn(),
     newClientMessageId: jest.fn(() => "client-1"),
+    listTray: jest.fn(() => Promise.resolve({ items: [], next_cursor: null })),
+    approveTray: jest.fn(),
+    deleteTrayItem: jest.fn(),
+    isReauthRequired: jest.fn(() => false),
 }));
 
 import "../../../ui/testMocks";

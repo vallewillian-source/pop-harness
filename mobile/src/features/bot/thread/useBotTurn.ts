@@ -7,6 +7,8 @@ import {
     type AssistantStreamEvent,
 } from "@console/api/assistant";
 import { useI18n } from "../../../i18n";
+import { peekPendingBotContext, takePendingBotContext } from "../context/botContext";
+import { publishBotTrayUpdate } from "../tray/trayUpdates";
 import {
     appendBotMessages,
     botThreadMessages,
@@ -84,6 +86,7 @@ export function useBotTurn(orgId: string, threadId: string): BotTurnState {
                     break;
                 }
                 case "tray.update":
+                    publishBotTrayUpdate(threadId, event.items);
                     break;
                 case "message.end":
                     patchBotMessage(threadId, assistantId, (message) => ({
@@ -134,11 +137,14 @@ export function useBotTurn(orgId: string, threadId: string): BotTurnState {
             turnRef.current = null;
             const controller = new AbortController();
             abortRef.current = controller;
+            const context = peekPendingBotContext(threadId);
             try {
                 await sendMessage(orgId, threadId, content, clientId, {
                     signal: controller.signal,
+                    context: context ?? undefined,
                     onEvent: (event) => handleEvent(assistantId, event),
                 });
+                if (context !== null) takePendingBotContext(threadId);
                 return true;
             } catch (failure) {
                 if (!isAbort(failure)) {
