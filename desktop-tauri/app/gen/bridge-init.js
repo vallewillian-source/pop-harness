@@ -96,7 +96,47 @@
     }
     return {
       invoke: (cmd, args) => args === void 0 ? internals.invoke(cmd) : internals.invoke(cmd, args),
-      listen: (event, handler) => internals.listen(event, handler)
+      listen: async (event, handler) => {
+        const label = internals.metadata?.currentWebview?.label;
+        if (typeof label !== "string" || label.length === 0) {
+          throw new Error("Tauri webview metadata are not available");
+        }
+        const handlerId = internals.transformCallback((rawEvent) => {
+          const payload = rawEvent !== null && typeof rawEvent === "object" && "payload" in rawEvent ? rawEvent.payload : void 0;
+          handler({ payload });
+        });
+        let rawEventId;
+        try {
+          rawEventId = await internals.invoke("plugin:event|listen", {
+            event,
+            target: { kind: "Webview", label },
+            handler: handlerId
+          });
+        } catch (error) {
+          if (typeof internals.unregisterCallback === "function") {
+            internals.unregisterCallback(handlerId);
+          }
+          throw error;
+        }
+        const eventId = typeof rawEventId === "number" ? rawEventId : Number(rawEventId);
+        let released = false;
+        return () => {
+          if (released) {
+            return;
+          }
+          released = true;
+          const eventInternals = win.__TAURI_EVENT_PLUGIN_INTERNALS__;
+          if (typeof eventInternals?.unregisterListener === "function") {
+            eventInternals.unregisterListener(event, eventId);
+          }
+          if (typeof internals.unregisterCallback === "function") {
+            internals.unregisterCallback(handlerId);
+          }
+          void Promise.resolve(
+            internals.invoke("plugin:event|unlisten", { event, eventId })
+          ).catch(() => void 0);
+        };
+      }
     };
   }
 

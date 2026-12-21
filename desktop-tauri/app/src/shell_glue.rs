@@ -17,10 +17,12 @@ use tauri::{AppHandle, Manager, Url, WebviewWindow, ipc::CapabilityBuilder};
 
 pub const APP_ORIGIN: &str = "tauri://localhost";
 pub const BRIDGE_BUNDLE: &str = include_str!("../gen/bridge-init.js");
-const REMOTE_CAPABILITY_PERMISSIONS: [&str; 3] = [
+const REMOTE_CAPABILITY_PERMISSIONS: [&str; 5] = [
     "allow-console-host-is-supported",
     "allow-console-host-notify",
     "allow-console-host-local-session",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
 ];
 const EXTERNAL_OPEN_DEDUPE_MS: u64 = 250;
 
