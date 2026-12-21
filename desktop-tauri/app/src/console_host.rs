@@ -1,5 +1,6 @@
 use crate::ipc_desktop::untrusted_sender_error;
-use crate::shell_glue::AppState;
+use crate::notifications::NotificationState;
+use crate::shell_glue::{AppState, Shared};
 use poph_desktop_tauri_core::guards::origin_for_current_url;
 use serde_json::Value;
 use tauri::State;
@@ -14,28 +15,46 @@ pub(crate) fn is_trusted_server_sender(webview: &tauri::Webview, state: &AppStat
     state.shared.guard_context().server_origin.as_deref() == Some(origin.as_str())
 }
 
+pub(crate) fn is_trusted_server_webview(webview: &tauri::Webview, shared: &Shared) -> bool {
+    let Ok(url) = webview.url() else {
+        return false;
+    };
+    let Some(origin) = origin_for_current_url(url.as_str()) else {
+        return false;
+    };
+    shared.guard_context().server_origin.as_deref() == Some(origin.as_str())
+}
+
 #[tauri::command]
 pub async fn console_host_is_supported(
     webview: tauri::Webview,
-    state: State<'_, AppState>,
+    notifications: State<'_, NotificationState>,
 ) -> Result<bool, String> {
-    if !is_trusted_server_sender(&webview, &state) {
+    let shared = notifications.shared.clone();
+    if !is_trusted_server_webview(&webview, &shared) {
         return Err(untrusted_sender_error());
     }
-    Ok(false)
+    let manager = notifications.manager.clone();
+    tauri::async_runtime::spawn_blocking(move || manager.is_supported())
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
 pub async fn console_host_notify(
     webview: tauri::Webview,
-    state: State<'_, AppState>,
+    notifications: State<'_, NotificationState>,
     input: Value,
 ) -> Result<bool, String> {
-    if !is_trusted_server_sender(&webview, &state) {
+    let shared = notifications.shared.clone();
+    if !is_trusted_server_webview(&webview, &shared) {
         return Err(untrusted_sender_error());
     }
-    let _ = input;
-    Ok(false)
+    let sender = webview.label().to_string();
+    let manager = notifications.manager.clone();
+    tauri::async_runtime::spawn_blocking(move || manager.notify(&sender, &input))
+        .await
+        .map_err(|error| error.to_string())
 }
 
 static LOCAL_SESSION_LAST_GRANT: std::sync::LazyLock<std::sync::Mutex<Option<std::time::Instant>>> =
