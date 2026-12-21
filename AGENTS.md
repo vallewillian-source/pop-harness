@@ -75,8 +75,8 @@ that no customer data, machine path or internal document entered the diff.
   and so does an exception that matches nothing. The gate reads what the repository publishes: a file kept only
   on this machine by `.git/info/exclude` is out.
 - **Flows are pure in the engine.** `poph-flows` decides and `poph-store` writes. A flow transition is written once, in one transaction, through `Store::executions()` (`apply_transition`). Effects are queued and delivered by the server loop, never by the engine.
-- **Secrets never leak.** Keys come only from the environment (`POPH_CIPHER_KEY`, `ANTIGRAVITY_API_KEY`,
-  `TYPESAFE_API_KEY`, `EVOLUTION_API_KEY`, `POPH_CLUSTER_SECRET`). They never go into a file, log, report
+- **Secrets never leak.** Keys come only from the environment (`POPH_CIPHER_KEY`, the variable named by
+  `llm.key_env`, `TYPESAFE_API_KEY`, `EVOLUTION_API_KEY`, `POPH_CLUSTER_SECRET`). They never go into a file, log, report
   or API response. The `Sensitive` type (in `crates/poph-types/src/secret.rs`) prints `[hidden]` in
   `Debug` and `Display`. Use it for any sensitive value that passes through a log or error.
 - **Migrations.** A new migration is a file `crates/poph-store/migrations/harness/NNNN_name.sql`,
@@ -104,7 +104,7 @@ Names and dependencies come from `cargo metadata` for this workspace, not from m
 | Crate | What it does | Imports (internal, normal dependencies) |
 |---|---|---|
 | `poph-types` | Domain types, IDs, errors, contracts, configuration (`config.rs`), `Sensitive` (`secret.rs`) | none (it is the base) |
-| `poph-core` | LLM provider client (`llm/` module, with the antigravity provider) | `poph-types` |
+| `poph-core` | LLM provider client (`llm/` module, OpenAI-compatible provider) | `poph-types` |
 | `poph-store` | SQLite storage (`harness.db` and `rag.db`): one writer, WAL readers, migrations, per-org repositories, backup | `poph-types` |
 | `poph-rag` | Local embedding (ONNX Runtime, int8), batch queue with a per-org limit, model installation | `poph-types` |
 | `poph-files` | File intake: size limit, type from content, blob by hash, PDF/Office text extracted in an isolated process (`poph-extractor` binary) | `poph-types` |
@@ -173,8 +173,8 @@ must never become an effect. This principle is in `docs/concepts/jev.md`.
 ## Console (`console/`)
 
 React, TypeScript, Vite. It is embedded in the binary: `console/dist` enters through `poph-server`'s
-`build.rs`. It depends on the `@sofacoding/sofa-ui` package, referenced by a local path outside this
-repository (see `ROADMAP.md`).
+`build.rs`. It depends on the design-system package from the public npm registry through the alias in
+`console/package.json` (see `ROADMAP.md`).
 
 - `src/api/`: the API access layer. `client.ts` handles transport, the token and the error format
   `{ code, message, details }`. Each area has its own file (`agents.ts`, `operation.ts`...). Types come

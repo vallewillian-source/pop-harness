@@ -3,19 +3,20 @@
 This file says what the project prioritises and what is out of scope. It changes with the maintainers'
 decisions and is not a promise of dates. To propose something, open a proposal issue.
 
-## In development (status as of 2026-11-22)
+## In development (status as of 2026-12-21)
 
-These items have a settled design and appear in the README as part of the product, but are not in the
-binary yet:
+These items have a settled design and appear in the README as part of the product. The open ones are not in
+the binary yet; the landed ones stay listed with `[x]` until this section is pruned:
 
-- [ ] **Flows:** `poph flow` (validate, publish, diff, format), effects, revisions, the `fluxo_iniciar` tool
-      and the G9 gate. The language is in [`docs/reference/flow-language.md`](docs/reference/flow-language.md).
-- [ ] **Cases:** a Case is already created for each conversation and closed with it; still missing are
-      `poph case`, listing, and the flow history as a sub-item.
-- [ ] **Matrix, phase 2:** images and files in both directions, messages from the device, and expiry.
-- [ ] **Matrix, phase 3:** several instances on the same Synapse.
-- [ ] **Console:** Matrix, flows and Cases screens (today they appear as "coming soon" in the menu).
-- [ ] **Console outside the monorepo:** publish or include the `@sofacoding/sofa-ui` package.
+- [x] **Flows:** `poph flow` (validate, publish, list, show, diff, format, release), effects, revisions, the
+      `fluxo_iniciar` tool and the G9 gate. The language is in [`docs/reference/flow-language.md`](docs/reference/flow-language.md).
+- [x] **Cases:** a Case is created for each conversation and closed with it; `poph case` lists and shows a
+      case with its flow executions, steps and answered fields.
+- [x] **Matrix, phase 2:** images and files in both directions, messages from the device, and expiry.
+- [x] **Matrix, phase 3:** several instances on the same Synapse.
+- [ ] **Console:** Flows and Cases screens (the Matrix screen is in the Console; `poph flow` and `poph case`
+      cover Flows and Cases from the terminal).
+- [x] **Console outside the monorepo:** the design-system package installs from the public npm registry.
 
 ## Before `1.0`
 

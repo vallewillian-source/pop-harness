@@ -111,8 +111,10 @@ work in either mode.
 
 1. **pnpm**, like the rest of the monorepo, with its own `console/package.json` (outside the workspace of
  `apps/frontend`, which has its own).
-2. **SofaUI by local folder** (`file:../../frontend/packages/sofa-ui`): the Console consumes the `dist` of the package
- that is already versioned in the monorepo; no copy of a component in the Console.
+2. **SofaUI from the public npm registry through an alias:** `console/package.json` maps the design-system
+ package to its public npm package, so the Console builds outside the monorepo without a private registry or
+ token; it started as a local folder (`file:../../frontend/packages/sofa-ui`) in the monorepo. No copy of a
+ component in the Console.
 3. **Fonts copied** to `console/public/res/fonts` (12 WOFF2 files, 232 KB). The CSS of SofaUI uses the absolute path
  `/res/fonts/...` and the library was not changed; copying leaves the bundle and the binary self-sufficient,
  without depending on `apps/frontend` at build time.
