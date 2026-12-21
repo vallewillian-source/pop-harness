@@ -76,6 +76,89 @@ production instance is only confirmed with a real number.
   and `poph_errors_evolution_total` (one per request that failed). Refusals made before anything leaves (file above
   the cap, configuration) do not count as calls.
 
+## Inbound modes
+
+`[evolution].inbound` selects how inbound WhatsApp events reach poph. The default is `webhook`; the
+alternative is `websocket`. Both modes end in the same processing (the same recording, deduplication and
+turn), and a message delivered through both is recorded once.
+
+**When to use the webhook.** Use `webhook` (the default) when Evolution can reach poph over HTTP: poph runs
+where Evolution can call back, for example both on the same Compose network, with `[evolution.webhook_base_url]`
+set to an address Evolution can open. Evolution then pushes each event to
+`POST /webhook/evolution/{org}/{instance}`.
+
+**When to use the websocket.** Use `websocket` when poph cannot be reached from Evolution: rootless Docker
+(the container cannot call the host address the operator expects), a laptop, a DHCP address that changes, or
+the desktop application. poph then opens an outbound WebSocket to Evolution and receives every instance's
+events over that one connection, so nothing has to call poph back:
+
+```toml
+[evolution]
+url_base = "http://127.0.0.1:18081"
+inbound = "websocket"
+```
+
+In websocket mode there is no webhook registration: poph disables the webhook of each instance it owns, and a
+`webhook_base_url` left in the file is accepted and ignored (the server warns once). The connection uses
+`EVOLUTION_API_KEY`, as every other Evolution call.
+
+**Evolution settings for websocket mode.** The Evolution process must expose the event socket, in its
+environment:
+
+- `WEBSOCKET_ENABLED=true` — the socket is served at all.
+- `WEBSOCKET_GLOBAL_EVENTS=true` — global mode: one connection receives the events of every instance.
+- `WEBSOCKET_ALLOWED_HOSTS` set to a value that matches no address (for example `none`) — so the socket
+  always requires the API key instead of trusting a host.
+- `DATABASE_SAVE_DATA_NEW_MESSAGE=true` — Evolution stores the messages poph later reads back for gap
+  recovery (below); without it, a message sent while the socket was down is not in Evolution's store.
+
+**Why global mode.** Without it, Evolution creates the event namespace lazily, per instance: poph would have
+to connect to each instance's namespace and learn instances as they appear. Global mode gives poph a single
+connection with every instance's events, and an event names the instance it belongs to.
+
+**Security note.** The socket is not scoped per instance: any client Evolution accepts on it can read the
+events of all instances and call `sendNode` with the same access. Keeping `WEBSOCKET_ALLOWED_HOSTS` matching
+no address means a client still needs the API key, but the key is all-or-nothing. Keep Evolution on a private
+network, reachable only by poph; do not expose its socket (or its API) to a wider network.
+
+**Gap recovery.** The events sent while the socket is down are gone from the wire, but not from WhatsApp:
+Evolution keeps the messages, so poph can read them back. When the connection is (re)established, and then periodically, poph recovers the gap: it
+reads Evolution's stored messages in a window ending now, starting at the last message poph recorded for the
+instance (or its in-memory last-seen time) minus an overlap, and never older than the lookback below. Each
+record goes through the same processing as a live event with source `catchup`, so a message seen live and
+again in the window is recorded once. A message older than the lookback is not requested and is not recovered.
+The tuning lives in `[evolution.websocket]`:
+
+| Key | Default | Range | Meaning |
+|---|---|---|---|
+| `catchup_max_lookback_secs` | `21600` (6 h) | 60 to 604800 | Oldest message recovered after a reconnect. |
+| `catchup_overlap_secs` | `120` | 0 to 3600, and less than the lookback | Window re-read before the last recorded message, so a message at the boundary is not missed. |
+| `catchup_interval_secs` | `600` (10 min) | 60 to 86400 | Interval of the periodic recovery pass while connected. |
+| `reconnect_max_backoff_secs` | `30` | 1 to 600 | Cap of the socket reconnect backoff. |
+
+**Switching modes and rollback.** Restarting `poph serve` applies a mode change from `[evolution].inbound`.
+Switching to `websocket` disables each instance's webhook at startup and on pairing. Rolling back is the
+reverse: set `inbound = "webhook"`, keep a reachable `webhook_base_url`, and restart — the startup
+re-registration registers the webhook of every resolved instance again, with the current secret, so no
+re-pairing is needed. The Evolution environment variables above are harmless in webhook mode.
+
+**Troubleshooting by log line.**
+
+- `source=websocket` (or `source=catchup`, `source=webhook`) on the `WhatsApp message recorded` line tells
+  which path delivered a message; `status=duplicate` on the same line means the other path (or a redelivery)
+  already recorded it. No `source=websocket` line at all usually means the socket never connected:
+  `poph doctor` then shows the `Evolution event socket` check.
+- The catch-up summary logged per instance per pass carries the window and the counts `scanned`, `new`,
+  `duplicate`, `ignored` and `failed`. A pass with `scanned` greater than zero and `new` zero during an
+  outage is normal (everything was already recorded); a warning that Evolution returned no messages while
+  poph's last-seen time lies inside the window points at `DATABASE_SAVE_DATA_NEW_MESSAGE` being off, so
+  Evolution did not store the messages poph asked back.
+- `poph doctor` in websocket mode opens the socket with the configured key (timeout 10 s; the key is never
+  printed) and reports one of: `ok: connected ...`; `auth refused` — Evolution refused the key (check
+  `EVOLUTION_API_KEY` and the `WEBSOCKET_*` settings); `unreachable` — nothing answered at `url_base`
+  (check the address and that Evolution is running); `protocol error` — something answered but did not speak
+  the socket protocol (check the address points at Evolution, not at another service).
+
 ## Provisioning through the API (G-13)
 
 A WhatsApp integration may carry the Evolution instance name in its own configuration
