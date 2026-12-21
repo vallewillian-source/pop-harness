@@ -3,6 +3,7 @@ pub mod geometry;
 pub mod guards;
 pub mod local;
 pub mod locale;
+pub mod notifications;
 pub mod probe;
 pub mod product;
 pub mod settings;
