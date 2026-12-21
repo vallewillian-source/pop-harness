@@ -494,6 +494,112 @@ async fn human_message_pauses_the_agent_and_repeats_without_duplicates() {
     let _ = disable.send(());
 }
 
+fn integration_on(c: &Scenario, org: &Org, owner: IntegrationOwner) -> (IntegrationId, AgentId) {
+    let created = c
+        .store
+        .create_org_integration(
+            org.id,
+            owner,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({}),
+            None,
+        )
+        .expect("creates the integration");
+    let id: IntegrationId = created.id.parse().expect("integration id");
+    (id, created.agent_id)
+}
+
+fn conversation_on(
+    c: &Scenario,
+    org: &Org,
+    agent_id: AgentId,
+    integration_id: Option<IntegrationId>,
+    peer: &str,
+) -> Conversation {
+    c.store
+        .conversations()
+        .create(
+            org.id,
+            NewConversation {
+                agent_id,
+                integration_id,
+                channel: "whatsapp".to_owned(),
+                external_peer: Some(peer.to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("creates the conversation")
+}
+
+#[tokio::test]
+async fn personal_line_send_carries_no_sender_name_header() {
+    let c = Scenario::new("personal-header");
+    let org = c.org("a", TENANT_A);
+    let (personal_line, anchor) =
+        integration_on(&c, &org, IntegrationOwner::Member("user:alice".to_owned()));
+    let (company_line, _) = integration_on(&c, &org, IntegrationOwner::None);
+    let personal = conversation_on(&c, &org, anchor, Some(personal_line), "5512");
+    let company = conversation_on(&c, &org, anchor, Some(company_line), "5513");
+    let manager = c.signer.token("alice", TENANT_A, &["manager"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let sent = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, personal.id, "messages"),
+        &manager,
+        Some(json!({
+            "text": "hello from Alice",
+            "client_message_id": "client-personal-1",
+            "author_name": "alice",
+        })),
+    )
+    .await;
+    assert_eq!(sent.status, reqwest::StatusCode::CREATED, "{}", sent.text);
+    assert_eq!(sent.json["message"]["author_name"], "alice");
+    let payload = c
+        .text(
+            "SELECT payload_json FROM outbox WHERE conversation_id = ?1",
+            &personal.id.to_string(),
+        )
+        .expect("outbox payload");
+    let payload: Value = serde_json::from_str(&payload).expect("payload JSON");
+    assert_eq!(payload["text"], "hello from Alice");
+    assert_eq!(
+        c.text(
+            "SELECT author_name FROM messages WHERE conversation_id = ?1",
+            &personal.id.to_string(),
+        )
+        .as_deref(),
+        Some("alice")
+    );
+
+    let sent = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, company.id, "messages"),
+        &manager,
+        Some(json!({
+            "text": "hello from the company desk",
+            "client_message_id": "client-company-1",
+            "author_name": "alice",
+        })),
+    )
+    .await;
+    assert_eq!(sent.status, reqwest::StatusCode::CREATED, "{}", sent.text);
+    let payload = c
+        .text(
+            "SELECT payload_json FROM outbox WHERE conversation_id = ?1",
+            &company.id.to_string(),
+        )
+        .expect("outbox payload");
+    let payload: Value = serde_json::from_str(&payload).expect("payload JSON");
+    assert_eq!(payload["text"], "**[alice]**:\nhello from the company desk");
+
+    let _ = disable.send(());
+}
+
 #[tokio::test]
 async fn takeover_handback_and_read_are_audited() {
     let c = Scenario::new("handoff");
