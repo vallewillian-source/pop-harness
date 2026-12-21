@@ -95,7 +95,7 @@ function installBridge(state: ServerState) {
         ...localStubs,
     };
     window.desktop = bridge;
-    return { getServer, testServer, saveServer, cancel, retry, locale };
+    return { getServer, testServer, saveServer, cancel, retry, locale, choose: localStubs.choose };
 }
 
 const t = createTranslator("en-US");
@@ -235,6 +235,100 @@ describe("OfflinePage", () => {
         fireEvent.click(screen.getByRole("button", { name: t("offline.changeServer") }));
         await screen.findByText(t("common.actionFailed"));
         expect((screen.getByRole("button", { name: t("offline.changeServer") }) as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it("shows the local server link only when the server kind is local", async () => {
+        installBridge(
+            serverState({
+                local: { enabled: true, serverKind: "local", origin: "http://127.0.0.1:7480" },
+            }),
+        );
+        render(<OfflinePage />);
+        await screen.findByRole("heading", { name: t("offline.title") });
+        expect(screen.getByRole("button", { name: t("offline.localServer") })).not.toBeNull();
+    });
+
+    it("hides the local server link for remote and unset server kinds", async () => {
+        installBridge(
+            serverState({
+                local: { enabled: true, serverKind: "remote", origin: null },
+            }),
+        );
+        render(<OfflinePage />);
+        await screen.findByRole("heading", { name: t("offline.title") });
+        expect(screen.queryByRole("button", { name: t("offline.localServer") })).toBeNull();
+        cleanup();
+
+        installBridge(
+            serverState({
+                local: { enabled: true, serverKind: null, origin: null },
+            }),
+        );
+        render(<OfflinePage />);
+        await screen.findByRole("heading", { name: t("offline.title") });
+        expect(screen.queryByRole("button", { name: t("offline.localServer") })).toBeNull();
+    });
+
+    it("opens the local server page with a busy state", async () => {
+        let resolveChoose!: () => void;
+        const pending = new Promise<void>((resolve) => {
+            resolveChoose = resolve;
+        });
+        const mocks = installBridge(
+            serverState({
+                local: { enabled: true, serverKind: "local", origin: "http://127.0.0.1:7480" },
+            }),
+        );
+        mocks.choose.mockReturnValueOnce(pending);
+        render(<OfflinePage />);
+        await screen.findByRole("heading", { name: t("offline.title") });
+        const link = screen.getByRole("button", { name: t("offline.localServer") }) as HTMLButtonElement;
+        fireEvent.click(link);
+        fireEvent.click(link);
+        await waitFor(() => {
+            expect(mocks.choose).toHaveBeenCalledWith("local");
+        });
+        expect(mocks.choose).toHaveBeenCalledTimes(1);
+        expect((screen.getByRole("button", { name: t("offline.localServer") }) as HTMLButtonElement).disabled).toBe(true);
+        expect((screen.getByRole("button", { name: t("offline.retry") }) as HTMLButtonElement).disabled).toBe(true);
+        await act(async () => {
+            resolveChoose();
+            await pending;
+        });
+        await waitFor(() => {
+            expect((screen.getByRole("button", { name: t("offline.localServer") }) as HTMLButtonElement).disabled).toBe(
+                false,
+            );
+        });
+    });
+
+    it("shows an error when opening the local server page rejects", async () => {
+        const mocks = installBridge(
+            serverState({
+                local: { enabled: true, serverKind: "local", origin: "http://127.0.0.1:7480" },
+            }),
+        );
+        mocks.choose.mockRejectedValueOnce(new Error("Untrusted IPC sender"));
+        render(<OfflinePage />);
+        await screen.findByRole("heading", { name: t("offline.title") });
+        fireEvent.click(screen.getByRole("button", { name: t("offline.localServer") }));
+        await screen.findByText(t("common.actionFailed"));
+        expect((screen.getByRole("button", { name: t("offline.localServer") }) as HTMLButtonElement).disabled).toBe(
+            false,
+        );
+    });
+
+    it("shows an error when opening the local server without a bridge", async () => {
+        installBridge(
+            serverState({
+                local: { enabled: true, serverKind: "local", origin: "http://127.0.0.1:7480" },
+            }),
+        );
+        render(<OfflinePage />);
+        await screen.findByRole("heading", { name: t("offline.title") });
+        delete window.desktop;
+        fireEvent.click(screen.getByRole("button", { name: t("offline.localServer") }));
+        await screen.findByText(t("common.actionFailed"));
     });
 
     it("shows the unavailable state when the bridge is missing", async () => {

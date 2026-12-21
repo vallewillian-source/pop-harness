@@ -26,15 +26,18 @@ export function OfflinePage() {
     const [secondsLeft, setSecondsLeft] = useState(RETRY_DELAY_SECONDS);
     const [retrying, setRetrying] = useState(false);
     const [cancelling, setCancelling] = useState(false);
+    const [openingLocal, setOpeningLocal] = useState(false);
     const [probeError, setProbeError] = useState<ProbeErrorCode | null>(null);
     const [requestFailed, setRequestFailed] = useState(false);
     const [cancelFailed, setCancelFailed] = useState(false);
 
     const retryInFlight = useRef(false);
     const cancelInFlight = useRef(false);
+    const localInFlight = useRef(false);
 
     const productName = ready?.profile.productName ?? "";
     const promptMode = ready !== null && ready.profile.server.mode === "prompt";
+    const showLocalLink = ready !== null && ready.local.serverKind === "local";
     const isReady = ready !== null;
 
     useEffect(() => {
@@ -77,7 +80,7 @@ export function OfflinePage() {
     }, []);
 
     useEffect(() => {
-        if (!isReady || retrying) {
+        if (!isReady || retrying || openingLocal) {
             return;
         }
         if (secondsLeft <= 0) {
@@ -90,18 +93,18 @@ export function OfflinePage() {
         return () => {
             window.clearTimeout(timer);
         };
-    }, [isReady, retrying, secondsLeft, runRetry]);
+    }, [isReady, retrying, openingLocal, secondsLeft, runRetry]);
 
     const handleManualRetry = useCallback((): void => {
-        if (retrying || cancelling) {
+        if (retrying || cancelling || openingLocal) {
             return;
         }
         setSecondsLeft(RETRY_DELAY_SECONDS);
         void runRetry();
-    }, [retrying, cancelling, runRetry]);
+    }, [retrying, cancelling, openingLocal, runRetry]);
 
     const handleChangeServer = useCallback(async (): Promise<void> => {
-        if (!promptMode || retrying || cancelInFlight.current) {
+        if (!promptMode || retrying || openingLocal || cancelInFlight.current) {
             return;
         }
         const bridge = readBridge();
@@ -121,7 +124,30 @@ export function OfflinePage() {
             cancelInFlight.current = false;
             setCancelling(false);
         }
-    }, [promptMode, retrying]);
+    }, [promptMode, retrying, openingLocal]);
+
+    const handleOpenLocal = useCallback(async (): Promise<void> => {
+        if (!showLocalLink || retrying || cancelling || localInFlight.current) {
+            return;
+        }
+        const bridge = readBridge();
+        if (bridge === undefined) {
+            setRequestFailed(true);
+            return;
+        }
+        localInFlight.current = true;
+        setOpeningLocal(true);
+        setCancelFailed(false);
+        setRequestFailed(false);
+        try {
+            await bridge.choose("local");
+        } catch {
+            setCancelFailed(true);
+        } finally {
+            localInFlight.current = false;
+            setOpeningLocal(false);
+        }
+    }, [showLocalLink, retrying, cancelling]);
 
     if (serverState.status === "loading") {
         return (
@@ -189,7 +215,7 @@ export function OfflinePage() {
                         type="button"
                         className="local-button local-button--primary"
                         onClick={handleManualRetry}
-                        disabled={retrying || cancelling}
+                        disabled={retrying || cancelling || openingLocal}
                     >
                         {retrying ? t("offline.retrying") : t("offline.retry")}
                     </button>
@@ -200,13 +226,27 @@ export function OfflinePage() {
                             onClick={() => {
                                 void handleChangeServer();
                             }}
-                            disabled={cancelling || retrying}
+                            disabled={cancelling || retrying || openingLocal}
                         >
                             {cancelling ? t("connect.cancelling") : t("offline.changeServer")}
                         </button>
                     )}
                 </div>
-                <p className="local-countdown">{countdownText}</p>
+                <div className="local-offline-footer">
+                    <p className="local-countdown">{countdownText}</p>
+                    {showLocalLink && (
+                        <button
+                            type="button"
+                            className="local-link"
+                            onClick={() => {
+                                void handleOpenLocal();
+                            }}
+                            disabled={openingLocal || retrying || cancelling}
+                        >
+                            {t("offline.localServer")}
+                        </button>
+                    )}
+                </div>
                 <p className="local-visually-hidden" role="status" aria-live="polite">
                     {retrying ? t("offline.retrying") : ""}
                 </p>
