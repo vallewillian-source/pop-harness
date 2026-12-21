@@ -1,0 +1,400 @@
+jest.mock("@console/platform", () =>
+    jest.requireActual("../../../platform/testPlatform").createMockPlatformModule(),
+);
+jest.mock(
+    "vitest",
+    () => {
+        const originals = new Map<string, { present: boolean; value: unknown }>();
+        return {
+            vi: {
+                fn: jest.fn,
+                stubGlobal(name: string, value: unknown) {
+                    if (!originals.has(name)) {
+                        originals.set(name, {
+                            present: name in globalThis,
+                            value: (globalThis as Record<string, unknown>)[name],
+                        });
+                    }
+                    (globalThis as Record<string, unknown>)[name] = value;
+                },
+                unstubAllGlobals() {
+                    for (const [name, entry] of originals) {
+                        if (entry.present) {
+                            (globalThis as Record<string, unknown>)[name] = entry.value;
+                        } else {
+                            delete (globalThis as Record<string, unknown>)[name];
+                        }
+                    }
+                    originals.clear();
+                },
+            },
+        };
+    },
+    { virtual: true },
+);
+
+import "../../../markdown/testEsm";
+import "../../../ui/testMocks";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import type { OrgEvent } from "@console/api/events";
+import type { InboxConversation } from "@console/api/inbox";
+import type { ConversationMessage } from "@console/api/conversation";
+import { setRefreshHandler, setToken, whenExpired } from "@console/api/client";
+import { FakeServer } from "@console/testing/server";
+import { vi } from "vitest";
+import { I18nProvider, setLocale } from "../../../i18n";
+import { ThemeProvider } from "../../../theme";
+import ConversationScreen, { ComposerSlot } from "../../../../app/orgs/[orgId]/inbox/[conversationId]/index";
+
+const mockPush = jest.fn();
+const mockBack = jest.fn();
+const mockReplace = jest.fn();
+const mockReconnect = jest.fn();
+const mockParams = { current: { orgId: "org_1", conversationId: "conv_1" } };
+const mockCanGoBack = { current: true };
+const mockEvents: { current: OrgEvent[] } = { current: [] };
+const mockStream = {
+    status: "open" as "idle" | "connecting" | "open" | "retrying" | "failed",
+    lastEventId: null as number | null,
+    openGeneration: 1,
+};
+
+jest.mock("expo-router", () => ({
+    useLocalSearchParams: () => mockParams.current,
+    useRouter: () => ({
+        push: mockPush,
+        back: mockBack,
+        replace: mockReplace,
+        canGoBack: () => mockCanGoBack.current,
+    }),
+}));
+
+jest.mock("../../../shell", () => ({
+    useOrgEventsContext: () => ({
+        orgId: "org_1",
+        events: mockEvents.current,
+        status: mockStream.status,
+        error: null,
+        lastEventId: mockStream.lastEventId,
+        openGeneration: mockStream.openGeneration,
+        reconnect: mockReconnect,
+        inboxUnread: 0,
+        inboxUnreadConversations: {},
+        internalUnread: 0,
+        internalUnreadConversations: {},
+        refreshUnread: jest.fn(),
+        resetInternalUnread: jest.fn(),
+    }),
+}));
+
+jest.mock("../../../session", () => ({
+    useSession: () => ({
+        session: {
+            token: "poph_test_token",
+            scope: "org",
+            orgs: [],
+            kind: "human",
+            role: "operator",
+            level: "write",
+            user: {
+                id: "user:usr_b",
+                display_name: "B Operator",
+                email: "b@e2e.invalid",
+                organizations: [],
+            },
+        },
+        canWrite: true,
+    }),
+}));
+
+function conversation(overrides: Partial<InboxConversation> = {}): InboxConversation {
+    return {
+        id: "conv_1",
+        org_id: "org_1",
+        agent_id: null,
+        channel: "whatsapp",
+        status: "transferred",
+        external_peer: "5511999990000",
+        client_name: "Ana Paula",
+        agent_name: null,
+        summary: null,
+        target_department_id: "dep_1",
+        assignee_id: null,
+        version: 1,
+        created_at: 1,
+        updated_at: 1,
+        last_message_at: 1,
+        unread: 2,
+        last_read_message_id: null,
+        avatar_version: null,
+        account_avatar_version: null,
+        ...overrides,
+    };
+}
+
+function message(overrides: Partial<ConversationMessage> = {}): ConversationMessage {
+    return {
+        id: "msg_1",
+        org_id: "org_1",
+        conversation_id: "conv_1",
+        direction: "in",
+        role: "user",
+        origin: "human",
+        author_id: null,
+        author_name: null,
+        text: "First customer message",
+        attachments: null,
+        turn_id: null,
+        created_at: Date.now() - 5000,
+        ...overrides,
+    };
+}
+
+let currentConversation: InboxConversation;
+let currentMessages: ConversationMessage[];
+
+function installServer() {
+    return new FakeServer()
+        .respond("GET", "/admin/v1/orgs/org_1/conversations/conv_1/messages", (call) => {
+            const url = new URL(call.url, "http://localhost");
+            const cursor = url.searchParams.get("cursor");
+            if (cursor === null) {
+                return {
+                    status: 200,
+                    body: { items: currentMessages, next_cursor: null },
+                };
+            }
+            return {
+                status: 200,
+                body: {
+                    items: currentMessages.filter((item) => item.id > cursor),
+                    next_cursor: null,
+                },
+            };
+        })
+        .respond("GET", "/admin/v1/orgs/org_1/conversations/conv_1/turns", {
+            status: 200,
+            body: { items: [], next_cursor: null },
+        })
+        .respond("GET", "/admin/v1/orgs/org_1/conversations/conv_1/reactions", {
+            status: 200,
+            body: { items: [] },
+        })
+        .respond("POST", "/admin/v1/orgs/org_1/conversations/conv_1/read", (call) => ({
+            status: 200,
+            body: {
+                last_read_message_id:
+                    (call.body as { last_read_message_id?: unknown } | undefined)
+                        ?.last_read_message_id ?? null,
+            },
+        }))
+        .respond("GET", "/admin/v1/orgs/org_1/conversations/conv_1", {
+            status: 200,
+            body: currentConversation,
+        })
+        .install();
+}
+
+function element() {
+    return (
+        <ThemeProvider>
+            <I18nProvider>
+                <ConversationScreen />
+            </I18nProvider>
+        </ThemeProvider>
+    );
+}
+
+beforeEach(() => {
+    setLocale("en-US");
+    setToken(null);
+    setRefreshHandler(null);
+    whenExpired(null);
+    mockPush.mockReset();
+    mockBack.mockReset();
+    mockReplace.mockReset();
+    mockReconnect.mockReset();
+    mockCanGoBack.current = true;
+    mockParams.current = { orgId: "org_1", conversationId: "conv_1" };
+    mockEvents.current = [];
+    mockStream.status = "open";
+    mockStream.lastEventId = null;
+    mockStream.openGeneration = 1;
+    currentConversation = conversation();
+    currentMessages = [
+        message({ id: "msg_1", text: "First customer message" }),
+        message({
+            id: "msg_2",
+            text: "Second customer message",
+            created_at: Date.now() - 1000,
+        }),
+    ];
+});
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+    setToken(null);
+    setRefreshHandler(null);
+    whenExpired(null);
+});
+
+describe("ConversationScreen", () => {
+    it("loads the header and timeline, marks the conversation read and navigates to details and back", async () => {
+        const server = installServer();
+        const view = await render(element());
+
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-header-name").props.children).toBe(
+                "Ana Paula",
+            ),
+        );
+        expect(screen.getByTestId("conversation-header-status").props.children).toBe("In queue");
+        expect(screen.getByTestId("conversation-header-channel").props.children).toBe("WhatsApp");
+        await waitFor(() =>
+            expect(screen.getByText("First customer message")).toBeTruthy(),
+        );
+        expect(screen.getByText("Second customer message")).toBeTruthy();
+        expect(screen.getByText("New messages · 2")).toBeTruthy();
+
+        await waitFor(() =>
+            expect(
+                server.callsFor("POST", "/conversations/conv_1/read"),
+            ).toHaveLength(1),
+        );
+        expect(
+            server.callsFor("POST", "/conversations/conv_1/read")[0]?.body,
+        ).toEqual({ last_read_message_id: "msg_2" });
+        expect(server.callsFor("GET", "/admin/v1/orgs/org_1/events")).toHaveLength(0);
+
+        await fireEvent.press(screen.getByTestId("conversation-details-link"));
+        expect(mockPush).toHaveBeenCalledWith("/orgs/org_1/inbox/conv_1/details");
+
+        await fireEvent.press(screen.getByTestId("conversation-header-back"));
+        expect(mockBack).toHaveBeenCalledTimes(1);
+        mockCanGoBack.current = false;
+        await fireEvent.press(screen.getByTestId("conversation-header-back"));
+        expect(mockReplace).toHaveBeenCalledWith("/orgs/org_1/inbox");
+        await view.unmount();
+    });
+
+    it("appends a live message from the org events stream and advances the read marker", async () => {
+        const server = installServer();
+        const view = await render(element());
+        await waitFor(() =>
+            expect(screen.getByText("Second customer message")).toBeTruthy(),
+        );
+        await waitFor(() =>
+            expect(server.callsFor("POST", "/conversations/conv_1/read")).toHaveLength(1),
+        );
+
+        currentMessages = [
+            ...currentMessages,
+            message({
+                id: "msg_3",
+                text: "Live customer message",
+                created_at: Date.now(),
+            }),
+        ];
+        mockEvents.current = [
+            {
+                id: 5,
+                kind: "message.created",
+                conversationId: "conv_1",
+                data: { conversation_id: "conv_1", direction: "in" },
+            },
+        ];
+        await view.rerender(element());
+
+        await waitFor(() =>
+            expect(screen.getByText("Live customer message")).toBeTruthy(),
+        );
+        await waitFor(() =>
+            expect(server.callsFor("POST", "/conversations/conv_1/read")).toHaveLength(2),
+        );
+        expect(
+            server.callsFor("POST", "/conversations/conv_1/read")[1]?.body,
+        ).toEqual({ last_read_message_id: "msg_3" });
+        await view.unmount();
+    });
+
+    it("shows the running turn indicator from turn events and hides it when the turn finishes", async () => {
+        installServer();
+        currentConversation = conversation({ status: "open", assignee_id: null });
+        const view = await render(element());
+        await waitFor(() =>
+            expect(screen.getByText("First customer message")).toBeTruthy(),
+        );
+
+        mockEvents.current = [
+            {
+                id: 7,
+                kind: "turn.started",
+                conversationId: "conv_1",
+                data: { conversation_id: "conv_1", payload: { turn_id: "turn_9" } },
+            },
+        ];
+        await view.rerender(element());
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-streaming")).toBeTruthy(),
+        );
+        expect(screen.getByText("Replying")).toBeTruthy();
+
+        mockEvents.current = [
+            ...mockEvents.current,
+            {
+                id: 8,
+                kind: "turn.finished",
+                conversationId: "conv_1",
+                data: { conversation_id: "conv_1", payload: { turn_id: "turn_9" } },
+            },
+        ];
+        await view.rerender(element());
+        await waitFor(() =>
+            expect(screen.queryByTestId("conversation-streaming")).toBeNull(),
+        );
+        await view.unmount();
+    });
+
+    it("shows the denied state for a conversation outside the operator access", async () => {
+        new FakeServer()
+            .respond("GET", "/admin/v1/orgs/org_1/conversations/conv_1/messages", {
+                status: 200,
+                body: { items: [], next_cursor: null },
+            })
+            .respond("GET", "/admin/v1/orgs/org_1/conversations/conv_1", {
+                status: 403,
+                body: { code: "forbidden", message: "no access", details: null },
+            })
+            .install();
+        const view = await render(element());
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-screen-error")).toBeTruthy(),
+        );
+        expect(screen.getByText("You do not have access to this department")).toBeTruthy();
+        expect(screen.getByTestId("conversation-error-action")).toBeTruthy();
+        await view.unmount();
+    });
+
+    it("keeps the ComposerSlot export point empty for the composer task", () => {
+        const slot = ComposerSlot({
+            orgId: "org_1",
+            conversationId: "conv_1",
+            conversation: conversation(),
+            actorName: "B Operator",
+            abilities: {
+                canReply: true,
+                canTakeover: true,
+                canHandback: false,
+                canAssignSelf: true,
+                canAssignOthers: false,
+                canClose: true,
+                canReopen: true,
+                canMarkRead: true,
+            },
+            onConversationChange: jest.fn(),
+            onMessageSent: jest.fn(),
+            onRefresh: jest.fn(),
+        });
+        expect(slot).toBeNull();
+    });
+});

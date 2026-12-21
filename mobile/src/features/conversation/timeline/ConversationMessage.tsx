@@ -1,0 +1,324 @@
+import { View } from "react-native";
+import type { ConversationMessage as Message } from "@console/api/conversation";
+import type { AvatarKind, MessageAvatarVersions } from "@console/api/avatars";
+import { normalizeAvatarVersion } from "@console/api/avatars";
+import {
+    authorName,
+    authorTagKey,
+    messageReactions,
+    messageSide,
+    parseAttachments,
+    type MessageSide,
+} from "@console/components/inbox/conversationData";
+import { useAvatarSource } from "@console/hooks/useAvatarSource";
+import { useI18n } from "../../../i18n";
+import { MessageText } from "../../../markdown/MessageText";
+import { fontFamilies, radii, spacing, useTheme } from "../../../theme";
+import { AppText, Avatar, Tag } from "../../../ui";
+import { AttachmentList } from "../attachments";
+import { ReactionPill } from "../reactions";
+import { formatTimelineTime } from "./timelineRows";
+
+export type ConversationMessageItemProps = {
+    message: Message;
+    orgId: string;
+    conversationId: string;
+    clientName: string;
+    agentName: string;
+    actorName: string;
+    channel: string | null;
+    avatarVersions?: MessageAvatarVersions;
+    agentId?: string | null;
+    agentAvatarBorderColor?: string | null;
+    locale: string;
+};
+
+type HeadPhoto = {
+    kind: AvatarKind;
+    version: string;
+};
+
+export function ConversationMessageItem({
+    message,
+    orgId,
+    conversationId,
+    clientName,
+    agentName,
+    actorName,
+    channel,
+    avatarVersions,
+    agentId,
+    agentAvatarBorderColor,
+    locale,
+}: ConversationMessageItemProps) {
+    const { translate } = useI18n();
+    const { tokens } = useTheme();
+    const side = messageSide(message);
+    const fallback =
+        side === "in"
+            ? clientName
+            : side === "agent"
+              ? agentName
+              : side === "system"
+                ? ""
+                : actorName;
+    const name = authorName(message, fallback);
+    const attachments = parseAttachments(message.attachments);
+    const text = message.text?.trim() ?? "";
+    const dialect = channel === "whatsapp" && message.direction === "in" ? "whatsapp" : "markdown";
+    let headPhoto: HeadPhoto | null = null;
+    if (channel === "whatsapp" && side !== "system" && side !== "agent") {
+        if (side === "in") {
+            const version = normalizeAvatarVersion(avatarVersions?.contact);
+            if (version !== null) headPhoto = { kind: "contact", version };
+        } else if (message.origin === "device") {
+            const version = normalizeAvatarVersion(avatarVersions?.account);
+            if (version !== null) headPhoto = { kind: "account", version };
+        }
+    }
+    const avatarUrl = useAvatarSource({
+        orgId,
+        conversationId,
+        kind: headPhoto?.kind ?? "contact",
+        version: headPhoto?.version ?? null,
+    });
+    const groups = messageReactions(message);
+    const alignRight = side === "agent" || side === "human";
+    const bubbleColor =
+        side === "agent"
+            ? tokens.popInfoSoft
+            : side === "human"
+              ? tokens.popSuccessSoft
+              : tokens.popSurfaceCard;
+    const showAvatar = side !== "agent" || (agentId !== null && agentId !== undefined);
+    const ringColor =
+        side === "agent"
+            ? (agentAvatarBorderColor ?? tokens.popIdentityAgents)
+            : side === "human"
+              ? tokens.popIdentityMembers
+              : side === "in"
+                ? tokens.popIdentityClients
+                : undefined;
+
+    return (
+        <View
+            testID={`conversation-message-${message.id}`}
+            style={{
+                width: "100%",
+                flexDirection: "row",
+                justifyContent: alignRight ? "flex-end" : "flex-start",
+            }}
+        >
+            <View
+                style={{
+                    maxWidth: "84%",
+                    alignItems: alignRight ? "flex-end" : "flex-start",
+                    gap: spacing.sm,
+                }}
+            >
+                <View
+                    style={{
+                        gap: spacing.sm,
+                        paddingHorizontal: spacing.lg,
+                        paddingVertical: spacing.md,
+                        borderRadius: 12,
+                        backgroundColor: bubbleColor,
+                    }}
+                >
+                    <View
+                        style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: spacing.sm,
+                            minWidth: 0,
+                        }}
+                    >
+                        {showAvatar ? (
+                            <Avatar
+                                testID={`conversation-message-avatar-${message.id}`}
+                                name={name === "" ? "?" : name}
+                                imageSource={avatarUrl === null ? null : { uri: avatarUrl }}
+                                ringColor={ringColor}
+                                size={24}
+                            />
+                        ) : null}
+                        <AppText
+                            testID={`conversation-message-author-${message.id}`}
+                            variant="labelMd"
+                            tone="primary"
+                            numberOfLines={1}
+                            style={{ flexShrink: 1 }}
+                        >
+                            {name === "" ? "—" : name}
+                        </AppText>
+                        <Tag
+                            testID={`conversation-message-tag-${message.id}`}
+                            tier="quiet"
+                            tone={side === "agent" ? "info" : side === "human" ? "success" : "neutral"}
+                            style={{ height: 18, paddingHorizontal: spacing.xs, alignItems: "center" }}
+                        >
+                            {translate(authorTagKey(side))}
+                        </Tag>
+                        <AppText
+                            testID={`conversation-message-time-${message.id}`}
+                            variant="monoBody"
+                            tone="muted"
+                            style={{
+                                marginLeft: "auto",
+                                fontSize: 10,
+                                lineHeight: 14,
+                                flexShrink: 0,
+                            }}
+                        >
+                            {formatTimelineTime(locale, message.created_at)}
+                        </AppText>
+                    </View>
+                    {text === "" ? null : (
+                        <View testID={`conversation-message-text-${message.id}`}>
+                            <MessageText text={text} dialect={dialect} />
+                        </View>
+                    )}
+                    <AttachmentList
+                        orgId={orgId}
+                        conversationId={conversationId}
+                        attachments={attachments}
+                    />
+                </View>
+                {groups.length > 0 ? (
+                    <ReactionPill
+                        testID={`reaction-pill-${message.id}`}
+                        groups={groups}
+                        style={{ alignSelf: alignRight ? "flex-end" : "flex-start" }}
+                    />
+                ) : null}
+            </View>
+        </View>
+    );
+}
+
+export function SystemEventRow({
+    message,
+    locale,
+}: {
+    message: Message;
+    locale: string;
+}) {
+    const { tokens, fontFamilies: fonts } = useTheme();
+    const text = message.text?.trim() ?? "";
+    if (text === "") return null;
+    return (
+        <View
+            testID={`conversation-system-${message.id}`}
+            role="separator"
+            style={{
+                width: "100%",
+                flexDirection: "row",
+                alignItems: "center",
+                gap: spacing.md,
+            }}
+        >
+            <View style={{ flex: 1, height: 1, backgroundColor: tokens.popLine }} />
+            <AppText
+                variant="bodySm"
+                tone="muted"
+                align="center"
+                style={{
+                    flexShrink: 1,
+                    maxWidth: "80%",
+                    fontFamily: fonts.monoRegular,
+                    fontSize: 11,
+                    lineHeight: 15,
+                }}
+            >
+                {text} · {formatTimelineTime(locale, message.created_at)}
+            </AppText>
+            <View style={{ flex: 1, height: 1, backgroundColor: tokens.popLine }} />
+        </View>
+    );
+}
+
+export type StreamingMessageRowProps = {
+    agentName: string;
+    tools: string[];
+    agentId?: string | null;
+    locale: string;
+};
+
+export function StreamingMessageRow({
+    agentName,
+    tools,
+    agentId,
+    locale,
+}: StreamingMessageRowProps) {
+    const { translate } = useI18n();
+    const { tokens } = useTheme();
+    return (
+        <View
+            testID="conversation-streaming"
+            style={{
+                width: "100%",
+                flexDirection: "row",
+                justifyContent: "flex-end",
+            }}
+        >
+            <View
+                style={{
+                    maxWidth: "84%",
+                    gap: spacing.sm,
+                    paddingHorizontal: spacing.lg,
+                    paddingVertical: spacing.md,
+                    borderRadius: 12,
+                    backgroundColor: tokens.popInfoSoft,
+                    opacity: 0.8,
+                }}
+                accessibilityState={{ busy: true }}
+            >
+                <View
+                    style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: spacing.sm,
+                    }}
+                >
+                    {agentId === null ? null : (
+                        <Avatar name={agentName === "" ? "?" : agentName} size={24} />
+                    )}
+                    <AppText variant="labelMd" tone="primary" numberOfLines={1} style={{ flexShrink: 1 }}>
+                        {agentName === "" ? "—" : agentName}
+                    </AppText>
+                    <Tag tier="quiet" tone="info" style={{ height: 18, paddingHorizontal: spacing.xs }}>
+                        {translate("conversation.authorAgentTag")}
+                    </Tag>
+                    <AppText
+                        variant="monoBody"
+                        tone="muted"
+                        style={{ marginLeft: "auto", fontSize: 10, lineHeight: 14 }}
+                    >
+                        {formatTimelineTime(locale, Date.now())}
+                    </AppText>
+                </View>
+                {tools.map((tool, index) => (
+                    <AppText
+                        key={`${tool}-${index}`}
+                        variant="bodySm"
+                        tone="muted"
+                        style={{ fontSize: 11, lineHeight: 16 }}
+                    >
+                        {translate("conversation.toolRunning", { name: tool })}
+                    </AppText>
+                ))}
+                <View style={{ flexDirection: "row", alignItems: "center" }}>
+                    <AppText variant="bodyMd" tone="secondary">
+                        {translate("conversation.streamingLabel")}
+                    </AppText>
+                    <AppText
+                        variant="bodyMd"
+                        style={{ color: tokens.pophAccentInk, fontFamily: fontFamilies.sansBold }}
+                    >
+                        ▌
+                    </AppText>
+                </View>
+            </View>
+        </View>
+    );
+}
