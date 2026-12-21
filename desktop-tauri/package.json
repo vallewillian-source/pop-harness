@@ -1,0 +1,20 @@
+{
+    "name": "@vallewillian-source/pop-harness-desktop-tauri",
+    "version": "0.3.0",
+    "private": true,
+    "type": "module",
+    "description": "Tauri desktop shell tooling root: pinned CLI and bundler for the desktop-tauri workspace.",
+    "scripts": {
+        "typecheck": "bash scripts/typecheck.sh",
+        "test": "bash scripts/test.sh"
+    },
+    "devDependencies": {
+        "@tauri-apps/cli": "2.13.1",
+        "esbuild": "0.28.2",
+        "typescript": "5.9.3",
+        "vitest": "3.2.7"
+    },
+    "engines": {
+        "node": ">=22.18.0"
+    }
+}

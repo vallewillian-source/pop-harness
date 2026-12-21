@@ -6,6 +6,10 @@ console/playwright/.output/
 console/test-results/
 console/playwright-report/
 
+desktop-tauri/target/
+desktop-tauri/node_modules/
+desktop-tauri/web/node_modules/
+
 desktop/node_modules/
 desktop/out/
 desktop/release/
