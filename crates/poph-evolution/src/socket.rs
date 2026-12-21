@@ -6,7 +6,7 @@ use futures::stream::SplitSink;
 use futures::{SinkExt, StreamExt};
 use poph_types::Secret;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
@@ -24,6 +24,7 @@ const API_KEY_HEADER: &str = "apikey";
 const BACKOFF_BASE: Duration = Duration::from_secs(1);
 const LOG_TARGET: &str = "poph_evolution";
 const CONNECT_ERROR_LIMIT: usize = 200;
+const MAX_BINARY_ATTACHMENTS: usize = 64;
 
 type WsSink = SplitSink<WebSocketStream<MaybeTlsStream<TcpStream>>, Message>;
 
@@ -139,9 +140,18 @@ enum SendOutcome {
     Stopped,
 }
 
+struct PendingBinary {
+    name: String,
+    payload: Value,
+    attachments: usize,
+    collected: Vec<Vec<u8>>,
+    collected_bytes: usize,
+}
+
 struct Session {
     connected: bool,
     heartbeat_limit: Option<Duration>,
+    pending: Option<PendingBinary>,
 }
 
 impl Session {
@@ -273,6 +283,7 @@ async fn connect_once(
     let mut session = Session {
         connected: false,
         heartbeat_limit: None,
+        pending: None,
     };
     let mut deadline = Instant::now() + handshake;
     loop {
@@ -312,8 +323,10 @@ async fn connect_once(
                 }
             }
             Message::Binary(bytes) => {
-                if frame_within_limit(bytes.len()) {
-                    tracing::debug!(target: LOG_TARGET, "Evolution socket binary frame ignored");
+                if let Step::End(outcome) =
+                    process_binary(bytes.to_vec(), &mut session, events, stop).await
+                {
+                    return outcome;
                 }
             }
             Message::Close(_) => return session.outcome(DisconnectReason::Closed),
@@ -406,6 +419,7 @@ async fn process_socketio(
         }
         '1' => session.ended(DisconnectReason::Closed),
         '2' => {
+            abort_pending(session, "interrupted by a text event");
             let Some((name, payload)) = parse_event(body) else {
                 tracing::warn!(target: LOG_TARGET, "Evolution socket event frame rejected");
                 return Step::Continue;
@@ -418,19 +432,18 @@ async fn process_socketio(
                 );
                 return Step::Continue;
             }
-            let event = SocketEvent::Event { name, payload };
-            if emit(events, event, stop).await {
-                Step::Continue
-            } else {
-                Step::End(Outcome::ConsumerGone)
-            }
+            emit_step(events, SocketEvent::Event { name, payload }, stop).await
         }
         '3' => {
             tracing::debug!(target: LOG_TARGET, "Evolution socket ack ignored");
             Step::Continue
         }
-        '5' | '6' => {
-            tracing::debug!(target: LOG_TARGET, "Evolution socket binary packet ignored");
+        '5' => {
+            abort_pending(session, "interrupted by another binary event");
+            process_binary_event(body, session, events, stop).await
+        }
+        '6' => {
+            tracing::debug!(target: LOG_TARGET, "Evolution socket binary ack ignored");
             Step::Continue
         }
         _ => {
@@ -489,6 +502,147 @@ fn parse_event(body: &str) -> Option<(String, Value)> {
         items.remove(0)
     };
     Some((name, payload))
+}
+
+fn parse_binary_event(body: &str) -> Option<(usize, String, Value)> {
+    let digits = body.bytes().take_while(u8::is_ascii_digit).count();
+    let attachments = body[..digits].parse::<usize>().ok()?;
+    let rest = &body[digits..];
+    let json = rest
+        .strip_prefix('-')
+        .or_else(|| (attachments == 0).then_some(rest))?;
+    let (name, payload) = parse_event(json)?;
+    Some((attachments, name, payload))
+}
+
+async fn process_binary_event(
+    body: &str,
+    session: &mut Session,
+    events: &mpsc::Sender<SocketEvent>,
+    stop: &mut watch::Receiver<bool>,
+) -> Step {
+    let Some((attachments, name, payload)) = parse_binary_event(body) else {
+        tracing::warn!(target: LOG_TARGET, "Evolution socket binary event frame rejected");
+        return Step::Continue;
+    };
+    if attachments > MAX_BINARY_ATTACHMENTS {
+        tracing::warn!(
+            target: LOG_TARGET,
+            attachments,
+            limit = MAX_BINARY_ATTACHMENTS,
+            "Evolution socket binary event rejected for attachment count"
+        );
+        return Step::Continue;
+    }
+    if !session.connected {
+        tracing::debug!(
+            target: LOG_TARGET,
+            event = %name,
+            "Evolution socket event before connect ignored"
+        );
+        return Step::Continue;
+    }
+    if attachments == 0 {
+        return emit_step(events, SocketEvent::Event { name, payload }, stop).await;
+    }
+    session.pending = Some(PendingBinary {
+        name,
+        payload,
+        attachments,
+        collected: Vec::with_capacity(attachments.min(8)),
+        collected_bytes: 0,
+    });
+    Step::Continue
+}
+
+async fn process_binary(
+    bytes: Vec<u8>,
+    session: &mut Session,
+    events: &mpsc::Sender<SocketEvent>,
+    stop: &mut watch::Receiver<bool>,
+) -> Step {
+    let bytes_len = bytes.len();
+    if !frame_within_limit(bytes_len) {
+        abort_pending(session, "binary frame exceeded the size limit");
+        return Step::Continue;
+    }
+    let Some(pending) = session.pending.as_mut() else {
+        tracing::debug!(
+            target: LOG_TARGET,
+            bytes = bytes_len,
+            "Evolution socket binary frame without pending event ignored"
+        );
+        return Step::Continue;
+    };
+    let total = pending.collected_bytes.saturating_add(bytes_len);
+    if total > MAX_FRAME_BYTES {
+        abort_pending(session, "binary attachments exceeded the size limit");
+        return Step::Continue;
+    }
+    pending.collected_bytes = total;
+    pending.collected.push(bytes);
+    if pending.collected.len() < pending.attachments {
+        return Step::Continue;
+    }
+    let Some(mut pending) = session.pending.take() else {
+        return Step::Continue;
+    };
+    fill_placeholders(&mut pending.payload, &pending.collected);
+    let event = SocketEvent::Event {
+        name: pending.name,
+        payload: pending.payload,
+    };
+    emit_step(events, event, stop).await
+}
+
+fn abort_pending(session: &mut Session, reason: &'static str) {
+    if let Some(pending) = session.pending.take() {
+        tracing::warn!(
+            target: LOG_TARGET,
+            expected = pending.attachments,
+            collected = pending.collected.len(),
+            collected_bytes = pending.collected_bytes,
+            reason,
+            "Evolution socket binary event dropped"
+        );
+    }
+}
+
+fn fill_placeholders(value: &mut Value, buffers: &[Vec<u8>]) {
+    match value {
+        Value::Array(items) => items
+            .iter_mut()
+            .for_each(|item| fill_placeholders(item, buffers)),
+        Value::Object(map) => {
+            let index = if map.len() == 2 && map.get("_placeholder") == Some(&Value::Bool(true)) {
+                map.get("num")
+                    .and_then(Value::as_u64)
+                    .and_then(|num| usize::try_from(num).ok())
+            } else {
+                None
+            };
+            if let Some(bytes) = index.and_then(|index| buffers.get(index)) {
+                *value = json!({"type": "Buffer", "data": bytes});
+                return;
+            }
+            for entry in map.values_mut() {
+                fill_placeholders(entry, buffers);
+            }
+        }
+        _ => {}
+    }
+}
+
+async fn emit_step(
+    events: &mpsc::Sender<SocketEvent>,
+    event: SocketEvent,
+    stop: &mut watch::Receiver<bool>,
+) -> Step {
+    if emit(events, event, stop).await {
+        Step::Continue
+    } else {
+        Step::End(Outcome::ConsumerGone)
+    }
 }
 
 async fn send_text(
