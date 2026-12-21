@@ -92,7 +92,7 @@ export type ShellNavId =
     | `department:${string}`
     | `module:${string}`;
 
-export type ShellNavCounter = "inbox" | "agents" | "knowledge" | "channels";
+export type ShellNavCounter = "inbox" | "internal" | "agents" | "knowledge" | "channels";
 
 export type ShellNavSection = 1 | 2 | 3 | 4 | 5;
 
@@ -238,6 +238,7 @@ export const SHELL_NAV: readonly ShellNavItem[] = [
         icon: IconMessagesSquare,
         route: (orgId) => shellRoute("internal", orgId),
         section: 1,
+        counter: "internal",
     },
     {
         id: "assistants",

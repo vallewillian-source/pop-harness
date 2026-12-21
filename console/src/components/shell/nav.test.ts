@@ -36,6 +36,7 @@ describe("shell navigation", () => {
         const internal = SHELL_NAV.find((item) => item.id === "internal");
         expect(internal).toBeDefined();
         if (internal === undefined) return;
+        expect(internal.counter).toBe("internal");
         expect(shellRoute("internal", "org_1")).toBe("/orgs/org_1/inbox/internal");
         expect(isShellNavActive(internal, "/orgs/org_1/inbox/internal", "org_1")).toBe(true);
         expect(isShellNavActive(internal, "/orgs/org_1/inbox/internal/conv_1", "org_1")).toBe(

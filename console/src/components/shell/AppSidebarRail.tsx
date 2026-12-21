@@ -184,6 +184,7 @@ function RailItem({
     search,
     counts,
     unreadCount,
+    internalUnreadCount,
     collapsed,
     onOpenInvite,
 }: {
@@ -193,6 +194,7 @@ function RailItem({
     search: string;
     counts: HomeCounts;
     unreadCount: number;
+    internalUnreadCount: number;
     collapsed: boolean;
     onOpenInvite?: (inviteId: string) => void;
 }) {
@@ -210,8 +212,11 @@ function RailItem({
           ? 0
           : item.counter === "inbox"
             ? unreadCount
-            : counts[item.counter];
-    const attention = item.counter === "inbox" && count > 0;
+            : item.counter === "internal"
+              ? internalUnreadCount
+              : counts[item.counter];
+    const attention =
+        (item.counter === "inbox" || item.counter === "internal") && count > 0;
     const LineIcon =
         (item.labelKey === undefined ? undefined : RAIL_ICONS[item.labelKey]) ?? item.icon;
 
@@ -402,6 +407,7 @@ export type AppSidebarRailProps = {
     orgId: string;
     counts: HomeCounts;
     unreadCount?: number;
+    internalUnreadCount?: number;
     departments?: readonly ShellNavDepartment[];
     onOpenShortcuts: () => void;
     assistantOpen?: boolean;
@@ -416,6 +422,7 @@ export function AppSidebarRail({
     orgId,
     counts,
     unreadCount = 0,
+    internalUnreadCount = 0,
     departments = [],
     onOpenShortcuts,
     assistantOpen = false,
@@ -798,6 +805,7 @@ export function AppSidebarRail({
                             search={locationSearch}
                             counts={counts}
                             unreadCount={unreadCount}
+                            internalUnreadCount={internalUnreadCount}
                             collapsed={collapsed}
                             onOpenInvite={onOpenInvite}
                         />

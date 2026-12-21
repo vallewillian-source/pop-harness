@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { FakeServer } from "../testing/server";
 import {
+    loadUnreadConversationCount,
+    loadUnreadMineConversationCount,
+    loadUnreadPersonalConversationCount,
     patchConversationAvatar,
     patchConversationAvatars,
     type InboxConversation,
@@ -62,5 +66,62 @@ describe("conversation avatar patches", () => {
         expect(next[1]).toBe(items[1]);
         expect(patchConversationAvatars(next, "conv_1", "contact", "v9")).toBe(next);
         expect(patchConversationAvatars(next, "missing", "contact", null)).toBe(next);
+    });
+});
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+});
+
+function pageWith(unread: number, items: InboxConversation[] = []) {
+    return {
+        items,
+        next_cursor: null,
+        counts: { all: items.length, queue: 0, mine: 0, ai: 0, unread, closed: 0 },
+    };
+}
+
+describe("unread counters by line", () => {
+    it("requests line=company for the Atendimento rail badge", async () => {
+        const server = new FakeServer()
+            .respond("GET", "/conversations?limit=1&line=company", {
+                status: 200,
+                body: pageWith(3),
+            })
+            .install();
+        await expect(loadUnreadConversationCount("org_1")).resolves.toBe(3);
+        const [call] = server.callsFor("GET", "line=company");
+        expect(call?.url).toContain("limit=1");
+        expect(call?.url).not.toContain("line=personal");
+    });
+
+    it("requests personal lines owned by me and reads counts.unread", async () => {
+        const server = new FakeServer()
+            .respond("GET", "line=personal&line_owner=me", {
+                status: 200,
+                body: pageWith(2, [conversation({ id: "conv_personal" })]),
+            })
+            .install();
+        await expect(loadUnreadPersonalConversationCount("org_1")).resolves.toBe(2);
+        const [call] = server.callsFor("GET", "line=personal");
+        expect(call?.url).toContain("line_owner=me");
+        expect(call?.url).toContain("unread=true");
+    });
+
+    it("keeps every line for the mine tab title count", async () => {
+        const server = new FakeServer()
+            .respond("GET", "assignee=me", {
+                status: 200,
+                body: pageWith(1, [
+                    conversation({ id: "conv_company" }),
+                    conversation({ id: "conv_personal" }),
+                ]),
+            })
+            .install();
+        await expect(loadUnreadMineConversationCount("org_1")).resolves.toBe(2);
+        const [call] = server.callsFor("GET", "assignee=me");
+        expect(call?.url).not.toContain("line=company");
+        expect(call?.url).not.toContain("line=personal");
+        expect(call?.url).toContain("unread=true");
     });
 });

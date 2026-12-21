@@ -101,10 +101,20 @@ function server(
         departments: [{ department_id: "dep_reception", open: 3, unread: 2 }],
     },
     unread = () => 0,
+    personalUnread = () => 0,
+    internalItems: Array<{ unread: number }> = [],
 ) {
     return new FakeServer()
         .respond("GET", "/healthz", { status: 200, body: HEALTH })
-        .respond("GET", "/admin/v1/orgs/org_1/conversations?limit=1", () => ({
+        .respond("GET", "line=personal&line_owner=me", () => ({
+            status: 200,
+            body: {
+                items: [],
+                next_cursor: null,
+                counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: personalUnread(), closed: 0 },
+            },
+        }))
+        .respond("GET", "/admin/v1/orgs/org_1/conversations?limit=1&line=company", () => ({
             status: 200,
             body: {
                 items: [],
@@ -112,6 +122,10 @@ function server(
                 counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: unread(), closed: 0 },
             },
         }))
+        .respond("GET", "/admin/v1/orgs/org_1/internal-conversations", {
+            status: 200,
+            body: { items: internalItems, next_cursor: null },
+        })
         .respond("GET", "/admin/v1/orgs/org_1/agents", {
             status: 200,
             body: { items: [], next_cursor: null },
@@ -243,7 +257,7 @@ describe("console shell department counters", () => {
             ).toHaveLength(1),
         );
         await waitFor(() =>
-            expect(fake.callsFor("GET", "/conversations?limit=1")).toHaveLength(1),
+            expect(fake.callsFor("GET", "line=company")).toHaveLength(1),
         );
 
         orgEvents.current = {
@@ -260,11 +274,11 @@ describe("console shell department counters", () => {
             ).toHaveLength(2),
         );
         await waitFor(() =>
-            expect(fake.callsFor("GET", "/conversations?limit=1")).toHaveLength(2),
+            expect(fake.callsFor("GET", "line=company")).toHaveLength(2),
         );
         await new Promise((resolve) => setTimeout(resolve, 150));
         expect(fake.callsFor("GET", "/conversations/department-counts")).toHaveLength(2);
-        expect(fake.callsFor("GET", "/conversations?limit=1")).toHaveLength(2);
+        expect(fake.callsFor("GET", "line=company")).toHaveLength(2);
     });
 
     it("refreshes the counters when the feed reports an assignment", async () => {
@@ -344,7 +358,7 @@ describe("console shell conversation menu badge", () => {
         await screen.findByRole("link", { name: /^Customer service/ });
         await waitFor(() =>
             expect(
-                fake.callsFor("GET", "/conversations?limit=1"),
+                fake.callsFor("GET", "line=company"),
             ).toHaveLength(1),
         );
         await waitFor(() =>
@@ -369,7 +383,7 @@ describe("console shell conversation menu badge", () => {
         view.rerender(tree("/orgs/org_1/inbox"));
 
         await waitFor(() =>
-            expect(fake.callsFor("GET", "/conversations?limit=1")).toHaveLength(2),
+            expect(fake.callsFor("GET", "line=company")).toHaveLength(2),
         );
         await waitFor(() =>
             expect(
@@ -394,7 +408,7 @@ describe("console shell avatar events", () => {
             ).toHaveLength(1),
         );
         await waitFor(() =>
-            expect(fake.callsFor("GET", "/conversations?limit=1")).toHaveLength(1),
+            expect(fake.callsFor("GET", "line=company")).toHaveLength(1),
         );
 
         orgEvents.current = {
@@ -415,6 +429,67 @@ describe("console shell avatar events", () => {
         expect(
             fake.callsFor("GET", "/conversations/department-counts"),
         ).toHaveLength(1);
-        expect(fake.callsFor("GET", "/conversations?limit=1")).toHaveLength(1);
+        expect(fake.callsFor("GET", "line=company")).toHaveLength(1);
+    });
+});
+
+describe("console shell internal chats counter", () => {
+    it("sums personal unread and internal unread on the Internas rail item", async () => {
+        prepareSession();
+        server(undefined, () => 4, () => 1, [{ unread: 2 }, { unread: 3 }]).install();
+
+        render(tree("/orgs/org_1/inbox"));
+
+        const internal = await screen.findByRole("link", { name: /^Internal chats/ });
+        await waitFor(() => expect(internal).toHaveTextContent("6"));
+        const inbox = screen.getByRole("link", { name: /^Customer service/ });
+        expect(inbox).toHaveTextContent("4");
+    });
+
+    it("hides the Internas counter when personal and internal unread are zero", async () => {
+        prepareSession();
+        server(undefined, () => 0, () => 0, [{ unread: 0 }]).install();
+
+        render(tree("/orgs/org_1/inbox"));
+
+        const internal = await screen.findByRole("link", { name: /^Internal chats/ });
+        await screen.findByRole("link", { name: /^Reception/ });
+        expect(internal.querySelector(".poph-navrail__count")).toBeNull();
+    });
+
+    it("refreshes the Internas counter after a message.created event", async () => {
+        prepareSession();
+        let personal = 0;
+        const fake = server(undefined, () => 0, () => personal, []).install();
+        const view = render(tree("/orgs/org_1/inbox"));
+
+        await screen.findByRole("link", { name: /^Internal chats/ });
+        await waitFor(() =>
+            expect(fake.callsFor("GET", "line=personal&line_owner=me")).toHaveLength(1),
+        );
+        await waitFor(() =>
+            expect(fake.callsFor("GET", "/internal-conversations")).toHaveLength(1),
+        );
+
+        personal = 2;
+        orgEvents.current = {
+            events: [
+                {
+                    id: 1,
+                    kind: "message.created",
+                    conversationId: "conv_personal",
+                    data: { direction: "in" },
+                },
+            ],
+            lastEventId: 1,
+            unreadTotal: 0,
+        };
+        view.rerender(tree("/orgs/org_1/inbox"));
+
+        await waitFor(() =>
+            expect(fake.callsFor("GET", "line=personal&line_owner=me")).toHaveLength(2),
+        );
+        const internal = screen.getByRole("link", { name: /^Internal chats/ });
+        await waitFor(() => expect(internal).toHaveTextContent("2"));
     });
 });

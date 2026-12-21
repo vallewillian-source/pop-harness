@@ -18,8 +18,10 @@ import {
     loadDepartmentCounts,
     loadUnreadConversationCount,
     loadUnreadMineConversationCount,
+    loadUnreadPersonalConversationCount,
     type DepartmentCount,
 } from "../../api/inbox";
+import { listInternalConversations } from "../../api/internalChat";
 import {
     listMyDepartmentInvites,
     type DepartmentInvite,
@@ -145,6 +147,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
         Record<string, DepartmentCount>
     >({});
     const [unreadConversations, setUnreadConversations] = useState(0);
+    const [unreadInternalConversations, setUnreadInternalConversations] = useState(0);
     const [invites, setInvites] = useState<DepartmentInvite[]>([]);
     const [activeInvite, setActiveInvite] = useState<DepartmentInvite | null>(null);
     const [creatingDepartment, setCreatingDepartment] = useState(false);
@@ -156,6 +159,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
     const countsRequest = useRef(0);
     const unreadRequest = useRef(0);
     const unreadMineRequest = useRef(0);
+    const unreadInternalRequest = useRef(0);
     const processedEvent = useRef(0);
     const refreshTimer = useRef<number | undefined>(undefined);
 
@@ -210,6 +214,22 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
             .catch(() => undefined);
     }, [orgId]);
 
+    const refreshUnreadInternalConversations = useCallback(() => {
+        const request = unreadInternalRequest.current + 1;
+        unreadInternalRequest.current = request;
+        Promise.all([
+            loadUnreadPersonalConversationCount(orgId).catch(() => 0),
+            listInternalConversations(orgId)
+                .then((page) =>
+                    page.items.reduce((sum, item) => sum + (item.unread ?? 0), 0),
+                )
+                .catch(() => 0),
+        ]).then(([personal, internal]) => {
+            if (unreadInternalRequest.current !== request) return;
+            setUnreadInternalConversations(personal + internal);
+        });
+    }, [orgId]);
+
     const refreshDepartments = useCallback(() => {
         loadDepartments();
         refreshDepartmentCounts();
@@ -220,6 +240,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
         setDepartments([]);
         setDepartmentCounts({});
         setUnreadConversations(0);
+        setUnreadInternalConversations(0);
         setUnreadMineCount(0);
         setInvites([]);
         setActiveInvite(null);
@@ -273,7 +294,13 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
         refreshDepartmentCounts();
         refreshUnreadConversations();
         refreshUnreadMineConversations();
-    }, [refreshDepartmentCounts, refreshUnreadConversations, refreshUnreadMineConversations]);
+        refreshUnreadInternalConversations();
+    }, [
+        refreshDepartmentCounts,
+        refreshUnreadConversations,
+        refreshUnreadMineConversations,
+        refreshUnreadInternalConversations,
+    ]);
 
     useEffect(() => {
         const previous = previousPath.current;
@@ -283,6 +310,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
             refreshDepartmentCounts();
             refreshUnreadConversations();
             refreshUnreadMineConversations();
+            refreshUnreadInternalConversations();
         }
     }, [
         pathname,
@@ -290,6 +318,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
         refreshDepartmentCounts,
         refreshUnreadConversations,
         refreshUnreadMineConversations,
+        refreshUnreadInternalConversations,
     ]);
 
     const eventsSnapshot = events.events;
@@ -310,12 +339,14 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
             refreshDepartmentCounts();
             refreshUnreadConversations();
             refreshUnreadMineConversations();
+            refreshUnreadInternalConversations();
         }, 200);
     }, [
         eventsSnapshot,
         refreshDepartmentCounts,
         refreshUnreadConversations,
         refreshUnreadMineConversations,
+        refreshUnreadInternalConversations,
     ]);
     useEffect(
         () => () => {
@@ -329,11 +360,13 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
         refreshDepartmentCounts();
         refreshUnreadConversations();
         refreshUnreadMineConversations();
+        refreshUnreadInternalConversations();
     }, [
         openGeneration,
         refreshDepartmentCounts,
         refreshUnreadConversations,
         refreshUnreadMineConversations,
+        refreshUnreadInternalConversations,
     ]);
 
     const sidebarDepartments = useMemo<ShellNavDepartment[]>(() => {
@@ -418,6 +451,7 @@ function AppShell({ orgId, children }: { orgId: string; children: ReactNode }) {
                         orgId={orgId}
                         counts={counts}
                         unreadCount={unreadConversations}
+                        internalUnreadCount={unreadInternalConversations}
                         departments={sidebarDepartments}
                         onOpenShortcuts={openShortcuts}
                         assistantOpen={assistantOpen}
