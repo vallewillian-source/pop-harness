@@ -63,6 +63,21 @@ pnpm --dir mobile exec expo export --platform web --output-dir dist
 node mobile/scripts/serve-web.mjs --dist mobile/dist --target http://127.0.0.1:18491 --port 8082
 ```
 
+## Platform layer and environment
+
+`src/platform/` holds the web and native implementations of the Console
+platform seam (`storage`, `appFocus`, `transport`, `config`); Metro picks
+`*.native.ts` on Android/iOS and the plain `.ts` files on web. Native storage
+uses AsyncStorage, with `expo-secure-store` behind the session storage slot.
+Native transport uses `expo/fetch` for both requests and streamed bodies, and
+the API/auth bases come from the `apiBase` (or `backendUrl`) and `authBase`
+keys of `expo-constants` `extra` in `app.config.ts`; they default to empty
+(same origin) on web. `src/core/init.ts` calls the Console
+`configurePlatform` once, and `src/core/uiConfig.tsx` loads
+`/admin/v1/ui-config` through the platform fetcher with the generic
+"POP Harness" defaults. Locale resolution is stored choice, then
+`ui-config.default_locale`, then `pt-BR` (`src/i18n/`).
+
 ## Gates
 
 ```sh
