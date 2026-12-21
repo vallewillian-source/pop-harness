@@ -6,6 +6,8 @@ a **product profile**: the profile supplies the name, app id, executable, icons 
 `desktop/products/pop-harness/`; another product ships its own profile and icons in its own
 repository and reuses this shell.
 
+The parallel Tauri 2 shell, with its own parity matrix, security model and build steps, is in [Desktop shell on Tauri](desktop-tauri.md).
+
 The shell does not re-implement the Console. It loads the server's own Console URL at the top level
 of a hardened window, so login, cookies, SSE, modules and access rules are exactly those of the
 server at that origin. Local pages served by the app itself (`app://local/connect.html`,

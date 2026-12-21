@@ -2,6 +2,8 @@
 
 Electron shell for the POP Harness Console. One hardened app is built from product profiles: each profile supplies its name, app id, executable, icons and server mode (`prompt` or `fixed`), with an optional managed local server (`server.local`).
 
+The parallel Tauri 2 shell is in [`desktop-tauri/`](../desktop-tauri/README.md); its architecture, parity matrix, security model and build steps are in the [Desktop shell on Tauri guide](../docs/guides/desktop-tauri.md).
+
 ## Commands
 
 ```bash
