@@ -19,6 +19,7 @@ export interface AuthStubSeed {
 
 export interface AuthRoutesHandle {
     expire(): void;
+    restore(): void;
     activeOrgId(): string;
     calls(): string[];
 }
@@ -259,6 +260,9 @@ export async function installAuthRoutes(
     return {
         expire: () => {
             state.expired = true;
+        },
+        restore: () => {
+            state.expired = false;
         },
         activeOrgId: () => state.activeOrgId,
         calls: () => [...seen],
