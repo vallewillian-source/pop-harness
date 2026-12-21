@@ -1,0 +1,549 @@
+jest.setTimeout(20_000);
+jest.mock("@console/platform", () =>
+    jest.requireActual("../../platform/testPlatform").createMockPlatformModule(),
+);
+jest.mock("@console/hooks/useAvatarSource", () => ({
+    useAvatarSource: jest.fn(() => null),
+}));
+
+const mockSetParams = jest.fn();
+const mockPush = jest.fn();
+let mockParams: Record<string, string | string[] | undefined> = {};
+jest.mock("expo-router", () => ({
+    useLocalSearchParams: () => mockParams,
+    useRouter: () => ({ setParams: mockSetParams, push: mockPush }),
+}));
+
+const mockSessionValue = {
+    session: {
+        token: "poph_test_token",
+        scope: "org",
+        orgs: [
+            {
+                id: "org_screen",
+                name: "Alpha Clinic",
+                slug: "alpha",
+                status: "active",
+                external_tenant_id: "tenant_alpha",
+                config: {},
+                created_at: 1,
+                updated_at: 1,
+                version: 1,
+            },
+        ],
+        kind: "human",
+        role: "operator",
+        level: "write",
+        user: {
+            id: "actor_1",
+            display_name: "Marina Souza",
+            email: "marina@example.com",
+            organizations: [],
+        },
+    },
+};
+jest.mock("../../session", () => ({
+    useSession: () => mockSessionValue,
+}));
+
+const mockEventsValue = {
+    orgId: "org_screen",
+    events: [] as Array<{
+        id: number;
+        kind: string;
+        conversationId: string | null;
+        data: Record<string, unknown>;
+    }>,
+    status: "open" as "open" | "retrying" | "failed" | "idle" | "connecting",
+    error: null as Error | null,
+    lastEventId: null as number | null,
+    openGeneration: 1,
+    reconnect: jest.fn(),
+};
+jest.mock("../../shell/OrgEventsProvider", () => ({
+    useOrgEventsContext: () => mockEventsValue,
+}));
+
+import "../../ui/testMocks";
+import { useState } from "react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
+import type { InboxConversation } from "@console/api/inbox";
+import { setToken } from "@console/api/client";
+jest.mock(
+    "vitest",
+    () => {
+        const originals = new Map<string, { present: boolean; value: unknown }>();
+        return {
+            vi: {
+                fn: jest.fn,
+                stubGlobal(name: string, value: unknown) {
+                    if (!originals.has(name)) {
+                        originals.set(name, {
+                            present: name in globalThis,
+                            value: (globalThis as Record<string, unknown>)[name],
+                        });
+                    }
+                    (globalThis as Record<string, unknown>)[name] = value;
+                },
+                unstubAllGlobals() {
+                    for (const [name, entry] of originals) {
+                        if (entry.present) {
+                            (globalThis as Record<string, unknown>)[name] = entry.value;
+                        } else {
+                            delete (globalThis as Record<string, unknown>)[name];
+                        }
+                    }
+                    originals.clear();
+                },
+            },
+        };
+    },
+    { virtual: true },
+);
+
+import { FakeServer } from "@console/testing/server";
+import { setLocale } from "../../i18n";
+import { renderWithTheme } from "../../ui/testUtils";
+import { InboxListScreen } from "./InboxListScreen";
+
+const ORG = "org_screen";
+const NOW = Date.now();
+
+function conversation(
+    overrides: Partial<InboxConversation> & { id: string },
+): InboxConversation {
+    return {
+        org_id: ORG,
+        agent_id: "agent_1",
+        channel: "whatsapp",
+        status: "open",
+        external_peer: "5511999990000",
+        client_name: "Contact",
+        agent_name: "Bia",
+        agent: { id: "agent_1", name: "Bia" },
+        summary: null,
+        target_department_id: "dep_1",
+        assignee_id: null,
+        version: 1,
+        created_at: NOW - 600_000,
+        updated_at: NOW - 60_000,
+        last_message_at: NOW - 60_000,
+        last_message: {
+            text: "preview",
+            at: NOW - 60_000,
+            origin: "client",
+            author_name: null,
+        },
+        unread: 0,
+        ...overrides,
+    };
+}
+
+const FIXTURES: InboxConversation[] = [
+    conversation({
+        id: "conv_ai",
+        client_name: "AI Contact",
+        integration_id: "int_1",
+        last_message: {
+            text: "ai reply text",
+            at: NOW - 60_000,
+            origin: "agent",
+            author_name: "Bia",
+        },
+    }),
+    conversation({
+        id: "conv_queue",
+        client_name: "Queue Contact",
+        status: "transferred",
+        owner_type: "queue",
+        integration_id: "int_2",
+        transferred_at: NOW - 5 * 60_000,
+        unread: 1,
+        last_message: {
+            text: "queue preview",
+            at: NOW - 60_000,
+            origin: "client",
+            author_name: null,
+        },
+    }),
+    conversation({
+        id: "conv_mine",
+        client_name: "Mine Contact",
+        assignee_id: "user:actor_1",
+        assignee: { id: "user:actor_1", name: "Marina Souza" },
+        last_message: {
+            text: "mine reply",
+            at: NOW - 60_000,
+            origin: "human",
+            author_name: "Marina Souza",
+        },
+    }),
+    conversation({
+        id: "conv_closed",
+        client_name: "Closed Contact",
+        status: "closed",
+        closed_by_name: "Marina Souza",
+        last_message: {
+            text: "closed preview",
+            at: NOW - 60_000,
+            origin: "client",
+            author_name: null,
+        },
+    }),
+];
+
+const COUNTS = { all: 4, queue: 1, mine: 1, ai: 1, unread: 1, closed: 1 };
+
+function filterFixtures(url: string): InboxConversation[] {
+    const query = new URL(url, "http://localhost").searchParams;
+    let items = [...FIXTURES];
+    if (query.get("status") === "closed") {
+        items = items.filter((item) => item.status === "closed");
+    } else if (query.get("status") === "open") {
+        items = items.filter((item) => item.status === "open");
+    }
+    if (query.get("queue") === "true") {
+        items = items.filter((item) => item.owner_type === "queue");
+    }
+    if (query.get("assignee") === "me") {
+        items = items.filter((item) => item.assignee_id === "user:actor_1");
+    }
+    if (query.get("unassigned") === "true") {
+        items = items.filter(
+            (item) => item.status === "open" && item.assignee_id === null,
+        );
+    }
+    if (query.get("channel") !== null) {
+        items = items.filter((item) => item.channel === query.get("channel"));
+    }
+    if (query.get("department") !== null) {
+        items = items.filter(
+            (item) => item.target_department_id === query.get("department"),
+        );
+    }
+    if (query.get("unread") === "true") {
+        items = items.filter((item) => (item.unread ?? 0) > 0);
+    }
+    const q = query.get("q");
+    if (q !== null && q !== "") {
+        const needle = q.toLowerCase();
+        items = items.filter(
+            (item) =>
+                (item.client_name ?? "").toLowerCase().includes(needle) ||
+                (item.last_message?.text ?? "").toLowerCase().includes(needle),
+        );
+    }
+    return items;
+}
+
+function installServer() {
+    const server = new FakeServer()
+        .respond("GET", `/admin/v1/orgs/${ORG}/conversations?`, (call) => ({
+            status: 200,
+            body: { items: filterFixtures(call.url), counts: COUNTS, next_cursor: null },
+        }))
+        .respond("GET", `/admin/v1/orgs/${ORG}/departments`, {
+            status: 200,
+            body: {
+                items: [
+                    { id: "dep_1", org_id: ORG, name: "Reception", status: "active" },
+                    { id: "dep_2", org_id: ORG, name: "Sales", status: "active" },
+                ],
+                next_cursor: null,
+            },
+        })
+        .respond("GET", `/admin/v1/orgs/${ORG}/integrations`, {
+            status: 200,
+            body: {
+                items: [
+                    {
+                        id: "int_1",
+                        kind: "whatsapp",
+                        configuration: { phone: "5511999000001" },
+                    },
+                    {
+                        id: "int_2",
+                        kind: "whatsapp",
+                        configuration: { phone: "5511999000002" },
+                    },
+                ],
+                next_cursor: null,
+            },
+        })
+        .respond("GET", `/admin/v1/orgs/${ORG}/conversations/department-counts`, {
+            status: 200,
+            body: {
+                departments: [
+                    {
+                        department_id: "dep_1",
+                        open: 3,
+                        unread: 1,
+                        waiting: 1,
+                        activity: true,
+                    },
+                ],
+            },
+        })
+        .install();
+    return server;
+}
+
+beforeEach(() => {
+    setLocale("en-US");
+    setToken("poph_test_token");
+    mockParams = {};
+    mockSetParams.mockReset();
+    mockPush.mockReset();
+    mockEventsValue.events = [];
+    mockEventsValue.status = "open";
+    mockEventsValue.openGeneration = 1;
+    mockEventsValue.reconnect.mockReset();
+});
+
+afterEach(() => {
+    setToken(null);
+});
+
+describe("InboxListScreen", () => {
+    it("renders scopes, switches filters through URL params and shows department and filter sheets", async () => {
+        const server = installServer();
+        await renderWithTheme(<InboxListScreen orgId={ORG} />);
+        await waitFor(() => expect(screen.getByTestId("conversation-row-conv_ai")).toBeTruthy());
+        expect(screen.getByTestId("inbox-title").props.children).toBe("Customer service");
+        expect(screen.getByTestId("scope-tab-queue")).toBeTruthy();
+        expect(screen.getByTestId("scope-tab-mine")).toBeTruthy();
+        expect(screen.getByTestId("scope-tab-all")).toBeTruthy();
+        expect(screen.getByTestId("scope-tab-ai")).toBeTruthy();
+        expect(screen.getByTestId("scope-tab-closed")).toBeTruthy();
+        expect(screen.getByTestId("scope-tab-queue-count").props.children).toBe(1);
+        expect(screen.getByTestId("scope-tab-all-count").props.children).toBe(4);
+
+        await fireEvent.press(screen.getByTestId("scope-tab-mine"));
+        expect(mockSetParams).toHaveBeenCalledWith({ scope: "mine", department: undefined });
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-row-conv_mine")).toBeTruthy(),
+        );
+        await waitFor(() =>
+            expect(screen.queryByTestId("conversation-row-conv_ai")).toBeNull(),
+        );
+        expect(
+            server
+                .callsFor("GET", `/admin/v1/orgs/${ORG}/conversations`)
+                .some((call) => call.url.includes("assignee=me")),
+        ).toBe(true);
+
+        const beforeRefresh = server.callsFor("GET", `/admin/v1/orgs/${ORG}/conversations?`).length;
+        await fireEvent.press(screen.getByTestId("inbox-refresh"));
+        await waitFor(() =>
+            expect(
+                server.callsFor("GET", `/admin/v1/orgs/${ORG}/conversations?`).length,
+            ).toBeGreaterThan(beforeRefresh),
+        );
+
+        await fireEvent.press(screen.getByTestId("scope-tab-all"));
+        await waitFor(() => expect(screen.getByTestId("inbox-group-queue")).toBeTruthy());
+        expect(screen.getByTestId("inbox-group-mine")).toBeTruthy();
+        expect(screen.getByTestId("inbox-group-active")).toBeTruthy();
+
+        await fireEvent.changeText(screen.getByTestId("inbox-search-input"), "queue preview");
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-row-conv_queue")).toBeTruthy(),
+        );
+        await waitFor(() =>
+            expect(screen.queryByTestId("conversation-row-conv_ai")).toBeNull(),
+        );
+
+        await fireEvent.changeText(screen.getByTestId("inbox-search-input"), "nothing found");
+        await waitFor(() => expect(screen.getByTestId("inbox-no-results")).toBeTruthy());
+        await fireEvent.press(screen.getByTestId("inbox-no-results-action"));
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-row-conv_queue")).toBeTruthy(),
+        );
+
+        await fireEvent.press(screen.getByTestId("inbox-department-button"));
+        expect(screen.getByTestId("inbox-department-sheet")).toBeTruthy();
+        expect(screen.getByTestId("department-option-all")).toBeTruthy();
+        expect(screen.getByTestId("department-option-dep_1")).toBeTruthy();
+        expect(
+            screen.getByTestId("department-seal-dep_1", { includeHiddenElements: true }),
+        ).toBeTruthy();
+        await waitFor(() =>
+            expect(screen.getByTestId("department-count-dep_1").props.accessibilityLabel).toBe(
+                "IN QUEUE · WAITING 1",
+            ),
+        );
+        await fireEvent.press(screen.getByTestId("department-option-dep_1"));
+        expect(mockSetParams).toHaveBeenLastCalledWith({
+            scope: undefined,
+            department: "dep_1",
+        });
+        await waitFor(() =>
+            expect(screen.getByTestId("inbox-title").props.children).toBe("Reception"),
+        );
+        expect(screen.getByTestId("inbox-back-all-departments")).toBeTruthy();
+        await fireEvent.press(screen.getByTestId("inbox-back-all-departments"));
+        await waitFor(() =>
+            expect(screen.getByTestId("inbox-title").props.children).toBe("Customer service"),
+        );
+
+        await fireEvent.press(screen.getByTestId("inbox-filter-button"));
+        expect(screen.getByTestId("inbox-filter-sheet")).toBeTruthy();
+        await fireEvent.press(screen.getByTestId("filter-status-closed"));
+        await fireEvent.press(screen.getByTestId("inbox-filter-apply"));
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-row-conv_closed")).toBeTruthy(),
+        );
+        await waitFor(() =>
+            expect(screen.queryByTestId("conversation-row-conv_ai")).toBeNull(),
+        );
+        expect(screen.getByTestId("inbox-filter-chip-status")).toBeTruthy();
+        await fireEvent.press(screen.getByTestId("inbox-clear-filters"));
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-row-conv_ai")).toBeTruthy(),
+        );
+
+        await fireEvent.press(screen.getByTestId("inbox-filter-button"));
+        await fireEvent.press(screen.getByTestId("filter-channel-site"));
+        await fireEvent.press(screen.getByTestId("filter-unread-toggle"));
+        await fireEvent.press(screen.getByTestId("inbox-filter-apply"));
+        await waitFor(() => expect(screen.getByTestId("inbox-no-results")).toBeTruthy());
+    });
+
+    it("applies live org events and refreshes the feed status banner", async () => {
+        installServer();
+        mockEventsValue.status = "retrying";
+        let notify: () => void = () => undefined;
+        function LiveScreen() {
+            const [, setTick] = useState(0);
+            notify = () => setTick((value) => value + 1);
+            return <InboxListScreen orgId={ORG} />;
+        }
+        await renderWithTheme(<LiveScreen />);
+        await waitFor(() => expect(screen.getByTestId("conversation-row-conv_ai")).toBeTruthy());
+        expect(screen.getByTestId("inbox-feed-banner")).toBeTruthy();
+        await fireEvent.press(screen.getByTestId("inbox-feed-reconnect"));
+        expect(mockEventsValue.reconnect).toHaveBeenCalledTimes(1);
+
+        mockEventsValue.events = [
+            {
+                id: 1,
+                kind: "message.created",
+                conversationId: "conv_ai",
+                data: { direction: "in" },
+            },
+        ];
+        await act(async () => {
+            notify();
+        });
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-unread-conv_ai")).toBeTruthy(),
+        );
+    });
+
+    it("shows the per-scope empty states", async () => {
+        new FakeServer()
+            .respond("GET", `/admin/v1/orgs/${ORG}/conversations?`, {
+                status: 200,
+                body: {
+                    items: [],
+                    counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: 0, closed: 0 },
+                    next_cursor: null,
+                },
+            })
+            .respond("GET", `/admin/v1/orgs/${ORG}/departments`, {
+                status: 200,
+                body: { items: [], next_cursor: null },
+            })
+            .respond("GET", `/admin/v1/orgs/${ORG}/integrations`, {
+                status: 200,
+                body: { items: [], next_cursor: null },
+            })
+            .respond("GET", `/admin/v1/orgs/${ORG}/conversations/department-counts`, {
+                status: 200,
+                body: { departments: [] },
+            })
+            .install();
+        await renderWithTheme(<InboxListScreen orgId={ORG} />);
+        await waitFor(() => expect(screen.getByTestId("inbox-empty")).toBeTruthy());
+        expect(screen.getByText("Customer conversations land here")).toBeTruthy();
+
+        await fireEvent.press(screen.getByTestId("scope-tab-queue"));
+        await waitFor(() =>
+            expect(screen.getByText("No conversation in the queue")).toBeTruthy(),
+        );
+        await fireEvent.press(screen.getByTestId("scope-tab-mine"));
+        await waitFor(() =>
+            expect(screen.getByText("No conversation assigned to you")).toBeTruthy(),
+        );
+        await fireEvent.press(screen.getByTestId("scope-tab-ai"));
+        await waitFor(() =>
+            expect(screen.getByText("No conversation with the AI")).toBeTruthy(),
+        );
+        await fireEvent.press(screen.getByTestId("scope-tab-closed"));
+        await waitFor(() =>
+            expect(screen.getByText("No closed conversation")).toBeTruthy(),
+        );
+    });
+
+    it("shows the error state with retry and the denied state", async () => {
+        let fail = true;
+        new FakeServer()
+            .respond("GET", `/admin/v1/orgs/${ORG}/conversations?`, () =>
+                fail
+                    ? { status: 500, body: { code: "internal", message: "failed" } }
+                    : {
+                          status: 200,
+                          body: {
+                              items: [FIXTURES[0]],
+                              counts: COUNTS,
+                              next_cursor: null,
+                          },
+                      },
+            )
+            .respond("GET", `/admin/v1/orgs/${ORG}/departments`, {
+                status: 200,
+                body: { items: [], next_cursor: null },
+            })
+            .respond("GET", `/admin/v1/orgs/${ORG}/integrations`, {
+                status: 200,
+                body: { items: [], next_cursor: null },
+            })
+            .respond("GET", `/admin/v1/orgs/${ORG}/conversations/department-counts`, {
+                status: 200,
+                body: { departments: [] },
+            })
+            .install();
+        await renderWithTheme(<InboxListScreen orgId={ORG} />);
+        await waitFor(() => expect(screen.getByTestId("inbox-error")).toBeTruthy());
+        expect(screen.getByText("Could not load the conversations")).toBeTruthy();
+        fail = false;
+        await fireEvent.press(screen.getByTestId("inbox-error-retry"));
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-row-conv_ai")).toBeTruthy(),
+        );
+    });
+
+    it("shows the denied state on forbidden errors", async () => {
+        new FakeServer()
+            .respond("GET", `/admin/v1/orgs/${ORG}/conversations?`, {
+                status: 403,
+                body: { code: "forbidden", message: "forbidden" },
+            })
+            .respond("GET", `/admin/v1/orgs/${ORG}/departments`, {
+                status: 200,
+                body: { items: [], next_cursor: null },
+            })
+            .respond("GET", `/admin/v1/orgs/${ORG}/integrations`, {
+                status: 200,
+                body: { items: [], next_cursor: null },
+            })
+            .respond("GET", `/admin/v1/orgs/${ORG}/conversations/department-counts`, {
+                status: 200,
+                body: { departments: [] },
+            })
+            .install();
+        await renderWithTheme(<InboxListScreen orgId={ORG} />);
+        await waitFor(() => expect(screen.getByTestId("inbox-denied")).toBeTruthy());
+        expect(screen.getByText("You do not have access to this department")).toBeTruthy();
+    });
+});
