@@ -8,14 +8,19 @@ repository.workspace = true
 homepage.workspace = true
 publish.workspace = true
 
+[[bin]]
+name = "pop-harness-tauri-spike"
+path = "src/main.rs"
+
 [build-dependencies]
-tauri-build = "2"
+tauri-build = { version = "2", features = [] }
 
 [dependencies]
 poph-desktop-tauri-core = { path = "../core" }
+notify-rust = "4.19"
 serde.workspace = true
 serde_json.workspace = true
-tauri = "2"
+tauri = { version = "2", features = ["dynamic-acl"] }
 
 [lints]
 workspace = true

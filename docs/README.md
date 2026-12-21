@@ -71,6 +71,8 @@ How-to pages for operators and integrators.
 - [Model providers](guides/model-providers.md) — pointing the Harness at a model service.
 - [Desktop app](guides/desktop-app.md) — the Electron shell for the Console: product profiles, server modes,
   the managed local server, security model, builds per platform, smoke suite and troubleshooting.
+- [Desktop shell on Tauri](guides/desktop-tauri.md) — the Tauri 2 shell for the Console: platform
+  findings of the spike (remote IPC, window title, notifications, AppImage and audio) and go/no-go.
 - [WhatsApp through EvolutionAPI](guides/whatsapp-evolution.md) — the EvolutionAPI client, webhook and output.
 - [Channel plugin example](guides/channel-plugin-example.md) — a worked example of a channel plugin.
 - [Matrix local environment](guides/matrix-local-environment.md) — an isolated development Synapse with two
