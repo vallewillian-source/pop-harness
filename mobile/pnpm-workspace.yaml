@@ -1,0 +1,9 @@
+packages: []
+nodeLinker: hoisted
+hoistPattern:
+    - '*'
+    - '!@types/node'
+publicHoistPattern:
+    - '*'
+allowBuilds:
+    '@parcel/watcher': true

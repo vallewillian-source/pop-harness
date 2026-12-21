@@ -60,9 +60,23 @@ for expected in 'desktop_tauri=false' 'rust=true' 'docs_only=false'; do
     fi
 done
 
+mkdir -p "${work}/mobile/app"
+printf 'mobile\n' >"${work}/mobile/app/index.tsx"
+git -C "${work}" add mobile/app/index.tsx
+git -C "${work}" commit -qm mobile
+
+out="$(classify "$(git -C "${work}" rev-parse HEAD~1)")"
+for expected in 'mobile=true' 'rust=false' 'docs_only=false'; do
+    if ! printf '%s\n' "${out}" | grep -qx "${expected}"; then
+        echo "missing ${expected} in mobile classifier output:" >&2
+        printf '%s\n' "${out}" >&2
+        exit 1
+    fi
+done
+
 head="$(git -C "${work}" rev-parse HEAD)"
 out="$(classify "${head}")"
-for expected in 'desktop_tauri=true' 'rust=true' 'console=true' 'desktop=true'; do
+for expected in 'desktop_tauri=true' 'rust=true' 'console=true' 'desktop=true' 'mobile=true'; do
     if ! printf '%s\n' "${out}" | grep -qx "${expected}"; then
         echo "missing ${expected} in empty-diff classifier output:" >&2
         printf '%s\n' "${out}" >&2

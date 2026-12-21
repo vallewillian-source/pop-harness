@@ -17,6 +17,10 @@ desktop/build/server-bin.*/
 desktop/smoke/.output/
 desktop-tauri/smoke/.output/
 
+mobile/node_modules/
+mobile/dist/
+mobile/.expo/
+
 /data/
 *.db
 *.db-shm

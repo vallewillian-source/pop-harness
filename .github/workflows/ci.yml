@@ -25,6 +25,7 @@ jobs:
       console: ${{ steps.changes.outputs.console }}
       desktop: ${{ steps.changes.outputs.desktop }}
       desktop_tauri: ${{ steps.changes.outputs.desktop_tauri }}
+      mobile: ${{ steps.changes.outputs.mobile }}
       docs_only: ${{ steps.changes.outputs.docs_only }}
     steps:
       - uses: actions/checkout@v4
@@ -39,7 +40,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
-            printf 'rust=true\nconsole=true\ndesktop=true\ndesktop_tauri=true\ndocs_only=false\n' | tee classified.txt >> "$GITHUB_OUTPUT"
+            printf 'rust=true\nconsole=true\ndesktop=true\ndesktop_tauri=true\ndocs_only=false\nmobile=true\n' | tee classified.txt >> "$GITHUB_OUTPUT"
           else
             if [ -n "${BASE}" ]; then git fetch --no-tags --depth=1 origin "${BASE}" || true; fi
             bash scripts/ci-changes.sh --classify "${BASE:-}" | tee classified.txt >> "$GITHUB_OUTPUT"
@@ -250,9 +251,39 @@ jobs:
       - name: Desktop Tauri web tests
         run: pnpm --dir desktop-tauri/web run test
 
+  mobile:
+    name: Mobile
+    needs: lint
+    if: needs.lint.outputs.mobile == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.18
+          cache: pnpm
+          cache-dependency-path: mobile/pnpm-lock.yaml
+      - name: Mobile dependencies
+        run: pnpm --dir mobile install --frozen-lockfile
+      - name: Mobile type check
+        run: bash mobile/scripts/typecheck.sh
+      - name: Mobile tests
+        run: bash mobile/scripts/test.sh
+      - name: Mobile shared-import guard
+        run: node mobile/scripts/check-shared-imports.mjs
+      - name: Mobile web export
+        run: pnpm --dir mobile exec expo export --platform web --output-dir "${RUNNER_TEMP}/mobile-web-export"
+      - name: Mobile android export
+        run: pnpm --dir mobile exec expo export --platform android --output-dir "${RUNNER_TEMP}/mobile-android-export"
+
   ci-result:
     name: CI result
-    needs: [lint, repo-gates, clippy, tests, doctests, slow, console, desktop, desktop-tauri]
+    needs: [lint, repo-gates, clippy, tests, doctests, slow, console, desktop, desktop-tauri, mobile]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -268,6 +299,7 @@ jobs:
           CONSOLE: ${{ needs.console.result }}
           DESKTOP: ${{ needs.desktop.result }}
           DESKTOP_TAURI: ${{ needs.desktop-tauri.result }}
+          MOBILE: ${{ needs.mobile.result }}
         run: |
           failed=""
           check() {
@@ -285,6 +317,7 @@ jobs:
           check console "${CONSOLE}"
           check desktop "${DESKTOP}"
           check desktop-tauri "${DESKTOP_TAURI}"
+          check mobile "${MOBILE}"
           if [ -n "${failed}" ]; then
             echo "CI result: failed:${failed}"
             exit 1
