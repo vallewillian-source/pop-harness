@@ -6,7 +6,9 @@
     "description": "Web shim package for the Tauri desktop shell: bridge scripts injected into the Console origin.",
     "scripts": {
         "typecheck": "tsc --noEmit -p tsconfig.json",
-        "test": "vitest run"
+        "test": "vitest run",
+        "build:bridge": "node scripts/build.mjs",
+        "check:bridge": "node scripts/build.mjs --check"
     },
     "devDependencies": {
         "typescript": "5.9.3",

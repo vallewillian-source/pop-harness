@@ -13,4 +13,5 @@ if [ ! -d "$root/node_modules" ]; then
 fi
 
 pnpm --dir "$root/web" run typecheck
+node "$root/web/scripts/build.mjs" --check
 echo "OK: desktop-tauri type check"
