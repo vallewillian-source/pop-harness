@@ -164,7 +164,7 @@ printf 'product %s version=%s executable=%s\n' "$profile_id" "$version" "$varian
 
 (
     cd "$desktop"
-    ELECTRON_SKIP_BINARY_DOWNLOAD=1 pnpm install --frozen-lockfile
+    pnpm install --frozen-lockfile
     pnpm exec vite build --config "$desktop/vite.renderer.config.ts" --outDir "$renderer_dir"
 )
 
