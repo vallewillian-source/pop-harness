@@ -47,31 +47,53 @@ describe("i18n catalogues", () => {
 
 describe("renderer source uses the catalogues", () => {
     const dir = resolve(process.cwd(), "src/renderer");
-    const files = readdirSync(dir).filter((name) => /\.(ts|tsx)$/.test(name) && !/\.test\./.test(name));
+
+    function collect(directory: string, prefix: string): Array<{ name: string; path: string }> {
+        const entries: Array<{ name: string; path: string }> = [];
+        for (const entry of readdirSync(directory, { withFileTypes: true })) {
+            const relative = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
+            const full = resolve(directory, entry.name);
+            if (entry.isDirectory()) {
+                entries.push(...collect(full, relative));
+                continue;
+            }
+            if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\./.test(entry.name)) {
+                entries.push({ name: relative, path: full });
+            }
+        }
+        return entries;
+    }
+
+    const files = collect(dir, "");
+
+    it("covers every renderer source file", () => {
+        expect(files.some((file) => file.name === "setup.tsx")).toBe(true);
+        expect(files.some((file) => file.name.startsWith("setup/"))).toBe(true);
+    });
 
     it("only passes existing catalogue keys to the translator", () => {
         const keys = new Set(Object.keys(enRecord));
         for (const file of files) {
-            const content = readFileSync(`${dir}/${file}`, "utf8");
+            const content = readFileSync(file.path, "utf8");
             for (const match of content.matchAll(/\bt\("([^"]+)"/g)) {
                 const key = match[1] ?? "";
-                expect(keys.has(key), `${file}: ${key}`).toBe(true);
+                expect(keys.has(key), `${file.name}: ${key}`).toBe(true);
             }
         }
     });
 
     it("has no literal user-facing JSX text or text attributes", () => {
         for (const file of files) {
-            if (!file.endsWith(".tsx")) {
+            if (!file.name.endsWith(".tsx")) {
                 continue;
             }
-            const content = readFileSync(`${dir}/${file}`, "utf8");
+            const content = readFileSync(file.path, "utf8");
             const textNodes = [...content.matchAll(/>\s*[A-Za-z][^<>{}=;()]*</g)].map((match) => match[0]);
-            expect(textNodes, file).toEqual([]);
+            expect(textNodes, file.name).toEqual([]);
             const literalAttributes = [...content.matchAll(/\b(?:aria-label|title|placeholder|alt)="[^"]*[A-Za-z][^"]*"/g)].map(
                 (match) => match[0],
             );
-            expect(literalAttributes, file).toEqual([]);
+            expect(literalAttributes, file.name).toEqual([]);
         }
     });
 });

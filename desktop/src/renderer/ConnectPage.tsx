@@ -3,6 +3,7 @@ import type { ProbeErrorCode, SaveServerErrorCode } from "../shared/bridge";
 import { normalizeServerInput, type ServerInputErrorCode } from "../shared/url";
 import { AlertIcon, Brand } from "./Brand";
 import { createTranslator, resolveLocale, type TranslationKey } from "./i18n";
+import { Icon } from "./setup/icons";
 import { readBridge, useServerState } from "./useServerState";
 
 const INPUT_ERROR_KEYS: Record<ServerInputErrorCode, TranslationKey> = {
@@ -56,10 +57,12 @@ export function ConnectPage() {
     const [saveError, setSaveError] = useState<SaveServerErrorCode | null>(null);
     const [requestFailed, setRequestFailed] = useState(false);
     const [cancelFailed, setCancelFailed] = useState(false);
+    const [backingToChoice, setBackingToChoice] = useState(false);
 
     const inputRef = useRef<HTMLInputElement>(null);
     const submitInFlight = useRef(false);
     const cancelInFlight = useRef(false);
+    const backInFlight = useRef(false);
     const cancelled = useRef(false);
 
     const productName = ready?.profile.productName ?? "";
@@ -160,6 +163,28 @@ export function ConnectPage() {
         }
     }
 
+    const handleBackToChoice = useCallback(async (): Promise<void> => {
+        if (backInFlight.current) {
+            return;
+        }
+        const bridge = readBridge();
+        if (bridge === undefined || typeof bridge.backToChoice !== "function") {
+            setRequestFailed(true);
+            return;
+        }
+        backInFlight.current = true;
+        setBackingToChoice(true);
+        setRequestFailed(false);
+        try {
+            await bridge.backToChoice();
+        } catch {
+            setRequestFailed(true);
+        } finally {
+            backInFlight.current = false;
+            setBackingToChoice(false);
+        }
+    }, []);
+
     const handleCancel = useCallback(async (): Promise<void> => {
         if (!canCancel || cancelInFlight.current) {
             return;
@@ -232,9 +257,25 @@ export function ConnectPage() {
         );
     }
 
+    const showBackToChoice =
+        ready.local.enabled && typeof window.desktop?.backToChoice === "function";
+
     return (
         <main className="local-page">
             <section className="local-card" aria-labelledby={TITLE_ID}>
+                {showBackToChoice && (
+                    <button
+                        type="button"
+                        className="local-back-link"
+                        onClick={() => {
+                            void handleBackToChoice();
+                        }}
+                        disabled={backingToChoice || busy || cancelling}
+                    >
+                        <Icon name="arrow_left" size={14} strokeWidth={1.7} className="local-back-link__icon" />
+                        {t("connect.backToChoice")}
+                    </button>
+                )}
                 <Brand logoDataUrl={ready.logoDataUrl} productName={productName} />
                 <header className="local-card__head">
                     <p className="local-card__eyebrow">{t("connect.eyebrow")}</p>
