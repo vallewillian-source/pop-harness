@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "test-fixed",
+  "productName": "Test Fixed",
+  "appId": "io.github.vallewillian-source.pop-harness-test-fixed",
+  "executableName": "test-fixed",
+  "description": "Fixed-mode test profile for the desktop smoke harness",
+  "linuxCategory": "Utility",
+  "server": {
+    "mode": "fixed",
+    "url": "http://127.0.0.1:1"
+  }
+}
