@@ -3,8 +3,8 @@
 
 Scope is what the repository publishes: the file list comes from `git ls-files --cached --others
 --exclude-standard`, so a file hidden by `.git/info/exclude` on one machine cannot make the gate
-differ from the one a clean clone sees. The Console catalogue `console/src/i18n/pt-BR/` is out of
-scope, and so are the model-facing prompt locale catalogues under `crates/*/src/locales/`, their
+differ from the one a clean clone sees. The Console catalogue `console/src/i18n/pt-BR/` and the
+mobile catalogue `mobile/src/i18n/pt-BR/` are out of scope, and so are the model-facing prompt locale catalogues under `crates/*/src/locales/`, their
 fixtures under `crates/*/tests/fixtures/locales/` and `console/src/i18n/prompt/`: Portuguese and
 Spanish product text for the assistant model lives only in those paths. Binaries, media, build
 output and the local data directory are out as well.
@@ -74,6 +74,7 @@ EXCLUDED_PREFIXES = (
     "console/src/i18n/pt-BR/",
     "console/dist/",
     "desktop/src/i18n/pt-BR/",
+    "mobile/src/i18n/pt-BR/",
     "data/",
     "node_modules/",
     "target/",

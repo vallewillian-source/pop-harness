@@ -146,6 +146,14 @@ if [ "${scope}" = "full" ]; then
     desktop_tauri_steps=1
 fi
 
+mobile_steps=0
+if grep -qE '^mobile/' "${changes_file}"; then
+    mobile_steps=1
+fi
+if [ "${scope}" = "full" ]; then
+    mobile_steps=1
+fi
+
 changed_count="$(grep -c . "${changes_file}" || true)"
 docs_only=0
 console_only=0
@@ -182,13 +190,28 @@ if [ "${changed_count}" -gt 0 ]; then
         fi
     fi
 fi
+mobile_only=0
+if [ "${changed_count}" -gt 0 ]; then
+    mobile_only=1
+    has_mobile=0
+    while IFS= read -r path; do
+        case "${path}" in
+            mobile/*) has_mobile=1 ;;
+            AGENTS.md|.gitignore|*.md|scripts/ci-fast.sh|scripts/ci-changes.sh|scripts/ci-base.sh|scripts/affected-crates.sh|scripts/check-english.py|.github/workflows/ci.yml|scripts/tests/test-ci-changes.sh) ;;
+            *) mobile_only=0 ;;
+        esac
+    done < "${changes_file}"
+    if [ "${has_mobile}" -eq 0 ]; then
+        mobile_only=0
+    fi
+fi
 
 rust_needed=1
 crates_label="all"
 affected=()
 affected_lib=()
 if [ "${scope}" = "changed" ]; then
-    if [ "${docs_only}" -eq 1 ] || [ "${console_only}" -eq 1 ] || [ "${desktop_only}" -eq 1 ] || [ "${desktop_tauri_only}" -eq 1 ]; then
+    if [ "${docs_only}" -eq 1 ] || [ "${console_only}" -eq 1 ] || [ "${desktop_only}" -eq 1 ] || [ "${desktop_tauri_only}" -eq 1 ] || [ "${mobile_only}" -eq 1 ]; then
         rust_needed=0
         crates_label="0"
     else
@@ -300,6 +323,17 @@ if [ "${desktop_tauri_steps}" -eq 1 ]; then
 elif [ "${rust_needed}" -eq 1 ]; then
     echo
     echo "==> desktop-tauri: skipped, no desktop-tauri/ change against ${base}"
+fi
+
+if [ "${mobile_steps}" -eq 1 ]; then
+    run "mobile (type check)" bash mobile/scripts/typecheck.sh
+    run "mobile (unit tests)" bash mobile/scripts/test.sh
+    run "mobile (shared-import guard)" node mobile/scripts/check-shared-imports.mjs
+    run "mobile (web export)" pnpm --dir mobile exec expo export --platform web --output-dir "${workdir}/mobile-web-export"
+    run "mobile (android export)" pnpm --dir mobile exec expo export --platform android --output-dir "${workdir}/mobile-android-export"
+elif [ "${rust_needed}" -eq 1 ]; then
+    echo
+    echo "==> mobile: skipped, no mobile/ change against ${base}"
 fi
 
 collect

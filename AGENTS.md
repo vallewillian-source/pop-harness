@@ -11,7 +11,7 @@ documentation, the product text the binary prints (error messages, log text, the
 data) and every published name (tables, columns, indexes, triggers, routes, `operationId`s, JSON fields,
 `poph.toml` keys, CLI commands and flags, environment variables, metric names, plugin protocol terms and the
 words of the flow language). The only Portuguese allowed is the Console translation catalogue,
-`console/src/i18n/pt-BR/`, the desktop translation catalogue, `desktop/src/i18n/pt-BR/`, the
+`console/src/i18n/pt-BR/`, the desktop translation catalogue, `desktop/src/i18n/pt-BR/`, the mobile translation catalogue, `mobile/src/i18n/pt-BR/`, the
 model-facing prompt locale catalogues under `crates/*/src/locales/`,
 their fixtures under `crates/*/tests/fixtures/locales/` and `console/src/i18n/prompt/` (Portuguese and
 Spanish product text for the assistant model lives only in those paths), plus the data sets that are not product text and are listed in
@@ -191,6 +191,9 @@ repository (see `ROADMAP.md`).
 - Visual: `@sofacoding/sofa-ui`. Background `#151719`, which is what applies to the Console according to
   `console/UX_SPEC.md`. Avoid a card inside a card: it is the maintainer's preference for this Console.
 - Adding a screen: an entry in `navigation.ts`, a route in `App.tsx`, and a component test next to it.
+- `mobile/`: the Expo app for web and Android that reuses Console modules through the `@console/*`
+  alias (single React copy via Metro `disableHierarchicalLookup`); the closed list of shared files is
+  enforced by `mobile/scripts/check-shared-imports.mjs`. See [`mobile/README.md`](mobile/README.md).
 
 ## Tests and CI
 
