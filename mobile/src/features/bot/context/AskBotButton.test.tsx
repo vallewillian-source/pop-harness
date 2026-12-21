@@ -73,7 +73,9 @@ describe("AskBotButton", () => {
         mockCreateThread.mockResolvedValue({ id: "t9" });
         await wrap(<AskBotButton orgId="org_1" conversation={conversation()} />);
         const button = screen.getByTestId("conversation-ask-bot");
-        expect(button.props.accessibilityLabel).toBe("Ask POP Bot");
+        expect(button.props.accessibilityLabel).toBe(
+            translate("bot.askPopBot", { bot: translate("assistant.headerTitle") }),
+        );
         await fireEvent.press(button);
         await waitFor(() => expect(mockCreateThread).toHaveBeenCalledWith("org_1"));
         expect(mockPush).toHaveBeenCalledWith("/orgs/org_1/bot/t9");

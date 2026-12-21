@@ -360,7 +360,7 @@ test("[BOT-06] reauth_required opens the password sheet and retries approval onc
     expect(reauthRequests[0]?.["purpose"]).toBe("elevated");
 });
 
-test("[BOT-07] Ask POP Bot opens a new thread with the conversation context", async ({
+test("[BOT-07] asks the bot from a conversation with the conversation context", async ({
     page,
     harness,
     api,
@@ -417,7 +417,7 @@ test("[BOT-07] Ask POP Bot opens a new thread with the conversation context", as
     });
     const ask = page.getByTestId("conversation-ask-bot");
     await expect(ask).toBeVisible({ timeout: LOAD_TIMEOUT });
-    await expect(ask).toHaveAttribute("aria-label", "Ask POP Bot");
+    await expect(ask).toHaveAttribute("aria-label", `Ask ${t("assistant.headerTitle")}`);
 
     const messageRequests: Array<Record<string, unknown>> = [];
     page.on("request", (request) => {

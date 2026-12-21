@@ -50,7 +50,7 @@ export function AskBotButton({ orgId, conversation }: AskBotButtonProps) {
         <View style={{ position: "relative" }}>
             <IconButton
                 testID="conversation-ask-bot"
-                label={translate("bot.askPopBot")}
+                label={translate("bot.askPopBot", { bot: translate("assistant.headerTitle") })}
                 variant="subtle"
                 loading={busy}
                 disabled={busy}

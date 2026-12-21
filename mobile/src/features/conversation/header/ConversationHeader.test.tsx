@@ -12,7 +12,7 @@ import "../../../ui/testMocks";
 import type { ReactElement } from "react";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import type { InboxConversation } from "@console/api/inbox";
-import { I18nProvider, setLocale } from "../../../i18n";
+import { I18nProvider, setLocale, translate } from "../../../i18n";
 import { ThemeProvider } from "../../../theme";
 import { ConversationHeader } from "./ConversationHeader";
 import { ownerStatusKey } from "./conversationLabels";
@@ -124,7 +124,7 @@ describe("ConversationHeader", () => {
         );
     });
 
-    it("shows the ask POP Bot action in the assistant slot", async () => {
+    it("shows the ask assistant action in the assistant slot", async () => {
         await wrap(
             <ConversationHeader
                 orgId="org_1"
@@ -136,6 +136,8 @@ describe("ConversationHeader", () => {
             />,
         );
         const ask = screen.getByTestId("conversation-ask-bot");
-        expect(ask.props.accessibilityLabel).toBe("Ask POP Bot");
+        expect(ask.props.accessibilityLabel).toBe(
+            translate("bot.askPopBot", { bot: translate("assistant.headerTitle") }),
+        );
     });
 });
