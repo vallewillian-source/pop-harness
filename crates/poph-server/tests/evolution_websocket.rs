@@ -99,6 +99,7 @@ struct Handshake {
 
 enum SocketCommand {
     Emit { name: String, payload: Value },
+    EmitBinary { text: String, buffers: Vec<Vec<u8>> },
     Ping,
     Drop,
 }
@@ -260,6 +261,15 @@ impl FakeEvolution {
             .expect("event command");
     }
 
+    fn emit_binary(&self, text: String, buffers: Vec<Vec<u8>>) {
+        let sender = self
+            .read(|data| data.sockets.last().cloned())
+            .expect("websocket connection");
+        sender
+            .send(SocketCommand::EmitBinary { text, buffers })
+            .expect("binary event command");
+    }
+
     fn drop_socket(&self) {
         let sender = self
             .read(|data| data.sockets.last().cloned())
@@ -333,6 +343,25 @@ async fn run_socket(
                         serde_json::to_string(&json!([name, payload])).expect("event frame")
                     );
                     if sink.send(WsMessage::Text(frame.into())).await.is_err() {
+                        break;
+                    }
+                }
+                Some(SocketCommand::EmitBinary { text, buffers }) => {
+                    if sink.send(WsMessage::Text(text.into())).await.is_err() {
+                        break;
+                    }
+                    let mut failed = false;
+                    for bytes in buffers {
+                        if sink
+                            .send(WsMessage::Binary(bytes.into()))
+                            .await
+                            .is_err()
+                        {
+                            failed = true;
+                            break;
+                        }
+                    }
+                    if failed {
                         break;
                     }
                 }
@@ -3253,4 +3282,325 @@ async fn catchup_coalesces_triggers_and_runs_one_pass_at_a_time() {
         2,
         "coalesced triggers run one extra pass"
     );
+}
+
+fn device_event(instance: &str, id: &str, text: &str) -> Value {
+    let mut event = message_event(instance, id, text);
+    event["data"]["key"]["fromMe"] = json!(true);
+    event
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn websocket_device_message_records_without_takeover_and_logs_source() {
+    let scenario = build(
+        "device-ws-record",
+        EvolutionInbound::Websocket,
+        &[("a", "device-ws-a")],
+        None,
+        ClusterFixture::None,
+        None,
+    )
+    .await;
+    scenario.wait_connected(1).await;
+    scenario.evo.emit(
+        "messages.upsert",
+        device_event("device-ws-a", "MSG-WS-DEV-1", "typed on the phone"),
+    );
+    wait_for("device message log", || {
+        scenario.log_lines().iter().any(|line| {
+            line.contains("message typed on the device recorded")
+                && log_has_field(line, "instance", "device-ws-a")
+                && log_has_field(line, "source", "websocket")
+                && log_has_field(line, "status", "new")
+        })
+    })
+    .await;
+    let member = scenario.member(0).clone();
+    let connection =
+        rusqlite::Connection::open(scenario.store.harness_path()).expect("opens database");
+    let (direction, role, origin, turn_id, author_name, text): (
+        String,
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        String,
+    ) = connection
+        .query_row(
+            "SELECT direction, role, origin, turn_id, author_name, text
+               FROM messages WHERE external_id = 'MSG-WS-DEV-1'",
+            [],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            },
+        )
+        .expect("device message row");
+    assert_eq!(direction, "out");
+    assert_eq!(role, "assistant");
+    assert_eq!(origin, "device");
+    assert_eq!(turn_id, None);
+    assert_eq!(author_name, None);
+    assert_eq!(text, "typed on the phone");
+    let (status, version): (String, i64) = connection
+        .query_row(
+            "SELECT status, version FROM conversations WHERE org_id = ?1",
+            [member.org.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("conversation state");
+    assert_eq!(status, "open");
+    assert_eq!(version, 1);
+    assert_eq!(scenario.turns_count(), 0);
+    assert_eq!(scenario.inbox_rows(), 0);
+    assert_eq!(scenario.pending(member.org), 0);
+    assert_eq!(scenario.sent_outbox(member.org), 0);
+    let audits: Vec<(String, String)> = {
+        let mut statement = connection
+            .prepare(
+                "SELECT actor_kind, action FROM audit_log WHERE org_id = ?1 ORDER BY created_at",
+            )
+            .expect("audit query");
+        let rows = statement
+            .query_map([member.org.to_string()], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .expect("audits");
+        rows.map(|row| row.expect("audit")).collect()
+    };
+    assert_eq!(
+        audits,
+        vec![("system".to_owned(), "device_message".to_owned())]
+    );
+
+    scenario.evo.emit(
+        "messages.upsert",
+        device_event("device-ws-a", "MSG-WS-DEV-1", "typed on the phone"),
+    );
+    wait_for("duplicate device log", || {
+        scenario.log_lines().iter().any(|line| {
+            line.contains("message typed on the device recorded")
+                && log_has_field(line, "instance", "device-ws-a")
+                && log_has_field(line, "status", "duplicate")
+        })
+    })
+    .await;
+    assert_eq!(
+        connection
+            .query_row(
+                "SELECT COUNT(*) FROM messages WHERE org_id = ?1",
+                [member.org.to_string()],
+                |row| row.get::<_, i64>(0),
+            )
+            .expect("counts messages"),
+        1
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn websocket_binary_device_frame_records_without_takeover_and_logs_source() {
+    let scenario = build(
+        "device-ws-binary",
+        EvolutionInbound::Websocket,
+        &[("a", "device-ws-b")],
+        None,
+        ClusterFixture::None,
+        None,
+    )
+    .await;
+    scenario.wait_connected(1).await;
+    let record = json!({
+        "event": "messages.upsert",
+        "instance": "device-ws-b",
+        "data": {
+            "key": {
+                "id": "MSG-WS-DEV-BIN-1",
+                "remoteJid": format!("{PHONE}@s.whatsapp.net"),
+                "fromMe": true
+            },
+            "messageType": "conversation",
+            "message": {
+                "conversation": "typed in a binary frame",
+                "messageContextInfo": {
+                    "messageSecret": {"_placeholder": true, "num": 0},
+                    "deviceListMetadata": {"_placeholder": true, "num": 1}
+                }
+            },
+            "messageTimestamp": 1795177000
+        }
+    });
+    let frame = format!("452-{}", json!(["messages.upsert", record]));
+    scenario
+        .evo
+        .emit_binary(frame, vec![vec![1, 2, 3, 4], vec![9, 8, 7]]);
+    wait_for("binary device message log", || {
+        scenario.log_lines().iter().any(|line| {
+            line.contains("message typed on the device recorded")
+                && log_has_field(line, "instance", "device-ws-b")
+                && log_has_field(line, "source", "websocket")
+                && log_has_field(line, "status", "new")
+        })
+    })
+    .await;
+    let member = scenario.member(0).clone();
+    let connection =
+        rusqlite::Connection::open(scenario.store.harness_path()).expect("opens database");
+    let (direction, role, origin, text): (String, String, String, String) = connection
+        .query_row(
+            "SELECT direction, role, origin, text FROM messages WHERE external_id = 'MSG-WS-DEV-BIN-1'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .expect("binary device message row");
+    assert_eq!(direction, "out");
+    assert_eq!(role, "assistant");
+    assert_eq!(origin, "device");
+    assert_eq!(text, "typed in a binary frame");
+    let (status, version): (String, i64) = connection
+        .query_row(
+            "SELECT status, version FROM conversations WHERE org_id = ?1",
+            [member.org.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("conversation state");
+    assert_eq!(status, "open");
+    assert_eq!(version, 1);
+    assert_eq!(scenario.turns_count(), 0);
+    assert_eq!(scenario.inbox_rows(), 0);
+    assert_eq!(scenario.pending(member.org), 0);
+    let audits: Vec<(String, String)> = {
+        let mut statement = connection
+            .prepare("SELECT actor_kind, action FROM audit_log WHERE org_id = ?1")
+            .expect("audit query");
+        let rows = statement
+            .query_map([member.org.to_string()], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .expect("audits");
+        rows.map(|row| row.expect("audit")).collect()
+    };
+    assert_eq!(
+        audits,
+        vec![("system".to_owned(), "device_message".to_owned())]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn catchup_records_from_me_device_message_without_takeover_and_discards_sending_echo() {
+    let scenario = catchup_scenario("catchup-device-record", "device-r", None, CLOCK_BASE_MS).await;
+    let member = scenario.member(0).clone();
+    let (status, body) = scenario
+        .webhook(
+            &member,
+            &message_event_at("device-r", "MSG-NORMAL-2", "hello", CLOCK_BASE_SECS - 300),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["situation"], "new");
+    wait_for("normal inbox row", || scenario.inbox_rows() == 1).await;
+    let conversation = scenario
+        .store
+        .conversations()
+        .list(member.org, None, Page::with_limit(5))
+        .expect("lists conversations")[0]
+        .id
+        .to_string();
+    {
+        let connection =
+            rusqlite::Connection::open(scenario.store.harness_path()).expect("opens database");
+        connection
+            .execute(
+                "INSERT INTO outbox
+                    (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
+                     attempts, created_at, sent_at, external_message_id)
+                 VALUES ('out-echo-send-2', ?1, ?2, 'turn-echo-send-2', 0, 'text',
+                     '{\"text\":\"**echo reply**\"}', 'sending', 1, ?3, NULL, NULL)",
+                rusqlite::params![member.org.to_string(), &conversation, CLOCK_BASE_MS],
+            )
+            .expect("inserts the in-progress send");
+    }
+    scenario.evo.push_messages(
+        "device-r",
+        vec![
+            device_record_at("MSG-DEV-2", "answered on the phone", CLOCK_BASE_SECS - 60),
+            device_record_at("MSG-ECHO-2", "*echo reply*", CLOCK_BASE_SECS - 30),
+        ],
+    );
+    scenario
+        .evo
+        .with(|data| data.find_messages_requests.clear());
+    let state = scenario.state.clone();
+    let channel = scenario.channel("device-r");
+    let summary = run_catchup(&state, &channel, None).await;
+    assert_eq!(summary.scanned, 2);
+    assert_eq!(summary.new, 1);
+    assert_eq!(summary.ignored, 1);
+    assert_eq!(summary.duplicate, 0);
+    let connection =
+        rusqlite::Connection::open(scenario.store.harness_path()).expect("opens database");
+    let (direction, origin, turn_id, text): (String, String, Option<String>, String) = connection
+        .query_row(
+            "SELECT direction, origin, turn_id, text FROM messages WHERE external_id = 'MSG-DEV-2'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .expect("device message row");
+    assert_eq!(direction, "out");
+    assert_eq!(origin, "device");
+    assert_eq!(turn_id, None);
+    assert_eq!(text, "answered on the phone");
+    let echo_count: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM messages WHERE external_id = 'MSG-ECHO-2'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("counts echo rows");
+    assert_eq!(echo_count, 0, "echo of our own sending is discarded");
+    let conversation_status: String = connection
+        .query_row(
+            "SELECT status FROM conversations WHERE id = ?1",
+            [&conversation],
+            |row| row.get(0),
+        )
+        .expect("conversation status");
+    assert_eq!(conversation_status, "open");
+    assert_eq!(scenario.turns_count(), 0);
+    assert_eq!(scenario.pending(member.org), 1);
+    assert_eq!(scenario.external_ids(), vec!["MSG-NORMAL-2".to_owned()]);
+    let audits: Vec<(String, String)> = {
+        let mut statement = connection
+            .prepare("SELECT actor_kind, action FROM audit_log WHERE org_id = ?1")
+            .expect("audit query");
+        let rows = statement
+            .query_map([member.org.to_string()], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .expect("audits");
+        rows.map(|row| row.expect("audit")).collect()
+    };
+    assert_eq!(
+        audits,
+        vec![("system".to_owned(), "device_message".to_owned())]
+    );
+    wait_for("device message log", || {
+        scenario.log_lines().iter().any(|line| {
+            line.contains("message typed on the device recorded")
+                && log_has_field(line, "instance", "device-r")
+                && log_has_field(line, "source", "catchup")
+                && log_has_field(line, "status", "new")
+        })
+    })
+    .await;
+    assert!(catchup_log_has(
+        &scenario,
+        "device-r",
+        &[("scanned", "2"), ("new", "1"), ("ignored", "1")]
+    ));
 }

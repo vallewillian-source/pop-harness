@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use poph_store::{
-    ConversationStatus, IntegrationOwner, NewAgent, NewChannelInboxItem, NewConversation,
-    NewDepartment, NewDeviceMessage, NewOrg, Origin, Received, Store,
+    ConversationStatus, FilterConversations, IntegrationOwner, NewAgent, NewChannelInboxItem,
+    NewConversation, NewDepartment, NewDeviceMessage, NewOrg, Origin, Received, Store,
 };
 use poph_types::{AgentId, IntegrationId, OrgId};
 use rusqlite::Connection;
@@ -91,6 +91,7 @@ fn fresh(ready: &OrgReady, external_id: &str, text: &str) -> NewDeviceMessage {
         peer: "5511999990000".to_owned(),
         external_id: external_id.to_owned(),
         text: text.to_owned(),
+        takeover: true,
     }
 }
 
@@ -501,6 +502,7 @@ fn device_message_on_no_assistant_channel_keeps_transferred() {
                 peer: "5511999990000".to_owned(),
                 external_id: "MSG-AP-NO-1".to_owned(),
                 text: "typed on the phone".to_owned(),
+                takeover: true,
             },
         )
         .expect("records the device message");
@@ -810,4 +812,500 @@ fn device_echo_guard_applies_before_the_agent_check() {
         &conversation.to_string(),
     );
     assert_eq!(row[0].as_deref(), Some("closed"), "still closed");
+}
+
+fn record_only(ready: &OrgReady, external_id: &str, text: &str) -> NewDeviceMessage {
+    NewDeviceMessage {
+        integration_id: ready.integration,
+        channel: "whatsapp".to_owned(),
+        peer: "5511999990000".to_owned(),
+        external_id: external_id.to_owned(),
+        text: text.to_owned(),
+        takeover: false,
+    }
+}
+
+fn insert_outbox(store: &Store, ready: &OrgReady, conversation: &str, payload: &str, state: &str) {
+    connection(store)
+        .execute(
+            "INSERT INTO outbox
+                (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
+                 attempts, created_at)
+             VALUES (?1, ?2, ?3, 'turn-open-echo', 0, 'text', ?4, ?5, 0, 1795177000000)",
+            rusqlite::params![
+                poph_types::OutboxId::generate().to_string(),
+                ready.org.to_string(),
+                conversation,
+                payload,
+                state,
+            ],
+        )
+        .expect("inserts the outbox row");
+}
+
+#[test]
+fn record_only_records_device_message_and_keeps_open_conversation() {
+    let scenario = Scenario::new("record-only-open");
+    let store = scenario.store();
+    let ready = org_ready(store, "record-only-open");
+
+    let received = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            record_only(&ready, "MSG-RO-1", "typed on the phone"),
+        )
+        .expect("records the device message");
+
+    assert_eq!(received.situation, Received::New);
+    assert!(!received.echo);
+    assert!(!received.just_transferred);
+    assert_eq!(received.message.direction.as_text(), "out");
+    assert_eq!(received.message.role.as_text(), "assistant");
+    assert_eq!(received.message.origin, Origin::Device);
+    assert_eq!(received.message.author_name, None);
+    assert!(received.message.turn_id.is_none());
+    assert_eq!(received.message.text, "typed on the phone");
+
+    let conversation = store
+        .conversations()
+        .get(ready.org, received.conversation)
+        .expect("reads the conversation");
+    assert_eq!(conversation.status, ConversationStatus::Open);
+    assert_eq!(conversation.version, 1);
+    assert_eq!(conversation.agent_id, ready.agent);
+    assert_eq!(conversation.integration_id, Some(ready.integration));
+    assert_eq!(
+        conversation.last_message_at,
+        Some(received.message.created_at)
+    );
+    assert_eq!(conversation.updated_at, received.message.created_at);
+
+    let audit = single_line(
+        store,
+        "SELECT actor_kind, action, entity, detail_json FROM audit_log WHERE entity_id = ?1",
+        &received.conversation.to_string(),
+    );
+    assert_eq!(audit[0].as_deref(), Some("system"));
+    assert_eq!(audit[1].as_deref(), Some("device_message"));
+    assert_eq!(audit[2].as_deref(), Some("conversation"));
+    let detail: serde_json::Value =
+        serde_json::from_str(audit[3].as_deref().expect("detail")).expect("detail json");
+    assert_eq!(
+        detail["message_id"].as_str(),
+        Some(received.message.id.to_string().as_str())
+    );
+
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM inbox"), 0);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM outbox"), 0);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM turns"), 0);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM cases"), 1);
+    assert_eq!(
+        count_rows(
+            store,
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"
+        ),
+        0
+    );
+    let events = store
+        .org_events()
+        .list_since(ready.org, None, 50)
+        .expect("lists org events");
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event.kind == "message.created")
+            .count(),
+        1
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event.kind == "conversation.updated")
+            .count(),
+        1
+    );
+    let counts = store
+        .conversations()
+        .counts(ready.org, &FilterConversations::default(), "user:viewer")
+        .expect("counts");
+    assert_eq!(counts.unread, 0, "a device message is never unread");
+
+    let repeated = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            record_only(&ready, "MSG-RO-1", "typed on the phone"),
+        )
+        .expect("answers the repeated device message");
+    assert_eq!(repeated.situation, Received::Duplicate);
+    assert!(!repeated.echo);
+    assert_eq!(repeated.message.id, received.message.id);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM messages"), 1);
+    assert_eq!(
+        count_rows(
+            store,
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"
+        ),
+        1
+    );
+}
+
+#[test]
+fn record_only_reuses_open_conversation_and_keeps_it_open() {
+    let scenario = Scenario::new("record-only-reuse");
+    let store = scenario.store();
+    let ready = org_ready(store, "record-only-reuse");
+    let inbound = store
+        .inbox()
+        .receive_from_channel(
+            ready.org,
+            NewChannelInboxItem {
+                integration_id: ready.integration,
+                channel: "whatsapp".to_owned(),
+                external_id: "MSG-IN-RO-1".to_owned(),
+                peer: "5511999990000".to_owned(),
+                event_json: "{}".to_owned(),
+                text: "hello".to_owned(),
+                attachments: Vec::new(),
+                customer_name: None,
+            },
+        )
+        .expect("customer message");
+    let conversation_id = inbound.message.conversation_id;
+
+    let received = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            record_only(&ready, "MSG-RO-2", "answered on the phone"),
+        )
+        .expect("records the device message");
+    assert_eq!(received.situation, Received::New);
+    assert_eq!(received.conversation, conversation_id);
+    assert!(!received.just_transferred);
+    let conversation = store
+        .conversations()
+        .get(ready.org, conversation_id)
+        .expect("reads the conversation");
+    assert_eq!(conversation.status, ConversationStatus::Open);
+    assert_eq!(conversation.version, 1);
+    assert_eq!(
+        conversation.last_message_at,
+        Some(received.message.created_at)
+    );
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM messages"), 2);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM turns"), 0);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM outbox"), 0);
+    assert_eq!(
+        count_rows(
+            store,
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"
+        ),
+        1
+    );
+}
+
+#[test]
+fn record_only_reopens_closed_conversation_as_transferred() {
+    let scenario = Scenario::new("record-only-closed");
+    let store = scenario.store();
+    let ready = org_ready(store, "record-only-closed");
+    let inbound = store
+        .inbox()
+        .receive_from_channel(
+            ready.org,
+            NewChannelInboxItem {
+                integration_id: ready.integration,
+                channel: "whatsapp".to_owned(),
+                external_id: "MSG-IN-RO-2".to_owned(),
+                peer: "5511999990000".to_owned(),
+                event_json: "{}".to_owned(),
+                text: "hello".to_owned(),
+                attachments: Vec::new(),
+                customer_name: None,
+            },
+        )
+        .expect("customer message");
+    let conversation_id = inbound.message.conversation_id;
+    let current = store
+        .conversations()
+        .get(ready.org, conversation_id)
+        .expect("reads the conversation");
+    store
+        .conversations()
+        .change_status(
+            ready.org,
+            conversation_id,
+            current.version,
+            ConversationStatus::Closed,
+            None,
+        )
+        .expect("closes the conversation");
+
+    let later = store
+        .inbox()
+        .receive_from_device(ready.org, record_only(&ready, "MSG-RO-3", "after closing"))
+        .expect("records the device message");
+    assert_eq!(later.situation, Received::New);
+    assert_eq!(later.conversation, conversation_id);
+    let row = single_line(
+        store,
+        "SELECT status, assignee_id FROM conversations WHERE id = ?1",
+        &conversation_id.to_string(),
+    );
+    assert_eq!(row[0].as_deref(), Some("transferred"));
+    assert_eq!(row[1], None);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM conversations"), 1);
+    let case_row = single_line(
+        store,
+        "SELECT status, closed_at FROM cases WHERE conversation_id = ?1",
+        &conversation_id.to_string(),
+    );
+    assert_eq!(case_row[0].as_deref(), Some("open"));
+    assert_eq!(case_row[1], None);
+    let reopen = single_line(
+        store,
+        "SELECT actor_kind, actor_id FROM audit_log WHERE action = 'reopen' AND entity_id = ?1",
+        &conversation_id.to_string(),
+    );
+    assert_eq!(reopen[0].as_deref(), Some("system"));
+    assert_eq!(reopen[1].as_deref(), Some("device"));
+    assert_eq!(
+        count_rows(
+            store,
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"
+        ),
+        1
+    );
+    assert_eq!(
+        count_rows(
+            store,
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"
+        ),
+        0
+    );
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM turns"), 0);
+}
+
+#[test]
+fn record_only_on_personal_channel_assigns_the_owner() {
+    let scenario = Scenario::new("record-only-member");
+    let store = scenario.store();
+    let ready = org_ready(store, "record-only-member");
+    let channel = store
+        .create_org_integration(
+            ready.org,
+            IntegrationOwner::Member("user:alice".to_owned()),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({}),
+            None,
+        )
+        .expect("creates the personal channel");
+    let integration: IntegrationId = channel.id.parse().expect("integration id");
+
+    let received = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            NewDeviceMessage {
+                integration_id: integration,
+                channel: "whatsapp".to_owned(),
+                peer: "5511999990005".to_owned(),
+                external_id: "MSG-RO-MEMBER-1".to_owned(),
+                text: "typed on the personal phone".to_owned(),
+                takeover: false,
+            },
+        )
+        .expect("records the device message");
+    assert_eq!(received.situation, Received::New);
+    let conversation = store
+        .conversations()
+        .get(ready.org, received.conversation)
+        .expect("reads the conversation");
+    assert_eq!(conversation.status, ConversationStatus::Transferred);
+    assert_eq!(conversation.agent_id, channel.agent_id);
+    assert_eq!(conversation.target_department, None);
+    let assignment = store
+        .conversations()
+        .assignments(ready.org, &[received.conversation])
+        .expect("reads the assignment")
+        .remove(&received.conversation)
+        .expect("the conversation has an assignment row");
+    assert_eq!(assignment.assignee_id.as_deref(), Some("user:alice"));
+    assert!(assignment.assigned_at.is_some());
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM turns"), 0);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM inbox"), 0);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM outbox"), 0);
+    assert_eq!(
+        count_rows(
+            store,
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"
+        ),
+        1
+    );
+}
+
+#[test]
+fn record_only_on_no_assistant_channel_keeps_department_and_anchor() {
+    let scenario = Scenario::new("record-only-no-assistant");
+    let store = scenario.store();
+    let ready = org_ready(store, "record-only-no-assistant");
+    let department = store
+        .departments()
+        .create(
+            ready.org,
+            NewDepartment {
+                name: "Support".to_owned(),
+                description: String::new(),
+            },
+        )
+        .expect("creates the department");
+    let channel = store
+        .create_org_integration(
+            ready.org,
+            IntegrationOwner::None,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({ "department_id": department.id.to_string() }),
+            None,
+        )
+        .expect("creates the channel without an assistant");
+    let integration: IntegrationId = channel.id.parse().expect("integration id");
+
+    let received = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            NewDeviceMessage {
+                integration_id: integration,
+                channel: "whatsapp".to_owned(),
+                peer: "5511999990006".to_owned(),
+                external_id: "MSG-RO-NO-ASSIST-1".to_owned(),
+                text: "typed on the phone".to_owned(),
+                takeover: false,
+            },
+        )
+        .expect("records the device message");
+    assert_eq!(received.situation, Received::New);
+    let conversation = store
+        .conversations()
+        .get(ready.org, received.conversation)
+        .expect("reads the conversation");
+    assert_eq!(conversation.status, ConversationStatus::Transferred);
+    assert_eq!(conversation.agent_id, channel.agent_id);
+    assert_eq!(conversation.target_department, Some(department.id));
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM turns"), 0);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM inbox"), 0);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM outbox"), 0);
+    assert_eq!(
+        count_rows(
+            store,
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"
+        ),
+        1
+    );
+    assert_eq!(
+        count_rows(
+            store,
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"
+        ),
+        0
+    );
+}
+
+#[test]
+fn echo_guard_matches_rendered_pending_and_sending_text_on_open_conversation() {
+    let scenario = Scenario::new("record-only-text-echo");
+    let store = scenario.store();
+    let ready = org_ready(store, "record-only-text-echo");
+    let inbound = store
+        .inbox()
+        .receive_from_channel(
+            ready.org,
+            NewChannelInboxItem {
+                integration_id: ready.integration,
+                channel: "whatsapp".to_owned(),
+                external_id: "MSG-IN-ECHO-1".to_owned(),
+                peer: "5511999990000".to_owned(),
+                event_json: "{}".to_owned(),
+                text: "hello".to_owned(),
+                attachments: Vec::new(),
+                customer_name: None,
+            },
+        )
+        .expect("customer message");
+    let conversation_id = inbound.message.conversation_id;
+    let conversation = conversation_id.to_string();
+    let payload = json!({ "text": "**promo**" }).to_string();
+    insert_outbox(store, &ready, &conversation, &payload, "pending");
+
+    let pending_echo = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            record_only(&ready, "MSG-ECHO-PENDING", "*promo*"),
+        )
+        .expect("answers the pending echo");
+    assert_eq!(pending_echo.situation, Received::Duplicate);
+    assert!(pending_echo.echo);
+    assert_eq!(pending_echo.conversation, conversation_id);
+    assert!(!pending_echo.just_transferred);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM messages"), 1);
+
+    connection(store)
+        .execute("UPDATE outbox SET state = 'sending'", [])
+        .expect("marks the outbox row as sending");
+    let sending_echo = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            record_only(&ready, "MSG-ECHO-SENDING", "  *promo*  "),
+        )
+        .expect("answers the sending echo");
+    assert_eq!(sending_echo.situation, Received::Duplicate);
+    assert!(sending_echo.echo);
+    assert_eq!(sending_echo.conversation, conversation_id);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM messages"), 1);
+    assert_eq!(
+        count_rows(
+            store,
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"
+        ),
+        0
+    );
+    let row = single_line(
+        store,
+        "SELECT status, version FROM conversations WHERE id = ?1",
+        &conversation,
+    );
+    assert_eq!(row[0].as_deref(), Some("open"));
+    assert_eq!(row[1].as_deref(), Some("1"));
+
+    let recorded = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            record_only(&ready, "MSG-NOT-ECHO-1", "*another text*"),
+        )
+        .expect("records a different device message");
+    assert_eq!(recorded.situation, Received::New);
+    assert!(!recorded.echo);
+    assert_eq!(recorded.conversation, conversation_id);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM messages"), 2);
+    let row = single_line(
+        store,
+        "SELECT status, version FROM conversations WHERE id = ?1",
+        &conversation,
+    );
+    assert_eq!(row[0].as_deref(), Some("open"));
+    assert_eq!(row[1].as_deref(), Some("1"));
+    assert_eq!(
+        count_rows(
+            store,
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"
+        ),
+        1
+    );
 }

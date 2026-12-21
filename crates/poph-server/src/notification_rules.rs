@@ -241,6 +241,14 @@ mod tests {
     }
 
     #[test]
+    fn device_messages_never_notify_whatsapp_targets() {
+        let event = org_event(poph_store::EVENT_MESSAGE_CREATED);
+        let payload = json!({"direction": "out", "origin": "device", "author_id": null});
+        assert!(decide(&event, &payload, &target("user:ana", "whatsapp")).is_none());
+        assert!(decide(&event, &payload, &target("user:bia", "whatsapp")).is_none());
+    }
+
+    #[test]
     fn decide_requires_a_conversation() {
         let mut event = org_event(poph_store::EVENT_MESSAGE_CREATED);
         event.conversation_id = None;

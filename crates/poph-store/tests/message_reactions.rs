@@ -155,6 +155,7 @@ fn device(store: &Store, ready: &Ready, peer: &str, external_id: &str) -> Receiv
                 peer: peer.to_owned(),
                 external_id: external_id.to_owned(),
                 text: "hello".to_owned(),
+                takeover: false,
             },
         )
         .expect("records the device message")
@@ -947,6 +948,7 @@ fn device_with(
                 peer: peer.to_owned(),
                 external_id: external_id.to_owned(),
                 text: "hello".to_owned(),
+                takeover: false,
             },
         )
         .expect("records the device message on the chosen integration")

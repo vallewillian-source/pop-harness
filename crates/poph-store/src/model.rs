@@ -1637,6 +1637,7 @@ pub struct NewDeviceMessage {
     pub peer: String,
     pub external_id: String,
     pub text: String,
+    pub takeover: bool,
 }
 
 #[derive(Debug, Clone)]

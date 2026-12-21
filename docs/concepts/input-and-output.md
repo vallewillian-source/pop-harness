@@ -213,11 +213,31 @@ order:
 3. otherwise, a new conversation with a new Case, as before. This covers a different current agent (the closed
    conversation keeps its old agent and stays closed) and channels outside the allowlist.
 
-A message typed on the device (`receive_from_device`, `from_me`) reopens the closed candidate as `transferred`
-with no assignee instead, keeping the `device_takeover` audit. Its echo guard runs before the reopening: when the
-closed candidate still has an `outbox` item in `pending` or `sending`, the device message is our own sending coming
-back, so nothing is recorded, nothing is reopened or created, and the intake answers as a duplicate echo
-(`{"received": true, "effect": "echo"}`).
+A message typed on the device (`receive_from_device`, `from_me`) is accepted on every WhatsApp integration:
+`process_event` sets `Policy.accept_from_me = true`, so webhook, websocket and catch-up share the same path. On a
+Matrix-linked organization it is a takeover: an `open` conversation moves to `transferred` (`version` raised by
+one) and the audit action is `device_takeover`; a closed candidate reopens as `transferred` with no assignee. Outside
+Matrix it is **record only**: the message is written (`direction out`, `role assistant`, `origin device`,
+`author_name NULL`, no turn), the channel reference is written, `last_message_at` and `updated_at` move, the intake
+publishes `message.created` and `conversation.updated`, and the audit action is `device_message`. Status, assignee
+and department stay as they are (an `open` AI conversation stays `open`); a closed conversation still reopens
+through today's rules (`ReopenSource::Device`) as `transferred`; and a peer with no conversation gets one by the
+channel's normal creation rule (open on an assistant line, `transferred` with the owner on a member-owned line,
+`transferred` with the department and anchor on a channel without an assistant). A device message never starts a
+turn, never creates an `inbox` processing item, never sends push and never marks a conversation unread.
+
+Echo guards run inside the same write transaction, before anything is written: (a) an `outbox` row with the same
+`external_message_id` (`sent_with_external_id`); (b) a message already stored with the same external id in the
+same integration; (c) a closed candidate with an `outbox` item in `pending` or `sending`; and (d) the same
+conversation — in any status, not only closed — with a `pending` or `sending` `text` `outbox` item whose
+WhatsApp-rendered text (`to_whatsapp` of the queued text, trimmed) equals the device text after trimming. An echo
+records nothing, reopens or creates nothing, and answers `{"received": true, "effect": "echo"}`. The same external
+id delivered twice produces one row.
+
+Media typed on the device never becomes an empty bubble or disappears: an image or document without caption
+becomes the `UnsupportedContent::File.history_text()` placeholder (a document with caption keeps it), and phone
+audio, video, sticker and other unsupported content becomes its `UnsupportedContent` history text instead of being
+ignored. The device path does not download the media.
 
 Duplicate webhook deliveries never reopen twice: the `inbox` insert is ignored first, so a redelivery returns
 before any reopening and writes no second audit row. After a customer reopening, `last_message_at` is the new
@@ -231,7 +251,10 @@ reopened conversation keeps an assignee.
 
 Proof: `crates/poph-store/tests/auto_reopen_inbound.rs` (same id, most recent of two closed, changed agent,
 duplicate delivery, auto-closed conversation, existing `transferred`),
-`crates/poph-store/tests/device_message.rs` (device reopening and echo guard),
+`crates/poph-store/tests/device_message.rs` (device takeover and record-only branches, device reopening and the
+echo guards, including the pending/sending text guard),
+`crates/poph-server/tests/webhook_evolution.rs` and `crates/poph-server/tests/evolution_websocket.rs` (device
+message over webhook, websocket text and binary frames and catch-up; placeholders for phone media; echo guards),
 `message_after_closure_reopens_conversation` in `crates/poph-server/tests/api.rs` and
 `closed_conversation_reopens_and_turn_replies` in `crates/poph-server/tests/turn_whatsapp.rs` (the turn runs on the
 reopened conversation instead of being skipped).
@@ -397,8 +420,9 @@ messages and events as a channel with an assistant.
 
 **Existing conversations.** An `open` or `transferred` conversation of the same integration and contact is reused;
 the message is appended normally and a human attendant can take over, answer, transfer, close and reopen it. A
-message typed on the device (`receive_from_device`) keeps the conversation `transferred`, with the same echo guard
-and `device_takeover` audit as before.
+message typed on the device (`receive_from_device`) keeps the conversation `transferred` and its department, with
+the same echo guards; outside Matrix the audit action is `device_message`, and on a Matrix-linked organization it
+stays `device_takeover`.
 
 **Reopening and guards.** Closing a conversation and receiving the next customer message reopens it as
 `transferred` with no assignee and reopens its Case, without a turn. A manual reopen of a `closed` anchor
@@ -419,7 +443,7 @@ and no outbox, and the same `message.created` and `conversation.updated` events 
 `transferred` conversation is reused as is and keeps any reassignment. Reopening a `closed` conversation as
 `Customer`, `Device` or `Manual` assigns the channel's current active owner with `assigned_at = now`; `Human` keeps
 assigning the sender; a released or inactive owner falls back to unassigned. A message typed on the device keeps the
-owner assignee with zero turns, under the same echo guard.
+owner assignee with zero turns, under the same echo guards and `device_message` audit outside Matrix.
 
 A human reply sent from the Console on a personal (member-owned) channel carries no sender-name header: the queued
 text is the body as written, with no `**[Name]**:` prefix, because the customer is talking to the member's own

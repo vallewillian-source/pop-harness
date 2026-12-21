@@ -8,8 +8,8 @@ use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde_json::{Value, json};
 
 use crate::error::EvolutionError;
-use crate::text::{TEXT_LIMIT, to_whatsapp};
 use crate::webhook::ReactionRecord;
+use poph_types::{TEXT_LIMIT, to_whatsapp};
 
 const RETRY_DELAY: Duration = Duration::from_millis(500);
 

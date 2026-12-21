@@ -802,7 +802,7 @@ pub(crate) async fn process_event(
     source: EventSource,
 ) -> Result<Value, ApiError> {
     let policy = Policy {
-        accept_from_me: matrix_module_enabled(state, &channel)?,
+        accept_from_me: true,
     };
     let event_instance = value
         .get("instance")
@@ -1049,6 +1049,8 @@ fn receive_from_device(
         );
     }
 
+    let takeover = matrix_module_enabled(state, channel)?;
+
     let received = state
         .store
         .inbox()
@@ -1060,6 +1062,7 @@ fn receive_from_device(
                 peer: event.peer,
                 external_id: event.external_id,
                 text: event.text,
+                takeover,
             },
         )
         .map_err(|error| store_failure("device message", &error))?;

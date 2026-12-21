@@ -209,6 +209,9 @@ pub fn interpret(integration: IntegrationId, body: &Value, policy: &Policy) -> D
         if text.is_none() {
             text = text_in(image, "caption");
         }
+        if from_me && text.is_none() {
+            text = Some(UnsupportedContent::File.history_text().to_owned());
+        }
         attachments.push(AttachmentToDownload {
             name: attachment_name(image, &id, &mime, "image"),
             mime,
@@ -231,6 +234,9 @@ pub fn interpret(integration: IntegrationId, body: &Value, policy: &Policy) -> D
                 _ => history.to_owned(),
             });
         } else {
+            if from_me && text.is_none() {
+                text = Some(UnsupportedContent::File.history_text().to_owned());
+            }
             attachments.push(AttachmentToDownload {
                 name: attachment_name(document, &id, &mime, "document"),
                 mime,
@@ -240,11 +246,6 @@ pub fn interpret(integration: IntegrationId, body: &Value, policy: &Policy) -> D
             });
         }
     } else if let Some(kind) = unsupported_attachment(&content) {
-        if from_me {
-            return Decision::Ignored(IgnoreReason::AttachmentNotSupported(
-                kind.label().to_owned(),
-            ));
-        }
         text = Some(kind.history_text().to_owned());
     }
 

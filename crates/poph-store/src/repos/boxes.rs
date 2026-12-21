@@ -1057,6 +1057,7 @@ impl Inbox<'_> {
             peer,
             external_id,
             text,
+            takeover,
         } = fresh;
         let text_org = org.to_string();
         let text_integration = integration_id.to_string();
@@ -1094,6 +1095,24 @@ impl Inbox<'_> {
             }
 
             let message_id = poph_types::MessageId::generate().to_string();
+            if let Some(conversation) =
+                pending_sending_text_echo(conn, &text_org, &text_integration, &peer, &text)?
+            {
+                tracing::debug!(
+                    target: "poph_store",
+                    org = %text_org,
+                    conversation = %conversation,
+                    "device message treated as echo of a pending sending; nothing recorded"
+                );
+                return device_echo_result(
+                    org,
+                    &conversation,
+                    &message_id,
+                    &external_id,
+                    &text,
+                    now,
+                );
+            }
             let integration =
                 inbox_integration_in(conn, &text_org, &text_integration, integration_id)?;
             let (conversation, resolution) = conversation_from_contact(
@@ -1115,28 +1134,14 @@ impl Inbox<'_> {
                     conversation = %conversation,
                     "device message treated as echo of a pending sending; nothing recorded"
                 );
-                return Ok(ReceivedFromDevice {
-                    situation: Received::Duplicate,
-                    conversation: conversation_of_text(&conversation)?,
-                    message: Message {
-                        id: message_id.parse().map_err(|_| {
-                            StoreError::Internal("message recorded without a valid id".to_owned())
-                        })?,
-                        org_id: org,
-                        conversation_id: conversation_of_text(&conversation)?,
-                        direction: Direction::Outbound,
-                        role: Role::Assistant,
-                        origin: Origin::Device,
-                        author_name: None,
-                        text: text.clone(),
-                        attachments_json: "[]".to_owned(),
-                        external_id: Some(external_id.clone()),
-                        turn_id: None,
-                        created_at: now,
-                    },
-                    just_transferred: false,
-                    echo: true,
-                });
+                return device_echo_result(
+                    org,
+                    &conversation,
+                    &message_id,
+                    &external_id,
+                    &text,
+                    now,
+                );
             }
             conn.execute(
                 "INSERT INTO messages
@@ -1184,7 +1189,7 @@ impl Inbox<'_> {
                 )
                 .map_err(StoreError::from)?;
                 true
-            } else {
+            } else if takeover {
                 let moved = conn
                     .execute(
                         "UPDATE conversations
@@ -1204,20 +1209,38 @@ impl Inbox<'_> {
                     .map_err(StoreError::from)?;
                 }
                 moved
+            } else {
+                conn.execute(
+                    "UPDATE conversations SET last_message_at = ?3, updated_at = ?3
+                      WHERE org_id = ?1 AND id = ?2",
+                    params![&text_org, &conversation, now],
+                )
+                .map_err(StoreError::from)?;
+                false
             };
 
-            let detail = serde_json::json!({
-                "transferiu": just_transferred,
-                "mensagem_id": message_id,
-            });
+            let action = if takeover {
+                "device_takeover"
+            } else {
+                "device_message"
+            };
+            let detail = if takeover {
+                serde_json::json!({
+                    "transferiu": just_transferred,
+                    "mensagem_id": message_id,
+                })
+            } else {
+                serde_json::json!({ "message_id": message_id })
+            };
             conn.execute(
                 "INSERT INTO audit_log
                     (id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json,
                      created_at)
-                 VALUES (?1, ?2, 'system', NULL, 'device_takeover', 'conversation', ?3, ?4, ?5)",
+                 VALUES (?1, ?2, 'system', NULL, ?3, 'conversation', ?4, ?5, ?6)",
                 params![
                     AuditId::generate().to_string(),
                     &text_org,
+                    action,
                     &conversation,
                     detail.to_string(),
                     now
@@ -1479,6 +1502,108 @@ fn conversation_of_text(value: &str) -> TransitionOutcome<ConversationId> {
     value
         .parse()
         .map_err(|_| StoreError::Internal("conversation recorded without a valid id".to_owned()))
+}
+
+fn pending_sending_text_echo(
+    conn: &rusqlite::Connection,
+    org: &str,
+    integration: &str,
+    peer: &str,
+    text: &str,
+) -> TransitionOutcome<Option<String>> {
+    let target = text.trim();
+    if target.is_empty() {
+        return Ok(None);
+    }
+    let active: Option<String> = conn
+        .query_row(
+            "SELECT id FROM conversations
+              WHERE org_id = ?1 AND integration_id = ?2 AND external_peer = ?3
+                AND status IN ('open', 'transferred')
+              ORDER BY updated_at DESC, id LIMIT 1",
+            params![org, integration, peer],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    let candidate = match active {
+        Some(id) => Some(id),
+        None => conn
+            .query_row(
+                "SELECT id FROM conversations
+                  WHERE org_id = ?1 AND integration_id = ?2 AND external_peer = ?3
+                    AND status = 'closed'
+                  ORDER BY updated_at DESC, id LIMIT 1",
+                params![org, integration, peer],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(StoreError::from)?,
+    };
+    let Some(conversation) = candidate else {
+        return Ok(None);
+    };
+    let mut statement = conn
+        .prepare(
+            "SELECT payload_json FROM outbox
+              WHERE org_id = ?1 AND conversation_id = ?2
+                AND state IN ('pending', 'sending') AND kind = 'text'",
+        )
+        .map_err(StoreError::from)?;
+    let rows = statement
+        .query_map(params![org, &conversation], |row| row.get::<_, String>(0))
+        .map_err(StoreError::from)?;
+    for row in rows {
+        let payload = row.map_err(StoreError::from)?;
+        let sent_text = serde_json::from_str::<serde_json::Value>(&payload)
+            .ok()
+            .and_then(|value| {
+                value
+                    .get("text")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned)
+            });
+        let Some(sent_text) = sent_text else {
+            continue;
+        };
+        if poph_types::to_whatsapp(&sent_text).trim() == target {
+            return Ok(Some(conversation));
+        }
+    }
+    Ok(None)
+}
+
+fn device_echo_result(
+    org: OrgId,
+    conversation: &str,
+    message_id: &str,
+    external_id: &str,
+    text: &str,
+    now: i64,
+) -> TransitionOutcome<ReceivedFromDevice> {
+    let conversation_id = conversation_of_text(conversation)?;
+    Ok(ReceivedFromDevice {
+        situation: Received::Duplicate,
+        conversation: conversation_id,
+        message: Message {
+            id: message_id.parse().map_err(|_| {
+                StoreError::Internal("message recorded without a valid id".to_owned())
+            })?,
+            org_id: org,
+            conversation_id,
+            direction: Direction::Outbound,
+            role: Role::Assistant,
+            origin: Origin::Device,
+            author_name: None,
+            text: text.to_owned(),
+            attachments_json: "[]".to_owned(),
+            external_id: Some(external_id.to_owned()),
+            turn_id: None,
+            created_at: now,
+        },
+        just_transferred: false,
+        echo: true,
+    })
 }
 
 fn write_name_without_dropping(
