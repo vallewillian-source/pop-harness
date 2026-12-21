@@ -42,6 +42,7 @@ pub struct Shared {
     recent_external: Mutex<HashMap<String, Instant>>,
     child_counter: AtomicU64,
     smoke_notifier: AtomicBool,
+    smoke_hooks: AtomicBool,
 }
 
 impl Shared {
@@ -64,6 +65,7 @@ impl Shared {
             recent_external: Mutex::new(HashMap::new()),
             child_counter: AtomicU64::new(0),
             smoke_notifier: AtomicBool::new(false),
+            smoke_hooks: AtomicBool::new(false),
         }
     }
 
@@ -89,6 +91,14 @@ impl Shared {
 
     pub fn set_smoke_notifier(&self, enabled: bool) {
         self.smoke_notifier.store(enabled, Ordering::SeqCst);
+    }
+
+    pub fn set_smoke_hooks(&self, enabled: bool) {
+        self.smoke_hooks.store(enabled, Ordering::SeqCst);
+    }
+
+    pub fn smoke_hooks(&self) -> bool {
+        self.smoke_hooks.load(Ordering::SeqCst)
     }
 
     pub fn set_guard_context(&self, context: &GuardContext) {
@@ -126,6 +136,12 @@ impl Shared {
             }
             if self.smoke_notifier.load(Ordering::SeqCst) {
                 capability = capability.permission("allow-smoke-notify-click");
+            }
+            if self.smoke_hooks.load(Ordering::SeqCst) {
+                capability = capability
+                    .permission("allow-smoke-menu-event")
+                    .permission("allow-smoke-menu-state")
+                    .permission("allow-smoke-window-state");
             }
             if self.app_handle.add_capability(capability).is_ok() {
                 added.insert(origin);
