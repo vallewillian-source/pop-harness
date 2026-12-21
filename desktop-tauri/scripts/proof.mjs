@@ -634,4 +634,4 @@ const summary = {
 writeFileSync(path.join(outDir, "proof.json"), `${JSON.stringify(summary, null, 2)}\n`, "utf8");
 process.stdout.write(`proof summary written to ${path.join(outDir, "proof.json")}\n`);
 process.stdout.write(`UNI01-PROOF-RESULT ${failed.length === 0 ? "PASS" : "FAIL"}\n`);
-process.exitCode = failed.length === 0 ? 0 : 1;
+process.exit(failed.length === 0 ? 0 : 1);

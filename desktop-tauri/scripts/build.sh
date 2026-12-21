@@ -209,7 +209,7 @@ fi
 node "$desktop_tauri/web/scripts/build.mjs"
 
 icon_args=()
-if command -v magick >/dev/null; then
+if [ "$host_platform" != "win" ] && command -v magick >/dev/null; then
     for size in 32 128 256 512; do
         magick "$product/icons/icon.png" -resize "${size}x${size}" "PNG32:$icons_dir/${size}x${size}.png"
         icon_args+=(--icon "$icons_dir/${size}x${size}.png")

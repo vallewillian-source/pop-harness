@@ -277,6 +277,10 @@ pub fn handle_run_event(app_handle: &AppHandle, event: &RunEvent) {
     let Some(state) = app_handle.try_state::<AppState>() else {
         return;
     };
+    if state.shared.is_rebuilding_window() {
+        api.prevent_exit();
+        return;
+    }
     if state.background.quit_approved.load(Ordering::SeqCst) {
         return;
     }

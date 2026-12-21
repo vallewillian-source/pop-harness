@@ -78,6 +78,7 @@ pub fn rebuild_main_window(
         .main_window()
         .and_then(|window| window.is_visible().ok())
         .unwrap_or(true);
+    shared.set_rebuilding_window(true);
     if let Some(window) = shared.main_window() {
         let _ = window.destroy();
     }
@@ -88,7 +89,7 @@ pub fn rebuild_main_window(
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     let script = render_bridge_init_script(bridge_origin, BRIDGE_BUNDLE);
-    let window = create_main_window(
+    let created = create_main_window(
         app_handle,
         shared,
         &current_settings,
@@ -96,8 +97,9 @@ pub fn rebuild_main_window(
         dev_url,
         product_name.to_string(),
         Some(&script),
-    )
-    .ok()?;
+    );
+    shared.set_rebuilding_window(false);
+    let window = created.ok()?;
     if !was_visible {
         let _ = window.hide();
     }

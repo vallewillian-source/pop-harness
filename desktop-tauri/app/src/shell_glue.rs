@@ -50,6 +50,7 @@ pub struct Shared {
     smoke_notifier: AtomicBool,
     smoke_hooks: AtomicBool,
     proof_hooks: AtomicBool,
+    rebuilding_window: AtomicBool,
     #[cfg(not(target_os = "linux"))]
     bridge_rebuilder: Mutex<Option<BridgeRebuilder>>,
 }
@@ -76,6 +77,7 @@ impl Shared {
             smoke_notifier: AtomicBool::new(false),
             smoke_hooks: AtomicBool::new(false),
             proof_hooks: AtomicBool::new(false),
+            rebuilding_window: AtomicBool::new(false),
             #[cfg(not(target_os = "linux"))]
             bridge_rebuilder: Mutex::new(None),
         }
@@ -119,6 +121,15 @@ impl Shared {
 
     pub fn proof_hooks(&self) -> bool {
         self.proof_hooks.load(Ordering::SeqCst)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn set_rebuilding_window(&self, rebuilding: bool) {
+        self.rebuilding_window.store(rebuilding, Ordering::SeqCst);
+    }
+
+    pub fn is_rebuilding_window(&self) -> bool {
+        self.rebuilding_window.load(Ordering::SeqCst)
     }
 
     #[cfg(not(target_os = "linux"))]
