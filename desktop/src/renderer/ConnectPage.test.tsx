@@ -82,6 +82,8 @@ function installBridge(state: ServerState) {
         localRevealToken: vi.fn(async () => ({ ok: false as const, code: "token_unavailable" as const })),
         localOpenFolder: vi.fn(async () => ({ ok: false as const, code: "open_failed" as const })),
         choose: vi.fn(async () => undefined),
+        localTestLlm: vi.fn(async () => ({ ok: false as const, code: "invalid_url" as const })),
+        backToChoice: vi.fn(async () => undefined),
     };
     const bridge: DesktopBridge = {
         getServer,
@@ -382,6 +384,49 @@ describe("ConnectPage", () => {
     it("shows the unavailable state when the bridge is missing", async () => {
         render(<ConnectPage />);
         await screen.findByText(t("common.loadError"));
+    });
+
+    it("shows the Back to choice link only for local profiles and calls backToChoice", async () => {
+        const mocks = installBridge(serverState({ local: { enabled: true, serverKind: null, origin: null } }));
+        render(<ConnectPage />);
+        await screen.findByRole("heading", { name: t("connect.title", { product: PRODUCT }) });
+        const link = screen.getByRole("button", { name: t("connect.backToChoice") });
+        fireEvent.click(link);
+        await waitFor(() => {
+            expect(mocks.bridge.backToChoice).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    it("hides the Back to choice link when local mode is disabled or the host lacks the channel", async () => {
+        installBridge(serverState());
+        render(<ConnectPage />);
+        await screen.findByRole("heading", { name: t("connect.title", { product: PRODUCT }) });
+        expect(screen.queryByRole("button", { name: t("connect.backToChoice") })).toBeNull();
+        cleanup();
+
+        const mocks = installBridge(serverState({ local: { enabled: true, serverKind: null, origin: null } }));
+        const original = window.desktop;
+        if (original !== undefined) {
+            const withoutBack: Record<string, unknown> = { ...original };
+            delete withoutBack["backToChoice"];
+            window.desktop = withoutBack as unknown as DesktopBridge;
+        }
+        render(<ConnectPage />);
+        await screen.findByRole("heading", { name: t("connect.title", { product: PRODUCT }) });
+        expect(screen.queryByRole("button", { name: t("connect.backToChoice") })).toBeNull();
+        expect(mocks.bridge.backToChoice).not.toHaveBeenCalled();
+    });
+
+    it("shows an error when backToChoice rejects", async () => {
+        const mocks = installBridge(serverState({ local: { enabled: true, serverKind: null, origin: null } }));
+        (mocks.bridge.backToChoice as unknown as { mockRejectedValueOnce: (error: Error) => void }).mockRejectedValueOnce(
+            new Error("failed"),
+        );
+        render(<ConnectPage />);
+        await screen.findByRole("heading", { name: t("connect.title", { product: PRODUCT }) });
+        fireEvent.click(screen.getByRole("button", { name: t("connect.backToChoice") }));
+        await screen.findByText(t("common.actionFailed"));
+        expect((screen.getByRole("button", { name: t("connect.backToChoice") }) as HTMLButtonElement).disabled).toBe(false);
     });
 
     it("uses the locale from the bridge and falls back to en-US", async () => {

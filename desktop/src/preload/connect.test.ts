@@ -40,6 +40,8 @@ describe("sandboxed preload source", () => {
             "localRevealToken",
             "localOpenFolder",
             "choose",
+            "localTestLlm",
+            "backToChoice",
         ]) {
             expect(source).toContain(`${method}:`);
         }

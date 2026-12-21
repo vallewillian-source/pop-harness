@@ -371,6 +371,16 @@ export class ShellController {
         this.showSetupPage();
     }
 
+    backToChoice(): void {
+        if (this.isFixed || !this.localEnabled) {
+            return;
+        }
+        if (this.mode !== "connect") {
+            return;
+        }
+        this.enterSetup();
+    }
+
     openLocalFromMenu(): void {
         if (this.isFixed || !this.localEnabled) {
             return;

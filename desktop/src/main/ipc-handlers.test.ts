@@ -74,6 +74,8 @@ const validArgs: Record<string, unknown[]> = {
     [IPC_CHANNELS.localRevealToken]: [],
     [IPC_CHANNELS.localOpenFolder]: ["data"],
     [IPC_CHANNELS.choose]: ["local"],
+    [IPC_CHANNELS.localTestLlm]: [{ urlBase: "https://llm.example.test/v1", model: "model-a", apiKey: "sk-test" }],
+    [IPC_CHANNELS.backToChoice]: [],
 };
 
 function setup() {
@@ -147,6 +149,8 @@ function setup() {
         revealLocalToken: vi.fn(() => ({ ok: true as const, token: "poph_gt_test" })),
         openLocalFolder: vi.fn(async () => ({ ok: true as const })),
         choose: vi.fn(async () => undefined),
+        testLocalLlm: vi.fn(async () => ({ ok: true as const, status: 200, modelCount: 1, ms: 12 })),
+        backToChoice: vi.fn(),
     };
     registerIpcHandlers(ipcMain, controller);
     return { handlers, controller, state };
@@ -352,6 +356,7 @@ describe("registerIpcHandlers behavior", () => {
             IPC_CHANNELS.localStop,
             IPC_CHANNELS.localRestart,
             IPC_CHANNELS.localRevealToken,
+            IPC_CHANNELS.backToChoice,
         ]) {
             expect(() => invoke(handlers, channel, { senderFrame: goodFrame }, "extra")).toThrow(
                 "Unexpected IPC arguments",
@@ -449,5 +454,60 @@ describe("registerIpcHandlers behavior", () => {
             invoke(handlers, IPC_CHANNELS.choose, { senderFrame: goodSetupFrame }, "local"),
         ).resolves.toBeUndefined();
         expect(controller.choose).toHaveBeenCalledWith("local");
+    });
+
+    it("localTestLlm validates the payload strictly and forwards the parsed input", async () => {
+        const { handlers, controller } = setup();
+        for (const bad of [
+            undefined,
+            null,
+            "localhost",
+            [],
+            {},
+            { urlBase: "https://llm.example.test/v1" },
+            { urlBase: "", model: "model-a" },
+            { urlBase: "   ", model: "model-a" },
+            { urlBase: "https://llm.example.test/v1", model: "" },
+            { urlBase: "https://llm.example.test/v1", model: "   " },
+            { urlBase: "https://llm.example.test/v1", model: "model-a", apiKey: 5 },
+            { urlBase: "https://llm.example.test/v1", model: "model-a", unknown: true },
+            { urlBase: "x".repeat(2049), model: "model-a" },
+            { urlBase: "https://llm.example.test/v1", model: "m".repeat(257) },
+            { urlBase: "https://llm.example.test/v1", model: "model-a", apiKey: "k".repeat(8193) },
+            { urlBase: "https://llm.example.test/v1\0", model: "model-a" },
+        ]) {
+            expect(() => invoke(handlers, IPC_CHANNELS.localTestLlm, { senderFrame: goodSetupFrame }, bad)).toThrow(
+                "Invalid LLM test input",
+            );
+        }
+        expect(controller.testLocalLlm).not.toHaveBeenCalled();
+        await expect(
+            invoke(handlers, IPC_CHANNELS.localTestLlm, { senderFrame: goodSetupFrame }, {
+                urlBase: "https://llm.example.test/v1",
+                model: "model-a",
+                apiKey: "sk-secret",
+            }),
+        ).resolves.toEqual({ ok: true, status: 200, modelCount: 1, ms: 12 });
+        expect(controller.testLocalLlm).toHaveBeenCalledWith({
+            urlBase: "https://llm.example.test/v1",
+            model: "model-a",
+            apiKey: "sk-secret",
+        });
+        await expect(
+            invoke(handlers, IPC_CHANNELS.localTestLlm, { senderFrame: goodSetupFrame }, {
+                urlBase: "https://llm.example.test/v1",
+                model: "model-a",
+            }),
+        ).resolves.toEqual({ ok: true, status: 200, modelCount: 1, ms: 12 });
+        expect(controller.testLocalLlm).toHaveBeenLastCalledWith({
+            urlBase: "https://llm.example.test/v1",
+            model: "model-a",
+        });
+    });
+
+    it("backToChoice forwards without arguments", async () => {
+        const { handlers, controller } = setup();
+        expect(invoke(handlers, IPC_CHANNELS.backToChoice, { senderFrame: goodFrame })).toBeUndefined();
+        expect(controller.backToChoice).toHaveBeenCalledTimes(1);
     });
 });

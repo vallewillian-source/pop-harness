@@ -2,6 +2,8 @@ import {
     IPC_CHANNELS,
     type CancelAction,
     type LocalFolderKind,
+    type LocalLlmTestInput,
+    type LocalLlmTestResult,
     type LocalOpenFolderResult,
     type LocalServerState,
     type LocalSettingsSetResult,
@@ -18,7 +20,12 @@ import {
     type ServerState,
 } from "../shared/bridge.js";
 import { PROVISION_STEP_IDS } from "./local-server/types.js";
-import { parseLocalSettingsUpdate } from "./local-server/controller.js";
+import {
+    MAX_LLM_KEY,
+    MAX_LLM_MODEL,
+    MAX_LLM_URL,
+    parseLocalSettingsUpdate,
+} from "./local-server/controller.js";
 import { APP_ORIGIN, isAppPageUrl } from "./constants.js";
 
 export type IpcSenderFrame = {
@@ -52,6 +59,8 @@ export type IpcHandlerController = {
     revealLocalToken(): LocalTokenResult;
     openLocalFolder(kind: LocalFolderKind): Promise<LocalOpenFolderResult> | LocalOpenFolderResult;
     choose(choice: ServerChoice): Promise<void> | void;
+    testLocalLlm(input: LocalLlmTestInput): Promise<LocalLlmTestResult> | LocalLlmTestResult;
+    backToChoice(): Promise<void> | void;
 };
 
 function assertNoArgs(args: readonly unknown[]): void {
@@ -62,6 +71,45 @@ function assertNoArgs(args: readonly unknown[]): void {
 
 function isProvisionStep(value: unknown): value is ProvisionStepId {
     return typeof value === "string" && PROVISION_STEP_IDS.includes(value as ProvisionStepId);
+}
+
+const LLM_TEST_KEYS = ["urlBase", "model", "apiKey"] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseLlmTestInput(value: unknown): LocalLlmTestInput | null {
+    if (!isRecord(value)) {
+        return null;
+    }
+    for (const key of Object.keys(value)) {
+        if (!(LLM_TEST_KEYS as readonly string[]).includes(key)) {
+            return null;
+        }
+    }
+    const urlBase = value["urlBase"];
+    const model = value["model"];
+    const apiKey = value["apiKey"];
+    if (
+        typeof urlBase !== "string" ||
+        urlBase.trim() === "" ||
+        urlBase.length > MAX_LLM_URL ||
+        urlBase.includes("\0")
+    ) {
+        return null;
+    }
+    if (typeof model !== "string" || model.trim() === "" || model.length > MAX_LLM_MODEL || model.includes("\0")) {
+        return null;
+    }
+    if (
+        apiKey !== undefined &&
+        apiKey !== null &&
+        (typeof apiKey !== "string" || apiKey.length > MAX_LLM_KEY || apiKey.includes("\0"))
+    ) {
+        return null;
+    }
+    return apiKey === undefined ? { urlBase, model } : { urlBase, model, apiKey };
 }
 
 export function isTrustedSenderFrame(frame: IpcSenderFrame | null | undefined, appOrigin: string = APP_ORIGIN): boolean {
@@ -224,5 +272,21 @@ export function registerIpcHandlers(
             throw new Error("Invalid server choice");
         }
         return controller.choose(choice);
+    });
+    ipcMain.handle(IPC_CHANNELS.localTestLlm, (event: IpcInvokeEvent, ...args: unknown[]) => {
+        assertTrustedSender(event, appOrigin);
+        if (args.length !== 1) {
+            throw new Error("Invalid LLM test input");
+        }
+        const input = parseLlmTestInput(args[0]);
+        if (input === null) {
+            throw new Error("Invalid LLM test input");
+        }
+        return controller.testLocalLlm(input);
+    });
+    ipcMain.handle(IPC_CHANNELS.backToChoice, (event: IpcInvokeEvent, ...args: unknown[]) => {
+        assertTrustedSender(event, appOrigin);
+        assertNoArgs(args);
+        return controller.backToChoice();
     });
 }

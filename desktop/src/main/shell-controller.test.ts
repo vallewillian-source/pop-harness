@@ -982,6 +982,47 @@ describe("ShellController local mode", () => {
         expect(timer.active()).toHaveLength(1);
     });
 
+    it("returns from connect to the choice page without touching settings or starting the server", async () => {
+        const local = new FakeLocal();
+        local.isConfigured = false;
+        const { controller, surface, store, probed } = setup({ profile: localProfile, local });
+        await controller.start();
+        await controller.choose("remote");
+        expect(controller.getMode()).toBe("connect");
+        expect(surface.events).toEqual(["local:setup", "local:connect"]);
+        controller.backToChoice();
+        expect(controller.getMode()).toBe("setup");
+        expect(controller.getServerState().canCancel).toBe(false);
+        expect(controller.getServerState().local.serverKind).toBeNull();
+        expect(surface.events).toEqual(["local:setup", "local:connect", "local:setup"]);
+        expect(local.startCalls).toBe(0);
+        expect(probed).toEqual([]);
+        expect(store.writes).toEqual([]);
+        expect(store.settings.serverKind).toBeNull();
+        expect(store.settings.server).toBeNull();
+    });
+
+    it("ignores backToChoice outside connect mode and on non-local or fixed profiles", async () => {
+        const local = new FakeLocal();
+        const remote = setup({ profile: localProfile, savedServer: server, local });
+        await remote.controller.start();
+        remote.controller.backToChoice();
+        expect(remote.controller.getMode()).toBe("remote");
+        expect(remote.surface.events).toEqual([`remote:${server}`]);
+
+        const plain = setup({ profile: promptProfile });
+        await plain.controller.start();
+        plain.controller.backToChoice();
+        expect(plain.controller.getMode()).toBe("connect");
+        expect(plain.surface.events).toEqual(["local:connect"]);
+
+        const fixed = setup({ profile: fixedProfile });
+        await fixed.controller.start();
+        fixed.controller.backToChoice();
+        expect(fixed.controller.getMode()).toBe("remote");
+        expect(fixed.surface.events).toEqual(["remote:http://127.0.0.1:43123"]);
+    });
+
     it("does not start the local server when the profile does not allow local", async () => {
         const local = new FakeLocal();
         const { controller, surface, store } = setup({ profile: promptProfile, local });

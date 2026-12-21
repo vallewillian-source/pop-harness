@@ -24,6 +24,8 @@ export const IPC_CHANNELS = {
     localRevealToken: "local-reveal-token",
     localOpenFolder: "local-open-folder",
     choose: "choose",
+    localTestLlm: "desktop:local-test-llm",
+    backToChoice: "desktop:back-to-choice",
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
@@ -117,6 +119,18 @@ export type LocalStepOutcome = {
     state: LocalServerState;
 };
 
+export type LocalLlmTestInput = {
+    urlBase: string;
+    model: string;
+    apiKey?: string | null;
+};
+
+export type LocalLlmTestErrorCode = "invalid_url" | "timeout" | "unreachable" | "http_error";
+
+export type LocalLlmTestResult =
+    | { ok: true; status: number; modelCount: number | null; ms: number }
+    | { ok: false; code: LocalLlmTestErrorCode; status?: number };
+
 export type LocalViewState = {
     enabled: boolean;
     serverKind: LocalServerKind;
@@ -151,6 +165,8 @@ export type BridgeRequests = {
     localRevealToken: undefined;
     localOpenFolder: LocalFolderKind;
     choose: ServerChoice;
+    localTestLlm: LocalLlmTestInput;
+    backToChoice: undefined;
 };
 
 export type BridgeResponses = {
@@ -172,6 +188,8 @@ export type BridgeResponses = {
     localRevealToken: LocalTokenResult;
     localOpenFolder: LocalOpenFolderResult;
     choose: void;
+    localTestLlm: LocalLlmTestResult;
+    backToChoice: void;
 };
 
 export const CONSOLE_HOST_VERSION = 2;
@@ -224,6 +242,8 @@ export interface DesktopBridge {
     localRevealToken(): Promise<LocalTokenResult>;
     localOpenFolder(kind: LocalFolderKind): Promise<LocalOpenFolderResult>;
     choose(choice: ServerChoice): Promise<void>;
+    localTestLlm(input: LocalLlmTestInput): Promise<LocalLlmTestResult>;
+    backToChoice(): Promise<void>;
 }
 
 declare global {

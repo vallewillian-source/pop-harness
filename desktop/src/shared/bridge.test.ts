@@ -31,6 +31,7 @@ describe("desktop bridge contract", () => {
 
     it("declares the bridge operations", () => {
         expect(Object.keys(IPC_CHANNELS).sort()).toEqual([
+            "backToChoice",
             "cancel",
             "choose",
             "getServer",
@@ -45,6 +46,7 @@ describe("desktop bridge contract", () => {
             "localStart",
             "localState",
             "localStop",
+            "localTestLlm",
             "locale",
             "retry",
             "saveServer",
@@ -84,6 +86,8 @@ describe("desktop bridge contract", () => {
             localRevealToken: async () => ({ ok: false, code: "token_unavailable" }),
             localOpenFolder: async () => ({ ok: false, code: "open_failed" }),
             choose: async () => undefined,
+            localTestLlm: async () => ({ ok: false, code: "invalid_url" }),
+            backToChoice: async () => undefined,
         };
         await expect(bridge.testServer("")).resolves.toEqual({ ok: false, code: "invalid_address" });
         await expect(bridge.saveServer("http://localhost")).resolves.toEqual({ ok: false, code: "write_failed" });
@@ -92,6 +96,11 @@ describe("desktop bridge contract", () => {
         await expect(bridge.cancel()).resolves.toBeUndefined();
         await expect(bridge.localState()).resolves.toEqual(emptyState);
         await expect(bridge.localRevealToken()).resolves.toEqual({ ok: false, code: "token_unavailable" });
+        await expect(bridge.localTestLlm({ urlBase: "https://llm.example/v1", model: "model-a" })).resolves.toEqual({
+            ok: false,
+            code: "invalid_url",
+        });
+        await expect(bridge.backToChoice()).resolves.toBeUndefined();
     });
 
     it("keeps probe results discriminated", () => {

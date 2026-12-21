@@ -829,3 +829,97 @@ describe("LocalServerController folders", () => {
         await expect(thrown.controller.openFolder("logs")).resolves.toEqual({ ok: false, code: "open_failed" });
     });
 });
+
+describe("LocalServerController LLM connection test", () => {
+    it("probes GET {urlBase}/models and reports the elapsed time without exposing the key", async () => {
+        const seen: Array<{ url: string; headers: Record<string, string> | undefined }> = [];
+        const { controller } = createHarness({
+            fetch: async (input, init) => {
+                seen.push({ url: input, headers: init?.headers });
+                return { status: 200, text: async () => JSON.stringify({ data: [{ id: "a" }, { id: "b" }] }) };
+            },
+        });
+        const result = await controller.testLlm({
+            urlBase: " https://api.example.test/v1/ ",
+            model: "gpt-4.1-mini",
+            apiKey: API_KEY,
+        });
+        expect(result.ok).toBe(true);
+        if (result.ok) {
+            expect(result.status).toBe(200);
+            expect(result.modelCount).toBe(2);
+            expect(typeof result.ms).toBe("number");
+            expect(result.ms).toBeGreaterThanOrEqual(0);
+        }
+        expect(seen).toEqual([
+            {
+                url: "https://api.example.test/v1/models",
+                headers: { Accept: "application/json", Authorization: `Bearer ${API_KEY}` },
+            },
+        ]);
+        expect(JSON.stringify(result)).not.toContain(API_KEY);
+    });
+
+    it("omits the authorization header when the key is empty", async () => {
+        let headers: Record<string, string> | undefined;
+        const { controller } = createHarness({
+            fetch: async (_input, init) => {
+                headers = init?.headers;
+                return { status: 200, text: async () => "{}" };
+            },
+        });
+        const result = await controller.testLlm({
+            urlBase: "http://127.0.0.1:7480/v1",
+            model: "model-a",
+            apiKey: "   ",
+        });
+        expect(result.ok).toBe(true);
+        if (result.ok) {
+            expect(result.modelCount).toBeNull();
+        }
+        expect(headers).toEqual({ Accept: "application/json" });
+    });
+
+    it("returns typed failures without leaking the key", async () => {
+        const http = createHarness({
+            fetch: async () => ({ status: 401, text: async () => "denied" }),
+        });
+        const rejected = await http.controller.testLlm({
+            urlBase: "https://api.example.test/v1",
+            model: "model-a",
+            apiKey: API_KEY,
+        });
+        expect(rejected).toEqual({ ok: false, code: "http_error", status: 401 });
+        expect(JSON.stringify(rejected)).not.toContain(API_KEY);
+
+        const unreachable = createHarness({
+            fetch: async () => {
+                throw new Error(`connect failed for ${API_KEY}`);
+            },
+        });
+        const failed = await unreachable.controller.testLlm({
+            urlBase: "https://api.example.test/v1",
+            model: "model-a",
+            apiKey: API_KEY,
+        });
+        expect(failed).toEqual({ ok: false, code: "unreachable" });
+        expect(JSON.stringify(failed)).not.toContain(API_KEY);
+    });
+
+    it("rejects malformed provider addresses before fetching", async () => {
+        let calls = 0;
+        const { controller } = createHarness({
+            fetch: async () => {
+                calls += 1;
+                return { status: 200, text: async () => "{}" };
+            },
+        });
+        for (const urlBase of ["", "not-a-url", "ftp://host/v1", "https://user:pass@host/v1"]) {
+            await expect(controller.testLlm({ urlBase, model: "model-a" })).resolves.toEqual({
+                ok: false,
+                code: "invalid_url",
+            });
+        }
+        expect(calls).toBe(0);
+    });
+});
