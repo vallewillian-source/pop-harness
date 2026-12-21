@@ -57,11 +57,11 @@ In practice you get:
 > The project is at `0.x`: the API, file formats and commands may change before `1.0`. Read
 > [Known limitations](#known-limitations) before going to production.
 
-> **Status as of 2026-11-22: parts of this page describe what is being built.** Already working in the code:
-> multi-org, agents, knowledge base, WhatsApp, files, Jev, Matrix/Element (text) and the Case created for each
-> conversation. **Still in development:** the `poph flow` and `poph case` commands, flow effects and
-> revisions, Matrix media (images and files) and multiple Matrix instances. Status per item is in
-> [ROADMAP.md](ROADMAP.md). Where this page disagrees with the binary, trust the binary and `ROADMAP.md`.
+> **Status as of 2026-12-21: parts of this page describe what is being built.** Already working in the code:
+> multi-org, agents, knowledge base, WhatsApp, files, Jev, Matrix/Element (text and media) and Flows and
+> Cases (`poph flow`, `poph case`). **Still in development:** the Console screens for Flows and Cases. Status
+> per item is in [ROADMAP.md](ROADMAP.md). Where this page disagrees with the binary, trust the binary and
+> `ROADMAP.md`.
 
 ## Who it is for
 
@@ -164,13 +164,15 @@ flowchart LR
 1. **Input.** The channel delivers the message. It is stored in the `inbox` under a unique channel + external
    id key, so duplicates are dropped. If the org lives on another instance, the request is forwarded.
 2. **Per-conversation queue.** One actor per conversation, one turn at a time.
-3. **Grouping.** A short wait to merge messages sent in sequence.
+3. **Grouping.** The turn starts when the message arrives and answers the unanswered tail — every
+   consecutive customer message still without a reply — in one reply. The optional `[turn] inbound_quiet_ms`
+   (default `0`, off) waits for a burst of messages to end before dispatching it.
 4. **In parallel:** one Jev call with the questions of every enabled gate, and the knowledge-base and product
    search. If G1 says transfer, the turn ends without calling the model.
 5. **Agent loop.** A prompt with a stable prefix (to benefit from provider-side caching) and a volatile block
-   after it. Streaming model with the enabled tools: `consultar_base`, `buscar_produto`, `send_file`,
-   quote cart and the flow tools. File text and retrieved passages enter marked as **data**, never as
-   instructions.
+   after it. Streaming model with the enabled tools: knowledge-base search (`consultar_base`), product search
+   (`buscar_produto`), file sending (`enviar_arquivo`), quote cart and the flow tools. File text and retrieved
+   passages enter marked as **data**, never as instructions.
 6. **Output.** The reply goes to the `outbox`, idempotent per turn and sequence, and the channel sends it.
 7. **Record.** The turn stores Jev decisions, retrieved passages, tools, timings and tokens.
 
@@ -180,40 +182,41 @@ Design priorities, in order: deliver the message as fast as possible; use little
 
 ## Quick start
 
-You will build the project, create an org with an agent, and chat with it from the terminal and the Console.
+You will build the project, check that it runs without a model key, connect a model, create an org with an
+agent, and chat with it from the terminal and the Console.
 
 **Desktop app.** Install the POP Harness desktop app for Linux x64, macOS arm64 or Windows x64 and choose **Use this computer as the server** to run a local server without a terminal, or connect to an existing server: see the [desktop install guide](docs/getting-started/desktop.md) and the [desktop app guide](docs/guides/desktop-app.md).
 
 ### Requirements
 
-- Linux (x86_64 or ARM64) with a C compiler (`gcc` or `clang`): SQLite and TLS compile C code.
+- Linux (x86_64 or ARM64) with a C compiler (`gcc` or `clang`): SQLite and TLS compile C code. The release
+  build takes several minutes — about 13 minutes measured on a loaded 12-core machine.
 - [Rust](https://rustup.rs). The version (`1.100.0`) is pinned in [`rust-toolchain.toml`](rust-toolchain.toml)
   and `rustup` installs it for you.
-- For the Console: Node 22.18 or newer and [pnpm](https://pnpm.io). Without them the server starts with a
-  minimal placeholder page instead of the Console.
+- For the Console: Node 22.18 or newer and [pnpm](https://pnpm.io). Node 22 ships `corepack`: run
+  `corepack enable` to put `pnpm` on your `PATH`; if the global shims are not writable, prefix the commands
+  with `corepack pnpm` (for example `corepack pnpm install`), or install pnpm with `npm install -g pnpm`.
+  Without the Console bundle the server starts with a minimal placeholder page instead of the Console.
 - A language-model endpoint compatible with the OpenAI chat API, with streaming and tool calls. Without it
   everything starts and the Console works, but the agent cannot answer.
 
 ### 1. Build
 
+The Console must be built **before** `cargo build` so its bundle (`console/dist`) is embedded in the binary.
+Rebuilding the Console means rebuilding the binary.
+
 ```bash
 git clone https://github.com/vallewillian-source/pop-harness.git
 cd pop-harness
+(cd console && pnpm install && pnpm build)   # build the Console first
 cargo build --release --workspace
 ```
 
-This produces `target/release/poph` and `target/release/poph-extractor`. Keep both in the same folder: the
+It produces `target/release/poph` and `target/release/poph-extractor`. Keep both in the same folder: the
 second one reads PDF and Office files in an isolated process. In the commands below `poph` means
 `target/release/poph`: copy both into a folder on your `PATH` or use the full path.
 
-To embed the Console in the binary, build the bundle first:
-
-```bash
-(cd console && pnpm install && pnpm build)
-cargo build --release --workspace
-```
-
-### 2. Configure
+### 2. Check it runs (about 2 minutes, no model key)
 
 Create a minimal `poph.toml`:
 
@@ -223,23 +226,91 @@ port = 7480
 
 [data]
 directory = "data"
-
-[llm]
-url_base = "http://127.0.0.1:8045/v1"   # your OpenAI-compatible endpoint
-model    = "gemini-3.8-flash-tiered"    # the model it serves
 ```
 
-Secrets live only in the environment:
+Port 7480 may already be taken, for example by the desktop app's local server, which picks a port in
+7480–7499; if so, change `[server] port` here and in the URLs below.
+
+The encryption key lives only in the environment:
 
 ```bash
 export POPH_CIPHER_KEY="$(head -c 32 /dev/urandom | base64)"   # keep it: it encrypts stored secrets
-export ANTIGRAVITY_API_KEY='<the key for your model endpoint>'
 ```
+
+Run the checks and create the databases:
+
+```bash
+poph --config poph.toml doctor          # checks config, data folder, databases and variables
+poph --config poph.toml migrate         # creates harness.db and rag.db; safe to repeat
+```
+
+At this point the only expected error in `poph doctor` is the model-key line; it disappears once the model
+endpoint is configured in [Connect a model](#3-connect-a-model). The database lines are warnings until
+`poph migrate` creates the files.
+
+Create the global admin token:
+
+```bash
+poph --config poph.toml token global --label console
+```
+
+The token value is shown **once**; keep it. The command also prints an `[admin]` block with its hash: paste
+that block into `poph.toml`, because the configuration stores only the hash.
+
+Start the server and check it answers:
+
+```bash
+poph --config poph.toml serve
+```
+
+In another terminal:
+
+```bash
+curl -fsS http://127.0.0.1:7480/healthz
+```
+
+It answers `{"status":"ok",...}`. Open `http://127.0.0.1:7480/` and sign in with the token value printed by
+`poph token global`.
+
+### 3. Connect a model
+
+Add the `[llm]` block to `poph.toml`:
+
+```toml
+[llm]
+provider = "openai_compativel"
+url_base = "https://api.openai.com/v1"   # any OpenAI-compatible endpoint with streaming and tool calls
+model    = "<your-model>"
+key_env  = "LLM_API_KEY"                 # name of the variable that holds the key
+```
+
+Put the key in the environment:
+
+```bash
+export LLM_API_KEY='<the key for your model endpoint>'
+```
+
+The endpoint must speak the OpenAI chat API with streaming and tool calls. Local alternatives: Ollama at
+`url_base = "http://127.0.0.1:11434/v1"` with a pulled model and any non-empty `LLM_API_KEY`, or LM Studio at
+`url_base = "http://127.0.0.1:1234/v1"`. Existing installations whose environment provides
+`ANTIGRAVITY_API_KEY` keep it by setting `key_env = "ANTIGRAVITY_API_KEY"` in `[llm]`.
+
+Restart `poph serve` after changing `poph.toml` or the environment. Then install the embedding model:
+
+```bash
+poph --config poph.toml model install   # downloads the embedding model (needs internet)
+```
+
+The model is about 118 MB, its checksum is verified on download, and it takes about 45 seconds on a normal
+connection. Without the embedding model the server starts and warns you, but `consultar_base` and
+`buscar_produto` stay off.
+
+Secrets live only in the environment:
 
 | Variable | Purpose | Required |
 |---|---|---|
 | `POPH_CIPHER_KEY` | encryption key for stored secrets | always |
-| `ANTIGRAVITY_API_KEY` | key for the model endpoint | always |
+| the variable named by `llm.key_env` (`LLM_API_KEY` in the examples) | key for the model endpoint | for the agent to answer |
 | `TYPESAFE_API_KEY` | Jev | only with the Jev on |
 | `EVOLUTION_API_KEY` | WhatsApp through EvolutionAPI | only with an `[evolution]` section |
 | `POPH_CLUSTER_SECRET` | signing between instances | only with instances declared in `cluster.toml` |
@@ -260,18 +331,7 @@ In external mode the organization comes from the token claim and must match the 
 one of four levels: `read`, `write`, `admin` or `platform`. The keys, the accepted claims, the errors `401` and
 `403` and the audit actor are in [`docs/reference/api.md`](docs/reference/api.md#authentication).
 
-### 3. Check the environment and prepare the databases
-
-```bash
-poph --config poph.toml doctor          # checks config, data folder, databases and variables
-poph --config poph.toml migrate         # creates harness.db and rag.db; safe to repeat
-poph --config poph.toml model install   # downloads the embedding model (needs internet)
-```
-
-Without the embedding model the server starts and warns you, but `consultar_base` and `buscar_produto` stay
-off. The model is about 118 MB and its checksum is verified on download.
-
-### 4. Create the first org, agent and token
+### 4. Create the first org and agent
 
 ```bash
 cat > prompt.md <<'EOF'
@@ -283,14 +343,12 @@ ask the team to confirm.
 EOF
 
 poph --config poph.toml org create --name "Example Clinic" --slug clinica-exemplo --offline
-poph --config poph.toml --org clinica-exemplo department create --name "Atendimento" --offline
+poph --config poph.toml --org clinica-exemplo department create --name "Support" --offline
 poph --config poph.toml --org clinica-exemplo agent create --name "Bia" --offline
 poph --config poph.toml --org clinica-exemplo instructions create bia --markdown-file prompt.md --offline
-poph --config poph.toml token global --label console
 ```
 
-The token value is shown **once**. `token global` also prints an `[admin]` block with its hash: paste it into
-`poph.toml`, because the configuration only stores the hash.
+A department is the handoff target: when a conversation is transferred to a person, it goes to a department.
 
 ### 5. Chat
 
@@ -299,8 +357,9 @@ poph --config poph.toml --org clinica-exemplo chat bia      # from the terminal,
 poph --config poph.toml serve                                # API + Console at http://127.0.0.1:7480
 ```
 
-Open `http://127.0.0.1:7480/`, sign in with the token and use the agent's **Chat de teste** tab. From the
-terminal or the Console, the conversation works without WhatsApp.
+Restart `poph serve` if it is still running from the smoke check. Open `http://127.0.0.1:7480/`, sign in with
+the token and use the agent's **Test chat** tab. From the terminal or the Console, the conversation works
+without WhatsApp.
 
 <p align="center">
   <img src="docs/images/console/console-model-and-jev.png" alt="POP Harness Console: an agent's Model and Jev tab" width="880">
@@ -308,6 +367,30 @@ terminal or the Console, the conversation works without WhatsApp.
 
 To connect a WhatsApp number, add an `[evolution]` section (and `EVOLUTION_API_KEY`) and pair by QR code in
 the agent's **Integrations** tab: [`docs/guides/whatsapp-evolution.md`](docs/guides/whatsapp-evolution.md).
+
+### The final `poph.toml`
+
+After the steps above, the configuration looks like this (replace the hash with the one `poph token global`
+printed):
+
+```toml
+[server]
+port = 7480
+
+[data]
+directory = "data"
+
+[llm]
+provider = "openai_compativel"
+url_base = "https://api.openai.com/v1"
+model    = "<your-model>"
+key_env  = "LLM_API_KEY"
+
+[admin]
+global_tokens = [
+  { label = "console", hash = "<hash printed by poph token global>" },
+]
+```
 
 ## The Console
 
@@ -522,10 +605,10 @@ complete reply at ~6.9 s), not by Harness. Method, caveats and how to repeat: [`
 
 Check this list before going to production. It is maintained together with the code.
 
-- **Language model.** The model client sits behind an interface (`LlmProvider`), but the only bundled
-  provider speaks the OpenAI chat dialect (`/chat/completions`, SSE, tools, images) and was exercised only
-  against one specific gateway. The provider identifier in the configuration is still `antigravity2api`.
-  Other compatible endpoints have **not been tested**.
+- **Language model.** The model client sits behind an interface (`LlmProvider`), and the bundled provider
+  speaks the OpenAI chat dialect (`/chat/completions`, SSE, tools, images). The provider identifier is
+  `openai_compativel` (`antigravity2api` is accepted as a legacy name). Other compatible endpoints are
+  expected to work, but only the fake server and one gateway were exercised.
 - **Jev.** It is a third-party service. Without it Harness runs each gate's default behavior, just without
   the fast decisions. G1 (transfer) ships off until a new measurement round.
 - **WhatsApp with a real number.** The channel was proven against a fake EvolutionAPI in an isolated
@@ -540,9 +623,6 @@ Check this list before going to production. It is maintained together with the c
 - **No end-user login in the Console.** It signs in with the admin token; there is no per-person login, no
   roles and no per-token rate limit.
 - **Linux only.** We have not tested macOS or Windows.
-- **Console outside the POP Atende monorepo.** The Console depends on the `@sofacoding/sofa-ui` package, which
-  has not been published yet. Without it, `cargo build` and `poph serve` work and show a minimal page, but the
-  full Console bundle does not build from this repository.
 
 ## Code architecture
 

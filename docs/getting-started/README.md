@@ -15,9 +15,10 @@ local and remote servers, troubleshooting and uninstall.
 
 ## 2. Run the quick start from the terminal
 
-Follow the [Quick start](../../README.md#quick-start) in the root README. You will build the binary, write a
-minimal `poph.toml`, set the secret variables in the environment only, create the first org and agent, and
-chat with the agent from the terminal.
+Follow the [Quick start](../../README.md#quick-start) in the root README. You will build the binary and the
+Console, write a minimal `poph.toml` with the secret variables in the environment only, check that the
+server runs without a model key, connect a model endpoint, create the first org and agent, and chat with the
+agent from the terminal.
 
 Two things from that page matter for everything after it:
 

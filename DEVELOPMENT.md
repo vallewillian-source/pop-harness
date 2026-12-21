@@ -41,9 +41,6 @@ The Console (`console/`, React, TypeScript and Vite) is embedded in the binary: 
 reads `console/dist` if it exists. Without the bundle, the server still builds and serves a minimal page
 explaining how to generate it, so `cargo build` never depends on `pnpm`.
 
-> **Known limitation:** the Console imports the `@sofacoding/sofa-ui` package from a local path outside
-> this repository, so a clean clone cannot build the bundle yet. See [`ROADMAP.md`](ROADMAP.md).
-
 ```bash
 cd console
 pnpm install          # needs network
@@ -55,8 +52,7 @@ cargo build --workspace
 The Console steps of `scripts/ci.sh` — the bundle, the API client check and the component tests — declare
 themselves skipped when `console/node_modules` does not exist, so the local CI of a clean clone still runs
 offline; `pnpm install` is the only step that needs network and it is manual on purpose. Dependabot does not
-watch `console/` for the same reason: the package comes from a local path and there is no published lockfile.
-Add the npm ecosystem to `.github/dependabot.yml` once `@sofacoding/sofa-ui` is on npm.
+watch `console/` yet.
 
 To develop with auto-reload, start the server on the default port (7480) and run `pnpm dev` in `console/`:
 Vite opens at `http://localhost:5199` and forwards the API to 7480. If the server uses another port, adjust

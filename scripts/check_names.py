@@ -199,6 +199,7 @@ MANUAL_ENTRIES = (
     ("name", "fluxo_abandonar", "tool name published to the model"),
     ("name", "atendimento_encerrar", "tool name published to the model"),
     ("name", "liberar_credito", "tool name published to the model"),
+    ("name", "enviar_arquivo", "tool name published to the model"),
     ("name", "termo", "tool argument published to the model"),
     ("name", "limite", "tool argument published to the model"),
     ("name", "mensagem", "SSE event name of the test chat"),
