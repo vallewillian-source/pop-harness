@@ -21,7 +21,7 @@ pub const VAR_CLUSTER_SECRET: &str = "POPH_CLUSTER_SECRET";
 
 pub const VAR_CIPHER: &str = "POPH_CIPHER_KEY";
 
-pub const VAR_ANTIGRAVITY: &str = "ANTIGRAVITY_API_KEY";
+pub const VAR_LLM_KEY_DEFAULT: &str = "LLM_API_KEY";
 
 pub const VAR_TYPESAFE: &str = "TYPESAFE_API_KEY";
 
@@ -427,7 +427,7 @@ mod tests {
     #[test]
     fn environment_overrides_file_and_file_overrides_defaults() {
         let path = file(
-            "[server]\nport = 2000\n\n[log]\nlevel = \"debug\"\n\n[llm]\nmodel = \"model-from-file\"\n",
+            "[server]\nport = 2000\n\n[log]\nlevel = \"debug\"\n\n[llm]\nurl_base = \"https://api.example.test/v1\"\nmodel = \"model-from-file\"\n",
         );
         let environment = env(&[("POPH_SERVER_PORT", "3000")]);
         let cfg = load(Some(&path), &environment).expect("carrega");
@@ -525,14 +525,70 @@ mod tests {
     #[test]
     fn omitted_llm_fields_use_defaults() {
         let path = file(
-            "[llm]\nprovider = \"openai_compativel\"\nurl_base = \"https://api.example.test/v1\"\n",
+            "[llm]\nprovider = \"openai_compativel\"\nurl_base = \"https://api.example.test/v1\"\nmodel = \"example-model\"\n",
         );
         let cfg = load(Some(&path), &Environment::new()).expect("carrega");
         assert_eq!(cfg.llm.provider, "openai_compativel");
-        assert_eq!(cfg.llm.api_key_env, VAR_ANTIGRAVITY);
+        assert_eq!(cfg.llm.api_key_env, VAR_LLM_KEY_DEFAULT);
         assert!(cfg.llm.refuse_model_turn);
         let key = llm_key(&env(&[("OTHER_KEY", "test-value")]), &cfg.llm.api_key_env);
         assert!(key.is_none(), "the key comes from the configured name");
+    }
+
+    #[test]
+    fn explicit_llm_blocks_keep_every_file_value() {
+        let cases = [
+            (
+                "openrouter",
+                "[llm]\nprovider = \"openai_compativel\"\nurl_base = \"https://openrouter.ai/api/v1\"\nkey_env = \"OPENROUTER_API_KEY\"\nmodel = \"example/model-1\"\n",
+                poph_types::LlmConfig {
+                    provider: "openai_compativel".to_owned(),
+                    url_base: "https://openrouter.ai/api/v1".to_owned(),
+                    api_key_env: "OPENROUTER_API_KEY".to_owned(),
+                    model: "example/model-1".to_owned(),
+                    ..poph_types::LlmConfig::default()
+                },
+            ),
+            (
+                "desktop",
+                "[llm]\nprovider = \"openai_compativel\"\nurl_base = \"https://llm.example.test/v1\"\nkey_env = \"POPH_DESKTOP_LLM_KEY\"\nmodel = \"example-desktop-model\"\n",
+                poph_types::LlmConfig {
+                    provider: "openai_compativel".to_owned(),
+                    url_base: "https://llm.example.test/v1".to_owned(),
+                    api_key_env: "POPH_DESKTOP_LLM_KEY".to_owned(),
+                    model: "example-desktop-model".to_owned(),
+                    ..poph_types::LlmConfig::default()
+                },
+            ),
+            (
+                "legacy",
+                "[llm]\nprovider = \"antigravity2api\"\nurl_base = \"http://127.0.0.1:8045/v1\"\nkey_env = \"ANTIGRAVITY_API_KEY\"\nmodel = \"example-model\"\n",
+                poph_types::LlmConfig {
+                    provider: "antigravity2api".to_owned(),
+                    url_base: "http://127.0.0.1:8045/v1".to_owned(),
+                    api_key_env: "ANTIGRAVITY_API_KEY".to_owned(),
+                    model: "example-model".to_owned(),
+                    ..poph_types::LlmConfig::default()
+                },
+            ),
+        ];
+        for (label, content, expected) in cases {
+            let path = file(content);
+            let cfg = load(Some(&path), &Environment::new())
+                .unwrap_or_else(|error| panic!("{label}: {error}"));
+            assert_eq!(cfg.llm, expected, "{label}");
+        }
+    }
+
+    #[test]
+    fn file_without_llm_uses_unconfigured_defaults() {
+        let path = file("[server]\nport = 7490\n");
+        let cfg = load(Some(&path), &Environment::new()).expect("carrega");
+        assert_eq!(cfg.llm.provider, "openai_compativel");
+        assert_eq!(cfg.llm.url_base, "");
+        assert_eq!(cfg.llm.api_key_env, "LLM_API_KEY");
+        assert_eq!(cfg.llm.model, "");
+        assert!(!cfg.llm.endpoint_configured());
     }
 
     #[test]
@@ -709,13 +765,16 @@ mod tests {
 
     #[test]
     fn llm_key_uses_configured_variable_name() {
-        let environment = env(&[(VAR_ANTIGRAVITY, "default-key"), ("MY_LLM_KEY", "own-key")]);
-        let default_path = llm_key(&environment, VAR_ANTIGRAVITY).expect("default key");
+        let environment = env(&[
+            (VAR_LLM_KEY_DEFAULT, "default-key"),
+            ("MY_LLM_KEY", "own-key"),
+        ]);
+        let default_path = llm_key(&environment, VAR_LLM_KEY_DEFAULT).expect("default key");
         assert_eq!(default_path.expose(), "default-key");
         let custom_key = llm_key(&environment, "MY_LLM_KEY").expect("own key");
         assert_eq!(custom_key.expose(), "own-key");
         assert!(llm_key(&environment, "OTHER_KEY").is_none());
-        assert!(llm_key(&environment, VAR_ANTIGRAVITY).is_some_and(|c| !c.expose().is_empty()));
+        assert!(llm_key(&environment, VAR_LLM_KEY_DEFAULT).is_some_and(|c| !c.expose().is_empty()));
     }
 
     #[test]

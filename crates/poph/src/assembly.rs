@@ -10,7 +10,10 @@ use poph_agent::metrics::{MetricsFlow, MetricsMemory, MetricsTurn};
 use poph_agent::providers::{Providers, ResolvedProvider};
 use poph_agent::turn::{AdjustmentsFlow, DefaultRegistry, TurnEngine, TurnOptions, TurnProcessor};
 use poph_agent::{KnowledgeSearcher, ProductCatalog, ProductSearcher, QueryKnowledge, record_with};
-use poph_core::llm::{LlmLimiter, LlmProvider, OpenAiCompatibleClient, OpenAiCompatibleConfig};
+use poph_core::llm::{
+    LlmError, LlmLimiter, LlmProvider, LlmStream, OpenAiCompatibleClient, OpenAiCompatibleConfig,
+    Request,
+};
 use poph_flows::cache::RevisionCache;
 use poph_store::Store;
 use poph_types::{BaseMetrics, HarnessConfig, LlmConfig, Registry, Secret};
@@ -106,6 +109,23 @@ fn turn_registry(
     record_with(registry, hot, products)
 }
 
+struct UnconfiguredProvider;
+
+impl LlmProvider for UnconfiguredProvider {
+    fn stream<'a>(
+        &'a self,
+        request: Request,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<LlmStream, LlmError>> + Send + 'a>>
+    {
+        let _ = request;
+        Box::pin(async {
+            Err(LlmError::Configuration(
+                "no model endpoint configured: set url_base and model in [llm]".to_owned(),
+            ))
+        })
+    }
+}
+
 fn llm_client(
     llm: &LlmConfig,
     key: Secret,
@@ -162,12 +182,16 @@ pub fn assemble(
     environment: &config::Environment,
 ) -> Result<Assembly, String> {
     let jev_metrics = metrics.base.clone();
-    let provider = llm_client(
-        &configuration.llm,
-        keys.llm,
-        metrics.base.clone(),
-        "default",
-    )?;
+    let provider: Arc<dyn LlmProvider> = if configuration.llm.endpoint_configured() {
+        llm_client(
+            &configuration.llm,
+            keys.llm,
+            metrics.base.clone(),
+            "default",
+        )?
+    } else {
+        Arc::new(UnconfiguredProvider)
+    };
     let (providers, caps) = provider_registry(configuration, environment, metrics.base, &provider)?;
 
     let base = match crate::rag::open_knowledge_base(configuration, Arc::clone(&store)) {
@@ -412,5 +436,40 @@ mod tests {
         assert_eq!(names.len(), 5, "list without base: {names:?}");
         assert!(names.contains(&poph_agent::NAME_SEND_FILE.to_owned()));
         assert!(!names.contains(&"consultar_base".to_owned()));
+    }
+
+    #[test]
+    fn unconfigured_default_is_skipped_and_named_provider_assembles() {
+        let folder = dir("unconfigured-default");
+        let store = store(&folder);
+        let mut config = HarnessConfig::default();
+        config.data.directory = folder.join("data");
+        config.providers.insert(
+            "strong".to_owned(),
+            poph_types::ProviderConfig {
+                url_base: Some("https://api.example.test/v1".to_owned()),
+                api_key_env: Some("STRONG_LLM_KEY".to_owned()),
+                model: Some("strong-model".to_owned()),
+                ..poph_types::ProviderConfig::default()
+            },
+        );
+        config.validate().expect("valid configuration");
+        let environment = crate::config::Environment::from([(
+            "STRONG_LLM_KEY".to_owned(),
+            "test-value".to_owned(),
+        )]);
+        let metrics = Metrics::own(BaseMetrics::register(&Registry::new()).expect("base metrics"));
+        assemble(
+            &config,
+            store,
+            Keys {
+                llm: Secret::new(String::new()),
+                jev: None,
+            },
+            metrics,
+            ProcessFlows::default(),
+            &environment,
+        )
+        .expect("assembles with the unconfigured default");
     }
 }

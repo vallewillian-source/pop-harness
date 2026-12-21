@@ -40,6 +40,17 @@ change; it is always marked **Breaking** in the notes.
 
 ### Changed
 
+- **Engine LLM defaults are neutral.** `[llm]` now defaults to `provider = "openai_compativel"`,
+  `key_env = "LLM_API_KEY"`, and empty `url_base` and `model`. Without both `url_base` and `model` the
+  instance is unconfigured and runs without a model endpoint: `poph doctor` shows a warning naming
+  `[llm] url_base` and `model`, `poph serve` keeps the turn off, `poph chat` refuses with a message naming
+  both keys, and the capabilities route reports `llm.configured = false` and an empty `default_model`.
+  Configurations that set `[llm]` explicitly keep every value they already have, and `antigravity2api`
+  stays accepted as a legacy provider name. A configuration without `[llm]` url_base and model must set
+  both in `[llm]` to enable the agent; an installation that relied on the old implicit defaults with
+  `ANTIGRAVITY_API_KEY` must set `[llm]` explicitly, including `key_env = "ANTIGRAVITY_API_KEY"` when it
+  keeps that variable, because the old implicit `http://127.0.0.1:8045/v1` and
+  `gemini-3.8-flash-tiered` defaults are gone.
 - Removed the `grouping_window_ms` agent setting; the turn no longer waits.
 - **The turn starts on arrival, without the grouping wait.** The engine no longer pauses before answering a customer
   message. It groups every inbound message that is already stored without a reply into a single reply, and a message

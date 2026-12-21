@@ -18,11 +18,11 @@ simultaneous_turns_per_org = 50
 rate_per_org_per_minute = 600
 
 [llm]
-provider = "antigravity2api"
-url_base = "http://127.0.0.1:8045/v1"
-key_env = "ANTIGRAVITY_API_KEY"
+provider = "openai_compativel"
+url_base = ""
+key_env = "LLM_API_KEY"
 model_turn_refusal = true
-model = "gemini-3.8-flash-tiered"
+model = ""
 timeout_seconds = 150
 retries = 2
 simultaneous = 32

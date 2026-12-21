@@ -47,11 +47,11 @@ Each error says where it came from (the file or the variable) and which key is i
 | `limits.simultaneous_turns` | `200` | 1 to 10000 | D-07 |
 | `limits.simultaneous_turns_per_org` | `50` | 1 up to the total | **proposal** |
 | `limits.rate_per_org_per_minute` | `600` | 1 to 100000 | **proposal** |
-| `llm.provider` | `antigravity2api` | `openai_compativel` or `antigravity2api` (same client) | PRD §8.4 |
-| `llm.url_base` | `http://127.0.0.1:8045/v1` | any endpoint that speaks the OpenAI protocol, http or https | POP Atende (`ANTIGRAVITY_BASE_URL`) |
-| `llm.key_env` | `ANTIGRAVITY_API_KEY` | name of the environment variable holding the key | PV-01 |
+| `llm.provider` | `openai_compativel` | `openai_compativel` or `antigravity2api` (legacy name, same client) | PRD §8.4 |
+| `llm.url_base` | empty | any endpoint that speaks the OpenAI protocol, http or https; empty together with `llm.model` leaves the instance unconfigured | proposal |
+| `llm.key_env` | `LLM_API_KEY` | name of the environment variable holding the key | PV-01 |
 | `llm.model_turn_refusal` | `true` | refuse a request ending on a model turn (the gateway answers HTTP 400) | PV-01 |
-| `llm.model` | `gemini-3.8-flash-tiered` | non-empty | PRD D6 |
+| `llm.model` | empty | non-empty when `llm.url_base` is set; empty together with `llm.url_base` leaves the instance unconfigured | PRD D6 |
 | `llm.timeout_seconds` | `150` | 1 to 600 | POP Atende (`ANTIGRAVITY_TIMEOUT_SECONDS`) |
 | `llm.retries` | `2` | 0 to 5, only on transient errors | POP Atende (`LLM_RATE_LIMIT_RETRIES`) |
 | `llm.simultaneous` | `32` | 1 to 1000 | **proposal** |

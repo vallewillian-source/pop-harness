@@ -244,9 +244,9 @@ poph --config poph.toml doctor          # checks config, data folder, databases 
 poph --config poph.toml migrate         # creates harness.db and rag.db; safe to repeat
 ```
 
-At this point the only expected error in `poph doctor` is the model-key line; it disappears once the model
-endpoint is configured in [Connect a model](#3-connect-a-model). The database lines are warnings until
-`poph migrate` creates the files.
+At this point `poph doctor` reports no errors: the `llm` line is a warning that the model endpoint is not
+configured, and it becomes `ok` once the endpoint and key are configured in
+[Connect a model](#3-connect-a-model). The database lines are warnings until `poph migrate` creates the files.
 
 Create the global admin token:
 

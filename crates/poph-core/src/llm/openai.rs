@@ -40,7 +40,7 @@ impl OpenAiCompatibleConfig {
     pub fn from_config(llm: &LlmConfig, key: Secret) -> Result<Self, LlmError> {
         if !poph_types::llm_provider_accepted(&llm.provider) {
             return Err(LlmError::Configuration(format!(
-                "provider {} not supported; use {OPENAI_COMPATIBLE_PROVIDER} or {ANTIGRAVITY_PROVIDER}",
+                "provider {} not supported; use {OPENAI_COMPATIBLE_PROVIDER} or {ANTIGRAVITY_PROVIDER} (legacy name)",
                 llm.provider
             )));
         }
@@ -569,9 +569,9 @@ mod tests {
         let llm = LlmConfig {
             provider: OPENAI_COMPATIBLE_PROVIDER.to_owned(),
             url_base: url.to_owned(),
-            api_key_env: "ANTIGRAVITY_API_KEY".to_owned(),
+            api_key_env: "LLM_API_KEY".to_owned(),
             refuse_model_turn: true,
-            model: "gemini-3.8-flash-tiered".to_owned(),
+            model: "example-model".to_owned(),
             timeout_seconds: 10,
             retries: 2,
             concurrent_calls: 4,
@@ -589,25 +589,33 @@ mod tests {
         assert!(
             matches!(missing_scheme, LlmError::Configuration(m) if m.contains("http:// or https://"))
         );
-        assert!(config("http://127.0.0.1:8045/v1/", "").is_err());
+        assert!(config("http://127.0.0.1:9000/v1/", "").is_err());
         let llm = LlmConfig {
             provider: "other".to_owned(),
-            url_base: "http://127.0.0.1:8045/v1".to_owned(),
-            api_key_env: "ANTIGRAVITY_API_KEY".to_owned(),
+            url_base: "http://127.0.0.1:9000/v1".to_owned(),
+            api_key_env: "LLM_API_KEY".to_owned(),
             refuse_model_turn: true,
-            model: "m".to_owned(),
+            model: "example-model".to_owned(),
             timeout_seconds: 10,
             retries: 0,
             concurrent_calls: 1,
             temperature: 0.0,
             max_output_tokens: 1,
         };
-        assert!(OpenAiCompatibleConfig::from_config(&llm, Secret::new("k".into())).is_err());
+        let error = OpenAiCompatibleConfig::from_config(&llm, Secret::new("k".into()))
+            .expect_err("unknown provider refused")
+            .to_string();
+        let compatible = error
+            .find(OPENAI_COMPATIBLE_PROVIDER)
+            .expect("compatible listed");
+        let legacy = error.find(ANTIGRAVITY_PROVIDER).expect("legacy listed");
+        assert!(compatible < legacy, "{error}");
+        assert!(error.contains("legacy name"), "{error}");
     }
 
     #[test]
     fn builds_body_with_image_tool_and_requested_model() {
-        let cfg = config("http://127.0.0.1:8045/v1", "test-secret").expect("config");
+        let cfg = config("http://127.0.0.1:9000/v1", "test-secret").expect("config");
         let mut request = Request::new(
             OrgId::generate(),
             vec![

@@ -125,7 +125,7 @@ chmod 600 "$DIR/attendant.password" "$DIR/attendant.user"
 cat > "$DIR/environment.sh" <<ENV
 export POPH_CONFIG="$DIR/poph.toml"
 export POPH_CIPHER_KEY="$CIPHER_KEY"
-export ANTIGRAVITY_API_KEY="fake-llm-key"
+export LLM_API_KEY="fake-llm-key"
 export EVOLUTION_API_KEY="fake-evolution-key"
 export POPH_EVO_SECRET_ACCEPTANCE="$WEBHOOK_SECRET"
 export POPH_MATRIX_AS_TOKEN="$AS_TOKEN"
@@ -148,8 +148,9 @@ server.port = $SERVE_PORT
 data.directory = "$DIR/data"
 log.level = "info"
 log.format = "readable"
-llm.provider = "antigravity2api"
+llm.provider = "openai_compativel"
 llm.url_base = "http://127.0.0.1:$LLM_PORT/v1"
+llm.key_env = "LLM_API_KEY"
 llm.model = "fake-model"
 llm.timeout_seconds = 30
 llm.retries = 0

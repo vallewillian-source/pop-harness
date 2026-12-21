@@ -404,7 +404,7 @@ fn run_doctor(
     let key_name = loaded
         .as_ref()
         .map(|config| config.llm.api_key_env.clone())
-        .unwrap_or_else(|_| config::VAR_ANTIGRAVITY.to_owned());
+        .unwrap_or_else(|_| config::VAR_LLM_KEY_DEFAULT.to_owned());
     let llm_key = config::llm_key(environment, &key_name);
     let agents_by_provider = loaded
         .as_ref()

@@ -29,7 +29,7 @@ fn full_environment(dir: &Path) -> Vec<(&'static str, String)> {
             dir.join("data").display().to_string(),
         ),
         ("POPH_CIPHER_KEY", CIPHER_SENTINEL.to_owned()),
-        ("ANTIGRAVITY_API_KEY", LLM_SENTINEL.to_owned()),
+        ("LLM_API_KEY", LLM_SENTINEL.to_owned()),
     ]
 }
 

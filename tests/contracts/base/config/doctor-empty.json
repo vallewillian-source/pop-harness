@@ -58,9 +58,9 @@
       "detail": "missing; set POPH_CIPHER_KEY in the environment"
     },
     {
-      "name": "variable ANTIGRAVITY_API_KEY",
-      "level": "error",
-      "detail": "missing; set ANTIGRAVITY_API_KEY in the environment"
+      "name": "llm",
+      "level": "warning",
+      "detail": "not configured: set url_base and model in [llm] · key LLM_API_KEY missing"
     }
   ]
 }

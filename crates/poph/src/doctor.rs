@@ -9,7 +9,7 @@ use serde::Serialize;
 use tracing::debug;
 
 use crate::config::{
-    self, ConfigError, Secrets, VAR_ANTIGRAVITY, VAR_CIPHER, VAR_EVOLUTION, VAR_TYPESAFE,
+    self, ConfigError, Secrets, VAR_CIPHER, VAR_EVOLUTION, VAR_LLM_KEY_DEFAULT, VAR_TYPESAFE,
 };
 
 pub const REPORT_VERSION: u32 = 1;
@@ -97,11 +97,13 @@ pub fn generate(input: Input<'_>) -> Report {
         VAR_CIPHER,
         input.secrets.cipher.is_some(),
     ));
-    let llm_key_name = match input.config {
-        Ok(config) => config.llm.api_key_env.as_str(),
-        Err(_) => VAR_ANTIGRAVITY,
-    };
-    checks.push(required_variable(llm_key_name, input.llm_key.is_some()));
+    match input.config {
+        Ok(config) => checks.push(llm_check(&config.llm, input.llm_key.is_some())),
+        Err(_) => checks.push(required_variable(
+            VAR_LLM_KEY_DEFAULT,
+            input.llm_key.is_some(),
+        )),
+    }
     if jev_enabled {
         checks.push(required_variable(
             VAR_TYPESAFE,
@@ -415,6 +417,28 @@ fn mcp_check(mcp: &poph_types::McpConfig) -> Check {
     }
 }
 
+fn llm_check(llm: &poph_types::LlmConfig, key_set: bool) -> Check {
+    let key_state = if key_set { "set" } else { "missing" };
+    if !llm.endpoint_configured() {
+        return Check {
+            name: "llm".to_owned(),
+            level: Level::Warning,
+            detail: format!(
+                "not configured: set url_base and model in [llm] · key {} {key_state}",
+                llm.api_key_env
+            ),
+        };
+    }
+    Check {
+        name: "llm".to_owned(),
+        level: if key_set { Level::Ok } else { Level::Warning },
+        detail: format!(
+            "{} · model {} · key {} {key_state}",
+            llm.url_base, llm.model, llm.api_key_env
+        ),
+    }
+}
+
 fn required_variable(name: &str, presente: bool) -> Check {
     let (level, detail) = if presente {
         (Level::Ok, "set (value not shown)".to_owned())
@@ -556,7 +580,10 @@ mod tests {
     fn full_secrets() -> Secrets {
         crate::config::secrets(&Environment::from([
             (VAR_CIPHER.to_owned(), "SEGREDO-CIFRA-XYZ-1".to_owned()),
-            (VAR_ANTIGRAVITY.to_owned(), "SEGREDO-LLM-XYZ-2".to_owned()),
+            (
+                VAR_LLM_KEY_DEFAULT.to_owned(),
+                "SEGREDO-LLM-XYZ-2".to_owned(),
+            ),
         ]))
     }
 
@@ -603,7 +630,10 @@ mod tests {
         );
         let environment = Environment::from([
             (VAR_CIPHER.to_owned(), "SEGREDO-CIFRA-XYZ-1".to_owned()),
-            (VAR_ANTIGRAVITY.to_owned(), "SEGREDO-LLM-XYZ-2".to_owned()),
+            (
+                VAR_LLM_KEY_DEFAULT.to_owned(),
+                "SEGREDO-LLM-XYZ-2".to_owned(),
+            ),
         ]);
         let agents = vec![
             ("antigravity2api".to_owned(), 1_u64),
@@ -631,7 +661,7 @@ mod tests {
             "{}",
             line.detail
         );
-        assert!(line.detail.contains(VAR_ANTIGRAVITY), "{}", line.detail);
+        assert!(line.detail.contains(VAR_LLM_KEY_DEFAULT), "{}", line.detail);
         assert!(line.detail.contains("set"), "{}", line.detail);
 
         let orphans = achar(&report, "agents provider");
@@ -729,7 +759,7 @@ mod tests {
         let folder = temp_folder("no-cipher");
         let config = config_em(&folder);
         let secrets = crate::config::secrets(&Environment::from([(
-            VAR_ANTIGRAVITY.to_owned(),
+            VAR_LLM_KEY_DEFAULT.to_owned(),
             "SEGREDO-LLM-XYZ-2".to_owned(),
         )]));
         let report = generate(Input {
@@ -759,10 +789,70 @@ mod tests {
             environment: None,
             agents_by_provider: None,
         });
-        let v = achar(&report, "variable MY_LLM_KEY");
-        assert_eq!(v.level, Level::Error);
+        let v = achar(&report, "llm");
+        assert_eq!(v.level, Level::Warning);
         assert!(v.detail.contains("MY_LLM_KEY"), "{}", v.detail);
-        assert!(!report.text().contains("variable ANTIGRAVITY_API_KEY"));
+        assert!(v.detail.contains("missing"), "{}", v.detail);
+        assert!(v.detail.contains("not configured"), "{}", v.detail);
+        assert!(!report.text().contains("variable MY_LLM_KEY"));
+        assert!(!report.has_error(), "{}", report.text());
+    }
+
+    #[test]
+    fn llm_check_shows_endpoint_model_and_key_state() {
+        let folder = temp_folder("llm-check");
+        let mut config = config_em(&folder);
+        config.llm.url_base = "https://api.example.test/v1".to_owned();
+        config.llm.model = "example-model".to_owned();
+        let with_key = generate(Input {
+            config: Ok(&config),
+            file: None,
+            secrets: &full_secrets(),
+            llm_key: Some(&llm_key_for_test()),
+            environment: None,
+            agents_by_provider: None,
+        });
+        let line = achar(&with_key, "llm");
+        assert_eq!(line.level, Level::Ok);
+        assert_eq!(
+            line.detail,
+            "https://api.example.test/v1 · model example-model · key LLM_API_KEY set"
+        );
+        assert!(!with_key.text().contains("SEGREDO-LLM-XYZ-2"));
+
+        let without_key = generate(Input {
+            config: Ok(&config),
+            file: None,
+            secrets: &full_secrets(),
+            llm_key: None,
+            environment: None,
+            agents_by_provider: None,
+        });
+        let line = achar(&without_key, "llm");
+        assert_eq!(line.level, Level::Warning);
+        assert!(line.detail.contains("missing"), "{}", line.detail);
+        assert!(!without_key.has_error(), "{}", without_key.text());
+    }
+
+    #[test]
+    fn llm_check_without_endpoint_warns_not_configured() {
+        let folder = temp_folder("llm-unconfigured");
+        let config = config_em(&folder);
+        let keys = [None, Some(llm_key_for_test())];
+        for key in &keys {
+            let report = generate(Input {
+                config: Ok(&config),
+                file: None,
+                secrets: &full_secrets(),
+                llm_key: key.as_ref(),
+                environment: None,
+                agents_by_provider: None,
+            });
+            let line = achar(&report, "llm");
+            assert_eq!(line.level, Level::Warning);
+            assert!(line.detail.contains("not configured"), "{}", line.detail);
+            assert!(!report.has_error(), "{}", report.text());
+        }
     }
 
     #[test]
@@ -1072,7 +1162,10 @@ mod tests {
         });
         let secrets = crate::config::secrets(&Environment::from([
             (VAR_CIPHER.to_owned(), "SEGREDO-CIFRA-XYZ-1".to_owned()),
-            (VAR_ANTIGRAVITY.to_owned(), "SEGREDO-LLM-XYZ-2".to_owned()),
+            (
+                VAR_LLM_KEY_DEFAULT.to_owned(),
+                "SEGREDO-LLM-XYZ-2".to_owned(),
+            ),
             (VAR_EVOLUTION.to_owned(), EVOLUTION_KEY.to_owned()),
         ]));
         let report = generate(Input {

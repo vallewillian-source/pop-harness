@@ -74,6 +74,10 @@ struct Scenario {
 
 impl Scenario {
     async fn new(label: &str, engine_kind: Engine) -> Self {
+        Self::with_llm(label, engine_kind, true).await
+    }
+
+    async fn with_llm(label: &str, engine_kind: Engine, configure_llm: bool) -> Self {
         let stamp = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map(|duration| duration.as_nanos())
@@ -88,7 +92,10 @@ impl Scenario {
         let mut config = HarnessConfig::default();
         config.data.directory = directory.join("dados");
         config.server.port = 7480;
-        config.llm.model = "deepseek/deepseek-v4.1-flash".to_owned();
+        if configure_llm {
+            config.llm.url_base = "https://api.example.test/v1".to_owned();
+            config.llm.model = "deepseek/deepseek-v4.1-flash".to_owned();
+        }
         config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "teste".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
@@ -245,6 +252,29 @@ async fn capabilities_without_engine_report_not_configured_and_require_a_token()
         body,
         json!({
             "llm": { "configured": false, "default_model": "deepseek/deepseek-v4.1-flash" },
+            "search": { "ready": false },
+            "handoff": { "native_tool": false }
+        })
+    );
+}
+
+#[tokio::test]
+async fn capabilities_of_unconfigured_instance_report_false_and_empty_default_model() {
+    let scenario = Scenario::with_llm("unconfigured", Engine::Absent, false).await;
+    let org = scenario.create_org("cap-org-unconfigured").await;
+    let (status, body) = scenario
+        .request(
+            Method::GET,
+            &format!("/admin/v1/orgs/{org}/capabilities"),
+            TOKEN_GLOBAL,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body,
+        json!({
+            "llm": { "configured": false, "default_model": "" },
             "search": { "ready": false },
             "handoff": { "native_tool": false }
         })

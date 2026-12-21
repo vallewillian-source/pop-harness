@@ -61,6 +61,9 @@ fn run_chat(
     let file = config::resolve_file(flag.as_deref(), environment, &folder);
     let configuration =
         config::load(file.as_deref(), environment).map_err(|error| format!("{error}"))?;
+    if !configuration.llm.endpoint_configured() {
+        return Err("no model endpoint configured: set url_base and model in [llm]".to_owned());
+    }
     let store = Arc::new(
         Store::open(&configuration)
             .map_err(|error| format!("could not open the database: {error}"))?,
