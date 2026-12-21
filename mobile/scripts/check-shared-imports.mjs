@@ -1,0 +1,177 @@
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+const mobileRoot = path.resolve(scriptDir, "..");
+const repoRoot = path.resolve(mobileRoot, "..");
+const consoleSrc = path.join(repoRoot, "console", "src");
+
+const ALLOWED = new Set(["console/src/components/inbox/message/remarkChatDialect.ts"]);
+
+const FORBIDDEN_SPECIFIERS = ["react-dom", "react-router-dom", "@sofacoding/sofa-ui"];
+const GLOBAL_PATTERN = /\b(?:window|document|navigator)\s*[.\[]|\b(?:localStorage|sessionStorage)\b|\bimport\s*\.\s*meta\b/;
+const CODE_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs", ".cts", ".cjs"];
+const RESOLVE_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs", ".cts", ".cjs", ".json"];
+
+const failures = [];
+
+function toRepoPath(filePath) {
+    return path.relative(repoRoot, filePath).split(path.sep).join("/");
+}
+
+function isForbiddenSpecifier(specifier) {
+    if (specifier.endsWith(".css")) {
+        return true;
+    }
+    return FORBIDDEN_SPECIFIERS.some(
+        (forbidden) => specifier === forbidden || specifier.startsWith(`${forbidden}/`),
+    );
+}
+
+function walkFiles(dir, out) {
+    for (const entry of readdirSync(dir)) {
+        if (entry === "node_modules" || entry.startsWith(".")) {
+            continue;
+        }
+        const full = path.join(dir, entry);
+        const stat = statSync(full);
+        if (stat.isDirectory()) {
+            walkFiles(full, out);
+        } else if (CODE_EXTENSIONS.includes(path.extname(entry))) {
+            out.push(full);
+        }
+    }
+    return out;
+}
+
+function readImports(filePath) {
+    const text = readFileSync(filePath, "utf8");
+    const lines = text.split("\n");
+    const found = [];
+    lines.forEach((line, index) => {
+        if (/^\s*import\s+type\b/.test(line) || /^\s*export\s+type\b/.test(line)) {
+            return;
+        }
+        const pattern = /(?:\bfrom\s*|\brequire\s*\(\s*|\bimport\s*\(\s*|\bimport\s+)["']([^"']+)["']/g;
+        let match = pattern.exec(line);
+        while (match !== null) {
+            found.push({ specifier: match[1], line: index + 1 });
+            match = pattern.exec(line);
+        }
+    });
+    return { text, imports: found };
+}
+
+function resolveCandidate(base) {
+    if (existsSync(base) && statSync(base).isFile()) {
+        return base;
+    }
+    for (const ext of RESOLVE_EXTENSIONS) {
+        if (existsSync(`${base}${ext}`)) {
+            return `${base}${ext}`;
+        }
+    }
+    for (const ext of RESOLVE_EXTENSIONS) {
+        const indexFile = path.join(base, `index${ext}`);
+        if (existsSync(indexFile)) {
+            return indexFile;
+        }
+    }
+    return null;
+}
+
+function resolveConsoleFile(specifier, fromFile) {
+    let base = null;
+    if (specifier.startsWith("@console/")) {
+        base = path.join(consoleSrc, specifier.slice("@console/".length));
+    } else if (specifier.startsWith(".")) {
+        base = path.resolve(path.dirname(fromFile), specifier);
+    } else {
+        return null;
+    }
+    if (base !== consoleSrc && !base.startsWith(`${consoleSrc}${path.sep}`)) {
+        return null;
+    }
+    return resolveCandidate(base);
+}
+
+function isPlatformFile(repoPath) {
+    return repoPath.startsWith("console/src/platform/");
+}
+
+function checkFileContent(filePath) {
+    const repoPath = toRepoPath(filePath);
+    const { text, imports } = readImports(filePath);
+    for (const entry of imports) {
+        if (isForbiddenSpecifier(entry.specifier)) {
+            failures.push(`${repoPath}:${entry.line} forbidden import "${entry.specifier}"`);
+        }
+    }
+    if (!isPlatformFile(repoPath) && GLOBAL_PATTERN.test(text)) {
+        const match = GLOBAL_PATTERN.exec(text);
+        failures.push(`${repoPath} browser global "${match[0]}" outside console/src/platform/`);
+    }
+    return imports;
+}
+
+const mobileFiles = [
+    ...walkFiles(path.join(mobileRoot, "app"), []),
+    ...walkFiles(path.join(mobileRoot, "src"), []),
+];
+
+const queue = [];
+const queued = new Set();
+
+function enqueueConsole(filePath) {
+    const repoPath = toRepoPath(filePath);
+    if (!ALLOWED.has(repoPath)) {
+        failures.push(`${repoPath} shared console file is not in the allow-list`);
+        return;
+    }
+    if (!queued.has(repoPath)) {
+        queued.add(repoPath);
+        queue.push(filePath);
+    }
+}
+
+for (const filePath of mobileFiles) {
+    const imports = checkFileContent(filePath);
+    for (const entry of imports) {
+        const resolved = resolveConsoleFile(entry.specifier, filePath);
+        if (resolved !== null) {
+            enqueueConsole(resolved);
+        } else if (entry.specifier.startsWith("@console/") || entry.specifier.startsWith(".")) {
+            const base = entry.specifier.startsWith("@console/")
+                ? path.join(consoleSrc, entry.specifier.slice("@console/".length))
+                : path.resolve(path.dirname(filePath), entry.specifier);
+            if (base.startsWith(consoleSrc)) {
+                failures.push(`${toRepoPath(filePath)}:${entry.line} unresolvable shared import "${entry.specifier}"`);
+            }
+        }
+    }
+}
+
+while (queue.length > 0) {
+    const filePath = queue.shift();
+    const imports = checkFileContent(filePath);
+    for (const entry of imports) {
+        const resolved = resolveConsoleFile(entry.specifier, filePath);
+        if (resolved !== null) {
+            enqueueConsole(resolved);
+        } else if (entry.specifier.startsWith("@console/")) {
+            failures.push(`${toRepoPath(filePath)}:${entry.line} unresolvable shared import "${entry.specifier}"`);
+        }
+    }
+}
+
+if (failures.length > 0) {
+    for (const failure of failures) {
+        console.error(`FAIL ${failure}`);
+    }
+    process.exit(1);
+}
+
+console.log(
+    `OK: shared-import guard passed (${mobileFiles.length} mobile files scanned, ${queued.size} allowed console file(s) in the shared graph)`,
+);
