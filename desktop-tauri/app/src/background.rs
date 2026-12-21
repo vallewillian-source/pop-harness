@@ -13,6 +13,7 @@ use poph_desktop_tauri_core::local::paths::{
 use poph_desktop_tauri_core::local::secrets::SecretsOptions;
 use poph_desktop_tauri_core::local::types::LocalServerEnv;
 use poph_desktop_tauri_core::locale::Locale;
+use poph_desktop_tauri_core::probe::{HttpClient, HttpError, HttpResponse, ReqwestClient};
 use poph_desktop_tauri_core::product::ProductProfile;
 use poph_desktop_tauri_core::settings::{ServerKind, SettingsStore};
 use poph_desktop_tauri_core::variant::Variant;
@@ -78,6 +79,14 @@ fn open_with_xdg_open(path: &str) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+struct LocalHttpClient;
+
+impl HttpClient for LocalHttpClient {
+    fn get(&self, url: &str, timeout: std::time::Duration) -> Result<HttpResponse, HttpError> {
+        ReqwestClient::new().get(url, timeout)
+    }
+}
+
 pub fn resolve_paths(
     platform: ServerPlatform,
     home_dir: &str,
@@ -129,6 +138,7 @@ pub fn create_local_controller(
     options.secrets = SecretsOptions::new();
     options.is_packaged = is_packaged;
     options.resources_path = resources_path;
+    options.supervisor_http = Some(Arc::new(LocalHttpClient));
     options.open_path = Some(open_path);
     options.default_locale = Some(locale.as_str().to_string());
     options.on_start_at_login_change = Some(on_start_at_login_change);

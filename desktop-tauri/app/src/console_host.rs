@@ -60,6 +60,17 @@ fn local_session_rate_allows(now: std::time::Instant) -> bool {
     true
 }
 
+fn local_session_payload(
+    current_origin: Option<&str>,
+    session: Option<poph_desktop_tauri_core::local::controller::ManagedSession>,
+) -> Option<Value> {
+    let session = session?;
+    if current_origin != Some(session.origin.as_str()) {
+        return None;
+    }
+    Some(serde_json::json!({"token": session.token}))
+}
+
 #[tauri::command]
 pub async fn console_host_local_session(
     webview: tauri::Webview,
@@ -71,17 +82,62 @@ pub async fn console_host_local_session(
     let Ok(url) = webview.url() else {
         return Ok(None);
     };
-    let Some(current_origin) = origin_for_current_url(url.as_str()) else {
+    let current_origin = origin_for_current_url(url.as_str());
+    let Some(payload) =
+        local_session_payload(current_origin.as_deref(), state.local.managed_session())
+    else {
         return Ok(None);
     };
-    let Some(session) = state.local.managed_session() else {
-        return Ok(None);
-    };
-    if current_origin != session.origin {
-        return Ok(None);
-    }
     if !local_session_rate_allows(std::time::Instant::now()) {
         return Ok(None);
     }
-    Ok(Some(serde_json::json!({"token": session.token})))
+    Ok(Some(payload))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use poph_desktop_tauri_core::local::controller::ManagedSession;
+    use std::time::{Duration, Instant};
+
+    fn session() -> ManagedSession {
+        ManagedSession {
+            origin: "http://127.0.0.1:7480".to_string(),
+            token: "poph_gt_test".to_string(),
+        }
+    }
+
+    #[test]
+    fn local_session_payload_requires_the_managed_local_origin() {
+        let payload = local_session_payload(Some("http://127.0.0.1:7480"), Some(session()))
+            .expect("matching origin returns a token payload");
+        assert_eq!(payload, serde_json::json!({"token": "poph_gt_test"}));
+        assert_eq!(
+            local_session_payload(Some("http://127.0.0.1:18491"), Some(session())),
+            None
+        );
+        assert_eq!(
+            local_session_payload(Some("http://localhost:7480"), Some(session())),
+            None
+        );
+        assert_eq!(local_session_payload(None, Some(session())), None);
+        assert_eq!(
+            local_session_payload(Some("http://127.0.0.1:7480"), None),
+            None
+        );
+    }
+
+    #[test]
+    fn local_session_rate_window_allows_one_grant_per_second() {
+        let start = Instant::now();
+        assert!(local_session_rate_window_allows(None, start));
+        assert!(!local_session_rate_window_allows(
+            Some(start),
+            start + Duration::from_millis(999)
+        ));
+        assert!(local_session_rate_window_allows(
+            Some(start),
+            start + Duration::from_millis(1000)
+        ));
+    }
 }
