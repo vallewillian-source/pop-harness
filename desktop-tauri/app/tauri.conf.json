@@ -2,12 +2,24 @@
     "productName": "POP Harness (Tauri)",
     "version": "0.3.0",
     "identifier": "io.github.vallewillian-source.popharness.tauri",
-    "build": {},
+    "build": {
+        "frontendDist": "ui"
+    },
     "app": {
         "withGlobalTauri": false,
-        "windows": []
+        "windows": [],
+        "security": {
+            "csp": null
+        }
     },
     "bundle": {
-        "active": false
+        "active": true,
+        "targets": ["appimage"],
+        "icon": ["icons/32x32.png", "icons/128x128.png"],
+        "linux": {
+            "appimage": {
+                "bundleMediaFramework": true
+            }
+        }
     }
 }
