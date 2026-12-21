@@ -164,13 +164,17 @@ fi
 desktop_tauri_only=0
 if [ "${changed_count}" -gt 0 ]; then
     desktop_tauri_only=1
+    has_desktop_tauri=0
     while IFS= read -r path; do
         case "${path}" in
-            desktop-tauri/*) ;;
+            desktop-tauri/*) has_desktop_tauri=1 ;;
             Cargo.toml|.gitignore|scripts/ci-changes.sh|scripts/ci-fast.sh|scripts/ci-base.sh|scripts/affected-crates.sh|.github/workflows/ci.yml|scripts/tests/test-ci-changes.sh) ;;
             *) desktop_tauri_only=0 ;;
         esac
     done < "${changes_file}"
+    if [ "${has_desktop_tauri}" -eq 0 ]; then
+        desktop_tauri_only=0
+    fi
     if [ "${desktop_tauri_only}" -eq 1 ] && grep -qx 'Cargo.toml' "${changes_file}"; then
         cargo_hunk="$(git diff --no-color "${base}...HEAD" -- Cargo.toml | grep -E '^[+-]' | grep -vE '^(\+\+\+|---)' || true)"
         if [ -n "${cargo_hunk}" ] && printf '%s\n' "${cargo_hunk}" | grep -qvE 'exclude|desktop-tauri'; then
