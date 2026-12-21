@@ -25,6 +25,8 @@ pub struct McpToolsetJson {
     pub id: String,
     #[doc = " Whether the toolset is enabled for the organization."]
     pub enabled: bool,
+    #[doc = " Whether write tools of the toolset are enabled for the organization."]
+    pub writes: bool,
     #[doc = " Number of tools in the toolset."]
     pub tools: u32,
     #[doc = " Number of read-only tools in the toolset."]
@@ -77,6 +79,9 @@ pub struct McpToolsetInput {
     #[doc = " Whether the toolset is enabled; defaults to true."]
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
+    #[doc = " Whether write tools of the toolset are allowed; defaults to the toolset default."]
+    #[serde(default)]
+    pub writes: Option<bool>,
 }
 
 fn enabled_by_default() -> bool {
@@ -98,7 +103,11 @@ where
     Ok(raw
         .into_iter()
         .map(|item| match item {
-            Raw::Id(id) => McpToolsetInput { id, enabled: true },
+            Raw::Id(id) => McpToolsetInput {
+                id,
+                enabled: true,
+                writes: None,
+            },
             Raw::Entry(entry) => entry,
         })
         .collect())
@@ -109,7 +118,7 @@ where
 pub struct UpdateMcpSettings {
     #[doc = " Whether MCP is enabled for the organization."]
     pub enabled: bool,
-    #[doc = " Toolset entries (`{id, enabled}`) or bare toolset ids (enabled)."]
+    #[doc = " Toolset entries (`{id, enabled, writes}`) or bare toolset ids (enabled)."]
     #[serde(deserialize_with = "deserialize_toolsets")]
     #[schema(value_type = Vec<McpToolsetInput>)]
     pub toolsets: Vec<McpToolsetInput>,
@@ -154,7 +163,11 @@ fn upload_limit(state: &ServerState) -> u64 {
     mcp.min(media)
 }
 
-fn toolset_entries(catalogue: &Catalogue, enabled: &BTreeSet<Toolset>) -> Vec<McpToolsetJson> {
+fn toolset_entries(
+    catalogue: &Catalogue,
+    enabled: &BTreeSet<Toolset>,
+    writes: &BTreeSet<Toolset>,
+) -> Vec<McpToolsetJson> {
     Toolset::ALL
         .into_iter()
         .map(|toolset| {
@@ -189,6 +202,7 @@ fn toolset_entries(catalogue: &Catalogue, enabled: &BTreeSet<Toolset>) -> Vec<Mc
             McpToolsetJson {
                 id: toolset.id().to_owned(),
                 enabled: enabled.contains(&toolset),
+                writes: writes.contains(&toolset),
                 tools,
                 read_tools,
                 write_tools,
@@ -211,7 +225,7 @@ fn settings_json(
     let base = crate::mcp::auth::request_base(&state.config.mcp, headers);
     Ok(McpSettingsJson {
         enabled: view.enabled,
-        toolsets: toolset_entries(&catalogue, &view.toolsets),
+        toolsets: toolset_entries(&catalogue, &view.toolsets, &view.write_toolsets),
         external_actions: row
             .map(|row| row.external_actions.as_text().to_owned())
             .unwrap_or_else(|| ExternalActions::default().as_text().to_owned()),
@@ -266,7 +280,7 @@ pub async fn show(
     request_body = UpdateMcpSettings,
     responses(
         (status = 200, description = "MCP settings saved", body = McpSettingsJson),
-        (status = 400, description = "Invalid body, toolset id or external action policy", body = crate::error::ErrorResponse),
+        (status = 400, description = "Invalid body, toolset id, write setting or external action policy", body = crate::error::ErrorResponse),
         (status = 403, description = "Org of another token or insufficient level", body = crate::error::ErrorResponse),
         (status = 404, description = "Org not found", body = crate::error::ErrorResponse),
         (status = 409, description = "Settings changed since the read", body = crate::error::ErrorResponse)
@@ -298,6 +312,7 @@ pub async fn update(
             )
         })?;
     let mut selected = BTreeSet::new();
+    let mut writes = BTreeSet::new();
     for entry in &body.toolsets {
         let Some(toolset) = Toolset::from_id(entry.id.trim()) else {
             return Err(ApiError::validation(
@@ -305,8 +320,21 @@ pub async fn update(
                 format!("unknown toolset id `{}`", entry.id),
             ));
         };
-        if entry.enabled {
-            selected.insert(toolset);
+        if !entry.enabled {
+            if entry.writes == Some(true) {
+                return Err(ApiError::invalid(format!(
+                    "toolset `{}` cannot allow writes while it is disabled",
+                    toolset.id()
+                )));
+            }
+            continue;
+        }
+        selected.insert(toolset);
+        if entry
+            .writes
+            .unwrap_or_else(|| toolset.default_writes_enabled())
+        {
+            writes.insert(toolset);
         }
     }
     let entries: Vec<Value> = Toolset::ALL
@@ -315,6 +343,7 @@ pub async fn update(
             json!({
                 "id": toolset.id(),
                 "enabled": selected.contains(toolset),
+                "writes": writes.contains(toolset),
             })
         })
         .collect();

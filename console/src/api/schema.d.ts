@@ -3973,6 +3973,8 @@ export interface components {
             enabled?: boolean;
             /** @description Toolset id. */
             id: string;
+            /** @description Whether write tools of the toolset are allowed; defaults to the toolset default. */
+            writes?: boolean | null;
         };
         /** @description Toolset row of the MCP settings, with counts and flags from the live catalogue. */
         McpToolsetJson: {
@@ -3997,6 +3999,8 @@ export interface components {
              * @description Number of write, destructive and external tools in the toolset.
              */
             write_tools: number;
+            /** @description Whether write tools of the toolset are enabled for the organization. */
+            writes: boolean;
         };
         MessageBody: {
             idempotency_key: string;
@@ -4505,7 +4509,7 @@ export interface components {
             enabled: boolean;
             /** @description External action policy: `confirm_when_supported`, `always_confirm` or `off`. */
             external_actions: string;
-            /** @description Toolset entries (`{id, enabled}`) or bare toolset ids (enabled). */
+            /** @description Toolset entries (`{id, enabled, writes}`) or bare toolset ids (enabled). */
             toolsets: components["schemas"]["McpToolsetInput"][];
             /**
              * Format: int64
@@ -12104,7 +12108,7 @@ export interface operations {
                     "application/json": components["schemas"]["McpSettingsJson"];
                 };
             };
-            /** @description Invalid body, toolset id or external action policy */
+            /** @description Invalid body, toolset id, write setting or external action policy */
             400: {
                 headers: {
                     [name: string]: unknown;

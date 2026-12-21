@@ -26,6 +26,9 @@ export const mcp = {
     mcpToolsetsBody:
         "Choose which groups of tools AI clients can see. Changes apply on the next request after saving.",
     mcpToggleToolset: "Toggle {name}",
+    mcpAllowWrites: "Allow writes",
+    mcpToggleWrites: "Allow writes for {name}",
+    mcpWritesHint: "Enables write tools that send to customers or change data.",
     mcpToolsetCounts: "{read} read · {write} write",
     mcpFlagExternal: "Sends to customers",
     mcpFlagAiCost: "May incur model cost",

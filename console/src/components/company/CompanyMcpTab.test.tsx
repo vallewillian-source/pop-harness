@@ -46,6 +46,7 @@ const SECRET = "poph_tok_9_super_secret";
 function toolset(overrides: Partial<McpToolset> & { id: string }): McpToolset {
     return {
         enabled: true,
+        writes: false,
         flags: [],
         tools: 6,
         read_tools: 4,
@@ -64,7 +65,7 @@ function settings(overrides: Partial<McpSettings> = {}): McpSettings {
         protocol_versions: ["2026-07-28", "2025-11-25"],
         server_version: "0.5.0",
         toolsets: [
-            toolset({ id: "org", tools: 6, read_tools: 4, write_tools: 2 }),
+            toolset({ id: "org", tools: 6, read_tools: 4, write_tools: 2, writes: true }),
             toolset({
                 id: "inbox",
                 tools: 18,
@@ -116,17 +117,19 @@ function savedSettings(base: McpSettings, body: unknown, version: number): McpSe
     const update = body as {
         enabled: boolean;
         external_actions: string;
-        toolsets: { id: string; enabled: boolean }[];
+        toolsets: { id: string; enabled: boolean; writes?: boolean }[];
     };
-    const enabled = new Map(update.toolsets.map((entry) => [entry.id, entry.enabled]));
+    const saved = new Map(update.toolsets.map((entry) => [entry.id, entry]));
     return {
         ...base,
         enabled: update.enabled,
         external_actions: update.external_actions,
-        toolsets: base.toolsets.map((entry) => ({
-            ...entry,
-            enabled: enabled.get(entry.id) ?? entry.enabled,
-        })),
+        toolsets: base.toolsets.map((entry) => {
+            const next = saved.get(entry.id);
+            const enabled = next?.enabled ?? entry.enabled;
+            const writes = enabled && (next?.writes ?? entry.writes);
+            return { ...entry, enabled, writes };
+        }),
         version,
     };
 }
@@ -224,6 +227,9 @@ describe("CompanyMcpTab status", () => {
         expect(
             screen.getByRole("switch", { name: /Enable MCP for this organization/ }),
         ).toBeDisabled();
+        expect(
+            screen.getByRole("switch", { name: "Allow writes for Inbox" }),
+        ).toBeDisabled();
     });
 });
 
@@ -254,9 +260,9 @@ describe("CompanyMcpTab settings save", () => {
             enabled: true,
             external_actions: "confirm_when_supported",
             toolsets: [
-                { id: "org", enabled: true },
-                { id: "inbox", enabled: true },
-                { id: "agent_testing", enabled: false },
+                { id: "org", enabled: true, writes: true },
+                { id: "inbox", enabled: true, writes: false },
+                { id: "agent_testing", enabled: false, writes: false },
             ],
             version: 2,
         });
@@ -355,10 +361,146 @@ describe("CompanyMcpTab settings save", () => {
         });
         const toolsetsBody = (
             server.callsFor("PUT", `/admin/v1/orgs/${ORG}/mcp`)[0]?.body as {
-                toolsets: { id: string; enabled: boolean }[];
+                toolsets: { id: string; enabled: boolean; writes: boolean }[];
             }
         ).toolsets;
-        expect(toolsetsBody.find((entry) => entry.id === "agent_testing")?.enabled).toBe(true);
+        expect(toolsetsBody).toEqual([
+            { id: "org", enabled: true, writes: true },
+            { id: "inbox", enabled: true, writes: false },
+            { id: "agent_testing", enabled: true, writes: false },
+        ]);
+    });
+
+    it("shows the writes switch only for enabled toolsets with write tools and saves a toggled writes value", async () => {
+        const base = settings({
+            toolsets: [
+                toolset({ id: "org", writes: true }),
+                toolset({
+                    id: "inbox",
+                    tools: 18,
+                    read_tools: 6,
+                    write_tools: 12,
+                    flags: ["external", "destructive"],
+                }),
+                toolset({
+                    id: "agent_testing",
+                    enabled: false,
+                    tools: 5,
+                    read_tools: 3,
+                    write_tools: 2,
+                    flags: ["ai_cost"],
+                }),
+                toolset({ id: "analytics", tools: 4, read_tools: 4, write_tools: 0 }),
+            ],
+        });
+        const server = baseServer(base);
+        server.respond("PUT", `/admin/v1/orgs/${ORG}/mcp`, (call) => ({
+            status: 200,
+            body: savedSettings(base, call.body, 3),
+        }));
+        server.install();
+        await renderReady();
+        const user = userEvent.setup();
+
+        const toolsets = screen.getByRole("region", { name: "Toolsets" });
+        const org = toolsets.querySelector('[data-toolset="org"]') as HTMLElement;
+        const inbox = toolsets.querySelector('[data-toolset="inbox"]') as HTMLElement;
+        const testing = toolsets.querySelector('[data-toolset="agent_testing"]') as HTMLElement;
+        const analytics = toolsets.querySelector('[data-toolset="analytics"]') as HTMLElement;
+        expect(
+            within(org).getByRole("switch", { name: "Allow writes for Organization" }),
+        ).toBeChecked();
+        const inboxWrites = within(inbox).getByRole("switch", { name: "Allow writes for Inbox" });
+        expect(inboxWrites).not.toBeChecked();
+        expect(within(inbox).getByText("Allow writes")).toBeInTheDocument();
+        expect(
+            within(inbox).getByText(
+                "Enables write tools that send to customers or change data.",
+            ),
+        ).toBeInTheDocument();
+        expect(within(testing).queryByRole("switch", { name: /Allow writes/ })).toBeNull();
+        expect(within(analytics).queryByRole("switch", { name: /Allow writes/ })).toBeNull();
+        expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+
+        await user.click(inboxWrites);
+        expect(inboxWrites).toBeChecked();
+        await user.click(screen.getByRole("button", { name: "Save changes" }));
+        await waitFor(() => {
+            expect(server.callsFor("PUT", `/admin/v1/orgs/${ORG}/mcp`)).toHaveLength(1);
+        });
+        const body = server.callsFor("PUT", `/admin/v1/orgs/${ORG}/mcp`)[0]?.body as {
+            toolsets: { id: string; enabled: boolean; writes: boolean }[];
+        };
+        expect(body.toolsets).toEqual([
+            { id: "org", enabled: true, writes: true },
+            { id: "inbox", enabled: true, writes: true },
+            { id: "agent_testing", enabled: false, writes: false },
+            { id: "analytics", enabled: true, writes: false },
+        ]);
+        await waitFor(() => {
+            expect(
+                within(toolsets).getByRole("switch", { name: "Allow writes for Inbox" }),
+            ).toBeChecked();
+        });
+    });
+
+    it("hides the writes switch and saves writes false when a toolset is disabled", async () => {
+        const base = settings({
+            toolsets: [
+                toolset({ id: "org", writes: true }),
+                toolset({
+                    id: "inbox",
+                    enabled: true,
+                    writes: true,
+                    tools: 18,
+                    read_tools: 6,
+                    write_tools: 12,
+                    flags: ["external", "destructive"],
+                }),
+                toolset({
+                    id: "agent_testing",
+                    enabled: false,
+                    tools: 5,
+                    read_tools: 3,
+                    write_tools: 2,
+                    flags: ["ai_cost"],
+                }),
+            ],
+        });
+        const server = baseServer(base);
+        server.respond("PUT", `/admin/v1/orgs/${ORG}/mcp`, (call) => ({
+            status: 200,
+            body: savedSettings(base, call.body, 3),
+        }));
+        server.install();
+        await renderReady();
+        const user = userEvent.setup();
+
+        const toolsets = screen.getByRole("region", { name: "Toolsets" });
+        const inbox = toolsets.querySelector('[data-toolset="inbox"]') as HTMLElement;
+        expect(
+            within(inbox).getByRole("switch", { name: "Allow writes for Inbox" }),
+        ).toBeChecked();
+
+        await user.click(within(inbox).getByRole("switch", { name: "Toggle Inbox" }));
+        expect(within(inbox).queryByRole("switch", { name: /Allow writes/ })).toBeNull();
+        await user.click(screen.getByRole("button", { name: "Save changes" }));
+        await waitFor(() => {
+            expect(server.callsFor("PUT", `/admin/v1/orgs/${ORG}/mcp`)).toHaveLength(1);
+        });
+        const body = server.callsFor("PUT", `/admin/v1/orgs/${ORG}/mcp`)[0]?.body as {
+            toolsets: { id: string; enabled: boolean; writes: boolean }[];
+        };
+        expect(body.toolsets).toEqual([
+            { id: "org", enabled: true, writes: true },
+            { id: "inbox", enabled: false, writes: false },
+            { id: "agent_testing", enabled: false, writes: false },
+        ]);
+        await waitFor(() => {
+            expect(
+                within(toolsets).queryByRole("switch", { name: "Allow writes for Inbox" }),
+            ).toBeNull();
+        });
     });
 
     it("changes the external action policy and shows rate limits read-only", async () => {

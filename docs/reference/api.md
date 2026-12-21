@@ -1187,7 +1187,8 @@ a write-level token cannot change the policy.
 
 - `GET /admin/v1/orgs/{org_id}/mcp` (Read) returns `{enabled, toolsets, external_actions, endpoint_url,
   protocol_versions, server_version, limits, version, instance_enabled}`. Each toolset entry is
-  `{id, enabled, tools, read_tools, write_tools, flags}` computed from the live catalogue: `tools` counts
+  `{id, enabled, writes, tools, read_tools, write_tools, flags}` computed from the live catalogue:
+  `writes` is the effective write-tool permission stored for the organization, `tools` counts
   the tools of the toolset, `read_tools` the read-only ones, `write_tools` the write, destructive and
   external ones, and `flags` lists `external`, `ai_cost` and `destructive` when they apply. Without a
   stored row the response has `enabled=false`, the default toolsets (all except `agent_testing`),
@@ -1196,12 +1197,19 @@ a write-level token cannot change the policy.
   and `limits.max_upload_bytes` is the effective upload cap (the smaller of `[mcp] max_upload_bytes` and
   `[media] max_file_bytes`).
 - `PUT /admin/v1/orgs/{org_id}/mcp` (Admin) takes `{enabled, toolsets, external_actions, version}`.
-  `toolsets` accepts `{id, enabled}` entries or bare toolset ids (enabled); every id must be a known
-  toolset and `external_actions` one of `confirm_when_supported`, `always_confirm` or `off` (other values
-  are `400 validation_error`). The write is conditional on `version` (the value read before, `0` when
-  never saved): a mismatch answers `409 version_conflict` with `{expected_version, current_version}` in
-  `details`. It writes the `update mcp_settings` audit row, invalidates the MCP settings cache so the next
-  MCP request sees the change, and returns the saved settings in the `GET` shape with the new `version`.
+  `toolsets` accepts `{id, enabled, writes}` entries or bare toolset ids (enabled, with the default
+  writes); every id must be a known toolset and `external_actions` one of `confirm_when_supported`,
+  `always_confirm` or `off` (other values are `400 validation_error`). `writes` omitted uses the
+  toolset default: `false` for `inbox`, `agents`, `knowledge`, `catalog`, `team`, `channels`, `flows`
+  and `cases`, `true` for the other toolset ids. `writes: true` with `enabled: false` answers
+  `400 invalid_request` naming the toolset, and a disabled toolset is stored with `writes: false`.
+  The stored `toolsets_json` is an array of `{id, enabled, writes}` objects for every known toolset;
+  rows written before this shape with bare ids or `{id, enabled}` entries stay readable (a bare id
+  enables writes; an object without `writes` uses the toolset default). The write is conditional on
+  `version` (the value read before, `0` when never saved): a mismatch answers `409 version_conflict`
+  with `{expected_version, current_version}` in `details`. It writes the `update mcp_settings` audit
+  row, invalidates the MCP settings cache so the next MCP request sees the change, and returns the
+  saved settings in the `GET` shape with the new `version`.
 - `GET /admin/v1/orgs/{org_id}/mcp/activity?cursor&limit` (Admin) lists `ListJson` of the audit rows of
   the organization with `via='mcp'`, newest first: `id`, `action`, `entity`, `entity_id`, `tool` (the
   tool name for `mcp.tool_call` rows), `actor_id`, `actor_kind`, `key_label` (the token label when the

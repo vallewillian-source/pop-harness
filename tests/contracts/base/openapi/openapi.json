@@ -4186,6 +4186,13 @@
           "id": {
             "description": "Toolset id.",
             "type": "string"
+          },
+          "writes": {
+            "description": "Whether write tools of the toolset are allowed; defaults to the toolset default.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         },
         "required": [
@@ -4228,11 +4235,16 @@
             "format": "int32",
             "minimum": 0,
             "type": "integer"
+          },
+          "writes": {
+            "description": "Whether write tools of the toolset are enabled for the organization.",
+            "type": "boolean"
           }
         },
         "required": [
           "id",
           "enabled",
+          "writes",
           "tools",
           "read_tools",
           "write_tools",
@@ -5678,7 +5690,7 @@
             "type": "string"
           },
           "toolsets": {
-            "description": "Toolset entries (`{id, enabled}`) or bare toolset ids (enabled).",
+            "description": "Toolset entries (`{id, enabled, writes}`) or bare toolset ids (enabled).",
             "items": {
               "$ref": "#/components/schemas/McpToolsetInput"
             },
@@ -18149,7 +18161,7 @@
                 }
               }
             },
-            "description": "Invalid body, toolset id or external action policy"
+            "description": "Invalid body, toolset id, write setting or external action policy"
           },
           "403": {
             "content": {
