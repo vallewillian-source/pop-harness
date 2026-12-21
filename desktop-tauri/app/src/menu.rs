@@ -401,6 +401,14 @@ fn install_alt_toggle(window: &WebviewWindow) {
         let handle = app_handle.clone();
         let last = last_toggle.clone();
         webview.connect_key_press_event(move |_, event| {
+            if let Some(zoom) = zoom_key_action(event) {
+                match zoom {
+                    ZoomKey::In => apply_zoom(&handle, zoom_in(current_zoom())),
+                    ZoomKey::Out => apply_zoom(&handle, zoom_out(current_zoom())),
+                    ZoomKey::Reset => apply_zoom(&handle, 1.0),
+                }
+                return gtk::glib::Propagation::Stop;
+            }
             if !is_alt_press(event) {
                 return gtk::glib::Propagation::Proceed;
             }
@@ -417,6 +425,32 @@ fn install_alt_toggle(window: &WebviewWindow) {
             gtk::glib::Propagation::Stop
         });
     });
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ZoomKey {
+    In,
+    Out,
+    Reset,
+}
+
+#[cfg(target_os = "linux")]
+pub fn zoom_key_action(event: &gtk::gdk::EventKey) -> Option<ZoomKey> {
+    use gtk::gdk::keys::Key;
+    if !event.state().contains(gtk::gdk::ModifierType::CONTROL_MASK) {
+        return None;
+    }
+    let keyval = event.keyval();
+    if keyval == Key::from_name("plus") || keyval == Key::from_name("equal") {
+        Some(ZoomKey::In)
+    } else if keyval == Key::from_name("minus") {
+        Some(ZoomKey::Out)
+    } else if keyval == Key::from_name("0") {
+        Some(ZoomKey::Reset)
+    } else {
+        None
+    }
 }
 
 #[cfg(target_os = "linux")]

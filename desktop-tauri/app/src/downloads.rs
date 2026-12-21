@@ -1,4 +1,3 @@
-use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use tauri::Runtime;
 use tauri::webview::DownloadEvent;
@@ -161,14 +160,8 @@ pub fn unique_download_path(dir: &Path, file_name: &str) -> PathBuf {
         if counter > 0 {
             candidate = dir.join(format!("{stem} ({counter}){extension}"));
         }
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&candidate)
-        {
-            Ok(_) => return candidate,
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(_) => return candidate,
+        if !candidate.exists() {
+            return candidate;
         }
     }
     candidate
@@ -290,10 +283,12 @@ mod tests {
         std::fs::write(dir.join("report.pdf"), b"first").unwrap();
         let path = unique_download_path(&dir, "report.pdf");
         assert_eq!(path.file_name().unwrap(), "report (1).pdf");
+        std::fs::write(&path, b"second").unwrap();
         let second = unique_download_path(&dir, "report.pdf");
         assert_eq!(second.file_name().unwrap(), "report (2).pdf");
         let bare = unique_download_path(&dir, "archive");
         assert_eq!(bare.file_name().unwrap(), "archive");
+        std::fs::write(&bare, b"bare").unwrap();
         let bare_second = unique_download_path(&dir, "archive");
         assert_eq!(bare_second.file_name().unwrap(), "archive (1)");
         assert_eq!(std::fs::read(dir.join("report.pdf")).unwrap(), b"first");
