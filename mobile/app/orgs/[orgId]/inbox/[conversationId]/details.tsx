@@ -1,19 +1,17 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useI18n } from "../../../../../src/i18n";
-import { EmptyState, Screen } from "../../../../../src/ui";
+import { DetailsScreen } from "../../../../../src/features/details";
 
 function paramValue(value: string | string[] | undefined): string {
     if (Array.isArray(value)) return value[0] ?? "";
     return value ?? "";
 }
 
-export default function ConversationDetailsPlaceholder() {
+export default function ConversationDetailsRoute() {
     const params = useLocalSearchParams<{
         orgId?: string | string[];
         conversationId?: string | string[];
     }>();
     const router = useRouter();
-    const { translate } = useI18n();
     const orgId = paramValue(params.orgId);
     const conversationId = paramValue(params.conversationId);
 
@@ -27,14 +25,5 @@ export default function ConversationDetailsPlaceholder() {
         );
     };
 
-    return (
-        <Screen
-            testID="conversation-details-placeholder"
-            title={translate("conversation.rightTabDetails")}
-            onBack={goBack}
-            backLabel={translate("conversation.backToConversation")}
-        >
-            <EmptyState title={translate("navigation.comingSoon")} />
-        </Screen>
-    );
+    return <DetailsScreen orgId={orgId} conversationId={conversationId} onBack={goBack} />;
 }
