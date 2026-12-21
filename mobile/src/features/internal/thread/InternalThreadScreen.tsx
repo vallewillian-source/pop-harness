@@ -15,6 +15,7 @@ import {
     IconChevronLeft,
     IconMessage,
     IconRefresh,
+    IconUsers,
 } from "../../../icons";
 import { MessageText } from "../../../markdown/MessageText";
 import { radii, spacing, useTheme } from "../../../theme";
@@ -33,6 +34,7 @@ import {
     useInternalInbox,
     type InternalOutgoingMessage,
 } from "../InternalInboxProvider";
+import { InternalParticipantsSheet } from "../participants/InternalParticipantsSheet";
 import { internalDate, internalTime } from "../list/stamp";
 
 type Entry =
@@ -432,6 +434,14 @@ export function InternalThreadScreen() {
                     {title}
                 </AppText>
                 <IconButton
+                    testID="internal-thread-participants"
+                    label={translate("internal.participantsButton")}
+                    variant="ghost"
+                    onPress={() => inbox.setDrawerOpen(true)}
+                >
+                    <IconUsers size={18} />
+                </IconButton>
+                <IconButton
                     testID="internal-thread-mark-read"
                     label={translate("internal.markAsRead")}
                     variant="ghost"
@@ -630,6 +640,7 @@ export function InternalThreadScreen() {
             }
         >
             {timeline}
+            <InternalParticipantsSheet />
         </Screen>
     );
 }
