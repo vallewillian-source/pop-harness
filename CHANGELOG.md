@@ -53,32 +53,6 @@ change; it is always marked **Breaking** in the notes.
 
 ### Added
 
-- **Desktop app: pre-onboarding choice, managed local server and automatic Console sign-in.** The
-  POP Harness desktop profile starts with a choice between **Use this computer as the server** and
-  **Connect to an existing server**; the local path runs a four-step setup wizard (system check,
-  organization, OpenAI-compatible provider with a `GET {url_base}/models` connection test or
-  Configure later, optional ~127 MB search-model download, ordered provisioning with retry, cancel
-  and resume, and a Done step with Start at login and Open Console) without a terminal. The app
-  renders `poph.toml` (`127.0.0.1`, port 7480 or 7481–7499, token mode, disk media, Argon2 token
-  hash), keeps `POPH_CIPHER_KEY`, the provider key and the admin token in `secrets.bin` (Electron
-  `safeStorage` or a `0600` fallback) and supervises `poph --config <poph.toml> serve
-  --stop-on-stdin-eof` with health checks, crash-restart backoff, redacted rotating logs and
-  graceful stop on quit. A **Server → Local server…** page starts, stops and restarts the server,
-  edits the provider, opens the data and logs folders, toggles Start at login and Keep running
-  (tray, `--background`) and reveals the access token; the Console signs in automatically for the
-  managed local origin through `consoleHost` v2 `localSession` (origin-bound and rate-limited).
-  Settings migrate from schema 1 to schema 2; fixed profiles are unchanged. Docs:
-  [`docs/getting-started/desktop.md`](docs/getting-started/desktop.md) and
-  [`docs/guides/desktop-app.md`](docs/guides/desktop-app.md).
-- **Desktop release and server portability workflows.** `desktop/scripts/build.sh --server-bin`
-  verifies and bundles `poph` and `poph-extractor` under `resources/server/` for Linux x64, macOS
-  arm64 (ad-hoc signed) and Windows x64 and narrows the local-server targets;
-  `.github/workflows/desktop-release.yml` builds the Console, server smoke and desktop assets on
-  native runners (`POP-Harness-Desktop-<version>-…` plus `SHA256SUMS`), and
-  `.github/workflows/server-portability.yml` builds and smokes `poph`/`poph-extractor` weekly and
-  on dispatch on `ubuntu-22.04`, `macos-15` and `windows-2022` (neither is in `CI result`).
-  `poph-extractor` applies its memory cap on Linux, best-effort on macOS and none on Windows (time
-  and output limits unchanged), and looks up its binary with the platform `.exe` suffix.
 - **Websocket inbound mode for Evolution, with a doctor check and operator guide.** `[evolution].inbound = "websocket"`
   makes poph open an outbound Socket.IO connection to Evolution and receive every instance's events over it
   (default `webhook` unchanged), for deployments Evolution cannot call back (rootless Docker, a laptop, a
@@ -98,16 +72,6 @@ change; it is always marked **Breaking** in the notes.
   resource), a Playwright `@mcp` spec over the Console tab plus JSON-RPC calls, and
   `scripts/mcp-smoke.sh <base> [token-file]`, a curl smoke that discovers the server, lists and
   calls read-only tools and checks the negative paths (401/403) without printing the token.
-- **`poph serve --stop-on-stdin-eof` and a cross-platform server smoke.** `serve` gains the
-  `--stop-on-stdin-eof` flag: with it, the server stops gracefully (the same path as Ctrl-C) when stdin
-  reaches end-of-file or errors, which lets a supervisor that owns the child's stdin end the server by
-  closing it; on Unix, SIGTERM also stops the server gracefully. Without the flag the behaviour is
-  unchanged. `node scripts/server-smoke.mjs --poph <bin> [--extractor-check] [--model-dir <dir>|--skip-model]
-  --out <dir>` is a dependency-free Node 22 smoke that boots a disposable server (token mode, disk media,
-  fake LLM) on a free loopback port, runs `doctor`, `migrate`, `token global`, `org create --offline` and
-  `department create --offline`, asserts `/healthz`, `/admin/v1/ui-config` and the embedded Console bundle
-  at `/`, optionally checks the `poph-extractor` sibling against in-script tiny PDF and DOCX files, then
-  closes stdin and asserts a graceful exit 0 with the port released, writing `results.json`.
 - **Contact and account avatars in the inbox.** WhatsApp contact and group pictures (and the connected account
   picture on device messages) are fetched from Evolution through a stored-first lookup with a live
   `fetchProfilePictureUrl` fallback, downloaded safely (host allowlist, HTTPS default, 256 KiB, JPEG/PNG/WebP,
@@ -227,3 +191,44 @@ change; it is always marked **Breaking** in the notes.
 ### Documentation
 
 - `docs/` reorganized into sections with a cover page (`docs/README.md`).
+
+## [0.3.0] - 2026-12-20
+
+### Added
+
+- **Desktop app: pre-onboarding choice, managed local server and automatic Console sign-in.** The
+  POP Harness desktop profile starts with a choice between **Use this computer as the server** and
+  **Connect to an existing server**; the local path runs a four-step setup wizard (system check,
+  organization, OpenAI-compatible provider with a `GET {url_base}/models` connection test or
+  Configure later, optional ~127 MB search-model download, ordered provisioning with retry, cancel
+  and resume, and a Done step with Start at login and Open Console) without a terminal. The app
+  renders `poph.toml` (`127.0.0.1`, port 7480 or 7481–7499, token mode, disk media, Argon2 token
+  hash), keeps `POPH_CIPHER_KEY`, the provider key and the admin token in `secrets.bin` (Electron
+  `safeStorage` or a `0600` fallback) and supervises `poph --config <poph.toml> serve
+  --stop-on-stdin-eof` with health checks, crash-restart backoff, redacted rotating logs and
+  graceful stop on quit. A **Server → Local server…** page starts, stops and restarts the server,
+  edits the provider, opens the data and logs folders, toggles Start at login and Keep running
+  (tray, `--background`) and reveals the access token; the Console signs in automatically for the
+  managed local origin through `consoleHost` v2 `localSession` (origin-bound and rate-limited).
+  Settings migrate from schema 1 to schema 2; fixed profiles are unchanged. Docs:
+  [`docs/getting-started/desktop.md`](docs/getting-started/desktop.md) and
+  [`docs/guides/desktop-app.md`](docs/guides/desktop-app.md).
+- **Desktop release and server portability workflows.** `desktop/scripts/build.sh --server-bin`
+  verifies and bundles `poph` and `poph-extractor` under `resources/server/` for Linux x64, macOS
+  arm64 (ad-hoc signed) and Windows x64 and narrows the local-server targets;
+  `.github/workflows/desktop-release.yml` builds the Console, server smoke and desktop assets on
+  native runners (`POP-Harness-Desktop-<version>-…` plus `SHA256SUMS`), and
+  `.github/workflows/server-portability.yml` builds and smokes `poph`/`poph-extractor` weekly and
+  on dispatch on `ubuntu-22.04`, `macos-15` and `windows-2022` (neither is in `CI result`).
+  `poph-extractor` applies its memory cap on Linux, best-effort on macOS and none on Windows (time
+  and output limits unchanged), and looks up its binary with the platform `.exe` suffix.
+- **`poph serve --stop-on-stdin-eof` and a cross-platform server smoke.** `serve` gains the
+  `--stop-on-stdin-eof` flag: with it, the server stops gracefully (the same path as Ctrl-C) when stdin
+  reaches end-of-file or errors, which lets a supervisor that owns the child's stdin end the server by
+  closing it; on Unix, SIGTERM also stops the server gracefully. Without the flag the behaviour is
+  unchanged. `node scripts/server-smoke.mjs --poph <bin> [--extractor-check] [--model-dir <dir>|--skip-model]
+  --out <dir>` is a dependency-free Node 22 smoke that boots a disposable server (token mode, disk media,
+  fake LLM) on a free loopback port, runs `doctor`, `migrate`, `token global`, `org create --offline` and
+  `department create --offline`, asserts `/healthz`, `/admin/v1/ui-config` and the embedded Console bundle
+  at `/`, optionally checks the `poph-extractor` sibling against in-script tiny PDF and DOCX files, then
+  closes stdin and asserts a graceful exit 0 with the port released, writing `results.json`.

@@ -1,6 +1,6 @@
 {
     "name": "@vallewillian-source/pop-harness-desktop",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "private": true,
     "type": "module",
     "description": "Desktop shell: a hardened Electron host for the Console, built from product profiles.",
