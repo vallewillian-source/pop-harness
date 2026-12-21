@@ -25,7 +25,7 @@ const openFlags = {
 describe("composerState", () => {
     it("measures utf-8 bytes and characters", () => {
         expect(messageByteLength("hello")).toBe(5);
-        expect(messageByteLength("é")).toBe(2);
+        expect(messageByteLength("€")).toBe(3);
         expect(messageByteLength("😀")).toBe(4);
         expect(characterCount("a😀")).toBe(2);
     });
