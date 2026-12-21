@@ -1,4 +1,3 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
     IBMPlexMono_400Regular,
     useFonts as useMonoFonts,
@@ -19,6 +18,7 @@ import {
     type ReactNode,
 } from "react";
 import { Platform } from "react-native";
+import { storage } from "../platform/storage";
 import { radii, sizes, spacing } from "./spacing";
 import { tokensByMode, type ThemeMode, type ThemeTokens } from "./tokens";
 import { fontFamilies, typography, type Typography } from "./typography";
@@ -44,33 +44,16 @@ export type ThemeContextValue = {
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 
-type WebStorage = {
-    getItem: (key: string) => string | null;
-    setItem: (key: string, value: string) => void;
-};
-
-function webStorage(): WebStorage | null {
-    const storage = Reflect.get(globalThis, "local" + "Storage") as
-        | WebStorage
-        | undefined;
-    return storage ?? null;
-}
-
 function isLight(value: string | null | undefined): boolean {
     return value === "light";
 }
 
 export function readStoredModeSync(): ThemeMode {
-    if (Platform.OS === "web") {
-        try {
-            return isLight(webStorage()?.getItem(THEME_STORAGE_KEY))
-                ? "light"
-                : "dark";
-        } catch {
-            return "dark";
-        }
+    try {
+        return isLight(storage.getItem(THEME_STORAGE_KEY)) ? "light" : "dark";
+    } catch {
+        return "dark";
     }
-    return "dark";
 }
 
 export function applyWebTheme(mode: ThemeMode): void {
@@ -82,15 +65,11 @@ export function applyWebTheme(mode: ThemeMode): void {
 }
 
 export function persistMode(mode: ThemeMode): void {
-    if (Platform.OS === "web") {
-        try {
-            webStorage()?.setItem(THEME_STORAGE_KEY, mode);
-        } catch {
-            return;
-        }
+    try {
+        storage.setItem(THEME_STORAGE_KEY, mode);
+    } catch {
         return;
     }
-    void AsyncStorage.setItem(THEME_STORAGE_KEY, mode).catch(() => undefined);
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
@@ -110,13 +89,27 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     useEffect(() => {
         if (Platform.OS === "web") return;
         let cancelled = false;
-        void AsyncStorage.getItem(THEME_STORAGE_KEY)
-            .then((stored) => {
-                if (!cancelled && isLight(stored)) setModeState("light");
-            })
-            .catch(() => undefined);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let attempts = 0;
+        const check = (): void => {
+            if (cancelled) return;
+            let stored: string | null = null;
+            try {
+                stored = storage.getItem(THEME_STORAGE_KEY);
+            } catch {
+                stored = null;
+            }
+            if (isLight(stored)) {
+                setModeState("light");
+                return;
+            }
+            attempts += 1;
+            if (attempts < 50) timer = setTimeout(check, 10);
+        };
+        check();
         return () => {
             cancelled = true;
+            if (timer !== undefined) clearTimeout(timer);
         };
     }, []);
 

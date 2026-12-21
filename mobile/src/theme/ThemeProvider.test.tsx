@@ -1,6 +1,6 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { Platform, Text, TouchableOpacity } from "react-native";
+import { storage } from "../platform/storage";
 import { THEME_STORAGE_KEY, ThemeProvider, useTheme } from "./ThemeProvider";
 
 jest.mock("@expo-google-fonts/ibm-plex-sans", () => ({
@@ -15,19 +15,26 @@ jest.mock("@expo-google-fonts/ibm-plex-mono", () => ({
     useFonts: () => [true, null],
 }));
 
-jest.mock("@react-native-async-storage/async-storage", () => {
+jest.mock("../platform/storage", () => {
     const store = new Map<string, string>();
-    return {
+    const makeStorage = () => ({
         __store: store,
-        getItem: jest.fn(async (key: string) => store.get(key) ?? null),
-        setItem: jest.fn(async (key: string, value: string) => {
+        getItem: jest.fn((key: string) => store.get(key) ?? null),
+        setItem: jest.fn((key: string, value: string) => {
             store.set(key, value);
         }),
-        removeItem: jest.fn(async (key: string) => {
+        removeItem: jest.fn((key: string) => {
             store.delete(key);
         }),
+    });
+    return {
+        storage: makeStorage(),
     };
 });
+
+function storedValues(): Map<string, string> {
+    return (storage as unknown as { __store: Map<string, string> }).__store;
+}
 
 function Probe() {
     const { mode, tokens, setTheme, toggleTheme } = useTheme();
@@ -49,7 +56,7 @@ function Probe() {
 describe("ThemeProvider", () => {
     beforeEach(() => {
         jest.clearAllMocks();
-        (AsyncStorage as unknown as { __store: Map<string, string> }).__store.clear();
+        storedValues().clear();
     });
 
     it("defaults to dark tokens", async () => {
@@ -73,10 +80,11 @@ describe("ThemeProvider", () => {
         expect(screen.getByTestId("mode").props.children).toBe("light");
         expect(screen.getByTestId("bg").props.children).toBe("#ced5dc");
         expect(screen.getByTestId("panel").props.children).toBe("#ced5dc");
-        expect(AsyncStorage.setItem).toHaveBeenCalledWith(
+        expect(storage.setItem).toHaveBeenCalledWith(
             THEME_STORAGE_KEY,
             "light",
         );
+        expect(storedValues().get(THEME_STORAGE_KEY)).toBe("light");
         expect(THEME_STORAGE_KEY).toBe("poph-console.theme");
     });
 
@@ -94,10 +102,7 @@ describe("ThemeProvider", () => {
     });
 
     it("restores a persisted light choice on native", async () => {
-        const store = (
-            AsyncStorage as unknown as { __store: Map<string, string> }
-        ).__store;
-        store.set(THEME_STORAGE_KEY, "light");
+        storedValues().set(THEME_STORAGE_KEY, "light");
         await render(
             <ThemeProvider>
                 <Probe />
@@ -110,15 +115,8 @@ describe("ThemeProvider", () => {
 
     it("reads the web choice synchronously before first render", async () => {
         const originalOS = Platform.OS;
-        const store = new Map<string, string>([[THEME_STORAGE_KEY, "light"]]);
+        storedValues().set(THEME_STORAGE_KEY, "light");
         Object.defineProperty(Platform, "OS", { value: "web", configurable: true });
-        Object.defineProperty(globalThis, "local" + "Storage", {
-            value: {
-                getItem: (key: string) => store.get(key) ?? null,
-                setItem: (key: string, value: string) => void store.set(key, value),
-            },
-            configurable: true,
-        });
         try {
             await render(
                 <ThemeProvider>
