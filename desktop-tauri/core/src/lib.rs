@@ -1,3 +1,5 @@
+pub mod local;
+
 pub fn scaffold_marker() -> u32 {
     42
 }

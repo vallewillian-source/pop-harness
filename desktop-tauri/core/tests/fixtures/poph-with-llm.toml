@@ -1,0 +1,30 @@
+[server]
+address = "127.0.0.1"
+port = 7480
+
+[data]
+directory = "/home/user/.local/share/pop-harness-tauri/server/data"
+
+[log]
+level = "info"
+format = "json"
+
+[llm]
+provider = "openai_compativel"
+url_base = "https://api.example.com/v1"
+key_env = "POPH_DESKTOP_LLM_KEY"
+model = "model-a"
+
+[auth]
+mode = "token"
+
+[ui]
+default_locale = "en-GB"
+
+[media]
+backend = "disk"
+
+[admin]
+global_tokens = [
+  { label = "desktop", hash = "$argon2id$hash-value" },
+]
