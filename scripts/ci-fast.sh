@@ -138,6 +138,14 @@ if [ "${scope}" = "full" ]; then
     desktop_steps=1
 fi
 
+desktop_tauri_steps=0
+if grep -qE '^desktop-tauri/' "${changes_file}"; then
+    desktop_tauri_steps=1
+fi
+if [ "${scope}" = "full" ]; then
+    desktop_tauri_steps=1
+fi
+
 changed_count="$(grep -c . "${changes_file}" || true)"
 docs_only=0
 console_only=0
@@ -153,13 +161,30 @@ if [ "${changed_count}" -gt 0 ]; then
         desktop_only=1
     fi
 fi
+desktop_tauri_only=0
+if [ "${changed_count}" -gt 0 ]; then
+    desktop_tauri_only=1
+    while IFS= read -r path; do
+        case "${path}" in
+            desktop-tauri/*) ;;
+            Cargo.toml|.gitignore|scripts/ci-changes.sh|scripts/ci-fast.sh|scripts/ci-base.sh|scripts/affected-crates.sh|.github/workflows/ci.yml|scripts/tests/test-ci-changes.sh) ;;
+            *) desktop_tauri_only=0 ;;
+        esac
+    done < "${changes_file}"
+    if [ "${desktop_tauri_only}" -eq 1 ] && grep -qx 'Cargo.toml' "${changes_file}"; then
+        cargo_hunk="$(git diff --no-color "${base}...HEAD" -- Cargo.toml | grep -E '^[+-]' | grep -vE '^(\+\+\+|---)' || true)"
+        if [ -n "${cargo_hunk}" ] && printf '%s\n' "${cargo_hunk}" | grep -qvE 'exclude|desktop-tauri'; then
+            desktop_tauri_only=0
+        fi
+    fi
+fi
 
 rust_needed=1
 crates_label="all"
 affected=()
 affected_lib=()
 if [ "${scope}" = "changed" ]; then
-    if [ "${docs_only}" -eq 1 ] || [ "${console_only}" -eq 1 ] || [ "${desktop_only}" -eq 1 ]; then
+    if [ "${docs_only}" -eq 1 ] || [ "${console_only}" -eq 1 ] || [ "${desktop_only}" -eq 1 ] || [ "${desktop_tauri_only}" -eq 1 ]; then
         rust_needed=0
         crates_label="0"
     else
@@ -234,6 +259,7 @@ spawn "comments (gate: allowlist and pending per module)" bash scripts/check-com
 spawn "glossary (domain terms defined in docs/reference/glossary.md)" python3 scripts/glossary-terms.py --validate
 spawn "names (gate: allowlist of published names and pending per module)" bash scripts/check-names.sh
 spawn "english (gate: Portuguese outside the Console catalogue)" bash scripts/check-english.sh
+spawn "ci changes classifier test" bash scripts/tests/test-ci-changes.sh
 
 if [ "${rust_needed}" -eq 1 ]; then
     run "clippy" cargo clippy "${pkg_args[@]}" --all-targets --locked -- -D warnings
@@ -262,6 +288,14 @@ if [ "${desktop_steps}" -eq 1 ]; then
 elif [ "${rust_needed}" -eq 1 ]; then
     echo
     echo "==> desktop: skipped, no desktop/ change against ${base}"
+fi
+
+if [ "${desktop_tauri_steps}" -eq 1 ]; then
+    run "desktop-tauri (type check)" bash desktop-tauri/scripts/typecheck.sh
+    run "desktop-tauri (unit tests)" bash desktop-tauri/scripts/test.sh
+elif [ "${rust_needed}" -eq 1 ]; then
+    echo
+    echo "==> desktop-tauri: skipped, no desktop-tauri/ change against ${base}"
 fi
 
 collect

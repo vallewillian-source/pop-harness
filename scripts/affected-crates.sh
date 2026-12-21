@@ -56,6 +56,9 @@ NO_RUST_SCRIPTS = {
     "scripts/check_names.py",
     "scripts/check-private-names.sh",
     "scripts/check_private_names.py",
+    "scripts/affected-crates.sh",
+    "scripts/ci-base.sh",
+    "scripts/ci-changes.sh",
     "scripts/ci-fast.sh",
     "scripts/clean-cache.sh",
     "scripts/english-codemod.py",
@@ -81,6 +84,8 @@ def fail_safe():
 
 direct_paths = []
 for path in changed:
+    if path.startswith("desktop-tauri/"):
+        continue
     if os.path.basename(path) in FULL_BASENAMES:
         fail_safe()
     if path.startswith(FULL_PREFIXES):
