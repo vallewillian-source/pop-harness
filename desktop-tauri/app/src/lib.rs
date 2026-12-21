@@ -56,6 +56,7 @@ pub fn run() {
             console_host::console_host_notify,
             console_host::console_host_local_session,
         ])
+        .on_menu_event(menu::handle_menu_event)
         .setup(move |app| {
             setup(app, argv.clone())?;
             Ok(())
@@ -141,7 +142,7 @@ fn setup(app: &mut tauri::App, argv: Vec<String>) -> Result<(), Box<dyn std::err
     app.manage(AppState {
         shared: shared.clone(),
         shell: shell.clone(),
-        settings,
+        settings: settings.clone(),
         profile_dir,
         locale,
         user_data_dir: user_data_dir.clone(),
@@ -149,11 +150,13 @@ fn setup(app: &mut tauri::App, argv: Vec<String>) -> Result<(), Box<dyn std::err
         server_data_dir,
     });
 
+    single_instance::bind_app_handle(app.handle().clone());
     if !single_instance::acquire(&user_data_dir) {
         app.handle().exit(0);
         return Ok(());
     }
 
+    title::set_product_name(&profile.product_name);
     let window = window::create_main_window(
         app,
         &shared,
@@ -162,9 +165,9 @@ fn setup(app: &mut tauri::App, argv: Vec<String>) -> Result<(), Box<dyn std::err
         dev_url.clone(),
         profile.product_name.clone(),
     )?;
-    window_state::attach(&window);
+    window_state::attach(&window, settings.clone());
     window::initialize_webview(&window, &shared, &shell, &profile);
-    menu::install(app.handle());
+    menu::install(app.handle(), &profile);
     tray::install(app.handle());
     notifications::init(app.handle());
 

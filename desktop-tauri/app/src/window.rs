@@ -21,7 +21,7 @@ pub fn create_main_window(
     dev_url: Option<Url>,
     product_name: String,
 ) -> tauri::Result<WebviewWindow> {
-    let (width, height) = window_state::initial_size(settings);
+    let (bounds, _saved_maximized) = window_state::initial_geometry_for_app(app.handle(), settings);
     let initial_url = match dev_url {
         Some(url) => WebviewUrl::External(url),
         None => WebviewUrl::App(PathBuf::from("connect.html")),
@@ -31,7 +31,8 @@ pub fn create_main_window(
     let app_handle = shared.app_handle().clone();
     let mut builder = WebviewWindowBuilder::new(app, &shared.window_label, initial_url)
         .title(product_name)
-        .inner_size(width, height)
+        .position(bounds.x, bounds.y)
+        .inner_size(bounds.width, bounds.height)
         .min_inner_size(WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT)
         .on_navigation(move |url| navigation_allowed(&navigation_shared, url))
         .on_new_window(move |url, features| {
