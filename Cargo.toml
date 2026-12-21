@@ -20,6 +20,7 @@ members = [
     "crates/poph",
     "crates/poph-mcp",
 ]
+exclude = ["desktop-tauri"]
 
 [workspace.package]
 version = "0.1.0"
