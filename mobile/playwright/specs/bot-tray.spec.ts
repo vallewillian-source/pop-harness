@@ -339,6 +339,8 @@ test("[BOT-06] reauth_required opens the password sheet and retries approval onc
     await expect(page.getByTestId("bot-reauth-sheet")).toBeVisible({ timeout: LOAD_TIMEOUT });
     await expect(page.getByText(t("assistant.reauthTitle"))).toBeVisible();
     await expect(page.getByTestId("bot-reauth-email-input")).toHaveValue(seed.email);
+    await expect(page.getByTestId("bot-reauth-password-input")).toBeVisible();
+    await page.waitForTimeout(500);
     await page.screenshot({
         path: testInfo.outputPath(`bot-reauth-${testInfo.project.name}.png`),
     });
