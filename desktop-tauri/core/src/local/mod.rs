@@ -1,8 +1,11 @@
 pub mod binaries;
 pub mod child_env;
 pub mod config_file;
+pub mod log_file;
 pub mod paths;
 pub mod port;
+pub mod redact;
+pub mod secrets;
 pub mod state;
 pub mod types;
 
