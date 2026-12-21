@@ -1,26 +1,95 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
 use axum::http::StatusCode;
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_server::ServerState;
 use poph_store::{
-    Agent, Conversation, ConversationStatus, NewAgent, NewConversation, NewOrg, Org, Store,
+    Agent, Conversation, ConversationStatus, Direction, IntegrationOwner, NewAgent,
+    NewConversation, NewDepartment, NewMessage, NewOrg, Org, Origin, Role, Store,
 };
-use poph_types::{AgentId, HarnessConfig, OrgId};
+use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
+use poph_types::{AgentId, ConversationId, HarnessConfig, IntegrationId, OrgId};
 use rand_core::OsRng;
 use reqwest::{Client, Method};
-use serde_json::Value;
+use ring::signature::KeyPair as _;
+use serde_json::{Value, json};
 use tokio::sync::oneshot;
+
+const ISSUER: &str = "https://auth.example.test";
+const AUDIENCE: &str = "test-harness";
+const TENANT: &str = "tenant-a";
+
+struct Signer {
+    key: EncodingKey,
+    kid: String,
+    public: String,
+}
+
+impl Signer {
+    fn new(kid: &str) -> Self {
+        let random = ring::rand::SystemRandom::new();
+        let document = ring::signature::Ed25519KeyPair::generate_pkcs8(&random).expect("keypair");
+        let pair =
+            ring::signature::Ed25519KeyPair::from_pkcs8(document.as_ref()).expect("ed25519 pair");
+        Self {
+            key: EncodingKey::from_ed_der(document.as_ref()),
+            kid: kid.to_owned(),
+            public: URL_SAFE_NO_PAD.encode(pair.public_key().as_ref()),
+        }
+    }
+
+    fn jwks_document(&self) -> Vec<u8> {
+        serde_json::to_vec(&json!({
+            "keys": [{
+                "kty": "OKP",
+                "crv": "Ed25519",
+                "alg": "EdDSA",
+                "kid": self.kid,
+                "x": self.public,
+            }]
+        }))
+        .expect("jwks")
+    }
+
+    fn token(&self, subject: &str, tenant: &str, roles: &[&str]) -> String {
+        let issued_at = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .expect("clock")
+            .as_secs() as i64;
+        let claims = json!({
+            "iss": ISSUER,
+            "aud": [AUDIENCE],
+            "sub": subject,
+            "org_id": tenant,
+            "roles": roles,
+            "scope": [],
+            "sid": "sid_01",
+            "amr": ["pwd"],
+            "jti": "jti_01",
+            "iat": issued_at,
+            "nbf": issued_at - 30,
+            "exp": issued_at + 300,
+        });
+        let mut header = Header::new(Algorithm::EdDSA);
+        header.kid = Some(self.kid.clone());
+        encode(&header, &claims, &self.key).expect("token")
+    }
+}
 
 struct Scenario {
     dir: PathBuf,
     store: Arc<Store>,
     config: HarnessConfig,
+    signer: Signer,
 }
 
 impl Scenario {
@@ -33,8 +102,26 @@ impl Scenario {
         ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("dados")).expect("data folder");
+        let signer = Signer::new("key-1");
+        let jwks = dir.join("jwks.json");
+        fs::write(&jwks, signer.jwks_document()).expect("jwks file");
         let mut config = HarnessConfig::default();
         config.data.directory = dir.join("dados");
+        config.auth.mode = AuthMode::TokenAndExternal;
+        config.auth.external = ExternalAuthConfig {
+            issuer: ISSUER.to_owned(),
+            audience: AUDIENCE.to_owned(),
+            jwks_file: Some(jwks),
+            clock_skew_seconds: 60,
+            levels: BTreeMap::from([
+                ("viewer".to_owned(), AuthLevel::Read),
+                ("operator".to_owned(), AuthLevel::Write),
+                ("manager".to_owned(), AuthLevel::Write),
+                ("admin".to_owned(), AuthLevel::Admin),
+                ("owner".to_owned(), AuthLevel::Admin),
+            ]),
+            ..ExternalAuthConfig::default()
+        };
         config.validate().expect("valid configuration");
         let clock = Arc::new(AtomicI64::new(1_000_000));
         let store = Store::open(&config)
@@ -44,6 +131,7 @@ impl Scenario {
             dir,
             store: Arc::new(store),
             config,
+            signer,
         }
     }
 
@@ -60,6 +148,24 @@ impl Scenario {
                 config_json: String::new(),
             })
             .expect("creates the org")
+    }
+
+    fn org_with_tenant(&self, slug: &str) -> Org {
+        self.store
+            .orgs()
+            .create_with_external_tenant(
+                NewOrg {
+                    name: format!("Org {slug}"),
+                    slug: slug.to_owned(),
+                    config_json: String::new(),
+                },
+                Some(TENANT.to_owned()),
+            )
+            .expect("creates the org")
+    }
+
+    fn external(&self, subject: &str, roles: &[&str]) -> String {
+        self.signer.token(subject, TENANT, roles)
     }
 
     fn token(&self, org: OrgId, label: &str) -> String {
@@ -508,6 +614,487 @@ async fn without_sort_list_follows_id_with_cursor_and_adjusted_limit() {
     )
     .await;
     assert_eq!(ids_of(&items_of(&by_client)), ids[..1]);
+
+    let _ = disable.send(());
+}
+
+fn integration_on(c: &Scenario, org: &Org, owner: IntegrationOwner) -> (IntegrationId, AgentId) {
+    let created = c
+        .store
+        .create_org_integration(
+            org.id,
+            owner,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({}),
+            None,
+        )
+        .expect("creates the integration");
+    let id: IntegrationId = created.id.parse().expect("integration id");
+    (id, created.agent_id)
+}
+
+fn conversation_on(
+    c: &Scenario,
+    org: &Org,
+    agent_id: AgentId,
+    integration_id: Option<IntegrationId>,
+    channel: &str,
+    peer: &str,
+) -> Conversation {
+    c.store
+        .conversations()
+        .create(
+            org.id,
+            NewConversation {
+                agent_id,
+                integration_id,
+                channel: channel.to_owned(),
+                external_peer: Some(peer.to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("creates the conversation")
+}
+
+fn assign_to(c: &Scenario, org: OrgId, conversation: ConversationId, actor: &str) {
+    c.store
+        .conversations()
+        .assign_audited(
+            org,
+            conversation,
+            Some(actor.to_owned()),
+            "user:manager".to_owned(),
+        )
+        .expect("assigns the conversation");
+}
+
+fn write_message(
+    c: &Scenario,
+    org: OrgId,
+    conversation: ConversationId,
+    text: &str,
+    direction: Direction,
+    role: Role,
+    origin: Origin,
+) {
+    c.store
+        .messages()
+        .write(
+            org,
+            NewMessage {
+                conversation_id: conversation,
+                direction,
+                role,
+                origin,
+                author_name: None,
+                text: text.to_owned(),
+                attachments_json: "[]".to_owned(),
+                external_id: None,
+                turn_id: None,
+            },
+        )
+        .expect("writes the message");
+}
+
+fn listed_ids(response: &Response) -> BTreeSet<String> {
+    items_of(response)
+        .iter()
+        .map(|item| item["id"].as_str().unwrap_or_default().to_owned())
+        .collect()
+}
+
+fn id_set(ids: &[ConversationId]) -> BTreeSet<String> {
+    ids.iter().map(|id| id.to_string()).collect()
+}
+
+fn count_of(response: &Response, field: &str) -> u64 {
+    response.json["counts"][field]
+        .as_u64()
+        .unwrap_or_else(|| panic!("counts.{field} in {}", response.text))
+}
+
+#[tokio::test]
+async fn line_filter_splits_list_and_counts_by_actor() {
+    let c = Scenario::new("line");
+    let org = c.org_with_tenant("a");
+    let agent = c.agent(&org, "seller", "Seller");
+    let (company_ai_line, _) = integration_on(&c, &org, IntegrationOwner::Agent(agent.id));
+    let (company_none_line, anchor) = integration_on(&c, &org, IntegrationOwner::None);
+    let (personal_a_line, _) =
+        integration_on(&c, &org, IntegrationOwner::Member("user:alice".to_owned()));
+    let (personal_b_line, _) =
+        integration_on(&c, &org, IntegrationOwner::Member("user:bob".to_owned()));
+
+    let company_ai = conversation_on(
+        &c,
+        &org,
+        agent.id,
+        Some(company_ai_line),
+        "whatsapp",
+        "5501",
+    );
+    let company_none = conversation_on(
+        &c,
+        &org,
+        anchor,
+        Some(company_none_line),
+        "whatsapp",
+        "5502",
+    );
+    let company_without_line = conversation_on(&c, &org, agent.id, None, "whatsapp", "5503");
+    let personal_a = conversation_on(&c, &org, anchor, Some(personal_a_line), "whatsapp", "5504");
+    let personal_a2 = conversation_on(&c, &org, anchor, Some(personal_a_line), "whatsapp", "5505");
+    let personal_b = conversation_on(&c, &org, anchor, Some(personal_b_line), "whatsapp", "5506");
+    let personal_b_carol =
+        conversation_on(&c, &org, anchor, Some(personal_b_line), "whatsapp", "5507");
+    let personal_b_queue =
+        conversation_on(&c, &org, anchor, Some(personal_b_line), "whatsapp", "5508");
+    let _internal = conversation_on(&c, &org, agent.id, None, "internal", "5509");
+
+    let department = c
+        .store
+        .departments()
+        .create(
+            org.id,
+            NewDepartment {
+                name: "Support".to_owned(),
+                description: String::new(),
+            },
+        )
+        .expect("creates the department");
+    c.store
+        .department_memberships()
+        .replace(
+            org.id,
+            department.id,
+            &["user:alice".to_owned(), "user:carol".to_owned()],
+        )
+        .expect("adds the operators to the department");
+
+    assign_to(&c, org.id, company_ai.id, "user:manager");
+    assign_to(&c, org.id, personal_a.id, "user:bob");
+    assign_to(&c, org.id, personal_a2.id, "user:manager");
+    assign_to(&c, org.id, personal_b.id, "user:alice");
+    assign_to(&c, org.id, personal_b_carol.id, "user:carol");
+
+    c.store
+        .conversations()
+        .transfer(
+            org.id,
+            company_none.id,
+            Some(department.id),
+            None,
+            "{}".to_owned(),
+        )
+        .expect("transfers the company conversation to the queue");
+    c.store
+        .conversations()
+        .transfer(
+            org.id,
+            personal_b_queue.id,
+            Some(department.id),
+            None,
+            "{}".to_owned(),
+        )
+        .expect("transfers the personal conversation to the queue");
+
+    write_message(
+        &c,
+        org.id,
+        company_ai.id,
+        "hello from the customer",
+        Direction::Inbound,
+        Role::User,
+        Origin::Agent,
+    );
+    write_message(
+        &c,
+        org.id,
+        company_ai.id,
+        "from the phone",
+        Direction::Outbound,
+        Role::Assistant,
+        Origin::Device,
+    );
+    write_message(
+        &c,
+        org.id,
+        personal_a.id,
+        "hello from the customer",
+        Direction::Inbound,
+        Role::User,
+        Origin::Agent,
+    );
+
+    let alice = c.external("alice", &["operator"]);
+    let carol = c.external("carol", &["operator"]);
+    let manager = c.external("manager", &["manager"]);
+    let (base, disable) = serve(c.state()).await;
+    let list_url = list_path(org.id);
+
+    let company = id_set(&[company_ai.id, company_none.id, company_without_line.id]);
+    let all_manager = id_set(&[
+        company_ai.id,
+        company_none.id,
+        company_without_line.id,
+        personal_a.id,
+        personal_a2.id,
+        personal_b.id,
+        personal_b_carol.id,
+        personal_b_queue.id,
+    ]);
+
+    for token in [&alice, &carol, &manager] {
+        let response = request(
+            &base,
+            Method::GET,
+            &format!("{list_url}?line=company"),
+            token,
+            None,
+        )
+        .await;
+        assert_eq!(
+            listed_ids(&response),
+            company,
+            "line=company for every actor: {}",
+            response.text
+        );
+    }
+
+    let absent_manager = request(&base, Method::GET, &list_url, &manager, None).await;
+    assert_eq!(
+        listed_ids(&absent_manager),
+        all_manager,
+        "{}",
+        absent_manager.text
+    );
+    assert_eq!(count_of(&absent_manager, "all"), 8);
+    assert_eq!(count_of(&absent_manager, "queue"), 2);
+    assert_eq!(count_of(&absent_manager, "mine"), 2);
+    assert_eq!(count_of(&absent_manager, "unread"), 2);
+
+    let absent_alice = request(&base, Method::GET, &list_url, &alice, None).await;
+    assert_eq!(
+        listed_ids(&absent_alice),
+        id_set(&[
+            company_ai.id,
+            company_none.id,
+            company_without_line.id,
+            personal_a.id,
+            personal_a2.id,
+            personal_b.id,
+        ]),
+        "operator A absent line: {}",
+        absent_alice.text
+    );
+
+    let absent_carol = request(&base, Method::GET, &list_url, &carol, None).await;
+    assert_eq!(
+        listed_ids(&absent_carol),
+        id_set(&[
+            company_ai.id,
+            company_none.id,
+            company_without_line.id,
+            personal_b_carol.id,
+        ]),
+        "operator C absent line: {}",
+        absent_carol.text
+    );
+
+    let personal_alice = request(
+        &base,
+        Method::GET,
+        &format!("{list_url}?line=personal"),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(
+        listed_ids(&personal_alice),
+        id_set(&[personal_a.id, personal_a2.id, personal_b.id]),
+        "operator A personal line: {}",
+        personal_alice.text
+    );
+
+    let personal_carol = request(
+        &base,
+        Method::GET,
+        &format!("{list_url}?line=personal"),
+        &carol,
+        None,
+    )
+    .await;
+    assert_eq!(
+        listed_ids(&personal_carol),
+        id_set(&[personal_b_carol.id]),
+        "operator C personal line: {}",
+        personal_carol.text
+    );
+
+    let personal_manager = request(
+        &base,
+        Method::GET,
+        &format!("{list_url}?line=personal"),
+        &manager,
+        None,
+    )
+    .await;
+    assert_eq!(
+        listed_ids(&personal_manager),
+        id_set(&[
+            personal_a.id,
+            personal_a2.id,
+            personal_b.id,
+            personal_b_carol.id,
+            personal_b_queue.id,
+        ]),
+        "manager personal line: {}",
+        personal_manager.text
+    );
+    assert_eq!(count_of(&personal_manager, "all"), 5);
+    assert_eq!(count_of(&personal_manager, "queue"), 1);
+    assert_eq!(count_of(&personal_manager, "mine"), 1);
+    assert_eq!(count_of(&personal_manager, "unread"), 1);
+
+    let mine_alice = request(
+        &base,
+        Method::GET,
+        &format!("{list_url}?line=personal&line_owner=me"),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(
+        listed_ids(&mine_alice),
+        id_set(&[personal_a.id, personal_a2.id, personal_b.id]),
+        "operator A personal mine: {}",
+        mine_alice.text
+    );
+
+    let mine_carol = request(
+        &base,
+        Method::GET,
+        &format!("{list_url}?line=personal&line_owner=me"),
+        &carol,
+        None,
+    )
+    .await;
+    assert_eq!(
+        listed_ids(&mine_carol),
+        id_set(&[personal_b_carol.id]),
+        "operator C personal mine: {}",
+        mine_carol.text
+    );
+
+    let mine_manager = request(
+        &base,
+        Method::GET,
+        &format!("{list_url}?line=personal&line_owner=me"),
+        &manager,
+        None,
+    )
+    .await;
+    assert_eq!(
+        listed_ids(&mine_manager),
+        id_set(&[personal_a2.id]),
+        "manager personal mine sees only the line assigned to the manager: {}",
+        mine_manager.text
+    );
+    assert_eq!(count_of(&mine_manager, "all"), 1);
+    assert_eq!(count_of(&mine_manager, "mine"), 1);
+    assert_eq!(count_of(&mine_manager, "unread"), 0);
+
+    let company_manager = request(
+        &base,
+        Method::GET,
+        &format!("{list_url}?line=company"),
+        &manager,
+        None,
+    )
+    .await;
+    assert_eq!(count_of(&company_manager, "all"), 3);
+    assert_eq!(count_of(&company_manager, "queue"), 1);
+    assert_eq!(count_of(&company_manager, "mine"), 1);
+    assert_eq!(count_of(&company_manager, "unread"), 1);
+
+    let company_alice = request(
+        &base,
+        Method::GET,
+        &format!("{list_url}?line=company"),
+        &alice,
+        None,
+    )
+    .await;
+    assert_eq!(count_of(&company_alice, "all"), 3);
+    assert_eq!(count_of(&company_alice, "mine"), 0);
+    assert_eq!(count_of(&company_alice, "unread"), 1);
+    assert_eq!(count_of(&company_alice, "queue"), 1);
+
+    let preview = items_of(&absent_manager)
+        .into_iter()
+        .find(|item| item["id"] == company_ai.id.to_string())
+        .expect("the company conversation is listed");
+    assert_eq!(
+        preview["last_message"]["origin"], "device",
+        "device preview origin: {preview}"
+    );
+    assert!(
+        preview["last_message"]["author_name"].is_null(),
+        "{preview}"
+    );
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn line_filter_rejects_unknown_values_and_combinations() {
+    let c = Scenario::new("line-invalid");
+    let org = c.org("a");
+    let token = c.token(org.id, "a");
+    let (base, disable) = serve(c.state()).await;
+    let list_url = list_path(org.id);
+    const ODD_VALUE: &str = "xyzzy-line-value";
+
+    for (query, field) in [
+        (format!("{list_url}?line={ODD_VALUE}"), "line"),
+        (format!("{list_url}?line_owner=me"), "line_owner"),
+        (
+            format!("{list_url}?line=company&line_owner=me"),
+            "line_owner",
+        ),
+        (
+            format!("{list_url}?line=personal&line_owner=you"),
+            "line_owner",
+        ),
+        (
+            format!("{list_url}?line=personal&line_owner="),
+            "line_owner",
+        ),
+    ] {
+        let response = request(&base, Method::GET, &query, &token, None).await;
+        assert_eq!(
+            response.status,
+            StatusCode::BAD_REQUEST,
+            "{query}: {}",
+            response.text
+        );
+        assert_eq!(
+            response.json["code"], "invalid_request",
+            "{query}: {}",
+            response.text
+        );
+        assert_eq!(
+            response.json["details"]["field"], field,
+            "{query}: {}",
+            response.text
+        );
+        assert!(
+            !response.text.contains(ODD_VALUE),
+            "the received value does not come back in the error message: {}",
+            response.text
+        );
+    }
 
     let _ = disable.send(());
 }

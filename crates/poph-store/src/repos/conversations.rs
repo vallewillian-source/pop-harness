@@ -125,6 +125,16 @@ pub(crate) fn write_name_client(
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum LineFilter {
+    #[default]
+    All,
+    Company,
+    Personal {
+        owner: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FilterConversations {
     pub status: Option<ConversationStatus>,
     pub external_peer: Option<String>,
@@ -137,6 +147,7 @@ pub struct FilterConversations {
     pub unread_by: Option<String>,
     pub queue: bool,
     pub visibility: Option<ConversationVisibility>,
+    pub line: LineFilter,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -334,6 +345,48 @@ fn build_conditions(
         conditions.push("status = 'transferred'".to_owned());
         conditions.push("assignee_id IS NULL".to_owned());
         conditions.push("target_department_id IS NOT NULL".to_owned());
+    }
+    match &filter.line {
+        LineFilter::All => {}
+        LineFilter::Company => {
+            conditions.push(
+                "(integration_id IS NULL OR NOT EXISTS (
+                    SELECT 1 FROM integrations li
+                     WHERE li.org_id = conversations.org_id
+                       AND li.id = conversations.integration_id
+                       AND li.owner_actor_id IS NOT NULL
+                ))"
+                .to_owned(),
+            );
+        }
+        LineFilter::Personal { owner: None } => {
+            conditions.push(
+                "EXISTS (
+                    SELECT 1 FROM integrations li
+                     WHERE li.org_id = conversations.org_id
+                       AND li.id = conversations.integration_id
+                       AND li.owner_actor_id IS NOT NULL
+                )"
+                .to_owned(),
+            );
+        }
+        LineFilter::Personal { owner: Some(actor) } => {
+            values.push(ValueSql::Text(actor.clone()));
+            let position = values.len();
+            conditions.push(format!(
+                "(EXISTS (
+                    SELECT 1 FROM integrations li
+                     WHERE li.org_id = conversations.org_id
+                       AND li.id = conversations.integration_id
+                       AND li.owner_actor_id IS NOT NULL
+                ) AND (EXISTS (
+                    SELECT 1 FROM integrations li
+                     WHERE li.org_id = conversations.org_id
+                       AND li.id = conversations.integration_id
+                       AND li.owner_actor_id = ?{position}
+                ) OR COALESCE(assignee_id = ?{position}, 0)))"
+            ));
+        }
     }
     if let Some(actor) = &filter.unread_by {
         values.push(ValueSql::Text(actor.clone()));
