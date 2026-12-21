@@ -16,6 +16,7 @@ rmcp.workspace = true
 clap.workspace = true
 poph-agent = { path = "../poph-agent" }
 poph-core = { path = "../poph-core" }
+poph-evolution = { path = "../poph-evolution" }
 poph-files = { path = "../poph-files" }
 poph-flows = { path = "../poph-flows" }
 poph-jev = { path = "../poph-jev" }
@@ -41,6 +42,7 @@ workspace = true
 [dev-dependencies]
 rusqlite.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
-axum = { version = "0.8", features = ["macros"] }
+axum = { version = "0.8", features = ["macros", "ws"] }
+futures = "0.3"
 rmcp = { workspace = true, features = ["client"] }
 tokio = { version = "1.54", features = ["process"] }

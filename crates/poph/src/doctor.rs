@@ -1,6 +1,9 @@
 use std::fs::{self, File};
 use std::path::Path;
+use std::time::Duration;
 
+use poph_evolution::{DisconnectReason, EventSocket, SocketError, SocketEvent, SocketOptions};
+use poph_types::config::EvolutionInbound;
 use poph_types::{HarnessConfig, Secret};
 use serde::Serialize;
 use tracing::debug;
@@ -10,6 +13,9 @@ use crate::config::{
 };
 
 pub const REPORT_VERSION: u32 = 1;
+
+const SOCKET_CHECK_NAME: &str = "Evolution event socket";
+const SOCKET_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -72,6 +78,15 @@ pub fn generate(input: Input<'_>) -> Report {
             checks.extend(flow_checks(&config.flows));
             checks.push(mcp_check(&config.mcp));
             checks.extend(provider_checks(config, input));
+            if let Some(evolution) = &config.evolution
+                && evolution.inbound == EvolutionInbound::Websocket
+            {
+                checks.push(evolution_socket_check_blocking(
+                    &evolution.url_base,
+                    input.secrets.evolution.clone(),
+                    SOCKET_PROBE_TIMEOUT,
+                ));
+            }
         }
     }
 
@@ -413,6 +428,101 @@ fn required_variable(name: &str, presente: bool) -> Check {
         name: format!("variable {name}"),
         level,
         detail,
+    }
+}
+
+fn socket_check(level: Level, detail: String) -> Check {
+    Check {
+        name: SOCKET_CHECK_NAME.to_owned(),
+        level,
+        detail,
+    }
+}
+
+async fn evolution_socket_check(url_base: &str, key: Option<Secret>, timeout: Duration) -> Check {
+    let Some(key) = key else {
+        return socket_check(
+            Level::Error,
+            format!("auth refused: {VAR_EVOLUTION} is not set"),
+        );
+    };
+    let mut socket = match EventSocket::connect(url_base, key, SocketOptions::default()) {
+        Ok(socket) => socket,
+        Err(SocketError::InvalidUrl) => {
+            return socket_check(
+                Level::Error,
+                format!("protocol error: invalid Evolution url {url_base}"),
+            );
+        }
+        Err(SocketError::InvalidKey) => {
+            return socket_check(
+                Level::Error,
+                format!("auth refused: {VAR_EVOLUTION} is not usable"),
+            );
+        }
+    };
+    let deadline = tokio::time::Instant::now() + timeout;
+    let outcome = loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            break socket_check(
+                Level::Error,
+                format!(
+                    "unreachable: no connection to {url_base} within {} s",
+                    timeout.as_secs_f64()
+                ),
+            );
+        }
+        match tokio::time::timeout(remaining, socket.recv()).await {
+            Err(_) => {
+                break socket_check(
+                    Level::Error,
+                    format!(
+                        "unreachable: no connection to {url_base} within {} s",
+                        timeout.as_secs_f64()
+                    ),
+                );
+            }
+            Ok(None) => {
+                break socket_check(
+                    Level::Error,
+                    format!("unreachable: {url_base} closed the connection"),
+                );
+            }
+            Ok(Some(SocketEvent::Connected)) => {
+                break socket_check(Level::Ok, format!("ok: connected to {url_base}"));
+            }
+            Ok(Some(SocketEvent::Event { .. })) => continue,
+            Ok(Some(SocketEvent::Disconnected { reason })) => {
+                let detail = match reason {
+                    DisconnectReason::Auth => format!("auth refused: {url_base}"),
+                    DisconnectReason::Protocol => {
+                        format!("protocol error: {url_base} sent an invalid handshake")
+                    }
+                    _ => format!("unreachable: {url_base}"),
+                };
+                break socket_check(Level::Error, detail);
+            }
+        }
+    };
+    socket.stop().await;
+    outcome
+}
+
+fn evolution_socket_check_blocking(
+    url_base: &str,
+    key: Option<Secret>,
+    timeout: Duration,
+) -> Check {
+    match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime.block_on(evolution_socket_check(url_base, key, timeout)),
+        Err(_) => socket_check(
+            Level::Error,
+            format!("unreachable: could not start the socket probe for {url_base}"),
+        ),
     }
 }
 
@@ -793,5 +903,191 @@ mod tests {
         });
         assert!(report.has_error());
         assert!(report.text().contains("server.portaa"));
+    }
+
+    const EVOLUTION_KEY: &str = "SEGREDO-EVOLUTION-XYZ-3";
+
+    #[derive(Clone, Copy)]
+    enum FakeMode {
+        Connected,
+        AuthRefused,
+        Protocol,
+        Silent,
+    }
+
+    async fn start_fake(mode: FakeMode) -> (String, tokio::task::JoinHandle<()>) {
+        use axum::Router;
+        use axum::extract::State;
+        use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
+        use axum::response::IntoResponse;
+        use axum::routing::get;
+        use futures::{SinkExt, StreamExt};
+
+        async fn upgrade(ws: WebSocketUpgrade, State(mode): State<FakeMode>) -> impl IntoResponse {
+            ws.on_upgrade(move |socket: WebSocket| async move {
+                let (mut sink, mut stream) = socket.split();
+                match mode {
+                    FakeMode::Silent => {
+                        std::future::pending::<()>().await;
+                    }
+                    FakeMode::Protocol => {
+                        let _ = sink.send(WsMessage::Text("0{invalid".into())).await;
+                        let _ = stream.next().await;
+                    }
+                    FakeMode::Connected | FakeMode::AuthRefused => {
+                        let _ = sink
+                            .send(WsMessage::Text(
+                                r#"0{"sid":"fake","pingInterval":25000,"pingTimeout":20000,"maxPayload":1000000}"#
+                                    .into(),
+                            ))
+                            .await;
+                        let _ = stream.next().await;
+                        let answer = match mode {
+                            FakeMode::Connected => r#"40{"sid":"fake"}"#,
+                            _ => r#"44{"message":"unauthorized"}"#,
+                        };
+                        let _ = sink.send(WsMessage::Text(answer.into())).await;
+                        let _ = stream.next().await;
+                    }
+                }
+            })
+        }
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind fake");
+        let addr = listener.local_addr().expect("fake address");
+        let app = Router::new()
+            .route("/socket.io/", get(upgrade))
+            .with_state(mode);
+        let task = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (format!("http://{addr}"), task)
+    }
+
+    async fn closed_port_url() -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind closure");
+        let addr = listener.local_addr().expect("closure address");
+        drop(listener);
+        format!("http://{addr}")
+    }
+
+    fn evolution_key() -> Option<Secret> {
+        Some(Secret::new(EVOLUTION_KEY.to_owned()))
+    }
+
+    #[tokio::test]
+    async fn socket_check_ok_when_connected() {
+        let (url, task) = start_fake(FakeMode::Connected).await;
+        let check = evolution_socket_check(&url, evolution_key(), Duration::from_secs(5)).await;
+        task.abort();
+        assert_eq!(check.name, SOCKET_CHECK_NAME);
+        assert_eq!(check.level, Level::Ok, "{}", check.detail);
+        assert!(check.detail.contains("ok"), "{}", check.detail);
+        assert!(!check.detail.contains(EVOLUTION_KEY));
+    }
+
+    #[tokio::test]
+    async fn socket_check_auth_refused_on_44() {
+        let (url, task) = start_fake(FakeMode::AuthRefused).await;
+        let check = evolution_socket_check(&url, evolution_key(), Duration::from_secs(5)).await;
+        task.abort();
+        assert_eq!(check.level, Level::Error, "{}", check.detail);
+        assert!(check.detail.contains("auth refused"), "{}", check.detail);
+        assert!(!check.detail.contains(EVOLUTION_KEY));
+    }
+
+    #[tokio::test]
+    async fn socket_check_protocol_error_on_bad_open_packet() {
+        let (url, task) = start_fake(FakeMode::Protocol).await;
+        let check = evolution_socket_check(&url, evolution_key(), Duration::from_secs(5)).await;
+        task.abort();
+        assert_eq!(check.level, Level::Error, "{}", check.detail);
+        assert!(check.detail.contains("protocol error"), "{}", check.detail);
+    }
+
+    #[tokio::test]
+    async fn socket_check_unreachable_on_closed_port() {
+        let url = closed_port_url().await;
+        let check = evolution_socket_check(&url, evolution_key(), Duration::from_secs(5)).await;
+        assert_eq!(check.level, Level::Error, "{}", check.detail);
+        assert!(check.detail.contains("unreachable"), "{}", check.detail);
+    }
+
+    #[tokio::test]
+    async fn socket_check_unreachable_on_timeout() {
+        let (url, task) = start_fake(FakeMode::Silent).await;
+        let check = evolution_socket_check(&url, evolution_key(), Duration::from_millis(400)).await;
+        task.abort();
+        assert_eq!(check.level, Level::Error, "{}", check.detail);
+        assert!(check.detail.contains("unreachable"), "{}", check.detail);
+    }
+
+    #[tokio::test]
+    async fn socket_check_missing_key_is_auth_refused_without_server() {
+        let check =
+            evolution_socket_check("http://127.0.0.1:1", None, Duration::from_secs(5)).await;
+        assert_eq!(check.level, Level::Error, "{}", check.detail);
+        assert!(check.detail.contains("auth refused"), "{}", check.detail);
+        assert!(check.detail.contains(VAR_EVOLUTION), "{}", check.detail);
+    }
+
+    #[test]
+    fn webhook_mode_has_no_socket_check() {
+        let folder = temp_folder("webhook-mode");
+        let mut config = config_em(&folder);
+        config.evolution = Some(poph_types::EvolutionConfig {
+            url_base: "http://127.0.0.1:8081".to_owned(),
+            ..poph_types::EvolutionConfig::default()
+        });
+        let report = generate(Input {
+            config: Ok(&config),
+            file: None,
+            secrets: &full_secrets(),
+            llm_key: Some(&llm_key_for_test()),
+            environment: None,
+            agents_by_provider: None,
+        });
+        assert!(
+            report.checks.iter().all(|v| v.name != SOCKET_CHECK_NAME),
+            "{}",
+            report.text()
+        );
+    }
+
+    #[test]
+    fn websocket_mode_checks_socket_and_never_prints_key() {
+        let folder = temp_folder("websocket-mode");
+        let mut config = config_em(&folder);
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind closure");
+        let addr = listener.local_addr().expect("closure address");
+        drop(listener);
+        config.evolution = Some(poph_types::EvolutionConfig {
+            url_base: format!("http://{addr}"),
+            inbound: EvolutionInbound::Websocket,
+            ..poph_types::EvolutionConfig::default()
+        });
+        let secrets = crate::config::secrets(&Environment::from([
+            (VAR_CIPHER.to_owned(), "SEGREDO-CIFRA-XYZ-1".to_owned()),
+            (VAR_ANTIGRAVITY.to_owned(), "SEGREDO-LLM-XYZ-2".to_owned()),
+            (VAR_EVOLUTION.to_owned(), EVOLUTION_KEY.to_owned()),
+        ]));
+        let report = generate(Input {
+            config: Ok(&config),
+            file: None,
+            secrets: &secrets,
+            llm_key: Some(&llm_key_for_test()),
+            environment: None,
+            agents_by_provider: None,
+        });
+        let line = achar(&report, SOCKET_CHECK_NAME);
+        assert_eq!(line.level, Level::Error, "{}", line.detail);
+        assert!(line.detail.contains("unreachable"), "{}", line.detail);
+        assert!(report.has_error());
+        assert!(!report.text().contains(EVOLUTION_KEY), "key leaked in text");
+        assert!(!report.json().contains(EVOLUTION_KEY), "key leaked in JSON");
     }
 }
