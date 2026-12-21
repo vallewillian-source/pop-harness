@@ -119,7 +119,7 @@ describe("ConversationHeader", () => {
         );
     });
 
-    it("keeps the Ask POP Bot placeholder slot empty until the bot task fills it", () => {
+    it("keeps the assistant action placeholder slot empty until the bot task fills it", () => {
         const slot = AskBotSlot({ orgId: "org_1", conversation: conversation() });
         expect(slot).toBeNull();
     });
