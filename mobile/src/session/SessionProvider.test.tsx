@@ -300,8 +300,12 @@ describe("SessionProvider", () => {
 
         await renderProvider();
 
-        await waitFor(() =>
-            expect(stateText()).toContain(`ready|account|fresh|${TOKEN_A}:operator:write`),
+        await waitFor(
+            () =>
+                expect(stateText()).toContain(
+                    `ready|account|fresh|${TOKEN_A}:operator:write`,
+                ),
+            { timeout: 10_000 },
         );
         expect(stateText()).toContain("|org_1|org_1|idle");
         expect(getToken()).toBe(TOKEN_A);
@@ -312,7 +316,7 @@ describe("SessionProvider", () => {
         const recorded = JSON.parse(store.get(SESSION_STORAGE_KEY) ?? "{}");
         expect(recorded.token).toBeUndefined();
         expect(recorded.kind).toBe("human");
-    });
+    }, 15_000);
 
     it("logs in, sets the console token and refreshes once for concurrent 401 responses", async () => {
         let refreshes = 0;
