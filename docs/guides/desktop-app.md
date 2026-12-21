@@ -360,6 +360,8 @@ per-pull-request `CI result` gate; both have `permissions: contents: read` and p
   `POP-Harness-Desktop-<version>-linux-x86_64.AppImage`,
   `POP-Harness-Desktop-<version>-macos-arm64.dmg`, `-macos-arm64.zip` and `-windows-x64-setup.exe`,
   plus `SHA256SUMS` and `SIZES.txt`; each platform artifact is uploaded with 14-day retention.
+  A final `sign` job on `ubuntu-22.04` GPG-signs a combined `SHA256SUMS` and each asset (see
+  [Release signing](#release-signing)).
   Publishing a GitHub release stays a manual step.
 - `.github/workflows/server-portability.yml` (`workflow_dispatch`, weekly schedule, and pull
   requests that touch `crates/poph-files/**`, `crates/poph/src/server.rs`,
@@ -386,6 +388,57 @@ limit on Unix (`RLIMIT_AS` plus core-dump off), treats `RLIMIT_AS` as best-effor
 once if it fails) and has no address-space cap on Windows, keeping the time and output limits on all
 three; the extractor sibling is resolved with `std::env::consts::EXE_SUFFIX`; `poph serve` supports
 `--stop-on-stdin-eof` and graceful shutdown on Unix `SIGTERM`.
+
+### Release signing
+
+Every desktop release built by `.github/workflows/desktop-release.yml` is GPG-signed by a
+dedicated release-signing key. The public key is committed at
+[`keys/pop-harness-release-signing.asc`](../../keys/pop-harness-release-signing.asc):
+
+- Fingerprint: `3D7AFBF698C4756187B1607B18EC990C79A08AFB` (key id `18EC990C79A08AFB`)
+- UID: `POP Harness Release Signing <vallewillian-source@users.noreply.github.com>`
+- Created 2026-12-21, expires 2029-12-20
+
+The private key and its passphrase never live in the repository. They are GitHub repository
+secrets (`GPG_SIGNING_PRIVATE_KEY` and `GPG_SIGNING_PASSPHRASE`) consumed only by the workflow.
+After the three platform jobs finish, a `sign` job on `ubuntu-22.04` imports the private key into a
+temporary `GNUPGHOME`, confirms the imported fingerprint equals the one above, downloads the three
+platform artifacts, and signs:
+
+- one combined `SHA256SUMS` covering all four release files
+  (`POP-Harness-Desktop-<version>-linux-x86_64.AppImage`,
+  `POP-Harness-Desktop-<version>-macos-arm64.dmg`,
+  `POP-Harness-Desktop-<version>-macos-arm64.zip` and
+  `POP-Harness-Desktop-<version>-windows-x64-setup.exe`), in the repository format
+  (`<sha256>  <filename>`, two spaces, sorted by filename);
+- `SHA256SUMS.asc`, the detached signature of that combined file;
+- one detached `.asc` per release file.
+
+Each signature is armored (`gpg --armor --detach-sign`) and verified inside the same job before
+anything is uploaded. The job uploads a single artifact named
+`POP-Harness-Desktop-<version>-signatures` (14-day retention) containing `SHA256SUMS`,
+`SHA256SUMS.asc` and the four per-asset `.asc` files, and prints the fingerprint and the file list
+to the job summary. Nothing is published by the workflow; attaching the signatures to a release
+stays a manual step, next to the release files.
+
+To verify a downloaded release:
+
+```bash
+gpg --import keys/pop-harness-release-signing.asc
+gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum -c SHA256SUMS
+gpg --verify POP-Harness-Desktop-<version>-linux-x86_64.AppImage.asc POP-Harness-Desktop-<version>-linux-x86_64.AppImage
+```
+
+Replace the last line's file with the downloaded asset (the `.dmg`, `.zip` or setup `.exe`); each
+asset has its own `.asc`. A good verification prints `Good signature from "POP Harness Release
+Signing ..."`. `sha256sum -c` needs all four release files next to `SHA256SUMS`.
+
+Rotation: before 2029-12-20, generate a new dedicated key, publish its public key in
+`keys/pop-harness-release-signing.asc` in the same repository, update the fingerprint asserted by
+the `sign` job and recorded here, and replace the `GPG_SIGNING_PRIVATE_KEY` and
+`GPG_SIGNING_PASSPHRASE` repository secrets. Signatures made with the current key stay verifiable
+with the public key above.
 
 ## Security model
 

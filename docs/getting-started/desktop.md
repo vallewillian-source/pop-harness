@@ -58,6 +58,25 @@ Run `POP-Harness-Desktop-<version>-windows-x64-setup.exe` and choose an installa
 installer is per-user and needs no administrator rights. If SmartScreen shows "Windows protected
 your PC", choose **More info → Run anyway**. The build is not code-signed yet.
 
+### Verify the download (optional)
+
+Release files ship with a combined `SHA256SUMS` and detached GPG signatures
+(`SHA256SUMS.asc` plus one `.asc` per file) in the
+`POP-Harness-Desktop-<version>-signatures` artifact. With the four release files and those
+signature files in one folder, and the public key from
+[`keys/pop-harness-release-signing.asc`](../../keys/pop-harness-release-signing.asc) in the
+repository root:
+
+```bash
+gpg --import keys/pop-harness-release-signing.asc
+gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum -c SHA256SUMS
+```
+
+`gpg --verify` prints `Good signature` and `sha256sum -c` reports `OK` for each file. Each asset
+also verifies on its own with `gpg --verify <asset>.asc <asset>`; see
+[Release signing](../guides/desktop-app.md#release-signing) for the key fingerprint and details.
+
 ## First launch: choose how to run the server
 
 The first launch on a clean profile shows a choice page:
