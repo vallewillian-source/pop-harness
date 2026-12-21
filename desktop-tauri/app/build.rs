@@ -23,6 +23,9 @@ const COMMANDS: &[&str] = &[
     "console_host_notify",
     "console_host_local_session",
     "smoke_notify_click",
+    "smoke_menu_event",
+    "smoke_menu_state",
+    "smoke_window_state",
 ];
 
 fn main() {

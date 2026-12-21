@@ -7,6 +7,7 @@ mod menu;
 mod notifications;
 mod shell_glue;
 mod single_instance;
+mod smoke;
 mod title;
 mod tray;
 mod window;
@@ -56,6 +57,9 @@ pub fn run() {
             console_host::console_host_notify,
             console_host::console_host_local_session,
             notifications::smoke_notify_click,
+            smoke::smoke_menu_event,
+            smoke::smoke_menu_state,
+            smoke::smoke_window_state,
         ])
         .on_menu_event(menu::handle_menu_event)
         .setup(move |app| {
@@ -142,6 +146,14 @@ fn setup(app: &mut tauri::App, argv: Vec<String>) -> Result<(), Box<dyn std::err
         APP_ORIGIN.to_string(),
         "main".to_string(),
     ));
+    let smoke_hooks = smoke::smoke_hooks_enabled(
+        std::env::var(smoke::SMOKE_HOOKS_ENV).ok().as_deref(),
+        is_packaged,
+        &argv,
+        cfg!(debug_assertions),
+        tauri::utils::platform::bundle_type().is_some(),
+    );
+    shared.set_smoke_hooks(smoke_hooks);
     let local_port = Arc::new(ipc_local::LocalPort::new(
         local.clone(),
         background_state.clone(),

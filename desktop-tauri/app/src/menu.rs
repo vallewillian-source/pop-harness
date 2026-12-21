@@ -283,7 +283,11 @@ fn menu_item(app_handle: &AppHandle, id: &str, label: &str) -> tauri::Result<Men
 }
 
 pub fn handle_menu_event(app_handle: &AppHandle, event: MenuEvent) {
-    match event.id().as_ref() {
+    dispatch_menu_id(app_handle, event.id().as_ref());
+}
+
+pub fn dispatch_menu_id(app_handle: &AppHandle, id: &str) {
+    match id {
         MENU_ID_QUIT => app_handle.exit(0),
         MENU_ID_CHANGE_SERVER => spawn_shell_action(app_handle, ShellAction::ChangeServer),
         MENU_ID_LOCAL_SERVER => spawn_shell_action(app_handle, ShellAction::LocalServer),
@@ -316,6 +320,40 @@ pub fn handle_menu_event(app_handle: &AppHandle, event: MenuEvent) {
         }
         _ => {}
     }
+}
+
+pub fn describe_menu_model(profile: &ProductProfile) -> serde_json::Value {
+    fn collect(items: &[MenuEntry], labels: &mut Vec<String>, ids: &mut Vec<String>) {
+        for entry in items {
+            match entry {
+                MenuEntry::Submenu { label, items } => {
+                    labels.push((*label).to_string());
+                    collect(items, labels, ids);
+                }
+                MenuEntry::Role(role) => labels.push((*role).to_string()),
+                MenuEntry::Item { id, label } => {
+                    labels.push((*label).to_string());
+                    ids.push((*id).to_string());
+                }
+                MenuEntry::Separator => {}
+            }
+        }
+    }
+    let model = build_menu_model(profile);
+    let mut top_level: Vec<String> = Vec::new();
+    for entry in &model {
+        if let MenuEntry::Submenu { label, .. } = entry {
+            top_level.push((*label).to_string());
+        }
+    }
+    let mut labels: Vec<String> = Vec::new();
+    let mut ids: Vec<String> = Vec::new();
+    collect(&model, &mut labels, &mut ids);
+    serde_json::json!({
+        "topLevel": top_level,
+        "labels": labels,
+        "ids": ids,
+    })
 }
 
 #[derive(Clone, Copy)]

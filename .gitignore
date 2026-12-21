@@ -15,6 +15,7 @@ desktop/out/
 desktop/release/
 desktop/build/server-bin.*/
 desktop/smoke/.output/
+desktop-tauri/smoke/.output/
 
 /data/
 *.db
