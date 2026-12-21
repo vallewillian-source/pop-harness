@@ -10,6 +10,7 @@ pub mod cluster;
 pub mod console;
 pub mod error;
 pub mod evolution;
+pub mod evolution_socket;
 pub mod flow_effects;
 pub mod flow_metrics;
 pub mod flow_service;
@@ -76,24 +77,31 @@ where
     adapter_chat::recover(&state).map_err(std::io::Error::other)?;
     let output = whatsapp_output::start(&state);
     let effects = flow_effects::start(&state);
-    let resolver = state.whatsapp_resolver();
-    tokio::spawn(async move {
-        let summary = evolution::reconcile_webhooks(&resolver).await;
+    let evolution_socket = evolution_socket::start(&state);
+    let inbound_mode = state.evolution_inbound();
+    let reconcile_state = state.clone();
+    let reconcile = tokio::spawn(async move {
+        let summary = evolution::reconcile_inbound(&reconcile_state, inbound_mode).await;
+        reconcile_state.mark_inbound_reconciled();
         if summary.failed > 0 {
             tracing::warn!(
                 target: "poph_server::evolution",
+                mode = ?inbound_mode,
                 registered = summary.registered,
+                disabled = summary.disabled,
                 not_configured = summary.not_configured,
                 failed = summary.failed,
-                "webhook reconciliation finished with failures"
+                "inbound reconciliation finished with failures"
             );
         } else {
             tracing::info!(
                 target: "poph_server::evolution",
+                mode = ?inbound_mode,
                 registered = summary.registered,
+                disabled = summary.disabled,
                 not_configured = summary.not_configured,
                 failed = summary.failed,
-                "webhook reconciliation finished"
+                "inbound reconciliation finished"
             );
         }
     });
@@ -107,6 +115,11 @@ where
     let result = axum::serve(listener, router(state))
         .with_graceful_shutdown(desligamento)
         .await;
+    reconcile.abort();
+    let _ = reconcile.await;
+    if let Some(evolution_socket) = evolution_socket {
+        evolution_socket.stop().await;
+    }
     if let Some(matrix) = matrix {
         matrix.stop().await;
     }

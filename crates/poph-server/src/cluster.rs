@@ -69,6 +69,19 @@ impl LiveCluster {
         self.config.declares_cluster()
     }
 
+    pub fn owns_org(&self, org: &str) -> bool {
+        if !self.declares_cluster() {
+            return true;
+        }
+        let local = self.config.instance_id.trim();
+        let destination = self
+            .config
+            .org_instance(org)
+            .map(str::trim)
+            .unwrap_or(local);
+        destination == local
+    }
+
     pub fn mode(&self) -> &'static str {
         if self.declares_cluster() {
             "cluster"

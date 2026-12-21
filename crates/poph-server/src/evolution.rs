@@ -10,13 +10,15 @@ use poph_evolution::webhook::{
     AttachmentToDownload, Decision, Policy, ReactionEvent, ReceivedEntry, SECRET_HEADER,
     check_secret, interpret,
 };
-use poph_evolution::{ConfigEvolution, EvolutionClient, EvolutionError};
+use poph_evolution::{
+    ConfigEvolution, EventSocket, EvolutionClient, EvolutionError, SocketError, SocketOptions,
+};
 use poph_files::{Content, FileError};
 use poph_store::{
     NewChannelAttachment, NewChannelInboxItem, NewDeviceMessage, Received, ReceivedFromDevice,
     ReceivedWithMessage, Store, TransitionOutcome, WhatsAppIntegration,
 };
-use poph_types::config::MEDIA_DEFAULT_MAX_FILE_BYTES;
+use poph_types::config::{EvolutionInbound, MEDIA_DEFAULT_MAX_FILE_BYTES};
 use poph_types::metrics::{MediaOutcome, MediaUploadSource};
 use poph_types::{
     BaseMetrics, HarnessConfig, InboundEvent, IntegrationId, OrgId, Secret, StateEvent,
@@ -67,6 +69,10 @@ impl EvolutionRuntime {
             config = config.with_metrics(metrics.clone());
         }
         EvolutionClient::new(config)
+    }
+
+    pub(crate) fn event_socket(&self, options: SocketOptions) -> Result<EventSocket, SocketError> {
+        EventSocket::connect(&self.url_base, self.key.clone(), options)
     }
 }
 
@@ -224,6 +230,31 @@ impl WhatsAppResolver {
     pub(crate) fn instance_owners(&self, name: &str) -> TransitionOutcome<Vec<InstanceOwner>> {
         let (mut owners, _) = self.scan()?;
         Ok(owners.remove(name).unwrap_or_default())
+    }
+
+    pub(crate) fn current_owner(&self, name: &str) -> TransitionOutcome<Option<InstanceOwner>> {
+        let (owners, rows) = self.scan()?;
+        let Some(owner) = only_owner(&owners, name) else {
+            return Ok(None);
+        };
+        if let Some(row) = rows
+            .iter()
+            .find(|row| row.org_id == owner.org && row.id == owner.integration)
+        {
+            if is_archived(&row.status) {
+                return Ok(None);
+            }
+            let declared = self.declared_for_integration(row.org_id, row.id);
+            let effective = effective_instance_name(
+                &row.config_json,
+                declared.map(|channel| channel.instance.as_str()),
+                row.id,
+            );
+            if effective != name {
+                return Ok(None);
+            }
+        }
+        Ok(Some(owner))
     }
 
     pub(crate) fn owns_instance_uniquely(
@@ -439,6 +470,27 @@ pub struct ReconcileSummary {
     pub failed: usize,
 }
 
+#[derive(Debug, Default)]
+pub struct InboundReconcileSummary {
+    pub registered: usize,
+    pub disabled: usize,
+    pub not_configured: usize,
+    pub failed: usize,
+}
+
+static WEBHOOK_IGNORED_WARNING: std::sync::Once = std::sync::Once::new();
+
+fn warn_webhook_ignored(resolver: &WhatsAppResolver, mode: EvolutionInbound) {
+    if mode == EvolutionInbound::Websocket && resolver.webhook_base_url().is_some() {
+        WEBHOOK_IGNORED_WARNING.call_once(|| {
+            tracing::warn!(
+                target: "poph_server::evolution",
+                "webhook_base_url is configured while inbound mode is websocket: the address is ignored"
+            );
+        });
+    }
+}
+
 pub async fn register_webhook(
     resolver: &WhatsAppResolver,
     channel: &EvolutionChannel,
@@ -490,6 +542,61 @@ pub async fn reconcile_webhooks(resolver: &WhatsAppResolver) -> ReconcileSummary
         }
     }
     summary
+}
+
+pub async fn reconcile_inbound(
+    state: &ServerState,
+    mode: EvolutionInbound,
+) -> InboundReconcileSummary {
+    let resolver = state.whatsapp_resolver();
+    match mode {
+        EvolutionInbound::Webhook => {
+            let summary = reconcile_webhooks(&resolver).await;
+            InboundReconcileSummary {
+                registered: summary.registered,
+                disabled: 0,
+                not_configured: summary.not_configured,
+                failed: summary.failed,
+            }
+        }
+        EvolutionInbound::Websocket => {
+            warn_webhook_ignored(&resolver, mode);
+            let cluster = state.cluster();
+            let summary = InboundReconcileSummary::default();
+            for channel in resolver.all() {
+                if !cluster.owns_org(&channel.org.to_string()) {
+                    continue;
+                }
+                let Some(client) = channel.client.as_ref() else {
+                    continue;
+                };
+                if let Ok(raw) = client.connection_state().await
+                    && raw.trim() == "open"
+                {
+                    sync_owner_phone(&resolver, &channel).await;
+                }
+            }
+            summary
+        }
+    }
+}
+
+pub async fn register_inbound(
+    state: &ServerState,
+    resolver: &WhatsAppResolver,
+    channel: &EvolutionChannel,
+) -> Result<Registration, EvolutionError> {
+    match state.evolution_inbound() {
+        EvolutionInbound::Webhook => register_webhook(resolver, channel).await,
+        EvolutionInbound::Websocket => {
+            warn_webhook_ignored(resolver, EvolutionInbound::Websocket);
+            if channel.client.is_none() {
+                return Ok(Registration::NotConfigured);
+            }
+            state.refresh_evolution_socket().await;
+            Ok(Registration::Registered)
+        }
+    }
 }
 
 pub async fn sync_owner_phone(resolver: &WhatsAppResolver, channel: &EvolutionChannel) -> bool {
@@ -811,6 +918,14 @@ async fn receive_inbound(
         .delivery_received(channel.integration, &inbound.event.external_id)
         .map_err(|error| store_failure("input query", &error))?;
     if let Some(received) = already_received {
+        tracing::info!(
+            target: "poph_server::evolution",
+            instance = %channel.instance,
+            source = source.as_str(),
+            status = "duplicate",
+            attachment_count = received_attachment_count(&received),
+            "WhatsApp message recorded"
+        );
         return Ok(Json(inbound_response(&received)));
     }
 

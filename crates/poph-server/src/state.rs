@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -11,7 +12,9 @@ use poph_files::FileConfig;
 use poph_flows::{Compiled, Ir, Limits, LoadFailure, RevisionCache, RevisionKey, compile};
 use poph_media::MediaStore;
 use poph_store::Store;
-use poph_types::config::{AuthMode, ExternalAuthConfig};
+use poph_types::config::{
+    AuthMode, EvolutionInbound, EvolutionWebsocketConfig, ExternalAuthConfig,
+};
 use poph_types::metrics::MediaMetrics;
 use poph_types::{BaseMetrics, ConversationId, HarnessConfig, MessageId, OrgId, Registry, Secret};
 use tokio::sync::Semaphore;
@@ -102,6 +105,8 @@ pub struct ServerState {
     pub(crate) instance_name_lock: Arc<tokio::sync::Mutex<()>>,
     pub(crate) whatsapp_mutation_lock: Arc<tokio::sync::Mutex<()>>,
     pub(crate) mcp_cache: Arc<crate::mcp::settings::SettingsCache>,
+    evolution_socket: Arc<crate::evolution_socket::SupervisorHandle>,
+    inbound_reconciled: Arc<AtomicBool>,
 }
 
 pub const RESERVATION_TTL: Duration = Duration::from_secs(30 * 60);
@@ -322,6 +327,8 @@ impl ServerState {
             avatar_sync,
             avatar_cdn_base: None,
             mcp_cache: Arc::new(crate::mcp::settings::SettingsCache::new()),
+            evolution_socket: Arc::default(),
+            inbound_reconciled: Arc::new(AtomicBool::new(false)),
         };
         if media_check.is_s3() {
             spawn_media_check(media_check);
@@ -497,6 +504,7 @@ impl ServerState {
             .cluster
             .write()
             .unwrap_or_else(|poison| poison.into_inner()) = new;
+        self.evolution_socket.wake();
     }
 
     pub fn with_evolution_channels(mut self, channels: Vec<EvolutionChannel>) -> Self {
@@ -650,6 +658,52 @@ impl ServerState {
         self.evolution_channels
             .iter()
             .find(|channel| channel.org == org && channel.integration == integration)
+    }
+
+    pub fn evolution_inbound(&self) -> EvolutionInbound {
+        self.config
+            .evolution
+            .as_ref()
+            .map(|evolution| evolution.inbound)
+            .unwrap_or(EvolutionInbound::Webhook)
+    }
+
+    pub fn evolution_websocket(&self) -> EvolutionWebsocketConfig {
+        self.config
+            .evolution
+            .as_ref()
+            .and_then(|evolution| evolution.websocket.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn wake_evolution_socket(&self) {
+        self.evolution_socket.wake();
+    }
+
+    pub async fn refresh_evolution_socket(&self) {
+        if let Some(ticket) = self.evolution_socket.request_refresh() {
+            self.evolution_socket.wait_refreshed(ticket).await;
+        }
+    }
+
+    pub fn evolution_socket_active(&self) -> bool {
+        self.evolution_socket.is_active()
+    }
+
+    pub(crate) fn evolution_socket_handle(&self) -> Arc<crate::evolution_socket::SupervisorHandle> {
+        Arc::clone(&self.evolution_socket)
+    }
+
+    pub fn last_websocket_event_at(&self, instance: &str) -> Option<i64> {
+        self.evolution_socket.last_event_at(instance)
+    }
+
+    pub fn inbound_reconciled(&self) -> bool {
+        self.inbound_reconciled.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn mark_inbound_reconciled(&self) {
+        self.inbound_reconciled.store(true, Ordering::SeqCst);
     }
 }
 
