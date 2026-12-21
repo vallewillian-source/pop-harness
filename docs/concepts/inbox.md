@@ -67,8 +67,17 @@ existing department rule says; a member-line conversation stays private to its c
 The queue is a filter, not a table: `queue=true` selects `status = 'transferred'`,
 `assignee_id IS NULL` and a `target_department_id` that is not null. `GET /conversations` also accepts
 `assignee` (an actor id or `me`), `unassigned`, `department`, `channel`, `status`, `external_peer`,
-`q` (client name, phone or summary), `unread` and `sort=recent`; `unread` and `sort=recent` are
-computed by the server.
+`q` (client name, phone or summary), `unread`, `line`, `line_owner` and `sort=recent`; `unread` and
+`sort=recent` are computed by the server.
+
+`line` splits the list by channel ownership: `line=company` selects the conversations without an
+integration or whose integration has no member owner (`owner_actor_id IS NULL`), and
+`line=personal` selects the conversations of a member-owned channel (`owner_actor_id IS NOT NULL`).
+Without `line`, every line is listed, as before. `line_owner=me` is only allowed with
+`line=personal` and narrows it to the personal conversations whose channel owner is the caller or
+whose `assignee_id` is the caller. Any other `line` or `line_owner` value, and `line_owner` without
+`line=personal`, returns `400` with the field in the error details. The role and department
+visibility scope is unchanged and still applies on top of the line filter.
 
 ### 2.1 Preview, tab counters and department counters
 
@@ -80,8 +89,9 @@ Every item of `GET …/conversations` carries the newest message of the conversa
 
 `text` is the plain text of the newest message: markdown is removed, whitespace is collapsed and the
 result is cut at 160 characters. `at` is the `created_at` of that message. `origin` is `client` for
-an inbound customer message, `agent` for the agent, `human` for an attendant and `system` for a device
-message or a system role. `author_name` is the agent or member display name, `null` when there is none.
+an inbound customer message, `agent` for the agent, `human` for an attendant, `device` for a message
+sent from the connected device and `system` for a system role. `author_name` is the agent or member
+display name, `null` when there is none.
 A conversation without messages has `last_message: null`.
 
 The page also carries the counters of the tabs, computed over the same role and department scope as
@@ -98,7 +108,7 @@ the list:
 ones the agent owns (`status = 'open'` and `assignee_id IS NULL`) and `unread` the conversations with a
 message the caller has not read. The counters ignore the tab preset (`queue`, `status`, `unassigned`
 and `assignee=me`) and the paging, and honour `channel`, `department`, `assignee` of another actor,
-`q` and the role/department scope, so they describe what the list can show.
+`q`, `line` and `line_owner` and the role/department scope, so they describe what the list can show.
 
 An `assignee` filter (including `assignee=me`) never returns a closed conversation, with or
 without an explicit `status`: `assignee=<actor>&status=closed` answers an empty page. The closed
