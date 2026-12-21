@@ -12,6 +12,7 @@ import {
     desktopFileName,
     main,
     renderDesktopTemplate,
+    tauriCategory,
     variantProfile,
 } from "../tauri-config.mjs";
 
@@ -89,6 +90,14 @@ test("deriveVariant applies the suffixes to a product with a non-POP name", () =
     });
 });
 
+test("tauriCategory maps freedesktop categories to the bundler enum", () => {
+    assert.equal(tauriCategory({ linuxCategory: "Network" }), "Utility");
+    assert.equal(tauriCategory({ linuxCategory: "Utility" }), "Utility");
+    assert.equal(tauriCategory({ linuxCategory: "Office" }), "Productivity");
+    assert.equal(tauriCategory({ linuxCategory: "Development" }), "DeveloperTool");
+    assert.equal(tauriCategory({ linuxCategory: "SomethingElse" }), "Utility");
+});
+
 test("variantProfile replaces only the identity fields", () => {
     const product = readJson(path.join(popHarnessDir, "product.json"));
     const derived = variantProfile(product, variant);
@@ -108,7 +117,7 @@ test("renderDesktopTemplate pins Icon and StartupWMClass to the executable name"
     assert.match(text, /^StartupWMClass=pop-harness-tauri$/m);
     assert.match(text, /^Name=\{\{name\}\}$/m);
     assert.match(text, /^Exec=\{\{exec\}\}\{\{exec_arg\}\}$/m);
-    assert.match(text, /^Categories=\{\{categories\}\};$/m);
+    assert.match(text, /^Categories=\{\{categories\}\}$/m);
 });
 
 test("buildTauriConfig overlays product, version, icons and resources", () => {
@@ -128,8 +137,8 @@ test("buildTauriConfig overlays product, version, icons and resources", () => {
     assert.equal(config.version, "0.3.0");
     assert.equal(config.identifier, "io.github.vallewillian-source.popharness.tauri");
     assert.equal(config.build.frontendDist, "/staging/renderer");
-    assert.equal(config.bundle.mainBinaryName, "pop-harness-tauri");
-    assert.equal(config.bundle.category, "Network");
+    assert.equal(config.mainBinaryName, "pop-harness-tauri");
+    assert.equal(config.bundle.category, "Utility");
     assert.deepEqual(config.bundle.icon, ["/staging/icons/32x32.png", "/staging/icons/128x128.png"]);
     assert.equal(config.bundle.linux.appimage.bundleMediaFramework, true);
     assert.equal(
@@ -142,7 +151,7 @@ test("buildTauriConfig overlays product, version, icons and resources", () => {
     assert.ok(destinations.includes("server/poph-extractor"));
     assert.ok(destinations.includes("tray.png"));
     assert.equal(baseConfig.productName, "POP Harness (Tauri)");
-    assert.equal(baseConfig.bundle.mainBinaryName, undefined);
+    assert.equal(baseConfig.mainBinaryName, undefined);
 });
 
 test("buildTauriConfig omits server and tray resources when they are absent", () => {
@@ -158,7 +167,7 @@ test("buildTauriConfig omits server and tray resources when they are absent", ()
         desktopTemplate: "/staging/test-fixed-tauri.desktop.template",
     });
     assert.equal(config.productName, "Test Fixed (Tauri)");
-    assert.equal(config.bundle.mainBinaryName, "test-fixed-tauri");
+    assert.equal(config.mainBinaryName, "test-fixed-tauri");
     assert.equal(config.bundle.category, "Utility");
     const destinations = Object.values(config.bundle.resources);
     assert.deepEqual(destinations, ["product.json"]);
@@ -203,7 +212,7 @@ test("main writes the generated config and the desktop template", () => {
     assert.equal(result, 0);
     const config = readJson(output);
     assert.equal(config.productName, "POP Harness (Tauri)");
-    assert.equal(config.bundle.mainBinaryName, "pop-harness-tauri");
+    assert.equal(config.mainBinaryName, "pop-harness-tauri");
     assert.equal(config.bundle.linux.deb.desktopTemplate, templateOut);
     assert.ok(existsSync(templateOut));
     assert.match(readFileSync(templateOut, "utf8"), /^StartupWMClass=pop-harness-tauri$/m);

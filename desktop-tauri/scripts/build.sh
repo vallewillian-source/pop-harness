@@ -176,7 +176,7 @@ node "$desktop_tauri/web/scripts/build.mjs"
 icon_args=()
 if command -v magick >/dev/null; then
     for size in 32 128 256 512; do
-        magick "$product/icons/icon.png" -resize "${size}x${size}" "$icons_dir/${size}x${size}.png"
+        magick "$product/icons/icon.png" -resize "${size}x${size}" "PNG32:$icons_dir/${size}x${size}.png"
         icon_args+=(--icon "$icons_dir/${size}x${size}.png")
     done
 else
@@ -297,7 +297,7 @@ if ! (cd "$extract_dir" && APPIMAGE_EXTRACT_AND_RUN=1 "$image" --appimage-extrac
 fi
 appdir="$extract_dir/squashfs-root"
 
-desktop_file="$(find "$appdir" -maxdepth 1 -type f -name '*.desktop' -print -quit)"
+desktop_file="$(find "$appdir" -maxdepth 1 \( -type f -o -type l \) -name '*.desktop' -print -quit)"
 if [ -z "$desktop_file" ]; then
     echo "error: no desktop entry embedded in $image" >&2
     rm -rf "$extract_dir"

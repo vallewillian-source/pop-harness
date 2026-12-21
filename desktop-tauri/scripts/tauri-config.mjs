@@ -4,6 +4,24 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+export const CATEGORY_MAP = {
+    Network: "Utility",
+    Utility: "Utility",
+    Office: "Productivity",
+    Development: "DeveloperTool",
+    Education: "Education",
+    Game: "Game",
+    Graphics: "GraphicsAndDesign",
+    AudioVideo: "Entertainment",
+    Science: "Reference",
+    Settings: "Utility",
+    System: "Utility",
+};
+
+export function tauriCategory(product) {
+    return CATEGORY_MAP[product.linuxCategory] ?? "Utility";
+}
+
 export function deriveVariant(product, variant) {
     return {
         productName: `${product.productName}${variant.nameSuffix}`,
@@ -37,7 +55,7 @@ export function renderDesktopTemplate({ product, variant }) {
         `StartupWMClass=${derived.executableName}`,
         "Terminal=false",
         "Type=Application",
-        "Categories={{categories}};",
+        "Categories={{categories}}",
         `Comment=${product.description}`,
     ];
     return `${lines.join("\n")}\n`;
@@ -59,9 +77,9 @@ export function buildTauriConfig({
     config.version = version;
     config.identifier = derived.identifier;
     config.build = { ...config.build, frontendDist };
+    config.mainBinaryName = derived.executableName;
     config.bundle = { ...config.bundle };
-    config.bundle.mainBinaryName = derived.executableName;
-    config.bundle.category = product.linuxCategory;
+    config.bundle.category = tauriCategory(product);
     config.bundle.icon = [...icons];
     config.bundle.resources = { ...resources };
     config.bundle.linux = { ...config.bundle.linux };
