@@ -7,7 +7,15 @@ const mobileRoot = path.resolve(scriptDir, "..");
 const repoRoot = path.resolve(mobileRoot, "..");
 const consoleSrc = path.join(repoRoot, "console", "src");
 
-const ALLOWED = new Set(["console/src/components/inbox/message/remarkChatDialect.ts"]);
+const ALLOWED = new Set([
+    "console/src/components/inbox/message/remarkChatDialect.ts",
+    "console/src/platform/index.ts",
+    "console/src/ui/config.ts",
+    "console/src/i18n/index.ts",
+    "console/src/i18n/catalog.ts",
+    "console/src/i18n/types.ts",
+    "console/src/i18n/format.ts",
+]);
 
 const FORBIDDEN_SPECIFIERS = ["react-dom", "react-router-dom", "@sofacoding/sofa-ui"];
 const GLOBAL_PATTERN = /\b(?:window|document|navigator)\s*[.\[]|\b(?:localStorage|sessionStorage)\b|\bimport\s*\.\s*meta\b/;
@@ -97,7 +105,11 @@ function resolveConsoleFile(specifier, fromFile) {
 }
 
 function isPlatformFile(repoPath) {
-    return repoPath.startsWith("console/src/platform/");
+    return repoPath.startsWith("console/src/platform/") || repoPath.startsWith("mobile/src/platform/");
+}
+
+function isLocaleDataFile(repoPath) {
+    return repoPath.startsWith("console/src/i18n/en-US/") || repoPath.startsWith("console/src/i18n/pt-BR/");
 }
 
 function checkFileContent(filePath) {
@@ -108,7 +120,7 @@ function checkFileContent(filePath) {
             failures.push(`${repoPath}:${entry.line} forbidden import "${entry.specifier}"`);
         }
     }
-    if (!isPlatformFile(repoPath) && GLOBAL_PATTERN.test(text)) {
+    if (!isPlatformFile(repoPath) && !isLocaleDataFile(repoPath) && GLOBAL_PATTERN.test(text)) {
         const match = GLOBAL_PATTERN.exec(text);
         failures.push(`${repoPath} browser global "${match[0]}" outside console/src/platform/`);
     }
@@ -125,7 +137,9 @@ const queued = new Set();
 
 function enqueueConsole(filePath) {
     const repoPath = toRepoPath(filePath);
-    if (!ALLOWED.has(repoPath)) {
+    const allowedLocaleData =
+        repoPath.startsWith("console/src/i18n/en-US/") || repoPath.startsWith("console/src/i18n/pt-BR/");
+    if (!ALLOWED.has(repoPath) && !allowedLocaleData) {
         failures.push(`${repoPath} shared console file is not in the allow-list`);
         return;
     }
