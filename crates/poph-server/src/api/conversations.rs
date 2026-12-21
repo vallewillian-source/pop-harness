@@ -1441,7 +1441,18 @@ pub async fn post_message(
         Some(name) if !name.is_empty() => clean_display_name(name),
         _ => display_name(&e, org, &ident)?,
     };
-    let sent_text = crate::matrix_response::queued_text(&name, &text);
+    let personal_line = match conversation.integration_id {
+        Some(integration) => e
+            .store
+            .channel_integration(org, integration)?
+            .is_some_and(|channel| channel.owner_actor_id.is_some()),
+        None => false,
+    };
+    let sent_text = if personal_line {
+        text.clone()
+    } else {
+        crate::matrix_response::queued_text(&name, &text)
+    };
     let outcome = e.store.messages().register_response_human_message(
         org,
         id,

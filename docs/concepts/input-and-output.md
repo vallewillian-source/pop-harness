@@ -421,6 +421,11 @@ and no outbox, and the same `message.created` and `conversation.updated` events 
 assigning the sender; a released or inactive owner falls back to unassigned. A message typed on the device keeps the
 owner assignee with zero turns, under the same echo guard.
 
+A human reply sent from the Console on a personal (member-owned) channel carries no sender-name header: the queued
+text is the body as written, with no `**[Name]**:` prefix, because the customer is talking to the member's own
+number; the stored message still records `author_name`. Company lines, with an assistant or without one, keep the
+header.
+
 **Defense in the turn engine.** `TurnEngine::run` (`crates/poph-agent/src/turn/mod.rs`) checks whether the
 conversation's agent is reserved and, when it is, finishes without calling the model or the tools and without
 recording a response. The normal intake already avoids this path because the inbox item is processed on insert.
