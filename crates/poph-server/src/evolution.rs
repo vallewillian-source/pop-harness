@@ -10,13 +10,15 @@ use poph_evolution::webhook::{
     AttachmentToDownload, Decision, Policy, ReactionEvent, ReceivedEntry, SECRET_HEADER,
     check_secret, interpret,
 };
-use poph_evolution::{ConfigEvolution, EvolutionClient, EvolutionError};
+use poph_evolution::{
+    ConfigEvolution, EventSocket, EvolutionClient, EvolutionError, SocketError, SocketOptions,
+};
 use poph_files::{Content, FileError};
 use poph_store::{
     NewChannelAttachment, NewChannelInboxItem, NewDeviceMessage, Received, ReceivedFromDevice,
     ReceivedWithMessage, Store, TransitionOutcome, WhatsAppIntegration,
 };
-use poph_types::config::MEDIA_DEFAULT_MAX_FILE_BYTES;
+use poph_types::config::{EvolutionInbound, MEDIA_DEFAULT_MAX_FILE_BYTES};
 use poph_types::metrics::{MediaOutcome, MediaUploadSource};
 use poph_types::{
     BaseMetrics, HarnessConfig, InboundEvent, IntegrationId, OrgId, Secret, StateEvent,
@@ -67,6 +69,10 @@ impl EvolutionRuntime {
             config = config.with_metrics(metrics.clone());
         }
         EvolutionClient::new(config)
+    }
+
+    pub(crate) fn event_socket(&self, options: SocketOptions) -> Result<EventSocket, SocketError> {
+        EventSocket::connect(&self.url_base, self.key.clone(), options)
     }
 }
 
@@ -439,6 +445,27 @@ pub struct ReconcileSummary {
     pub failed: usize,
 }
 
+#[derive(Debug, Default)]
+pub struct InboundReconcileSummary {
+    pub registered: usize,
+    pub disabled: usize,
+    pub not_configured: usize,
+    pub failed: usize,
+}
+
+static WEBHOOK_IGNORED_WARNING: std::sync::Once = std::sync::Once::new();
+
+fn warn_webhook_ignored(resolver: &WhatsAppResolver, mode: EvolutionInbound) {
+    if mode == EvolutionInbound::Websocket && resolver.webhook_base_url().is_some() {
+        WEBHOOK_IGNORED_WARNING.call_once(|| {
+            tracing::warn!(
+                target: "poph_server::evolution",
+                "webhook_base_url is configured while inbound mode is websocket: the address is ignored"
+            );
+        });
+    }
+}
+
 pub async fn register_webhook(
     resolver: &WhatsAppResolver,
     channel: &EvolutionChannel,
@@ -490,6 +517,78 @@ pub async fn reconcile_webhooks(resolver: &WhatsAppResolver) -> ReconcileSummary
         }
     }
     summary
+}
+
+pub async fn reconcile_inbound(
+    resolver: &WhatsAppResolver,
+    mode: EvolutionInbound,
+) -> InboundReconcileSummary {
+    match mode {
+        EvolutionInbound::Webhook => {
+            let summary = reconcile_webhooks(resolver).await;
+            InboundReconcileSummary {
+                registered: summary.registered,
+                disabled: 0,
+                not_configured: summary.not_configured,
+                failed: summary.failed,
+            }
+        }
+        EvolutionInbound::Websocket => {
+            warn_webhook_ignored(resolver, mode);
+            let mut summary = InboundReconcileSummary::default();
+            for channel in resolver.all() {
+                let Some(client) = channel.client.as_ref() else {
+                    continue;
+                };
+                match client.disable_webhook().await {
+                    Ok(_) => {
+                        summary.disabled += 1;
+                        tracing::info!(
+                            target: "poph_server::evolution",
+                            org = %channel.org,
+                            instance = %channel.instance,
+                            "webhook disabled for websocket inbound"
+                        );
+                    }
+                    Err(error) => {
+                        summary.failed += 1;
+                        tracing::warn!(
+                            target: "poph_server::evolution",
+                            org = %channel.org,
+                            instance = %channel.instance,
+                            reason = %error,
+                            "webhook disable failed in websocket inbound"
+                        );
+                    }
+                }
+                if let Ok(raw) = client.connection_state().await
+                    && raw.trim() == "open"
+                {
+                    sync_owner_phone(resolver, &channel).await;
+                }
+            }
+            summary
+        }
+    }
+}
+
+pub async fn register_inbound(
+    state: &ServerState,
+    resolver: &WhatsAppResolver,
+    channel: &EvolutionChannel,
+) -> Result<Registration, EvolutionError> {
+    match state.evolution_inbound() {
+        EvolutionInbound::Webhook => register_webhook(resolver, channel).await,
+        EvolutionInbound::Websocket => {
+            warn_webhook_ignored(resolver, EvolutionInbound::Websocket);
+            let Some(client) = channel.client.as_ref() else {
+                return Ok(Registration::NotConfigured);
+            };
+            client.disable_webhook().await?;
+            state.wake_evolution_socket();
+            Ok(Registration::Registered)
+        }
+    }
 }
 
 pub async fn sync_owner_phone(resolver: &WhatsAppResolver, channel: &EvolutionChannel) -> bool {
@@ -811,6 +910,14 @@ async fn receive_inbound(
         .delivery_received(channel.integration, &inbound.event.external_id)
         .map_err(|error| store_failure("input query", &error))?;
     if let Some(received) = already_received {
+        tracing::info!(
+            target: "poph_server::evolution",
+            instance = %channel.instance,
+            source = source.as_str(),
+            status = "duplicate",
+            attachment_count = received_attachment_count(&received),
+            "WhatsApp message recorded"
+        );
         return Ok(Json(inbound_response(&received)));
     }
 
