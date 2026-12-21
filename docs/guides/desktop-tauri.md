@@ -139,7 +139,7 @@ the time of writing) or the integration check (TAU-16) has not run yet. Test pat
 | P16 | Token session parity (`sessionStorage` per window) | Same webview behaviour | Implemented; smoke TSK-12 pending |
 | P17 | Account session persists (`pop_auth_refresh` cookie) | WebKitGTK persistent cookie store in the webview data directory | Implemented; live relaunch check pending TAU-16 |
 | P18 | Window title equals page title | `on_document_title_changed` → `run_on_main_thread(set_title)`, product name fallback for empty title | Pass: `app/src/title.rs` unit tests; TAU-09 dev run showed the unread badge title. Live check pending TAU-16 |
-| P19 | Menu (Edit roles, View zoom/reload/devtools, Window) | Tauri `Menu` predefined items and custom zoom through `set_zoom`; menu bar hidden with Alt toggle on Linux | Pass: `app/src/menu.rs` unit tests; TAU-09 dev run under Xvfb. Manual check pending TAU-16 |
+| P19 | Menu (Edit roles, View zoom/reload/devtools, Window) | Tauri `Menu` predefined items and custom zoom through `set_zoom`; menu bar hidden with Alt+C toggle on Linux (Alt alone does not toggle) | Pass: `app/src/menu.rs` unit tests; TAU-09 dev run under Xvfb. Manual check pending TAU-16 |
 | P20 | Single instance per user-data directory | `flock` on `instance.lock` plus Unix socket `instance.sock` in the user-data directory | Pass: `app/src/single_instance.rs` unit tests; TAU-09 dev run (second launch exits). Smoke TSK-04/16 pending |
 | P21 | Window state persistence and clamp | Core `geometry` and settings schema 2; restore clamps to monitor work areas | Pass: `core/tests/ported.rs`, `app/src/window_state.rs` tests; TAU-09 dev run saved bounds |
 | P22 | Theme background colour | `set_background_color` from GTK dark preference (`#151719` dark, `#ffffff` light) | Pass: `app/src/window_state.rs` tests; TAU-09 dev run |
@@ -728,11 +728,12 @@ The window and desktop behaviours implemented in `desktop-tauri/app/src/{menu,si
   and close are custom items handled in Rust because the muda predefined items for them are
   unsupported on Linux. Zoom state is kept in the app and applied with `set_zoom` in 0.1 steps
   clamped to 0.25–5.0.
-- **Menu bar on Linux.** Hidden by default with an Alt toggle. Tauri exposes no keyboard events, so
-  the toggle hooks the GTK `key-press-event` signal on the webview widget: an Alt key press toggles
-  `show_menu`/`hide_menu`, repeat events are ignored, and Ctrl+plus/equal, Ctrl+minus and Ctrl+0
-  drive zoom from the same hook (the menu accelerator for zoom-in did not fire reliably under
-  synthetic X11 input, so the GTK hook is the reliable path). Proven under Xvfb.
+- **Menu bar on Linux.** Hidden by default with an Alt+C toggle; Alt alone does not toggle it. Tauri
+  exposes no keyboard events, so the toggle hooks the GTK `key-press-event` signal on the webview
+  widget: Alt+C with no Ctrl toggles `show_menu`/`hide_menu`, repeat events are ignored, and
+  Ctrl+plus/equal, Ctrl+minus and Ctrl+0 drive zoom from the same hook (the menu accelerator for
+  zoom-in did not fire reliably under synthetic X11 input, so the GTK hook is the reliable path).
+  Proven under Xvfb.
 - **Single instance.** Per user-data directory: `flock` on `instance.lock` (held for the process
   life) plus a Unix socket at `instance.sock`. A second launch fails the lock, sends `present` to
   the socket and exits; the first instance shows, unminimizes and focuses its window (a present
