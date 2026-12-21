@@ -79,6 +79,14 @@ whose `assignee_id` is the caller. Any other `line` or `line_owner` value, and `
 `line=personal`, returns `400` with the field in the error details. The role and department
 visibility scope is unchanged and still applies on top of the line filter.
 
+The Console Atendimento list always asks for `line=company`, so its scopes, tab counters and
+department view never include personal-line conversations, and the rail Atendimento badge reads
+`counts.unread` of that same company scope. The tab title counter keeps every line
+(`assignee=me` with `unread=true` and no `line`), so an unread personal conversation still raises
+attention there. The rail Internas item carries its own counter: unread personal conversations
+(`line=personal&line_owner=me&unread=true`, `counts.unread`) plus the unread of every internal
+conversation, refreshed on the same shell events as the other rail counters.
+
 ### 2.1 Preview, tab counters and department counters
 
 Every item of `GET …/conversations` carries the newest message of the conversation:
