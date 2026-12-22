@@ -383,17 +383,15 @@ fn http_origin_cases() {
 
 #[test]
 fn product_loader_paths_and_files() {
+    let resources = std::env::temp_dir().join("poph-app-resources");
     let packaged = resolve_product_path(
         &["--pop-product".to_string(), "/ignored".to_string()],
         true,
-        Path::new("/opt/app/resources"),
+        &resources,
     )
     .expect("packaged");
-    assert_eq!(
-        packaged.path,
-        Path::new("/opt/app/resources").join("product.json")
-    );
-    assert_eq!(packaged.profile_dir, Path::new("/opt/app/resources"));
+    assert_eq!(packaged.path, resources.join("product.json"));
+    assert_eq!(packaged.profile_dir, resources);
     let missing = resolve_product_path(
         &["electron".to_string(), ".".to_string()],
         false,
@@ -558,7 +556,10 @@ fn pop_flag_parsing_cases() {
     assert_eq!(parse_pop_server_data_arg(&both), Some(server_b.clone()));
     assert_eq!(parse_pop_user_data_arg(&both), Some(profile_a.clone()));
     assert_eq!(
-        parse_pop_server_data_arg(&strings(&["app", "--pop-user-data=/tmp/profile-a"])),
+        parse_pop_server_data_arg(&strings(&[
+            "app",
+            &format!("--pop-user-data={profile_a_text}")
+        ])),
         None
     );
     assert_eq!(

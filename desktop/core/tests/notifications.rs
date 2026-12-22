@@ -974,7 +974,12 @@ fn releases_retained_notifications_when_the_sender_is_destroyed() {
 
 #[test]
 fn fake_notifier_guard_requires_the_env_var_and_an_allowed_build() {
-    let log_path = "/tmp/poph-smoke/notifier.log";
+    let log_path = std::env::temp_dir()
+        .join("poph-smoke")
+        .join("notifier.log")
+        .to_string_lossy()
+        .into_owned();
+    let log_path = log_path.as_str();
     assert_eq!(
         resolve_fake_notifier_log_path(None, false, &[], true, false),
         None
