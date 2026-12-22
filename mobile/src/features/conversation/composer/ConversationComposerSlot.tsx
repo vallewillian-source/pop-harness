@@ -19,6 +19,7 @@ import {
     type ConversationAbilities,
 } from "@console/components/inbox/conversationData";
 import { useDraft } from "@console/components/inbox/useDrafts";
+import { memberLineOwner, memberLineOwnerId, useOrgPeople } from "../../inbox";
 import { useI18n } from "../../../i18n";
 import { spacing, useTheme } from "../../../theme";
 import { AppText, Button, Sheet } from "../../../ui";
@@ -287,6 +288,13 @@ export function ConversationComposerSlot({
               conversation.agent?.name?.trim() ||
               "");
 
+    const people = useOrgPeople(orgId, memberLineOwnerId(conversation) !== null);
+    const memberOwner = memberLineOwner(conversation, people);
+    const memberLabel =
+        memberOwner === null
+            ? null
+            : translate("inbox.memberWhatsapp", { name: memberOwner.name });
+
     return (
         <View
             testID="conversation-composer-slot"
@@ -303,6 +311,7 @@ export function ConversationComposerSlot({
                 agentId={conversation.agent_id}
                 agentAvatarVersion={conversation.agent_avatar_version ?? null}
                 agentAvatarBorderColor={conversation.agent_avatar_border_color ?? null}
+                memberLabel={memberLabel}
                 onTakeover={() => void takeover()}
                 onHandback={openHandback}
             />

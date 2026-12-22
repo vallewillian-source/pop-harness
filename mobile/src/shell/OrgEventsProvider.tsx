@@ -16,7 +16,11 @@ import {
     ORG_EVENT_READ_UPDATED,
     type OrgEvent,
 } from "@console/api/events";
-import { LIMIT_UNREAD, listConversations } from "@console/api/inbox";
+import {
+    LIMIT_UNREAD,
+    listConversations,
+    loadUnreadPersonalConversationCount,
+} from "@console/api/inbox";
 import { listInternalConversations, type InternalConversation } from "@console/api/internalChat";
 import {
     actorIdForUserId,
@@ -76,9 +80,11 @@ export function OrgEventsProvider({
     const [inboxUnread, setInboxUnread] = useState(0);
     const [inboxMap, setInboxMap] = useState<Record<string, number>>({});
     const [internalMap, setInternalMap] = useState<Record<string, number>>({});
+    const [personalUnread, setPersonalUnread] = useState(0);
 
     const inboxToken = useRef(0);
     const internalToken = useRef(0);
+    const personalToken = useRef(0);
     const processedEvent = useRef(0);
     const refreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     const internalBaseline = useRef(0);
@@ -91,7 +97,7 @@ export function OrgEventsProvider({
         if (orgId === "") return;
         const token = inboxToken.current + 1;
         inboxToken.current = token;
-        void listConversations(orgId, { unread: true, limit: LIMIT_UNREAD })
+        void listConversations(orgId, { unread: true, limit: LIMIT_UNREAD, line: "company" })
             .then((page) => {
                 if (inboxToken.current !== token) return;
                 const items = Array.isArray(page?.items) ? page.items : [];
@@ -101,13 +107,26 @@ export function OrgEventsProvider({
             .catch(() => undefined);
     }, [orgId, actorId]);
 
+    const loadPersonalUnread = useCallback(() => {
+        if (orgId === "") return;
+        const token = personalToken.current + 1;
+        personalToken.current = token;
+        void loadUnreadPersonalConversationCount(orgId)
+            .then((count) => {
+                if (personalToken.current !== token) return;
+                setPersonalUnread(count);
+            })
+            .catch(() => undefined);
+    }, [orgId]);
+
     const scheduleInboxRefresh = useCallback(() => {
         if (refreshTimer.current !== undefined) clearTimeout(refreshTimer.current);
         refreshTimer.current = setTimeout(() => {
             refreshTimer.current = undefined;
             loadInboxUnread();
+            loadPersonalUnread();
         }, UNREAD_REFRESH_MS);
-    }, [loadInboxUnread]);
+    }, [loadInboxUnread, loadPersonalUnread]);
 
     const applyInternalEvent = useCallback((event: OrgEvent) => {
         if (!isInternalEvent(event)) return;
@@ -177,6 +196,7 @@ export function OrgEventsProvider({
         processedEvent.current = 0;
         inboxToken.current += 1;
         internalToken.current += 1;
+        personalToken.current += 1;
         internalReady.current = false;
         internalSeqs.current = {};
         internalBaseline.current = 0;
@@ -185,17 +205,20 @@ export function OrgEventsProvider({
         setInboxUnread(0);
         setInboxMap({});
         setInternalMap({});
+        setPersonalUnread(0);
         loadInboxUnread();
         loadInternalUnread();
+        loadPersonalUnread();
         return () => {
             inboxToken.current += 1;
             internalToken.current += 1;
+            personalToken.current += 1;
             if (refreshTimer.current !== undefined) {
                 clearTimeout(refreshTimer.current);
                 refreshTimer.current = undefined;
             }
         };
-    }, [orgId, actorId, loadInboxUnread, loadInternalUnread]);
+    }, [orgId, actorId, loadInboxUnread, loadInternalUnread, loadPersonalUnread]);
 
     useEffect(() => {
         const fresh = events.filter((event) => event.id > processedEvent.current);
@@ -216,7 +239,8 @@ export function OrgEventsProvider({
         if (openGeneration <= 1) return;
         loadInboxUnread();
         loadInternalUnread();
-    }, [openGeneration, loadInboxUnread, loadInternalUnread]);
+        loadPersonalUnread();
+    }, [openGeneration, loadInboxUnread, loadInternalUnread, loadPersonalUnread]);
 
     useEffect(() => {
         const unsubscribe = platform().appFocus.subscribe(() => {
@@ -231,7 +255,8 @@ export function OrgEventsProvider({
     const refreshUnread = useCallback(() => {
         loadInboxUnread();
         loadInternalUnread();
-    }, [loadInboxUnread, loadInternalUnread]);
+        loadPersonalUnread();
+    }, [loadInboxUnread, loadInternalUnread, loadPersonalUnread]);
 
     const resetInternalUnread = useCallback((conversationId?: string) => {
         setInternalMap((previous) => {
@@ -246,8 +271,10 @@ export function OrgEventsProvider({
     }, []);
 
     const internalUnread = useMemo(
-        () => Object.values(internalMap).filter((count) => count > 0).length,
-        [internalMap],
+        () =>
+            Object.values(internalMap).filter((count) => count > 0).length +
+            personalUnread,
+        [internalMap, personalUnread],
     );
 
     const value = useMemo<OrgEventsContextValue>(

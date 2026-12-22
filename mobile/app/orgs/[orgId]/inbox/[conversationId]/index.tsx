@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, usePathname, useRouter } from "expo-router";
 import { isGroupPeer, normalizeAvatarVersion } from "@console/api/avatars";
 import type { ConversationMessage } from "@console/api/conversation";
 import {
@@ -86,6 +86,8 @@ export default function ConversationScreen() {
     const orgId = paramValue(params.orgId);
     const conversationId = paramValue(params.conversationId);
     const router = useRouter();
+    const pathname = usePathname();
+    const insideInternalLine = pathname.includes("/internal/line/");
     const { translate } = useI18n();
     const { tokens } = useTheme();
     const { session, canWrite } = useSession();
@@ -94,6 +96,14 @@ export default function ConversationScreen() {
 
     const detail = useConversationDetail(orgId, conversationId);
     const conversation = detail.conversation;
+    useEffect(() => {
+        if (insideInternalLine || conversation === null) return;
+        const owner = conversation.channel_owner_actor_id?.trim() ?? "";
+        if (owner === "") return;
+        router.replace(
+            `/orgs/${encodeURIComponent(orgId)}/internal/line/${encodeURIComponent(conversation.id)}`,
+        );
+    }, [conversation, insideInternalLine, orgId, router]);
     const messageState = useConversationMessages(orgId, conversationId);
     const {
         events,
@@ -335,14 +345,20 @@ export default function ConversationScreen() {
             router.back();
             return;
         }
-        router.replace(`/orgs/${encodeURIComponent(orgId)}/inbox`);
-    }, [router, orgId]);
+        router.replace(
+            insideInternalLine
+                ? `/orgs/${encodeURIComponent(orgId)}/internal`
+                : `/orgs/${encodeURIComponent(orgId)}/inbox`,
+        );
+    }, [router, orgId, insideInternalLine]);
 
     const openDetails = useCallback(() => {
         router.push(
-            `/orgs/${encodeURIComponent(orgId)}/inbox/${encodeURIComponent(conversationId)}/details`,
+            insideInternalLine
+                ? `/orgs/${encodeURIComponent(orgId)}/internal/line/${encodeURIComponent(conversationId)}/details`
+                : `/orgs/${encodeURIComponent(orgId)}/inbox/${encodeURIComponent(conversationId)}/details`,
         );
-    }, [router, orgId, conversationId]);
+    }, [router, orgId, conversationId, insideInternalLine]);
 
     if (detail.loading && conversation === null) {
         return (
