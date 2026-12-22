@@ -109,22 +109,6 @@ struct FakeSetup {
 
 impl Drop for FakeSetup {
     fn drop(&mut self) {
-        if std::thread::panicking() {
-            eprintln!("fake setup port: {}", self.port);
-            eprintln!(
-                "fake setup trace:\n{}",
-                fs::read_to_string(&self.trace_path).unwrap_or_default()
-            );
-            eprintln!(
-                "fake setup state:\n{}",
-                fs::read_to_string(&self.state_path).unwrap_or_default()
-            );
-            eprintln!(
-                "fake setup log:\n{}",
-                fs::read_to_string(&self.log_path).unwrap_or_default()
-            );
-            eprintln!("fake setup supervisor: {:?}", self.supervisor.get_state());
-        }
         let _ = fs::remove_dir_all(&self.root);
     }
 }
@@ -196,6 +180,12 @@ fn setup_fake(options: SetupOptions) -> FakeSetup {
     env.insert("FAKE_SERVE_PORT".to_string(), port.to_string());
     env.insert("FAKE_SERVE_SECRET".to_string(), SHARED_SECRET.to_string());
     env.insert("POPH_DESKTOP_LLM_KEY".to_string(), LLM_SECRET.to_string());
+    #[cfg(windows)]
+    for name in ["SystemRoot", "windir"] {
+        if let Ok(value) = std::env::var(name) {
+            env.insert(name.to_string(), value);
+        }
+    }
     for (name, value) in options.env {
         env.insert(name, value);
     }
