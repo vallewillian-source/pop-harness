@@ -54,9 +54,9 @@ describe("product profile in app.config", () => {
     });
 
     it("accepts android.package without adaptiveIcon and leaves the adaptive icon unset", () => {
-        const config = loadConfig({ android: { package: "br.com.popatende.app" } });
+        const config = loadConfig({ android: { package: "com.example.product" } });
 
-        expect(config.android?.package).toBe("br.com.popatende.app");
+        expect(config.android?.package).toBe("com.example.product");
         expect(config.android?.adaptiveIcon).toBeUndefined();
     });
 
@@ -64,7 +64,7 @@ describe("product profile in app.config", () => {
         const config = loadConfig({
             icon: "icons/icon.png",
             android: {
-                package: "br.com.popatende.app",
+                package: "com.example.product",
                 adaptiveIcon: {
                     foregroundImage: "icons/adaptive-foreground.png",
                     backgroundColor: "#1E232A",
@@ -72,7 +72,7 @@ describe("product profile in app.config", () => {
             },
         });
 
-        expect(config.android?.package).toBe("br.com.popatende.app");
+        expect(config.android?.package).toBe("com.example.product");
         expect(config.android?.adaptiveIcon).toEqual({
             foregroundImage: "icons/adaptive-foreground.png",
             backgroundColor: "#1E232A",

@@ -27,8 +27,8 @@ describe("blob provider authority", () => {
         expect(withBlobProvider.blobProviderAuthority("com.popharness.mobile")).toBe(
             "com.popharness.mobile.blobs",
         );
-        expect(withBlobProvider.blobProviderAuthority("br.com.popatende.app")).toBe(
-            "br.com.popatende.app.blobs",
+        expect(withBlobProvider.blobProviderAuthority("com.example.product")).toBe(
+            "com.example.product.blobs",
         );
     });
 });
@@ -37,7 +37,7 @@ describe("upsertBlobProvider", () => {
     it("adds one non-exported BlobProvider to the main application", () => {
         const manifest = withBlobProvider.upsertBlobProvider(
             manifestWithApplication(),
-            "br.com.popatende.app",
+            "com.example.product",
         );
 
         expect(providersOf(manifest)).toEqual([
@@ -54,9 +54,9 @@ describe("upsertBlobProvider", () => {
     it("does not duplicate the provider when run twice", () => {
         const once = withBlobProvider.upsertBlobProvider(
             manifestWithApplication(),
-            "br.com.popatende.app",
+            "com.example.product",
         );
-        const twice = withBlobProvider.upsertBlobProvider(once, "br.com.popatende.app");
+        const twice = withBlobProvider.upsertBlobProvider(once, "com.example.product");
 
         expect(providersOf(twice)).toHaveLength(1);
         expect(providersOf(twice)[0].$["android:authorities"]).toBe(
@@ -111,7 +111,7 @@ describe("upsertBlobProvider", () => {
 
         const result = withBlobProvider.upsertBlobProvider(
             manifest,
-            "br.com.popatende.app",
+            "com.example.product",
         );
 
         expect(providersOf(result)).toHaveLength(2);
@@ -128,11 +128,11 @@ describe("upsertBlobProviderAuthorityString", () => {
 
         const result = withBlobProvider.upsertBlobProviderAuthorityString(
             stringsXml,
-            "br.com.popatende.app",
+            "com.example.product",
         );
 
         expect(result.resources.string).toEqual([
-            { $: { name: "blob_provider_authority" }, _: "br.com.popatende.app.blobs" },
+            { $: { name: "blob_provider_authority" }, _: "com.example.product.blobs" },
         ]);
     });
 
@@ -160,11 +160,11 @@ describe("upsertBlobProviderAuthorityString", () => {
 
         const result = withBlobProvider.upsertBlobProviderAuthorityString(
             stringsXml,
-            "br.com.popatende.app",
+            "com.example.product",
         );
 
         expect(result.resources.string).toEqual([
-            { $: { name: "blob_provider_authority" }, _: "br.com.popatende.app.blobs" },
+            { $: { name: "blob_provider_authority" }, _: "com.example.product.blobs" },
         ]);
     });
 });
@@ -172,7 +172,7 @@ describe("upsertBlobProviderAuthorityString", () => {
 describe("withBlobProvider plugin", () => {
     it("registers the android strings and manifest mods", () => {
         const config = withBlobProvider({
-            android: { package: "br.com.popatende.app" },
+            android: { package: "com.example.product" },
         } as ExpoConfig) as ExpoConfig & {
             mods?: { android?: { manifest?: unknown; strings?: unknown } };
         };
