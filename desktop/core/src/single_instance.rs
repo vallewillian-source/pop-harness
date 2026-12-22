@@ -66,7 +66,7 @@ pub fn is_present_message(bytes: &[u8]) -> bool {
     bytes == PRESENT_MESSAGE.as_bytes()
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn start_listener<F>(user_data_dir: &Path, on_present: F)
 where
     F: Fn() + Send + 'static,
@@ -93,7 +93,7 @@ where
     });
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 pub fn forward_present(user_data_dir: &Path) -> bool {
     use std::os::unix::net::UnixStream;
     let socket_path = user_data_dir.join(SOCKET_FILE_NAME);
@@ -109,7 +109,7 @@ pub fn forward_present(user_data_dir: &Path) -> bool {
     stream.write_all(PRESENT_MESSAGE.as_bytes()).is_ok()
 }
 
-#[cfg(not(unix))]
+#[cfg(not(target_os = "linux"))]
 fn start_listener<F>(user_data_dir: &Path, on_present: F)
 where
     F: Fn() + Send + 'static,
@@ -143,7 +143,7 @@ where
     });
 }
 
-#[cfg(not(unix))]
+#[cfg(not(target_os = "linux"))]
 pub fn forward_present(user_data_dir: &Path) -> bool {
     use std::net::{SocketAddr, TcpStream};
     let port_path = user_data_dir.join(PORT_FILE_NAME);

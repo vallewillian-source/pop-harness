@@ -352,7 +352,7 @@ fn second_process_forwards_present_to_the_first_process() {
         .stderr(Stdio::null())
         .spawn()
         .expect("spawn primary");
-    let ready_file = if cfg!(unix) {
+    let ready_file = if cfg!(target_os = "linux") {
         dir.join("instance.sock")
     } else {
         dir.join("instance.port")
