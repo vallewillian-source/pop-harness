@@ -13,6 +13,7 @@ import {
     conversationActionErrorKey,
     conversationOwner,
     isAiActive,
+    isDevicePaused,
     isVersionConflict,
     mergeMessages,
     messageSide,
@@ -229,6 +230,33 @@ describe("conversation owner", () => {
         expect(isAiActive("open", null)).toBe(true);
         expect(isAiActive("open", "actor_1")).toBe(false);
         expect(isAiActive("transferred", null)).toBe(false);
+    });
+});
+
+describe("device paused state", () => {
+    const base = {
+        status: "transferred",
+        assignee_id: null,
+        agent_id: "agent_1",
+        last_message: { origin: "device" },
+    };
+
+    it("holds only for a transferred, unassigned conversation with an assistant whose last message came from the phone", () => {
+        expect(isDevicePaused(base)).toBe(true);
+        expect(isDevicePaused({ ...base, assignee_id: "actor_1" })).toBe(false);
+        expect(isDevicePaused({ ...base, status: "open" })).toBe(false);
+        expect(isDevicePaused({ ...base, status: "closed" })).toBe(false);
+        expect(isDevicePaused({ ...base, agent_id: null })).toBe(false);
+        expect(isDevicePaused({ ...base, last_message: { origin: "client" } })).toBe(false);
+        expect(isDevicePaused({ ...base, last_message: { origin: "agent" } })).toBe(false);
+        expect(isDevicePaused({ ...base, last_message: null })).toBe(false);
+        expect(isDevicePaused({ ...base, last_message: undefined })).toBe(false);
+        expect(isDevicePaused(null)).toBe(false);
+        expect(isDevicePaused(undefined)).toBe(false);
+    });
+
+    it("reads a device message as a human-side bubble", () => {
+        expect(messageSide(message({ direction: "out", origin: "device" }))).toBe("human");
     });
 });
 

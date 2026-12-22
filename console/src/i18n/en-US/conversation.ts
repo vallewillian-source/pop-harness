@@ -11,6 +11,8 @@ export const conversation: Record<keyof typeof ptBRConversation, string> = {
     toggleRightPanel: "Show or hide details",
     markAsRead: "Mark as read",
     moreActions: "More actions",
+    authorDevice: "Via device",
+    stripDeviceTitle: "Handled on the phone",
     stripHumanTitle: "You took over this conversation",
     stripHumanBody: "{agent} paused",
     stripHumanAction: "Hand back to AI",

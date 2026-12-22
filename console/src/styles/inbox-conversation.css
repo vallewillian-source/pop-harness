@@ -215,6 +215,17 @@
     color: var(--pop-warn-text);
 }
 
+.poph-conv-strip--device {
+    background: var(--pop-success-soft);
+    color: var(--pop-success-strong);
+}
+
+.poph-conv-strip--device .poph-conv-strip__text,
+.poph-conv-strip--device .poph-conv-strip__text strong,
+.poph-conv-strip--device .poph-conv-strip__badge {
+    color: var(--pop-success-strong);
+}
+
 .poph-conv-strip--closed {
     background: var(--pop-surface-glass);
     color: var(--pop-text-muted);

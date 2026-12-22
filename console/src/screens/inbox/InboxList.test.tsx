@@ -391,7 +391,7 @@ describe("Inbox list", () => {
         expect(within(menu).getByRole("menuitem", { name: "Assign" })).toBeInTheDocument();
         expect(within(menu).getByRole("menuitem", { name: "Close" })).toBeInTheDocument();
         expect(within(menu).queryByRole("menuitem", { name: "Reopen" })).toBeNull();
-        expect(within(menu).queryByRole("menuitem", { name: "Hand back to assistant" })).toBeNull();
+        expect(within(menu).getByRole("menuitem", { name: "Hand back to assistant" })).toBeInTheDocument();
 
         await user.click(within(menu).getByRole("menuitem", { name: "Close" }));
 

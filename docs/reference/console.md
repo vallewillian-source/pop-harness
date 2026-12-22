@@ -1095,6 +1095,18 @@ channels screen; the Inbox itself never reads the Matrix module.
 
 - The timeline brings the messages with `author_id`, `author_name`, `origin` and the signed URL of each attachment;
  the agent messages carry the `AGENTE IA` tag next to the configured agent name.
+- A message with `origin` `device` (written on the connected phone) renders as an internal-user bubble named
+  `conversation.authorDevice` (en-US "Via device"), never with the viewer's name; the account
+  avatar still comes from the `account` avatar version. The inbox row preview shows the same label as the author
+  when `last_message.origin` is `device`, and a device message never raises unread.
+- When the conversation is `transferred`, unassigned, has an assistant and `last_message.origin` is `device`, the
+  control strip shows the phone-paused state instead of the queue state: title `conversation.stripDeviceTitle`
+  (en-US "Handled on the phone"), body `conversation.stripHumanBody` ("{agent} paused") and the human-mode
+  badge, with the queue takeover action (`conversation.stripQueuedAction`) and the handback action
+  (`conversation.stripHumanAction`). The state is derived
+  from `last_message.origin` (`isDevicePaused` in `conversationData.ts`), so once the customer writes again the
+  strip returns to the normal queue state. Handback is also offered in the row context menu and the header menu
+  for any unassigned transferred conversation with an assistant.
 - The control strip exposes takeover, handback, assign, close and reopen according to the conversation status and the
  actor level; each action is disabled while the request runs. The composer sends
  `POST …/conversations/{id}/messages` with a `client_message_id` generated for the attempt, so a retry is

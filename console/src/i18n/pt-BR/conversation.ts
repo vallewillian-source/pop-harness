@@ -9,6 +9,8 @@ export const conversation = {
     toggleRightPanel: "Mostrar ou ocultar detalhes",
     markAsRead: "Marcar como lida",
     moreActions: "Mais ações",
+    authorDevice: "Via aparelho",
+    stripDeviceTitle: "Atendimento pelo aparelho",
     stripHumanTitle: "Você assumiu esta conversa",
     stripHumanBody: "{agent} pausado",
     stripHumanAction: "Devolver para IA",

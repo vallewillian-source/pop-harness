@@ -103,6 +103,19 @@ export function ConversationHeader({
         : [channelLabel, peer].filter((value) => value.trim() !== "").join(" · ");
 
     const menu: SofaMenuItemSpec[] = [];
+    if (
+        (owner === "human" || owner === "queue") &&
+        abilities.canHandback &&
+        !noAssistant
+    ) {
+        menu.push({
+            id: "handback",
+            label: t("conversation.handback"),
+            icon: <IconRefresh size={14} aria-hidden="true" />,
+            disabled: busy,
+            onSelect: onHandback,
+        });
+    }
     if (abilities.canAssignSelf || abilities.canAssignOthers) {
         menu.push({
             id: "assign",
@@ -132,17 +145,7 @@ export function ConversationHeader({
         });
     }
 
-    const mobileMenu: SofaMenuItemSpec[] = [];
-    if (owner === "human" && abilities.canHandback && !noAssistant) {
-        mobileMenu.push({
-            id: "handback",
-            label: t("conversation.handback"),
-            icon: <IconRefresh size={14} aria-hidden="true" />,
-            disabled: busy,
-            onSelect: onHandback,
-        });
-    }
-    mobileMenu.push(...menu);
+    const mobileMenu: SofaMenuItemSpec[] = [...menu];
     if (onTogglePanel !== undefined) {
         mobileMenu.push({
             id: "details",
