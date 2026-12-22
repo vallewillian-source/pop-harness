@@ -393,7 +393,7 @@ fn product_loader_paths_and_files() {
     assert_eq!(packaged.path, resources.join("product.json"));
     assert_eq!(packaged.profile_dir, resources);
     let missing = resolve_product_path(
-        &["electron".to_string(), ".".to_string()],
+        &["pop-harness".to_string(), ".".to_string()],
         false,
         Path::new("/resources"),
     )

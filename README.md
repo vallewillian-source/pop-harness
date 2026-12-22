@@ -185,7 +185,7 @@ Design priorities, in order: deliver the message as fast as possible; use little
 You will build the project, check that it runs without a model key, connect a model, create an org with an
 agent, and chat with it from the terminal and the Console.
 
-**Desktop app.** Install the POP Harness desktop app for Linux x64, macOS arm64 or Windows x64 and choose **Use this computer as the server** to run a local server without a terminal, or connect to an existing server: see the [desktop install guide](docs/getting-started/desktop.md) and the [desktop app guide](docs/guides/desktop-app.md).
+**Desktop app.** Install the Tauri 2 desktop app for Linux x64, macOS arm64 or Windows x64 and choose **Use this computer as the server** to run a local server without a terminal, or connect to an existing server: see the [desktop install guide](docs/getting-started/desktop.md) and the [desktop app guide](docs/guides/desktop-app.md). Coming from 0.3, uninstall it first: local-server data from 0.3 is not migrated and stays in the old folders; remote-server users reconnect once.
 
 ### Requirements
 
@@ -622,7 +622,7 @@ Check this list before going to production. It is maintained together with the c
   hardware.
 - **No end-user login in the Console.** It signs in with the admin token; there is no per-person login, no
   roles and no per-token rate limit.
-- **Linux only.** We have not tested macOS or Windows.
+- **macOS and Windows.** The desktop app builds for macOS arm64 and Windows x64 and its platform code is exercised by automated checks on GitHub runners; neither has been tested by hand. The server runtime has been tested on Linux only.
 
 ## Code architecture
 

@@ -748,7 +748,7 @@ describe("useConsoleNotifications", () => {
         expect(push.server.callsFor("GET", `/admin/v1/orgs/${ORG}/push/key`)).toHaveLength(2);
     });
 
-    it("uses the Electron bridge when hidden, even with an active push subscription", async () => {
+    it("uses the desktop app bridge when hidden, even with an active push subscription", async () => {
         const bridge = installBridge();
         vi.stubGlobal("consoleHost", bridge.host);
         setDocumentVisibility(true);
@@ -1010,7 +1010,7 @@ describe("useConsoleNotifications", () => {
         });
     });
 
-    it("routes service worker clicks and Electron activation through the router", async () => {
+    it("routes service worker clicks and desktop app activation through the router", async () => {
         const bridge = installBridge();
         vi.stubGlobal("consoleHost", bridge.host);
         const messages = fakeMessageSource();

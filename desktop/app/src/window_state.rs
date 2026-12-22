@@ -219,7 +219,7 @@ mod tests {
     }
 
     #[test]
-    fn theme_backgrounds_match_electron_constants() {
+    fn theme_backgrounds_match_design_constants() {
         assert_eq!(THEME_DARK_BACKGROUND, Color(0x15, 0x17, 0x19, 0xff));
         assert_eq!(THEME_LIGHT_BACKGROUND, Color(0xff, 0xff, 0xff, 0xff));
         assert_eq!(theme_background(true), THEME_DARK_BACKGROUND);

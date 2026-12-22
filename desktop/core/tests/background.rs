@@ -466,7 +466,7 @@ fn apply_login_item_writes_and_removes_real_files() {
 }
 
 #[test]
-fn autostart_helpers_match_electron() {
+fn autostart_helpers_resolve_appimage_and_executable() {
     let appimage = env_map(&[("APPIMAGE", "/home/test/app.AppImage")]);
     let get_appimage = lookup(&appimage);
     assert_eq!(

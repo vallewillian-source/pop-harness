@@ -1,39 +1,57 @@
-# Desktop app (Electron)
+# Desktop app
 
-The desktop app wraps the POP Harness Console in a hardened Electron window. One shell is built from
-a **product profile**: the profile supplies the name, app id, executable, icons and the server mode
-(`prompt` or `fixed`, optionally with a managed local server). The POP Harness profile lives in
-`desktop/products/pop-harness/`; another product ships its own profile and icons in its own
-repository and reuses this shell.
+The desktop app wraps the POP Harness Console in a Tauri 2 window for Linux x64, macOS arm64 and
+Windows x64. One package under `desktop/` builds the app from a **product profile**: `product.json`
+supplies the name, identifier, executable, icons and server mode (`prompt` or `fixed`, optionally with
+a managed local server). The POP Harness profile lives in `desktop/products/pop-harness/`; another
+product ships its own profile and icons in its own repository and reuses this shell. The
+[desktop install guide](../getting-started/desktop.md) is the user-facing path.
 
-The parallel Tauri 2 shell, with its own parity matrix, security model and build steps, is in [Desktop shell on Tauri](desktop-tauri.md).
+Code: `desktop/` (its own Cargo workspace with `Cargo.lock`, excluded from the root workspace),
+`desktop/scripts/` and `desktop/smoke/`. CI: `.github/workflows/ci.yml` (`Desktop` and
+`desktop-portability` jobs). Release build: `.github/workflows/desktop-release.yml`.
 
-The shell does not re-implement the Console. It loads the server's own Console URL at the top level
-of a hardened window, so login, cookies, SSE, modules and access rules are exactly those of the
-server at that origin. Local pages served by the app itself (`app://local/connect.html`,
-`app://local/offline.html`, `app://local/setup.html` and `app://local/local-server.html`) cover
-choosing the server, the offline state, the first-run choice and setup wizard, and the Local server
-page.
+## Architecture
 
-## Product profile
+The shell is a Rust port with the renderer reused. `desktop/src/renderer/` is built unchanged with
+`desktop/vite.renderer.config.ts` and served as the frontend. The bridge contracts stay
+`window.desktop` and `window.consoleHost` version 2 from `desktop/src/shared/bridge.ts`.
 
-A profile is a directory with `product.json` and an `icons/` folder. Build and startup validate it
-with the schema version 1 and refuse unknown keys.
+`desktop/` is a Cargo workspace with two crates and one pnpm workspace package:
+
+| Path | Role |
+| --- | --- |
+| `desktop/core` (`poph-desktop-tauri-core`) | Pure logic with no GTK or Tauri dependency: product profile, settings, URL normalization, probe, shell state machine, navigation and permission guards, locale, geometry, notifications rules, background and autostart, the local server (`local/`: paths, binaries, child environment, `poph.toml`, port policy, secrets, logs, provisioner, supervisor, controller, LLM connection test). Unit-tested in CI without GTK. |
+| `desktop/app` (`poph-desktop-tauri-app`) | Tauri glue and the `pop-harness` binary: window and `WebviewWindow` build, IPC commands, runtime capabilities, menu, tray, notifications backend, downloads, single instance, window state, title sync, background and quit handling. The binary also embeds `desktop/app/gen/bridge-init.js`. |
+| `desktop/web` (`@vallewillian-source/pop-harness-desktop-tauri-web`) | TypeScript bridge shims for `window.desktop` and `window.consoleHost`, typed against `desktop/src/shared/bridge.ts` and bundled by `desktop/web/scripts/build.mjs` into the committed `desktop/app/gen/bridge-init.js`. `bash desktop/scripts/typecheck.sh` runs `build.mjs --check` and fails when the committed bundle is stale. |
+| `desktop/scripts/` | `build.sh`, `tauri-config.mjs`, `fix-appimage.sh`, `install-appimage.sh`, `product-check.mjs`, `server-bin-check.mjs`, `icons.mjs`, `test.sh`, `typecheck.sh`, `smoke.sh` and the script tests. |
+
+The app has one `main` window with one webview (default 1440×900, minimum 960×640). Local pages are
+served at `tauri://localhost` on Linux and macOS and `http://tauri.localhost` on Windows
+(`desktop/local-origins.json`): `connect.html`, `offline.html`, `setup.html` and
+`local-server.html`. The remote Console is loaded top-level from its server origin. There is no
+proxying and no custom protocol for the Console, so login, cookies, SSE, modules and access rules are
+those of the server at that origin.
+
+### Product profile
+
+A profile is a directory with `product.json` and an `icons/` folder. Build and startup validate schema
+version 1 and refuse unknown keys.
 
 | Field | Rule |
 | --- | --- |
 | `schema` | `1` |
 | `id` | kebab-case (`[a-z0-9]+(-[a-z0-9]+)*`) |
-| `appId` | reverse-DNS, e.g. `io.github.vallewillian-source.popharness` |
-| `productName` | non-empty display name, also the `app.setName` value and desktop entry name |
-| `executableName` | `[a-z0-9-]+`; binary name, `StartupWMClass` and `desktopName` (`<executableName>.desktop`) |
-| `description` | package description and Linux synopsis |
-| `linuxCategory` | freedesktop category (e.g. `Network`) |
+| `appId` | reverse-DNS, e.g. `io.github.vallewillian-source.popharness`; the Tauri identifier and the folder name for settings, webview data and the local server |
+| `productName` | non-empty display name; window title and product name shown in the UI and desktop entry |
+| `executableName` | `[a-z0-9-]+`; binary name, Wayland app id, `StartupWMClass`, `Icon` and desktop entry name `<executableName>.desktop` |
+| `description` | package description and Linux comment |
+| `linuxCategory` | freedesktop category (for example `Network` or `Utility`) |
 | `server` | `{ "mode": "prompt" }`, `{ "mode": "prompt", "local": true }` or `{ "mode": "fixed", "url": "<http(s) origin>" }` |
 
 `icons/` holds `icon.png` (1024×1024), `icon-512.png` (512×512), `icon.ico` (16–256 px),
-`icon.icns` (16–1024 px) and optionally `icon.svg`. The optional boolean `server.local` is accepted
-only with `mode: "prompt"`; a profile with `mode: "fixed"` and `local: true` is refused. Verify a
+`icon.icns` (16–1024 px) and optionally `icon.svg` and `tray.png`. The optional boolean `server.local`
+is accepted only with `mode: "prompt"`; a fixed profile with `local: true` is refused. Verify a
 profile with:
 
 ```bash
@@ -43,32 +61,78 @@ node desktop/scripts/product-check.mjs desktop/products/pop-harness
 Committed profiles:
 
 - `desktop/products/pop-harness/` — the POP Harness app in `prompt` mode with `server.local: true`.
-- `desktop/products/test-fixed/` — a generic `fixed`-mode profile with placeholder URL
-  `http://127.0.0.1:1`. It is never released; the smoke copies it to a temporary directory and
-  substitutes the disposable server URL.
+- `desktop/products/test-fixed/` — a `fixed`-mode profile with placeholder URL `http://127.0.0.1:1`.
+  It is never released; the smoke suite copies it to a temporary directory and substitutes the
+  disposable server URL.
 
-## Server modes
+The final identity of the POP Harness app comes straight from `product.json`: product name
+**POP Harness**, executable/icon/Wayland app id **`pop-harness`**, identifier
+**`io.github.vallewillian-source.popharness`**, desktop entry **`pop-harness.desktop`**. There is no
+name or path suffix.
+
+### Server modes and local server
 
 - **prompt** — first launch without a saved server shows the connect page, or the choice page when
-  the profile has `server.local: true` (see [Local server](#local-server)). The connect input
-  accepts `host`, `host:port` or an `http(s)://` origin; a bare loopback/private host defaults to
-  `http`, any other host to `https`. Paths, queries, fragments and credentials are refused, and
-  plain `http` to a non-loopback host shows a warning. Saving probes `GET <origin>/healthz` (200) and
-  `GET <origin>/admin/v1/ui-config` (JSON with a string `product_name`), each with a 5 s timeout,
-  writes the origin to `settings.json` and loads the Console. The menu item **Server → Change
-  server…** reopens the choice page when the profile has `server.local: true` and the connect page
-  otherwise, with the saved value; **Cancel** returns to the Console. **Server → Local server…**
-  exists only for `server.local: true` profiles.
+  the profile has `server.local: true`. The connect input accepts `host`, `host:port` or an
+  `http(s)://` origin; a bare loopback/private host defaults to `http`, any other host to `https`.
+  Paths, queries, fragments and credentials are refused, and plain `http` to a non-loopback host
+  shows a warning. Saving probes `GET <origin>/healthz` (200) and `GET <origin>/admin/v1/ui-config`
+  (JSON with a string `product_name`), each with a 5 s timeout, writes the origin to
+  `settings.json` and loads the Console. **Server → Change server…** reopens the choice page when
+  the profile has `server.local: true` and the connect page otherwise, with the saved value;
+  **Cancel** returns to the Console. **Server → Local server…** exists only for `server.local: true`
+  profiles.
 - **fixed** — the origin comes only from the profile's `server.url`. There is no connect page, no
   choice page, no Local server page, no **Server** menu and no `server.local` mode; environment and
   flag overrides are not accepted.
 - **offline** — a main-frame load failure (or a failed start probe) shows the offline page with the
   address, **Try again** and, in prompt mode, **Change server**. When `serverKind` is `local`, the
-  offline page also offers **Local server…**, which opens the Local server page (and returns there
-  on back). While the page is visible the app retries automatically every 10 s.
+  offline page also offers **Local server…**. While the page is visible the app retries
+  automatically every 10 s.
 
-Settings live in `<userData>/settings.json`, written atomically with mode `0600` on POSIX.
-`--pop-user-data=<dir>` sets `userData` before ready for tests and side-by-side runs; the schema is:
+For a profile with `server.local: true`, the setup path runs without a terminal:
+
+- **Choice page.** **Use this computer as the server** stores `serverKind: "local"`; if the local
+  server is already configured it starts and opens the Console, otherwise the wizard runs. **Connect
+  to an existing server** stops any active local server, clears the local kind and opens the connect
+  page (prefilled when a saved remote server exists).
+- **Setup wizard (`setup.html`).** Steps: **System check** (creates the server folders, prepares
+  `secrets.bin`, runs the bundled `poph --version` and `poph doctor --json` when a configuration
+  exists, checks free disk space where the platform reports it and a writable folder, selects a free
+  loopback port); **Your organization** (name and Console language `en-US` or `pt-BR`); **AI model**
+  (OpenAI-compatible provider address, model and API key with **Test connection** calling
+  `GET {url_base}/models` with a 5 s timeout, or **Configure later**); **Knowledge search** (download
+  the ~127 MB search model now or **Set up later**); **Installing** (ordered provisioning steps with
+  retry, cancel and resume); **Done** (address, **Start POP Harness when I sign in** checked by
+  default, and **Open Console**, which signs in through `consoleHost.localSession`).
+- **Provisioning steps.** `check`, `config`, `migrate`, `model`, `token` and `organization`, run
+  with a 120 s per-command timeout and a 30-minute model download timeout. Status, port, version,
+  last error and completed steps are persisted in `<server folder>/state.json` after each step, so
+  the wizard resumes after a cancel or crash. `config` renders `[server] address = "127.0.0.1"`,
+  port, `[data]`, `[log]`, optional `[llm]` with `provider = "openai_compativel"`,
+  `key_env = "POPH_DESKTOP_LLM_KEY"`, `[auth] mode = "token"`, `[ui] default_locale`,
+  `[media] backend = "disk"` and the `[admin]` Argon2 token hash. Secrets are never written to
+  `poph.toml`.
+- **Supervisor.** Spawns `poph --config <poph.toml> serve --stop-on-stdin-eof` in the server folder
+  with piped stdio and the allow-listed environment. Health requires `/healthz` (200) and
+  `/admin/v1/ui-config` (200 JSON with `product_name`) within 25 s, polled every 150 ms with 1 s
+  request timeouts. Unexpected exits restart with 1, 2, 5, 10 and 30 s backoff and stay `failed`
+  (`crash_loop`) after 5 crashes in 5 minutes. Graceful stop closes stdin (10 s), sends `SIGINT` on
+  POSIX (2 s), then kills; app quit bounds the stop to 12 s and leaves no orphan `poph`.
+- **Local server page (`local-server.html`).** Polls state every second and shows status and
+  address, **Start**, **Stop**, **Restart**, **Open data folder**, **Open logs folder**, the AI
+  provider fields, **Start POP Harness when I sign in**, **Keep running when the window is closed**,
+  a masked access token with **Show access token** / **Hide token** / **Copy token** (revealed only
+  to the trusted local page, hidden again on blur) and **Use a remote server instead** with the
+  **Stop the local server?** dialog.
+- **Console sign-in.** When the local server is running and `serverKind` is `local`, the Console
+  signs itself in through `consoleHost.localSession()` (see [Security model](#security-model)); an
+  explicit **Sign out** sets the `poph-console.explicitSignOut` flag in `sessionStorage` and stops
+  automatic sign-in in that tab.
+
+Settings live in `<app settings folder>/settings.json`, written atomically with mode `0600` on POSIX.
+`--pop-user-data=<dir>` overrides the app settings folder before setup; `--pop-server-data=<dir>`
+overrides the server folder. The schema is version 2:
 
 ```json
 {
@@ -84,328 +148,320 @@ Settings live in `<userData>/settings.json`, written atomically with mode `0600`
 `local` holds the two local-server preferences. A schema-1 file (`schema`, `server`, `window` only)
 is migrated on load to schema 2 with `serverKind = server ? "remote" : null` and the local
 preferences off, then rewritten atomically. Unknown keys, invalid values or an unreadable file
-become empty settings. Choosing the local server stores `serverKind: "local"` and clears `server`;
-saving a remote server stores `serverKind: "remote"` and its origin.
+become empty settings.
 
-### Choice page
+## Install
 
-In a `prompt` profile with `server.local: true`, the setup page (`setup.html`) first shows a choice
-between **Use this computer as the server** and **Connect to an existing server**:
-
-- Choosing **Use this computer as the server** stores `serverKind: "local"`. If the local server is
-  already configured it starts and opens the Console with no wizard; otherwise the setup wizard runs.
-  When the app is offline on the local server, choosing it opens the Local server page instead.
-- Choosing **Connect to an existing server** stops any active local server, clears the local kind
-  and opens the connect page (prefilled when a saved remote server exists). The connect page has a
-  **Back to choice** link for `server.local` profiles.
-- An existing installation with a saved remote server keeps opening it after upgrade; the choice
-  page is reached from **Server → Change server…**.
-
-## Local server
-
-A profile with `server.mode = "prompt"` and `server.local = true` lets the app install, configure,
-start and supervise a POP Harness server on the same computer. The flow ends on the Console signed
-in, with no terminal. `desktop/products/pop-harness` opts in; fixed profiles do not change.
-
-### Setup wizard
-
-The wizard (`setup.html`, reachable while `serverKind` is `local` and the local server is not yet
-configured) runs four numbered steps and then the installation:
-
-1. **System check** (automatic, `local-check`): creates the server folders, prepares `secrets.bin`,
-   runs the bundled `poph --version` (and `poph doctor --json` when a configuration already exists),
-   checks at least 1 GiB free in the server folder, checks the folder is writable and selects a free
-   loopback port. A failing row shows its cause and **Try again** (or **Back** to the choice).
-2. **Your organization**: organization name (default "My organization", required) and Console
-   language (`en-US` or `pt-BR`, default from the OS locale).
-3. **AI model**: OpenAI-compatible provider address, model name and API key, or **Configure later**.
-   **Test connection** calls `GET {url_base}/models` with the optional bearer key, 5 s timeout, and
-   no completion; it sends no paid request. Leaving address and model empty is accepted as
-   "configure later". The API key is stored in `secrets.bin`, not in `poph.toml`.
-4. **Knowledge search**: download the search model now (about 127 MB) or **Set up later**.
-5. **Installing**: runs the provisioning steps with a progress list. A failed row shows its message
-   and **Try again** resumes from that step; **Cancel** aborts the active step, stops the server and
-   keeps the completed steps so a later start resumes from the first unfinished step. The cancelled
-   view offers **Back to welcome** and **Start over**.
-6. **Done**: shows the local address, a **Start POP Harness when I sign in** checkbox (on by default)
-   and **Open Console**. The checkbox writes `local.startAtLogin`; **Open Console** chooses the local
-   server and loads the Console, which signs in automatically (see
-   [Console sign-in](#console-sign-in)).
-
-Draft fields (organization name, department name, locale, provider URL and model, model choice) live
-in the main-process controller during the session; the ordered provisioning state and the LLM key
-are kept on disk as described below.
-
-### Provisioning steps
-
-`desktop/src/main/local-server/provisioner.ts` runs six ordered, idempotent steps. Each child
-process runs with the allow-listed environment plus secrets (see
-[Security model additions](#security-model-additions)), working directory `<server folder>` and a
-timeout (120 s per command; model download 30 min). Status, port, version, last error and
-`completedSteps` are persisted in `<server folder>/state.json` after each step, so the wizard
-resumes after a cancel or crash.
-
-| Step | What it does |
-| --- | --- |
-| `check` | Creates `<server folder>/data` and `logs`, ensures `secrets.bin`, runs `poph --config <poph.toml> --version`, runs `poph doctor --json` if `poph.toml` exists, checks ≥ 1 GiB free and a writable folder, selects a free port (preferred stored/config port, then 7480 and 7481–7499, skipping reserved development ports) and records the version. |
-| `config` | Chooses/keeps a free port, writes `poph.toml` atomically (`0600`), updates the LLM key in `secrets.bin` when provided and keeps an existing `[admin]` token entry. |
-| `migrate` | Runs `poph --config <poph.toml> migrate --json`. |
-| `model` | Runs `poph --config <poph.toml> model install --json`; marked skipped when the user chose **Set up later**. |
-| `token` | Runs `poph --config <poph.toml> token global --label desktop --json`, stores the token value in `secrets.bin` and writes the `[admin]` block with the Argon2 token hash into `poph.toml`; skipped when a hash and a stored token already exist. |
-| `organization` | Runs `poph --config <poph.toml> --offline org show/create --json` and `department list/create --json` for the organization name (slug derived from the name) and default department `Support`; skips what already exists. |
-
-`config` renders `[server] address = "127.0.0.1"` and `port`, `[data] directory = <server
-folder>/data`, `[log] level = "info"` and `format = "json"`, an optional `[llm]` block with
-`provider = "openai_compativel"`, `url_base`, `key_env = "POPH_DESKTOP_LLM_KEY"` and `model`,
-`[auth] mode = "token"`, `[ui] default_locale`, `[media] backend = "disk"` and, after the token
-step, `[admin] global_tokens = [{ label = "desktop", hash = "..." }]`. Values are TOML-escaped;
-secrets are never written to `poph.toml`.
-
-### Supervisor lifecycle
-
-`desktop/src/main/local-server/supervisor.ts` owns the server child process:
-
-- Spawns `poph --config <poph.toml> serve --stop-on-stdin-eof` with `windowsHide: true`,
-  `detached: false`, piped stdio, working directory `<server folder>` and the allow-listed child
-  environment with `POPH_CIPHER_KEY` and the optional `POPH_DESKTOP_LLM_KEY`.
-- Checks `poph --version` once per start and stores it in `state.json`.
-- Before spawning, refuses to start when the configured port is already occupied; a start on an
-  occupied port, or a child that exits reporting the port in use, becomes `failed` with error code
-  `port_in_use` (other spawn failures record `spawn_failed`).
-- Waits up to 25 s after spawning for `GET /healthz` (200) and `GET /admin/v1/ui-config` (200 JSON
-  with a string `product_name`), polling every 150 ms with 1 s request timeouts. A timeout stops the
-  child and records `health_timeout`.
-- States are `stopped`, `starting`, `running`, `restarting` and `failed`. An unexpected exit while
-  running restarts with backoff 1, 2, 5, 10 and 30 s; after 5 crashes within 5 minutes the supervisor
-  gives up and stays `failed` (`crash_loop`) with the last error.
-- Graceful stop closes the child's stdin (which ends `serve --stop-on-stdin-eof`), waits 10 s, sends
-  `SIGINT` on Unix (or kills on Windows), waits 2 s and then force-kills. On app quit the stop is
-  awaited with a 12 s bound before the process exits. **Quit** from the menu or tray stops the local
-  server first.
-- Captures stdout and stderr (line-buffered UTF-8) into `<server folder>/logs/poph.log`, redacting
-  secret values and token/key patterns, with mode `0600`. Logs rotate at 10 MB into `poph.log`,
-  `poph.log.1` and `poph.log.2` (three files). The last 40 lines are kept in memory for the failure
-  view; `state.json` records status, port, version, `lastError`, `updatedAt` and `completedSteps`.
-
-The server flag `poph serve --stop-on-stdin-eof` stops gracefully when stdin reaches EOF or errors
-(the same path as Ctrl-C); on Unix, `SIGTERM` also stops gracefully. Without the flag, `serve` keeps
-its previous behaviour. The local CLI commands are also in the README's CLI table.
-
-### Background mode and start at login
-
-Two settings in `settings.json` (`local.keepRunning`, `local.startAtLogin`) control the app
-lifecycle and are changed through `local-settings-set`:
-
-- **Keep running when the window is closed** (`keepRunning`, off by default): closing the window
-  hides it instead of quitting when `serverKind` is `local`, `keepRunning` is true and the local
-  server is active. The app stays alive with a tray icon where the desktop supports it; its menu
-  offers **Open**, **Local server…** and **Quit**. On macOS the Dock icon reopens the window.
-  Relaunching the app (single instance) presents the hidden window. **Quit** from the menu, tray or
-  app menu stops the local server before the app exits.
-- **Start at login** (`startAtLogin`, off by default; turned on by the wizard's Done checkbox):
-  launches the app with `--background` at sign-in, so the local server starts with the window
-  hidden until the user opens it. On macOS and Windows this uses
-  `app.setLoginItemSettings({ openAtLogin, args: ["--background"] })`. On Linux the app writes
-  `<config>/autostart/<executableName>.desktop` (`$XDG_CONFIG_HOME` or `~/.config`) with
-  `Exec=<APPIMAGE or executable> --background` and removes it when the setting is off.
-
-### Local server page
-
-**Server → Local server…** (only when `server.local: true`) and the offline page's **Local
-server…** open `local-server.html`. The page polls `desktop:local-state` every second and offers:
-
-- Status (`Running`, `Stopped`, `Starting…`, `Restarting…`, `Failed to start`), address
-  `http://127.0.0.1:<port>`, version, and **Start**, **Stop**, **Restart** (disabled while an action
-  runs). A failure shows the server's `lastError` in a banner.
-- **Open data folder** and **Open logs folder**.
-- **AI provider**: address, model and API key (blank key keeps the stored one). **Save & restart
-  server** writes the provider through `local-settings-set` and restarts the server, since changing
-  the provider requires a restart.
-- **Desktop behavior**: toggles for **Start POP Harness when I sign in** and **Keep running when the
-  window is closed**.
-- **Access token**: a masked token with **Show access token** / **Hide token** and **Copy token**
-  (with a short "Copied" feedback). Revealing calls `local-reveal-token`, which returns the token
-  from `secrets.bin` only to a trusted local page; the token is hidden again when the window loses
-  focus or the page is hidden. While revealed, a warning reads "Anyone with this token can manage
-  your local server. Share only with trusted apps."
-- **Switch server mode → Use a remote server instead**: opens a **Stop the local server?** dialog
-  (default focused action **Stop**) explaining that stopping frees memory and pauses background
-  tasks while local data is kept; confirming stops the local server and opens the connect page.
-
-All actions use the invoke-only IPC channels with the trusted-sender check and argument validation
-described in [Security model additions](#security-model-additions). The page has loading and error
-states (`common.loadError`, `common.actionFailed`); buttons are disabled while a request runs.
-
-### Console sign-in
-
-When the local server is running and `serverKind` is `local`, the Console loads through the
-`consoleHost` v2 bridge, which adds `localSession(): Promise<{ token: string } | null>` to the v1
-notification methods. The main-process handler (`desktop/src/main/console-host-session.ts`):
-
-- accepts calls only from the top frame of the Console view and only when the caller's origin
-  equals the managed local origin (`http://127.0.0.1:<port>` of the running supervised server);
-- requires `serverKind === "local"`, a running supervisor and a stored admin token;
-- rate-limits to one token grant per second;
-- returns `null` to every other origin, to iframes and to local `app://` pages.
-
-The Console (`console/src/session/`) calls `localSession()` on its login screen when no session
-exists, the host version is ≥ 2 and the user has not signed out in this tab (`sessionStorage` key
-`poph-console.explicitSignOut`). On a token it signs in exactly like the token form; an explicit
-**Sign out** sets the flag, and a successful token/human sign-in clears it. Version-1 hosts, browsers
-and fixed-mode remote servers do not get auto sign-in; a remote server still needs its token entered
-in the Console.
-
-## Build per platform
-
-Requirements: Node.js ≥ 22.18, pnpm 12, and (for the server binaries and the Rust tests) Rust
-1.100.0 pinned by `rust-toolchain.toml`.
-
-```bash
-pnpm --dir desktop install --frozen-lockfile
-pnpm --dir desktop typecheck
-pnpm --dir desktop test
-pnpm --dir desktop dev -- --pop-product desktop/products/pop-harness
-```
-
-Packaging runs `desktop/scripts/build.sh`, which validates the profile, cleans `desktop/out`, runs
-`build:app` and then electron-builder with `desktop/electron-builder.config.mjs`. Nothing is
-published.
-
-### Server binaries and target narrowing
-
-The `pop-harness` profile has `server.local = true`, so its build requires
-`--server-bin <dir>`: a directory containing `poph` and `poph-extractor` (with the `.exe` suffix for
-Windows) built for the target platform. `build.sh` refuses the flag for profiles without
-`server.local = true` (such as `test-fixed`). Before building, `server-bin-check.mjs` verifies each
-binary's format against the target platform (ELF x86-64 for Linux, Mach-O arm64 for macOS, PE32+
-x64 for Windows), prints its size and sha256, copies both files to `extraResources` under
-`resources/server/` and sets the executable bit on POSIX. Profiles with `server.local = true` build
-only narrowed targets: Linux x64 (AppImage, rpm, deb), macOS arm64 (dmg, zip) and Windows x64
-(NSIS). On macOS, when `CSC_LINK` is not set, the app identity is `-` (ad-hoc) and the `afterPack`
-hook ad-hoc signs the nested `resources/server/*` binaries with `codesign --force --sign -`; the
-Rust binaries need no extra entitlement beyond `build/entitlements.mac.plist`. Fixed-mode profiles
-build as before with no server directory.
+Install the release for the host system. Choose **Use this computer as the server** on first launch
+to run a local server, or **Connect to an existing server** to open a remote or shared server.
 
 ### Linux
 
+Linux x64 ships as an `AppImage` only. Download
+`POP-Harness-Desktop-<version>-linux-x86_64.AppImage`, make it executable and run it:
+
 ```bash
-bash desktop/scripts/build.sh --product desktop/products/pop-harness --linux --server-bin <dir> --output /tmp/pop-harness-release
-bash desktop/scripts/build.sh --product desktop/products/pop-harness --linux --dir --server-bin <dir> --output /tmp/pop-harness-unpacked
+chmod +x POP-Harness-Desktop-<version>-linux-x86_64.AppImage
+./POP-Harness-Desktop-<version>-linux-x86_64.AppImage
 ```
 
-The installer build produces `AppImage`, `rpm` and `deb`; `--dir` produces the unpacked directory
-(`linux-unpacked/`) with the executable, `resources/app.asar`, `resources/product.json`,
-`resources/icons/` and `resources/server/poph` plus `poph-extractor`. The default `--output` is
-`desktop/release/<profile id>`.
+If the host lacks FUSE 2, run it with `APPIMAGE_EXTRACT_AND_RUN=1
+./POP-Harness-Desktop-<version>-linux-x86_64.AppImage`, or extract it once with
+`./POP-Harness-Desktop-<version>-linux-x86_64.AppImage --appimage-extract` and run
+`./squashfs-root/AppRun`. Do not pass `--no-sandbox`.
 
-Use a fresh or empty `--output` directory for every installer build. The Linux verification in
-`build.sh` selects `*.AppImage` files in the output directory that are newer than the build start
-timestamp; an older, newer-stamped artifact in the same folder can otherwise interfere with the
-check. The check also extracts the AppImage launcher and desktop entry and refuses any
-`--no-sandbox` flag or a launcher that does not require unprivileged user namespaces.
+To install an AppImage into the GNOME app grid for the current user, run the installer from the
+repository:
+
+```bash
+bash desktop/scripts/install-appimage.sh ~/Downloads/POP-Harness-Desktop-<version>-linux-x86_64.AppImage
+```
+
+It copies the AppImage to `~/Applications/<executable>.AppImage`, writes
+`$XDG_DATA_HOME/applications/<executable>.desktop` (default `~/.local/share/applications`), installs
+the 256×256 and 512×512 hicolor icons under `$XDG_DATA_HOME/icons/hicolor/<size>/apps/<executable>.png`
+and refreshes the desktop database and icon cache (falling back to touching the hicolor folder when
+`gtk-update-icon-cache` is missing). For POP Harness the names are `pop-harness`, `POP Harness`,
+`pop-harness.desktop` and `pop-harness.png`. Remove those exact files with:
+
+```bash
+bash desktop/scripts/install-appimage.sh ~/Applications/pop-harness.AppImage --uninstall
+```
+
+The AppImage is larger than the 0.3 build because it bundles WebKitGTK and the GStreamer media
+plugins (about 219 MB vs about 156 MB for 0.3 on Linux).
 
 ### macOS
 
-Run on a macOS host or the native macOS runner (the Linux host cannot build these targets):
+macOS arm64 (Apple silicon) ships as `POP-Harness-Desktop-<version>-macos-arm64.dmg` and
+`POP-Harness-Desktop-<version>-macos-arm64.zip` (Intel Macs are not built). Open the `.dmg` (or
+unzip the `.zip`), copy **POP Harness** to **Applications** and open it. The app is signed ad-hoc,
+not notarized, so Gatekeeper blocks the first launch. Allow it in **System Settings → Privacy &
+Security → Open Anyway**, or remove the quarantine flag from Terminal:
 
 ```bash
-bash desktop/scripts/build.sh --product desktop/products/pop-harness --mac --server-bin <dir> --output release/mac
+xattr -dr com.apple.quarantine "/Applications/POP Harness.app"
 ```
 
-For the local-server profile targets are `dmg` and `zip` for arm64, with hardened runtime and
-`desktop/build/entitlements.mac.plist`; fixed profiles keep `dmg` and `zip` for x64 and arm64.
-Without `CSC_LINK` the build is ad-hoc signed (`identity: "-"`), including the bundled `poph` and
-`poph-extractor`; with `CSC_LINK`, the configured identity and `CSC_KEY_PASSWORD` are used.
-Notarization runs only when `APPLE_TEAM_ID` is set; it then requires `APPLE_ID` and
-`APPLE_APP_SPECIFIC_PASSWORD`. Verify the ad-hoc signature with `codesign -dv` on the app and on
-`Contents/Resources/server/poph`.
+The app bundle carries the product `.icns` icon and `icons/icon.png`; its `Info.plist` has narrow
+App Transport Security exceptions (`NSAllowsArbitraryLoadsInWebContent` and
+`NSAllowsLocalNetworking`) so the webview can load plain `http://` servers, including local and LAN
+addresses, while native loads keep ATS defaults. Verify the ad-hoc signature with
+`codesign --verify --deep --strict "/Applications/POP Harness.app"`.
 
 ### Windows
 
-Run on a Windows host or the native Windows runner:
+Windows x64 ships as `POP-Harness-Desktop-<version>-windows-x64-setup.exe`. Run it; the NSIS
+installer is per-user (`installMode: currentUser`), asks for an installation folder and needs no
+administrator rights. If WebView2 is missing, the bootstrapper downloads it during setup (this needs
+internet access). The installer and app are not code-signed yet: if SmartScreen shows "Windows
+protected your PC", choose **More info → Run anyway**. The Start-menu shortcut carries the
+application id used for Windows toast notifications. The installed files include `pop-harness.exe`,
+`product.json`, `icons/icon.png`, `icons/tray.png`, `server/poph.exe`,
+`server/poph-extractor.exe` and `uninstall.exe`; the installer also carries the profile `.ico`.
+Uninstall **POP Harness** from **Settings → Apps**.
+
+### Verify a release download
+
+Release files are GPG-signed by a dedicated key; the public key is
+[`keys/pop-harness-release-signing.asc`](../../keys/pop-harness-release-signing.asc) (fingerprint
+`3D7AFBF698C4756187B1607B18EC990C79A08AFB`, expires 2029-12-20). The signatures artifact
+`POP-Harness-Desktop-<version>-signatures` holds a combined `SHA256SUMS`, its `SHA256SUMS.asc` and
+one detached `.asc` per release file. With the four release files and those signature files in one
+folder:
 
 ```bash
-bash desktop/scripts/build.sh --product desktop/products/pop-harness --win --server-bin <dir> --output release/win
+gpg --import keys/pop-harness-release-signing.asc
+gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum -c SHA256SUMS
+gpg --verify POP-Harness-Desktop-<version>-linux-x86_64.AppImage.asc POP-Harness-Desktop-<version>-linux-x86_64.AppImage
 ```
 
-For the local-server profile the target is an NSIS per-user installer for x64
-(`oneClick: false`, installation directory selectable); fixed profiles keep x64 and arm64 NSIS. The
-app user model id is the profile's `appId`. Signing comes only from the environment
-(`WIN_CSC_LINK` or `CSC_LINK`, with `CSC_KEY_PASSWORD`).
+`gpg --verify` prints `Good signature` and `sha256sum -c` reports `OK` for every file in
+`SHA256SUMS`. Replace the last line's file with the asset downloaded for the host (`.dmg`, `.zip`
+or setup `.exe`); each asset has its own `.asc`. Details are under [Release signing](#release-signing).
 
-### Signing and notarization variables
+## Data folders
 
-Placeholders only; no credential is stored in the repository or printed by the scripts:
+All folders follow the profile identifier (`appId`): for POP Harness,
+`io.github.vallewillian-source.popharness`. `<id>` below means that identifier. The folders are
+separate from the 0.3 app; no settings, cookie or local-server data is shared with or migrated from
+0.3.
 
-- macOS notarization: `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`
-- macOS signing: `CSC_LINK`, `CSC_KEY_PASSWORD`
-- Windows signing: `WIN_CSC_LINK` (or `CSC_LINK`), `CSC_KEY_PASSWORD`
+| What | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| App settings (`settings.json`, `instance.lock`, `instance.sock`/`instance.port`) | `$XDG_CONFIG_HOME/<id>/`, default `~/.config/<id>/` | `~/Library/Application Support/<id>/` | `%APPDATA%\<id>\` |
+| Webview cookies and storage | `$XDG_DATA_HOME/<id>/`, default `~/.local/share/<id>/` | app data folder for `<id>` | app data folder for `<id>` |
+| Local server folder | `$XDG_DATA_HOME/<id>/server`, default `~/.local/share/<id>/server` | `~/Library/Application Support/<id>/server` | `%LOCALAPPDATA%\<id>\server` |
+| Autostart | `$XDG_CONFIG_HOME/autostart/pop-harness.desktop` | `~/Library/LaunchAgents/<id>.plist` | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value `POP Harness` |
+| Downloads | `$XDG_DOWNLOAD_DIR`, else `XDG_DOWNLOAD_DIR` in `$XDG_CONFIG_HOME/user-dirs.dirs`, else `~/Downloads` | `~/Downloads` (or the system Downloads folder) | the system Downloads folder (`FOLDERID_Downloads`) |
 
-Without them the build produces unsigned local artifacts (ad-hoc signed on macOS for local-server
-profiles). On macOS, notifications require a signed app bundle: an unsigned build can fail to
-register with Notification Center and may not show the first-run notification permission prompt.
+Overrides and flags used by the shell:
 
-### Desktop release and portability workflows
+| Flag / variable | Effect |
+| --- | --- |
+| `--pop-product <dir>` | Product profile directory when running from source (presence marks the build as unpackaged); packaged builds read the bundled `product.json` and refuse to need it. |
+| `--pop-user-data[=<dir>]` | Override the app settings folder; webview data moves to `<dir>/webview`. |
+| `--pop-server-data <dir>` | Override the local server folder. |
+| `--url <url>` | Development flag: open the given URL directly and scope the bridge and runtime capability to its origin. |
+| `--background` | Start hidden (used by the login entry). |
+| `--pop-smoke-notifier` | Allow the fake notifier in a packaged-style launch when `POPH_SMOKE_FAKE_NOTIFIER_LOG` is set. |
+| `POPH_SMOKE_FAKE_NOTIFIER_LOG` | Absolute path of the fake notifier JSON-lines sink (debug/unpacked builds, or with the flag above). |
+| `POPH_BINARY`, `POPH_SERVER_BIN_DIR`, `POPH_EXTRACTOR_BINARY` | Resolve `poph` and `poph-extractor` for unpacked/local-server runs; packaged builds use the bundled `resources/server/`. |
+| `POPH_DESKTOP_LLM_KEY` | Default environment variable name that carries the model API key to the child `poph`; the value lives in `secrets.bin`, not in `poph.toml`. |
 
-Two manual/scheduled workflows build the native artifacts on hosted runners. Neither is part of the
-per-pull-request `CI result` gate; both have `permissions: contents: read` and publish nothing.
+Inside the server folder:
 
-- `.github/workflows/desktop-release.yml` (`workflow_dispatch` with input `version`, which must
-  equal `desktop/package.json`'s version). Matrix: `ubuntu-22.04` (`linux-x86_64`), `macos-15`
-  (`macos-arm64`) and `windows-2022` (`windows-x64`). Each job bundles the Console, builds
-  `poph`/`poph-extractor` release binaries, runs `node scripts/server-smoke.mjs --extractor-check
-  --skip-model`, installs desktop dependencies, typechecks, runs the desktop unit tests on Linux,
-  builds with `build.sh --product desktop/products/pop-harness --server-bin`, verifies the macOS
-  ad-hoc signature (`codesign -dv` on the app and `Contents/Resources/server/poph`, and
-  `codesign --verify --deep --strict`), builds the unpacked Linux app and runs the Electron smoke
-  under `xvfb-run`. `scripts/release/collect-desktop-artifacts.mjs` names the assets
-  `POP-Harness-Desktop-<version>-linux-x86_64.AppImage`,
-  `POP-Harness-Desktop-<version>-macos-arm64.dmg`, `-macos-arm64.zip` and `-windows-x64-setup.exe`,
-  plus `SHA256SUMS` and `SIZES.txt`; each platform artifact is uploaded with 14-day retention.
-  A final `sign` job on `ubuntu-22.04` GPG-signs a combined `SHA256SUMS` and each asset (see
-  [Release signing](#release-signing)).
-  Publishing a GitHub release stays a manual step.
-- `.github/workflows/server-portability.yml` (`workflow_dispatch`, weekly schedule, and pull
-  requests that touch `crates/poph-files/**`, `crates/poph/src/server.rs`,
-  `scripts/server-smoke.mjs` or the workflow itself). A `model` job on `ubuntu-22.04` checks that
-  `poph model install` downloads the pinned model and tokenizer, caching `.model-cache` by their
-  sha256; the `smoke` matrix (`ubuntu-22.04`, `macos-15`, `windows-2022`) builds the Console bundle
-  and `cargo build --release --locked -p poph -p poph-files --bins`, runs
-  `node scripts/server-smoke.mjs --poph target/release/poph[.exe] --extractor-check --skip-model
-  --out smoke-results`, and uploads `poph[.exe]`, `poph-extractor[.exe]`, `results.json`,
-  `SHA256SUMS` and `SIZES.txt` as a 7-day artifact per target.
+| Item | Content |
+| --- | --- |
+| `poph.toml` | Server configuration: `127.0.0.1`, chosen port, `data` folder, provider URL and model (no API key), `[auth] mode = "token"`, disk media, Console language and the hash-only global token entry. Mode `0600`. |
+| `secrets.bin` | Schema-1 JSON envelope `{ schema, backend, payload }`. With backend `secret_service` (keyring service `pop-harness`: Secret Service on Linux, Keychain on macOS, Credential Manager on Windows) a random key in the OS keyring encrypts the record with AES-256-GCM. When the keyring is unavailable the file is `file_0600` (base64 plain text, owner-only `0600`) and the setup reports `fallback_notice`. It holds `POPH_CIPHER_KEY`, the model API key and the local admin token. |
+| `state.json` | Server status, port, version, last error and completed setup steps. Mode `0600`. |
+| `data/` | `harness.db`, `rag.db`, `blobs/`, `models/` and `avatars/`. |
+| `logs/poph.log` | Server output with secrets redacted, rotated at 10 MiB into `poph.log`, `poph.log.1` and `poph.log.2`. |
 
-`scripts/server-smoke.mjs` (Node 22, no dependencies) boots a disposable server in a temporary
-directory on a free loopback port: token mode, disk media and an unreachable loopback LLM endpoint
-(`http://127.0.0.1:9/v1`); runs `doctor --json`,
-`migrate --json`, `token global --json`, `org create --offline` and `department create --offline`;
-starts `poph serve --stop-on-stdin-eof`; checks `/healthz` (200), `/admin/v1/ui-config`
-(`product_name`) and that `/` serves the embedded Console bundle rather than the placeholder page;
-optionally verifies `poph-extractor` against tiny PDF and DOCX files; then closes stdin and asserts
-a graceful exit 0 within 10 s with the port released. It writes `results.json` and never prints the
-token.
+The Local server page has **Open data folder** and **Open logs folder**. The system prerequisites
+are at least 1 GB free in the server folder; the optional search model adds about 127 MB.
 
-Server portability in the Rust crates: `poph-files/src/isolation.rs` applies the extractor memory
-limit on Unix (`RLIMIT_AS` plus core-dump off), treats `RLIMIT_AS` as best-effort on macOS (logging
-once if it fails) and has no address-space cap on Windows, keeping the time and output limits on all
-three; the extractor sibling is resolved with `std::env::consts::EXE_SUFFIX`; `poph serve` supports
-`--stop-on-stdin-eof` and graceful shutdown on Unix `SIGTERM`.
+## Upgrade from 0.3
 
-### Release signing
+Uninstall 0.3 before installing 0.4. On Windows the old and new apps share the name and Start-menu
+shortcut; side-by-side installation is not supported. Quit 0.3 first so its local server stops.
 
-Every desktop release built by `.github/workflows/desktop-release.yml` is GPG-signed by a
-dedicated release-signing key. The public key is committed at
+- **Local-server data from 0.3 is not migrated.** 0.4 uses the identifier folders above and does
+  not read the 0.3 folders. 0.3 stored local secrets with its own OS encryption (`backend:
+  "safe_storage"`); 0.4 refuses such a file with `legacy_safe_storage` and leaves it byte-identical.
+  Do not copy `secrets.bin`. Start a new local setup in 0.4; if you want data from 0.3, export a
+  backup from 0.3 before uninstalling (see [Back up and restore in the install
+  guide](../getting-started/desktop.md#back-up-and-restore)) and keep the old folder.
+- **Where 0.3 leaves its data.** It stays untouched where 0.3 wrote it:
+  - Linux: settings in `~/.config/POP Harness/` (or `$XDG_CONFIG_HOME/POP Harness/`), local server in
+    `~/.local/share/pop-harness/server` (or `$XDG_DATA_HOME/pop-harness/server`), autostart in
+    `~/.config/autostart/pop-harness.desktop`.
+  - macOS: `~/Library/Application Support/POP Harness/` (settings and `server/`).
+  - Windows: settings in `%APPDATA%\POP Harness\`, local server in `%LOCALAPPDATA%\POP Harness\server`.
+  - Any earlier Tauri-suffixed test build also left its own folders (`~/.config/<id>.tauri/`,
+    `~/.local/share/pop-harness-tauri/server`, `~/Library/Application Support/<id>.tauri/`); they are
+    separate too and can be removed once no longer needed.
+- **Remote-server users reconnect once.** The saved remote address, session cookies and window
+  session storage from 0.3 are not carried over. In 0.4 choose **Connect to an existing server**,
+  enter the address and sign in with the access token (or account) again. A token login on a remote
+  server lives in the Console's `sessionStorage` per window, so it is entered again after the app
+  quits or its window is recreated; account sessions persist through the `pop_auth_refresh` cookie
+  in the 0.4 webview folder.
+- 0.3 remains available for users who need to stay on the old local server. Uninstalling 0.3 removes
+  the old app files; the data folders above remain until deleted manually.
+
+## Build and test
+
+### Prerequisites
+
+- Node.js ≥ 22.18, pnpm 12 and Rust 1.100.0 (the toolchain pinned by `rust-toolchain.toml`).
+- Tauri 2 build dependencies for the host: on Linux the WebKitGTK 4.1, GTK 3, librsvg, libsoup 3,
+  libayatana-appindicator and patchelf development packages, `squashfs-tools`, `libfuse2`, `file`,
+  `xvfb` and the GStreamer base/good plugins; on macOS Xcode command-line tools; on Windows the
+  Rust toolchain, WebView2 and NSIS (installed by Tauri's bundler). The Linux CI step installs
+  `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf libayatana-appindicator3-dev
+  libsoup-3.0-dev libjavascriptcoregtk-4.1-dev squashfs-tools libfuse2 file xvfb
+  gstreamer1.0-plugins-base gstreamer1.0-plugins-good`.
+- `pnpm --dir desktop install --frozen-lockfile` installs the pinned Tauri CLI 2.13.1, Vite,
+  TypeScript, Vitest and esbuild.
+
+### Build an artifact
+
+`desktop/scripts/build.sh` detects the host platform and builds only for it; packaging never
+cross-builds (`--target` is refused when it differs from the host, exit 3). The version comes from
+`desktop/package.json`.
+
+```bash
+bash desktop/scripts/build.sh --product desktop/products/pop-harness \
+  --server-bin <dir with poph and poph-extractor> --output <fresh dir>
+bash desktop/scripts/build.sh --product desktop/products/pop-harness \
+  --server-bin <dir> --dir --output <fresh dir>
+```
+
+Flags:
+
+- `--product <dir>` (required) — profile directory with `product.json` and `icons/`; validated by
+  `desktop/scripts/product-check.mjs`.
+- `--output <dir>` (required) — receives the artifact; nothing is installed or published.
+- `--server-bin <dir>` — required when `server.local = true` and refused for profiles without it
+  (`test-fixed`, for example). The directory must contain `poph` and `poph-extractor` (with `.exe`
+  on Windows). `desktop/scripts/server-bin-check.mjs` verifies each binary against the host
+  platform (ELF x86-64 on Linux, Mach-O arm64 on macOS, PE32+ x64 on Windows), prints its size and
+  sha256, and bundles both under `resources/server/` (on Linux inside the AppImage and unpacked
+  output).
+- `--target <linux|mac|win>` — optional platform check; refused when it is not the host.
+- `--dir` — build an unpacked binary (`tauri build --no-bundle`) instead of a bundle: `<output>/pop-harness`
+  (`pop-harness.exe` on Windows) plus `resources/` with `product.json`, `icons/icon.png`, optional
+  `icons/tray.png`/`tray.png`, and `server/poph` + `server/poph-extractor`.
+- `--fix-bundled-libs` — pass `--remove-bundled-libs` to `desktop/scripts/fix-appimage.sh` (Linux
+  only). The default keeps the bundled libraries and only reports them.
+- `-h`, `--help` — usage.
+
+What the script does: reads the version from `desktop/package.json`; validates the profile; builds
+the renderer pages with Vite into a staging directory; rebuilds the bridge bundle
+(`desktop/web/scripts/build.mjs`); generates the Tauri configuration with
+`desktop/scripts/tauri-config.mjs`; runs `tauri build` with `CARGO_TARGET_DIR` (default
+`desktop/target`), debug info off (`CARGO_PROFILE_*_DEBUG=0`), `NO_STRIP=1` and
+`APPIMAGE_EXTRACT_AND_RUN=1` on Linux. On `/usr/lib64` GStreamer layouts it exports
+`GSTREAMER_PLUGINS_DIR` and `GSTREAMER_HELPERS_DIR` so the media framework plugin is found. It
+verifies the output and prints size and sha256.
+
+Per-platform outputs (the same script on each host):
+
+| Host | Output | Notes |
+| --- | --- | --- |
+| Linux | `<output>/pop-harness-<version>-x86_64.AppImage` | AppImage with `bundleMediaFramework: true`. The embedded desktop entry carries `Name=POP Harness`, `Icon=pop-harness` and `StartupWMClass=pop-harness`; `icons/icon.png` and the server binaries are bundled. Rename it to `POP-Harness-Desktop-<version>-linux-x86_64.AppImage` when publishing. |
+| macOS | `<output>/POP Harness.app`, `pop-harness-<version>-macos-arm64.dmg`, `pop-harness-<version>-macos-arm64.zip` | arm64 only; ad-hoc signed (`signingIdentity: "-"`, `hardenedRuntime: false`) with the profile `.icns` icon and `icons/icon.png`; the zip is made with `ditto`. |
+| Windows | `<output>/pop-harness-<version>-x64-setup.exe` | NSIS per-user (`installMode: currentUser`), WebView2 `downloadBootstrapper`, profile `.ico` icon and `icons/icon.png`/`icons/tray.png` resources; server binaries carry the `.exe` suffix. |
+
+The Linux AppImage bundles GStreamer plugins because audio playback needs `appsink` and
+`autoaudiosink`; `desktop/scripts/fix-appimage.sh` reports the six bundled Wayland/xcb libraries
+(`libwayland-cursor.so.0`, `libwayland-egl.so.1`, `libwayland-server.so.0`, `libxkbcommon.so.0`,
+`libxcb-render.so.0`, `libxcb-shm.so.0`) and removes them from `usr/lib/` only with
+`--remove-bundled-libs`, which repacks an AppImage and needs `appimagetool` in `PATH`.
+
+### Running from source
+
+Build the renderer pages into `desktop/app/ui`, build the app crate and run it with a temporary
+profile:
+
+```bash
+pnpm --dir desktop exec vite build --config desktop/vite.renderer.config.ts --outDir desktop/app/ui
+cargo build --manifest-path desktop/Cargo.toml -p poph-desktop-tauri-app --locked
+desktop/target/debug/pop-harness --pop-product desktop/products/pop-harness \
+  --pop-user-data <temp dir> --pop-server-data <temp dir>
+```
+
+For local-server runs from source, point `POPH_SERVER_BIN_DIR` or `POPH_BINARY` at a build of
+`poph` and `poph-extractor` (or set `POPH_EXTRACTOR_BINARY`). `--url <url>` opens one URL directly.
+A packaged build is identified by the absence of `--pop-product` and reads the bundled resources.
+
+### Tests and CI
+
+```bash
+bash desktop/scripts/typecheck.sh   # TypeScript + bridge bundle freshness
+bash desktop/scripts/test.sh        # script tests, renderer Vitest, core cargo tests, web Vitest
+```
+
+The desktop script tests run with `node --test scripts/tests/*.test.mjs` inside
+`desktop/scripts/test.sh`. The renderer and core tests cover the local-server logic, settings
+migration, sockets, notifications, guards and OS integration. CI jobs in
+`.github/workflows/ci.yml`:
+
+- `Desktop` — type check and unit tests on `ubuntu-24.04` when `desktop/**` changes.
+- `desktop-portability` — on `macos-15` and `windows-2022` for desktop changes: core clippy, core
+  tests, the OS integration proof (`--test os_integration --test background`) and
+  `cargo check -p poph-desktop-tauri-app`.
+- `cargo fmt --manifest-path desktop/Cargo.toml --all -- --check` runs in the desktop job; workspace
+  clippy and nextest cover the rest of the repository.
+
+The local PR gate is `bash scripts/ci-fast.sh`; it runs the desktop type check and tests when
+`desktop/**` changes.
+
+### Smoke suite
+
+The local end-to-end suite is `desktop/scripts/smoke.sh`; it is not part of CI and runs on Linux
+with `WebKitWebDriver` (`webkit2gtk4.1-webdriver`) and `tauri-driver` 2.2.0 (installed into the
+cache when missing), under `xvfb-run` with `GDK_BACKEND=x11` when available:
+
+```bash
+bash desktop/scripts/smoke.sh --poph <poph-binary> [--server-bin <dir>] [--app <unpacked dir>] [--out <dir>] [--only <ids>] [--keep]
+```
+
+Without `--app` the script builds an unpacked app with `build.sh --dir`. `--poph` points at a
+disposable token-mode `poph` binary whose directory also supplies `poph-extractor` unless
+`--server-bin` is given. The suite uses a fresh temporary root with its own `poph.toml`, data
+folder, isolated `HOME`, disposable keys and global token on a free loopback port; a fake
+OpenAI-compatible LLM stub, a fake opener (`desktop/smoke/fake-opener.sh`) and the fake notifier
+(`POPH_SMOKE_FAKE_NOTIFIER_LOG`) ensure no real browser or notification is touched. Outputs under
+`--out` include `results.json`, Dark/Light screenshots, `opener.log`, `notifier.log`, `build.log`
+and the disposable server logs. It refuses output and temporary paths under
+`~/.cache/poph-local-stack` and `~/.config/poph-local-stack`; the `poph` binary itself may be
+executed read-only from anywhere.
+
+Specs TSK-01 through TSK-19 cover: first run, refusals, token login, relaunch, Change server,
+offline recovery, window.open, navigation, isolation, sandbox, fixed mode (`test-fixed`), token
+session, notifications, choice page, local setup with the fake LLM stub, relaunch/quit, local/remote
+switch, setup failure and schema-1 settings migration. `--only <ids>` runs a diagnostic partial
+set. On success the temporary root is removed; on failure it is kept and its path is printed.
+
+## Release signing
+
+Every desktop release built by `.github/workflows/desktop-release.yml` is GPG-signed by a dedicated
+release-signing key. The public key is committed at
 [`keys/pop-harness-release-signing.asc`](../../keys/pop-harness-release-signing.asc):
 
 - Fingerprint: `3D7AFBF698C4756187B1607B18EC990C79A08AFB` (key id `18EC990C79A08AFB`)
 - UID: `POP Harness Release Signing <vallewillian-source@users.noreply.github.com>`
 - Created 2026-12-21, expires 2029-12-20
 
-The private key and its passphrase never live in the repository. They are GitHub repository
-secrets (`GPG_SIGNING_PRIVATE_KEY` and `GPG_SIGNING_PASSPHRASE`) consumed only by the workflow.
-After the three platform jobs finish, a `sign` job on `ubuntu-22.04` imports the private key into a
-temporary `GNUPGHOME`, confirms the imported fingerprint equals the one above, downloads the three
-platform artifacts, and signs:
+The private key and its passphrase never live in the repository. They are GitHub repository secrets
+(`GPG_SIGNING_PRIVATE_KEY` and `GPG_SIGNING_PASSPHRASE`) consumed only by the workflow. After the
+three platform jobs finish, a `sign` job on `ubuntu-22.04` imports the private key into a temporary
+`GNUPGHOME`, confirms the imported fingerprint equals the one above, downloads the platform
+artifacts and signs:
 
 - one combined `SHA256SUMS` covering all four release files
   (`POP-Harness-Desktop-<version>-linux-x86_64.AppImage`,
@@ -419,350 +475,300 @@ platform artifacts, and signs:
 Each signature is armored (`gpg --armor --detach-sign`) and verified inside the same job before
 anything is uploaded. The job uploads a single artifact named
 `POP-Harness-Desktop-<version>-signatures` (14-day retention) containing `SHA256SUMS`,
-`SHA256SUMS.asc` and the four per-asset `.asc` files, and prints the fingerprint and the file list
-to the job summary. Nothing is published by the workflow; attaching the signatures to a release
-stays a manual step, next to the release files.
+`SHA256SUMS.asc` and the four per-asset `.asc` files, and prints the fingerprint and file list to the
+job summary. Nothing is published by the workflow; attaching the signatures to a release is a manual
+step next to the release files.
 
-To verify a downloaded release:
+To verify a downloaded release, use the commands under [Verify a release download](#verify-a-release-download).
+A good verification prints `Good signature from "POP Harness Release Signing ..."`. `sha256sum -c`
+needs all four release files next to `SHA256SUMS`. Replace the key before 2029-12-20 by generating a
+new dedicated key, publishing its public key in `keys/pop-harness-release-signing.asc`, updating the
+fingerprint asserted by the `sign` job and recorded here, and replacing the
+`GPG_SIGNING_PRIVATE_KEY` and `GPG_SIGNING_PASSPHRASE` repository secrets.
 
-```bash
-gpg --import keys/pop-harness-release-signing.asc
-gpg --verify SHA256SUMS.asc SHA256SUMS
-sha256sum -c SHA256SUMS
-gpg --verify POP-Harness-Desktop-<version>-linux-x86_64.AppImage.asc POP-Harness-Desktop-<version>-linux-x86_64.AppImage
-```
+### Release workflow
 
-Replace the last line's file with the downloaded asset (the `.dmg`, `.zip` or setup `.exe`); each
-asset has its own `.asc`. A good verification prints `Good signature from "POP Harness Release
-Signing ..."`. `sha256sum -c` needs all four release files next to `SHA256SUMS`.
+`.github/workflows/desktop-release.yml` is manual (`workflow_dispatch` with a `version` input that
+must equal `desktop/package.json`'s version; an empty input uses the package version). It has
+`permissions: contents: read` and publishes nothing. Jobs:
 
-Rotation: before 2029-12-20, generate a new dedicated key, publish its public key in
-`keys/pop-harness-release-signing.asc` in the same repository, update the fingerprint asserted by
-the `sign` job and recorded here, and replace the `GPG_SIGNING_PRIVATE_KEY` and
-`GPG_SIGNING_PASSPHRASE` repository secrets. Signatures made with the current key stay verifiable
-with the public key above.
+1. `release` matrix — `ubuntu-22.04` (`linux-x86_64`), `macos-15` (`macos-arm64`) and
+   `windows-2022` (`windows-x64`). Each job installs the pinned toolchain, Node 22.18 and pnpm, builds
+   the release server binaries (`cargo build --release --locked -p poph -p poph-files --bins`), lays
+   them out in `server-bin/` (`.exe` on Windows), runs `pnpm --dir desktop install --frozen-lockfile`
+   and `bash desktop/scripts/build.sh --product desktop/products/pop-harness --server-bin <dir>
+   --output desktop-output`, collects the platform artifacts with
+   `scripts/release/collect-desktop-artifacts.mjs` (renaming them to the four
+   `POP-Harness-Desktop-<version>-…` names, plus `SHA256SUMS` and `SIZES.txt`) and uploads
+   `POP-Harness-Desktop-<version>-<target>` with 14-day retention. On macOS it also inspects the
+   bundle and `Info.plist` with `plutil` and `codesign`.
+2. `sign` — on `ubuntu-22.04`, imports the GPG key, collects the four files, writes and signs
+   `SHA256SUMS` and each asset, verifies the signatures, uploads
+   `POP-Harness-Desktop-<version>-signatures` (14-day retention) and writes the fingerprint and file
+   list to the step summary.
+
+The release is assembled and published manually from the downloaded artifacts. The version source
+is `desktop/package.json`; the Cargo workspace and Tauri configuration carry the same version.
+
+`.github/workflows/server-portability.yml` is separate from the desktop release and from
+`CI result`: on dispatch, weekly, and pull requests touching `crates/poph-files/**`,
+`crates/poph/src/server.rs`, `scripts/server-smoke.mjs` or the workflow, it checks the model download
+on `ubuntu-22.04` and runs `scripts/server-smoke.mjs --extractor-check --skip-model` on
+`ubuntu-22.04`, `macos-15` and `windows-2022`, uploading `poph`, `poph-extractor`, `results.json`
+and `SHA256SUMS` per target.
 
 ## Security model
 
-- **Hardened web preferences** for every `webContents`: `contextIsolation: true`,
-  `nodeIntegration: false`, `sandbox: true`, `webviewTag: false`, `navigateOnDragDrop: false`,
-  `allowRunningInsecureContent: false`, `webSecurity: true`. A global `web-contents-created` guard
-  denies `<webview>` attachment.
-- **Narrow preload per content role.** The preload (`desktop/src/preload/connect.ts`) that exposes
-  `window.desktop` is attached only to the local `app://` pages. Remote Console content in the
-  `WebContentsView` gets the separate sandboxed `console-host` preload
-  (`desktop/src/preload/console-host.ts`), which exposes only `window.consoleHost` (`version: 2`,
-  `isSupported`, `notify`, `onActivate`, `localSession`) and nothing else: no `window.desktop`, no
-  `require` and no `process`. Popup windows get no preload. Every `desktop:` and local IPC handler
-  first checks that `event.senderFrame.url` is one of the app's own `app://local/*` pages and refuses
-  anything else; the `console-host:` handlers check the top frame and configured server origin.
-- **Navigation allowlist.** Main-frame navigation and redirects are allowed only to the configured
-  server origin and, when `ui-config.login_url` is non-empty, to that origin. Other `http(s)`,
-  `mailto:` and `tel:` targets are passed to the OS opener (`shell.openExternal`); other schemes
-  (for example `file:`) are denied. `setWindowOpenHandler` routes external `http(s)`, `mailto:` and
-  `tel:` targets to the OS opener and denies them in-app; a same-origin `blob:` may open in a child
-  window with the same hardened preferences and no preload; everything else is denied.
-- **Permissions.** Only requests whose requesting origin is the configured server origin can be
-  granted, and only for `notifications`, `clipboard-sanitized-write`, `clipboard-read` and
-  `fullscreen`. Device permissions and all other permissions are denied.
-- **Local pages CSP.** `app://` responses carry
-  `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'`
-  plus `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
-  The probe and all local-server work run in the main process with `net.fetch` (no cookies sent);
-  the local pages need no network access, including `setup.html` and `local-server.html`.
-- **Fuses** applied to the packaged binary by electron-builder: `RunAsNode=false`,
-  `EnableCookieEncryption=true`, `EnableNodeOptionsEnvironmentVariable=false`,
-  `EnableNodeCliInspectArguments=false`, `EnableEmbeddedAsarIntegrityValidation=true`,
-  `OnlyLoadAppFromAsar=true`. The embedded ASAR integrity validation is effective on macOS and
-  Windows. Read the fuses of an artifact with:
-
-  ```bash
-  pnpm --dir desktop exec electron-fuses read --app <unpacked>/<executableName>
-  ```
-
-- **Certificates.** Default Electron certificate handling; there is no `certificate-error` override
-  and no `--ignore-certificate-errors`.
-- **Sandbox.** The app is never launched with `--no-sandbox`. On Linux the renderer needs
-  unprivileged user namespaces; the AppImage launcher refuses to start without them and
-  `build.sh` refuses an AppImage whose launcher or desktop entry contains `--no-sandbox`.
-- **Single instance and cookies.** A second launch focuses the existing window. Cookies are flushed
-  on `before-quit`. The user agent appends `PopHarnessDesktop/<version> (<profile id>)`.
-
-## Security model additions
-
-The managed local server adds a local secret store, a child-process environment allow-list, a
-loopback binding and one narrowly scoped bridge method:
-
-- **Secret storage (`<server folder>/secrets.bin`).** The file is a schema-1 JSON envelope
-  `{ schema, backend, payload }` with backend `safe_storage` (encrypted with Electron
-  `safeStorage`, backed by the OS keyring: Keychain, DPAPI, libsecret/KWallet) or `file_0600`
-  (base64 plain text, owner-only `0600`). The app chooses `file_0600` when `safeStorage` is
-  unavailable, reports encryption as unavailable, or reports the Linux `basic_text` backend; the
-  provisioning result reports this fallback as `fallbackNotice`. The file is written through a temporary
-  file with fsync and rename, mode `0600`, in a `0700` folder. It holds the cipher key
-  (`POPH_CIPHER_KEY`, 32 random bytes base64, generated once and never rotated), the model API key
-  and the local admin token. Secrets never appear in `poph.toml`, `state.json`, `settings.json`,
-  logs, child arguments or the Console; the only path that returns the admin token beyond the
-  token step is the trusted-page `local-reveal-token` action and the origin-bound `localSession`
+- **One webview, no Node runtime.** The Console is loaded top-level from its own server origin, so
+  login, cookies, SSE, modules and access rules are those of the server. Local pages are served by
+  the app at the local origin; `withGlobalTauri` is `false` and there is no Node integration and no
+  Tauri shell plugin. On Windows release builds use the `windows` subsystem so no console window
+  appears.
+- **CSP.** Local pages use
+  `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost`
+  (`desktop/app/tauri.conf.json`). The `ipc:` and `http://ipc.localhost` sources are added to the
+  local policy because local pages call Tauri commands; the local pages make no other network
+  request. The remote Console keeps its own server CSP; under `connect-src 'self'`, `invoke` calls
+  travel through Tauri's `postMessage` fallback and still return objects.
+- **Bridge origin isolation.** The document-start initialization script defines
+  `window.desktop` (the 20 methods from `desktop/src/shared/bridge.ts`) only on the local origin,
+  `window.consoleHost` (frozen, `version: 2`, `isSupported`, `notify`, `localSession` and
+  `onActivate`) only on the configured server origin, and nothing on any other origin. The origin is
+  not in the committed bundle; it is injected per navigation. The script is installed for the top
+  frame only. On macOS and Windows the script is passed when the window is created and the main
+  window is recreated when the server origin changes; on Linux the WebKitGTK `UserScript` is
+  replaced at runtime. Event listening for `onActivate` uses Tauri's event plugin
+  (`plugin:event|listen`/`unlisten`).
+- **ACL, two layers.** Local commands are granted by the static capability
+  `desktop/app/capabilities/local.json` to window and webview `main` on local content only. Remote
+  commands are granted by a runtime capability created per configured server and login origin
+  (`remote-console-<sanitized-origin>`), with only the console-host commands and event listen/unlisten
+  permissions; old capabilities grant nothing from a different webview origin because every command
+  re-checks the current URL. The `allow-smoke-notify-click` permission is added only when the fake
+  notifier is active.
+- **Rust origin re-check on every command.** `desktop_*` commands accept only a webview whose
+  current URL origin is the local origin and whose path is one of `/connect.html`, `/offline.html`,
+  `/setup.html`, `/local-server.html`, rejecting backslashes and encoded dot/slash sequences.
+  `console_host_*` commands accept only a webview whose current URL origin equals the configured
+  server origin. `localSession` additionally requires the managed local origin, `serverKind =
+  local`, a token in `secrets.bin`, and grants at most one token per second. A refusal returns
+  `Untrusted IPC sender`.
+- **Navigation and window opening.** The ported `decide_navigation` allows only the app origin
+  while local content is shown and the configured server/login origin on remote content, refuses
+  credentials in URLs, passes foreign `http(s)`, `mailto:` and `tel:` main-frame targets to the OS
+  opener (deduped for 250 ms) and denies them in-app; other schemes such as `file:` are denied.
+  `decide_window_open` sends external `http(s)`, `mailto:` and `tel:` to the opener, allows a
+  same-origin `blob:` only from a same-origin opener in a child `WebviewWindow` labelled `window-N`
+  with the same navigation guard and no bridge, and denies everything else.
+- **Permissions.** Requests are granted only for the configured server origin and only for
+  `notifications`, `clipboard-read` and `fullscreen` (`clipboard-sanitized-write` is also listed in
+  the core allowlist); media, geolocation, pointer lock, device info, media keys, website data
+  access, missing-media-plugin installation and all other requests are denied. On Linux this uses
+  WebKitGTK's `permission-request` handler, which also disables JavaScript clipboard access on
+  local pages. On macOS and Windows the Tauri `on_permission_request` handler applies the same
+  allowlist; Windows clipboard-read goes through the WebView2 permission handler, and macOS keeps
+  WKWebView's default clipboard access. The user agent of every page appends
+  ` PopHarnessDesktop/<version> (<profile id>)`.
+- **IPC payloads.** The 20 `desktop_*` handlers validate their arguments with the same limits as the
+  original contracts: server origin canonicalization, cancel actions `back` and `change_server`,
+  choice `local` and `remote`, provisioning step ids, folder kinds `data` and `logs`, strict
+  local-settings shapes, and provider URL (≤ 2048), model (≤ 256), API key (≤ 8192), locale (≤ 16)
+  and organization/department name (≤ 200) lengths.
+- **Local-server secrets.** `<server folder>/secrets.bin` is a schema-1 JSON envelope
+  `{schema, backend, payload}`. With `secret_service`, a random key in the OS keyring (service
+  `pop-harness`, account `secrets-key`) encrypts the JSON record with AES-256-GCM. When the keyring
+  is unavailable the backend is `file_0600`: base64 plain text, owner-only `0600`, in a `0700`
+  folder, reported as `fallback_notice`. The file is written atomically through a temporary file with
+  fsync and rename and holds the cipher key (`POPH_CIPHER_KEY`, 32 random bytes base64, generated
+  once), the model API key and the local admin token. Secrets never appear in `poph.toml`,
+  `state.json`, `settings.json`, logs, child arguments or the Console; the only paths that return the
+  admin token are **Reveal token** on the trusted local page and the origin-bound `localSession`
   bridge.
-- **Token hash only in `poph.toml`.** The `[admin]` entry stores the Argon2 hash generated by
-  `poph token global`, labelled `desktop`; the token value lives only in `secrets.bin`. `poph.toml`
-  is written atomically with mode `0600`, and `state.json` and `settings.json` are `0600` too.
-- **Child environment allow-list.** `desktop/src/main/local-server/child-env.ts` builds the child
-  environment from `PATH`, `HOME`, `TMP`, `TEMP`, `LANG` and `LC_ALL` (plus `TMPDIR` on POSIX, and
-  `USERPROFILE`, `LOCALAPPDATA`, `APPDATA`, `SystemRoot`, `windir` and `PATHEXT` on Windows). It
-  then adds
-  only `POPH_CIPHER_KEY` and the LLM key (default name `POPH_DESKTOP_LLM_KEY`; the name must be a
-  valid environment variable and must not collide with the allow-list or the cipher key). It never
-  inherits `NODE_OPTIONS`, Electron variables or the rest of the parent environment.
-- **Loopback only.** `poph.toml` always renders `[server] address = "127.0.0.1"`. Port selection
-  starts at 7480 and fails over to 7481–7499, skipping reserved development-stack ports (5432,
-  6379, 8045, 8081, 8098, 8110, 9000, 9001, 5232, 18491, 18493, 18495, 18496, 18795, 18796, 18797).
-  The local server has no TLS, LAN bind or Internet exposure.
-- **`consoleHost` v2 `localSession` is origin-bound.** The main-process handler
-  (`desktop/src/main/console-host-session.ts`) checks that the sender is the top frame
-  (`senderFrame.parent` is null and `sender.mainFrame` matches), that the frame origin equals the
-  managed local origin (`http://127.0.0.1:<port>` while the supervisor is running), that
-  `serverKind` is `local` and that a token exists in `secrets.bin`. It refuses iframes and other
-  origins, returns `null` for fixed/remote configurations, and grants at most one token per second.
-  The local pages do not receive `window.consoleHost`; the remote Console does not receive
-  `window.desktop`. The notification methods stay bound to the configured server origin as before.
-- **Local IPC surface and pages.** `setup.html` and `local-server.html` are served through the same
-  `app://` protocol handler with `connect-src 'none'`; the renderer only calls
-  `window.desktop`. The invoke-only channels (`desktop:local-state`, `local-check`, `local-run-step`,
-  `local-cancel`, `local-settings-get`, `local-settings-set`, `local-start`, `local-stop`,
-  `local-restart`, `local-reveal-token`, `local-open-folder`, `desktop:local-test-llm`, `choose`,
-  `desktop:back-to-choice`) enforce the `app://local/*` trusted-sender check and validate
-  arguments (step ids, provider URL, model, key and locale lengths, boolean settings, folder kinds).
-- **Log and error redaction.** Captured logs replace the current secret values and patterns for
-  JSON secrets, `key=value` entries, authorization headers, bearer/basic tokens, JWTs and private
-  keys before writing; the server smoke's `results.json` redacts the disposable token. On macOS the
-  app and the nested server binaries are ad-hoc signed; on Windows the binaries are unsigned. The
-  release assets ship with `SHA256SUMS`; notarization and paid signing are listed under
-  [Not included](#not-included).
+- **Token hash only in `poph.toml`.** The `[admin]` entry stores the Argon2 hash from
+  `poph token global` labelled `desktop`; `poph.toml`, `state.json` and `settings.json` are written
+  atomically with mode `0600`.
+- **Child environment allow-list.** The child gets only `PATH`, `HOME`, `TMPDIR`, `TMP`, `TEMP`,
+  `LANG` and `LC_ALL` on POSIX (`USERPROFILE`, `LOCALAPPDATA`, `APPDATA`, `SystemRoot`, `windir` and
+  `PATHEXT` are added on Windows), plus `POPH_CIPHER_KEY` and the LLM key (default variable name
+  `POPH_DESKTOP_LLM_KEY`; the name is validated and cannot collide with the allow-list or the
+  cipher key). It never inherits the rest of the parent environment.
+- **Loopback only.** `poph.toml` always renders `[server] address = "127.0.0.1"`; port selection
+  prefers the configured port, then 7480 and 7481–7499, skipping reserved development-stack ports
+  (5232, 5432, 6379, 8045, 8081, 8098, 8110, 9000, 9001, 18491, 18493, 18495, 18496, 18795, 18796,
+  18797). The local server has no TLS, LAN bind or Internet exposure.
+- **Logs and errors.** Captured `poph` logs replace the current secret values and redact JSON secret
+  fields, `key=value` entries, authorization headers, bearer/basic tokens, JWTs and private keys
+  before writing. Rotation keeps 3 files of 10 MiB, with 40 recent redacted lines exposed to the
+  Local server page. Provisioning output is redacted the same way before it reaches the page.
+- **Notifications.** `consoleHost.notify` validates title (≤ 120 characters), body (≤ 240), tag
+  (`^[A-Za-z0-9:_-]{1,64}$`) and a same-origin path URL of at most 2048 characters (single leading
+  `/`; `//host`, absolute URLs and other schemes refused), allows 10 per 10 s per sender, refuses
+  payload icons and uses only the bundled `icons/icon.png` when present (≤ 2 MiB), keeps at most 16
+  live notifications (LRU) and replaces a live notification with the same tag. A click revalidates
+  that the server origin is unchanged and the webview is still on it before presenting the window
+  and emitting `console-host-activate` to that webview; stale clicks are discarded.
+- **Accepted gaps.** See [Known gaps and limitations](#known-gaps-and-limitations) for Linux cookie
+  and sandbox behaviour, unsigned apps and platform-specific limits.
 
 ## Sessions and notifications
 
-- **Sessions follow the browser, with automatic local sign-in.** Account sessions (servers
+- **Sessions follow the webview, with automatic local sign-in.** Account sessions (servers
   configured for account login) persist across relaunch through the `pop_auth_refresh` cookie.
-  Token logins on remote servers are kept in the Console's `sessionStorage` (the token scope is per
-  window), so they are gone after the app quits or its window is recreated, exactly like closing a
-  browser tab. For the app-managed local server, the Console obtains the token from
-  `window.consoleHost.localSession()` (v2) on the login screen and signs in automatically, except in
-  a tab where the user signed out (the `poph-console.explicitSignOut` flag); see
-  [Console sign-in](#console-sign-in).
-- **Accepted limitation — Change server in a token-login Console.** Choosing **Change server…**
-  closes the Console view. **Cancel** returns to the Console in a fresh view, so a remote token
-  session is no longer there and the installation token must be entered again; account sessions
-  still persist through the refresh cookie. A local server Console signs itself in again through
-  `localSession`. This is the current D6 parity position and remains open for a later change.
-- **Native notifications.** The desktop app uses a narrow main-process bridge instead of Web Push.
-  The remote preload exposes `window.consoleHost` version 2: `version` (`2`),
-  `isSupported(): Promise<boolean>`, `notify({title, body, tag, url, silent}): Promise<boolean>`,
-  `onActivate(callback): () => void` and `localSession(): Promise<{ token: string } | null>`. The
-  notification methods accept `console-host:is-supported` and `console-host:notify` only from the
-  top frame whose origin equals the configured server origin; iframe senders, other origins and
-  local app pages are refused. `notify` validates title (≤ 120 characters), body (≤ 240 characters),
-  tag (`^[A-Za-z0-9:_-]{1,64}$`) and url (a same-origin path starting with a single `/`; `//host`,
-  absolute URLs and other schemes are refused), allows at most 10 notifications per 10 s per sender,
-  uses only the bundled product icon (`icons/icon.png` from the profile resources) and replaces any
-  live notification with the same tag. The Console builds the localized title and body; the bridge
-  adds no customer data.
-- **Notification clicks.** Each notification is bound to the originating server origin and top
-  frame. Clicking restores, shows and focuses the window, calls `app.focus({ steal: true })` on
-  macOS and `flashFrame` on Windows, then sends `console-host:activate` with the validated path to
-  that notification's `webContents` only. Before sending, the main process revalidates that the
-  configured server origin is unchanged, the live main frame is the same frame, and the
-  `webContents` is still on the server origin; stale clicks (for example after navigating to the
-  login origin or after a server-origin change) are discarded without activation. The Console
-  listens through `consoleHost.onActivate` and routes the path in-app.
-- **Retention.** At most 16 live notifications are retained (LRU); eviction, replacement, `close`,
-  `failed` and `webContents` destruction close or release stale entries so late callbacks cannot
-  activate a replacement notification or tag.
-- **Platform setup.** Windows calls `app.setAppUserModelId(profile.appId)` at startup so toasts match
-  the NSIS shortcut AUMID (the `appId` in `product.json`). Linux relies on the `desktopName` already
-  generated from `executableName`. macOS needs no additional entitlement for a non-sandboxed app,
-  but the app bundle must be code-signed (see Signing and notarization variables) before macOS
-  registers it with Notification Center and shows the first-run permission prompt; an unsigned
-  build can fail notification delivery. After signing, the system asks for notification permission
-  the first time the app shows a notification (System Settings ▸ Notifications changes it later).
-- **Smoke fake notifier.** The local smoke suite uses an environment-guarded fake notification
-  backend. A smoke environment variable selects a JSON-lines log sink; the fake is active only
-  when that variable is set and the app is unpacked or launched with the explicit
-  `--pop-smoke-notifier` flag, so a packaged build ignores it and a web page cannot enable it.
-  The fake records `show`, `click`, `close` and `failed` entries and exposes a main-process click
-  simulator only to the smoke driver.
+  Token logins on remote servers are kept in the Console's `sessionStorage` (per window), so they
+  are gone after the app quits or its window is recreated. For the app-managed local server, the
+  Console obtains the token from `window.consoleHost.localSession()` on the login screen and signs
+  in automatically, except in a tab where the user signed out (`poph-console.explicitSignOut`).
+- **Change server in a token-login Console.** Choosing **Change server…** closes the Console view.
+  **Cancel** returns to the Console in a fresh view, so a remote token session is no longer there
+  and the token must be entered again; account sessions still persist through the refresh cookie. A
+  local server Console signs itself in again through `localSession`.
+- **Desktop notifications.** The desktop app uses the narrow `consoleHost` bridge instead of Web
+  Push. `notify({title, body, tag, url, silent})` validates its input as described in the
+  [Security model](#security-model), shows a native notification through the platform backend and
+  binds it to the originating server origin and top frame. A click presents and focuses the window,
+  then sends the same-origin conversation path to the Console through `consoleHost.onActivate`,
+  which routes in-app. Stale notifications are discarded when the server origin changes or the
+  webview is destroyed. Notification titles and bodies are built in the Console locale; the payload
+  carries only the department and the channel, never the customer name or message text.
+- **Platform backends.** Linux uses the freedesktop D-Bus notification service (`notify-rust`),
+  macOS uses Notification Center and Windows uses Windows toast notifications. Linux needs a session
+  bus and the notification service; macOS needs a signed app bundle and user approval for
+  Notification Center (an unsigned/ad-hoc bundle can fail to register); Windows matches toasts to
+  the app id carried by the Start-menu shortcut (`appId`). On Windows the `silent` flag is not
+  enforced by the toast backend. The notification click is handled by the app run loop; on macOS the
+  activation uses the legacy Notification Center click path.
+- **Retention.** At most 16 live notifications are retained (LRU); eviction, replacement, close,
+  failure and webview destruction release stale entries so late callbacks cannot activate a newer
+  notification.
+- **Downloads.** A download is saved into the platform Downloads folder under a unique name
+  (`name (1).ext`, …) that never overwrites an existing file. On success a native **Saved <file>**
+  notification is shown; activating it opens the folder with the OS opener. When notifications are
+  unavailable the download still succeeds and the notice is silent. There is no interactive save
+  dialog in this release.
+- **Smoke fake notifier.** The local smoke suite can set `POPH_SMOKE_FAKE_NOTIFIER_LOG` and
+  `--pop-smoke-notifier` to use a JSON-lines fake notification backend; a packaged build ignores the
+  environment variable unless the explicit flag is passed.
 
-## Local smoke suite
+The browser and platform notification matrix and manual test steps are in
+[Console notifications](notifications.md); the Console dialog and capability states are in the
+[Console reference](../reference/console.md#pwa-web-push-and-notifications).
 
-`desktop/scripts/smoke.sh` proves the shell end to end on this host with a disposable token-mode
-`poph` server and Playwright's `_electron`:
+## Known gaps and limitations
 
-```bash
-bash desktop/scripts/smoke.sh --poph <poph-binary> [--app <unpacked dir>] [--out <dir>]
-```
-
-- Without `--app`, the script builds the unpacked app from `desktop/products/pop-harness` with
-  `desktop/scripts/build.sh --product desktop/products/pop-harness --linux --dir --server-bin
-  <dir of the --poph binary> --output <temp dir>`. The directory next to `--poph` must contain
-  `poph-extractor`. `--app` accepts an existing unpacked directory built from
-  `desktop/products/pop-harness` (`--dir`), and requires `resources/app.asar` and the `pop-harness`
-  executable. The local-server scenarios use their own temporary `--pop-server-data` folders and
-  the `--poph` binary, with `--poph`/`--server-bin` passed through to the specs.
-- The disposable server uses a fresh `mktemp -d` root with its own `poph.toml`, data directory,
-  isolated `HOME`, disposable keys and a disposable global token, on a free loopback port. The
-  script refuses output and temporary paths under `~/.cache/poph-local-stack` and
-  `~/.config/poph-local-stack`; the `poph` binary itself may be executed read-only from anywhere,
-  including a previously built or cached binary. At start it requires `GET /healthz` (200) and
-  `GET /admin/v1/ui-config` with a string `product_name`.
-- A fake `xdg-open` (and `open`) is prepended to `PATH`; it only appends its arguments to a log
-  file, so external links never open the user's browser. The log is copied to `<out>/opener.log`.
-- The smoke passes the fake-notifier log variable to every unpacked launch so the fake
-  notification backend records JSON lines; DSK-13 copies the sink to `<out>/notifier.log`. A
-  packaged build ignores the variable unless `--pop-smoke-notifier` is passed explicitly.
-- The fixed-mode check copies `desktop/products/test-fixed` to a temporary directory and replaces
-  `server.url` with the disposable server origin; the committed profile is never modified. The
-  generic prompt profile used by the connect scenarios is copied with `server.local` removed.
-- Every spec runs with its own `--pop-user-data` directory under a temporary root, on `DISPLAY`
-  (default `:0`), with `chromiumSandbox: true`; `--no-sandbox` is never passed. On success the
-  temporary root is removed; on failure it is kept and its path is printed for inspection.
-- Dependencies must already be installed (`pnpm --dir desktop install --frozen-lockfile`); the
-  script fails with that instruction if `desktop/node_modules` is missing.
-
-Outputs under `--out` (default `desktop/smoke/.output/`, gitignored):
-
-- `results.json` — schema, generated time, output directory, disposable server details (mode
-  `token`, origin, binary path), app details (Electron version, ASAR path, profile paths) and
-  `results`: one entry per spec with `id`, `title`, `status`, `pass`, `error` (token redacted),
-  `durationMs`, `screenshots` (paths relative to the output directory) and `serverProfile`
-  (`prompt` or `fixed`).
-- `screenshots/` — Dark and Light captures of connect (`dsk-01-connect-*.png`), Console login
-  (`dsk-03-login-*.png`) and offline (`dsk-06-offline-*.png`); the local-server specs add both
-  themes of the choice, wizard, Local server page and offline link.
-- `fuses.txt` — `@electron/fuses read` output for the packaged executable of the unpacked app.
-- `opener.log` — external URLs that the fake opener recorded.
-- `notifier.log` — fake notification `show`, `click` and `close` records written by DSK-13.
-- `poph/poph-<port>.log` — migration and server log of the disposable `poph`.
-
-### How the smoke launches the app
-
-The packaged binary ships with `EnableNodeCliInspectArguments=false`, so Electron ignores
-`--inspect` on that binary and Playwright's `_electron` cannot attach its main-process Node
-inspector to it. The smoke therefore launches the built `<app>/resources/app.asar` with the pinned
-Electron 45.8.2 from `desktop/node_modules/electron` through Playwright `_electron` (dev-style
-profile from `--pop-product`, isolated `--pop-user-data`, `chromiumSandbox: true`). The packaged
-binary itself is still checked: `build.sh --dir` builds and verifies it, and `smoke.sh` records its
-fuses in `fuses.txt`.
-
-### Specs
-
-| ID | Check |
-| --- | --- |
-| DSK-01 | First run with fresh user data shows the local connect page (no Console page). |
-| DSK-02 | Invalid input (`ftp://...`, a path) and a local HTTP server that answers 200 without a Harness `ui-config` are refused with the typed messages. |
-| DSK-03 | A valid disposable server opens the Console token login; Dark/Light screenshots. |
-| DSK-04 | Relaunch with the same `--pop-user-data` opens the Console directly; `settings.json` holds the origin with mode `0600`; connect page is not shown. |
-| DSK-05 | Menu **Change server…** opens the connect page prefilled with the saved origin and no remote view; **Cancel** returns to the Console and reattaches the remote view. |
-| DSK-06 | Stopping the server and reloading shows the offline page; Dark/Light screenshots; offline **Change server** opens the connect page and **Cancel** returns to offline; restarting the server recovers through the 10 s automatic retry. |
-| DSK-07 | `window.open` and a `target="_blank"` foreign link create no new `BrowserWindow` and reach the fake `xdg-open` log. |
-| DSK-08 | `location.href` and a same-tab link to a foreign origin stay on the Console origin and reach the fake opener; `file:` is denied without opening anything. |
-| DSK-09 | The remote Console has `window.consoleHost` with exactly `version` (`2`), `isSupported`, `notify`, `onActivate` and `localSession`, and `window.desktop`, `require` and `process` are `undefined`; the local page has `window.desktop` and no `window.consoleHost`. |
-| DSK-10 | Renderers run sandboxed. On Linux the probe checks that the app has no `no-sandbox` switch, main `argv` has no `--no-sandbox`, and every renderer (`webContents.getOSProcessId()`) has `/proc/<pid>/status` with `NoNewPrivs: 1`, `Seccomp: 2`, a nested `NSpid`, `CapEff: 0000000000000000`, and `/proc/<pid>/cmdline` with `--enable-sandbox` and without `--no-sandbox`. On macOS/Windows it checks `app.getAppMetrics()` reports `sandboxed: true` for the renderer processes (`ProcessMetric.sandboxed` is not populated on Linux). |
-| DSK-11 | A temporary copy of `desktop/products/test-fixed` pointing at the disposable server opens the Console directly, with no connect page, no **Server** menu and no `change-server` menu item; the user agent carries `(test-fixed)`. |
-| DSK-12 | Signing in with the disposable global token reaches the Console (`/orgs`, Companies); after relaunch with the same user data the login screen is back and `sessionStorage` is empty (D6 parity). |
-| DSK-13 | `window.consoleHost.notify` from the remote Console writes a `show` record to the fake notifier sink with the bundled icon and rejects an off-origin URL; a simulated click writes a `click` record and sends the path to the page through `consoleHost.onActivate`. |
-| DSK-14 | A clean profile on the `pop-harness` profile shows the choice page in both themes. |
-| DSK-15 | Local setup with the fake OpenAI-compatible LLM stub and the search model skipped ends on the Console signed in, `/healthz` returns 200 and the agent test chat returns the stub reply. |
-| DSK-16 | Relaunch with the same user and server folders opens the Console signed in without setup; Quit leaves no `poph` process and frees the port. |
-| DSK-17 | Switching local → remote against a disposable remote server with the Stop dialog reaches the remote Console; returning to local starts it without reinstalling. |
-| DSK-18 | A forced setup failure (port busy or a fake failing step) shows Retry and recovers. |
-| DSK-19 | A schema-1 `settings.json` with a remote server opens that server with no setup page. |
-
-The smoke never starts, stops or reconfigures another server, never opens the user's browser, and
-keeps its files inside the temporary root and the output directory.
-
-## Smoke DSK-14..19
-
-DSK-01 to DSK-13 cover the remote-server shell; DSK-14 to DSK-19 cover the pre-onboarding choice,
-the managed local server and the upgrade path. Their spec files are
-`desktop/smoke/specs/dsk-14-choice.spec.ts` through `dsk-19-upgrade.spec.ts`, with the harness
-helpers under `desktop/smoke/harness/**` (temporary `--pop-user-data` and `--pop-server-data`
-folders, the fake OpenAI-compatible SSE stub `smoke/fake-llm.mjs`, and a `poph` process check) and
-`desktop/scripts/smoke.sh` passing `--poph` and `--server-bin` through. The scenarios:
-
-- **DSK-14:** a clean profile on the `pop-harness` profile shows the choice page; Dark and Light
-  screenshots are captured.
-- **DSK-15:** local setup with the fake LLM stub and the "configure later"/"skip model" path ends on
-  the Console signed in, `/healthz` returns 200, and a test chat with the agent returns the stub
-  reply.
-- **DSK-16:** relaunching with the same `--pop-user-data` and `--pop-server-data` directories opens
-  the Console signed in without the setup page; Quit leaves no `poph` process and the port closed.
-- **DSK-17:** switching from local to a disposable remote server through the Stop dialog reaches the
-  remote Console; switching back to local starts the server without reinstalling.
-- **DSK-18:** a setup failure (the port forced busy, or a fake failing step) shows **Try again** and
-  recovers.
-- **DSK-19:** a schema-1 `settings.json` pointing at a remote server opens that server directly with
-  no setup page.
-
-The scenarios above are the contract fixed for this suite; the spec files, helper names and
-assertions land with the parallel Electron smoke change and may shift slightly when it lands, in
-which case the shipped specs and this page follow them together.
+- **Linux cookies are unencrypted.** WebKitGTK stores cookies in the webview data folder without OS
+  cookie encryption. Folders the app creates are `0700` and config, state and secret files are
+  `0600`; files WebKitGTK creates keep WebKitGTK's own modes. Hardening is planned for a later
+  phase.
+- **No web-process sandbox by default on Linux.** WebKitGTK launches `WebKitWebProcess` and
+  `WebKitNetworkProcess` without a sandbox unless `WEBKIT_FORCE_SANDBOX=1` is set in the environment
+  before the first web process, when WebKitGTK spawns `bwrap` and `xdg-dbus-proxy`. The app does not
+  set either `WEBKIT_FORCE_SANDBOX` or `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS` (Rust 2024 forbids
+  `set_var` under the workspace's `unsafe_code = "forbid"`); set `WEBKIT_FORCE_SANDBOX=1` in the
+  launcher environment when wanted. There is no fuses equivalent and no ASAR.
+- **macOS and Windows are verified only on GitHub runners.** The build, bridge isolation, cookie
+  persistence and OS integration are proven by automated jobs on `macos-15` and `windows-2022`; no
+  one has tested the installer or the apps by hand on a Mac or Windows machine. Not hand-verified:
+  the Notification Center permission prompt and click on an unsigned/ad-hoc bundle, the legacy
+  macOS click path, actual launch at next login from the LaunchAgent, Dock/menu/tray visuals,
+  second-launch window focus, Windows toast AUMID matching and foreground focus rules, the
+  `silent` flag on Windows toast, the next-login effect of the `HKCU\...\Run` entry, and
+  interactive openers/downloads.
+- **Unsigned and ad-hoc builds.** macOS builds are ad-hoc signed, not notarized, so Gatekeeper
+  warns on first launch; Windows builds are unsigned, so SmartScreen warns. macOS notifications
+  require a signed bundle and user approval; Windows toasts may need the Start-menu shortcut's app
+  id. Paid certificates, notarization and auto-update are not included.
+- **Single instance transport.** Linux uses a Unix socket (`instance.lock` + `instance.sock`).
+  macOS and Windows use a per-user file lock plus a loopback TCP port file (`instance.lock` +
+  `instance.port`) because the macOS Unix socket path limit is 104 bytes. The window focus on a
+  second launch is automated-tested but not hand-verified, and Windows foreground-lock rules can
+  block focus stealing from a background app.
+- **Openers run without a shell.** Links and folders open through `xdg-open` on Linux,
+  `/usr/bin/open` on macOS and `explorer.exe <target>` on Windows; shell programs are refused.
+- **Start at login.** Linux writes the XDG autostart entry; macOS writes a LaunchAgent plist (the
+  toggle writes or removes the file; actual `launchctl` bootstrap at next login is not
+  hand-verified); Windows writes the `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value
+  (Task Manager approval and launch at next login are not hand-verified).
+- **Windows installer setup icon.** The `.app`, installed binary and resources carry the product
+  icon, but the NSIS setup executable's own PE icon resource was not inspected in the packaging
+  proof; the setup file may show a generic icon.
+- **Larger Linux AppImage.** The AppImage bundles WebKitGTK and the GStreamer media plugins needed
+  for audio; the measured build is about 219 MB versus about 156 MB for 0.3. `rpm`, `deb` and
+  Flatpak packages are not built; Linux arm64 is not built.
+- **No auto-update, Intel Mac or ARM Windows.** Updating is a manual download (and manual uninstall
+  of 0.3 first). macOS is arm64 only, Windows is x64 only and Linux is x64 only.
+- **Local-server scope.** The local server is loopback only, runs while the app runs, has no OS
+  service, LAN/TLS, backup UI, multiple local servers, or email/password accounts; its auth is
+  token mode. WhatsApp/EvolutionAPI, Matrix, Jev, flows and calendar services are not available on
+  the local server in this release.
+- **0.3 data is not migrated.** Local-server settings, secrets and data from 0.3 remain in the old
+  folders; v0.3 `safe_storage` secrets are refused. See [Upgrade from 0.3](#upgrade-from-03).
+- **No interactive save dialog.** Downloads save directly to the Downloads folder with a saved-file
+  notification; a GTK/macOS/Windows save dialog is deferred.
+- **No interactive UI automation on macOS and Windows.** Linux smoke uses WebDriver under Xvfb;
+  macOS and Windows rely on automated runner checks and manual acceptance.
 
 ## Troubleshooting
 
-- **Dependencies missing** — run `pnpm --dir desktop install --frozen-lockfile`. The Electron binary
-  is downloaded locally for the smoke (`~/.cache/electron` is used when available); CI jobs set
-  `ELECTRON_SKIP_BINARY_DOWNLOAD=1` and do not launch Electron.
-- **Generic icon or wrong window class on Wayland** — the packaged desktop entry sets
-  `StartupWMClass=<executableName>` and `desktopName` is `<executableName>.desktop`. A local
-  installation must install the `.desktop` file and the hicolor icons for the same executable name;
-  after installing, log out and back in (or restart the shell). Removing a stale `.desktop` entry
-  with the old class prevents a duplicate icon.
-- **Sandbox errors on Linux** — the renderer sandbox relies on unprivileged user namespaces. Check
-  `unshare -Ur true`. If it fails, enable user namespaces on the host; do not work around it with
-  `--no-sandbox`. Run the AppImage through its `AppRun` launcher (or install the `rpm`/`deb`). The
-  AppImage launcher refuses to start when `unshare -Ur true` fails.
-- **AppImage does not start because FUSE is missing** — install FUSE 2 (`libfuse2`), or extract the
-  image with `<file>.AppImage --appimage-extract` and run `squashfs-root/AppRun`.
-- **Local server fails with `port_in_use`** — the configured port in `<server folder>/poph.toml`
-  (from the server page's address) is occupied by another process; close it and use **Start** or
-  **Restart** on the Local server page. The setup check picks the first free port in 7480–7499
-  (excluding the reserved development ports); rerun setup after freeing a port.
-- **Secrets fallback on Linux** — when Electron's `safeStorage` is unavailable or reports the
-  `basic_text` backend (no keyring), `<server folder>/secrets.bin` is written as `file_0600`
-  (owner-only, unencrypted payload). Install and unlock a keyring (libsecret/KWallet) for OS
-  encryption, and restrict access to the server folder.
-- **Model download failed** — the Installing row fails with the command output and **Try again**
-  resumes; the model command has a 30-minute timeout and needs internet. A skipped model leaves
-  knowledge-base and product search off while the server and Console work; install it later with
-  `poph --config <poph.toml> model install`.
-- **Local server keeps running after closing the window** — **Keep running when the window is
-  closed** is on and the local server is active; reopen from the tray or relaunch the app, and use
-  **Quit** to stop the server. On desktops without a tray (some GNOME setups), the app can be
-  reopened by launching it again.
-- **Disposable `poph`** — pass any `poph` 0.1.x binary with `--poph`. Build one from the repository
-  with `cargo build --release -p poph` and pass `target/release/poph`. The smoke starts it with a
-  temporary config, data directory and isolated `HOME`, and stops it on exit.
-- **Smoke fails** — the script prints the kept temporary root path. Inspect
-  `<root>/playwright-results/` for the failing spec context and `<out>/poph/`. The error message
-  also appears in `<out>/results.json` with any disposable token redacted.
-- **AppImage verification in `build.sh`** — use a fresh `--output` directory per installer build;
-  the verification selects `*.AppImage` newer than the build start timestamp in that directory.
-- **Fixed-mode test profile** — never edit `desktop/products/test-fixed/product.json` to point
-  somewhere real; copy the directory and substitute the URL, as the smoke does.
+- **Blank window in the AppImage** — first try `WEBKIT_DISABLE_DMABUF_RENDERER=1`. If it still
+  fails, rebuild with `build.sh --fix-bundled-libs` or run
+  `desktop/scripts/fix-appimage.sh --remove-bundled-libs <AppImage>` (needs `appimagetool` in
+  `PATH`), which removes the six bundled Wayland/xcb libraries. If needed, use the unpacked `--dir`
+  output with its `resources/` folder.
+- **No audio in the AppImage** — audio needs `bundleMediaFramework: true` (set by the generated
+  config) and the GStreamer plugin directories; on `/usr/lib64` layouts `build.sh` sets
+  `GSTREAMER_PLUGINS_DIR` and `GSTREAMER_HELPERS_DIR` automatically. Without it, playback fails with
+  `GStreamer element appsink not found` / `autoaudiosink not found`.
+- **Icon or window class looks stale** — install the desktop entry as `pop-harness.desktop` with
+  `Name=POP Harness`, `Icon=pop-harness`, `StartupWMClass=pop-harness`, log out and back in, and run
+  the installer to refresh the icon cache after installing or replacing icons.
+- **Notification click does nothing** — check that the desktop notification service is available
+  (`consoleHost.isSupported()` reports the backend state). On Linux `org.freedesktop.Notifications`
+  must answer and a session bus must exist; on macOS a signed bundle is needed; on Windows the
+  Start-menu shortcut carries the app id. The click is delivered by the app run loop; a live click
+  on Wayland cannot be automated (use the fake notifier and its click simulator, or click manually).
+- **Wayland automation** — live Wayland refuses synthetic input and screen capture. Run automated
+  checks under Xvfb (`GDK_BACKEND=x11`); interactive checks stay manual. `TAURI_WEBVIEW_AUTOMATION=true`
+  suppresses the native GTK file chooser, which is the expected automation behaviour.
+- **Local server fails to start** — `port_in_use` means the configured port in the 7480–7499 range
+  (excluding reserved ports) is occupied; free it and choose **Start** or **Restart** on the Local
+  server page. `health_timeout` means `/healthz` or `/admin/v1/ui-config` did not answer within 25 s.
+  `crash_loop` means 5 crashes in 5 minutes. `binary_unavailable` in a source build means set
+  `POPH_BINARY` or `POPH_SERVER_BIN_DIR` with `poph` and `poph-extractor`, or pass `--server-bin`
+  when building. Model download failures leave the Console usable and can be retried; inspect
+  `<server folder>/logs/poph.log`.
+- **Secrets fallback** — without a working OS keyring (for example under Xvfb), `secrets.bin` uses
+  `file_0600` (base64 plain text, mode `0600`, folder `0700`) and setup reports the fallback. Install
+  and unlock the Secret Service, Keychain or Credential Manager to use `secret_service`.
+- **Tray missing** — the tray needs a session bus and `libayatana-appindicator` on Linux (GNOME needs
+  the AppIndicator extension). It is visible while the app is backgrounded or the local server is
+  active; closing the window with **Keep running when the window is closed** on leaves the app
+  reachable through the tray or by launching it again.
+- **Start at login does not run** — check the **Start at login** setting on the Local server page
+  and the entry for the system: `~/.config/autostart/pop-harness.desktop` on Linux (the `Exec` path
+  resolves from `APPIMAGE` when launched from an AppImage), `~/Library/LaunchAgents/<id>.plist` on
+  macOS, and the `POP Harness` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` on
+  Windows.
+- **Window title not updating** — the shell updates the main-thread title on
+  `on_document_title_changed` and falls back to the product name for an empty title; the Console's
+  unread badge is part of `document.title`.
+- **Build in a worktree or on low disk** — the shell is its own Cargo workspace; set
+  `CARGO_TARGET_DIR` (the script honours it) and keep debug info off (the script sets
+  `CARGO_PROFILE_*_DEBUG=0`). The build needs `desktop/node_modules`; `build.sh` runs
+  `pnpm install --frozen-lockfile` for the renderer and `pnpm --dir desktop install` is needed for
+  the type check and tests.
+- **Fixed-mode test profile** — never edit `desktop/products/test-fixed/product.json` to point at a
+  real server; copy the directory and substitute the URL, as the smoke does.
+- **Smoke fails** — the script prints the kept temporary root path; inspect the log in `<out>` and
+  the disposable server under the temporary root. The suite requires `WebKitWebDriver` and installs
+  `tauri-driver` 2.2.0 into the cache when missing.
 
-## Not included
+## Related
 
-Not in this version; each item is deferred rather than a defect:
-
-- OS-native always-on service (systemd user unit with linger, launchd, Windows service) that serves
-  without the desktop app running or without a signed-in user.
-- LAN/Internet exposure with TLS and firewall rules; WhatsApp through an Evolution bundle (Node,
-  Postgres, Redis).
-- Auto-update; Apple notarization and Windows code signing with paid certificates.
-- Backup/restore and "remove all data" screens (`poph backup` exists and is documented).
-- Linux arm64, macOS x64 and Windows arm64 builds of the local-server package; download-on-demand
-  server updates.
-- Multiple local servers, multiple saved servers or multi-window multi-server support; a
-  web-hosted address screen; email/password accounts on the local server.
-- Publishing or signing credentials in the repository or in the desktop workflows.
+- [Desktop app install and local server](../getting-started/desktop.md) — install, first-run setup,
+  backup and restore, switching servers, troubleshooting and uninstall for users.
+- [Console notifications](notifications.md) — browser and platform notification matrix and manual
+  test steps.
+- [Console reference](../reference/console.md) — Console screens, including notification settings.
+- [`desktop/README.md`](../../desktop/README.md) — the desktop package layout and commands.
+- [`docs/reference/configuration.md`](../reference/configuration.md) — `poph.toml` and environment
+  variables for the server.

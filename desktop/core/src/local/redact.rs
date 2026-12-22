@@ -184,7 +184,7 @@ mod tests {
     }
 
     #[test]
-    fn matches_electron_redaction_outputs() {
+    fn matches_expected_redaction_outputs() {
         let cases = [
             (
                 "Authorization: Bearer abc.def-123456",

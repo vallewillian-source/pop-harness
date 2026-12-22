@@ -166,6 +166,7 @@ check it against the table. Two rules the table makes clear:
 | Flows and Cases (language, compiler, engine, effects, API and CLI) | `crates/poph-flows/`; `poph-store` (`cases`, `flows`, `flow_*`); `poph-agent` (`turn/flow*.rs`); `poph-server` (`api/cases.rs`, `api/flows.rs`) | `docs/concepts/flows-and-cases.md` (overview, operation, limits); `docs/reference/flow-language.md` (language, IR and diagnostics) |
 | Databases, schema and migrations | `poph-store/` (`migrations.rs`, `migrations/harness/`, `writer.rs`) | `docs/reference/data.md` |
 | Agents and instructions | `poph-agent/src/composer.rs`, `poph-server/src/api/instructions.rs` | `docs/concepts/agents-and-instructions.md` |
+| Desktop app (Tauri 2 shell, local server, data folders, builds) | `desktop/` | `docs/guides/desktop-app.md`, `desktop/README.md` |
 
 When changing the Jev: it chooses, ranks or abstains. The backend validates and executes. A Jev failure
 must never become an effect. This principle is in `docs/concepts/jev.md`.
@@ -194,6 +195,19 @@ React, TypeScript, Vite. It is embedded in the binary: `console/dist` enters thr
 - `mobile/`: the Expo app for web and Android that reuses Console modules through the `@console/*`
   alias (single React copy via Metro `disableHierarchicalLookup`); the closed list of shared files is
   enforced by `mobile/scripts/check-shared-imports.mjs`. See [`mobile/README.md`](mobile/README.md).
+
+## Desktop (`desktop/`)
+
+Tauri 2 desktop app for Linux x64, macOS arm64 and Windows x64; it is the only desktop shell.
+`core/` is the pure Rust crate (`poph-desktop-tauri-core`), `app/` is the Tauri binary crate
+(`poph-desktop-tauri-app`, producing `pop-harness`), `web/` is the TypeScript bridge shims and
+`products/<id>/product.json` supplies the identity and server mode. The folder is its own Cargo
+workspace (`desktop/Cargo.toml`), excluded from the root workspace. Commands: `bash
+desktop/scripts/typecheck.sh`, `bash desktop/scripts/test.sh`, `bash desktop/scripts/build.sh
+--product desktop/products/pop-harness --server-bin <dir> --output <dir>` and `bash
+desktop/scripts/smoke.sh`. CI jobs `Desktop` (Linux) and `desktop-portability` (macOS and Windows)
+run on `desktop/**` changes; `desktop-release.yml` is manual and publishes nothing. Details:
+`docs/guides/desktop-app.md` and `desktop/README.md`.
 
 ## Tests and CI
 
