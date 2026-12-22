@@ -18,7 +18,7 @@ if [ ! -d node_modules ]; then
     pnpm install --frozen-lockfile
 fi
 
-node --test scripts/tests/*.test.mjs
+node --test scripts/tests/*.test.mjs smoke/boot-check.test.mjs
 
 pnpm run test
 
