@@ -114,9 +114,9 @@ test(
         const conversation = await waitForConversation(world, contact, "w3");
         await session.gotoInbox();
         await expect(session.ui.listRegion()).toBeVisible({ timeout: 30_000 });
-        const atendimentoLive = session.ui.listRegion().locator(".poph-inbox-live");
-        await expect(atendimentoLive).toHaveCount(1, { timeout: 30_000 });
-        await expect(atendimentoLive).toHaveText(t("inbox.live"), { timeout: 30_000 });
+        const inboxLive = session.ui.listRegion().locator(".poph-inbox-live");
+        await expect(inboxLive).toHaveCount(1, { timeout: 30_000 });
+        await expect(inboxLive).toHaveText(t("inbox.live"), { timeout: 30_000 });
         await expect(session.ui.rowByConversationId(conversation.id)).toHaveCount(0);
         await expect(session.ui.row(contact.name)).toHaveCount(0);
     },
