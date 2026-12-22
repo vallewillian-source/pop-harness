@@ -29,7 +29,9 @@
             "infoPlist": "Info.plist"
         },
         "windows": {
-            "webviewInstallMode": "downloadBootstrapper",
+            "webviewInstallMode": {
+                "type": "downloadBootstrapper"
+            },
             "nsis": {
                 "installMode": "currentUser"
             }

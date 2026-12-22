@@ -211,7 +211,7 @@ export function buildTauriConfig({
     if (platform === "win") {
         config.bundle.windows = {
             ...config.bundle.windows,
-            webviewInstallMode: "downloadBootstrapper",
+            webviewInstallMode: { type: "downloadBootstrapper" },
             nsis: {
                 ...config.bundle.windows?.nsis,
                 installMode: "currentUser",

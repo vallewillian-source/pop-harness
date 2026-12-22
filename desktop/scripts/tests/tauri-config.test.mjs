@@ -326,13 +326,13 @@ test("Windows config is per-user NSIS with the WebView2 bootstrapper", () => {
     });
     assert.deepEqual(config.bundle.targets, ["nsis"]);
     assert.equal(config.bundle.windows.nsis.installMode, "currentUser");
-    assert.equal(config.bundle.windows.webviewInstallMode, "downloadBootstrapper");
+    assert.deepEqual(config.bundle.windows.webviewInstallMode, { type: "downloadBootstrapper" });
 });
 
 test("base config carries the per-system packaging defaults", () => {
     assert.equal(baseConfig.bundle.macOS.signingIdentity, "-");
     assert.equal(baseConfig.bundle.windows.nsis.installMode, "currentUser");
-    assert.equal(baseConfig.bundle.windows.webviewInstallMode, "downloadBootstrapper");
+    assert.deepEqual(baseConfig.bundle.windows.webviewInstallMode, { type: "downloadBootstrapper" });
     assert.ok(existsSync(defaultInfoPlistPath()));
     assert.ok(existsSync(path.join(desktopRoot, "app", "icons", "icon.icns")));
     assert.ok(existsSync(path.join(desktopRoot, "app", "icons", "icon.ico")));
