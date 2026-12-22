@@ -1,18 +1,24 @@
 import { useEffect, useState } from "react";
-import { Keyboard, Platform, type KeyboardEvent } from "react-native";
+import { Keyboard, Platform, useWindowDimensions, type KeyboardEvent } from "react-native";
+
+const COMPACT_AVAILABLE_HEIGHT = 480;
 
 export function keyboardCoversBottom(event: KeyboardEvent): boolean {
     return event.endCoordinates.height > 0;
 }
 
-export function useKeyboardOpen(): boolean {
-    const [open, setOpen] = useState(false);
+export function isCompactKeyboardLayout(windowHeight: number, keyboardHeight: number): boolean {
+    return keyboardHeight > 0 && windowHeight - keyboardHeight < COMPACT_AVAILABLE_HEIGHT;
+}
+
+export function useKeyboardHeight(): number {
+    const [height, setHeight] = useState(0);
     useEffect(() => {
         if (Platform.OS === "web") return;
         const onChange = (event: KeyboardEvent) => {
-            setOpen(keyboardCoversBottom(event));
+            setHeight(keyboardCoversBottom(event) ? event.endCoordinates.height : 0);
         };
-        const onHide = () => setOpen(false);
+        const onHide = () => setHeight(0);
         const subscriptions =
             Platform.OS === "ios"
                 ? [
@@ -29,5 +35,15 @@ export function useKeyboardOpen(): boolean {
             }
         };
     }, []);
-    return open;
+    return height;
+}
+
+export function useKeyboardOpen(): boolean {
+    return useKeyboardHeight() > 0;
+}
+
+export function useKeyboardCompact(): boolean {
+    const keyboardHeight = useKeyboardHeight();
+    const { height } = useWindowDimensions();
+    return isCompactKeyboardLayout(height, keyboardHeight);
 }

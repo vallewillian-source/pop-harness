@@ -5,7 +5,7 @@ jest.mock("@console/platform", () =>
 import "../ui/testMocks";
 import type { ReactElement } from "react";
 import { act, waitFor } from "@testing-library/react-native";
-import { StyleSheet, Text } from "react-native";
+import { Dimensions, StyleSheet, Text } from "react-native";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { SafeAreaInsetsContext, type EdgeInsets } from "react-native-safe-area-context";
 import { I18nProvider, setLocale } from "../i18n";
@@ -184,7 +184,7 @@ describe("OrgShell", () => {
             const content = StyleSheet.flatten(screen.getByTestId("org-content").props.style);
             expect(content.paddingLeft).toBe(insets.left);
             expect(content.paddingRight).toBe(insets.right);
-            expect(content.paddingTop).toBeUndefined();
+            expect(content.paddingTop).toBe(0);
             expect(content.paddingBottom).toBeUndefined();
             const bar = StyleSheet.flatten(screen.getByTestId("shell-tabbar").props.style);
             expect(bar.paddingBottom).toBe(insets.bottom);
@@ -219,6 +219,38 @@ describe("OrgShell", () => {
             expect(screen.getByTestId("shell-tabbar")).toBeTruthy();
         } finally {
             keyboard.restore();
+        }
+    });
+
+    it("hides the organization header on a compact keyboard layout", async () => {
+        const keyboard = installKeyboardMock();
+        const original = Dimensions.get("window");
+        await act(async () => {
+            Dimensions.set({ window: { ...original, width: 360, height: 640 }, screen: { ...original, width: 360, height: 640 } });
+        });
+        try {
+            await wrap(
+                <OrgShell orgId="org_1">
+                    <Text>Body</Text>
+                </OrgShell>,
+                INSETS.gestures,
+            );
+            expect(screen.getByTestId("org-header")).toBeTruthy();
+            const contentPadding = () =>
+                StyleSheet.flatten(screen.getByTestId("org-content").props.style).paddingTop;
+            expect(contentPadding()).toBe(0);
+            await act(async () => keyboard.emit("keyboardWillShow", 275));
+            expect(screen.queryByTestId("org-header")).toBeNull();
+            expect(screen.queryByTestId("shell-tabbar")).toBeNull();
+            expect(contentPadding()).toBe(Math.max(0, INSETS.gestures.top - spacing.md));
+            await act(async () => keyboard.emit("keyboardWillShow", 0));
+            expect(screen.getByTestId("org-header")).toBeTruthy();
+            expect(contentPadding()).toBe(0);
+        } finally {
+            keyboard.restore();
+            await act(async () => {
+                Dimensions.set({ window: original, screen: original });
+            });
         }
     });
 

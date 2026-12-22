@@ -2,7 +2,7 @@ import "./testMocks";
 import { act, renderHook } from "@testing-library/react-native";
 import { Platform } from "react-native";
 import { installKeyboardMock, type KeyboardMock } from "./testMocks";
-import { keyboardCoversBottom, useKeyboardOpen } from "./useKeyboardOpen";
+import { keyboardCoversBottom, isCompactKeyboardLayout, useKeyboardHeight, useKeyboardOpen } from "./useKeyboardOpen";
 
 const originalOS = Platform.OS;
 
@@ -73,6 +73,27 @@ describe("useKeyboardOpen", () => {
         expect(result.current).toBe(true);
         await act(async () => keyboard.emit("keyboardDidHide", 0));
         expect(result.current).toBe(false);
+    });
+
+    it("reports the keyboard height while a covering keyboard is open", async () => {
+        setPlatform("ios");
+        const { result } = await renderHook(() => useKeyboardHeight());
+        expect(result.current).toBe(0);
+        await act(async () => keyboard.emit("keyboardWillShow", 300));
+        expect(result.current).toBe(300);
+        await act(async () => keyboard.emit("keyboardWillShow", 240));
+        expect(result.current).toBe(240);
+        await act(async () => keyboard.emit("keyboardWillShow", 0));
+        expect(result.current).toBe(0);
+        await act(async () => keyboard.emit("keyboardWillShow", 300));
+        await act(async () => keyboard.emit("keyboardWillHide", 0));
+        expect(result.current).toBe(0);
+    });
+
+    it("marks only constrained keyboard layouts as compact", () => {
+        expect(isCompactKeyboardLayout(640, 275)).toBe(true);
+        expect(isCompactKeyboardLayout(915, 300)).toBe(false);
+        expect(isCompactKeyboardLayout(640, 0)).toBe(false);
     });
 
     it("does not listen for keyboard events on web", async () => {

@@ -1,5 +1,5 @@
 import { useContext, useState, type ReactNode } from "react";
-import { KeyboardAvoidingView, Pressable, View } from "react-native";
+import { KeyboardAvoidingView, Pressable, useWindowDimensions, View } from "react-native";
 import { usePathname, useRouter } from "expo-router";
 import { SafeAreaInsetsContext, type EdgeInsets } from "react-native-safe-area-context";
 import { useI18n } from "../i18n";
@@ -7,7 +7,7 @@ import { IconBuilding, IconChevronDown } from "../icons";
 import { useSession } from "../session";
 import { radii, spacing, useTheme } from "../theme";
 import { AppText, Avatar, Badge, IconButton } from "../ui";
-import { useKeyboardOpen } from "../ui/useKeyboardOpen";
+import { isCompactKeyboardLayout, useKeyboardHeight } from "../ui/useKeyboardOpen";
 import { useOrgEventsContext } from "./OrgEventsProvider";
 import { OrgSwitcher } from "./OrgSwitcher";
 import { activeTabFromPath, orgPath, type ShellTabId } from "./routes";
@@ -25,7 +25,10 @@ export function OrgShell({ orgId, children }: OrgShellProps) {
     const { translate } = useI18n();
     const { tokens } = useTheme();
     const insets = useContext(SafeAreaInsetsContext) ?? ZERO_INSETS;
-    const keyboardOpen = useKeyboardOpen();
+    const keyboardHeight = useKeyboardHeight();
+    const windowHeight = useWindowDimensions().height;
+    const keyboardOpen = keyboardHeight > 0;
+    const compactKeyboard = isCompactKeyboardLayout(windowHeight, keyboardHeight);
     const router = useRouter();
     const pathname = usePathname();
     const { inboxUnread, internalUnread, status } = useOrgEventsContext();
@@ -50,6 +53,7 @@ export function OrgShell({ orgId, children }: OrgShellProps) {
             behavior="padding"
             style={{ flex: 1, backgroundColor: tokens.popBg }}
         >
+            {compactKeyboard ? null : (
             <View
                 testID="org-header"
                 style={{
@@ -133,10 +137,12 @@ export function OrgShell({ orgId, children }: OrgShellProps) {
                     <Avatar name={accountName} size={32} />
                 </IconButton>
             </View>
+            )}
             <View
                 testID="org-content"
                 style={{
                     flex: 1,
+                    paddingTop: compactKeyboard ? Math.max(0, insets.top - spacing.md) : 0,
                     paddingLeft: insets.left,
                     paddingRight: insets.right,
                 }}

@@ -6,6 +6,7 @@ import { useI18n } from "../../../i18n";
 import { IconArrowLeft, IconInfo } from "../../../icons";
 import { radii, spacing, sizes, useTheme } from "../../../theme";
 import { AppText, Avatar, IconButton, Surface } from "../../../ui";
+import { useKeyboardCompact } from "../../../ui/useKeyboardOpen";
 import { AskBotSlot } from "./AskBotSlot";
 import {
     conversationDisplayName,
@@ -32,6 +33,7 @@ export function ConversationHeader({
 }: ConversationHeaderProps) {
     const { translate } = useI18n();
     const { tokens } = useTheme();
+    const compactKeyboard = useKeyboardCompact();
     const avatarVersion = conversationContactAvatarVersion(conversation);
     const avatarUrl = useAvatarSource({
         orgId,
@@ -41,6 +43,8 @@ export function ConversationHeader({
     });
     const name = conversationDisplayName(conversation);
     const statusLabel = translate(ownerStatusKey(owner));
+
+    if (compactKeyboard) return null;
 
     return (
         <Surface
