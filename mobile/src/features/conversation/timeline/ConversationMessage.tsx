@@ -1,8 +1,10 @@
-import { View } from "react-native";
+import { useState } from "react";
+import { useWindowDimensions, View } from "react-native";
 import type { ConversationMessage as Message } from "@console/api/conversation";
 import { useAgentAvatarSource } from "@console/api/agentAvatars";
 import type { AvatarKind, MessageAvatarVersions } from "@console/api/avatars";
 import { normalizeAvatarVersion } from "@console/api/avatars";
+import { isImageAttachment } from "@console/api/conversationFiles";
 import {
     authorName,
     authorTagKey,
@@ -57,6 +59,7 @@ export function ConversationMessageItem({
 }: ConversationMessageItemProps) {
     const { translate } = useI18n();
     const { tokens } = useTheme();
+    const windowDimensions = useWindowDimensions();
     const side = messageSide(message);
     const fallback =
         side === "in"
@@ -70,6 +73,12 @@ export function ConversationMessageItem({
     const attachments = parseAttachments(message.attachments);
     const text = message.text?.trim() ?? "";
     const dialect = channel === "whatsapp" && message.direction === "in" ? "whatsapp" : "markdown";
+    const hasImages = attachments.some((attachment) => isImageAttachment(attachment));
+    const [bubbleWidth, setBubbleWidth] = useState<number | null>(null);
+    const fallbackColumnWidth = Math.max(0, windowDimensions.width - 2 * spacing.xl);
+    const fallbackBubbleWidth =
+        fallbackColumnWidth > 0 ? fallbackColumnWidth * 0.84 : null;
+    const bubbleInnerWidth = bubbleWidth ?? fallbackBubbleWidth;
     let headPhoto: HeadPhoto | null = null;
     if (channel === "whatsapp" && side !== "system" && side !== "agent") {
         if (side === "in") {
@@ -127,19 +136,34 @@ export function ConversationMessageItem({
             }}
         >
             <View
+                testID={`conversation-message-container-${message.id}`}
                 style={{
                     maxWidth: "84%",
+                    minWidth: 0,
                     alignItems: alignRight ? "flex-end" : "flex-start",
                     gap: spacing.sm,
                 }}
             >
                 <View
+                    testID={`conversation-message-bubble-${message.id}`}
+                    onLayout={
+                        hasImages
+                            ? (event) => {
+                                  const width = event.nativeEvent.layout.width;
+                                  if (width > 0 && (bubbleWidth === null || Math.abs(width - bubbleWidth) > 0.5)) {
+                                      setBubbleWidth(width);
+                                  }
+                              }
+                            : undefined
+                    }
                     style={{
-                        gap: spacing.sm,
-                        paddingHorizontal: spacing.lg,
-                        paddingVertical: spacing.md,
+                        gap: hasImages ? 0 : spacing.sm,
+                        paddingHorizontal: hasImages ? 0 : spacing.lg,
+                        paddingVertical: hasImages ? 0 : spacing.md,
                         borderRadius: 12,
                         backgroundColor: bubbleColor,
+                        maxWidth: "100%",
+                        minWidth: 0,
                     }}
                 >
                     <View
@@ -148,6 +172,14 @@ export function ConversationMessageItem({
                             alignItems: "center",
                             gap: spacing.sm,
                             minWidth: 0,
+                            maxWidth: "100%",
+                            ...(hasImages
+                                ? {
+                                      paddingHorizontal: spacing.lg,
+                                      paddingTop: spacing.md,
+                                      paddingBottom: spacing.sm,
+                                  }
+                                : null),
                         }}
                     >
                         {showAvatar ? (
@@ -164,7 +196,7 @@ export function ConversationMessageItem({
                             variant="labelMd"
                             tone="primary"
                             numberOfLines={1}
-                            style={{ flexShrink: 1 }}
+                            style={{ flexShrink: 1, minWidth: 0 }}
                         >
                             {name === "" ? "—" : name}
                         </AppText>
@@ -190,7 +222,7 @@ export function ConversationMessageItem({
                             {formatTimelineTime(locale, message.created_at)}
                         </AppText>
                     </View>
-                    {text === "" ? null : (
+                    {text === "" || hasImages ? null : (
                         <View testID={`conversation-message-text-${message.id}`}>
                             <MessageText text={text} dialect={dialect} />
                         </View>
@@ -199,6 +231,16 @@ export function ConversationMessageItem({
                         orgId={orgId}
                         conversationId={conversationId}
                         attachments={attachments}
+                        innerWidth={bubbleInnerWidth}
+                        authorName={name === "" ? "—" : name}
+                        timeLabel={formatTimelineTime(locale, message.created_at)}
+                        caption={
+                            hasImages && text !== "" ? (
+                                <View testID={`conversation-message-text-${message.id}`}>
+                                    <MessageText text={text} dialect={dialect} />
+                                </View>
+                            ) : undefined
+                        }
                     />
                 </View>
                 {groups.length > 0 ? (
@@ -293,6 +335,7 @@ export function StreamingMessageRow({
             <View
                 style={{
                     maxWidth: "84%",
+                    minWidth: 0,
                     gap: spacing.sm,
                     paddingHorizontal: spacing.lg,
                     paddingVertical: spacing.md,
@@ -307,6 +350,8 @@ export function StreamingMessageRow({
                         flexDirection: "row",
                         alignItems: "center",
                         gap: spacing.sm,
+                        minWidth: 0,
+                        maxWidth: "100%",
                     }}
                 >
                     {agentId === null ? null : (
@@ -318,7 +363,7 @@ export function StreamingMessageRow({
                             size={24}
                         />
                     )}
-                    <AppText variant="labelMd" tone="primary" numberOfLines={1} style={{ flexShrink: 1 }}>
+                    <AppText variant="labelMd" tone="primary" numberOfLines={1} style={{ flexShrink: 1, minWidth: 0 }}>
                         {agentName === "" ? "—" : agentName}
                     </AppText>
                     <Tag tier="quiet" tone="info" style={{ height: 18, paddingHorizontal: spacing.xs }}>
