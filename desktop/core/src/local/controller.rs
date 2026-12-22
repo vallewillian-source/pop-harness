@@ -26,7 +26,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value, json};
 use std::fmt;
-use std::fs::{self, DirBuilder};
+use std::fs;
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
@@ -690,14 +690,10 @@ fn parse_toml_string_line(trimmed: &str) -> Option<(String, String)> {
 }
 
 fn create_private_dir(path: &str) -> std::io::Result<()> {
-    let mut builder = DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder.create(path)
+    crate::local::private_fs::ensure_private_dir(
+        Path::new(path),
+        crate::local::private_fs::PRIVATE_DIR_MODE,
+    )
 }
 
 fn build_supervisor_env_for(

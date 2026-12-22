@@ -31,3 +31,28 @@ pub fn resolve_locale(raw: &str) -> Locale {
         Locale::EnUs
     }
 }
+
+pub fn detect_locale(lookup: &dyn Fn(&str) -> Option<String>, os_locale: Option<&str>) -> Locale {
+    for key in ["LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"] {
+        if let Some(value) = lookup(key) {
+            let trimmed = value.trim();
+            if !trimmed.is_empty() {
+                return resolve_locale(trimmed);
+            }
+        }
+    }
+    if let Some(value) = os_locale {
+        let trimmed = value.trim();
+        if !trimmed.is_empty() {
+            return resolve_locale(trimmed);
+        }
+    }
+    Locale::EnUs
+}
+
+pub fn system_locale() -> Locale {
+    detect_locale(
+        &|name| std::env::var(name).ok(),
+        sys_locale::get_locale().as_deref(),
+    )
+}

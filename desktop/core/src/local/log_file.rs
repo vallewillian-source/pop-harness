@@ -1,7 +1,7 @@
+use crate::local::private_fs;
 use std::collections::VecDeque;
-use std::fs::{self, DirBuilder, OpenOptions};
+use std::fs;
 use std::io::Write;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 pub use super::redact::{REDACTED_VALUE, redact_secrets};
@@ -78,9 +78,7 @@ impl ServerLog {
         if let Some(parent) = log_path.parent()
             && !parent.as_os_str().is_empty()
         {
-            let mut builder = DirBuilder::new();
-            builder.recursive(true).mode(LOG_DIR_MODE);
-            let _ = builder.create(parent);
+            let _ = private_fs::ensure_private_dir(parent, LOG_DIR_MODE);
         }
         let size = file_size(&log_path);
         Self {
@@ -148,13 +146,8 @@ impl ServerLog {
     }
 
     fn write_append(&self, data: &[u8]) -> std::io::Result<()> {
-        let mut file = OpenOptions::new()
-            .append(true)
-            .create(true)
-            .mode(LOG_FILE_MODE)
-            .open(&self.log_path)?;
+        let mut file = private_fs::open_private_append(&self.log_path, LOG_FILE_MODE)?;
         file.write_all(data)?;
-        let _ = fs::set_permissions(&self.log_path, fs::Permissions::from_mode(LOG_FILE_MODE));
         Ok(())
     }
 
@@ -214,7 +207,6 @@ mod tests {
         REDACTED_VALUE, ServerLog, ServerLogOptions, redact_secrets,
     };
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -247,7 +239,9 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn mode_of(path: &Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
         fs::metadata(path).expect("metadata").permissions().mode() & 0o777
     }
 
@@ -275,7 +269,9 @@ mod tests {
         assert!(content.contains(REDACTED_VALUE));
         assert_eq!(log.recent_lines_limited(2).len(), 2);
         assert_eq!(log.recent_lines().len(), 3);
+        #[cfg(unix)]
         assert_eq!(mode_of(&log_path), LOG_FILE_MODE);
+        #[cfg(unix)]
         assert_eq!(mode_of(&root.path().join("logs")), 0o700);
     }
 
@@ -326,6 +322,7 @@ mod tests {
         assert!(combined.contains("line-09"));
         assert!(combined.contains("line-10"));
         for name in files {
+            #[cfg(unix)]
             assert_eq!(mode_of(&root.path().join(name)), LOG_FILE_MODE);
         }
     }

@@ -1,7 +1,8 @@
+use crate::local::private_fs;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -297,14 +298,9 @@ impl FakeNotification {
         let Ok(line) = serde_json::to_string(&entry) else {
             return;
         };
-        let mut open_options = OpenOptions::new();
-        open_options.create(true).append(true);
-        #[cfg(unix)]
+        if let Ok(mut file) =
+            private_fs::open_private_append(&self.log_path, private_fs::PRIVATE_FILE_MODE)
         {
-            use std::os::unix::fs::OpenOptionsExt;
-            open_options.mode(0o600);
-        }
-        if let Ok(mut file) = open_options.open(&self.log_path) {
             let _ = writeln!(file, "{line}");
         }
     }
@@ -437,7 +433,8 @@ pub fn create_fake_notification_backend(
     if let Some(parent) = log_path.parent()
         && !parent.as_os_str().is_empty()
     {
-        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        private_fs::ensure_private_dir(parent, private_fs::PRIVATE_DIR_MODE)
+            .map_err(|error| error.to_string())?;
     }
     Ok(Arc::new(FakeNotificationBackend {
         log_path,

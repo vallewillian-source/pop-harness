@@ -8,7 +8,7 @@ use poph_desktop_tauri_core::local::supervisor::{
 use poph_desktop_tauri_core::local::types::{LocalServerEnv, LocalServerStatus, ProvisionStepId};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -47,8 +47,17 @@ fn runtime() -> tokio::runtime::Runtime {
 }
 
 fn free_port() -> u16 {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind");
-    listener.local_addr().expect("addr").port()
+    static ISSUED: Mutex<Option<HashSet<u16>>> = Mutex::new(None);
+    loop {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        drop(listener);
+        let mut guard = ISSUED.lock().expect("issued ports");
+        let issued = guard.get_or_insert_with(HashSet::new);
+        if issued.insert(port) {
+            return port;
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -257,7 +266,39 @@ fn setup_fake(options: SetupOptions) -> FakeSetup {
 }
 
 fn pid_alive(pid: u32) -> bool {
-    pid > 0 && Path::new(&format!("/proc/{pid}")).exists()
+    if pid == 0 {
+        return false;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        Path::new(&format!("/proc/{pid}")).exists()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let Ok(output) = std::process::Command::new("ps")
+            .args(["-p", &pid.to_string(), "-o", "pid="])
+            .output()
+        else {
+            return false;
+        };
+        output.status.success() && !output.stdout.is_empty()
+    }
+    #[cfg(windows)]
+    {
+        let filter = format!("PID eq {pid}");
+        let Ok(output) = std::process::Command::new("tasklist")
+            .args(["/FI", &filter, "/NH", "/FO", "CSV"])
+            .output()
+        else {
+            return false;
+        };
+        let text = String::from_utf8_lossy(&output.stdout);
+        text.contains(&format!("\"{pid}\""))
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        false
+    }
 }
 
 async fn wait_for_pid_dead(pid: u32, timeout_ms: u64) {
@@ -727,6 +768,7 @@ fn prunes_crashes_that_fall_outside_the_rolling_window() {
 }
 
 #[test]
+#[cfg(unix)]
 fn waits_for_stdin_eof_before_signalling_sigint_on_unix() {
     let fake = setup_fake(SetupOptions {
         env: vec![("FAKE_SERVE_IGNORE_STDIN_EOF".to_string(), "1".to_string())],
@@ -789,6 +831,7 @@ fn kills_the_child_when_it_ignores_stdin_eof_and_sigint() {
         assert!(elapsed < Duration::from_millis(1500));
         let trace = fake.trace();
         assert!(trace.iter().any(|event| event.event == "stdin-eof"));
+        #[cfg(unix)]
         assert!(trace.iter().any(|event| event.event == "SIGINT"));
         let pid = trace
             .iter()

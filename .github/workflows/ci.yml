@@ -222,6 +222,35 @@ jobs:
       - name: Desktop tests
         run: bash desktop/scripts/test.sh
 
+  desktop-portability:
+    name: Desktop portability (${{ matrix.os }})
+    needs: lint
+    if: needs.lint.outputs.desktop == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2022]
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/desktop/target
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: desktop-portability-${{ matrix.os }}
+          cache-on-failure: true
+      - name: Core clippy
+        run: cargo clippy --manifest-path desktop/Cargo.toml -p poph-desktop-tauri-core --all-targets --locked -- -D warnings
+      - name: Core tests
+        run: cargo test --manifest-path desktop/Cargo.toml -p poph-desktop-tauri-core --locked
+      - name: App check
+        run: cargo check --manifest-path desktop/Cargo.toml -p poph-desktop-tauri-app --locked
+
   mobile:
     name: Mobile
     needs: lint
@@ -254,7 +283,7 @@ jobs:
 
   ci-result:
     name: CI result
-    needs: [lint, repo-gates, clippy, tests, doctests, slow, console, desktop, mobile]
+    needs: [lint, repo-gates, clippy, tests, doctests, slow, console, desktop, desktop-portability, mobile]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -269,6 +298,7 @@ jobs:
           SLOW: ${{ needs.slow.result }}
           CONSOLE: ${{ needs.console.result }}
           DESKTOP: ${{ needs.desktop.result }}
+          DESKTOP_PORTABILITY: ${{ needs.desktop-portability.result }}
           MOBILE: ${{ needs.mobile.result }}
         run: |
           failed=""
@@ -286,6 +316,7 @@ jobs:
           check slow "${SLOW}"
           check console "${CONSOLE}"
           check desktop "${DESKTOP}"
+          check desktop-portability "${DESKTOP_PORTABILITY}"
           check mobile "${MOBILE}"
           if [ -n "${failed}" ]; then
             echo "CI result: failed:${failed}"

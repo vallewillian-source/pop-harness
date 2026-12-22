@@ -1019,13 +1019,16 @@ fn runs_real_provisioner_steps_end_to_end_against_fake_poph() {
         controller.reveal_token(),
         LocalTokenResult::Ok { .. }
     ));
-    use std::os::unix::fs::PermissionsExt;
-    let mode = fs::metadata(&temp.paths.config_path)
-        .expect("metadata")
-        .permissions()
-        .mode()
-        & 0o777;
-    assert_eq!(mode, 0o600);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&temp.paths.config_path)
+            .expect("metadata")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+    }
 }
 
 #[test]

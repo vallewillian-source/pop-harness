@@ -389,7 +389,10 @@ fn product_loader_paths_and_files() {
         Path::new("/opt/app/resources"),
     )
     .expect("packaged");
-    assert_eq!(packaged.path, Path::new("/opt/app/resources/product.json"));
+    assert_eq!(
+        packaged.path,
+        Path::new("/opt/app/resources").join("product.json")
+    );
     assert_eq!(packaged.profile_dir, Path::new("/opt/app/resources"));
     let missing = resolve_product_path(
         &["electron".to_string(), ".".to_string()],
@@ -398,13 +401,14 @@ fn product_loader_paths_and_files() {
     )
     .expect_err("missing arg");
     assert_eq!(missing.code, ProductPathErrorCode::MissingProductArg);
+    let profile_dir = std::env::temp_dir().join("poph-product-equals");
     let equals = resolve_product_path(
-        &["--pop-product=/tmp/profile".to_string()],
+        &[format!("--pop-product={}", profile_dir.to_string_lossy())],
         false,
         Path::new("/resources"),
     )
     .expect("equals form");
-    assert_eq!(equals.profile_dir, Path::new("/tmp/profile"));
+    assert_eq!(equals.profile_dir, profile_dir);
     let empty = resolve_product_path(
         &["--pop-product".to_string(), "".to_string()],
         false,
@@ -508,17 +512,25 @@ fn pop_flag_parsing_cases() {
             .map(|v| v.to_string())
             .collect::<Vec<String>>()
     };
+    let profile_a = std::env::temp_dir().join("profile-a");
+    let profile_b = std::env::temp_dir().join("profile-b");
+    let server_a = std::env::temp_dir().join("server-a");
+    let server_b = std::env::temp_dir().join("server-b");
+    let profile_a_text = profile_a.to_string_lossy().into_owned();
+    let profile_b_text = profile_b.to_string_lossy().into_owned();
+    let server_a_text = server_a.to_string_lossy().into_owned();
+    let server_b_text = server_b.to_string_lossy().into_owned();
     assert_eq!(
         parse_pop_user_data_arg(&strings(&[
             "app",
-            "--pop-user-data=/tmp/profile-a",
+            &format!("--pop-user-data={profile_a_text}"),
             "--other"
         ])),
-        Some(PathBuf::from("/tmp/profile-a"))
+        Some(profile_a.clone())
     );
     assert_eq!(
-        parse_pop_user_data_arg(&strings(&["app", "--pop-user-data", "/tmp/profile-b"])),
-        Some(PathBuf::from("/tmp/profile-b"))
+        parse_pop_user_data_arg(&strings(&["app", "--pop-user-data", &profile_b_text])),
+        Some(profile_b.clone())
     );
     assert_eq!(parse_pop_user_data_arg(&strings(&["app"])), None);
     assert_eq!(
@@ -532,25 +544,19 @@ fn pop_flag_parsing_cases() {
     assert_eq!(
         parse_pop_server_data_arg(&strings(&[
             "app",
-            "--pop-server-data=/tmp/server-a",
+            &format!("--pop-server-data={server_a_text}"),
             "--other"
         ])),
-        Some(PathBuf::from("/tmp/server-a"))
+        Some(server_a.clone())
     );
     let both = strings(&[
         "app",
-        "--pop-user-data=/tmp/profile-a",
+        &format!("--pop-user-data={profile_a_text}"),
         "--pop-server-data",
-        "/tmp/server-b",
+        &server_b_text,
     ]);
-    assert_eq!(
-        parse_pop_server_data_arg(&both),
-        Some(PathBuf::from("/tmp/server-b"))
-    );
-    assert_eq!(
-        parse_pop_user_data_arg(&both),
-        Some(PathBuf::from("/tmp/profile-a"))
-    );
+    assert_eq!(parse_pop_server_data_arg(&both), Some(server_b.clone()));
+    assert_eq!(parse_pop_user_data_arg(&both), Some(profile_a.clone()));
     assert_eq!(
         parse_pop_server_data_arg(&strings(&["app", "--pop-user-data=/tmp/profile-a"])),
         None

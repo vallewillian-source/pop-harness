@@ -1,88 +1,18 @@
+use crate::local::private_fs;
 use crate::local::types::{
     LocalServerState, LocalServerStatus, ProvisionStepId, canonical_steps, empty_local_server_state,
 };
 use serde_json::Value;
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::fs;
+use std::io;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const STATE_FILE_MODE: u32 = 0o600;
+pub const STATE_FILE_MODE: u32 = private_fs::PRIVATE_FILE_MODE;
 
-pub const STATE_DIR_MODE: u32 = 0o700;
-
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-fn temp_suffix() -> String {
-    let counter = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_nanos())
-        .unwrap_or(0);
-    format!(
-        "{}-{}-{}-{}",
-        std::process::id(),
-        nanos,
-        counter,
-        (nanos ^ u128::from(counter).wrapping_mul(0x9e37_79b9_7f4a_7c15)) & 0xffff_ffff
-    )
-}
+pub const STATE_DIR_MODE: u32 = private_fs::PRIVATE_DIR_MODE;
 
 pub(crate) fn write_file_atomic(path: &Path, content: &str, mode: u32) -> io::Result<()> {
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    create_dir_0700(parent)?;
-    let file_name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "tmp".to_string());
-    let temporary = parent.join(format!(".{file_name}.tmp-{}", temp_suffix()));
-    let result = (|| -> io::Result<()> {
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(mode);
-        }
-        let mut file = options.open(&temporary)?;
-        file.write_all(content.as_bytes())?;
-        file.sync_all()?;
-        drop(file);
-        set_file_mode(&temporary, mode)?;
-        fs::rename(&temporary, path)?;
-        set_file_mode(path, mode)?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result
-}
-
-#[cfg(unix)]
-fn create_dir_0700(path: &Path) -> io::Result<()> {
-    use std::os::unix::fs::DirBuilderExt;
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(STATE_DIR_MODE)
-        .create(path)
-}
-
-#[cfg(not(unix))]
-fn create_dir_0700(path: &Path) -> io::Result<()> {
-    fs::create_dir_all(path)
-}
-
-#[cfg(unix)]
-fn set_file_mode(path: &Path, mode: u32) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(mode))
-}
-
-#[cfg(not(unix))]
-fn set_file_mode(_path: &Path, _mode: u32) -> io::Result<()> {
-    Ok(())
+    private_fs::write_file_atomic(path, content.as_bytes(), STATE_DIR_MODE, mode)
 }
 
 fn string_field(record: &serde_json::Map<String, Value>, name: &str) -> Option<String> {

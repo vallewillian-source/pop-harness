@@ -1,7 +1,9 @@
 use crate::local::child_env::{ChildEnvError, ChildEnvSecrets, LlmKeySecret, build_child_env};
 use crate::local::config_file::{CONFIG_FILE_MODE, PophTomlInput, render_poph_toml};
 use crate::local::paths::{ServerPaths, ServerPlatform};
+use crate::local::platform;
 use crate::local::port::{PortProbe, PortSelection, StdPortProbe, choose_port, is_allowed_port};
+use crate::local::private_fs;
 use crate::local::redact::redact_token_json;
 use crate::local::secrets::{
     SecretsBackend, SecretsError, SecretsOptions, SecretsPatch, SecretsRecord, ensure_secrets,
@@ -15,7 +17,7 @@ use crate::local::types::{
 use regex::Regex;
 use serde::Serialize;
 use serde_json::{Map, Value};
-use std::fs::{self, DirBuilder, OpenOptions};
+use std::fs;
 use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -546,10 +548,16 @@ pub fn is_valid_organization_slug(slug: &str) -> bool {
     SLUG_PATTERN.is_match(slug)
 }
 
+#[cfg(unix)]
 pub fn default_free_disk_bytes(directory: &str) -> Option<u64> {
     rustix::fs::statvfs(directory)
         .ok()
         .map(|stats| stats.f_bavail.saturating_mul(stats.f_bsize))
+}
+
+#[cfg(not(unix))]
+pub fn default_free_disk_bytes(_directory: &str) -> Option<u64> {
+    None
 }
 
 fn is_executable_file(path: &str) -> bool {
@@ -574,14 +582,7 @@ fn create_private_dir(path: &str) -> std::io::Result<()> {
     if path.is_empty() {
         return Ok(());
     }
-    let mut builder = DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder.create(path)
+    private_fs::ensure_private_dir(Path::new(path), private_fs::PRIVATE_DIR_MODE)
 }
 
 fn ensure_directories(paths: &ServerPaths) -> std::io::Result<()> {
@@ -744,10 +745,16 @@ async fn terminate_and_wait(
 
 #[cfg(not(unix))]
 async fn terminate_and_wait(
-    _pid: Option<u32>,
+    pid: Option<u32>,
     receiver: &mut tokio::sync::oneshot::Receiver<std::io::Result<std::process::ExitStatus>>,
 ) -> Option<std::io::Result<std::process::ExitStatus>> {
-    receiver.await.ok()
+    if let Some(pid) = pid {
+        platform::kill_process_tree(pid);
+    }
+    match tokio::time::timeout(Duration::from_millis(TERMINATE_GRACE_MS), &mut *receiver).await {
+        Ok(result) => result.ok(),
+        Err(_) => receiver.await.ok(),
+    }
 }
 
 async fn run_poph(
@@ -774,6 +781,7 @@ async fn run_poph(
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(false);
+    platform::hide_console(&mut command);
     let mut child: Child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
@@ -1097,17 +1105,10 @@ async fn run_check(ctx: &mut StepContext<'_>) -> RawStepResult {
         }
         outputs.push(doctor_raw.output);
     }
-    let free_bytes = match (ctx.free_disk_bytes)(&ctx.paths.server_dir) {
-        Some(bytes) => bytes,
-        None => {
-            return failure(
-                step,
-                "disk_check_failed",
-                "could not read the free disk space",
-            );
-        }
-    };
-    if free_bytes < ctx.min_free_disk_bytes {
+    let free_bytes = (ctx.free_disk_bytes)(&ctx.paths.server_dir);
+    if let Some(free_bytes) = free_bytes
+        && free_bytes < ctx.min_free_disk_bytes
+    {
         return failure(
             step,
             "insufficient_disk",
@@ -1119,23 +1120,16 @@ async fn run_check(ctx: &mut StepContext<'_>) -> RawStepResult {
     }
     let probe_path = format!(
         "{}/.write-probe-{}-{}",
-        ctx.paths.server_dir.trim_end_matches('/'),
+        ctx.paths.server_dir.trim_end_matches(['/', '\\']),
         std::process::id(),
         random_hex(6)
     );
-    let probe_result = {
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        options.open(&probe_path).and_then(|mut file| {
-            file.write_all(b"ok")?;
-            file.sync_all()
-        })
-    };
+    let probe_result =
+        private_fs::open_private_new(Path::new(&probe_path), private_fs::PRIVATE_FILE_MODE)
+            .and_then(|mut file| {
+                file.write_all(b"ok")?;
+                file.sync_all()
+            });
     let _ = fs::remove_file(&probe_path);
     if probe_result.is_err() {
         return failure(
