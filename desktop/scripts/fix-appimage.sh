@@ -41,6 +41,11 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
+case "$(uname -s)" in
+    Linux*) ;;
+    *) die "fix-appimage.sh is Linux-only; this host is $(uname -s)" 3 ;;
+esac
+
 [ -n "$target" ] || { usage >&2; die "an AppImage or extracted AppDir is required"; }
 [ -e "$target" ] || die "target not found: $target"
 
