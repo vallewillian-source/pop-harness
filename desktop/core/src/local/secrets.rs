@@ -1,3 +1,4 @@
+use crate::local::private_fs::{self, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE};
 use aes_gcm::aead::array::Array;
 use aes_gcm::aead::consts::U12;
 use aes_gcm::{Aes256Gcm, Key, KeyInit, Nonce, aead::Aead};
@@ -7,28 +8,23 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fmt;
-use std::fs::{self, DirBuilder, OpenOptions};
-use std::io::Write;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::fs;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const SECRETS_SCHEMA: u32 = 1;
 pub const SECRETS_BACKEND_SECRET_SERVICE: &str = "secret_service";
 pub const SECRETS_BACKEND_FILE: &str = "file_0600";
+pub const SECRETS_BACKEND_SAFE_STORAGE: &str = "safe_storage";
 pub const CIPHER_KEY_BYTES: usize = 32;
-pub const SECRETS_FILE_MODE: u32 = 0o600;
-pub const SECRETS_DIR_MODE: u32 = 0o700;
+pub const SECRETS_FILE_MODE: u32 = PRIVATE_FILE_MODE;
+pub const SECRETS_DIR_MODE: u32 = PRIVATE_DIR_MODE;
 pub const SECRETS_REDACTED: &str = "[hidden]";
-pub const DEFAULT_KEYRING_SERVICE: &str = "pop-harness-tauri";
+pub const DEFAULT_KEYRING_SERVICE: &str = "pop-harness";
 pub const DEFAULT_KEYRING_ACCOUNT: &str = "secrets-key";
 
 const KEY_MATERIAL_BYTES: usize = 32;
 const NONCE_BYTES: usize = 12;
-
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SecretsBackend {
@@ -85,6 +81,7 @@ pub enum SecretsErrorCode {
     SecretsUnreadable,
     InvalidSecrets,
     WriteFailed,
+    LegacySafeStorage,
 }
 
 impl SecretsErrorCode {
@@ -94,6 +91,7 @@ impl SecretsErrorCode {
             SecretsErrorCode::SecretsUnreadable => "secrets_unreadable",
             SecretsErrorCode::InvalidSecrets => "invalid_secrets",
             SecretsErrorCode::WriteFailed => "write_failed",
+            SecretsErrorCode::LegacySafeStorage => "legacy_safe_storage",
         }
     }
 }
@@ -146,6 +144,13 @@ impl SecretsError {
             "secrets.bin could not be written",
         )
     }
+
+    fn legacy_safe_storage() -> Self {
+        Self::new(
+            SecretsErrorCode::LegacySafeStorage,
+            "secrets.bin was stored with Electron safeStorage in version 0.3 and cannot be read by this version; start a new local setup; the existing file was left unchanged",
+        )
+    }
 }
 
 impl fmt::Display for SecretsError {
@@ -161,6 +166,7 @@ pub struct SecretsLoaded {
     pub record: SecretsRecord,
     pub backend: SecretsBackend,
     pub fallback_notice: bool,
+    pub fallback_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -169,12 +175,14 @@ pub struct SecretsEnsure {
     pub record: SecretsRecord,
     pub backend: SecretsBackend,
     pub fallback_notice: bool,
+    pub fallback_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SecretsSave {
     pub backend: SecretsBackend,
     pub fallback_notice: bool,
+    pub fallback_reason: Option<String>,
 }
 
 pub type SecretsLoadResult = Result<SecretsLoaded, SecretsError>;
@@ -464,19 +472,36 @@ pub fn is_valid_cipher_key(value: &str) -> bool {
     }
 }
 
-pub fn resolve_secrets_backend(options: &SecretsOptions) -> SecretsBackend {
-    let available = match options.keyring.as_ref() {
-        Some(keyring) => matches!(
-            keyring.is_available(&options.service, &options.account),
-            Ok(true)
+fn resolve_backend_with_notice(options: &SecretsOptions) -> (SecretsBackend, Option<String>) {
+    match options.keyring.as_ref() {
+        Some(keyring) => match keyring.is_available(&options.service, &options.account) {
+            Ok(true) => (SecretsBackend::SecretService, None),
+            Ok(false) => (
+                SecretsBackend::File0600,
+                Some(
+                    "the system keyring is unavailable; secrets are stored in a private file instead"
+                        .to_string(),
+                ),
+            ),
+            Err(error) => (
+                SecretsBackend::File0600,
+                Some(format!(
+                    "the system keyring probe failed ({error}); secrets are stored in a private file instead"
+                )),
+            ),
+        },
+        None => (
+            SecretsBackend::File0600,
+            Some(
+                "secrets are stored in a private file because no keyring backend is configured"
+                    .to_string(),
+            ),
         ),
-        None => false,
-    };
-    if available {
-        SecretsBackend::SecretService
-    } else {
-        SecretsBackend::File0600
     }
+}
+
+pub fn resolve_secrets_backend(options: &SecretsOptions) -> SecretsBackend {
+    resolve_backend_with_notice(options).0
 }
 
 pub fn load_secrets(path: &Path, options: &SecretsOptions) -> SecretsLoadResult {
@@ -487,7 +512,7 @@ pub fn load_secrets(path: &Path, options: &SecretsOptions) -> SecretsLoadResult 
         }
         Err(_) => return Err(SecretsError::read_failed()),
     };
-    let envelope = parse_envelope(&raw).ok_or_else(SecretsError::unreadable)?;
+    let envelope = parse_envelope(&raw)?;
     let plaintext = match envelope.backend {
         SecretsBackend::SecretService => {
             let keyring = options
@@ -511,10 +536,16 @@ pub fn load_secrets(path: &Path, options: &SecretsOptions) -> SecretsLoadResult 
         }
     };
     let record = parse_record(&plaintext).ok_or_else(SecretsError::invalid)?;
+    let fallback_notice = envelope.backend == SecretsBackend::File0600;
     Ok(SecretsLoaded {
         record,
         backend: envelope.backend,
-        fallback_notice: envelope.backend == SecretsBackend::File0600,
+        fallback_notice,
+        fallback_reason: if fallback_notice {
+            Some("secrets are stored in a private file instead of the system keyring".to_string())
+        } else {
+            None
+        },
     })
 }
 
@@ -531,7 +562,7 @@ pub fn save_secrets(
         llm_key: normalize_optional(record.llm_key.as_deref()),
         admin_token: normalize_optional(record.admin_token.as_deref()),
     };
-    let (envelope, backend) = build_envelope(&normalized, options);
+    let (envelope, backend, fallback_reason) = build_envelope(&normalized, options);
     let content = match serde_json::to_string_pretty(&envelope) {
         Ok(text) => format!("{text}\n"),
         Err(_) => return Err(SecretsError::write_failed()),
@@ -542,6 +573,7 @@ pub fn save_secrets(
     Ok(SecretsSave {
         backend,
         fallback_notice: backend == SecretsBackend::File0600,
+        fallback_reason,
     })
 }
 
@@ -566,6 +598,7 @@ pub fn ensure_secrets_with_random(
             record: loaded.record,
             backend: loaded.backend,
             fallback_notice: loaded.fallback_notice,
+            fallback_reason: loaded.fallback_reason,
         });
     }
     let record = SecretsRecord {
@@ -579,6 +612,7 @@ pub fn ensure_secrets_with_random(
         record,
         backend: saved.backend,
         fallback_notice: saved.fallback_notice,
+        fallback_reason: saved.fallback_reason,
     })
 }
 
@@ -604,6 +638,7 @@ pub fn update_secrets(
         record: next,
         backend: saved.backend,
         fallback_notice: saved.fallback_notice,
+        fallback_reason: saved.fallback_reason,
     })
 }
 
@@ -656,23 +691,36 @@ fn parse_record(text: &str) -> Option<SecretsRecord> {
     })
 }
 
-fn parse_envelope(text: &str) -> Option<ParsedEnvelope> {
-    let parsed: Value = serde_json::from_str(text).ok()?;
-    let object = parsed.as_object()?;
-    let schema = object.get("schema")?.as_u64()?;
+fn parse_envelope(text: &str) -> Result<ParsedEnvelope, SecretsError> {
+    let parsed: Value = serde_json::from_str(text).map_err(|_| SecretsError::unreadable())?;
+    let object = parsed.as_object().ok_or_else(SecretsError::unreadable)?;
+    let schema = object
+        .get("schema")
+        .and_then(Value::as_u64)
+        .ok_or_else(SecretsError::unreadable)?;
     if schema != u64::from(SECRETS_SCHEMA) {
-        return None;
+        return Err(SecretsError::unreadable());
     }
-    let backend = match object.get("backend")?.as_str()? {
+    let backend_name = object
+        .get("backend")
+        .and_then(Value::as_str)
+        .ok_or_else(SecretsError::unreadable)?;
+    if backend_name == SECRETS_BACKEND_SAFE_STORAGE {
+        return Err(SecretsError::legacy_safe_storage());
+    }
+    let backend = match backend_name {
         SECRETS_BACKEND_SECRET_SERVICE => SecretsBackend::SecretService,
         SECRETS_BACKEND_FILE => SecretsBackend::File0600,
-        _ => return None,
+        _ => return Err(SecretsError::unreadable()),
     };
-    let payload = object.get("payload")?.as_str()?;
+    let payload = object
+        .get("payload")
+        .and_then(Value::as_str)
+        .ok_or_else(SecretsError::unreadable)?;
     if payload.is_empty() {
-        return None;
+        return Err(SecretsError::unreadable());
     }
-    Some(ParsedEnvelope {
+    Ok(ParsedEnvelope {
         backend,
         payload: payload.to_string(),
     })
@@ -681,25 +729,44 @@ fn parse_envelope(text: &str) -> Option<ParsedEnvelope> {
 fn build_envelope(
     record: &SecretsRecord,
     options: &SecretsOptions,
-) -> (SecretsEnvelope, SecretsBackend) {
+) -> (SecretsEnvelope, SecretsBackend, Option<String>) {
     let plaintext = serde_json::to_string(record).unwrap_or_default();
-    if resolve_secrets_backend(options) == SecretsBackend::SecretService
+    let (resolved, probe_notice) = resolve_backend_with_notice(options);
+    if resolved == SecretsBackend::SecretService
         && let Some(keyring) = options.keyring.as_ref()
-        && let Some(payload) = encrypt_with_keyring(
+    {
+        match encrypt_with_keyring(
             keyring.as_ref(),
             &options.service,
             &options.account,
             &plaintext,
-        )
-    {
-        return (
-            SecretsEnvelope {
-                schema: SECRETS_SCHEMA,
-                backend: SecretsBackend::SecretService,
-                payload,
-            },
-            SecretsBackend::SecretService,
-        );
+        ) {
+            Ok(payload) => {
+                return (
+                    SecretsEnvelope {
+                        schema: SECRETS_SCHEMA,
+                        backend: SecretsBackend::SecretService,
+                        payload,
+                    },
+                    SecretsBackend::SecretService,
+                    None,
+                );
+            }
+            Err(error) => {
+                let reason = format!(
+                    "the system keyring could not store the encryption key ({error}); secrets are stored in a private file instead"
+                );
+                return (
+                    SecretsEnvelope {
+                        schema: SECRETS_SCHEMA,
+                        backend: SecretsBackend::File0600,
+                        payload: STANDARD.encode(plaintext.as_bytes()),
+                    },
+                    SecretsBackend::File0600,
+                    Some(reason),
+                );
+            }
+        }
     }
     (
         SecretsEnvelope {
@@ -708,6 +775,7 @@ fn build_envelope(
             payload: STANDARD.encode(plaintext.as_bytes()),
         },
         SecretsBackend::File0600,
+        probe_notice,
     )
 }
 
@@ -716,18 +784,20 @@ fn encrypt_with_keyring(
     service: &str,
     account: &str,
     plaintext: &str,
-) -> Option<String> {
-    let key_material = match keyring.get(service, account) {
-        Ok(Some(value)) => decode_key_material(&value)?,
-        Ok(None) => {
+) -> Result<String, KeyringError> {
+    let key_material = match keyring.get(service, account)? {
+        Some(value) => {
+            decode_key_material(&value).ok_or_else(|| KeyringError::new("invalid key material"))?
+        }
+        None => {
             let generated = generate_key_material();
             let encoded = STANDARD.encode(generated);
-            keyring.set(service, account, &encoded).ok()?;
+            keyring.set(service, account, &encoded)?;
             generated
         }
-        Err(_) => return None,
     };
     encrypt_payload(&key_material, plaintext)
+        .ok_or_else(|| KeyringError::new("payload encryption failed"))
 }
 
 fn generate_key_material() -> [u8; KEY_MATERIAL_BYTES] {
@@ -780,73 +850,30 @@ fn random_bytes(size: usize) -> Vec<u8> {
 }
 
 fn write_secrets_file(path: &Path, content: &str) -> bool {
-    let Some(folder) = path.parent() else {
-        return false;
-    };
-    let temporary = temporary_path(path);
-    let result = (|| -> std::io::Result<()> {
-        ensure_private_dir(folder)?;
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(SECRETS_FILE_MODE)
-            .open(&temporary)?;
-        file.write_all(content.as_bytes())?;
-        file.sync_all()?;
-        drop(file);
-        fs::set_permissions(&temporary, fs::Permissions::from_mode(SECRETS_FILE_MODE))?;
-        fs::rename(&temporary, path)?;
-        fs::set_permissions(path, fs::Permissions::from_mode(SECRETS_FILE_MODE))?;
-        if let Ok(directory) = fs::File::open(folder) {
-            let _ = directory.sync_all();
-        }
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-        return false;
-    }
-    true
-}
-
-fn ensure_private_dir(folder: &Path) -> std::io::Result<()> {
-    if folder.as_os_str().is_empty() {
-        return Ok(());
-    }
-    if !folder.exists() {
-        let mut builder = DirBuilder::new();
-        builder.recursive(true).mode(SECRETS_DIR_MODE);
-        builder.create(folder)?;
-        fs::set_permissions(folder, fs::Permissions::from_mode(SECRETS_DIR_MODE))?;
-    }
-    Ok(())
-}
-
-fn temporary_path(path: &Path) -> PathBuf {
-    let counter = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_nanos())
-        .unwrap_or(0);
-    let mut name = path.as_os_str().to_os_string();
-    name.push(format!(".tmp-{}-{}-{counter:x}", std::process::id(), nanos));
-    PathBuf::from(name)
+    private_fs::write_file_atomic(
+        path,
+        content.as_bytes(),
+        SECRETS_DIR_MODE,
+        SECRETS_FILE_MODE,
+    )
+    .is_ok()
 }
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use super::SECRETS_FILE_MODE;
     use super::{
         CIPHER_KEY_BYTES, DEFAULT_KEYRING_ACCOUNT, DEFAULT_KEYRING_SERVICE, KeyringBackend,
-        MemoryKeyring, SECRETS_FILE_MODE, SECRETS_REDACTED, SecretServiceKeyring, SecretsBackend,
-        SecretsErrorCode, SecretsOptions, SecretsPatch, SecretsRecord, decode_key_material,
-        ensure_secrets, ensure_secrets_with_random, generate_cipher_key, is_valid_cipher_key,
-        load_secrets, redact_secrets, resolve_secrets_backend, save_secrets, update_secrets,
+        MemoryKeyring, SECRETS_REDACTED, SecretServiceKeyring, SecretsBackend, SecretsErrorCode,
+        SecretsOptions, SecretsPatch, SecretsRecord, decode_key_material, ensure_secrets,
+        ensure_secrets_with_random, generate_cipher_key, is_valid_cipher_key, load_secrets,
+        redact_secrets, resolve_secrets_backend, save_secrets, update_secrets,
     };
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD;
     use serde_json::{Value, json};
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -880,7 +907,9 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn mode_of(path: &Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
         fs::metadata(path).expect("metadata").permissions().mode() & 0o777
     }
 
@@ -947,6 +976,7 @@ mod tests {
         assert!(is_valid_cipher_key(&ensured.record.cipher_key));
         assert_eq!(ensured.record.llm_key.as_deref(), Some("sk-default"));
         assert_eq!(ensured.record.admin_token, None);
+        #[cfg(unix)]
         assert_eq!(mode_of(&path), SECRETS_FILE_MODE);
         let contents = fs::read_to_string(&path).expect("secrets content");
         assert!(!contents.contains(&ensured.record.cipher_key));
@@ -966,6 +996,7 @@ mod tests {
                 record: ensured.record.clone(),
                 backend: SecretsBackend::SecretService,
                 fallback_notice: false,
+                fallback_reason: None,
             }
         );
         let entries: Vec<String> = fs::read_dir(dir.path())
@@ -990,6 +1021,8 @@ mod tests {
         assert!(ensured.created);
         assert_eq!(ensured.backend, SecretsBackend::File0600);
         assert!(ensured.fallback_notice);
+        assert!(ensured.fallback_reason.is_some());
+        #[cfg(unix)]
         assert_eq!(mode_of(&path), SECRETS_FILE_MODE);
         let envelope: Value =
             serde_json::from_str(&fs::read_to_string(&path).expect("content")).expect("json");
@@ -998,6 +1031,7 @@ mod tests {
         assert_eq!(loaded.record, ensured.record);
         assert_eq!(loaded.backend, SecretsBackend::File0600);
         assert!(loaded.fallback_notice);
+        assert!(loaded.fallback_reason.is_some());
     }
 
     #[test]
@@ -1010,6 +1044,12 @@ mod tests {
             ensure_secrets(&path, &keyring_options(&keyring), None).expect("ensure fallback");
         assert_eq!(ensured.backend, SecretsBackend::File0600);
         assert!(ensured.fallback_notice);
+        assert!(
+            ensured
+                .fallback_reason
+                .as_deref()
+                .is_some_and(|reason| reason.contains("keyring"))
+        );
     }
 
     #[test]
@@ -1018,7 +1058,9 @@ mod tests {
         let parent = dir.path().join("profile").join("local");
         let path = parent.join("secrets.bin");
         ensure_secrets(&path, &SecretsOptions::file_only(), None).expect("ensure");
+        #[cfg(unix)]
         assert_eq!(mode_of(&parent), 0o700);
+        #[cfg(unix)]
         assert_eq!(mode_of(&path), SECRETS_FILE_MODE);
     }
 
@@ -1105,7 +1147,7 @@ mod tests {
             "not json".to_string(),
             "[]".to_string(),
             json!({"schema": 2, "backend": "file_0600", "payload": "e30="}).to_string(),
-            json!({"schema": 1, "backend": "safe_storage", "payload": "e30="}).to_string(),
+            json!({"schema": 1, "backend": "unknown", "payload": "e30="}).to_string(),
             json!({"schema": 1, "backend": "file_0600", "payload": ""}).to_string(),
             json!({"schema": 1, "backend": "file_0600", "payload": "***"}).to_string(),
         ];
@@ -1253,7 +1295,7 @@ mod tests {
     #[test]
     #[ignore]
     fn secret_service_live() {
-        let service = "pop-harness-tauri-test";
+        let service = "pop-harness-test";
         let account = "secrets-live";
         let backend = SecretServiceKeyring;
         let available = backend

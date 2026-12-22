@@ -213,6 +213,7 @@ fn assert_no_secrets(text: &str, values: &[String]) {
     }
 }
 
+#[cfg(unix)]
 fn mode_of(path: &Path) -> u32 {
     use std::os::unix::fs::PermissionsExt;
     fs::metadata(path).expect("metadata").permissions().mode() & 0o777
@@ -259,8 +260,11 @@ fn provision_runs_every_step_in_order_and_reports_no_secrets() {
     );
     let secrets = secret_values(&options);
     assert!(secrets.len() >= 3);
+    #[cfg(unix)]
     assert_eq!(mode_of(Path::new(&harness.paths.secrets_path)), 0o600);
+    #[cfg(unix)]
     assert_eq!(mode_of(Path::new(&harness.paths.config_path)), 0o600);
+    #[cfg(unix)]
     assert_eq!(mode_of(Path::new(&harness.paths.state_path)), 0o600);
     let config_text = fs::read_to_string(&harness.paths.config_path).expect("config");
     for expected in [
@@ -690,6 +694,7 @@ fn uses_file_fallback_when_secrets_backend_is_unavailable() {
     assert!(result.ok);
     assert_eq!(result.secrets_backend, Some(SecretsBackend::File0600));
     assert!(result.fallback_notice);
+    #[cfg(unix)]
     assert_eq!(mode_of(Path::new(&harness.paths.secrets_path)), 0o600);
     let loaded = load_secrets(
         Path::new(&harness.paths.secrets_path),
@@ -1100,6 +1105,7 @@ fn reads_and_writes_state_with_validation_and_0600_permissions() {
         completed_steps: vec![ProvisionStepId::Token, ProvisionStepId::Check],
     };
     write_local_server_state(Path::new(&harness.paths.state_path), &state).expect("write state");
+    #[cfg(unix)]
     assert_eq!(mode_of(Path::new(&harness.paths.state_path)), 0o600);
     let read = read_local_server_state(Path::new(&harness.paths.state_path));
     assert_eq!(read.status, LocalServerStatus::Failed);

@@ -1,13 +1,11 @@
 use crate::geometry::{WindowBounds, normalize_window_bounds, normalize_window_bounds_value};
+use crate::local::private_fs;
 use crate::url::{NormalizeServerInputResult, normalize_server_input};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fmt;
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const SETTINGS_SCHEMA: u32 = 2;
 pub const SETTINGS_SCHEMA_LEGACY: u32 = 1;
@@ -238,109 +236,21 @@ pub fn settings_to_value(settings: &Settings) -> Value {
     })
 }
 
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-fn temp_random_hex() -> String {
-    let counter = TEMP_COUNTER.fetch_add(1, Ordering::SeqCst);
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0);
-    let mut state = nanos
-        ^ (std::process::id() as u64).rotate_left(23)
-        ^ counter.wrapping_mul(0x9e37_79b9_7f4a_7c15);
-    let mut out = String::new();
-    for _ in 0..12 {
-        state ^= state << 13;
-        state ^= state >> 7;
-        state ^= state << 17;
-        out.push_str(&format!("{:x}", state & 0xf));
-    }
-    out
-}
-
-#[cfg(unix)]
-fn set_mode_0600(path: &Path) -> Result<(), SettingsError> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn set_mode_0600(_path: &Path) -> Result<(), SettingsError> {
-    Ok(())
-}
-
 fn write_settings_atomically(file_path: &Path, settings: &Settings) -> Result<(), SettingsError> {
-    let dir = file_path
-        .parent()
-        .map(|p| p.to_path_buf())
-        .unwrap_or_else(|| PathBuf::from("."));
-    create_private_dir(&dir)?;
-    let basename = file_path
-        .file_name()
-        .map(|name| name.to_string_lossy().to_string())
-        .unwrap_or_else(|| "settings.json".to_string());
     let mut payload =
         serde_json::to_string_pretty(settings).map_err(|e| SettingsError::Io(e.to_string()))?;
     payload.push('\n');
-    let mut last_error: Option<SettingsError> = None;
-    for _ in 0..8 {
-        let temp_path = dir.join(format!(
-            ".{}.{}.{}.tmp",
-            basename,
-            std::process::id(),
-            temp_random_hex()
-        ));
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        match options.open(&temp_path) {
-            Ok(mut file) => {
-                let outcome = (|| -> Result<(), SettingsError> {
-                    file.write_all(payload.as_bytes())?;
-                    file.sync_all()?;
-                    drop(file);
-                    set_mode_0600(&temp_path)?;
-                    fs::rename(&temp_path, file_path)?;
-                    set_mode_0600(file_path)?;
-                    Ok(())
-                })();
-                if outcome.is_ok() {
-                    return Ok(());
-                }
-                let _ = fs::remove_file(&temp_path);
-                return outcome;
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                last_error = Some(SettingsError::Io(error.to_string()));
-                continue;
-            }
-            Err(error) => return Err(SettingsError::Io(error.to_string())),
-        }
-    }
-    Err(last_error
-        .unwrap_or_else(|| SettingsError::Io("could not create temporary file".to_string())))
+    private_fs::write_file_atomic(
+        file_path,
+        payload.as_bytes(),
+        private_fs::PRIVATE_DIR_MODE,
+        private_fs::PRIVATE_FILE_MODE,
+    )?;
+    Ok(())
 }
 
-fn create_private_dir(dir: &Path) -> Result<(), SettingsError> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)?;
-    }
-    #[cfg(not(unix))]
-    {
-        fs::create_dir_all(dir)?;
-    }
-    Ok(())
+pub fn system_home_dir() -> Option<String> {
+    crate::local::platform::system_home_dir()
 }
 
 pub struct SettingsStore {

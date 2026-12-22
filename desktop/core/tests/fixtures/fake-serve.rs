@@ -292,8 +292,11 @@ async fn async_main() {
                 }
                 Ok(_) => {}
                 Err(_) => {
-                    trace(&stdin_state.trace_path, "stdin-error", None);
-                    return;
+                    trace(&stdin_state.trace_path, "stdin-eof", None);
+                    if env::var("FAKE_SERVE_IGNORE_STDIN_EOF").ok().as_deref() == Some("1") {
+                        return;
+                    }
+                    shutdown(&stdin_state, 0);
                 }
             }
         }

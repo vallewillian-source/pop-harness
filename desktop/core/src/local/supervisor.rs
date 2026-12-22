@@ -3,6 +3,7 @@ use crate::local::log_file::{
     ServerLogOptions,
 };
 use crate::local::paths::{ServerPlatform, build_server_paths};
+use crate::local::platform;
 use crate::local::port::is_port_free;
 use crate::local::state::{read_state_file_strict, write_local_server_state};
 use crate::local::types::{
@@ -915,6 +916,7 @@ impl LocalServerSupervisor {
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .kill_on_drop(false);
+        platform::hide_console(&mut command);
         let mut child = command.spawn().map_err(|error| error.to_string())?;
         let pid = child.id().unwrap_or(0);
         let stdin = child.stdin.take();
@@ -1216,6 +1218,7 @@ impl LocalServerSupervisor {
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .kill_on_drop(false);
+        platform::hide_console(&mut command);
         let mut child = command.spawn().ok()?;
         let pid = child.id();
         let stdout = child.stdout.take();
@@ -1409,7 +1412,12 @@ fn send_int(pid: u32) {
     send_signal(Some(pid), rustix::process::Signal::INT);
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn send_int(pid: u32) {
+    platform::kill_process_tree(pid);
+}
+
+#[cfg(not(any(unix, windows)))]
 fn send_int(_pid: u32) {}
 
 #[cfg(unix)]
@@ -1417,5 +1425,12 @@ fn send_kill(pid: Option<u32>) {
     send_signal(pid, rustix::process::Signal::KILL);
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn send_kill(pid: Option<u32>) {
+    if let Some(pid) = pid {
+        platform::kill_process_tree(pid);
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 fn send_kill(_pid: Option<u32>) {}

@@ -1,3 +1,5 @@
+use crate::local::paths::ServerPlatform;
+use crate::local::private_fs;
 use crate::settings::ServerKind;
 use std::fs;
 use std::path::Path;
@@ -190,15 +192,29 @@ fn join_path(platform: &BackgroundPlatform, parts: &[&str]) -> String {
     }
 }
 
+pub fn resolve_home_dir(platform: &BackgroundPlatform, env: EnvLookup<'_>) -> Option<String> {
+    let server_platform = match platform {
+        BackgroundPlatform::Windows => ServerPlatform::Windows,
+        BackgroundPlatform::Macos => ServerPlatform::Macos,
+        BackgroundPlatform::Linux => ServerPlatform::Linux,
+        BackgroundPlatform::Other(_) => ServerPlatform::Linux,
+    };
+    crate::local::platform::home_dir_for(server_platform, env)
+}
+
 pub fn autostart_file_path(
     platform: &BackgroundPlatform,
     home_dir: &str,
     env: EnvLookup<'_>,
     executable_name: &str,
 ) -> String {
+    let home = if home_dir.trim().is_empty() {
+        resolve_home_dir(platform, env).unwrap_or_default()
+    } else {
+        home_dir.to_string()
+    };
     let xdg_config_home = non_empty(env("XDG_CONFIG_HOME").as_deref());
-    let config_home =
-        xdg_config_home.unwrap_or_else(|| join_path(platform, &[home_dir, ".config"]));
+    let config_home = xdg_config_home.unwrap_or_else(|| join_path(platform, &[&home, ".config"]));
     join_path(
         platform,
         &[
@@ -251,23 +267,9 @@ fn default_write_autostart_file(path: &str, content: &str) -> Result<(), String>
     let directory = file_path
         .parent()
         .ok_or_else(|| "autostart directory is unavailable".to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(directory)
-            .map_err(|error| error.to_string())?;
-        fs::write(file_path, content).map_err(|error| error.to_string())?;
-        fs::set_permissions(file_path, fs::Permissions::from_mode(0o644))
-            .map_err(|error| error.to_string())?;
-    }
-    #[cfg(not(unix))]
-    {
-        fs::create_dir_all(directory).map_err(|error| error.to_string())?;
-        fs::write(file_path, content).map_err(|error| error.to_string())?;
-    }
+    private_fs::ensure_private_dir(directory, 0o700).map_err(|error| error.to_string())?;
+    private_fs::write_file_with_mode(file_path, content.as_bytes(), 0o644)
+        .map_err(|error| error.to_string())?;
     Ok(())
 }
 
