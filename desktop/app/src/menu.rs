@@ -1,162 +1,20 @@
+use poph_desktop_tauri_core::local::paths::ServerPlatform;
+use poph_desktop_tauri_core::menu::{
+    MenuEntry, accelerator_for, build_menu_model, describe_menu_model as describe_menu_model_for,
+};
 use poph_desktop_tauri_core::product::ProductProfile;
 use std::sync::Mutex;
 use tauri::menu::{IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
-pub const MENU_ID_QUIT: &str = "quit";
-pub const MENU_ID_CHANGE_SERVER: &str = "change-server";
-pub const MENU_ID_LOCAL_SERVER: &str = "local-server";
-pub const MENU_ID_RELOAD: &str = "reload";
-pub const MENU_ID_FORCE_RELOAD: &str = "force-reload";
-pub const MENU_ID_ZOOM_RESET: &str = "zoom-reset";
-pub const MENU_ID_ZOOM_IN: &str = "zoom-in";
-pub const MENU_ID_ZOOM_OUT: &str = "zoom-out";
-pub const MENU_ID_FULLSCREEN: &str = "fullscreen";
-pub const MENU_ID_TOGGLE_DEVELOPER_TOOLS: &str = "toggle-developer-tools";
-pub const MENU_ID_MINIMIZE: &str = "minimize";
-pub const MENU_ID_CLOSE: &str = "close";
-
-const LABEL_CHANGE_SERVER: &str = "Change server…";
-const LABEL_LOCAL_SERVER: &str = "Local server…";
-const LABEL_TOGGLE_DEVELOPER_TOOLS: &str = "Toggle Developer Tools";
-
-pub const ZOOM_MIN: f64 = 0.25;
-pub const ZOOM_MAX: f64 = 5.0;
-pub const ZOOM_STEP: f64 = 0.1;
+pub use poph_desktop_tauri_core::menu::{
+    MENU_ID_CHANGE_SERVER, MENU_ID_CLOSE, MENU_ID_FORCE_RELOAD, MENU_ID_FULLSCREEN,
+    MENU_ID_LOCAL_SERVER, MENU_ID_MINIMIZE, MENU_ID_QUIT, MENU_ID_RELOAD,
+    MENU_ID_TOGGLE_DEVELOPER_TOOLS, MENU_ID_ZOOM_IN, MENU_ID_ZOOM_OUT, MENU_ID_ZOOM_RESET,
+    ZOOM_MAX, ZOOM_MIN, ZOOM_STEP,
+};
 
 static CURRENT_ZOOM: Mutex<f64> = Mutex::new(1.0);
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum MenuEntry {
-    Submenu {
-        label: &'static str,
-        items: Vec<MenuEntry>,
-    },
-    Role(&'static str),
-    Item {
-        id: &'static str,
-        label: &'static str,
-    },
-    Separator,
-}
-
-pub fn build_menu_model(profile: &ProductProfile) -> Vec<MenuEntry> {
-    let mut items = vec![MenuEntry::Submenu {
-        label: "File",
-        items: vec![MenuEntry::Role("quit")],
-    }];
-    items.push(MenuEntry::Submenu {
-        label: "Edit",
-        items: vec![
-            MenuEntry::Role("undo"),
-            MenuEntry::Role("redo"),
-            MenuEntry::Separator,
-            MenuEntry::Role("cut"),
-            MenuEntry::Role("copy"),
-            MenuEntry::Role("paste"),
-            MenuEntry::Role("selectAll"),
-        ],
-    });
-    if profile.server.is_prompt() {
-        let mut server_items = vec![MenuEntry::Item {
-            id: MENU_ID_CHANGE_SERVER,
-            label: LABEL_CHANGE_SERVER,
-        }];
-        if profile.server.local_enabled() {
-            server_items.push(MenuEntry::Item {
-                id: MENU_ID_LOCAL_SERVER,
-                label: LABEL_LOCAL_SERVER,
-            });
-        }
-        items.push(MenuEntry::Submenu {
-            label: "Server",
-            items: server_items,
-        });
-    }
-    items.push(MenuEntry::Submenu {
-        label: "View",
-        items: vec![
-            MenuEntry::Item {
-                id: MENU_ID_RELOAD,
-                label: "Reload",
-            },
-            MenuEntry::Item {
-                id: MENU_ID_FORCE_RELOAD,
-                label: "Force Reload",
-            },
-            MenuEntry::Separator,
-            MenuEntry::Item {
-                id: MENU_ID_ZOOM_RESET,
-                label: "Actual Size",
-            },
-            MenuEntry::Item {
-                id: MENU_ID_ZOOM_IN,
-                label: "Zoom In",
-            },
-            MenuEntry::Item {
-                id: MENU_ID_ZOOM_OUT,
-                label: "Zoom Out",
-            },
-            MenuEntry::Separator,
-            MenuEntry::Item {
-                id: MENU_ID_FULLSCREEN,
-                label: "Toggle Full Screen",
-            },
-            MenuEntry::Separator,
-            MenuEntry::Item {
-                id: MENU_ID_TOGGLE_DEVELOPER_TOOLS,
-                label: LABEL_TOGGLE_DEVELOPER_TOOLS,
-            },
-        ],
-    });
-    items.push(MenuEntry::Submenu {
-        label: "Window",
-        items: vec![MenuEntry::Role("minimize"), MenuEntry::Role("close")],
-    });
-    items
-}
-
-#[cfg(test)]
-pub fn find_entry<'a>(items: &'a [MenuEntry], id: &str) -> Option<&'a MenuEntry> {
-    for item in items {
-        match item {
-            MenuEntry::Item { id: item_id, .. } if *item_id == id => return Some(item),
-            MenuEntry::Submenu {
-                items: children, ..
-            } => {
-                if let Some(found) = find_entry(children, id) {
-                    return Some(found);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-#[cfg(test)]
-pub fn find_submenu<'a>(items: &'a [MenuEntry], label: &str) -> Option<&'a MenuEntry> {
-    items
-        .iter()
-        .find(|item| matches!(item, MenuEntry::Submenu { label: value, .. } if *value == label))
-}
-
-#[cfg(test)]
-pub fn collect_roles(items: &[MenuEntry]) -> Vec<&'static str> {
-    let mut roles = Vec::new();
-    for item in items {
-        match item {
-            MenuEntry::Role(role) => roles.push(*role),
-            MenuEntry::Submenu {
-                items: children, ..
-            } => {
-                roles.extend(collect_roles(children));
-            }
-            _ => {}
-        }
-    }
-    roles
-}
 
 fn round_zoom(value: f64) -> f64 {
     (value * 100.0).round() / 100.0
@@ -183,7 +41,7 @@ pub fn is_menu_toggle_key(alt: bool, ctrl: bool, keyval_name: &str) -> bool {
 }
 
 pub fn install(app_handle: &AppHandle, profile: &ProductProfile) {
-    let model = build_menu_model(profile);
+    let model = build_menu_model(profile, ServerPlatform::current());
     let Ok(menu) = build_tauri_menu(app_handle, &model) else {
         return;
     };
@@ -254,27 +112,17 @@ fn build_role(
         "copy" => Box::new(PredefinedMenuItem::copy(app_handle, None)?),
         "paste" => Box::new(PredefinedMenuItem::paste(app_handle, None)?),
         "selectAll" => Box::new(PredefinedMenuItem::select_all(app_handle, None)?),
+        "about" => Box::new(PredefinedMenuItem::about(app_handle, None, None)?),
+        "services" => Box::new(PredefinedMenuItem::services(app_handle, None)?),
+        "hide" => Box::new(PredefinedMenuItem::hide(app_handle, None)?),
+        "hideOthers" => Box::new(PredefinedMenuItem::hide_others(app_handle, None)?),
+        "showAll" => Box::new(PredefinedMenuItem::show_all(app_handle, None)?),
         "quit" => Box::new(menu_item(app_handle, MENU_ID_QUIT, "Quit")?),
         "minimize" => Box::new(menu_item(app_handle, MENU_ID_MINIMIZE, "Minimize")?),
         "close" => Box::new(menu_item(app_handle, MENU_ID_CLOSE, "Close")?),
         _ => Box::new(PredefinedMenuItem::separator(app_handle)?),
     };
     Ok(item)
-}
-
-fn accelerator_for(id: &str) -> Option<&'static str> {
-    match id {
-        MENU_ID_RELOAD => Some("CmdOrCtrl+R"),
-        MENU_ID_FORCE_RELOAD => Some("CmdOrCtrl+Shift+R"),
-        MENU_ID_ZOOM_RESET => Some("CmdOrCtrl+0"),
-        MENU_ID_ZOOM_IN => Some("CmdOrCtrl+Plus"),
-        MENU_ID_ZOOM_OUT => Some("CmdOrCtrl+Minus"),
-        MENU_ID_FULLSCREEN => Some("F11"),
-        MENU_ID_QUIT => Some("CmdOrCtrl+Q"),
-        MENU_ID_MINIMIZE => Some("CmdOrCtrl+M"),
-        MENU_ID_CLOSE => Some("CmdOrCtrl+W"),
-        _ => None,
-    }
 }
 
 fn menu_item(app_handle: &AppHandle, id: &str, label: &str) -> tauri::Result<MenuItem<tauri::Wry>> {
@@ -327,37 +175,7 @@ pub fn dispatch_menu_id(app_handle: &AppHandle, id: &str) {
 }
 
 pub fn describe_menu_model(profile: &ProductProfile) -> serde_json::Value {
-    fn collect(items: &[MenuEntry], labels: &mut Vec<String>, ids: &mut Vec<String>) {
-        for entry in items {
-            match entry {
-                MenuEntry::Submenu { label, items } => {
-                    labels.push((*label).to_string());
-                    collect(items, labels, ids);
-                }
-                MenuEntry::Role(role) => labels.push((*role).to_string()),
-                MenuEntry::Item { id, label } => {
-                    labels.push((*label).to_string());
-                    ids.push((*id).to_string());
-                }
-                MenuEntry::Separator => {}
-            }
-        }
-    }
-    let model = build_menu_model(profile);
-    let mut top_level: Vec<String> = Vec::new();
-    for entry in &model {
-        if let MenuEntry::Submenu { label, .. } = entry {
-            top_level.push((*label).to_string());
-        }
-    }
-    let mut labels: Vec<String> = Vec::new();
-    let mut ids: Vec<String> = Vec::new();
-    collect(&model, &mut labels, &mut ids);
-    serde_json::json!({
-        "topLevel": top_level,
-        "labels": labels,
-        "ids": ids,
-    })
+    describe_menu_model_for(profile, ServerPlatform::current())
 }
 
 #[derive(Clone, Copy)]
@@ -512,123 +330,6 @@ fn install_menu_toggle_shortcut(_window: &WebviewWindow) {}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use poph_desktop_tauri_core::product::ProductServerConfig;
-
-    fn profile(server: ProductServerConfig) -> ProductProfile {
-        ProductProfile {
-            schema: 1,
-            id: "test-profile".to_string(),
-            app_id: "io.example.test".to_string(),
-            product_name: "Test".to_string(),
-            executable_name: "test".to_string(),
-            description: "Test profile".to_string(),
-            linux_category: "Utility".to_string(),
-            server,
-        }
-    }
-
-    fn prompt_profile() -> ProductProfile {
-        profile(ProductServerConfig::Prompt { local: Some(true) })
-    }
-
-    fn fixed_profile() -> ProductProfile {
-        profile(ProductServerConfig::Fixed {
-            url: "http://127.0.0.1:1".to_string(),
-        })
-    }
-
-    #[test]
-    fn prompt_local_profile_has_server_menu_with_both_entries() {
-        let model = build_menu_model(&prompt_profile());
-        let change = find_entry(&model, MENU_ID_CHANGE_SERVER);
-        let local = find_entry(&model, MENU_ID_LOCAL_SERVER);
-        assert!(matches!(
-            change,
-            Some(MenuEntry::Item {
-                label: "Change server…",
-                ..
-            })
-        ));
-        assert!(matches!(
-            local,
-            Some(MenuEntry::Item {
-                label: "Local server…",
-                ..
-            })
-        ));
-        assert!(find_submenu(&model, "Server").is_some());
-    }
-
-    #[test]
-    fn prompt_without_local_has_no_local_server_entry() {
-        let model = build_menu_model(&profile(ProductServerConfig::Prompt { local: None }));
-        assert!(find_entry(&model, MENU_ID_CHANGE_SERVER).is_some());
-        assert!(find_entry(&model, MENU_ID_LOCAL_SERVER).is_none());
-        let model = build_menu_model(&profile(ProductServerConfig::Prompt { local: Some(false) }));
-        assert!(find_entry(&model, MENU_ID_LOCAL_SERVER).is_none());
-    }
-
-    #[test]
-    fn fixed_profile_has_no_server_menu() {
-        let model = build_menu_model(&fixed_profile());
-        assert!(find_submenu(&model, "Server").is_none());
-        assert!(find_entry(&model, MENU_ID_CHANGE_SERVER).is_none());
-        assert!(find_entry(&model, MENU_ID_LOCAL_SERVER).is_none());
-    }
-
-    #[test]
-    fn standard_roles_are_present_on_linux_profiles() {
-        for model in [
-            build_menu_model(&prompt_profile()),
-            build_menu_model(&fixed_profile()),
-        ] {
-            let roles = collect_roles(&model);
-            for role in [
-                "quit",
-                "undo",
-                "redo",
-                "cut",
-                "copy",
-                "paste",
-                "selectAll",
-                "minimize",
-                "close",
-            ] {
-                assert!(roles.contains(&role), "missing role {role}");
-            }
-            let view = find_submenu(&model, "View").expect("view menu");
-            let MenuEntry::Submenu { items, .. } = view else {
-                panic!("view must be a submenu");
-            };
-            for id in [
-                MENU_ID_RELOAD,
-                MENU_ID_FORCE_RELOAD,
-                MENU_ID_ZOOM_RESET,
-                MENU_ID_ZOOM_IN,
-                MENU_ID_ZOOM_OUT,
-                MENU_ID_FULLSCREEN,
-                MENU_ID_TOGGLE_DEVELOPER_TOOLS,
-            ] {
-                assert!(find_entry(items, id).is_some(), "missing view item {id}");
-            }
-            let devtools = find_entry(items, MENU_ID_TOGGLE_DEVELOPER_TOOLS);
-            assert!(matches!(
-                devtools,
-                Some(MenuEntry::Item {
-                    label: "Toggle Developer Tools",
-                    ..
-                })
-            ));
-            let window = find_submenu(&model, "Window").expect("window menu");
-            let MenuEntry::Submenu { items, .. } = window else {
-                panic!("window must be a submenu");
-            };
-            assert_eq!(
-                items,
-                &vec![MenuEntry::Role("minimize"), MenuEntry::Role("close")]
-            );
-        }
-    }
 
     #[test]
     fn zoom_steps_and_clamps() {

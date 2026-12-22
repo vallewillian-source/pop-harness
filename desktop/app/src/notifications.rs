@@ -54,6 +54,8 @@ pub fn init(
     let shared_origin = shared.clone();
     let shared_url = shared.clone();
     let shared_present = shared.clone();
+    let shared_focus = shared.clone();
+    let shared_flash = shared.clone();
     let shared_activate = shared.clone();
     let manager = Arc::new(ConsoleNotifications::new(ConsoleNotificationDeps {
         backend,
@@ -63,8 +65,8 @@ pub fn init(
             webview.url().ok().map(|url| url.to_string())
         }),
         present_window: Box::new(move || present_main_window(&shared_present)),
-        focus_app: Box::new(|| {}),
-        flash_window: Box::new(|| {}),
+        focus_app: Box::new(move || focus_main_app(&shared_focus)),
+        flash_window: Box::new(move || flash_main_window(&shared_flash)),
         send_activate: Box::new(move |sender, path| {
             let _ = shared_activate.app_handle().emit_to(
                 EventTarget::webview(sender),
@@ -96,11 +98,29 @@ fn present_main_window(shared: &Shared) {
     let Some(window) = shared.main_window() else {
         return;
     };
+    #[cfg(target_os = "macos")]
+    {
+        let _ = shared.app_handle().show();
+    }
     if window.is_minimized().unwrap_or(false) {
         let _ = window.unminimize();
     }
     let _ = window.show();
     let _ = window.set_focus();
+}
+
+fn focus_main_app(shared: &Shared) {
+    present_main_window(shared);
+}
+
+fn flash_main_window(shared: &Shared) {
+    present_main_window(shared);
+    #[cfg(target_os = "windows")]
+    if let Some(window) = shared.main_window() {
+        let _ = window.request_user_attention(Some(tauri::UserAttentionType::Informational));
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = shared;
 }
 
 fn current_platform() -> NotificationPlatform {
@@ -143,8 +163,53 @@ pub async fn smoke_notify_click(
         .map_err(|error| error.to_string())
 }
 
+struct Listeners {
+    click: Vec<Box<dyn Fn() + Send + Sync>>,
+    close: Vec<Box<dyn Fn() + Send + Sync>>,
+    failed: Vec<Box<dyn Fn() + Send + Sync>>,
+}
+
+impl Listeners {
+    fn new() -> Self {
+        Self {
+            click: Vec::new(),
+            close: Vec::new(),
+            failed: Vec::new(),
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn dispatch_response(
+    listeners: &Arc<std::sync::Mutex<Listeners>>,
+    response: &notify_rust::NotificationResponse,
+) {
+    let (click, close) = {
+        let mut guard = listeners.lock().unwrap();
+        match response {
+            notify_rust::NotificationResponse::Default => {
+                (std::mem::take(&mut guard.click), Vec::new())
+            }
+            notify_rust::NotificationResponse::Action(name) if name == "default" => {
+                (std::mem::take(&mut guard.click), Vec::new())
+            }
+            notify_rust::NotificationResponse::Closed(_) => {
+                (Vec::new(), std::mem::take(&mut guard.close))
+            }
+            _ => (Vec::new(), Vec::new()),
+        }
+    };
+    for callback in click {
+        callback();
+    }
+    for callback in close {
+        callback();
+    }
+}
+
 #[cfg(all(unix, not(target_os = "macos")))]
 mod native {
+    use super::Listeners;
     use poph_desktop_tauri_core::notifications::{
         NativeNotification, NativeNotificationOptions, NotificationBackend,
     };
@@ -175,22 +240,6 @@ mod native {
                 NativeNotificationHandle::new(self.app_name.clone(), options),
             );
             Ok(notification)
-        }
-    }
-
-    struct Listeners {
-        click: Vec<Box<dyn Fn() + Send + Sync>>,
-        close: Vec<Box<dyn Fn() + Send + Sync>>,
-        failed: Vec<Box<dyn Fn() + Send + Sync>>,
-    }
-
-    impl Listeners {
-        fn new() -> Self {
-            Self {
-                click: Vec::new(),
-                close: Vec::new(),
-                failed: Vec::new(),
-            }
         }
     }
 
@@ -257,32 +306,7 @@ mod native {
                 handle
                     .wait_for_action_async(|response| {
                         handled = true;
-                        let (click, close) = {
-                            let mut listeners = wait_listeners.lock().unwrap();
-                            let is_click = matches!(
-                                response,
-                                notify_rust::NotificationResponse::Default
-                            ) || matches!(
-                                response,
-                                notify_rust::NotificationResponse::Action(name) if name == "default"
-                            );
-                            if is_click {
-                                (std::mem::take(&mut listeners.click), Vec::new())
-                            } else if matches!(
-                                response,
-                                notify_rust::NotificationResponse::Closed(_)
-                            ) {
-                                (Vec::new(), std::mem::take(&mut listeners.close))
-                            } else {
-                                (Vec::new(), Vec::new())
-                            }
-                        };
-                        for callback in click {
-                            callback();
-                        }
-                        for callback in close {
-                            callback();
-                        }
+                        dispatch_response_from_async(&wait_listeners, response);
                     })
                     .await;
                 if !handled {
@@ -314,22 +338,188 @@ mod native {
             }
         }
     }
+
+    fn dispatch_response_from_async(
+        listeners: &Mutex<Listeners>,
+        response: &notify_rust::NotificationResponse,
+    ) {
+        let (click, close) = {
+            let mut guard = listeners.lock().unwrap();
+            match response {
+                notify_rust::NotificationResponse::Default => {
+                    (std::mem::take(&mut guard.click), Vec::new())
+                }
+                notify_rust::NotificationResponse::Action(name) if name == "default" => {
+                    (std::mem::take(&mut guard.click), Vec::new())
+                }
+                notify_rust::NotificationResponse::Closed(_) => {
+                    (Vec::new(), std::mem::take(&mut guard.close))
+                }
+                _ => (Vec::new(), Vec::new()),
+            }
+        };
+        for callback in click {
+            callback();
+        }
+        for callback in close {
+            callback();
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod native_desktop {
+    use super::{Listeners, dispatch_response};
+    use poph_desktop_tauri_core::notifications::{
+        NativeNotification, NativeNotificationOptions, NotificationBackend,
+    };
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    pub struct NativeNotifier {
+        app_name: String,
+    }
+
+    impl NativeNotifier {
+        pub fn new(app_name: String) -> Self {
+            Self { app_name }
+        }
+    }
+
+    impl NotificationBackend for NativeNotifier {
+        fn is_supported(&self) -> bool {
+            true
+        }
+
+        fn create(
+            &self,
+            options: NativeNotificationOptions,
+        ) -> Result<Arc<dyn NativeNotification>, String> {
+            let notification: Arc<dyn NativeNotification> = Arc::new(
+                DesktopNotificationHandle::new(self.app_name.clone(), options),
+            );
+            Ok(notification)
+        }
+    }
+
+    struct DesktopNotificationHandle {
+        app_name: String,
+        options: NativeNotificationOptions,
+        listeners: Arc<Mutex<Listeners>>,
+        shown: AtomicBool,
+        closed: Arc<AtomicBool>,
+    }
+
+    impl DesktopNotificationHandle {
+        fn new(app_name: String, options: NativeNotificationOptions) -> Self {
+            Self {
+                app_name,
+                options,
+                listeners: Arc::new(Mutex::new(Listeners::new())),
+                shown: AtomicBool::new(false),
+                closed: Arc::new(AtomicBool::new(false)),
+            }
+        }
+    }
+
+    impl NativeNotification for DesktopNotificationHandle {
+        fn on_click(&self, listener: Box<dyn Fn() + Send + Sync>) {
+            self.listeners.lock().unwrap().click.push(listener);
+        }
+
+        fn on_close(&self, listener: Box<dyn Fn() + Send + Sync>) {
+            self.listeners.lock().unwrap().close.push(listener);
+        }
+
+        fn on_failed(&self, listener: Box<dyn Fn() + Send + Sync>) {
+            self.listeners.lock().unwrap().failed.push(listener);
+        }
+
+        fn show(&self) -> Result<(), String> {
+            if self.shown.load(Ordering::SeqCst) || self.closed.load(Ordering::SeqCst) {
+                return Ok(());
+            }
+            let mut builder = notify_rust::Notification::new();
+            builder
+                .summary(&self.options.title)
+                .body(&self.options.body)
+                .appname(&self.app_name)
+                .action("default", "Open");
+            if let Some(icon) = self.options.icon.as_deref() {
+                builder.icon(icon);
+            }
+            let handle = builder.show().map_err(|error| error.to_string())?;
+            self.shown.store(true, Ordering::SeqCst);
+            let listeners = self.listeners.clone();
+            let closed = self.closed.clone();
+            std::thread::spawn(move || {
+                if closed.load(Ordering::SeqCst) {
+                    return;
+                }
+                let mut handled = false;
+                let result =
+                    handle.wait_for_response(|response: &notify_rust::NotificationResponse| {
+                        handled = true;
+                        if !closed.load(Ordering::SeqCst) {
+                            dispatch_response(&listeners, response);
+                        }
+                    });
+                if result.is_err() || !handled {
+                    if !closed.load(Ordering::SeqCst) {
+                        let failed = {
+                            let mut guard = listeners.lock().unwrap();
+                            std::mem::take(&mut guard.failed)
+                        };
+                        for callback in failed {
+                            callback();
+                        }
+                    }
+                }
+            });
+            Ok(())
+        }
+
+        fn close(&self) {
+            if self.closed.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            let mut guard = self.listeners.lock().unwrap();
+            guard.click.clear();
+            guard.close.clear();
+            guard.failed.clear();
+        }
+    }
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
 use native::NativeNotifier;
 
-#[cfg(not(all(unix, not(target_os = "macos"))))]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use native_desktop::NativeNotifier;
+
+#[cfg(not(any(
+    all(unix, not(target_os = "macos")),
+    target_os = "macos",
+    target_os = "windows"
+)))]
 struct NativeNotifier;
 
-#[cfg(not(all(unix, not(target_os = "macos"))))]
+#[cfg(not(any(
+    all(unix, not(target_os = "macos")),
+    target_os = "macos",
+    target_os = "windows"
+)))]
 impl NativeNotifier {
     fn new(_app_name: String) -> Self {
         Self
     }
 }
 
-#[cfg(not(all(unix, not(target_os = "macos"))))]
+#[cfg(not(any(
+    all(unix, not(target_os = "macos")),
+    target_os = "macos",
+    target_os = "windows"
+)))]
 impl NotificationBackend for NativeNotifier {
     fn is_supported(&self) -> bool {
         false

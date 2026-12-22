@@ -1,8 +1,8 @@
 use crate::shell_glue::AppState;
 use crate::tray;
 use poph_desktop_tauri_core::background::{
-    ApplyLoginItemDeps, BackgroundMode, BackgroundModeDeps, BackgroundPlatform, apply_login_item,
-    parse_background_arg,
+    ApplyLoginItemDeps, BackgroundMode, BackgroundModeDeps, BackgroundPlatform, LoginItemQueryDeps,
+    apply_login_item, login_item_enabled, parse_background_arg, resolve_home_dir,
 };
 use poph_desktop_tauri_core::local::controller::{
     LocalControllerOptions, LocalServerController, OpenPathFn, StartAtLoginFn,
@@ -35,20 +35,22 @@ fn current_platform() -> BackgroundPlatform {
     }
 }
 
-fn sync_login_item(product_name: &str, executable_name: &str, enabled: bool) {
+fn sync_login_item(product_name: &str, executable_name: &str, app_id: &str, enabled: bool) {
     let executable_path = std::env::current_exe()
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let home_dir = std::env::var("HOME").unwrap_or_default();
+    let platform = current_platform();
     let env_lookup = |name: &str| std::env::var(name).ok();
+    let home_dir = resolve_home_dir(&platform, &env_lookup).unwrap_or_default();
     let deps = ApplyLoginItemDeps {
-        platform: current_platform(),
+        platform,
         enabled,
         home_dir: &home_dir,
         env: &env_lookup,
         executable_path: &executable_path,
         executable_name,
         product_name,
+        app_id,
         set_login_item_settings: None,
         write_autostart_file: None,
         remove_autostart_file: None,
@@ -56,8 +58,35 @@ fn sync_login_item(product_name: &str, executable_name: &str, enabled: bool) {
     let _ = apply_login_item(&deps);
 }
 
+pub fn start_at_login_enabled(profile: &ProductProfile) -> bool {
+    let platform = current_platform();
+    let env_lookup = |name: &str| std::env::var(name).ok();
+    let home_dir = resolve_home_dir(&platform, &env_lookup).unwrap_or_default();
+    let executable_path = std::env::current_exe()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let deps = LoginItemQueryDeps {
+        platform,
+        home_dir: &home_dir,
+        env: &env_lookup,
+        executable_path: &executable_path,
+        executable_name: &profile.executable_name,
+        product_name: &profile.product_name,
+        app_id: &profile.app_id,
+    };
+    login_item_enabled(&deps)
+}
+
 pub fn apply_initial_login_item(profile: &ProductProfile, enabled: bool) {
-    sync_login_item(&profile.product_name, &profile.executable_name, enabled);
+    if start_at_login_enabled(profile) == enabled {
+        return;
+    }
+    sync_login_item(
+        &profile.product_name,
+        &profile.executable_name,
+        &profile.app_id,
+        enabled,
+    );
 }
 
 pub fn apply_start_hidden(window: &WebviewWindow, hidden: bool) {
@@ -113,9 +142,10 @@ pub fn create_local_controller(
         .map(|path| path.to_string_lossy().into_owned());
     let product_name = profile.product_name.clone();
     let executable_name = profile.executable_name.clone();
+    let app_id = profile.app_id.clone();
     let open_path: OpenPathFn = Arc::new(|path: &str| crate::opener::open_path(path));
     let on_start_at_login_change: StartAtLoginFn = Arc::new(move |enabled| {
-        sync_login_item(&product_name, &executable_name, enabled);
+        sync_login_item(&product_name, &executable_name, &app_id, enabled);
     });
     let mut options = LocalControllerOptions::new(paths, settings);
     options.platform = platform;
@@ -219,6 +249,11 @@ impl BackgroundState {
         self.mode.present_or_reopen();
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn handle_dock_reopen(&self) {
+        self.mode.handle_dock_reopen();
+    }
+
     pub fn sync_tray(&self) {
         self.mode.sync_tray();
     }
@@ -256,6 +291,13 @@ pub fn handle_window_event(window: &Window, event: &WindowEvent) {
 }
 
 pub fn handle_run_event(app_handle: &AppHandle, event: &RunEvent) {
+    #[cfg(target_os = "macos")]
+    if matches!(event, RunEvent::Reopen { .. }) {
+        if let Some(state) = app_handle.try_state::<AppState>() {
+            state.background.handle_dock_reopen();
+        }
+        return;
+    }
     let RunEvent::ExitRequested { api, .. } = event else {
         return;
     };

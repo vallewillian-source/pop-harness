@@ -12,6 +12,7 @@ publish.workspace = true
 aes-gcm = "0.11"
 async-trait = "0.1"
 base64 = "0.22"
+dirs = "7"
 getrandom = "0.3"
 keyring = "4"
 regex = "1"
@@ -30,6 +31,13 @@ path = "tests/fixtures/fake-poph.rs"
 [[bin]]
 name = "fake-serve"
 path = "tests/fixtures/fake-serve.rs"
+
+[[bin]]
+name = "instance-probe"
+path = "tests/fixtures/instance-probe.rs"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+winreg = "0.56"
 
 [lints]
 workspace = true

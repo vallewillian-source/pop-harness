@@ -1,10 +1,14 @@
 use poph_desktop_tauri_core::background::{
     ApplyLoginItemDeps, BACKGROUND_ARG, BackgroundMode, BackgroundModeDeps, BackgroundPlatform,
     LoginItemErrorCode, LoginItemSettings, apply_login_item, autostart_file_path,
-    login_item_settings_for, parse_background_arg, quote_desktop_exec_value,
-    render_autostart_desktop_entry, resolve_background_exec_path, should_hide_on_close,
-    uses_login_item_settings,
+    login_item_settings_for, macos_launch_agent_path, macos_login_item_enabled_content,
+    parse_background_arg, quote_desktop_exec_value, render_autostart_desktop_entry,
+    render_macos_launch_agent_plist, render_windows_run_command, resolve_background_exec_path,
+    should_hide_on_close, uses_login_item_settings, windows_run_entry_enabled_content,
+    windows_run_value_name,
 };
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use poph_desktop_tauri_core::background::{LoginItemQueryDeps, login_item_enabled};
 use poph_desktop_tauri_core::settings::ServerKind;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -41,6 +45,7 @@ fn login_deps<'a>(
         executable_path: "/opt/pop-harness/pop-harness",
         executable_name: "pop-harness",
         product_name: "POP Harness",
+        app_id: "io.example.test",
         set_login_item_settings: None,
         write_autostart_file: None,
         remove_autostart_file: None,
@@ -132,14 +137,187 @@ fn apply_login_item_reports_write_failed_when_setter_fails() {
 }
 
 #[test]
-fn apply_login_item_reports_exec_unavailable_without_setter() {
+fn apply_login_item_reports_exec_unavailable_for_blank_executable() {
     let env = empty_env();
-    let deps = login_deps(BackgroundPlatform::Macos, true, &env);
+    let mut deps = login_deps(BackgroundPlatform::Macos, true, &env);
+    deps.executable_path = "  ";
+    let temp = temp_home("mac-exec-missing");
+    deps.home_dir = temp.to_str().expect("utf8 path");
     let result = apply_login_item(&deps);
     assert_eq!(
         result.error_code(),
         Some(LoginItemErrorCode::ExecUnavailable)
     );
+    let mut windows = login_deps(BackgroundPlatform::Windows, true, &env);
+    windows.executable_path = "";
+    let result = apply_login_item(&windows);
+    assert_eq!(
+        result.error_code(),
+        Some(LoginItemErrorCode::ExecUnavailable)
+    );
+    let _ = fs::remove_dir_all(&temp);
+}
+
+fn temp_home(tag: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!(
+        "poph-tauri-bg-{tag}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    fs::create_dir_all(&root).expect("temp home");
+    root
+}
+
+#[test]
+fn macos_login_item_plist_contains_expected_program_arguments() {
+    let args = vec![BACKGROUND_ARG.to_string()];
+    let content = render_macos_launch_agent_plist(
+        "io.example.test",
+        "/Applications/POP Harness.app/Contents/MacOS/pop-harness",
+        &args,
+    );
+    assert!(content.contains("<key>Label</key>"));
+    assert!(content.contains("<string>io.example.test</string>"));
+    assert!(content.contains("<key>RunAtLoad</key>"));
+    assert!(content.contains("<true/>"));
+    assert!(
+        content.contains(
+            "<array><string>/Applications/POP Harness.app/Contents/MacOS/pop-harness</string><string>--background</string></array>"
+        )
+    );
+    assert!(macos_login_item_enabled_content(
+        &content,
+        "/Applications/POP Harness.app/Contents/MacOS/pop-harness",
+        &args
+    ));
+    assert!(!macos_login_item_enabled_content(&content, "/other", &args));
+    assert_eq!(
+        macos_launch_agent_path("/Users/ana", "io.example.test", "pop-harness"),
+        "/Users/ana/Library/LaunchAgents/io.example.test.plist"
+    );
+}
+
+#[test]
+fn windows_run_entry_contains_quoted_program_and_background_arg() {
+    let command = render_windows_run_command(
+        "C:\\Program Files\\POP Harness\\pop-harness.exe",
+        &[BACKGROUND_ARG.to_string()],
+    );
+    assert_eq!(
+        command,
+        "\"C:\\Program Files\\POP Harness\\pop-harness.exe\" --background"
+    );
+    assert!(windows_run_entry_enabled_content(Some(&command)));
+    assert!(!windows_run_entry_enabled_content(Some("other.exe")));
+    assert!(!windows_run_entry_enabled_content(None));
+    assert_eq!(
+        windows_run_value_name("POP Harness", "pop-harness"),
+        "POP Harness"
+    );
+    assert_eq!(windows_run_value_name("", "pop-harness"), "pop-harness");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_login_item_writes_and_removes_launch_agent() {
+    let home = temp_home("mac-launch-agent");
+    let env = empty_env();
+    let executable = "/Applications/POP Harness.app/Contents/MacOS/pop-harness";
+    let mut deps = login_deps(BackgroundPlatform::Macos, true, &env);
+    deps.home_dir = home.to_str().expect("utf8 path");
+    deps.executable_path = executable;
+    deps.app_id = "io.example.macos.test";
+    let result = apply_login_item(&deps);
+    assert!(result.is_ok());
+    let plist = home
+        .join("Library")
+        .join("LaunchAgents")
+        .join("io.example.macos.test.plist");
+    assert!(plist.is_file());
+    let content = fs::read_to_string(&plist).expect("plist");
+    assert!(content.contains("<string>--background</string>"));
+    let query = LoginItemQueryDeps {
+        platform: BackgroundPlatform::Macos,
+        home_dir: deps.home_dir,
+        env: &env,
+        executable_path: executable,
+        executable_name: deps.executable_name,
+        product_name: deps.product_name,
+        app_id: deps.app_id,
+    };
+    assert!(login_item_enabled(&query));
+    deps.enabled = false;
+    let result = apply_login_item(&deps);
+    assert!(result.is_ok());
+    assert!(!plist.exists());
+    assert!(!login_item_enabled(&query));
+    let _ = fs::remove_dir_all(&home);
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn windows_login_item_writes_reads_and_removes_run_entry() {
+    let env = empty_env();
+    let executable = std::env::current_exe().expect("current exe");
+    let executable_text = executable.to_string_lossy().into_owned();
+    let product_name = format!("POP Harness UNI09 Test {}", std::process::id());
+    let cleanup = deps_with_cleanup(&product_name, &env, &executable_text);
+    let _ = apply_login_item(&cleanup);
+    let mut deps = deps_with_cleanup(&product_name, &env, &executable_text);
+    deps.enabled = true;
+    let result = apply_login_item(&deps);
+    assert!(result.is_ok());
+    let query = LoginItemQueryDeps {
+        platform: BackgroundPlatform::Windows,
+        home_dir: deps.home_dir,
+        env: &env,
+        executable_path: &executable_text,
+        executable_name: deps.executable_name,
+        product_name: &product_name,
+        app_id: deps.app_id,
+    };
+    assert!(login_item_enabled(&query));
+    {
+        use winreg::RegKey;
+        use winreg::enums::{HKEY_CURRENT_USER, KEY_READ};
+        let current_user = RegKey::predef(HKEY_CURRENT_USER);
+        let key = current_user
+            .open_subkey_with_flags(
+                poph_desktop_tauri_core::background::WINDOWS_RUN_KEY,
+                KEY_READ,
+            )
+            .expect("run key");
+        let value: String = key.get_value(&product_name).expect("run value");
+        assert!(value.contains("--background"));
+    }
+    deps.enabled = false;
+    let result = apply_login_item(&deps);
+    assert!(result.is_ok());
+    assert!(!login_item_enabled(&query));
+}
+
+#[cfg(target_os = "windows")]
+fn deps_with_cleanup<'a>(
+    product_name: &'a str,
+    env: &'a dyn Fn(&str) -> Option<String>,
+    executable_path: &'a str,
+) -> ApplyLoginItemDeps<'a> {
+    ApplyLoginItemDeps {
+        platform: BackgroundPlatform::Windows,
+        enabled: false,
+        home_dir: "/home/test",
+        env,
+        executable_path,
+        executable_name: "pop-harness",
+        product_name,
+        app_id: "io.example.test",
+        set_login_item_settings: None,
+        write_autostart_file: None,
+        remove_autostart_file: None,
+    }
 }
 
 #[test]
@@ -432,6 +610,18 @@ fn background_mode_presents_window_on_activate_and_second_instance() {
     assert!(!mode.is_backgrounded());
     mode.handle_second_instance();
     assert_eq!(state.present.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn background_mode_handles_dock_reopen_like_activate() {
+    let (state, mode) = mode_setup(Some(ServerKind::Local), true, true, true);
+    assert!(mode.close_interceptor());
+    assert!(mode.is_backgrounded());
+    mode.handle_dock_reopen();
+    assert_eq!(state.present.load(Ordering::SeqCst), 1);
+    assert_eq!(state.reopen.load(Ordering::SeqCst), 0);
+    assert!(!mode.is_backgrounded());
+    assert_eq!(state.tray.lock().expect("tray").as_slice(), &[true, true]);
 }
 
 #[test]

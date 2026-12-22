@@ -1,107 +1,19 @@
 use crate::background;
 use crate::shell_glue::AppState;
+use poph_desktop_tauri_core::local::paths::ServerPlatform;
+use poph_desktop_tauri_core::tray::{
+    DEFAULT_TRAY_LABELS, TRAY_ID, TrayAction, TrayActionHandler, action_for_menu_id,
+    dispatch_tray_action, resolve_tray_icon_path, tray_config, tray_menu_items, tray_tooltip,
+};
 use std::fs;
 use std::io::Cursor;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use tauri::image::Image;
 use tauri::menu::MenuBuilder;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
 
-pub const TRAY_ID: &str = "poph-tray";
-pub const MENU_OPEN_ID: &str = "tray-open";
-pub const MENU_LOCAL_SERVER_ID: &str = "tray-local-server";
-pub const MENU_QUIT_ID: &str = "tray-quit";
-pub const TRAY_ICON_FILENAME: &str = "tray.png";
-pub const TRAY_FALLBACK_ICON_FILENAME: &str = "icon.png";
 const BUNDLED_ICON: &[u8] = include_bytes!("../icons/32x32.png");
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum TrayAction {
-    Open,
-    LocalServer,
-    Quit,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct TrayMenuLabels {
-    pub open: &'static str,
-    pub local_server: &'static str,
-    pub quit: &'static str,
-}
-
-pub const DEFAULT_TRAY_LABELS: TrayMenuLabels = TrayMenuLabels {
-    open: "Open",
-    local_server: "Local server…",
-    quit: "Quit",
-};
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct TrayMenuItem {
-    pub id: &'static str,
-    pub label: &'static str,
-    pub action: TrayAction,
-}
-
-pub trait TrayActionHandler {
-    fn on_open(&self);
-    fn on_open_local_server(&self);
-    fn on_quit(&self);
-}
-
-pub fn tray_menu_items(labels: TrayMenuLabels) -> [TrayMenuItem; 3] {
-    [
-        TrayMenuItem {
-            id: MENU_OPEN_ID,
-            label: labels.open,
-            action: TrayAction::Open,
-        },
-        TrayMenuItem {
-            id: MENU_LOCAL_SERVER_ID,
-            label: labels.local_server,
-            action: TrayAction::LocalServer,
-        },
-        TrayMenuItem {
-            id: MENU_QUIT_ID,
-            label: labels.quit,
-            action: TrayAction::Quit,
-        },
-    ]
-}
-
-pub fn action_for_menu_id(id: &str) -> Option<TrayAction> {
-    tray_menu_items(DEFAULT_TRAY_LABELS)
-        .into_iter()
-        .find(|item| item.id == id)
-        .map(|item| item.action)
-}
-
-pub fn dispatch_tray_action(handler: &dyn TrayActionHandler, action: TrayAction) {
-    match action {
-        TrayAction::Open => handler.on_open(),
-        TrayAction::LocalServer => handler.on_open_local_server(),
-        TrayAction::Quit => handler.on_quit(),
-    }
-}
-
-pub fn resolve_tray_icon_path(
-    profile_dir: &Path,
-    exists: &dyn Fn(&Path) -> bool,
-) -> Option<PathBuf> {
-    let tray_path = profile_dir.join("icons").join(TRAY_ICON_FILENAME);
-    if exists(&tray_path) {
-        return Some(tray_path);
-    }
-    let fallback_path = profile_dir.join("icons").join(TRAY_FALLBACK_ICON_FILENAME);
-    if exists(&fallback_path) {
-        return Some(fallback_path);
-    }
-    let resource_path = profile_dir.join(TRAY_ICON_FILENAME);
-    if exists(&resource_path) {
-        return Some(resource_path);
-    }
-    None
-}
 
 fn convert_to_rgba(
     color_type: png::ColorType,
@@ -249,112 +161,23 @@ pub fn sync_tray(app_handle: &AppHandle, visible: bool) {
     let Ok(menu) = builder.build() else {
         return;
     };
-    let tooltip = state.shell.profile().product_name.clone();
-    let _ = TrayIconBuilder::with_id(TRAY_ID)
-        .icon(image)
+    let tooltip = tray_tooltip(&state.shell.profile().product_name);
+    let config = tray_config(ServerPlatform::current());
+    let builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip(tooltip)
         .menu(&menu)
-        .show_menu_on_left_click(true)
-        .build(app_handle);
+        .show_menu_on_left_click(config.show_menu_on_left_click);
+    let builder = if config.icon_as_template {
+        builder.icon_templated(image)
+    } else {
+        builder.icon(image)
+    };
+    let _ = builder.build(app_handle);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
-
-    struct FakeHandler {
-        calls: RefCell<Vec<&'static str>>,
-    }
-
-    impl FakeHandler {
-        fn new() -> Self {
-            Self {
-                calls: RefCell::new(Vec::new()),
-            }
-        }
-    }
-
-    impl TrayActionHandler for FakeHandler {
-        fn on_open(&self) {
-            self.calls.borrow_mut().push("open");
-        }
-
-        fn on_open_local_server(&self) {
-            self.calls.borrow_mut().push("local-server");
-        }
-
-        fn on_quit(&self) {
-            self.calls.borrow_mut().push("quit");
-        }
-    }
-
-    #[test]
-    fn tray_menu_model_matches_electron() {
-        let items = tray_menu_items(DEFAULT_TRAY_LABELS);
-        assert_eq!(
-            items.map(|item| (item.id, item.label, item.action)),
-            [
-                (MENU_OPEN_ID, "Open", TrayAction::Open),
-                (
-                    MENU_LOCAL_SERVER_ID,
-                    "Local server…",
-                    TrayAction::LocalServer
-                ),
-                (MENU_QUIT_ID, "Quit", TrayAction::Quit),
-            ]
-        );
-        assert_eq!(action_for_menu_id(MENU_OPEN_ID), Some(TrayAction::Open));
-        assert_eq!(
-            action_for_menu_id(MENU_LOCAL_SERVER_ID),
-            Some(TrayAction::LocalServer)
-        );
-        assert_eq!(action_for_menu_id(MENU_QUIT_ID), Some(TrayAction::Quit));
-        assert_eq!(action_for_menu_id("other"), None);
-    }
-
-    #[test]
-    fn tray_actions_dispatch_to_the_expected_handlers() {
-        let handler = FakeHandler::new();
-        dispatch_tray_action(&handler, TrayAction::Open);
-        dispatch_tray_action(&handler, TrayAction::LocalServer);
-        dispatch_tray_action(&handler, TrayAction::Quit);
-        assert_eq!(
-            handler.calls.borrow().as_slice(),
-            &["open", "local-server", "quit"]
-        );
-    }
-
-    #[test]
-    fn tray_icon_resolution_prefers_profile_icons_then_resource() {
-        let root = std::env::temp_dir().join(format!(
-            "poph-tauri-tray-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        ));
-        let icons = root.join("icons");
-        fs::create_dir_all(&icons).expect("icons dir");
-        let tray = icons.join(TRAY_ICON_FILENAME);
-        let fallback = icons.join(TRAY_FALLBACK_ICON_FILENAME);
-        let resource = root.join(TRAY_ICON_FILENAME);
-        let exists = |path: &Path| path.exists();
-        assert_eq!(resolve_tray_icon_path(&root, &exists), None);
-        fs::write(&fallback, b"icon").expect("fallback");
-        assert_eq!(
-            resolve_tray_icon_path(&root, &exists),
-            Some(fallback.clone())
-        );
-        fs::write(&tray, b"tray").expect("tray");
-        assert_eq!(resolve_tray_icon_path(&root, &exists), Some(tray.clone()));
-        fs::remove_file(&tray).expect("remove tray");
-        fs::remove_file(&fallback).expect("remove fallback");
-        fs::write(&resource, b"resource").expect("resource");
-        assert_eq!(resolve_tray_icon_path(&root, &exists), Some(resource));
-        let _ = fs::remove_dir_all(&root);
-    }
 
     #[test]
     fn bundled_icon_decodes_to_rgba_pixels() {

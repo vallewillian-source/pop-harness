@@ -1,16 +1,15 @@
-use std::fs::File;
-use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use poph_desktop_tauri_core::single_instance::{
+    AcquireOutcome, SingleInstanceGuard, acquire as acquire_instance,
+};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
 use tauri::AppHandle;
 
-pub const LOCK_FILE_NAME: &str = "instance.lock";
-pub const SOCKET_FILE_NAME: &str = "instance.sock";
-pub const PRESENT_MESSAGE: &str = "present\n";
+#[cfg(test)]
+pub use poph_desktop_tauri_core::single_instance::LOCK_FILE_NAME;
 
-static LOCK_FILES: Mutex<Vec<File>> = Mutex::new(Vec::new());
+static GUARDS: Mutex<Vec<SingleInstanceGuard>> = Mutex::new(Vec::new());
 static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 static PENDING_PRESENT: AtomicBool = AtomicBool::new(false);
 
@@ -22,95 +21,14 @@ pub fn take_pending_present() -> bool {
     PENDING_PRESENT.swap(false, Ordering::SeqCst)
 }
 
-#[cfg(unix)]
 pub fn acquire(user_data_dir: &Path) -> bool {
-    if crate::shell_glue::create_private_dir(user_data_dir).is_err() {
-        return true;
-    }
-    let lock_path = user_data_dir.join(LOCK_FILE_NAME);
-    let socket_path = user_data_dir.join(SOCKET_FILE_NAME);
-    if try_lock(&lock_path) {
-        start_listener(socket_path);
-        return true;
-    }
-    for _ in 0..5 {
-        if forward_present(&socket_path) {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-        if try_lock(&lock_path) {
-            start_listener(socket_path);
-            return true;
-        }
-    }
-    false
-}
-
-#[cfg(not(unix))]
-pub fn acquire(_user_data_dir: &Path) -> bool {
-    true
-}
-
-#[cfg(unix)]
-fn try_lock(lock_path: &Path) -> bool {
-    let Ok(file) = File::options()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(lock_path)
-    else {
-        return false;
-    };
-    match file.try_lock() {
-        Ok(()) => {
-            LOCK_FILES.lock().unwrap().push(file);
+    match acquire_instance(user_data_dir, handle_present_request) {
+        AcquireOutcome::Primary(guard) => {
+            GUARDS.lock().unwrap().push(guard);
             true
         }
-        Err(_) => false,
+        AcquireOutcome::Secondary => false,
     }
-}
-
-#[cfg(unix)]
-fn forward_present(socket_path: &Path) -> bool {
-    use std::os::unix::net::UnixStream;
-    let Ok(mut stream) = UnixStream::connect(socket_path) else {
-        return false;
-    };
-    stream
-        .set_read_timeout(Some(Duration::from_millis(500)))
-        .ok();
-    stream
-        .set_write_timeout(Some(Duration::from_millis(500)))
-        .ok();
-    stream.write_all(PRESENT_MESSAGE.as_bytes()).is_ok()
-}
-
-#[cfg(unix)]
-fn start_listener(socket_path: PathBuf) {
-    use std::os::unix::net::UnixListener;
-    let _ = std::fs::remove_file(&socket_path);
-    let Ok(listener) = UnixListener::bind(&socket_path) else {
-        return;
-    };
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else {
-                continue;
-            };
-            let mut buffer = [0_u8; 64];
-            let Ok(read) = stream.read(&mut buffer) else {
-                continue;
-            };
-            if is_present_message(&buffer[..read]) {
-                handle_present_request();
-            }
-        }
-    });
-}
-
-pub fn is_present_message(bytes: &[u8]) -> bool {
-    bytes == PRESENT_MESSAGE.as_bytes()
 }
 
 fn handle_present_request() {
@@ -128,6 +46,10 @@ pub fn present_main_window(app_handle: &AppHandle) {
         PENDING_PRESENT.store(true, Ordering::SeqCst);
         return;
     };
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app_handle.show();
+    }
     let _ = window.show();
     let _ = window.unminimize();
     let _ = window.set_focus();
@@ -137,6 +59,8 @@ pub fn present_main_window(app_handle: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use poph_desktop_tauri_core::single_instance::{PRESENT_MESSAGE, is_present_message};
+    use std::path::PathBuf;
     use std::sync::atomic::AtomicU64;
 
     static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -176,37 +100,5 @@ mod tests {
         assert!(!is_present_message(b"present"));
         assert!(!is_present_message(b"quit\n"));
         assert!(!is_present_message(b""));
-    }
-
-    #[test]
-    fn forward_reaches_listener_without_app_handle() {
-        #[cfg(unix)]
-        {
-            let dir = temp_dir("socket");
-            std::fs::create_dir_all(&dir).unwrap();
-            let socket_path = dir.join(SOCKET_FILE_NAME);
-            start_listener(socket_path.clone());
-            let deadline = std::time::Instant::now() + Duration::from_secs(5);
-            let mut sent = false;
-            while std::time::Instant::now() < deadline {
-                if forward_present(&socket_path) {
-                    sent = true;
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            assert!(sent);
-            let deadline = std::time::Instant::now() + Duration::from_secs(5);
-            let mut pending = false;
-            while std::time::Instant::now() < deadline {
-                if take_pending_present() {
-                    pending = true;
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            assert!(pending);
-            let _ = std::fs::remove_dir_all(&dir);
-        }
     }
 }
