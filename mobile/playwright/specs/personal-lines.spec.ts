@@ -273,7 +273,8 @@ test("[PLM-03] the old inbox link redirects to the internal line route, Details 
         .toBe(`/orgs/${org.id}/internal/line/${conversation.id}`);
     await expect(page.getByTestId("conversation-screen")).toBeVisible({ timeout: LOAD_TIMEOUT });
     await expect(page.getByText(text)).toBeVisible({ timeout: LOAD_TIMEOUT });
-    await expect(page.getByTestId("tab-internal")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("org-header")).toHaveCount(0);
+    await expect(page.getByTestId("shell-tabbar")).toHaveCount(0);
 
     await page.getByTestId("conversation-details-link").click();
     await expect(page).toHaveURL(
@@ -283,7 +284,8 @@ test("[PLM-03] the old inbox link redirects to the internal line route, Details 
     await expect(page.getByTestId("conversation-details-placeholder")).toBeVisible({
         timeout: LOAD_TIMEOUT,
     });
-    await expect(page.getByTestId("tab-internal")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("org-header")).toHaveCount(0);
+    await expect(page.getByTestId("shell-tabbar")).toHaveCount(0);
 
     await page.getByTestId("conversation-details-placeholder-back").click();
     await expect(page).toHaveURL(
@@ -294,6 +296,8 @@ test("[PLM-03] the old inbox link redirects to the internal line route, Details 
 
     await page.getByTestId("conversation-header-back").click();
     await expect(page).toHaveURL(new RegExp(`/orgs/${org.id}/internal$`));
+    await expect(page.getByTestId("shell-tabbar")).toBeVisible();
+    await expect(page.getByTestId("tab-internal")).toHaveAttribute("aria-selected", "true");
 });
 
 test("[PLM-04a] another operator does not see the personal conversation and is denied on the link", async ({

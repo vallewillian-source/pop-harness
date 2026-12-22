@@ -415,6 +415,15 @@ test("[BOT-07] asks the bot from a conversation with the conversation context", 
     await expect(page.getByTestId("conversation-screen")).toBeVisible({
         timeout: LOAD_TIMEOUT,
     });
+    await expect(page.getByTestId("conversation-ask-bot")).toHaveCount(0);
+    await page.getByTestId("conversation-details-link").click();
+    await expect(page).toHaveURL(
+        new RegExp(`/orgs/${org.id}/inbox/${conversationId}/details$`),
+        { timeout: LOAD_TIMEOUT },
+    );
+    await expect(page.getByTestId("conversation-details-placeholder")).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
     const ask = page.getByTestId("conversation-ask-bot");
     await expect(ask).toBeVisible({ timeout: LOAD_TIMEOUT });
     await expect(ask).toHaveAttribute("aria-label", `Ask ${t("assistant.headerTitle")}`);

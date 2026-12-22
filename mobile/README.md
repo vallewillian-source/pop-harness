@@ -75,7 +75,7 @@ insets are never added twice:
 
 | Surface | Top | Sides | Bottom |
 | --- | --- | --- | --- |
-| Org screens (inside the shell) | `OrgShell` header | `OrgShell` | tab bar |
+| Org screens (inside the shell) | `OrgShell` top container (connection bar, then header when shown) | `OrgShell` | tab bar, except on conversation routes where the screen owns the bottom inset |
 | Login, signup and password recovery | `AuthLayout` | `AuthLayout` | `AuthLayout` |
 | Org picker and other out-of-shell screens | `Screen` | `Screen` | `Screen` |
 | Sheets | `Sheet` | `Sheet` | `Sheet` |
@@ -222,6 +222,86 @@ bash mobile/scripts/e2e.sh --spec playwright/specs/personal-lines.spec.ts
 PLM-07 captures the mixed list and conversation in pt-BR and en-US at
 390×844 and 320×640; set `WPM04_CAPTURE_DIR` to write the PNG files
 there instead of the run output directory.
+
+### Conversation refinements
+
+Conversation routes (`/orgs/:org/inbox/:id`, `/orgs/:org/internal/line/:id`,
+their `details` routes, team threads `/orgs/:org/internal/:id` and POP Bot
+threads `/orgs/:org/bot/:threadId`) are full-screen: `OrgShell` hides the
+main header and the bottom tab bar there (`isConversationPath` in
+`src/shell/routes.ts`), and the conversation header touches the status-bar
+inset instead. Inbox, Interno, new conversation, POP Bot history and Account
+keep the main header and tab bar. Screens inside the shell receive the
+remaining insets from `OrgShell`; on conversation routes the screen owns the
+bottom inset.
+
+**Connection bar.** `src/shell/ConnectionBar.tsx` renders a single 32 dp bar
+in `OrgShell`, between the status inset and the header, on every org screen.
+The timing rules live in `src/shell/useConnectionBar.ts`: the bar appears
+only after 1.2 s disconnected (first connection or reconnecting), stays at
+least 800 ms once shown, gains a "Try now" action after 10 s reconnecting,
+and a failed stream shows "No connection" with a "Reconnect" action
+immediately at 44 dp. Tapping the bar with an action reconnects the shared
+org events stream. There is no per-screen notice: the main header simply
+drops its "Live" label while disconnected. The bar animates its height over
+180 ms, or switches instantly when reduced motion is on, and announces each
+state change once to accessibility.
+
+**Search fields.** Atendimentos, Interno and new internal conversation put
+the search field above the department/filter controls and tabs, with
+`hideLabel` on `TextField` (`src/ui/TextField.tsx`): no visible label, but
+the accessible name stays the field label, so assistive technology still
+announces it.
+
+**Message bar.** `src/features/messaging/MessageBar.tsx` is the shared
+composer for customer, personal, team and POP Bot conversations. At rest it
+is 56 dp tall (44 dp emoji button, field and send button); on focus a
+context line appears and the field grows with the text up to six lines
+before scrolling inside. Send carries a full accessible name ("Send",
+"Send and take over", "Send and reopen", or "Stop" on POP Bot while it
+answers). Enter breaks the line except on the team screen with a physical
+keyboard, where Enter sends. Read-only states render a one-line notice
+instead of a field. `ConversationComposer`, the internal composer and the
+bot composer only supply state, notices and callbacks.
+
+**Emoji sheet.** The bar's emoji button opens `EmojiSheet`
+(`src/features/messaging/emoji/`), a bottom modal that lazily loads the
+Console emoji dataset on first open. Tapping an emoji inserts it at the
+saved cursor position (replacing any selection) and keeps the sheet open;
+closing returns focus and cursor to the field. A delete button removes one
+whole emoji backward, search filters by name/tag/shortcode in the active
+locale, and recents (up to 32, stored on the device) lead the grid. Loading,
+error-with-retry and no-results states are part of the sheet.
+
+**Control strip.** Under the conversation header, the strip
+(`src/features/conversation/control/ConversationControlStrip.tsx`) is a
+36 dp, full-width row (up to 52 dp at enlarged font sizes): state dot, one
+line of text and the takeover/hand-back action. Tapping the text opens the
+full detail sheet with the same action; hand-back closes that sheet first
+and then asks for confirmation, because two modals cannot stack on Android.
+
+**Image bubble and viewer.** The bubble honours its 84% column limit for
+every message (`maxWidth: 100%`, `minWidth: 0`, author and file names
+ellipsize), so long file names never push past the edge at 320-412 dp
+widths. Images render at their natural aspect ratio between 120 and 320 dp
+high and 240 dp wide. Tapping one opens the full-screen viewer
+(`src/features/conversation/attachments/ImageViewer.tsx`) on the dark
+palette in both themes, with file name, size and a download action on web.
+Pinch (1x-5x), double-tap (1x/2.5x), drag-to-pan while zoomed and
+drag-down-to-close at 1x work on Android; on web the wheel and double-click
+zoom, Esc or the close button returns to the conversation with focus back
+on the image. There is no separate route, so browser back leaves the
+conversation instead of closing the viewer.
+
+Proof: `playwright/specs/conversation-refinements.spec.ts` (RCM-01 to
+RCM-05) runs against the isolated harness in both themes, without real
+sends, and the existing specs cover the shared flows:
+
+```sh
+bash mobile/scripts/build-e2e-binary.sh
+bash mobile/scripts/e2e.sh --spec playwright/specs/conversation-refinements.spec.ts
+bash mobile/scripts/e2e.sh --workers 2 --out <evidence-dir>
+```
 
 Isolation rules, inherited from the Console harness and its guards:
 output never goes under `~/.cache/poph-local-stack`, and the runner
