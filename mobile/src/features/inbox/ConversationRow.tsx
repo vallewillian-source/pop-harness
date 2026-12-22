@@ -31,6 +31,7 @@ export type ConversationRowProps = {
     now: number;
     viaNumber?: string;
     people?: readonly OrgPerson[];
+    memberLabel?: string;
     onPress?: (conversation: InboxConversation) => void;
 };
 
@@ -95,6 +96,7 @@ export function ConversationRow({
     now,
     viaNumber,
     people = [],
+    memberLabel: memberLabelOverride,
     onPress,
 }: ConversationRowProps) {
     const { translate: t } = useI18n();
@@ -120,7 +122,8 @@ export function ConversationRow({
     const noAssistant = conversation.agent_id === null;
     const memberOwner = memberLineOwner(conversation, people);
     const memberLabel =
-        memberOwner === null ? null : t("inbox.memberWhatsapp", { name: memberOwner.name });
+        memberLabelOverride ??
+        (memberOwner === null ? null : t("inbox.memberWhatsapp", { name: memberOwner.name }));
     const noAssistantLabel = memberLabel ?? t("inbox.noAssistant");
     const preview = previewAuthor(conversation, actorName, t, noAssistantLabel);
     const agentName = noAssistant

@@ -349,6 +349,22 @@ describe("timestamps and labels", () => {
         expect(
             previewAuthor(
                 conversation({
+                    id: "c_device",
+                    last_message: {
+                        text: "Sent from phone",
+                        at: NOW,
+                        origin: "device",
+                        author_name: "Marina Souza",
+                    },
+                }),
+                "Marina Souza",
+                translate,
+                "No assistant",
+            ),
+        ).toEqual({ author: "conversation.authorDevice", text: "Sent from phone" });
+        expect(
+            previewAuthor(
+                conversation({
                     id: "c2",
                     last_message: { text: "Help", at: NOW, origin: "agent", author_name: "Bia" },
                 }),

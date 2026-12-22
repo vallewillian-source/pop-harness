@@ -10,11 +10,6 @@ const mockOrgEvents = {
 jest.mock("@console/platform", () => ({
     platform: () => ({
         storage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
-        sessionStorage: {
-            getItem: () => null,
-            setItem: () => undefined,
-            removeItem: () => undefined,
-        },
         appFocus: {
             subscribe: (listener: () => void) => {
                 mockFocusListeners.add(listener);
