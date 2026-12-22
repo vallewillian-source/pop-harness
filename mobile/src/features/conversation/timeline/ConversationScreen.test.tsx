@@ -36,6 +36,9 @@ jest.mock(
 import "../../../markdown/testEsm";
 import "../../../ui/testMocks";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
+import { clearAgentAvatarCache } from "@console/api/agentAvatars";
+import { clearAvatarCache } from "@console/api/avatars";
 import type { OrgEvent } from "@console/api/events";
 import type { InboxConversation } from "@console/api/inbox";
 import type { ConversationMessage } from "@console/api/conversation";
@@ -43,7 +46,7 @@ import { setRefreshHandler, setToken, whenExpired } from "@console/api/client";
 import { FakeServer } from "@console/testing/server";
 import { vi } from "vitest";
 import { I18nProvider, setLocale } from "../../../i18n";
-import { ThemeProvider } from "../../../theme";
+import { ThemeProvider, darkTokens } from "../../../theme";
 import ConversationScreen, { ComposerSlot } from "../../../../app/orgs/[orgId]/inbox/[conversationId]/index";
 
 const mockPush = jest.fn();
@@ -192,6 +195,11 @@ function installServer() {
             status: 200,
             body: currentConversation,
         })
+        .respond("GET", "/avatar", {
+            status: 200,
+            text: "image-bytes",
+            headers: { "content-type": "image/png", "cache-control": "private, max-age=60" },
+        })
         .install();
 }
 
@@ -205,11 +213,31 @@ function element() {
     );
 }
 
+const createObjectURL = jest.fn();
+const revokeObjectURL = jest.fn();
+let objectUrlSequence = 0;
+
 beforeEach(() => {
     setLocale("en-US");
     setToken(null);
     setRefreshHandler(null);
     whenExpired(null);
+    objectUrlSequence = 0;
+    createObjectURL.mockReset();
+    createObjectURL.mockImplementation(() => `blob:avatar-${++objectUrlSequence}`);
+    revokeObjectURL.mockReset();
+    Object.defineProperty(URL, "createObjectURL", {
+        configurable: true,
+        writable: true,
+        value: createObjectURL,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+        configurable: true,
+        writable: true,
+        value: revokeObjectURL,
+    });
+    clearAvatarCache();
+    clearAgentAvatarCache();
     mockPush.mockReset();
     mockBack.mockReset();
     mockReplace.mockReset();
@@ -233,6 +261,8 @@ beforeEach(() => {
 
 afterEach(() => {
     vi.unstubAllGlobals();
+    clearAvatarCache();
+    clearAgentAvatarCache();
     setToken(null);
     setRefreshHandler(null);
     whenExpired(null);
@@ -372,6 +402,92 @@ describe("ConversationScreen", () => {
         );
         expect(screen.getByText("You do not have access to this department")).toBeTruthy();
         expect(screen.getByTestId("conversation-error-action")).toBeTruthy();
+        await view.unmount();
+    });
+
+    it("threads the assistant photo version through the bubble, typing bubble, control strip and avatar update events", async () => {
+        currentConversation = conversation({
+            agent_id: "agent_1",
+            agent_name: "Bia",
+            status: "open",
+            agent_avatar_version: "ver_1",
+            agent_avatar_border_color: "emerald",
+        });
+        currentMessages = [
+            message({
+                id: "msg_agent",
+                direction: "out",
+                role: "assistant",
+                origin: "agent",
+                author_name: "Bia",
+                text: "Assistant answer",
+                turn_id: "turn_1",
+            }),
+            message({ id: "msg_1", text: "First customer message" }),
+        ];
+        const server = installServer();
+        const view = await render(element());
+
+        const bubble = await screen.findByTestId(
+            "conversation-message-avatar-msg_agent-image",
+        );
+        expect(bubble.props.source).toEqual({ uri: "blob:avatar-1" });
+        expect(
+            StyleSheet.flatten(
+                screen.getByTestId("conversation-message-avatar-msg_agent").props.style,
+            ).borderColor,
+        ).toBe(darkTokens.pophAgentRingEmerald);
+        const strip = await screen.findByTestId("conversation-control-avatar-image");
+        expect(strip.props.source).toEqual({ uri: "blob:avatar-1" });
+        expect(server.callsFor("GET", "/agents/agent_1/avatar")).toHaveLength(1);
+
+        mockEvents.current = [
+            {
+                id: 1,
+                kind: "turn.started",
+                conversationId: "conv_1",
+                data: { conversation_id: "conv_1", payload: { turn_id: "turn_9" } },
+            },
+        ];
+        await view.rerender(element());
+        const streaming = await screen.findByTestId("conversation-streaming-avatar-image");
+        expect(streaming.props.source).toEqual({ uri: "blob:avatar-1" });
+
+        mockEvents.current = [
+            ...mockEvents.current,
+            {
+                id: 2,
+                kind: "agent.avatar",
+                conversationId: null,
+                data: {
+                    agent_id: "agent_1",
+                    avatar_version: "ver_2",
+                    avatar_border_color: "amber",
+                },
+            },
+        ];
+        await view.rerender(element());
+        await waitFor(() => {
+            expect(
+                screen.getByTestId("conversation-message-avatar-msg_agent-image").props.source,
+            ).toEqual({ uri: "blob:avatar-2" });
+        });
+        expect(
+            screen.getByTestId("conversation-streaming-avatar-image").props.source,
+        ).toEqual({ uri: "blob:avatar-2" });
+        expect(
+            screen.getByTestId("conversation-control-avatar-image").props.source,
+        ).toEqual({ uri: "blob:avatar-2" });
+        expect(
+            StyleSheet.flatten(
+                screen.getByTestId("conversation-message-avatar-msg_agent").props.style,
+            ).borderColor,
+        ).toBe(darkTokens.pophAgentRingAmber);
+        expect(
+            server
+                .callsFor("GET", "/agents/agent_1/avatar")
+                .some((call) => call.url.includes("v=ver_2")),
+        ).toBe(true);
         await view.unmount();
     });
 

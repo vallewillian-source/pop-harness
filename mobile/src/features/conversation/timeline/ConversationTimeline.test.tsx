@@ -4,12 +4,53 @@ jest.mock("@console/platform", () =>
 
 import "../../../markdown/testEsm";
 import "../../../ui/testMocks";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
+import { clearAgentAvatarCache } from "@console/api/agentAvatars";
+import { setToken } from "@console/api/client";
+import { clearAvatarCache } from "@console/api/avatars";
 import type { ConversationMessage } from "@console/api/conversation";
 import { I18nProvider, setLocale } from "../../../i18n";
-import { ThemeProvider } from "../../../theme";
+import { ThemeProvider, darkTokens } from "../../../theme";
 import { ConversationTimeline, type ConversationTimelineProps } from "./ConversationTimeline";
 import { buildTimelineRows, dayLabelFor } from "./timelineRows";
+
+const createObjectURL = jest.fn();
+const revokeObjectURL = jest.fn();
+let objectUrlSequence = 0;
+
+type AvatarResponse = {
+    status: number;
+    bytes?: string;
+};
+
+function stubAvatarFetch(
+    respond: (url: string) => AvatarResponse = () => ({ status: 200, bytes: "image-bytes" }),
+) {
+    const calls: string[] = [];
+    const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
+        const url =
+            typeof input === "string"
+                ? input
+                : input instanceof URL
+                  ? input.toString()
+                  : input.url;
+        calls.push(url);
+        const result = respond(url);
+        return {
+            status: result.status,
+            ok: result.status >= 200 && result.status < 300,
+            headers: new Headers({
+                "content-type": "image/png",
+                "cache-control": "private, max-age=60",
+            }),
+            blob: async () => new Blob([result.bytes ?? ""]),
+            text: async () => result.bytes ?? "",
+        } as unknown as Response;
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    return { calls, fetchMock };
+}
 
 function message(overrides: Partial<ConversationMessage> = {}): ConversationMessage {
     return {
@@ -29,7 +70,7 @@ function message(overrides: Partial<ConversationMessage> = {}): ConversationMess
     };
 }
 
-async function renderTimeline(overrides: Partial<ConversationTimelineProps> = {}) {
+function timelineElement(overrides: Partial<ConversationTimelineProps> = {}) {
     const props: ConversationTimelineProps = {
         orgId: "org_1",
         conversationId: "conv_1",
@@ -44,22 +85,73 @@ async function renderTimeline(overrides: Partial<ConversationTimelineProps> = {}
         unreadMarker: null,
         viewerId: "user:me",
         channel: "whatsapp",
-        agentAvatar: { agentId: "agent_1", borderColor: null },
+        agentAvatar: { agentId: "agent_1", avatarVersion: null, borderColor: null },
         streaming: null,
         names: { client: "Ana Paula", agent: "Bia", actor: "Marina Souza" },
         ...overrides,
     };
-    return render(
+    return (
         <ThemeProvider>
             <I18nProvider>
                 <ConversationTimeline {...props} />
             </I18nProvider>
-        </ThemeProvider>,
+        </ThemeProvider>
     );
+}
+
+async function renderTimeline(overrides: Partial<ConversationTimelineProps> = {}) {
+    return render(timelineElement(overrides));
+}
+
+function agentMessage(overrides: Partial<ConversationMessage> = {}): ConversationMessage {
+    return message({
+        id: "msg_agent",
+        direction: "out",
+        role: "assistant",
+        origin: "agent",
+        author_name: "Bia",
+        text: "Assistant reply",
+        ...overrides,
+    });
+}
+
+function humanMessage(overrides: Partial<ConversationMessage> = {}): ConversationMessage {
+    return message({
+        id: "msg_human",
+        direction: "out",
+        role: "assistant",
+        origin: "human",
+        author_name: "Marina Souza",
+        text: "Human reply",
+        ...overrides,
+    });
 }
 
 beforeEach(() => {
     setLocale("en-US");
+    objectUrlSequence = 0;
+    createObjectURL.mockReset();
+    createObjectURL.mockImplementation(() => `blob:avatar-${++objectUrlSequence}`);
+    revokeObjectURL.mockReset();
+    Object.defineProperty(URL, "createObjectURL", {
+        configurable: true,
+        writable: true,
+        value: createObjectURL,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+        configurable: true,
+        writable: true,
+        value: revokeObjectURL,
+    });
+    clearAvatarCache();
+    clearAgentAvatarCache();
+    setToken("poph_test_token");
+});
+
+afterEach(() => {
+    clearAvatarCache();
+    clearAgentAvatarCache();
+    setToken(null);
 });
 
 describe("buildTimelineRows", () => {
@@ -253,5 +345,165 @@ describe("ConversationTimeline", () => {
         expect(screen.getByText("❤️ 2")).toBeTruthy();
         expect(screen.getByText("3 reactions")).toBeTruthy();
         expect(screen.queryByText("React")).toBeNull();
+    });
+});
+
+describe("assistant avatars in the timeline", () => {
+    it("shows the assistant photo version with the chosen ring on agent bubbles", async () => {
+        const fetchStub = stubAvatarFetch();
+        await renderTimeline({
+            agentAvatar: { agentId: "agent_1", avatarVersion: "ver_1", borderColor: "emerald" },
+            messages: [agentMessage()],
+        });
+
+        const image = await screen.findByTestId("conversation-message-avatar-msg_agent-image");
+        expect(image.props.source).toEqual({ uri: "blob:avatar-1" });
+        const avatar = screen.getByTestId("conversation-message-avatar-msg_agent");
+        expect(StyleSheet.flatten(avatar.props.style).borderColor).toBe(
+            darkTokens.pophAgentRingEmerald,
+        );
+        expect(fetchStub.calls).toHaveLength(1);
+        expect(fetchStub.calls[0]).toContain("/admin/v1/orgs/org_1/agents/agent_1/avatar");
+        expect(fetchStub.calls[0]).toContain("v=ver_1");
+    });
+
+    it("keeps initials and a valid ring when the assistant has no photo or an unknown ring colour", async () => {
+        const fetchStub = stubAvatarFetch();
+        await renderTimeline({
+            agentAvatar: { agentId: "agent_1", avatarVersion: null, borderColor: "purple" },
+            messages: [agentMessage()],
+        });
+
+        const avatar = screen.getByTestId("conversation-message-avatar-msg_agent");
+        const style = StyleSheet.flatten(avatar.props.style);
+        expect(style.borderColor).toBe(darkTokens.pophAgentRingBlue);
+        expect(style.borderColor).toMatch(/^#[0-9a-f]{6}$/i);
+        expect(screen.queryByTestId("conversation-message-avatar-msg_agent-image")).toBeNull();
+        expect(screen.getByText("B")).toBeTruthy();
+        await waitFor(() => expect(fetchStub.calls).toHaveLength(0));
+    });
+
+    it("falls back to initials when the assistant photo request fails", async () => {
+        const fetchStub = stubAvatarFetch(() => ({ status: 500, bytes: "boom" }));
+        await renderTimeline({
+            agentAvatar: { agentId: "agent_1", avatarVersion: "ver_1", borderColor: "teal" },
+            messages: [agentMessage()],
+        });
+
+        await waitFor(() => expect(fetchStub.calls).toHaveLength(1));
+        expect(screen.queryByTestId("conversation-message-avatar-msg_agent-image")).toBeNull();
+        expect(screen.getByText("B")).toBeTruthy();
+    });
+
+    it("loads the new assistant photo when the version changes", async () => {
+        const fetchStub = stubAvatarFetch();
+        const view = await renderTimeline({
+            agentAvatar: { agentId: "agent_1", avatarVersion: "ver_1", borderColor: "teal" },
+            messages: [agentMessage()],
+        });
+        const first = await screen.findByTestId("conversation-message-avatar-msg_agent-image");
+        expect(first.props.source).toEqual({ uri: "blob:avatar-1" });
+
+        await view.rerender(
+            timelineElement({
+                agentAvatar: { agentId: "agent_1", avatarVersion: "ver_2", borderColor: "teal" },
+                messages: [agentMessage()],
+            }),
+        );
+        await waitFor(() => {
+            const image = screen.getByTestId("conversation-message-avatar-msg_agent-image");
+            expect(image.props.source).toEqual({ uri: "blob:avatar-2" });
+        });
+        expect(fetchStub.calls).toHaveLength(2);
+        expect(fetchStub.calls[1]).toContain("v=ver_2");
+    });
+
+    it("keeps member initials without requesting the assistant photo on human messages", async () => {
+        const fetchStub = stubAvatarFetch();
+        await renderTimeline({
+            agentAvatar: { agentId: "agent_1", avatarVersion: "ver_1", borderColor: "teal" },
+            messages: [humanMessage()],
+        });
+
+        const avatar = screen.getByTestId("conversation-message-avatar-msg_human");
+        expect(StyleSheet.flatten(avatar.props.style).borderColor).toBe(
+            darkTokens.popIdentityMembers,
+        );
+        expect(screen.queryByTestId("conversation-message-avatar-msg_human-image")).toBeNull();
+        expect(screen.getByText("MS")).toBeTruthy();
+        await waitFor(() => expect(fetchStub.calls).toHaveLength(0));
+    });
+
+    it("shows the assistant photo with the chosen ring on the typing bubble", async () => {
+        const fetchStub = stubAvatarFetch();
+        await renderTimeline({
+            agentAvatar: { agentId: "agent_1", avatarVersion: "ver_1", borderColor: "amber" },
+            messages: [message({ id: "msg_1" })],
+            streaming: { agentName: "Bia", tools: [] },
+        });
+
+        const image = await screen.findByTestId("conversation-streaming-avatar-image");
+        expect(image.props.source).toEqual({ uri: "blob:avatar-1" });
+        const avatar = screen.getByTestId("conversation-streaming-avatar");
+        expect(StyleSheet.flatten(avatar.props.style).borderColor).toBe(
+            darkTokens.pophAgentRingAmber,
+        );
+        expect(fetchStub.calls).toHaveLength(1);
+        expect(fetchStub.calls[0]).toContain("v=ver_1");
+    });
+
+    it("keeps initials and the default ring on the typing bubble without a photo or with a failed request", async () => {
+        const fetchStub = stubAvatarFetch(() => ({ status: 500, bytes: "boom" }));
+        const first = await renderTimeline({
+            agentAvatar: { agentId: "agent_1", avatarVersion: null, borderColor: null },
+            messages: [message({ id: "msg_1" })],
+            streaming: { agentName: "Bia", tools: [] },
+        });
+        expect(screen.queryByTestId("conversation-streaming-avatar-image")).toBeNull();
+        expect(screen.getByText("B")).toBeTruthy();
+        expect(
+            StyleSheet.flatten(screen.getByTestId("conversation-streaming-avatar").props.style)
+                .borderColor,
+        ).toBe(darkTokens.pophAgentRingBlue);
+        await waitFor(() => expect(fetchStub.calls).toHaveLength(0));
+        await first.unmount();
+
+        await renderTimeline({
+            agentAvatar: { agentId: "agent_1", avatarVersion: "ver_1", borderColor: "rose" },
+            messages: [message({ id: "msg_1" })],
+            streaming: { agentName: "Bia", tools: [] },
+        });
+        await waitFor(() => expect(fetchStub.calls).toHaveLength(1));
+        expect(screen.queryByTestId("conversation-streaming-avatar-image")).toBeNull();
+        expect(screen.getByText("B")).toBeTruthy();
+        expect(
+            StyleSheet.flatten(screen.getByTestId("conversation-streaming-avatar").props.style)
+                .borderColor,
+        ).toBe(darkTokens.pophAgentRingRose);
+    });
+
+    it("loads the new assistant photo on the typing bubble when the version changes", async () => {
+        const fetchStub = stubAvatarFetch();
+        const view = await renderTimeline({
+            agentAvatar: { agentId: "agent_1", avatarVersion: "ver_1", borderColor: "teal" },
+            messages: [message({ id: "msg_1" })],
+            streaming: { agentName: "Bia", tools: [] },
+        });
+        const first = await screen.findByTestId("conversation-streaming-avatar-image");
+        expect(first.props.source).toEqual({ uri: "blob:avatar-1" });
+
+        await view.rerender(
+            timelineElement({
+                agentAvatar: { agentId: "agent_1", avatarVersion: "ver_2", borderColor: "teal" },
+                messages: [message({ id: "msg_1" })],
+                streaming: { agentName: "Bia", tools: [] },
+            }),
+        );
+        await waitFor(() => {
+            const image = screen.getByTestId("conversation-streaming-avatar-image");
+            expect(image.props.source).toEqual({ uri: "blob:avatar-2" });
+        });
+        expect(fetchStub.calls).toHaveLength(2);
+        expect(fetchStub.calls[1]).toContain("v=ver_2");
     });
 });

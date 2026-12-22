@@ -36,6 +36,7 @@ export type ConversationTimelineProps = {
     avatarVersions?: MessageAvatarVersions;
     agentAvatar?: {
         agentId: string | null;
+        avatarVersion: string | null;
         borderColor: string | null;
     };
     streaming: { agentName: string; tools: string[] } | null;
@@ -218,9 +219,12 @@ export function ConversationTimeline({
                 if (item.kind === "streaming") {
                     return streaming === null ? null : (
                         <StreamingMessageRow
+                            orgId={orgId}
                             agentName={streaming.agentName}
                             tools={streaming.tools}
                             agentId={agentAvatar?.agentId}
+                            agentAvatarVersion={agentAvatar?.avatarVersion}
+                            agentAvatarBorderColor={agentAvatar?.borderColor}
                             locale={locale}
                         />
                     );
@@ -236,6 +240,7 @@ export function ConversationTimeline({
                         channel={channel}
                         avatarVersions={avatarVersions}
                         agentId={agentAvatar?.agentId}
+                        agentAvatarVersion={agentAvatar?.avatarVersion}
                         agentAvatarBorderColor={agentAvatar?.borderColor ?? null}
                         locale={locale}
                     />

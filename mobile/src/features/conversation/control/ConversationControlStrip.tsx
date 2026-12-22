@@ -1,8 +1,10 @@
 import { View } from "react-native";
+import { useAgentAvatarSource } from "@console/api/agentAvatars";
 import type { ConversationAbilities } from "@console/components/inbox/conversationData";
 import { useI18n } from "../../../i18n";
 import { IconUser } from "../../../icons";
 import { radii, spacing, useTheme, type ThemeTokens } from "../../../theme";
+import { agentRingColor } from "../../../theme/agentRing";
 import { AppText, Avatar, Button, Surface, Tag, type TagTone } from "../../../ui";
 
 export type ConversationOwner = "human" | "ai" | "queue" | "closed";
@@ -16,7 +18,10 @@ export type ConversationControlStripProps = {
     busy: boolean;
     onTakeover: () => void;
     onHandback: () => void;
+    orgId?: string;
     agentId?: string | null;
+    agentAvatarVersion?: string | null;
+    agentAvatarBorderColor?: string | null;
     memberLabel?: string | null;
     testID?: string;
 };
@@ -66,13 +71,28 @@ export function ConversationControlStrip({
     busy,
     onTakeover,
     onHandback,
+    orgId = "",
     agentId = null,
+    agentAvatarVersion = null,
+    agentAvatarBorderColor = null,
     memberLabel = null,
     testID = "conversation-control-strip",
 }: ConversationControlStripProps) {
     const { translate } = useI18n();
     const { tokens } = useTheme();
     const noAssistant = agentId === null;
+    const agentOwner = owner === "ai" || owner === "queue";
+    const showAgentPhoto = agentOwner && !noAssistant;
+    const agentAvatarUrl = useAgentAvatarSource(
+        orgId,
+        showAgentPhoto ? agentId : "",
+        showAgentPhoto ? agentAvatarVersion : null,
+    );
+    const ringColor = agentOwner
+        ? agentRingColor(tokens, agentAvatarBorderColor)
+        : owner === "human"
+          ? tokens.popIdentityMembers
+          : undefined;
     const noAssistantLabel = memberLabel ?? translate("inbox.noAssistant");
     const agent =
         noAssistant
@@ -209,6 +229,12 @@ export function ConversationControlStrip({
                 <Avatar
                     testID="conversation-control-avatar"
                     name={visual.avatarName}
+                    imageSource={
+                        showAgentPhoto && agentAvatarUrl !== null
+                            ? { uri: agentAvatarUrl }
+                            : null
+                    }
+                    ringColor={ringColor}
                     size={28}
                 />
             ) : null}

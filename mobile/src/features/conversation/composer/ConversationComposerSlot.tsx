@@ -299,7 +299,10 @@ export function ConversationComposerSlot({
                 departmentName={departmentName}
                 abilities={abilities}
                 busy={pendingAction !== null}
+                orgId={orgId}
                 agentId={conversation.agent_id}
+                agentAvatarVersion={conversation.agent_avatar_version ?? null}
+                agentAvatarBorderColor={conversation.agent_avatar_border_color ?? null}
                 onTakeover={() => void takeover()}
                 onHandback={openHandback}
             />

@@ -1,4 +1,7 @@
 import { deflateSync } from "node:zlib";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import { expect, test, uniquePart } from "../fixtures/app";
 import { installAuthRoutes } from "../fixtures/app";
@@ -18,6 +21,79 @@ import {
 
 const LOAD_TIMEOUT = 30_000;
 const LIVE_TIMEOUT = 30_000;
+
+const AGENT_AVATAR_BYTES = readFileSync(
+    join(
+        dirname(fileURLToPath(import.meta.url)),
+        "..",
+        "..",
+        "..",
+        "console",
+        "playwright",
+        "assets",
+        "tiny.png",
+    ),
+);
+
+const RING_EMERALD = { dark: "#34d399", light: "#15803d" } as const;
+
+function rgbOf(hex: string): string {
+    const value = hex.replace("#", "");
+    const r = Number.parseInt(value.slice(0, 2), 16);
+    const g = Number.parseInt(value.slice(2, 4), 16);
+    const b = Number.parseInt(value.slice(4, 6), 16);
+    return `rgb(${r}, ${g}, ${b})`;
+}
+
+async function agentVersion(
+    baseUrl: string,
+    orgId: string,
+    agentId: string,
+    token: string,
+): Promise<number> {
+    const response = await fetch(
+        `${baseUrl}/admin/v1/orgs/${encodeURIComponent(orgId)}/agents/${encodeURIComponent(agentId)}`,
+        {
+            headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+            signal: AbortSignal.timeout(60_000),
+        },
+    );
+    const text = await response.text();
+    if (response.status !== 200) {
+        throw new Error(`agent lookup answered HTTP ${response.status}: ${text}`);
+    }
+    const body = JSON.parse(text) as { version?: unknown };
+    return typeof body.version === "number" ? body.version : 1;
+}
+
+async function uploadAgentAvatar(
+    baseUrl: string,
+    orgId: string,
+    agentId: string,
+    token: string,
+    version: number,
+    borderColor: string,
+): Promise<void> {
+    const form = new FormData();
+    form.append("file", new Blob([AGENT_AVATAR_BYTES], { type: "image/png" }), "avatar.png");
+    form.append("border_color", borderColor);
+    const response = await fetch(
+        `${baseUrl}/admin/v1/orgs/${encodeURIComponent(orgId)}/agents/${encodeURIComponent(agentId)}/avatar`,
+        {
+            method: "PUT",
+            headers: {
+                authorization: `Bearer ${token}`,
+                "if-match": String(version),
+            },
+            body: form,
+            signal: AbortSignal.timeout(60_000),
+        },
+    );
+    const text = await response.text();
+    if (response.status !== 200) {
+        throw new Error(`agent avatar upload answered HTTP ${response.status}: ${text}`);
+    }
+}
 
 function crc32(bytes: Uint8Array): number {
     let crc = 0xffffffff;
@@ -95,6 +171,7 @@ async function setupWorld(
     api: ApiClient,
     identity: IdentityClient,
     projectName: string,
+    options: { secondOrg?: boolean } = {},
 ): Promise<WorldSetup> {
     const run = readRunJson(e2eOutDir());
     if (typeof run.bridgeUrl !== "string" || run.sink === undefined) {
@@ -114,13 +191,27 @@ async function setupWorld(
     await page.context().addInitScript((value) => {
         window.localStorage.setItem("poph-console.theme", value);
     }, theme);
+    const organizations = [
+        {
+            org_id: org.tenant,
+            name: org.name,
+            roles: ["operator"],
+        },
+    ];
+    if (options.secondOrg === true) {
+        organizations.push({
+            org_id: world.orgs.y.tenant,
+            name: world.orgs.y.name,
+            roles: ["operator"],
+        });
+    }
     await installAuthRoutes(
         page.context(),
         {
             sub: operator.sub,
             name: operator.name,
             email: operator.email,
-            organizations: [{ org_id: org.tenant, name: org.name, roles: ["operator"] }],
+            organizations,
         },
         run.bridgeUrl,
     );
@@ -130,13 +221,14 @@ async function setupWorld(
 async function waitForConversation(
     world: ReactivityWorld,
     contact: ReactivityContact,
+    line: "w1" | "w2" = "w2",
 ): Promise<ConversationRecord> {
     let found: ConversationRecord | null = null;
     await expect
         .poll(
             async () => {
                 try {
-                    found = await world.findConversation(contact, { line: "w2" });
+                    found = await world.findConversation(contact, { line });
                     return found?.id ?? "";
                 } catch {
                     return "";
@@ -592,5 +684,121 @@ test("[CNV-05] live message arrives from the org stream and the read marker adva
     expect(streamUrls).toHaveLength(1);
     await page.screenshot({
         path: testInfo.outputPath(`conversation-live-${testInfo.project.name}.png`),
+    });
+});
+
+test("[CNV-08] assistant photo appears in the bubble, control strip and details and is cleared on organization switch", async ({
+    page,
+    harness,
+    api,
+    identity,
+    openMobile,
+}, testInfo) => {
+    const { world, org, theme } = await setupWorld(
+        page,
+        harness,
+        api,
+        identity,
+        testInfo.project.name,
+        { secondOrg: true },
+    );
+    const contact = world.addContact(`CNV Photo ${world.suffix}`);
+    const agentId = world.integrations.w1.agentId;
+    if (agentId === null) throw new Error("assistant line has no agent");
+    const version = await agentVersion(
+        harness.baseUrl,
+        org.id,
+        agentId,
+        harness.globalToken,
+    );
+    await uploadAgentAvatar(
+        harness.baseUrl,
+        org.id,
+        agentId,
+        harness.globalToken,
+        version,
+        "emerald",
+    );
+    const marker = `assistant photo ${world.suffix}`;
+    await world.inbound("w1", contact, { text: marker });
+    const conversation = await waitForConversation(world, contact, "w1");
+    let agentMessageId = "";
+    await expect
+        .poll(
+            async () => {
+                const items = await world.actions.messages("m", conversation.id);
+                const found = items.find((item) =>
+                    (item.text ?? "").includes(`Stub reply: ${marker}`),
+                );
+                agentMessageId = found?.id ?? "";
+                return `${agentMessageId}|${items
+                    .map((item) => `${item.origin}:${item.text}`)
+                    .join(" | ")}`;
+            },
+            { timeout: 15_000 },
+        )
+        .toContain(`Stub reply: ${marker}`);
+
+    await openConversation(page, openMobile, org.id, conversation.id);
+    await expectTheme(page, theme);
+    const bubbleAvatar = page.getByTestId(`conversation-message-avatar-${agentMessageId}`);
+    await expect(bubbleAvatar).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(bubbleAvatar.locator("img")).toHaveAttribute("src", /^blob:/, {
+        timeout: LOAD_TIMEOUT,
+    });
+    const bubbleRing = await bubbleAvatar.evaluate((element) =>
+        getComputedStyle(element).borderColor,
+    );
+    expect(bubbleRing).toBe(rgbOf(RING_EMERALD[theme]));
+
+    const stripAvatar = page.getByTestId("conversation-control-avatar");
+    await expect(stripAvatar).toBeVisible();
+    await expect(stripAvatar.locator("img")).toHaveAttribute("src", /^blob:/, {
+        timeout: LOAD_TIMEOUT,
+    });
+    const stripRing = await stripAvatar.evaluate((element) =>
+        getComputedStyle(element).borderColor,
+    );
+    expect(stripRing).toBe(rgbOf(RING_EMERALD[theme]));
+    await page.screenshot({
+        path: testInfo.outputPath(`conversation-assistant-photo-${theme}.png`),
+    });
+
+    await page.getByTestId("conversation-details-link").click();
+    await expect(page).toHaveURL(
+        new RegExp(`/orgs/${org.id}/inbox/${conversation.id}/details$`),
+        { timeout: LOAD_TIMEOUT },
+    );
+    const detailsAvatar = page.getByTestId("details-owner-avatar");
+    await expect(detailsAvatar).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(detailsAvatar.locator("img")).toHaveAttribute("src", /^blob:/, {
+        timeout: LOAD_TIMEOUT,
+    });
+    const detailsRing = await detailsAvatar.evaluate((element) =>
+        getComputedStyle(element).borderColor,
+    );
+    expect(detailsRing).toBe(rgbOf(RING_EMERALD[theme]));
+    await page.screenshot({
+        path: testInfo.outputPath(`details-assistant-photo-${theme}.png`),
+    });
+
+    const secondOrg = world.orgs.y;
+    await openMobile(`/orgs/${encodeURIComponent(org.id)}/account`);
+    await expect(page.getByTestId("account-screen")).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await page.getByTestId("account-org-row").click();
+    await expect(page.getByTestId("org-switcher-sheet")).toBeVisible();
+    await expect(page.getByTestId(`org-option-${secondOrg.tenant}`)).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    await page.getByTestId(`org-option-${secondOrg.tenant}`).click();
+    await expect(page).toHaveURL(new RegExp(`/orgs/${secondOrg.id}/inbox`), {
+        timeout: LOAD_TIMEOUT,
+    });
+    await expect(page.getByTestId("inbox-placeholder")).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(page.locator('img[src^="blob:"]')).toHaveCount(0);
+    await expect(page.getByTestId("conversation-control-avatar")).toHaveCount(0);
+    await expect(page.getByTestId("details-owner-avatar")).toHaveCount(0);
+    await page.screenshot({
+        path: testInfo.outputPath(`org-switch-no-avatar-${theme}.png`),
     });
 });

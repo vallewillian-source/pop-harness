@@ -1,5 +1,6 @@
 import { View } from "react-native";
 import type { ConversationMessage as Message } from "@console/api/conversation";
+import { useAgentAvatarSource } from "@console/api/agentAvatars";
 import type { AvatarKind, MessageAvatarVersions } from "@console/api/avatars";
 import { normalizeAvatarVersion } from "@console/api/avatars";
 import {
@@ -14,6 +15,7 @@ import { useAvatarSource } from "@console/hooks/useAvatarSource";
 import { useI18n } from "../../../i18n";
 import { MessageText } from "../../../markdown/MessageText";
 import { fontFamilies, radii, spacing, useTheme } from "../../../theme";
+import { agentRingColor } from "../../../theme/agentRing";
 import { AppText, Avatar, Tag } from "../../../ui";
 import { AttachmentList } from "../attachments";
 import { ReactionPill } from "../reactions";
@@ -29,6 +31,7 @@ export type ConversationMessageItemProps = {
     channel: string | null;
     avatarVersions?: MessageAvatarVersions;
     agentId?: string | null;
+    agentAvatarVersion?: string | null;
     agentAvatarBorderColor?: string | null;
     locale: string;
 };
@@ -48,6 +51,7 @@ export function ConversationMessageItem({
     channel,
     avatarVersions,
     agentId,
+    agentAvatarVersion,
     agentAvatarBorderColor,
     locale,
 }: ConversationMessageItemProps) {
@@ -82,6 +86,11 @@ export function ConversationMessageItem({
         kind: headPhoto?.kind ?? "contact",
         version: headPhoto?.version ?? null,
     });
+    const assistantPhoto = useAgentAvatarSource(
+        orgId,
+        side === "agent" && typeof agentId === "string" ? agentId : "",
+        side === "agent" ? (agentAvatarVersion ?? null) : null,
+    );
     const groups = messageReactions(message);
     const alignRight = side === "agent" || side === "human";
     const bubbleColor =
@@ -93,12 +102,20 @@ export function ConversationMessageItem({
     const showAvatar = side !== "agent" || (agentId !== null && agentId !== undefined);
     const ringColor =
         side === "agent"
-            ? (agentAvatarBorderColor ?? tokens.popIdentityAgents)
+            ? agentRingColor(tokens, agentAvatarBorderColor)
             : side === "human"
               ? tokens.popIdentityMembers
               : side === "in"
                 ? tokens.popIdentityClients
                 : undefined;
+    const imageSource =
+        side === "agent"
+            ? assistantPhoto === null
+                ? null
+                : { uri: assistantPhoto }
+            : avatarUrl === null
+              ? null
+              : { uri: avatarUrl };
 
     return (
         <View
@@ -137,7 +154,7 @@ export function ConversationMessageItem({
                             <Avatar
                                 testID={`conversation-message-avatar-${message.id}`}
                                 name={name === "" ? "?" : name}
-                                imageSource={avatarUrl === null ? null : { uri: avatarUrl }}
+                                imageSource={imageSource}
                                 ringColor={ringColor}
                                 size={24}
                             />
@@ -238,20 +255,32 @@ export function SystemEventRow({
 }
 
 export type StreamingMessageRowProps = {
+    orgId: string;
     agentName: string;
     tools: string[];
     agentId?: string | null;
+    agentAvatarVersion?: string | null;
+    agentAvatarBorderColor?: string | null;
     locale: string;
 };
 
 export function StreamingMessageRow({
+    orgId,
     agentName,
     tools,
     agentId,
+    agentAvatarVersion,
+    agentAvatarBorderColor,
     locale,
 }: StreamingMessageRowProps) {
     const { translate } = useI18n();
     const { tokens } = useTheme();
+    const agentUrl = useAgentAvatarSource(
+        orgId,
+        typeof agentId === "string" ? agentId : "",
+        agentId === null || agentId === undefined ? null : (agentAvatarVersion ?? null),
+    );
+    const ringColor = agentRingColor(tokens, agentAvatarBorderColor);
     return (
         <View
             testID="conversation-streaming"
@@ -281,7 +310,13 @@ export function StreamingMessageRow({
                     }}
                 >
                     {agentId === null ? null : (
-                        <Avatar name={agentName === "" ? "?" : agentName} size={24} />
+                        <Avatar
+                            testID="conversation-streaming-avatar"
+                            name={agentName === "" ? "?" : agentName}
+                            imageSource={agentUrl === null ? null : { uri: agentUrl }}
+                            ringColor={ringColor}
+                            size={24}
+                        />
                     )}
                     <AppText variant="labelMd" tone="primary" numberOfLines={1} style={{ flexShrink: 1 }}>
                         {agentName === "" ? "—" : agentName}
