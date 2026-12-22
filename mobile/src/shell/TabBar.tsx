@@ -1,10 +1,13 @@
-import type { ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
+import { SafeAreaInsetsContext, type EdgeInsets } from "react-native-safe-area-context";
 import { useI18n } from "../i18n";
 import { IconBot, IconMessage, IconUser, IconUsers } from "../icons";
 import { radii, spacing, useTheme } from "../theme";
 import { AppText, Badge } from "../ui";
 import type { ShellTabId } from "./routes";
+
+const ZERO_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 
 export type ShellTabBarProps = {
     active: ShellTabId;
@@ -30,6 +33,7 @@ export function ShellTabBar({
 }: ShellTabBarProps) {
     const { translate } = useI18n();
     const { tokens } = useTheme();
+    const insets = useContext(SafeAreaInsetsContext) ?? ZERO_INSETS;
     const tabs: TabSpec[] = [
         {
             id: "inbox",
@@ -68,6 +72,9 @@ export function ShellTabBar({
                 backgroundColor: tokens.popSurfacePanel,
                 borderTopWidth: 1,
                 borderTopColor: tokens.popLine,
+                paddingLeft: insets.left,
+                paddingRight: insets.right,
+                paddingBottom: insets.bottom,
             }}
         >
             {tabs.map((tab) => {

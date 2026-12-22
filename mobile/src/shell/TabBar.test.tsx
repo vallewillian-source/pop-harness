@@ -5,6 +5,8 @@ jest.mock("@console/platform", () =>
 import "../ui/testMocks";
 import type { ReactElement } from "react";
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { I18nProvider, setLocale } from "../i18n";
 import { flatCatalogs } from "../i18n/catalog";
 import { ThemeProvider } from "../theme";
@@ -92,5 +94,27 @@ describe("ShellTabBar", () => {
         expect(screen.getByTestId("tab-inbox-badge").props.accessibilityLabel).toBe(
             pt["navigation.unreadCount"].replace("{count}", "1"),
         );
+    });
+
+    it.each([
+        ["gestures", { top: 44, right: 0, bottom: 24, left: 0 }],
+        ["three-button navigation", { top: 24, right: 0, bottom: 48, left: 0 }],
+        ["side cutout", { top: 24, right: 0, bottom: 16, left: 36 }],
+        ["zero", { top: 0, right: 0, bottom: 0, left: 0 }],
+    ])("adds the device inset to the tab bar spacing for %s", async (_name, insets) => {
+        setLocale("en-US");
+        await wrap(
+            <SafeAreaInsetsContext.Provider value={insets}>
+                <ShellTabBar active="inbox" onSelect={jest.fn()} />
+            </SafeAreaInsetsContext.Provider>,
+        );
+        const bar = StyleSheet.flatten(screen.getByTestId("shell-tabbar").props.style);
+        expect(bar.paddingBottom).toBe(insets.bottom);
+        expect(bar.paddingLeft).toBe(insets.left);
+        expect(bar.paddingRight).toBe(insets.right);
+        expect(bar.backgroundColor).not.toBeUndefined();
+        const tab = StyleSheet.flatten(screen.getByTestId("tab-inbox").props.style);
+        expect(tab.minHeight).toBe(56);
+        expect(tab.paddingVertical).toBe(6);
     });
 });

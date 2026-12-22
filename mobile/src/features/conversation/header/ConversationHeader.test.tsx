@@ -10,9 +10,11 @@ jest.mock("../../../session", () => ({
 
 import "../../../ui/testMocks";
 import type { ReactElement } from "react";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { Dimensions } from "react-native";
 import type { InboxConversation } from "@console/api/inbox";
 import { I18nProvider, setLocale, translate } from "../../../i18n";
+import { installKeyboardMock } from "../../../ui/testMocks";
 import { ThemeProvider } from "../../../theme";
 import { ConversationHeader } from "./ConversationHeader";
 import { ownerStatusKey } from "./conversationLabels";
@@ -139,5 +141,35 @@ describe("ConversationHeader", () => {
         expect(ask.props.accessibilityLabel).toBe(
             translate("bot.askPopBot", { bot: translate("assistant.headerTitle") }),
         );
+    });
+
+    it("hides on a compact keyboard layout and returns when the keyboard closes", async () => {
+        const keyboard = installKeyboardMock();
+        const original = Dimensions.get("window");
+        await act(async () => {
+            Dimensions.set({ window: { ...original, width: 360, height: 640 }, screen: { ...original, width: 360, height: 640 } });
+        });
+        try {
+            await wrap(
+                <ConversationHeader
+                    orgId="org_1"
+                    conversation={conversation()}
+                    channelLabel="WhatsApp"
+                    owner="ai"
+                    onBack={jest.fn()}
+                    onOpenDetails={jest.fn()}
+                />,
+            );
+            expect(screen.getByTestId("conversation-header")).toBeTruthy();
+            await act(async () => keyboard.emit("keyboardWillShow", 275));
+            expect(screen.queryByTestId("conversation-header")).toBeNull();
+            await act(async () => keyboard.emit("keyboardWillShow", 0));
+            expect(screen.getByTestId("conversation-header")).toBeTruthy();
+        } finally {
+            keyboard.restore();
+            await act(async () => {
+                Dimensions.set({ window: original, screen: original });
+            });
+        }
     });
 });

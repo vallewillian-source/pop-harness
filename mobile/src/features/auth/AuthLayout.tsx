@@ -1,12 +1,12 @@
-import type { ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
 import {
     Image,
     KeyboardAvoidingView,
-    Platform,
     Pressable,
     ScrollView,
     View,
 } from "react-native";
+import { SafeAreaInsetsContext, type EdgeInsets } from "react-native-safe-area-context";
 import { useUiConfig } from "../../core/uiConfig";
 import { useI18n, type Locale } from "../../i18n";
 import { IconCheck } from "../../icons";
@@ -14,6 +14,7 @@ import { radii, sizes, spacing, useTheme } from "../../theme";
 import { AppText, Surface } from "../../ui";
 
 const LOCALE_ORDER: Locale[] = ["pt-BR", "en-US"];
+const ZERO_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 
 function localeShort(locale: Locale): string {
     return locale === "pt-BR" ? "PT" : "EN";
@@ -115,20 +116,19 @@ function AuthLegal() {
 
 export function AuthLayout({ children }: { children: ReactNode }) {
     const { tokens } = useTheme();
+    const insets = useContext(SafeAreaInsetsContext) ?? ZERO_INSETS;
     return (
         <View testID="auth-layout" style={{ flex: 1, backgroundColor: tokens.popBg }}>
-            <KeyboardAvoidingView
-                style={{ flex: 1 }}
-                behavior={Platform.OS === "ios" ? "padding" : undefined}
-            >
+            <KeyboardAvoidingView testID="auth-kav" style={{ flex: 1 }} behavior="padding">
                 <ScrollView
                     testID="auth-scroll"
                     style={{ flex: 1 }}
                     contentContainerStyle={{
                         flexGrow: 1,
-                        paddingHorizontal: spacing.xl,
-                        paddingTop: spacing.xl,
-                        paddingBottom: spacing.xxl,
+                        paddingLeft: spacing.xl + insets.left,
+                        paddingRight: spacing.xl + insets.right,
+                        paddingTop: spacing.xl + insets.top,
+                        paddingBottom: spacing.xxl + insets.bottom,
                         gap: spacing.xl,
                     }}
                     keyboardShouldPersistTaps="handled"

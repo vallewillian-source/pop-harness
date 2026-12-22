@@ -4,11 +4,22 @@ jest.mock("@console/platform", () =>
 
 import "../ui/testMocks";
 import type { ReactElement } from "react";
-import { Text } from "react-native";
+import { act, waitFor } from "@testing-library/react-native";
+import { Dimensions, StyleSheet, Text } from "react-native";
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import { SafeAreaInsetsContext, type EdgeInsets } from "react-native-safe-area-context";
 import { I18nProvider, setLocale } from "../i18n";
-import { ThemeProvider } from "../theme";
+import { spacing, ThemeProvider } from "../theme";
+import { Screen } from "../ui";
+import { installKeyboardMock } from "../ui/testMocks";
 import { OrgShell } from "./OrgShell";
+
+const INSETS = {
+    gestures: { top: 44, right: 0, bottom: 24, left: 0 },
+    threeButton: { top: 24, right: 0, bottom: 48, left: 0 },
+    sideCutout: { top: 24, right: 0, bottom: 16, left: 40 },
+    zero: { top: 0, right: 0, bottom: 0, left: 0 },
+};
 
 const mockReplace = jest.fn();
 const mockPathname = { current: "/orgs/org_1/inbox" };
@@ -79,10 +90,18 @@ jest.mock("../session", () => ({
     useSession: () => mockSessionValue,
 }));
 
-function wrap(ui: ReactElement) {
+function wrap(ui: ReactElement, insets?: EdgeInsets) {
     return render(
         <ThemeProvider>
-            <I18nProvider>{ui}</I18nProvider>
+            <I18nProvider>
+                {insets === undefined ? (
+                    ui
+                ) : (
+                    <SafeAreaInsetsContext.Provider value={insets}>
+                        {ui}
+                    </SafeAreaInsetsContext.Provider>
+                )}
+            </I18nProvider>
         </ThemeProvider>,
     );
 }
@@ -143,5 +162,159 @@ describe("OrgShell", () => {
         await fireEvent.press(screen.getByTestId("org-switcher-button"));
         expect(screen.getByTestId("org-switcher-sheet")).toBeTruthy();
         expect(screen.getByText("Beta Org")).toBeTruthy();
+    });
+
+    it.each(Object.entries(INSETS))(
+        "owns each safe-area edge once and passes zero to child screens for %s",
+        async (_name, insets) => {
+            await wrap(
+                <OrgShell orgId="org_1">
+                    <Screen testID="child-screen" title="Child">
+                        <Text>Body</Text>
+                    </Screen>
+                </OrgShell>,
+                insets,
+            );
+            const header = StyleSheet.flatten(screen.getByTestId("org-header").props.style);
+            expect(header.paddingTop).toBe(spacing.md + insets.top);
+            expect(header.paddingBottom).toBe(spacing.md);
+            expect(header.paddingLeft).toBe(spacing.lg + insets.left);
+            expect(header.paddingRight).toBe(spacing.lg + insets.right);
+            expect(header.backgroundColor).not.toBeUndefined();
+            const content = StyleSheet.flatten(screen.getByTestId("org-content").props.style);
+            expect(content.paddingLeft).toBe(insets.left);
+            expect(content.paddingRight).toBe(insets.right);
+            expect(content.paddingTop).toBe(0);
+            expect(content.paddingBottom).toBeUndefined();
+            const bar = StyleSheet.flatten(screen.getByTestId("shell-tabbar").props.style);
+            expect(bar.paddingBottom).toBe(insets.bottom);
+            const child = StyleSheet.flatten(screen.getByTestId("child-screen").props.style);
+            expect(child.paddingTop).toBe(0);
+            expect(child.paddingRight).toBe(0);
+            expect(child.paddingBottom).toBe(0);
+            expect(child.paddingLeft).toBe(0);
+            expect(screen.getByTestId("org-shell-kav")).toBeTruthy();
+        },
+    );
+
+    it("hides the tabs only while a keyboard covers the bottom", async () => {
+        const keyboard = installKeyboardMock();
+        try {
+            await wrap(
+                <OrgShell orgId="org_1">
+                    <Text>Body</Text>
+                </OrgShell>,
+                INSETS.gestures,
+            );
+            expect(screen.getByTestId("shell-tabbar")).toBeTruthy();
+            await act(async () => keyboard.emit("keyboardWillShow", 300));
+            expect(screen.queryByTestId("shell-tabbar")).toBeNull();
+            await act(async () => keyboard.emit("keyboardWillShow", 240));
+            expect(screen.queryByTestId("shell-tabbar")).toBeNull();
+            await act(async () => keyboard.emit("keyboardWillShow", 0));
+            expect(screen.getByTestId("shell-tabbar")).toBeTruthy();
+            await act(async () => keyboard.emit("keyboardWillShow", 300));
+            expect(screen.queryByTestId("shell-tabbar")).toBeNull();
+            await act(async () => keyboard.emit("keyboardWillHide", 0));
+            expect(screen.getByTestId("shell-tabbar")).toBeTruthy();
+        } finally {
+            keyboard.restore();
+        }
+    });
+
+    it("hides the organization header on a compact keyboard layout", async () => {
+        const keyboard = installKeyboardMock();
+        const original = Dimensions.get("window");
+        await act(async () => {
+            Dimensions.set({ window: { ...original, width: 360, height: 640 }, screen: { ...original, width: 360, height: 640 } });
+        });
+        try {
+            await wrap(
+                <OrgShell orgId="org_1">
+                    <Text>Body</Text>
+                </OrgShell>,
+                INSETS.gestures,
+            );
+            expect(screen.getByTestId("org-header")).toBeTruthy();
+            const contentPadding = () =>
+                StyleSheet.flatten(screen.getByTestId("org-content").props.style).paddingTop;
+            expect(contentPadding()).toBe(0);
+            await act(async () => keyboard.emit("keyboardWillShow", 275));
+            expect(screen.queryByTestId("org-header")).toBeNull();
+            expect(screen.queryByTestId("shell-tabbar")).toBeNull();
+            expect(contentPadding()).toBe(Math.max(0, INSETS.gestures.top - spacing.md));
+            await act(async () => keyboard.emit("keyboardWillShow", 0));
+            expect(screen.getByTestId("org-header")).toBeTruthy();
+            expect(contentPadding()).toBe(0);
+        } finally {
+            keyboard.restore();
+            await act(async () => {
+                Dimensions.set({ window: original, screen: original });
+            });
+        }
+    });
+
+    it("pads the shell window by the keyboard height and restores it on close", async () => {
+        const keyboard = installKeyboardMock();
+        try {
+            await wrap(
+                <OrgShell orgId="org_1">
+                    <Text>Body</Text>
+                </OrgShell>,
+                INSETS.gestures,
+            );
+            const kav = screen.getByTestId("org-shell-kav");
+            await act(async () => {
+                fireEvent(kav, "layout", {
+                    nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 844 } },
+                    persist: () => undefined,
+                });
+            });
+            const paddingBottom = () =>
+                StyleSheet.flatten(screen.getByTestId("org-shell-kav").props.style).paddingBottom;
+            expect(paddingBottom()).toBe(0);
+            await act(async () => {
+                keyboard.emit("keyboardWillShow", 300);
+            });
+            await waitFor(() =>
+                expect(
+                    StyleSheet.flatten(screen.getByTestId("org-shell-kav").props.style).paddingBottom,
+                ).toBe(300),
+            );
+            await act(async () => {
+                keyboard.emit("keyboardWillShow", 240);
+            });
+            await waitFor(() =>
+                expect(
+                    StyleSheet.flatten(screen.getByTestId("org-shell-kav").props.style).paddingBottom,
+                ).toBe(240),
+            );
+            await act(async () => {
+                keyboard.emit("keyboardWillShow", 0);
+            });
+            await waitFor(() =>
+                expect(
+                    StyleSheet.flatten(screen.getByTestId("org-shell-kav").props.style).paddingBottom,
+                ).toBe(0),
+            );
+            await act(async () => {
+                keyboard.emit("keyboardWillShow", 300);
+            });
+            await waitFor(() =>
+                expect(
+                    StyleSheet.flatten(screen.getByTestId("org-shell-kav").props.style).paddingBottom,
+                ).toBe(300),
+            );
+            await act(async () => {
+                keyboard.emit("keyboardWillHide", 0);
+            });
+            await waitFor(() =>
+                expect(
+                    StyleSheet.flatten(screen.getByTestId("org-shell-kav").props.style).paddingBottom,
+                ).toBe(0),
+            );
+        } finally {
+            keyboard.restore();
+        }
     });
 });

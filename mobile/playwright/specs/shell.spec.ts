@@ -7,6 +7,27 @@ import { t, tPt } from "../../../console/playwright/fixtures/i18n";
 const LOAD_TIMEOUT = 30_000;
 const BADGE_TIMEOUT = 20_000;
 
+async function shellGeometry(page: import("@playwright/test").Page) {
+    return page.evaluate(() => {
+        const header = document.querySelector<HTMLElement>('[data-testid="org-header"]');
+        const tabbar = document.querySelector<HTMLElement>('[data-testid="shell-tabbar"]');
+        if (header === null || tabbar === null) return null;
+        const headerStyle = window.getComputedStyle(header);
+        const tabbarStyle = window.getComputedStyle(tabbar);
+        return {
+            headerPaddingTop: headerStyle.paddingTop,
+            headerPaddingLeft: headerStyle.paddingLeft,
+            headerPaddingRight: headerStyle.paddingRight,
+            headerTop: header.getBoundingClientRect().top,
+            tabbarPaddingBottom: tabbarStyle.paddingBottom,
+            tabbarPaddingLeft: tabbarStyle.paddingLeft,
+            tabbarPaddingRight: tabbarStyle.paddingRight,
+            tabbarBottom: tabbar.getBoundingClientRect().bottom,
+            viewportHeight: window.innerHeight,
+        };
+    });
+}
+
 test("[SHL-01] tabs carry live unread badges from one org events stream", async ({
     page,
     harness,
@@ -51,6 +72,16 @@ test("[SHL-01] tabs carry live unread badges from one org events stream", async 
     await expect(page).toHaveURL(new RegExp(`/orgs/${org.id}/inbox`), {
         timeout: LOAD_TIMEOUT,
     });
+    const geometry = await shellGeometry(page);
+    expect(geometry).not.toBeNull();
+    expect(geometry?.headerPaddingTop).toBe("8px");
+    expect(geometry?.headerPaddingLeft).toBe("12px");
+    expect(geometry?.headerPaddingRight).toBe("12px");
+    expect(geometry?.headerTop).toBe(0);
+    expect(geometry?.tabbarPaddingBottom).toBe("0px");
+    expect(geometry?.tabbarPaddingLeft).toBe("0px");
+    expect(geometry?.tabbarPaddingRight).toBe("0px");
+    expect(geometry?.tabbarBottom).toBe(geometry?.viewportHeight);
     await expect(page.getByTestId("tab-inbox")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("tab-inbox-badge")).toHaveCount(0);
     await expect(page.getByTestId("tab-internal-badge")).toHaveCount(0);

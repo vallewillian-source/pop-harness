@@ -1,14 +1,17 @@
-import type { ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
 import {
     ScrollView,
     View,
     type StyleProp,
     type ViewStyle,
 } from "react-native";
+import { SafeAreaInsetsContext, type EdgeInsets } from "react-native-safe-area-context";
 import { spacing, useTheme } from "../theme";
 import { IconChevronLeft } from "../icons";
 import { AppText } from "./AppText";
 import { IconButton } from "./IconButton";
+
+const ZERO_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 
 export type ScreenProps = {
     title?: string;
@@ -46,6 +49,7 @@ export function Screen({
     contentStyle,
 }: ScreenProps) {
     const { tokens } = useTheme();
+    const insets = useContext(SafeAreaInsetsContext) ?? ZERO_INSETS;
     const horizontal = padded ? spacing.xl : 0;
     const hasHeader =
         header !== undefined ||
@@ -68,6 +72,10 @@ export function Screen({
                 {
                     flex: 1,
                     backgroundColor: tokens.popBg,
+                    paddingTop: insets.top,
+                    paddingRight: insets.right,
+                    paddingBottom: insets.bottom,
+                    paddingLeft: insets.left,
                 },
                 style,
             ]}
