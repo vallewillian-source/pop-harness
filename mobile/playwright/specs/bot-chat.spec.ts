@@ -47,6 +47,14 @@ async function startNewThread(page: Page, org: { id: string }): Promise<string> 
         .poll(() => pathnameOf(page), { timeout: LOAD_TIMEOUT })
         .toMatch(new RegExp(`^/orgs/${org.id}/bot/[^/]+$`));
     await expect(page.getByTestId("bot-thread-screen")).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(page.getByTestId("bot-header")).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(page.getByTestId("bot-thread-title")).toHaveText("POP Bot");
+    await expect(page.getByTestId("org-header")).toHaveCount(0);
+    await expect(page.getByTestId("tab-bot")).toHaveCount(0);
+    const headerBox = await page.getByTestId("bot-header").boundingBox();
+    expect(headerBox?.height ?? 999).toBeLessThanOrEqual(56);
+    const composerBox = await page.getByTestId("bot-thread").boundingBox();
+    expect(composerBox?.height ?? 999).toBeLessThanOrEqual(56);
     return decodeURIComponent(pathnameOf(page).split("/").filter(Boolean).pop() ?? "");
 }
 
@@ -160,6 +168,7 @@ test("[BOT-02] streams the answer incrementally and cancels with partial text ke
     const second = (await answer.textContent()) ?? "";
     expect(second.length).toBeGreaterThan(first.length);
     expect(second).not.toContain("streaming checks.");
+    await expect(page.getByTestId("bot-send")).toHaveCount(0);
     await page.getByTestId("bot-stop").click();
     await cancelRequest;
     await expect(page.getByTestId("bot-message-system").last()).toContainText(

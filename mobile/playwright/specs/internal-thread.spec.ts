@@ -153,10 +153,27 @@ test("[INT-02] opens the thread, marks read, sends and receives a live message",
     await expect(page.getByTestId("internal-thread-screen")).toBeVisible({
         timeout: LOAD_TIMEOUT,
     });
+    await expect(page.getByTestId("internal-thread-header")).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    await expect(page.getByTestId("org-header")).toHaveCount(0);
+    await expect(page.getByTestId("tab-internal")).toHaveCount(0);
+    const headerBox = await page.getByTestId("internal-thread-header").boundingBox();
+    expect(headerBox?.height ?? 999).toBeLessThanOrEqual(56);
     await expect(page.getByTestId("internal-thread-title")).toHaveText(sender.name, {
         timeout: LOAD_TIMEOUT,
     });
+    await expect(page.getByTestId("internal-thread-summary")).toContainText(
+        "2 participants",
+    );
+    const composerBox = await page.getByTestId("internal-composer").boundingBox();
+    expect(composerBox?.height ?? 999).toBeLessThanOrEqual(56);
     await expect(page.getByText(historyText)).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(page.getByTestId("internal-thread-mark-read")).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    await page.getByTestId("internal-thread-mark-read").click();
+    await expect(page.getByTestId("internal-thread-mark-read")).toHaveCount(0);
 
     await expect
         .poll(
@@ -173,6 +190,7 @@ test("[INT-02] opens the thread, marks read, sends and receives a live message",
     });
 
     const replyText = `INT-02 reply ${world.suffix}`;
+    await expect(page.getByTestId("internal-thread-mark-read")).toHaveCount(0);
     await page.getByTestId("internal-composer-input").fill(replyText);
     await page.getByTestId("internal-send").click();
     await expect(page.getByText(replyText)).toBeVisible({ timeout: 15_000 });
