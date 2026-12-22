@@ -75,15 +75,46 @@ jobs:
         with:
           node-version: 22.18
           cache: pnpm
-          cache-dependency-path: desktop/pnpm-lock.yaml
+          cache-dependency-path: |
+            desktop/pnpm-lock.yaml
+            console/pnpm-lock.yaml
+      - name: Version and boot-check unit tests
+        run: node --test desktop/scripts/tests/version.test.mjs desktop/smoke/boot-check.test.mjs
       - name: Linux webkit and packaging dependencies
         if: matrix.platform == 'linux'
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf libayatana-appindicator3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev squashfs-tools libfuse2 file xvfb gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf libayatana-appindicator3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev squashfs-tools libfuse2 file xvfb xauth webkit2gtk-driver gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+      - name: Linux WebDriver cache
+        if: matrix.platform == 'linux'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pop-tauri
+          key: tauri-driver-2.2.0-${{ runner.os }}
+      - name: Linux WebDriver driver
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          driver="$HOME/.cache/pop-tauri/bin/tauri-driver"
+          if [ ! -x "$driver" ]; then
+            cargo install tauri-driver --version 2.2.0 --locked --root "$HOME/.cache/pop-tauri"
+          fi
+          test -x "$driver"
+          command -v WebKitWebDriver
+      - name: Console dependencies
+        run: pnpm --dir console install --frozen-lockfile
+      - name: Console bundle
+        run: pnpm --dir console build
       - name: Build server binaries
         run: cargo build --release --locked -p poph -p poph-files --bins
+      - name: Server smoke
+        shell: bash
+        run: |
+          suffix=""
+          if [ "$RUNNER_OS" = "Windows" ]; then suffix=".exe"; fi
+          node scripts/server-smoke.mjs --poph "target/release/poph${suffix}" --extractor-check --skip-model --out server-smoke-results
+          cat server-smoke-results/results.json
       - name: Desktop dependencies
         run: pnpm --dir desktop install --frozen-lockfile
       - name: Stage server binaries
@@ -119,6 +150,92 @@ jobs:
           find "$app/Contents" | sort | head -60
           plutil -p "$app/Contents/Info.plist"
           codesign -dv "$app" 2>&1 || true
+      - name: macOS signature verification
+        if: matrix.platform == 'mac'
+        shell: bash
+        run: |
+          app="$(find desktop-output -type d -name '*.app' -print -quit)"
+          test -n "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv --verbose=4 "$app" 2>&1 | tee codesign-details.txt
+          grep -q 'Signature=adhoc' codesign-details.txt
+      - name: Linux desktop smoke
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          export CARGO_TARGET_DIR="$PWD/desktop/target"
+          bash desktop/scripts/build.sh --product desktop/products/pop-harness --server-bin server-bin --dir --output desktop-smoke-app
+          bash desktop/scripts/smoke.sh --poph server-bin/poph --server-bin server-bin --app desktop-smoke-app --out desktop-smoke-output
+          cat desktop-smoke-output/results.json
+      - name: macOS boot check
+        if: matrix.platform == 'mac'
+        shell: bash
+        run: |
+          app="$(find desktop-output -type d -name '*.app' -print -quit)"
+          test -n "$app"
+          node desktop/smoke/boot-check.mjs --platform mac --app-bin "$app/Contents/MacOS/pop-harness" --out boot-check-output
+          cat boot-check-output/boot-report.json
+      - name: macOS packaged server smoke
+        if: matrix.platform == 'mac'
+        shell: bash
+        run: |
+          app="$(find desktop-output -type d -name '*.app' -print -quit)"
+          test -n "$app"
+          node scripts/server-smoke.mjs --poph "$app/Contents/Resources/server/poph" --extractor-check --skip-model --out packaged-server-smoke
+          cat packaged-server-smoke/results.json
+      - name: Windows silent install
+        if: matrix.platform == 'win'
+        shell: pwsh
+        run: |
+          $dataDir = Join-Path $env:LOCALAPPDATA 'io.github.vallewillian-source.popharness'
+          New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
+          $marker = Join-Path $dataDir 'marker.txt'
+          $markerValue = 'boot-check-marker'
+          Set-Content -Path $marker -Value $markerValue -Encoding utf8
+          $setup = Get-ChildItem -Path desktop-output -Filter '*-setup.exe' | Select-Object -First 1
+          if (-not $setup) { throw 'setup executable not found' }
+          $process = Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "installer exited with $($process.ExitCode)" }
+          if (-not (Test-Path $marker)) { throw 'marker file did not survive install' }
+          $installDir = Get-ChildItem -Path $env:LOCALAPPDATA -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'pop-harness.exe') } | Select-Object -First 1
+          if (-not $installDir) { throw 'installed app folder not found' }
+          if ($installDir.FullName -eq $dataDir) { throw 'install folder equals the data folder' }
+          Add-Content -Path $env:GITHUB_ENV -Value "WINDOWS_INSTALL_DIR=$($installDir.FullName)"
+          Write-Output "install_dir=$($installDir.FullName)"
+          Write-Output "data_dir=$dataDir"
+          Get-ChildItem -Path $installDir.FullName | Select-Object Name, Length | Format-Table -AutoSize
+      - name: Windows boot check
+        if: matrix.platform == 'win'
+        shell: bash
+        run: |
+          node desktop/smoke/boot-check.mjs --platform win --app-bin "$WINDOWS_INSTALL_DIR/pop-harness.exe" --out boot-check-output
+          cat boot-check-output/boot-report.json
+      - name: Windows packaged server smoke
+        if: matrix.platform == 'win'
+        shell: bash
+        run: |
+          node scripts/server-smoke.mjs --poph "$WINDOWS_INSTALL_DIR/server/poph.exe" --extractor-check --skip-model --out packaged-server-smoke
+          cat packaged-server-smoke/results.json
+      - name: Windows silent uninstall
+        if: matrix.platform == 'win'
+        shell: pwsh
+        run: |
+          $dataDir = Join-Path $env:LOCALAPPDATA 'io.github.vallewillian-source.popharness'
+          $marker = Join-Path $dataDir 'marker.txt'
+          $markerValue = 'boot-check-marker'
+          Get-Process -Name 'pop-harness' -ErrorAction SilentlyContinue | Stop-Process -Force
+          $uninstaller = Join-Path $env:WINDOWS_INSTALL_DIR 'uninstall.exe'
+          if (-not (Test-Path $uninstaller)) { throw 'uninstaller not found' }
+          $process = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "uninstaller exited with $($process.ExitCode)" }
+          $deadline = (Get-Date).AddSeconds(60)
+          while ((Test-Path (Join-Path $env:WINDOWS_INSTALL_DIR 'pop-harness.exe')) -and ((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 500 }
+          if (Test-Path (Join-Path $env:WINDOWS_INSTALL_DIR 'pop-harness.exe')) { throw 'installed app still present after uninstall' }
+          if (-not (Test-Path $marker)) { throw 'marker file did not survive uninstall' }
+          $after = (Get-Content -Path $marker -Raw).Trim()
+          if ($after -ne $markerValue) { throw 'marker content changed after uninstall' }
+          Write-Output "marker_survived=$marker"
+          Write-Output "data_dir=$dataDir"
       - name: Collect desktop artifacts
         shell: bash
         run: |
@@ -130,6 +247,19 @@ jobs:
         with:
           name: POP-Harness-Desktop-${{ steps.version.outputs.version }}-${{ matrix.target }}
           path: release-artifacts
+          retention-days: 14
+      - name: Upload desktop checks
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-checks-${{ steps.version.outputs.version }}-${{ matrix.target }}
+          path: |
+            boot-check-output
+            desktop-smoke-output/results.json
+            packaged-server-smoke/results.json
+            server-smoke-results/results.json
+            codesign-details.txt
+          if-no-files-found: ignore
           retention-days: 14
   sign:
     name: Desktop release signatures
