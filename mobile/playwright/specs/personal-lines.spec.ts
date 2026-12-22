@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import type { Page, TestInfo } from "@playwright/test";
 import { expect, installAuthRoutes, test } from "../fixtures/app";
 import { e2eOutDir, readRunJson } from "../../../console/playwright/fixtures/bridge";
-import { t } from "../../../console/playwright/fixtures/i18n";
+import { t, tPt } from "../../../console/playwright/fixtures/i18n";
 import type { IdentityClient } from "../../../console/playwright/fixtures/index";
 import type { ApiClient } from "../../../console/playwright/harness/api";
 import {
@@ -577,12 +577,25 @@ test("[PLM-07] captures of the mixed list and the personal conversation in pt-BR
         { width: 320, height: 640 },
     ] as const;
 
+    await openMobile("/");
     for (const locale of ["pt-BR", "en-US"] as const) {
         await page.setViewportSize({ width: 390, height: 844 });
         await page.evaluate((value) => {
             window.localStorage.setItem("poph-console.locale", value);
         }, locale);
-        await openInternal(page, openMobile, org.id);
+        await openMobile("/");
+        await expect(page).toHaveURL(new RegExp(`/orgs/${org.id}/inbox`), {
+            timeout: LOAD_TIMEOUT,
+        });
+        await page.getByTestId("tab-internal").click();
+        await expect(page).toHaveURL(new RegExp(`/orgs/${org.id}/internal$`));
+        await expect(page.getByTestId("internal-list-screen")).toBeVisible({
+            timeout: LOAD_TIMEOUT,
+        });
+        await expect(page.getByTestId("org-events-status-label")).toHaveText(
+            locale === "pt-BR" ? tPt("inbox.live") : t("inbox.live"),
+            { timeout: BADGE_TIMEOUT },
+        );
         const personalRow = page.getByTestId(`conversation-row-${personal.id}`);
         await expect(personalRow).toBeVisible({ timeout: LOAD_TIMEOUT });
 
