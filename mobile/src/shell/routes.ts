@@ -11,3 +11,16 @@ export function activeTabFromPath(pathname: string): ShellTabId {
     if (area === "internal" || area === "bot" || area === "account") return area;
     return "inbox";
 }
+
+export function isConversationPath(pathname: string): boolean {
+    const segments = pathname.split(/[?#]/)[0].split("/").filter(Boolean);
+    if (segments[0] !== "orgs" || segments.length < 4) return false;
+    const area = segments[2];
+    if (area === "inbox" || area === "bot") return true;
+    if (area === "internal") {
+        if (segments[3] === "line") return segments.length >= 5;
+        if (segments[3] === "new") return false;
+        return true;
+    }
+    return false;
+}

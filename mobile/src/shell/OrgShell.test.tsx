@@ -192,10 +192,13 @@ describe("OrgShell", () => {
         expect(screen.getByTestId("org-header-name").props.children).toBe("Alpha Org");
     });
 
-    it("shows the reconnecting status when the stream is not open", async () => {
+    it("hides the live status and never says reconnecting in the main header", async () => {
         mockEventsValue.status = "retrying";
         await wrap(<OrgShell orgId="org_1" />);
-        expect(screen.getByText("Reconnecting…")).toBeTruthy();
+        expect(screen.queryByTestId("org-events-status")).toBeNull();
+        expect(screen.queryByTestId("org-events-status-label")).toBeNull();
+        expect(screen.queryByText("Reconnecting…")).toBeNull();
+        expect(screen.queryByText("Live")).toBeNull();
     });
 
     it("navigates between tabs and ignores the active tab", async () => {
@@ -232,16 +235,21 @@ describe("OrgShell", () => {
                 </OrgShell>,
                 insets,
             );
+            const top = StyleSheet.flatten(screen.getByTestId("org-shell-top").props.style);
+            expect(top.paddingTop).toBe(insets.top);
+            expect(top.paddingLeft).toBe(insets.left);
+            expect(top.paddingRight).toBe(insets.right);
+            expect(top.backgroundColor).not.toBeUndefined();
             const header = StyleSheet.flatten(screen.getByTestId("org-header").props.style);
-            expect(header.paddingTop).toBe(spacing.md + insets.top);
+            expect(header.paddingTop).toBe(spacing.md);
             expect(header.paddingBottom).toBe(spacing.md);
-            expect(header.paddingLeft).toBe(spacing.lg + insets.left);
-            expect(header.paddingRight).toBe(spacing.lg + insets.right);
+            expect(header.paddingLeft).toBe(spacing.lg);
+            expect(header.paddingRight).toBe(spacing.lg);
             expect(header.backgroundColor).not.toBeUndefined();
             const content = StyleSheet.flatten(screen.getByTestId("org-content").props.style);
             expect(content.paddingLeft).toBe(insets.left);
             expect(content.paddingRight).toBe(insets.right);
-            expect(content.paddingTop).toBe(0);
+            expect(content.paddingTop).toBeUndefined();
             expect(content.paddingBottom).toBeUndefined();
             const bar = StyleSheet.flatten(screen.getByTestId("shell-tabbar").props.style);
             expect(bar.paddingBottom).toBe(insets.bottom);
@@ -253,6 +261,94 @@ describe("OrgShell", () => {
             expect(screen.getByTestId("org-shell-kav")).toBeTruthy();
         },
     );
+
+    it.each([0, 24, 48])(
+        "puts the status-bar inset %i on the outer container with and without the main header",
+        async (top) => {
+            const insets = { top, right: 0, bottom: 0, left: 0 };
+            const withHeader = await wrap(
+                <OrgShell orgId="org_1">
+                    <Screen testID="child-screen" title="Child">
+                        <Text>Body</Text>
+                    </Screen>
+                </OrgShell>,
+                insets,
+            );
+            expect(
+                StyleSheet.flatten(screen.getByTestId("org-shell-top").props.style).paddingTop,
+            ).toBe(top);
+            expect(screen.getByTestId("org-header")).toBeTruthy();
+            expect(
+                StyleSheet.flatten(screen.getByTestId("child-screen").props.style).paddingTop,
+            ).toBe(0);
+            await withHeader.unmount();
+
+            mockPathname.current = "/orgs/org_1/inbox/conv_1";
+            await wrap(
+                <OrgShell orgId="org_1">
+                    <Screen testID="child-screen" title="Child">
+                        <Text>Body</Text>
+                    </Screen>
+                </OrgShell>,
+                insets,
+            );
+            expect(
+                StyleSheet.flatten(screen.getByTestId("org-shell-top").props.style).paddingTop,
+            ).toBe(top);
+            expect(screen.queryByTestId("org-header")).toBeNull();
+            expect(
+                StyleSheet.flatten(screen.getByTestId("child-screen").props.style).paddingTop,
+            ).toBe(0);
+        },
+    );
+
+    it("hides the main header and tabs on conversation routes and passes the bottom inset", async () => {
+        mockPathname.current = "/orgs/org_1/inbox/conv_1/details";
+        await wrap(
+            <OrgShell orgId="org_1">
+                <Screen testID="child-screen" title="Details">
+                    <Text>Body</Text>
+                </Screen>
+            </OrgShell>,
+            INSETS.gestures,
+        );
+        expect(screen.getByTestId("org-shell-top")).toBeTruthy();
+        expect(screen.queryByTestId("org-header")).toBeNull();
+        expect(screen.queryByTestId("shell-tabbar")).toBeNull();
+        const top = StyleSheet.flatten(screen.getByTestId("org-shell-top").props.style);
+        expect(top.paddingTop).toBe(INSETS.gestures.top);
+        const child = StyleSheet.flatten(screen.getByTestId("child-screen").props.style);
+        expect(child.paddingTop).toBe(0);
+        expect(child.paddingRight).toBe(0);
+        expect(child.paddingBottom).toBe(INSETS.gestures.bottom);
+        expect(child.paddingLeft).toBe(0);
+    });
+
+    it.each([
+        "/orgs/org_1/inbox/conv_1",
+        "/orgs/org_1/internal/line/conv_1",
+        "/orgs/org_1/internal/conv_1",
+        "/orgs/org_1/bot/thread_1",
+    ])("hides the main header and tabs on %s", async (pathname) => {
+        mockPathname.current = pathname;
+        await wrap(<OrgShell orgId="org_1" />, INSETS.threeButton);
+        expect(screen.queryByTestId("org-header")).toBeNull();
+        expect(screen.queryByTestId("shell-tabbar")).toBeNull();
+        expect(screen.getByTestId("org-shell-top")).toBeTruthy();
+    });
+
+    it.each([
+        "/orgs/org_1/inbox",
+        "/orgs/org_1/internal",
+        "/orgs/org_1/internal/new",
+        "/orgs/org_1/bot",
+        "/orgs/org_1/account",
+    ])("keeps the main header and tabs on %s", async (pathname) => {
+        mockPathname.current = pathname;
+        await wrap(<OrgShell orgId="org_1" />, INSETS.threeButton);
+        expect(screen.getByTestId("org-header")).toBeTruthy();
+        expect(screen.getByTestId("shell-tabbar")).toBeTruthy();
+    });
 
     it("hides the tabs only while a keyboard covers the bottom", async () => {
         const keyboard = installKeyboardMock();
@@ -295,14 +391,17 @@ describe("OrgShell", () => {
             expect(screen.getByTestId("org-header")).toBeTruthy();
             const contentPadding = () =>
                 StyleSheet.flatten(screen.getByTestId("org-content").props.style).paddingTop;
-            expect(contentPadding()).toBe(0);
+            expect(contentPadding()).toBeUndefined();
             await act(async () => keyboard.emit("keyboardWillShow", 275));
             expect(screen.queryByTestId("org-header")).toBeNull();
             expect(screen.queryByTestId("shell-tabbar")).toBeNull();
-            expect(contentPadding()).toBe(Math.max(0, INSETS.gestures.top - spacing.md));
+            expect(contentPadding()).toBeUndefined();
+            expect(
+                StyleSheet.flatten(screen.getByTestId("org-shell-top").props.style).paddingTop,
+            ).toBe(INSETS.gestures.top);
             await act(async () => keyboard.emit("keyboardWillShow", 0));
             expect(screen.getByTestId("org-header")).toBeTruthy();
-            expect(contentPadding()).toBe(0);
+            expect(contentPadding()).toBeUndefined();
         } finally {
             keyboard.restore();
             await act(async () => {

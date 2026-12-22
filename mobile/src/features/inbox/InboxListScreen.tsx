@@ -36,7 +36,6 @@ import { FilterSheet } from "./FilterSheet";
 import {
     InboxEmptyPanel,
     InboxErrorPanel,
-    InboxFeedBanner,
     InboxListSkeleton,
     InboxNoResultsPanel,
 } from "./InboxStates";
@@ -602,7 +601,7 @@ export function InboxListScreen({ orgId }: InboxListScreenProps) {
             <View testID="inbox-screen" style={{ flex: 1, backgroundColor: tokens.popBg }}>
             <View
                 style={{
-                    gap: spacing.sm,
+                    gap: spacing.md,
                     paddingTop: spacing.md,
                     paddingBottom: spacing.sm,
                     backgroundColor: tokens.popBg,
@@ -647,6 +646,20 @@ export function InboxListScreen({ orgId }: InboxListScreenProps) {
                     >
                         <IconRefresh size={18} />
                     </IconButton>
+                </View>
+                <View style={{ paddingHorizontal: spacing.xl }}>
+                    <TextField
+                        testID="inbox-search"
+                        inputTestID="inbox-search-input"
+                        hideLabel
+                        label={t("inbox.searchLabel")}
+                        placeholder={t("inbox.searchPlaceholder")}
+                        value={filters.search}
+                        onChangeText={(search) => update({ search })}
+                        leftIcon={<IconSearch size={16} />}
+                        returnKeyType="search"
+                        autoCapitalize="none"
+                    />
                 </View>
                 {departmentActive ? (
                     <View style={{ paddingHorizontal: spacing.xl }}>
@@ -755,19 +768,6 @@ export function InboxListScreen({ orgId }: InboxListScreenProps) {
                         {t("inbox.filters")}
                     </Button>
                 </View>
-                <View style={{ paddingHorizontal: spacing.xl }}>
-                    <TextField
-                        testID="inbox-search"
-                        inputTestID="inbox-search-input"
-                        label={t("inbox.searchLabel")}
-                        placeholder={t("inbox.searchPlaceholder")}
-                        value={filters.search}
-                        onChangeText={(search) => update({ search })}
-                        leftIcon={<IconSearch size={16} />}
-                        returnKeyType="search"
-                        autoCapitalize="none"
-                    />
-                </View>
                 {activeFilters.length > 0 ? (
                     <View
                         style={{
@@ -838,10 +838,6 @@ export function InboxListScreen({ orgId }: InboxListScreenProps) {
                 </View>
             </View>
             <View style={{ flex: 1 }}>
-                <InboxFeedBanner
-                    status={orgEvents.status}
-                    onReconnect={orgEvents.reconnect}
-                />
                 {list.loading ? (
                     <InboxListSkeleton />
                 ) : forbidden ? (

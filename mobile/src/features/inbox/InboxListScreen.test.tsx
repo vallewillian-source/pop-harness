@@ -306,7 +306,54 @@ afterEach(() => {
     setToken(null);
 });
 
+type JsonNode = {
+    type: string;
+    props: Record<string, unknown>;
+    children: Array<JsonNode | string> | null;
+};
+
+function testIdsInOrder(
+    node: JsonNode | Array<JsonNode | string> | string | null,
+): string[] {
+    if (node === null || typeof node === "string") return [];
+    if (Array.isArray(node)) return node.flatMap(testIdsInOrder);
+    const ids: string[] = [];
+    const testID = node.props["testID"];
+    if (typeof testID === "string") ids.push(testID);
+    if (node.children !== null) ids.push(...testIdsInOrder(node.children));
+    return ids;
+}
+
 describe("InboxListScreen", () => {
+    it("renders search above department, filters and tabs with a hidden label", async () => {
+        installServer();
+        await renderWithTheme(<InboxListScreen orgId={ORG} />);
+        await waitFor(() => expect(screen.getByTestId("conversation-row-conv_ai")).toBeTruthy());
+        const input = screen.getByTestId("inbox-search-input");
+        expect(input.props.accessibilityLabel).toBe("Search conversations");
+        expect(input.props.accessibilityLabelledBy).toBeUndefined();
+        expect(screen.queryByText("Search conversations")).toBeNull();
+
+        await fireEvent.press(screen.getByTestId("inbox-filter-button"));
+        await fireEvent.press(screen.getByTestId("filter-channel-site"));
+        await fireEvent.press(screen.getByTestId("inbox-filter-apply"));
+        await waitFor(() => expect(screen.getByTestId("inbox-filter-chip-channel")).toBeTruthy());
+
+        const ids = testIdsInOrder(
+            screen.toJSON() as unknown as JsonNode | Array<JsonNode | string> | string | null,
+        );
+        const order = [
+            "inbox-title",
+            "inbox-search",
+            "inbox-department-button",
+            "inbox-filter-button",
+            "inbox-filter-chip-channel",
+            "inbox-scope-tabs",
+        ].map((id) => ids.indexOf(id));
+        expect(order.every((position) => position >= 0)).toBe(true);
+        expect(order).toEqual([...order].sort((left, right) => left - right));
+    });
+
     it("renders scopes, switches filters through URL params and shows department and filter sheets", async () => {
         const server = installServer();
         await renderWithTheme(<InboxListScreen orgId={ORG} />);
@@ -436,7 +483,7 @@ describe("InboxListScreen", () => {
         await waitFor(() => expect(screen.getByTestId("inbox-no-results")).toBeTruthy());
     });
 
-    it("applies live org events and refreshes the feed status banner", async () => {
+    it("applies live org events without a connection notice on the screen", async () => {
         installServer();
         mockEventsValue.status = "retrying";
         let notify: () => void = () => undefined;
@@ -447,11 +494,13 @@ describe("InboxListScreen", () => {
         }
         await renderWithTheme(<LiveScreen />);
         await waitFor(() => expect(screen.getByTestId("conversation-row-conv_ai")).toBeTruthy());
-        const banner = screen.getByTestId("inbox-feed-banner");
-        expect(positiveBorderWidths(banner.props.style)).toEqual([]);
-        expect(banner).toBeTruthy();
-        await fireEvent.press(screen.getByTestId("inbox-feed-reconnect"));
-        expect(mockEventsValue.reconnect).toHaveBeenCalledTimes(1);
+        expect(screen.queryByTestId("inbox-feed-banner")).toBeNull();
+        expect(
+            screen.queryByText(
+                "Real-time connection interrupted. Reconnecting automatically…",
+            ),
+        ).toBeNull();
+        expect(mockEventsValue.reconnect).not.toHaveBeenCalled();
 
         mockEventsValue.events = [
             {

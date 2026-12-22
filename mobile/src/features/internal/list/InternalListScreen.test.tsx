@@ -202,7 +202,39 @@ afterEach(() => {
     setLocale("en-US");
 });
 
+type JsonNode = {
+    type: string;
+    props: Record<string, unknown>;
+    children: Array<JsonNode | string> | null;
+};
+
+function testIdsInOrder(
+    node: JsonNode | Array<JsonNode | string> | string | null,
+): string[] {
+    if (node === null || typeof node === "string") return [];
+    if (Array.isArray(node)) return node.flatMap(testIdsInOrder);
+    const ids: string[] = [];
+    const testID = node.props["testID"];
+    if (typeof testID === "string") ids.push(testID);
+    if (node.children !== null) ids.push(...testIdsInOrder(node.children));
+    return ids;
+}
+
 describe("InternalListScreen", () => {
+    it("hides the search label while keeping the accessible name and order above the tabs", async () => {
+        await build();
+        await waitFor(() => expect(screen.getByTestId("internal-conversation-conv_d")).toBeTruthy());
+        const input = screen.getByTestId("internal-search-input");
+        expect(input.props.accessibilityLabel).toBe("Search internal conversations");
+        expect(input.props.accessibilityLabelledBy).toBeUndefined();
+        expect(screen.queryByText("Search internal conversations")).toBeNull();
+        const ids = testIdsInOrder(
+            screen.toJSON() as unknown as JsonNode | Array<JsonNode | string> | string | null,
+        );
+        expect(ids.indexOf("internal-list-title")).toBeLessThan(ids.indexOf("internal-search"));
+        expect(ids.indexOf("internal-search")).toBeLessThan(ids.indexOf("internal-list-tabs"));
+    });
+
     it("lists conversations with titles, previews and unread badges", async () => {
         await build();
         await waitFor(() => expect(screen.getByTestId("internal-conversation-conv_d")).toBeTruthy());

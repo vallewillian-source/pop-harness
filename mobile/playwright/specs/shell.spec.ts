@@ -9,12 +9,19 @@ const BADGE_TIMEOUT = 20_000;
 
 async function shellGeometry(page: import("@playwright/test").Page) {
     return page.evaluate(() => {
+        const top = document.querySelector<HTMLElement>('[data-testid="org-shell-top"]');
         const header = document.querySelector<HTMLElement>('[data-testid="org-header"]');
         const tabbar = document.querySelector<HTMLElement>('[data-testid="shell-tabbar"]');
-        if (header === null || tabbar === null) return null;
+        const connectionBar = document.querySelector<HTMLElement>(
+            '[data-testid="connection-bar-frame"]',
+        );
+        if (top === null || header === null || tabbar === null) return null;
         const headerStyle = window.getComputedStyle(header);
         const tabbarStyle = window.getComputedStyle(tabbar);
         return {
+            shellTopPaddingTop: window.getComputedStyle(top).paddingTop,
+            connectionBarHeight:
+                connectionBar === null ? 0 : connectionBar.getBoundingClientRect().height,
             headerPaddingTop: headerStyle.paddingTop,
             headerPaddingLeft: headerStyle.paddingLeft,
             headerPaddingRight: headerStyle.paddingRight,
@@ -74,6 +81,10 @@ test("[SHL-01] tabs carry live unread badges from one org events stream", async 
     });
     const geometry = await shellGeometry(page);
     expect(geometry).not.toBeNull();
+    expect(geometry?.shellTopPaddingTop).toBe("0px");
+    expect(geometry?.connectionBarHeight).toBe(0);
+    await expect(page.getByTestId("inbox-feed-banner")).toHaveCount(0);
+    await expect(page.getByTestId("connection-bar")).toHaveCount(0);
     expect(geometry?.headerPaddingTop).toBe("8px");
     expect(geometry?.headerPaddingLeft).toBe("12px");
     expect(geometry?.headerPaddingRight).toBe("12px");
@@ -149,6 +160,7 @@ test("[SHL-01] tabs carry live unread badges from one org events stream", async 
     await page.getByTestId("tab-internal").click();
     await expect(page).toHaveURL(new RegExp(`/orgs/${org.id}/internal`));
     await expect(page.getByTestId("internal-placeholder")).toBeVisible();
+    await expect(page.getByTestId("internal-feed-banner")).toHaveCount(0);
     await page.getByTestId("tab-bot").click();
     await expect(page).toHaveURL(new RegExp(`/orgs/${org.id}/bot`));
     await expect(page.getByTestId("bot-placeholder")).toBeVisible();

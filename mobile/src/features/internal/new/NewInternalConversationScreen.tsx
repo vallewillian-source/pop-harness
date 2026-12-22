@@ -189,6 +189,7 @@ export function NewInternalConversationScreen() {
                 </AppText>
                 <TextField
                     testID="internal-new-search"
+                    hideLabel
                     label={translate("internal.searchLabel")}
                     value={search}
                     onChangeText={setSearch}

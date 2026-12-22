@@ -46,7 +46,7 @@ import { IconArrowLeft } from "../../../../../src/icons";
 import { useSession } from "../../../../../src/session";
 import { useOrgEventsContext } from "../../../../../src/shell";
 import { spacing, useTheme } from "../../../../../src/theme";
-import { AppText, Button, EmptyState, IconButton, Skeleton, Surface } from "../../../../../src/ui";
+import { AppText, Button, EmptyState, IconButton, Skeleton } from "../../../../../src/ui";
 
 export type ComposerSlotProps = {
     orgId: string;
@@ -110,7 +110,6 @@ export default function ConversationScreen() {
         status: streamStatus,
         lastEventId,
         openGeneration,
-        reconnect,
     } = useOrgEventsContext();
 
     const abilities = conversationAbilities(
@@ -489,36 +488,6 @@ export default function ConversationScreen() {
                 onBack={goBack}
                 onOpenDetails={openDetails}
             />
-            {streamStatus === "retrying" || streamStatus === "failed" ? (
-                <Surface
-                    tone="warn"
-                    rounded="none"
-                    style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: spacing.md,
-                        paddingHorizontal: spacing.xl,
-                        paddingVertical: spacing.md,
-                    }}
-                >
-                    <AppText
-                        testID="conversation-feed-banner"
-                        variant="bodySm"
-                        tone="warning"
-                        style={{ flex: 1 }}
-                    >
-                        {translate("inbox.feedReconnecting")}
-                    </AppText>
-                    <Button
-                        testID="conversation-feed-reconnect"
-                        variant="subtle"
-                        size="sm"
-                        onPress={reconnect}
-                    >
-                        {translate("inbox.feedReconnectNow")}
-                    </Button>
-                </Surface>
-            ) : null}
             <ConversationTimeline
                 orgId={orgId}
                 conversationId={conversationId}
