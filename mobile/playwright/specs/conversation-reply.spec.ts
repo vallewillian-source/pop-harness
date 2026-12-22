@@ -129,14 +129,41 @@ test("[CNV-06] composer sends text through the channel and the Evolution stub re
     await expectTheme(page, theme);
     await expect(page.getByText(inboundText)).toBeVisible({ timeout: LOAD_TIMEOUT });
     await expect(page.getByTestId("conversation-control-strip")).toBeVisible();
+    await expect(page.getByTestId("conversation-control-title")).toHaveText(
+        t("inbox.noAssistant"),
+    );
+    const stripBox = await page.getByTestId("conversation-control-strip").boundingBox();
+    expect(stripBox?.height).toBeLessThanOrEqual(39);
+    expect(stripBox?.height).toBe(36);
+    const barBox = await page.getByTestId("conversation-composer").boundingBox();
+    expect(barBox?.height).toBeLessThanOrEqual(56);
+    expect(barBox?.height).toBe(56);
+    await page.getByTestId("conversation-control-open").click();
+    await expect(page.getByTestId("conversation-control-sheet")).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
     await expect(page.getByTestId("conversation-control-badge")).toHaveText(
         t("conversation.stripQueuedBadge"),
     );
+    await expect(page.getByTestId("conversation-control-sheet-title")).toHaveText(
+        t("inbox.noAssistant"),
+    );
+    await page.getByTestId("conversation-control-sheet-close").click();
+    await expect(page.getByTestId("conversation-control-sheet")).toHaveCount(0, {
+        timeout: LOAD_TIMEOUT,
+    });
 
     const replyText = `CNV-06 reply ${world.suffix}`;
     const input = page.getByTestId("conversation-composer-input");
     await expect(input).toBeEnabled();
     await input.fill(replyText);
+    await expect(page.getByTestId("conversation-composer-context")).toHaveText(
+        t("conversation.composerHumanHint", { name: operator.name }),
+    );
+    await expect(page.getByTestId("conversation-composer-send")).toHaveAttribute(
+        "aria-label",
+        t("conversation.send"),
+    );
     await page.getByTestId("conversation-composer-send").click();
 
     await expect(page.getByText(replyText, { exact: true })).toBeVisible({
@@ -177,12 +204,25 @@ test("[CNV-06] composer sends text through the channel and the Evolution stub re
             return detail.assignee_id;
         })
         .toBe(operator.actorId);
-    await expect(page.getByTestId("conversation-control-badge")).toHaveText(
-        t("conversation.stripHumanBadge"),
+    await expect(page.getByTestId("conversation-control-title")).toHaveText(
+        t("conversation.stripHumanTitle"),
         { timeout: LOAD_TIMEOUT },
     );
+    await page.getByTestId("conversation-control-open").click();
+    await expect(page.getByTestId("conversation-control-sheet")).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    await expect(page.getByTestId("conversation-control-badge")).toHaveText(
+        t("conversation.stripHumanBadge"),
+    );
+    await page.getByTestId("conversation-control-sheet-close").click();
+    await expect(page.getByTestId("conversation-control-sheet")).toHaveCount(0, {
+        timeout: LOAD_TIMEOUT,
+    });
     await expect(page.getByTestId("conversation-composer-input")).toHaveValue("");
-    expect(await page.getByTestId("conversation-composer-optimistic").count()).toBe(0);
+    expect(
+        await page.locator('[data-testid^="conversation-composer-optimistic-"]').count(),
+    ).toBe(0);
     await page.screenshot({
         path: testInfo.outputPath(`cnv-06-composer-${testInfo.project.name}.png`),
     });
@@ -214,24 +254,43 @@ test("[CNV-07] control strip takes over the conversation, enables the composer a
         t("conversation.stripAiTitle", { agent: agentName }),
         { timeout: LOAD_TIMEOUT },
     );
+    await page.getByTestId("conversation-control-open").click();
+    await expect(page.getByTestId("conversation-control-sheet")).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
     await expect(page.getByTestId("conversation-control-badge")).toHaveText(
         t("conversation.stripAiBadge"),
     );
+    await expect(page.getByTestId("conversation-control-body")).toHaveText(
+        t("conversation.stripAiBody"),
+    );
+    await page.getByTestId("conversation-control-sheet-close").click();
+    await expect(page.getByTestId("conversation-control-sheet")).toHaveCount(0, {
+        timeout: LOAD_TIMEOUT,
+    });
     await expect(
         page.getByTestId("conversation-composer-send"),
     ).toHaveAttribute("aria-label", t("conversation.sendAndTakeover"));
 
     await page.getByTestId("conversation-control-takeover").click();
-    await expect(page.getByTestId("conversation-control-badge")).toHaveText(
-        t("conversation.stripHumanBadge"),
-        { timeout: LOAD_TIMEOUT },
-    );
     await expect(page.getByTestId("conversation-control-title")).toHaveText(
         t("conversation.stripHumanTitle"),
+        { timeout: LOAD_TIMEOUT },
+    );
+    await page.getByTestId("conversation-control-open").click();
+    await expect(page.getByTestId("conversation-control-sheet")).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    await expect(page.getByTestId("conversation-control-badge")).toHaveText(
+        t("conversation.stripHumanBadge"),
     );
     await expect(page.getByTestId("conversation-control-body")).toHaveText(
         t("conversation.stripHumanBody", { agent: agentName }),
     );
+    await page.getByTestId("conversation-control-sheet-close").click();
+    await expect(page.getByTestId("conversation-control-sheet")).toHaveCount(0, {
+        timeout: LOAD_TIMEOUT,
+    });
     const input = page.getByTestId("conversation-composer-input");
     await expect(input).toBeEnabled();
     await input.fill(`CNV-07 draft ${world.suffix}`);
@@ -260,13 +319,21 @@ test("[CNV-07] control strip takes over the conversation, enables the composer a
     await expect(page.getByText(t("conversation.handbackConfirmBody"))).toBeVisible();
     await page.getByTestId("conversation-handback-confirm").click();
 
-    await expect(page.getByTestId("conversation-control-badge")).toHaveText(
-        t("conversation.stripAiBadge"),
-        { timeout: LOAD_TIMEOUT },
-    );
     await expect(page.getByTestId("conversation-control-title")).toHaveText(
         t("conversation.stripAiTitle", { agent: agentName }),
+        { timeout: LOAD_TIMEOUT },
     );
+    await page.getByTestId("conversation-control-open").click();
+    await expect(page.getByTestId("conversation-control-sheet")).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    await expect(page.getByTestId("conversation-control-badge")).toHaveText(
+        t("conversation.stripAiBadge"),
+    );
+    await page.getByTestId("conversation-control-sheet-close").click();
+    await expect(page.getByTestId("conversation-control-sheet")).toHaveCount(0, {
+        timeout: LOAD_TIMEOUT,
+    });
     await expect(page.getByTestId("conversation-handback-sheet")).toHaveCount(0);
     await expect
         .poll(async () => {

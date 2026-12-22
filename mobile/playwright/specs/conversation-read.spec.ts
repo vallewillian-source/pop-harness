@@ -452,6 +452,24 @@ test("[CNV-01] conversation header shows contact, channel, owner status, back an
         t("conversation.rightTabDetails"),
     );
     await expect(page.getByTestId("conversation-details-link")).toHaveAttribute("role", "link");
+    const headerBox = await page.getByTestId("conversation-header").boundingBox();
+    expect(headerBox?.height).toBe(56);
+    const detailsBox = await page.getByTestId("conversation-details-link").boundingBox();
+    expect(detailsBox?.width).toBeGreaterThanOrEqual(44);
+    expect(detailsBox?.height).toBeGreaterThanOrEqual(44);
+    expect((await page.getByTestId("conversation-details-link").innerText()).trim()).toBe("");
+    const nameMetrics = await page.getByTestId("conversation-header-name").evaluate((element) => {
+        const style = getComputedStyle(element);
+        return {
+            fontSize: style.fontSize,
+            lineHeight: style.lineHeight,
+            fontWeight: style.fontWeight,
+        };
+    });
+    expect(nameMetrics).toEqual({ fontSize: "15px", lineHeight: "20px", fontWeight: "600" });
+    const channelBox = await page.getByTestId("conversation-header-channel").boundingBox();
+    const statusBox = await page.getByTestId("conversation-header-status").boundingBox();
+    expect(channelBox?.x ?? 0).toBeLessThan(statusBox?.x ?? 0);
     await expect(page.getByText(text)).toBeVisible({ timeout: LOAD_TIMEOUT });
     await page.screenshot({ path: testInfo.outputPath("cnv-01-header.png") });
 
@@ -871,6 +889,11 @@ test("[CNV-08] assistant photo appears in the bubble, control strip and details 
     );
     expect(bubbleRing).toBe(rgbOf(RING_EMERALD[theme]));
 
+    await expect(page.getByTestId("conversation-control-avatar")).toHaveCount(0);
+    await page.getByTestId("conversation-control-open").click();
+    await expect(page.getByTestId("conversation-control-sheet")).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
     const stripAvatar = page.getByTestId("conversation-control-avatar");
     await expect(stripAvatar).toBeVisible();
     await expect(stripAvatar.locator("img")).toHaveAttribute("src", /^blob:/, {
@@ -882,6 +905,10 @@ test("[CNV-08] assistant photo appears in the bubble, control strip and details 
     expect(stripRing).toBe(rgbOf(RING_EMERALD[theme]));
     await page.screenshot({
         path: testInfo.outputPath(`conversation-assistant-photo-${theme}.png`),
+    });
+    await page.getByTestId("conversation-control-sheet-close").click();
+    await expect(page.getByTestId("conversation-control-sheet")).toHaveCount(0, {
+        timeout: LOAD_TIMEOUT,
     });
 
     await page.getByTestId("conversation-details-link").click();
@@ -1692,5 +1719,66 @@ test("[CNV-12] image bubbles and viewer capture the R8 and R9 layout at 320, 360
     testInfo.attach("rcm04-measures", {
         body: JSON.stringify(measurements, null, 2),
         contentType: "application/json",
+    });
+});
+
+test("[CNV-14] compact resting conversation keeps a long name on one line, the whole status and at least 400 px of messages", async ({
+    page,
+    harness,
+    api,
+    identity,
+    openMobile,
+}, testInfo) => {
+    const { world, org, theme } = await setupWorld(
+        page,
+        harness,
+        api,
+        identity,
+        testInfo.project.name,
+    );
+    const longName = `Very long customer name ${world.suffix}`.padEnd(80, "x").slice(0, 80);
+    const contact = world.addContact(longName);
+    const text = `CNV-14 compact ${world.suffix}`;
+    await world.inbound("w2", contact, { text });
+    const conversation = await waitForConversation(world, contact);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await openConversation(page, openMobile, org.id, conversation.id);
+    await expectTheme(page, theme);
+    await expect(page.getByTestId("conversation-header-name")).toHaveText(longName);
+    await expect(page.getByText(text)).toBeVisible({ timeout: LOAD_TIMEOUT });
+    const name = page.getByTestId("conversation-header-name");
+    const nameBox = await name.boundingBox();
+    const nameStyle = await name.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return {
+            lineHeight: style.lineHeight,
+            overflow: style.overflow,
+            textOverflow: style.textOverflow,
+            whiteSpace: style.whiteSpace,
+        };
+    });
+    expect(nameBox?.height ?? 0).toBeLessThanOrEqual(20);
+    expect(nameStyle.lineHeight).toBe("20px");
+    expect(nameStyle.overflow).toBe("hidden");
+    expect(nameStyle.textOverflow).toBe("ellipsis");
+    expect(nameStyle.whiteSpace).toBe("nowrap");
+    const status = page.getByTestId("conversation-header-status");
+    await expect(status).toHaveText(t("inbox.statusQueued"));
+    const statusBox = await status.boundingBox();
+    const metaBox = await page.getByTestId("conversation-header-meta").boundingBox();
+    expect((statusBox?.x ?? 0) + (statusBox?.width ?? 0)).toBeLessThanOrEqual(
+        (metaBox?.x ?? 0) + (metaBox?.width ?? 0) + 0.5,
+    );
+    expect(statusBox?.height ?? 0).toBeLessThanOrEqual(18);
+    const headerBox = await page.getByTestId("conversation-header").boundingBox();
+    expect(headerBox?.height).toBe(56);
+    const stripBox = await page.getByTestId("conversation-control-strip").boundingBox();
+    expect(stripBox?.height).toBe(36);
+    const barBox = await page.getByTestId("conversation-composer").boundingBox();
+    expect(barBox?.height).toBe(56);
+    const timelineBox = await page.getByTestId("conversation-timeline").boundingBox();
+    expect(timelineBox?.height ?? 0).toBeGreaterThanOrEqual(400);
+    await page.screenshot({
+        path: testInfo.outputPath(`cnv-14-compact-${testInfo.project.name}.png`),
     });
 });

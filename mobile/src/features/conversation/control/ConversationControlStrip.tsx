@@ -138,14 +138,20 @@ export function ConversationControlStrip({
             avatarName: actor,
             showAvatar: true,
             badge: translate("conversation.stripHumanBadge"),
-            modalTitle: noAssistant ? noAssistantLabel : translate("conversation.stripHumanTitle"),
-            stripTitle: noAssistant
-                ? noAssistantLabel
-                : translate("conversation.stripHumanTitle"),
+            modalTitle:
+                control.memberLabel !== null
+                    ? noAssistantLabel
+                    : translate("conversation.stripHumanTitle"),
+            stripTitle:
+                control.memberLabel !== null
+                    ? noAssistantLabel
+                    : translate("conversation.stripHumanTitle"),
             body:
-                noAssistant || control.memberLabel !== null
+                control.memberLabel !== null
                     ? ""
-                    : translate("conversation.stripHumanBody", { agent }),
+                    : noAssistant
+                      ? noAssistantLabel
+                      : translate("conversation.stripHumanBody", { agent }),
             action:
                 control.abilities.canHandback && !noAssistant && control.memberLabel === null
                     ? "handback"
@@ -201,9 +207,7 @@ export function ConversationControlStrip({
             avatarName: actor,
             showAvatar: false,
             badge: translate("inbox.ownerClosedTag"),
-            modalTitle: noAssistant
-                ? noAssistantLabel
-                : translate("conversation.stripClosedTitle"),
+            modalTitle: translate("conversation.stripClosedTitle"),
             stripTitle: translate("conversation.conversationClosed"),
             body: "",
             action: null,
