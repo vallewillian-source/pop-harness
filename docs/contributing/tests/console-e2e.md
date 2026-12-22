@@ -304,8 +304,8 @@ A `desktop-light` run with `--grep "@reactivity"` therefore has 3 skipped cases,
 | WA-16 | Operator outside the department receives no event and no row for an inbound conversation. |
 | WA-17 | Inbound on a member-owned line appears in the owner's Comigo list, count and title only for the owner. |
 | WA-18 | Inbound on the second number shows the via-number badge and the panel contact number. |
-| WA-19 | Phone message (`fromMe`, Matrix off via `@matrix-off`) on a company AI line shows one "Via aparelho" bubble and preview without unread, the "Atendimento pelo aparelho" strip state with take over and hand back; the next customer message gets no AI reply and the strip returns to the queue state, and hand back makes the AI answer again. |
-| WA-20 | Phone message on a personal line (Matrix off via `@matrix-off`) shows the "Via aparelho" bubble and preview without unread and no hand back. |
+| WA-19 | Phone message (`fromMe`, Matrix off via `@matrix-off`) on a company AI line shows one device bubble (`conversation.authorDevice`) and preview without unread, the phone-paused strip state (`conversation.stripDeviceTitle`) with take over and hand back; the next customer message gets no AI reply and the strip returns to the queue state, and hand back makes the AI answer again. |
+| WA-20 | Phone message on a personal line (Matrix off via `@matrix-off`) shows the device bubble and last-message payload without unread and no hand back. |
 
 #### HU — Operator actions
 
