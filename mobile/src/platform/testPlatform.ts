@@ -32,6 +32,22 @@ export function createMockPlatformModule() {
         download: () => undefined,
         fetch: (input, init) => globalThis.fetch(input, init),
         streamFetch: (input, init) => globalThis.fetch(input, init),
+        imageUrls: {
+            create: (bytes, mimeType) => {
+                try {
+                    return URL.createObjectURL(new Blob([bytes as unknown as BlobPart], { type: mimeType }));
+                } catch {
+                    return null;
+                }
+            },
+            revoke: (url) => {
+                try {
+                    URL.revokeObjectURL(url);
+                } catch {
+                    return;
+                }
+            },
+        },
         apiBase: "",
         authBase: "",
     };

@@ -638,7 +638,7 @@ describe("SessionProvider", () => {
         expect(agentAvatarCacheSize()).toBe(1);
     }
 
-    function avatarBytesResponse(onBlob?: () => void): Response {
+    function avatarBytesResponse(onRead?: () => void): Response {
         return {
             status: 200,
             ok: true,
@@ -647,8 +647,12 @@ describe("SessionProvider", () => {
                 "cache-control": "private, max-age=60",
             }),
             blob: async () => {
-                onBlob?.();
+                onRead?.();
                 return new Blob(["image-bytes"]);
+            },
+            arrayBuffer: async () => {
+                onRead?.();
+                return new TextEncoder().encode("image-bytes").buffer;
             },
             text: async () => "image-bytes",
         } as unknown as Response;

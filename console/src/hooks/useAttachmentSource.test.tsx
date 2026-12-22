@@ -255,6 +255,7 @@ describe("useAttachmentSource", () => {
                 ok: true,
                 headers: new Headers({ "content-type": "application/pdf" }),
                 blob: async () => blob,
+                arrayBuffer: async () => new TextEncoder().encode(text).buffer,
                 text: async () => text,
             } as unknown as Response;
         };

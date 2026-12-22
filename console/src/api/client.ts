@@ -223,6 +223,8 @@ export async function requestFlow(
 
 export type BinaryResponse = {
     blob: Blob;
+    bytes: Uint8Array;
+    mimeType: string;
     headers: Headers;
     status: number;
 };
@@ -230,6 +232,48 @@ export type BinaryResponse = {
 export type BinaryRequestOptions = RequestOptions & {
     headers?: HeadersInit;
 };
+
+function normalizeMimeType(value: string | null): string {
+    if (value === null) return "";
+    return value.split(";")[0]?.trim().toLowerCase() ?? "";
+}
+
+async function readResponseBytes(response: Response): Promise<Uint8Array> {
+    if (typeof response.arrayBuffer === "function") {
+        return new Uint8Array(await response.arrayBuffer());
+    }
+    const blob = await response.blob();
+    if (typeof blob.arrayBuffer === "function") {
+        return new Uint8Array(await blob.arrayBuffer());
+    }
+    if (typeof FileReader === "function") {
+        return await new Promise<Uint8Array>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+            reader.onerror = () => reject(reader.error ?? new Error("binary response unavailable"));
+            reader.readAsArrayBuffer(blob);
+        });
+    }
+    throw new Error("binary response unavailable");
+}
+
+function binaryResponse(response: Response, bytes: Uint8Array): BinaryResponse {
+    const mimeType = normalizeMimeType(response.headers.get("content-type"));
+    const result = {
+        bytes,
+        mimeType,
+        headers: response.headers,
+        status: response.status,
+    };
+    Object.defineProperty(result, "blob", {
+        enumerable: true,
+        configurable: true,
+        get() {
+            return new Blob([bytes as unknown as BlobPart], { type: mimeType });
+        },
+    });
+    return result as BinaryResponse;
+}
 
 export async function requestBytes(
     path: string,
@@ -266,11 +310,10 @@ export async function requestBytes(
         throw responseError(response, body, options["closeSession"] ?? true);
     }
 
-    return {
-        blob: response.status === 304 ? new Blob() : await response.blob(),
-        headers: response.headers,
-        status: response.status,
-    };
+    if (response.status === 304) {
+        return binaryResponse(response, new Uint8Array(0));
+    }
+    return binaryResponse(response, await readResponseBytes(response));
 }
 
 export type Health = {

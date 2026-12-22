@@ -3,6 +3,7 @@ import type { Platform, PlatformFetch } from "@console/platform";
 import { mobileConfig } from "./config.native";
 import { storage, sessionStorage } from "./storage.native";
 import { appFocus } from "./appFocus.native";
+import { dataImageUrls } from "./imageDataUrl";
 
 export const fetch: PlatformFetch = (input, init) =>
     expoFetch(input as string, init) as unknown as Promise<Response>;
@@ -26,6 +27,7 @@ export const mobilePlatform: Platform = {
     download,
     fetch,
     streamFetch,
+    imageUrls: dataImageUrls,
     apiBase,
     authBase,
 };

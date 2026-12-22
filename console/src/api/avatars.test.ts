@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { setToken } from "./client";
+import { setRefreshHandler, setToken } from "./client";
+import { configurePlatform, platform } from "../platform";
 import {
     AVATAR_CACHE_LIMIT,
     AVATAR_FAILURE_TTL_MS,
@@ -20,6 +21,7 @@ import {
 } from "./avatars";
 import { FakeServer } from "../testing/server";
 
+const defaults = platform();
 const createObjectURL = vi.fn();
 const revokeObjectURL = vi.fn();
 let objectUrlSequence = 0;
@@ -88,6 +90,7 @@ function fakeFetchResponse(options: {
         text: async () => content,
         json: async () => JSON.parse(content),
         blob: async () => new Blob([content]),
+        arrayBuffer: async () => new TextEncoder().encode(content).buffer,
     } as unknown as Response;
 }
 
@@ -99,6 +102,8 @@ beforeEach(() => {
 
 afterEach(() => {
     clearAvatarCache();
+    configurePlatform(defaults);
+    setRefreshHandler(null);
     setToken(null);
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -477,6 +482,76 @@ describe("avatar fetching", () => {
         expect(replaced?.url).toBe("blob:avatar-3");
         expect(revokeObjectURL).toHaveBeenCalledWith("blob:avatar-2");
         expect(server.callsFor("GET", "/avatar")).toHaveLength(3);
+    });
+
+    it("builds avatar URLs from cached bytes through the platform factory and recreates them on 304", async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(1_700_000_000_000);
+        const create = vi.fn(
+            (bytes: Uint8Array, mimeType: string) =>
+                `data:${mimeType};base64,${Array.from(bytes).join(".")}`,
+        );
+        const revoke = vi.fn();
+        configurePlatform({ imageUrls: { create, revoke } });
+        let calls = 0;
+        const server = new FakeServer()
+            .respond("GET", "/avatar", (call) => {
+                calls += 1;
+                if (calls === 1) {
+                    return {
+                        status: 200,
+                        text: "image-bytes",
+                        headers: {
+                            "content-type": "image/jpeg",
+                            "cache-control": "private, max-age=60",
+                            etag: '"v1"',
+                        },
+                    };
+                }
+                expect(call.headers["if-none-match"]).toBe('"v1"');
+                return {
+                    status: 304,
+                    headers: {
+                        "cache-control": "private, max-age=120",
+                        etag: '"v1"',
+                    },
+                };
+            })
+            .install();
+
+        const first = await requestAvatarSource(request());
+        expect(first?.url).toBe("data:image/jpeg;base64,105.109.97.103.101.45.98.121.116.101.115");
+        expect(create).toHaveBeenCalledTimes(1);
+        expect(create.mock.calls[0]?.[1]).toBe("image/jpeg");
+
+        vi.advanceTimersByTime(60_000);
+        const revalidated = await requestAvatarSource(request());
+        expect(revalidated?.url).toBe(first?.url);
+        expect(revalidated?.expiresAt).toBe(Date.now() + 120_000);
+        expect(create).toHaveBeenCalledTimes(2);
+        expect(create.mock.calls[1]?.[0]).toEqual(create.mock.calls[0]?.[0]);
+        expect(create.mock.calls[1]?.[1]).toBe("image/jpeg");
+        expect(revoke).toHaveBeenCalledWith(first?.url);
+        expect(server.callsFor("GET", "/avatar")).toHaveLength(2);
+    });
+
+    it("renews the session on 401 before reading avatar bytes", async () => {
+        setRefreshHandler(async () => "poph_renewed_token");
+        const server = new FakeServer()
+            .respond("GET", "/avatar", (call) => {
+                if (call.headers.authorization === "Bearer poph_renewed_token") {
+                    return avatarResponse({ maxAge: 60, etag: '"v2"', body: "fresh-bytes" });
+                }
+                return { status: 401, body: { code: "unauthorized", message: "expired" } };
+            })
+            .install();
+
+        const loaded = await requestAvatarSource(request({ version: "v401" }));
+        expect(loaded?.url).toBe("blob:avatar-1");
+        const calls = server.callsFor("GET", "/avatar");
+        expect(calls).toHaveLength(2);
+        expect(calls[0]?.headers.authorization).toBe("Bearer poph_test_token");
+        expect(calls[1]?.headers.authorization).toBe("Bearer poph_renewed_token");
     });
 
     it("treats a missing Cache-Control as immediately expired without tight loops", async () => {

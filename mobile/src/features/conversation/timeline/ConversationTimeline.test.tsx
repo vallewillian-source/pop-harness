@@ -45,6 +45,7 @@ function stubAvatarFetch(
                 "cache-control": "private, max-age=60",
             }),
             blob: async () => new Blob([result.bytes ?? ""]),
+            arrayBuffer: async () => new TextEncoder().encode(result.bytes ?? "").buffer,
             text: async () => result.bytes ?? "",
         } as unknown as Response;
     });

@@ -105,6 +105,7 @@ export class FakeServer {
                     text: async () => content,
                     json: async () => JSON.parse(content),
                     blob: async () => new Blob([content]),
+                    arrayBuffer: async () => new TextEncoder().encode(content).buffer,
                 } as unknown as Response;
                 if (stream !== undefined) {
                     const body = typeof stream === "string" ? textStream([stream]) : stream;
