@@ -1,5 +1,7 @@
 module.exports = {
     preset: "jest-expo",
+    setupFiles: ["react-native-gesture-handler/jestSetup", "<rootDir>/jest.setup.js"],
+    resolver: "react-native-reanimated/jest/resolver.js",
     moduleNameMapper: {
         "^react$": "<rootDir>/node_modules/react",
         "^react/(.*)$": "<rootDir>/node_modules/react/$1",

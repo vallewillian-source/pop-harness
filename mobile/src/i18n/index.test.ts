@@ -2,6 +2,7 @@ jest.mock("@console/platform", () =>
     jest.requireActual("../platform/testPlatform").createMockPlatformModule(),
 );
 
+import { catalogs, flatCatalogs } from "./catalog";
 import { resolveLocale, isLocale } from "./index";
 
 describe("locale resolution", () => {
@@ -28,5 +29,39 @@ describe("locale resolution", () => {
         expect(isLocale("en-US")).toBe(true);
         expect(isLocale("pt")).toBe(false);
         expect(isLocale(null)).toBe(false);
+    });
+});
+
+describe("catalog parity", () => {
+    it("keeps the same domains and keys in both locales", () => {
+        const pt = catalogs["pt-BR"] as Record<string, Record<string, string>>;
+        const en = catalogs["en-US"] as Record<string, Record<string, string>>;
+        expect(Object.keys(en).sort()).toEqual(Object.keys(pt).sort());
+        for (const domain of Object.keys(pt)) {
+            expect(Object.keys(en[domain] ?? {}).sort()).toEqual(Object.keys(pt[domain]).sort());
+        }
+    });
+
+    it("carries the connection and conversation texts in both locales", () => {
+        const expectedEn: Record<string, string> = {
+            "shell.connecting": "Connecting…",
+            "shell.reconnecting": "Reconnecting…",
+            "shell.tryNow": "Try now",
+            "shell.noConnection": "No connection",
+            "shell.reconnect": "Reconnect",
+            "conversation.controlStripLabel": "View service details",
+            "conversation.conversationClosed": "Conversation closed",
+            "conversation.emojiDelete": "Delete",
+            "conversation.imageLoadError": "Could not load the image",
+            "conversation.imageRetry": "Try again",
+            "conversation.imageViewerClose": "Close",
+        };
+        for (const [key, enValue] of Object.entries(expectedEn)) {
+            expect(flatCatalogs["en-US"][key]).toBe(enValue);
+            const ptValue = flatCatalogs["pt-BR"][key];
+            expect(ptValue).toBeTruthy();
+            expect(ptValue).not.toBe(enValue);
+            expect(ptValue).not.toBe(key);
+        }
     });
 });

@@ -39,6 +39,50 @@ describe("TextField", () => {
         expect(onChangeText).toHaveBeenCalledWith("bia@example.com");
     });
 
+    it("hides the visible label with hideLabel and keeps the accessible name without a dangling reference", async () => {
+        await renderWithTheme(
+            <TextField
+                testID="search"
+                label="Search conversations"
+                hideLabel
+                required
+                accessibilityLabel="Search"
+                value=""
+                onChangeText={jest.fn()}
+            />,
+        );
+        const input = screen.getByTestId("search-input");
+        expect(screen.queryByText("Search conversations")).toBeNull();
+        expect(screen.queryByText("*")).toBeNull();
+        expect(input.props.accessibilityLabel).toBe("Search");
+        expect(input.props.accessibilityLabelledBy).toBeUndefined();
+    });
+
+    it("falls back to the label as accessible name when hideLabel has no accessibilityLabel", async () => {
+        await renderWithTheme(
+            <TextField
+                testID="search"
+                label="Search conversations"
+                hideLabel
+                value=""
+                onChangeText={jest.fn()}
+            />,
+        );
+        const input = screen.getByTestId("search-input");
+        expect(screen.queryByText("Search conversations")).toBeNull();
+        expect(input.props.accessibilityLabel).toBe("Search conversations");
+        expect(input.props.accessibilityLabelledBy).toBeUndefined();
+    });
+
+    it("keeps the label reference by default", async () => {
+        await renderWithTheme(
+            <TextField testID="search" label="Search conversations" value="" onChangeText={jest.fn()} />,
+        );
+        const input = screen.getByTestId("search-input");
+        expect(screen.getByText("Search conversations")).toBeTruthy();
+        expect(input.props.accessibilityLabelledBy).toBeTruthy();
+    });
+
     it("uses the muted strong placeholder in the light theme", async () => {
         await renderWithTheme(
             <TextField testID="email" label="E-mail" value="" onChangeText={jest.fn()} />,
