@@ -75,6 +75,8 @@ fn write_json(path: &Path, value: &Value) {
 }
 
 fn write_file_mode(path: &Path, content: &str, mode: u32) -> std::io::Result<()> {
+    #[cfg(not(unix))]
+    let _ = mode;
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
