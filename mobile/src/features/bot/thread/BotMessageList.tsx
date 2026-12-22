@@ -3,7 +3,7 @@ import { ScrollView, View, type ScrollViewInstance } from "react-native";
 import { formatTime } from "@console/i18n/format";
 import { useI18n } from "../../../i18n";
 import { BotMarkdown } from "../../../markdown/BotMarkdown";
-import { radii, spacing, useTheme } from "../../../theme";
+import { controlBackground, radii, spacing, usePlane, useTheme } from "../../../theme";
 import { AppText } from "../../../ui";
 import { BotResourceList } from "../resources/BotResourceList";
 import { BotAvatar } from "./BotAvatar";
@@ -41,7 +41,8 @@ export type BotMessageListProps = {
 
 export function BotMessageList({ messages, onOpenConversation }: BotMessageListProps) {
     const { translate } = useI18n();
-    const { tokens } = useTheme();
+    const { mode } = useTheme();
+    const plane = usePlane();
     const scroller = useRef<ScrollViewInstance | null>(null);
     const scrollToEnd = () => {
         scroller.current?.scrollToEnd({ animated: false });
@@ -107,9 +108,7 @@ export function BotMessageList({ messages, onOpenConversation }: BotMessageListP
                                         paddingHorizontal: spacing.lg,
                                         paddingVertical: spacing.md,
                                         borderRadius: radii.card,
-                                        borderWidth: 1,
-                                        borderColor: tokens.popLine,
-                                        backgroundColor: tokens.popSurfaceRaised,
+                                        backgroundColor: controlBackground(plane, mode, "rest"),
                                     }}
                                 >
                                     <AppText variant="bodyMd" tone="primary">

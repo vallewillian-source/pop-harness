@@ -55,10 +55,7 @@ function createMarkdownStyles(tokens: ThemeTokens, variant: MarkdownVariant) {
         borderRadius: radii.chip,
         paddingHorizontal: spacing.xs,
     };
-    const inlineCode: TextStyle =
-        variant === "bot"
-            ? { ...inlineCodeBase, borderWidth: 1, borderColor: tokens.pophLine }
-            : inlineCodeBase;
+    const inlineCode: TextStyle = inlineCodeBase;
     const codeBlock =
         variant === "chat"
             ? {
@@ -71,8 +68,6 @@ function createMarkdownStyles(tokens: ThemeTokens, variant: MarkdownVariant) {
             : {
                   marginBottom: spacing.md,
                   borderRadius: radii.control,
-                  borderWidth: 1,
-                  borderColor: tokens.pophLine,
                   backgroundColor: codeBackground,
                   paddingVertical: spacing.md,
                   paddingHorizontal: spacing.lg,
@@ -171,8 +166,6 @@ function createMarkdownStyles(tokens: ThemeTokens, variant: MarkdownVariant) {
         },
         table: {
             marginBottom: spacing.md,
-            borderWidth: 1,
-            borderColor: tokens.pophLine,
             borderRadius: radii.item,
             overflow: "hidden",
         },

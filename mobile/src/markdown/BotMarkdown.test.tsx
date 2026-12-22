@@ -3,6 +3,7 @@ import type { ReactElement } from "react";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { Linking } from "react-native";
 import { darkTokens, fontFamilies, ThemeProvider } from "../theme";
+import { flattenedStyle, positiveBorderWidths } from "../ui/testStyles";
 import { BotMarkdown } from "./BotMarkdown";
 
 jest.mock("@expo-google-fonts/ibm-plex-sans", () => ({
@@ -234,5 +235,25 @@ describe("BotMarkdown", () => {
     it("renders a standalone message through the element helper", async () => {
         const view = await renderElement(<BotMarkdown text="plain **bold**" />);
         expect(renderedText(view.toJSON())).toBe("plain bold");
+    });
+
+    it("removes code and table outlines while keeping the table grid and blockquote line", async () => {
+        await renderMarkdown(
+            "`inline`\n\n```ts\nconst x = 1;\n```\n\n> quoted\n\n| A | B |\n| --- | --- |\n| 1 | 2 |",
+        );
+        expect(positiveBorderWidths(screen.getByText("inline").props.style)).toEqual([]);
+        expect(positiveBorderWidths(screen.getByTestId("markdown-code-ts").props.style)).toEqual(
+            [],
+        );
+        expect(positiveBorderWidths(screen.getByTestId("markdown-table").props.style)).toEqual(
+            [],
+        );
+        const cellStyle = flattenedStyle(screen.getByRole("cell", { name: "1" }).props.style);
+        expect(cellStyle.borderRightWidth).toBe(1);
+        expect(cellStyle.borderBottomWidth).toBe(1);
+        expect(positiveBorderWidths(cellStyle)).toEqual([
+            ["borderRightWidth", 1],
+            ["borderBottomWidth", 1],
+        ]);
     });
 });

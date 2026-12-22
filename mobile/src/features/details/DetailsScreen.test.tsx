@@ -43,6 +43,7 @@ import { FakeServer } from "@console/testing/server";
 import { vi } from "vitest";
 import { I18nProvider, setLocale } from "../../i18n";
 import { ThemeProvider } from "../../theme";
+import { positiveBorderWidths } from "../../ui/testStyles";
 import { DetailsScreen } from "./DetailsScreen";
 import { formatStartedAt } from "./detailsData";
 
@@ -368,6 +369,13 @@ describe("DetailsScreen", () => {
         expect(screen.getByTestId("details-close-button")).toBeTruthy();
 
         expect(screen.getByTestId("details-contact-name").props.children).toBe("Ana Paula");
+        for (const id of [
+            "details-contact-name-row",
+            "details-contact-peer-row",
+            "details-contact-channel-row",
+        ]) {
+            expect(positiveBorderWidths(screen.getByTestId(id).props.style)).toEqual([]);
+        }
         expect(screen.getByTestId("details-contact-peer").props.children).toBe(
             "+55 (11) 99999-0000",
         );

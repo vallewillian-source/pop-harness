@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import type { Department } from "@console/api/structure";
 import { useI18n } from "../../i18n";
-import { radii, sizes, spacing, useTheme } from "../../theme";
+import { IconCheck } from "../../icons";
+import { controlBackground, radii, sizes, spacing, usePlane, useTheme } from "../../theme";
 import { AppText, Button, Sheet } from "../../ui";
 import {
     INBOX_CHANNELS,
@@ -28,7 +29,8 @@ type FilterChoiceProps = {
 };
 
 function FilterChoice({ label, selected, testID, onPress }: FilterChoiceProps) {
-    const { tokens } = useTheme();
+    const { tokens, mode, fontFamilies } = useTheme();
+    const plane = usePlane();
     return (
         <Pressable
             testID={testID}
@@ -39,22 +41,33 @@ function FilterChoice({ label, selected, testID, onPress }: FilterChoiceProps) {
             style={{
                 minHeight: sizes.minTapTarget,
                 minWidth: sizes.minTapTarget,
+                flexDirection: "row",
+                alignItems: "center",
                 justifyContent: "center",
+                gap: spacing.xs,
                 paddingHorizontal: spacing.lg,
                 borderRadius: radii.button,
-                borderWidth: 1,
-                borderColor: selected ? tokens.pophAccentInk : tokens.popLine,
-                backgroundColor: selected ? tokens.popAccentSoft : tokens.popSurfaceGlass,
+                backgroundColor: selected
+                    ? tokens.popAccentSoft
+                    : controlBackground(plane, mode, "rest"),
             }}
         >
             <AppText
                 variant="bodySm"
                 style={{
                     color: selected ? tokens.popWarnText : tokens.popTextSecondary,
+                    fontFamily: selected
+                        ? fontFamilies.sansSemibold
+                        : fontFamilies.sansRegular,
                 }}
             >
                 {label}
             </AppText>
+            {selected ? (
+                <View testID={`${testID}-check`}>
+                    <IconCheck size={14} color={tokens.popWarnText} />
+                </View>
+            ) : null}
         </Pressable>
     );
 }

@@ -8,7 +8,8 @@ import type { ConversationAttachment } from "@console/api/conversation";
 import { setToken } from "@console/api/client";
 import { configurePlatform, platform } from "@console/platform";
 import { I18nProvider, setLocale } from "../../../i18n";
-import { ThemeProvider } from "../../../theme";
+import { controlBackground, darkTokens, ThemeProvider } from "../../../theme";
+import { flattenedStyle, positiveBorderWidths } from "../../../ui/testStyles";
 import { AttachmentList } from "./AttachmentList";
 
 function attachment(
@@ -124,5 +125,36 @@ describe("AttachmentList", () => {
         await fireEvent(screen.getByTestId("attachment-image-att_img"), "error");
         expect(screen.getByTestId("attachment-image-error-att_img")).toBeTruthy();
         expect(screen.getByText("File unavailable")).toBeTruthy();
+    });
+
+    it("renders borderless attachment cards with card-plane fills and danger backgrounds", async () => {
+        await renderList([
+            attachment({ id: "att_img", name: "photo.png", mime: "image/png" }),
+            attachment({ id: "att_pdf", name: "exam.pdf", mime: "application/pdf" }),
+            attachment({ id: "attachment-0", name: "missing.png", mime: "image/png" }),
+            attachment({ id: "", name: "missing.pdf", mime: "application/pdf" }),
+        ]);
+        const imageCard = screen.getByTestId("attachment-image-card-att_img");
+        expect(positiveBorderWidths(imageCard.props.style)).toEqual([]);
+        expect(flattenedStyle(imageCard.props.style).backgroundColor).toBe(
+            controlBackground("card", "dark", "rest"),
+        );
+        const imageButton = screen.getByTestId("attachment-image-button-att_img");
+        expect(positiveBorderWidths(imageButton.props.style)).toEqual([]);
+        expect(flattenedStyle(imageButton.props.style).backgroundColor).toBe(
+            darkTokens.popSurfaceCard,
+        );
+        const fileCard = screen.getByTestId("attachment-file-att_pdf");
+        expect(positiveBorderWidths(fileCard.props.style)).toEqual([]);
+        expect(flattenedStyle(fileCard.props.style).backgroundColor).toBe(
+            controlBackground("card", "dark", "rest"),
+        );
+        for (const id of ["attachment-image-card-attachment-0", "attachment-file-"]) {
+            const failedCard = screen.getByTestId(id);
+            expect(positiveBorderWidths(failedCard.props.style)).toEqual([]);
+            expect(flattenedStyle(failedCard.props.style).backgroundColor).toBe(
+                darkTokens.popDangerSoft,
+            );
+        }
     });
 });

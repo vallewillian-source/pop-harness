@@ -18,7 +18,7 @@ import {
     IconUsers,
 } from "../../../icons";
 import { MessageText } from "../../../markdown/MessageText";
-import { radii, spacing, useTheme } from "../../../theme";
+import { controlBackground, radii, spacing, usePlane, useTheme } from "../../../theme";
 import {
     AppText,
     Avatar,
@@ -110,7 +110,8 @@ function MessageBubble({
     locale: string;
 }) {
     const { translate } = useI18n();
-    const { tokens } = useTheme();
+    const { tokens, mode } = useTheme();
+    const plane = usePlane();
     const author =
         message.author_name?.trim() ||
         (message.author_id === null ? "?" : actorLabel(message.author_id, names));
@@ -122,10 +123,10 @@ function MessageBubble({
                     maxWidth: "86%",
                     paddingVertical: spacing.md,
                     paddingHorizontal: spacing.lg,
-                    borderWidth: 1,
                     borderRadius: radii.button,
-                    borderColor: own ? tokens.popSuccessLine : tokens.popLine,
-                    backgroundColor: own ? tokens.popSuccessSoft : tokens.popSurfaceRaised,
+                    backgroundColor: own
+                        ? tokens.popSuccessSoft
+                        : controlBackground(plane, mode, "rest"),
                     gap: spacing.xs,
                 }}
             >
@@ -185,9 +186,7 @@ function OutgoingBubble({
                     maxWidth: "86%",
                     paddingVertical: spacing.md,
                     paddingHorizontal: spacing.lg,
-                    borderWidth: 1,
                     borderRadius: radii.button,
-                    borderColor: failed ? tokens.popDangerLine : tokens.popSuccessLine,
                     backgroundColor: failed ? tokens.popDangerSoft : tokens.popSuccessSoft,
                     gap: spacing.xs,
                 }}

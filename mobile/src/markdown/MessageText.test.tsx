@@ -3,6 +3,7 @@ import type { ReactElement } from "react";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { Linking } from "react-native";
 import { darkTokens, ThemeProvider } from "../theme";
+import { flattenedStyle, positiveBorderWidths } from "../ui/testStyles";
 import { MessageText } from "./MessageText";
 import type { ChatDialect } from "./parse";
 
@@ -234,5 +235,20 @@ describe("MessageText markdown", () => {
         const view = await renderElement(<MessageText text="plain" />);
         expect(screen.getByText("plain")).toBeTruthy();
         expect(renderedText(view.toJSON())).toBe("plain");
+    });
+
+    it("keeps the chat code block and table borderless with only the internal cell grid", async () => {
+        await renderText("```ts\nconst x = 1;\n```\n\n| A | B |\n| --- | --- |\n| 1 | 2 |");
+        expect(positiveBorderWidths(screen.getByTestId("markdown-code-ts").props.style)).toEqual(
+            [],
+        );
+        expect(positiveBorderWidths(screen.getByTestId("markdown-table").props.style)).toEqual(
+            [],
+        );
+        const cellStyle = flattenedStyle(screen.getByRole("cell", { name: "1" }).props.style);
+        expect(positiveBorderWidths(cellStyle)).toEqual([
+            ["borderRightWidth", 1],
+            ["borderBottomWidth", 1],
+        ]);
     });
 });

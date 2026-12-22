@@ -80,7 +80,8 @@ import {
 } from "@console/api/internalChat";
 import { listStructure } from "@console/api/structure";
 import { I18nProvider, setLocale } from "../../../i18n";
-import { ThemeProvider } from "../../../theme";
+import { darkTokens, ThemeProvider } from "../../../theme";
+import { flattenedStyle, positiveBorderWidths } from "../../../ui/testStyles";
 import { InternalInboxProvider } from "../InternalInboxProvider";
 import { conversation, message, NOW } from "../list/testFixtures";
 import { InternalThreadScreen } from "./InternalThreadScreen";
@@ -210,6 +211,14 @@ describe("InternalThreadScreen", () => {
         expect(screen.getByText("Marina Souza, Leo Mendes · 2 participants")).toBeTruthy();
         expect(screen.getByTestId("internal-unread-divider")).toBeTruthy();
         expect(screen.getByText("NEW MESSAGES · 2")).toBeTruthy();
+        const inbound = screen.getByTestId("internal-message-msg_1");
+        expect(positiveBorderWidths(inbound.props.style)).toEqual([]);
+        expect(flattenedStyle(inbound.props.style).backgroundColor).toBe(
+            darkTokens.popSurfaceCard,
+        );
+        const own = screen.getByTestId("internal-message-msg_3");
+        expect(positiveBorderWidths(own.props.style)).toEqual([]);
+        expect(flattenedStyle(own.props.style).backgroundColor).toBe(darkTokens.popSuccessSoft);
 
         await waitFor(() =>
             expect(markReadMock).toHaveBeenCalledWith("org_1", "conv_d", "msg_3"),

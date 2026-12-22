@@ -2,7 +2,7 @@ import { View } from "react-native";
 import { formatPhone } from "@console/i18n/format";
 import type { InboxConversation } from "@console/api/inbox";
 import { useI18n } from "../../i18n";
-import { spacing, useTheme } from "../../theme";
+import { spacing } from "../../theme";
 import { AppText, Surface } from "../../ui";
 import { conversationDisplayName } from "../conversation/header";
 import { formatStartedAt } from "./detailsData";
@@ -22,17 +22,15 @@ function FactRow({
     value: string;
     testID: string;
 }) {
-    const { tokens } = useTheme();
     return (
         <View
+            testID={`${testID}-row`}
             style={{
                 flexDirection: "row",
                 alignItems: "flex-start",
                 justifyContent: "space-between",
                 gap: spacing.lg,
-                paddingVertical: spacing.sm,
-                borderBottomWidth: 1,
-                borderBottomColor: tokens.popLine,
+                paddingVertical: spacing.md,
             }}
         >
             <AppText variant="bodySm" tone="muted">
@@ -93,7 +91,7 @@ export function DetailsContactSection({
                         alignItems: "flex-start",
                         justifyContent: "space-between",
                         gap: spacing.lg,
-                        paddingVertical: spacing.sm,
+                        paddingVertical: spacing.md,
                     }}
                 >
                     <AppText variant="bodySm" tone="muted">

@@ -6,7 +6,8 @@ import "../../../ui/testMocks";
 import type { ReactElement } from "react";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { I18nProvider, setLocale } from "../../../i18n";
-import { ThemeProvider } from "../../../theme";
+import { darkTokens, ThemeProvider } from "../../../theme";
+import { flattenedStyle, positiveBorderWidths } from "../../../ui/testStyles";
 import {
     ConversationComposer,
     type ConversationComposerProps,
@@ -248,5 +249,34 @@ describe("ConversationComposer", () => {
         expect(
             screen.getByTestId("conversation-composer-reopened").props.children,
         ).toBe("Conversation reopened and assigned to you.");
+    });
+
+    it("keeps only the allowed composer top line and renders borderless optimistic bubbles", async () => {
+        await render(
+            renderComposer({
+                conflict: true,
+                optimistic: [
+                    { id: "out:1", text: "Pending hello", status: "sending" },
+                    { id: "out:2", text: "Failed hello", status: "failed" },
+                ],
+            }),
+        );
+        const form = screen.getByTestId("conversation-composer-form");
+        const formStyle = flattenedStyle(form.props.style);
+        expect(formStyle.borderTopWidth).toBe(1);
+        expect(formStyle.borderBottomWidth ?? 0).toBe(0);
+        expect(positiveBorderWidths(screen.getByTestId("conversation-composer-conflict").props.style)).toEqual(
+            [],
+        );
+        const sending = screen.getByTestId("conversation-composer-optimistic-bubble-out:1");
+        expect(positiveBorderWidths(sending.props.style)).toEqual([]);
+        expect(flattenedStyle(sending.props.style).backgroundColor).toBe(
+            darkTokens.popSuccessSoft,
+        );
+        const failed = screen.getByTestId("conversation-composer-optimistic-bubble-out:2");
+        expect(positiveBorderWidths(failed.props.style)).toEqual([]);
+        expect(flattenedStyle(failed.props.style).backgroundColor).toBe(
+            darkTokens.popDangerSoft,
+        );
     });
 });

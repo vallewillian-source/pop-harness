@@ -12,6 +12,7 @@ import { setToken } from "@console/api/client";
 import type { ConversationAbilities } from "@console/components/inbox/conversationData";
 import { I18nProvider, setLocale } from "../../../i18n";
 import { ThemeProvider, darkTokens } from "../../../theme";
+import { flattenedStyle, positiveBorderWidths } from "../../../ui/testStyles";
 import {
     ConversationControlStrip,
     type ConversationControlStripProps,
@@ -229,6 +230,13 @@ describe("ConversationControlStrip", () => {
         expect(screen.queryByTestId("conversation-control-handback")).toBeNull();
         expect(screen.queryByTestId("conversation-control-takeover")).toBeNull();
         expect(screen.queryByTestId("conversation-control-avatar")).toBeNull();
+    });
+
+    it("renders borderless with the card fill", async () => {
+        await render(renderStrip());
+        const strip = screen.getByTestId("conversation-control-strip");
+        expect(positiveBorderWidths(strip.props.style)).toEqual([]);
+        expect(flattenedStyle(strip.props.style).backgroundColor).toBe(darkTokens.popSurfaceCard);
     });
 
     it("hides actions for a read-only viewer and blocks them while busy", async () => {

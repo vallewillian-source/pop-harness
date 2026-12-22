@@ -27,8 +27,6 @@ export function InboxListSkeleton() {
                         paddingVertical: spacing.lg,
                         paddingHorizontal: spacing.lg,
                         borderRadius: radii.card,
-                        borderWidth: 1,
-                        borderColor: tokens.popLine,
                         backgroundColor: tokens.popSurfaceCard,
                     }}
                 >
@@ -67,8 +65,6 @@ export function InboxFeedBanner({
                 paddingHorizontal: spacing.lg,
                 paddingVertical: spacing.md,
                 borderRadius: radii.button,
-                borderWidth: 1,
-                borderColor: tokens.popWarnLine,
                 backgroundColor: tokens.popWarnSoft,
             }}
         >
