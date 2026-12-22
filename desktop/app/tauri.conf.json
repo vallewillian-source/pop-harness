@@ -1,8 +1,8 @@
 {
-    "productName": "POP Harness (Tauri)",
-    "mainBinaryName": "pop-harness-tauri",
+    "productName": "POP Harness",
+    "mainBinaryName": "pop-harness",
     "version": "0.3.0",
-    "identifier": "io.github.vallewillian-source.popharness.tauri",
+    "identifier": "io.github.vallewillian-source.popharness",
     "build": {
         "frontendDist": "ui"
     },

@@ -43,7 +43,7 @@ export default {
                 await connect.fill(input, address);
                 await connect.waitVisible({ text: `http://${address}` });
                 await connect.clickRole("button", "Connect", { exact: true });
-                await connect.waitAlertContaining("This address is not a POP Harness (Tauri) server.", {
+                await connect.waitAlertContaining("This address is not a POP Harness server.", {
                     timeout: 15000,
                 });
                 await connect.waitEnabled(input, { timeout: 10000 });

@@ -64,7 +64,7 @@ export default {
 
             assert.equal(await menuEvent(page, "change-server"), true);
             await waitForSetupPage(page, { timeout: 30000 });
-            await page.waitRole("heading", "Welcome to POP Harness (Tauri)", { exact: true });
+            await page.waitRole("heading", "Welcome to POP Harness", { exact: true });
             await captureLocal(page, ctx, "tsk-17-choice", "dark");
             await captureLocal(page, ctx, "tsk-17-choice", "light");
             await page.clickRole("radio", { regex: "Use this computer as the server" });

@@ -7,11 +7,10 @@ Usage: build.sh --product <dir> --output <dir> [--server-bin <dir>] [--dir] [--f
 
 Builds the Tauri desktop shell for one product profile and packages it as a
 Linux AppImage (or as an unpacked --dir build). The product name, binary name,
-identifier and desktop entry carry the variant suffixes from variant.json, so
-the result installs next to the Electron app without confusion: product name
-"<name> (Tauri)", binary "<executable>-tauri", embedded desktop entry named
-after the product name with StartupWMClass set to the binary name. The
-installer names the installed desktop file "<executable>-tauri.desktop".
+identifier and desktop entry come straight from the profile's product.json:
+product name "<name>", binary "<executable>", embedded desktop entry named
+after the product name with StartupWMClass and Icon set to the binary name.
+The installer names the installed desktop file "<executable>.desktop".
 
 Options:
   --product <dir>       Product profile directory containing product.json and icons/ (required).
@@ -34,7 +33,7 @@ GSTREAMER_HELPERS_DIR variables are exported so bundleMediaFramework finds the
 plugins. CARGO_TARGET_DIR is honored from the environment and defaults to
 desktop/target. The AppImage is verified (embedded desktop entry name and
 StartupWMClass, bundled server binaries are ELF x86-64) and renamed to
-<executable>-tauri-<version>-x86_64.AppImage under --output, with its size and
+<executable>-<version>-x86_64.AppImage under --output, with its size and
 sha256 printed. Nothing is installed and nothing is published.
 EOF
 }
@@ -133,7 +132,8 @@ node "$desktop/scripts/product-check.mjs" "$product"
 profile_id="$(node -e 'const fs = require("node:fs"); process.stdout.write(JSON.parse(fs.readFileSync(process.argv[1], "utf8")).id)' "$product/product.json")"
 profile_local="$(node -e 'const fs = require("node:fs"); const profile = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); process.stdout.write(String(profile.server && profile.server.mode === "prompt" && profile.server.local === true))' "$product/product.json")"
 version="$(node -e 'const fs = require("node:fs"); process.stdout.write(JSON.parse(fs.readFileSync(process.argv[1], "utf8")).version)' "$desktop/package.json")"
-variant_executable="$(node -e 'const fs = require("node:fs"); const variant = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); const profile = JSON.parse(fs.readFileSync(process.argv[2], "utf8")); process.stdout.write(profile.executableName + variant.executableSuffix)' "$desktop/variant.json" "$product/product.json")"
+executable_name="$(node -e 'const fs = require("node:fs"); process.stdout.write(JSON.parse(fs.readFileSync(process.argv[1], "utf8")).executableName)' "$product/product.json")"
+product_name="$(node -e 'const fs = require("node:fs"); process.stdout.write(JSON.parse(fs.readFileSync(process.argv[1], "utf8")).productName)' "$product/product.json")"
 
 server_bin=""
 if [ "$profile_local" = "true" ]; then
@@ -159,7 +159,7 @@ icons_dir="$staging/icons"
 mkdir -p "$renderer_dir" "$icons_dir"
 
 printf 'staging %s\n' "$staging"
-printf 'product %s version=%s executable=%s\n' "$profile_id" "$version" "$variant_executable"
+printf 'product %s version=%s executable=%s\n' "$profile_id" "$version" "$executable_name"
 
 (
     cd "$desktop"
@@ -183,11 +183,10 @@ fi
 
 config_args=(
     --product "$product"
-    --variant "$desktop/variant.json"
     --base-config "$desktop/app/tauri.conf.json"
     --version "$version"
     --frontend-dist "$renderer_dir"
-    --desktop-template-out "$staging/$variant_executable.desktop.template"
+    --desktop-template-out "$staging/$executable_name.desktop.template"
     --output "$staging/tauri.conf.json"
     "${icon_args[@]}"
 )
@@ -228,14 +227,14 @@ fi
 mkdir -p "$output"
 
 if [ "$unpacked" -eq 1 ]; then
-    binary="$CARGO_TARGET_DIR/release/$variant_executable"
+    binary="$CARGO_TARGET_DIR/release/$executable_name"
     if [ ! -f "$binary" ]; then
         echo "error: unpacked binary not found: $binary" >&2
         ls -la "$CARGO_TARGET_DIR/release" >&2
         exit 1
     fi
-    cp "$binary" "$output/$variant_executable"
-    chmod 755 "$output/$variant_executable"
+    cp "$binary" "$output/$executable_name"
+    chmod 755 "$output/$executable_name"
     resources_source=""
     if [ -d "$CARGO_TARGET_DIR/release/resources" ]; then
         resources_source="$CARGO_TARGET_DIR/release/resources"
@@ -255,7 +254,7 @@ if [ "$unpacked" -eq 1 ]; then
             chmod 755 "$output/resources/server/poph" "$output/resources/server/poph-extractor"
         fi
     fi
-    printf 'artifact %s size=%s sha256=%s\n' "$output/$variant_executable" "$(file_size "$output/$variant_executable")" "$(sha256_of "$output/$variant_executable")"
+    printf 'artifact %s size=%s sha256=%s\n' "$output/$executable_name" "$(file_size "$output/$executable_name")" "$(sha256_of "$output/$executable_name")"
     printf 'output=%s\n' "$output"
     exit 0
 fi
@@ -301,18 +300,18 @@ if [ -z "$desktop_file" ]; then
 fi
 printf 'embedded-desktop %s\n' "$(basename "$desktop_file")"
 grep -E '^(Name|Exec|Icon|StartupWMClass)=' "$desktop_file" || true
-if ! grep -Eq '^Name=.* \(Tauri\)$' "$desktop_file"; then
-    echo "error: embedded desktop Name does not end with (Tauri)" >&2
+if ! grep -Fq -- "Name=$product_name" "$desktop_file"; then
+    echo "error: embedded desktop Name is not $product_name" >&2
     rm -rf "$extract_dir"
     exit 1
 fi
-if ! grep -Fq -- "StartupWMClass=$variant_executable" "$desktop_file"; then
-    echo "error: embedded desktop StartupWMClass is not $variant_executable" >&2
+if ! grep -Fq -- "StartupWMClass=$executable_name" "$desktop_file"; then
+    echo "error: embedded desktop StartupWMClass is not $executable_name" >&2
     rm -rf "$extract_dir"
     exit 1
 fi
-if ! grep -Fq -- "Icon=$variant_executable" "$desktop_file"; then
-    echo "error: embedded desktop Icon is not $variant_executable" >&2
+if ! grep -Fq -- "Icon=$executable_name" "$desktop_file"; then
+    echo "error: embedded desktop Icon is not $executable_name" >&2
     rm -rf "$extract_dir"
     exit 1
 fi
@@ -340,7 +339,7 @@ if [ -n "$server_bin" ]; then
 fi
 rm -rf "$extract_dir"
 
-renamed="$output/$variant_executable-$version-x86_64.AppImage"
+renamed="$output/$executable_name-$version-x86_64.AppImage"
 cp "$image" "$renamed"
 printf 'artifact %s size=%s sha256=%s\n' "$renamed" "$(file_size "$renamed")" "$(sha256_of "$renamed")"
 printf 'output=%s\n' "$output"

@@ -197,11 +197,7 @@ impl Shared {
             }
             recent.insert(url.to_string(), now);
         }
-        let _ = std::process::Command::new("xdg-open")
-            .arg(url)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
+        let _ = crate::opener::open_path(url);
     }
 
     pub fn next_child_id(&self) -> u64 {

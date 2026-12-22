@@ -9,7 +9,7 @@ export default {
     async run(ctx) {
         await ctx.withApp("local", { scenario: "tsk-14", serverDataName: "tsk-14" }, async ({ page }) => {
             const setup = await waitForSetupPage(page);
-            await setup.waitRole("heading", "Welcome to POP Harness (Tauri)", { exact: true });
+            await setup.waitRole("heading", "Welcome to POP Harness", { exact: true });
             await setup.waitVisible(role("radio", { regex: "Use this computer as the server" }));
             await setup.waitVisible(role("radio", { regex: "Connect to an existing server" }));
             await setup.waitVisible({ text: "Recommended", exact: true });

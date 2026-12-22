@@ -5,6 +5,7 @@ mod ipc_desktop;
 mod ipc_local;
 mod menu;
 mod notifications;
+mod opener;
 mod shell_glue;
 mod single_instance;
 mod smoke;
@@ -13,14 +14,13 @@ mod tray;
 mod window;
 mod window_state;
 
+use poph_desktop_tauri_core::flags::{
+    parse_flag_value, parse_pop_product_arg, parse_pop_server_data_arg, parse_pop_user_data_arg,
+};
 use poph_desktop_tauri_core::guards::{GuardContext, origin_for_current_url};
 use poph_desktop_tauri_core::product::load_product_profile;
 use poph_desktop_tauri_core::settings::SettingsStore;
 use poph_desktop_tauri_core::shell::{ShellController, ShellMode, ShellOptions};
-use poph_desktop_tauri_core::variant::{
-    Variant, parse_flag_value, parse_pop_product_arg, parse_pop_server_data_arg,
-    parse_pop_user_data_arg,
-};
 use shell_glue::{
     APP_ORIGIN, AppState, AppSurface, HttpProbe, Shared, StorePort, create_private_dir,
     detect_locale, load_profile_logo,
@@ -95,13 +95,7 @@ fn setup(app: &mut tauri::App, argv: Vec<String>) -> Result<(), Box<dyn std::err
     let loaded = load_product_profile(&argv, is_packaged, &resources)
         .map_err(|error| format!("{}: {}", error.code.as_str(), error.message))?;
     let profile_dir = loaded.profile_dir.clone();
-    let variant = Variant::desktop_tauri();
-    let base_profile = loaded.profile;
-    let profile = if base_profile.product_name.ends_with(&variant.name_suffix) {
-        base_profile
-    } else {
-        variant.derived_profile(&base_profile)
-    };
+    let profile = loaded.profile;
 
     let user_data_override = parse_pop_user_data_arg(&argv);
     let server_data_dir = parse_pop_server_data_arg(&argv);
@@ -130,7 +124,6 @@ fn setup(app: &mut tauri::App, argv: Vec<String>) -> Result<(), Box<dyn std::err
     let local = background::create_local_controller(
         app.handle(),
         &profile,
-        &variant,
         locale,
         settings.clone(),
         is_packaged,

@@ -218,11 +218,7 @@ fn notify_saved(path: &Path) {
 fn notify_saved(_path: &Path) {}
 
 fn open_folder(folder: &Path) {
-    let _ = std::process::Command::new("xdg-open")
-        .arg(folder)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn();
+    let _ = crate::opener::open_path(&folder.to_string_lossy());
 }
 
 #[cfg(test)]

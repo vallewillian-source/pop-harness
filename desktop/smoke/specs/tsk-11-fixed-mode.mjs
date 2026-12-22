@@ -22,7 +22,7 @@ export default {
             });
             await expectConsoleLogin(page);
             assert.equal(await page.count(role("textbox", "Server address")), 0);
-            assert.equal(await page.count(role("heading", "Welcome to POP Harness (Tauri)", { exact: true })), 0);
+            assert.equal(await page.count(role("heading", "Welcome to POP Harness", { exact: true })), 0);
             assert.match(await page.url(), new RegExp(`^${ctx.serverOrigin.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/`));
             const state = await menuState(page);
             assert.equal(state.ids.includes("change-server"), false);

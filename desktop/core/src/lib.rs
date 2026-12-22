@@ -1,4 +1,5 @@
 pub mod background;
+pub mod flags;
 pub mod geometry;
 pub mod guards;
 pub mod local;
@@ -9,7 +10,6 @@ pub mod product;
 pub mod settings;
 pub mod shell;
 pub mod url;
-pub mod variant;
 
 pub fn scaffold_marker() -> u32 {
     42

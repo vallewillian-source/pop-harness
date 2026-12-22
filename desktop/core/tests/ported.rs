@@ -1,3 +1,4 @@
+use poph_desktop_tauri_core::flags::{parse_pop_server_data_arg, parse_pop_user_data_arg};
 use poph_desktop_tauri_core::geometry::{
     Rect, choose_initial_bounds, default_window_bounds, is_bounds_visible, normalize_window_bounds,
     restore_window_bounds,
@@ -18,9 +19,6 @@ use poph_desktop_tauri_core::settings::{
 };
 use poph_desktop_tauri_core::url::{
     NormalizeServerInputResult, ServerInputWarning, normalize_server_input,
-};
-use poph_desktop_tauri_core::variant::{
-    VARIANT_JSON, Variant, parse_pop_server_data_arg, parse_pop_user_data_arg,
 };
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -500,37 +498,6 @@ fn load_product_profile_at_fixture(
     path: &Path,
 ) -> poph_desktop_tauri_core::product::LoadedProductProfile {
     poph_desktop_tauri_core::product::load_product_profile_at_path(path).expect("fixture profile")
-}
-
-#[test]
-fn variant_names_and_derived_profile() {
-    let variant = Variant::parse(VARIANT_JSON).expect("variant json");
-    assert_eq!(variant.name_suffix, " (Tauri)");
-    assert_eq!(variant.executable_suffix, "-tauri");
-    assert_eq!(variant.identifier_suffix, ".tauri");
-    assert_eq!(variant.data_dir_suffix, "-tauri");
-    let profile = validate_product_profile(&prompt_profile()).expect("profile");
-    assert_eq!(variant.product_name(&profile), "POP Harness (Tauri)");
-    assert_eq!(variant.executable_name(&profile), "pop-harness-tauri");
-    assert_eq!(
-        variant.identifier(&profile),
-        "io.github.vallewillian-source.popharness.tauri"
-    );
-    assert_eq!(variant.data_dir_name(&profile), "pop-harness-tauri");
-    assert_eq!(
-        variant.desktop_file_name(&profile),
-        "pop-harness-tauri.desktop"
-    );
-    let derived = variant.derived_profile(&profile);
-    assert_eq!(derived.product_name, "POP Harness (Tauri)");
-    assert_eq!(derived.executable_name, "pop-harness-tauri");
-    assert_eq!(
-        derived.app_id,
-        "io.github.vallewillian-source.popharness.tauri"
-    );
-    assert_eq!(derived.id, "pop-harness");
-    let default_variant = Variant::desktop_tauri();
-    assert_eq!(default_variant, variant);
 }
 
 #[test]

@@ -18,8 +18,6 @@ pub const POPH_BINARY_BASENAME: &str = "poph";
 
 pub const POPH_EXTRACTOR_BASENAME: &str = "poph-extractor";
 
-pub const TAURI_DATA_DIR_SUFFIX: &str = "-tauri";
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServerPlatform {
     Linux,
@@ -51,7 +49,7 @@ pub struct ServerDirOptions<'a> {
     pub home_dir: &'a str,
     pub env: &'a dyn Fn(&str) -> Option<String>,
     pub override_dir: Option<&'a str>,
-    pub data_dir_suffix: &'a str,
+    pub identifier: &'a str,
     pub current_dir: &'a str,
 }
 
@@ -60,13 +58,14 @@ impl<'a> ServerDirOptions<'a> {
         platform: ServerPlatform,
         home_dir: &'a str,
         env: &'a dyn Fn(&str) -> Option<String>,
+        identifier: &'a str,
     ) -> Self {
         ServerDirOptions {
             platform,
             home_dir,
             env,
             override_dir: None,
-            data_dir_suffix: TAURI_DATA_DIR_SUFFIX,
+            identifier,
             current_dir: ".",
         }
     }
@@ -203,10 +202,6 @@ fn resolve_override(platform: ServerPlatform, override_dir: &str, current_dir: &
     }
 }
 
-pub fn linux_data_dirname(data_dir_suffix: &str) -> String {
-    format!("pop-harness{data_dir_suffix}")
-}
-
 pub fn resolve_server_dir(options: &ServerDirOptions<'_>) -> String {
     if let Some(override_dir) = non_empty(options.override_dir) {
         return resolve_override(options.platform, &override_dir, options.current_dir);
@@ -221,7 +216,7 @@ pub fn resolve_server_dir(options: &ServerDirOptions<'_>) -> String {
             });
             join_platform_path(
                 ServerPlatform::Windows,
-                &[&base, "POP Harness", SERVER_RESOURCE_DIR],
+                &[&base, options.identifier, SERVER_RESOURCE_DIR],
             )
         }
         ServerPlatform::Macos => join_platform_path(
@@ -230,7 +225,7 @@ pub fn resolve_server_dir(options: &ServerDirOptions<'_>) -> String {
                 options.home_dir,
                 "Library",
                 "Application Support",
-                "POP Harness",
+                options.identifier,
                 SERVER_RESOURCE_DIR,
             ],
         ),
@@ -241,10 +236,9 @@ pub fn resolve_server_dir(options: &ServerDirOptions<'_>) -> String {
                     &[options.home_dir, ".local", "share"],
                 )
             });
-            let dirname = linux_data_dirname(options.data_dir_suffix);
             join_platform_path(
                 ServerPlatform::Linux,
-                &[&base, &dirname, SERVER_RESOURCE_DIR],
+                &[&base, options.identifier, SERVER_RESOURCE_DIR],
             )
         }
     }

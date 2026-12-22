@@ -9,9 +9,9 @@ use poph_desktop_tauri_core::local::config_file::{
     PophTomlInput, render_poph_toml, toml_string, write_poph_toml,
 };
 use poph_desktop_tauri_core::local::paths::{
-    ServerDirOptions, ServerPlatform, TAURI_DATA_DIR_SUFFIX, build_server_paths,
-    extractor_binary_name, parse_pop_server_data_arg, parse_pop_user_data_arg, resolve_server_dir,
-    resolve_server_paths, server_binary_name,
+    ServerDirOptions, ServerPlatform, build_server_paths, extractor_binary_name,
+    parse_pop_server_data_arg, parse_pop_user_data_arg, resolve_server_dir, resolve_server_paths,
+    resolve_user_data_dir, server_binary_name,
 };
 use poph_desktop_tauri_core::local::port::{
     DEFAULT_SERVER_PORT, FAILOVER_PORT_END, FAILOVER_PORT_START, FORBIDDEN_PORTS, PortProbe,
@@ -68,65 +68,130 @@ fn no_env(_name: &str) -> Option<String> {
     None
 }
 
+const IDENTIFIER: &str = "io.github.vallewillian-source.popharness";
+
 #[test]
-fn paths_use_xdg_data_home_with_tauri_suffix() {
+fn paths_use_xdg_data_home_with_identifier() {
     let env = env_map(&[("XDG_DATA_HOME", "/home/user/.local/share")]);
     let get = |name: &str| env.get(name).cloned();
-    let options = ServerDirOptions::new(ServerPlatform::Linux, "/home/user", &get);
+    let options = ServerDirOptions::new(ServerPlatform::Linux, "/home/user", &get, IDENTIFIER);
     assert_eq!(
         resolve_server_dir(&options),
-        "/home/user/.local/share/pop-harness-tauri/server"
+        "/home/user/.local/share/io.github.vallewillian-source.popharness/server"
     );
-    assert_eq!(TAURI_DATA_DIR_SUFFIX, "-tauri");
 }
 
 #[test]
 fn paths_fall_back_without_xdg_data_home() {
-    let options = ServerDirOptions::new(ServerPlatform::Linux, "/home/user", &no_env);
+    let options = ServerDirOptions::new(ServerPlatform::Linux, "/home/user", &no_env, IDENTIFIER);
     assert_eq!(
         resolve_server_dir(&options),
-        "/home/user/.local/share/pop-harness-tauri/server"
+        "/home/user/.local/share/io.github.vallewillian-source.popharness/server"
     );
     let blank = env_map(&[("XDG_DATA_HOME", "  ")]);
     let get_blank = |name: &str| blank.get(name).cloned();
-    let options_blank = ServerDirOptions::new(ServerPlatform::Linux, "/home/user", &get_blank);
+    let options_blank =
+        ServerDirOptions::new(ServerPlatform::Linux, "/home/user", &get_blank, IDENTIFIER);
     assert_eq!(
         resolve_server_dir(&options_blank),
-        "/home/user/.local/share/pop-harness-tauri/server"
+        "/home/user/.local/share/io.github.vallewillian-source.popharness/server"
     );
 }
 
 #[test]
-fn paths_macos_and_windows_parity() {
-    let mac = ServerDirOptions::new(ServerPlatform::Macos, "/Users/user", &no_env);
+fn paths_macos_and_windows_use_identifier() {
+    let mac = ServerDirOptions::new(ServerPlatform::Macos, "/Users/user", &no_env, IDENTIFIER);
     assert_eq!(
         resolve_server_dir(&mac),
-        "/Users/user/Library/Application Support/POP Harness/server"
+        "/Users/user/Library/Application Support/io.github.vallewillian-source.popharness/server"
     );
     let win_env = env_map(&[("LOCALAPPDATA", "C:\\Users\\user\\AppData\\Local")]);
     let get_win = |name: &str| win_env.get(name).cloned();
-    let win = ServerDirOptions::new(ServerPlatform::Windows, "C:\\Users\\user", &get_win);
+    let win = ServerDirOptions::new(
+        ServerPlatform::Windows,
+        "C:\\Users\\user",
+        &get_win,
+        IDENTIFIER,
+    );
     assert_eq!(
         resolve_server_dir(&win),
-        "C:\\Users\\user\\AppData\\Local\\POP Harness\\server"
+        "C:\\Users\\user\\AppData\\Local\\io.github.vallewillian-source.popharness\\server"
     );
-    let win_fallback = ServerDirOptions::new(ServerPlatform::Windows, "C:\\Users\\user", &no_env);
+    let win_fallback = ServerDirOptions::new(
+        ServerPlatform::Windows,
+        "C:\\Users\\user",
+        &no_env,
+        IDENTIFIER,
+    );
     assert_eq!(
         resolve_server_dir(&win_fallback),
-        "C:\\Users\\user\\AppData\\Local\\POP Harness\\server"
+        "C:\\Users\\user\\AppData\\Local\\io.github.vallewillian-source.popharness\\server"
+    );
+}
+
+#[test]
+fn windows_server_dir_is_not_inside_product_name_folder() {
+    let win_env = env_map(&[("LOCALAPPDATA", "C:\\Users\\user\\AppData\\Local")]);
+    let get_win = |name: &str| win_env.get(name).cloned();
+    let win = ServerDirOptions::new(
+        ServerPlatform::Windows,
+        "C:\\Users\\user",
+        &get_win,
+        IDENTIFIER,
+    );
+    let resolved = resolve_server_dir(&win);
+    assert!(!resolved.starts_with("C:\\Users\\user\\AppData\\Local\\POP Harness\\"));
+    assert!(!resolved.starts_with("C:\\Users\\user\\AppData\\Local\\POP Harness"));
+}
+
+#[test]
+fn user_data_dirs_come_from_identifier() {
+    assert_eq!(
+        resolve_user_data_dir(
+            ServerPlatform::Linux,
+            "/home/user",
+            &no_env,
+            None,
+            IDENTIFIER,
+            "/work"
+        ),
+        "/home/user/.config/io.github.vallewillian-source.popharness"
+    );
+    assert_eq!(
+        resolve_user_data_dir(
+            ServerPlatform::Macos,
+            "/Users/user",
+            &no_env,
+            None,
+            IDENTIFIER,
+            "/work"
+        ),
+        "/Users/user/Library/Application Support/io.github.vallewillian-source.popharness"
+    );
+    assert_eq!(
+        resolve_user_data_dir(
+            ServerPlatform::Windows,
+            "C:\\Users\\user",
+            &no_env,
+            None,
+            IDENTIFIER,
+            "C:\\work"
+        ),
+        "C:\\Users\\user\\AppData\\Roaming\\io.github.vallewillian-source.popharness"
     );
 }
 
 #[test]
 fn paths_honour_override_and_ignore_blank() {
-    let mut options = ServerDirOptions::new(ServerPlatform::Linux, "/home/user", &no_env);
+    let mut options =
+        ServerDirOptions::new(ServerPlatform::Linux, "/home/user", &no_env, IDENTIFIER);
     options.current_dir = "/work";
     options.override_dir = Some("/tmp/srv");
     assert_eq!(resolve_server_dir(&options), "/tmp/srv");
     options.override_dir = Some(" ");
     assert_eq!(
         resolve_server_dir(&options),
-        "/home/user/.local/share/pop-harness-tauri/server"
+        "/home/user/.local/share/io.github.vallewillian-source.popharness/server"
     );
     options.override_dir = Some("relative/srv");
     assert_eq!(resolve_server_dir(&options), "/work/relative/srv");
@@ -154,11 +219,11 @@ fn binary_names_and_build_paths() {
     let win = build_server_paths("C:\\srv", ServerPlatform::Windows);
     assert_eq!(win.data_dir, "C:\\srv\\data");
     assert_eq!(win.log_path, "C:\\srv\\logs\\poph.log");
-    let mac = ServerDirOptions::new(ServerPlatform::Macos, "/Users/user", &no_env);
+    let mac = ServerDirOptions::new(ServerPlatform::Macos, "/Users/user", &no_env, IDENTIFIER);
     let resolved = resolve_server_paths(&mac);
     assert_eq!(
         resolved.config_path,
-        "/Users/user/Library/Application Support/POP Harness/server/poph.toml"
+        "/Users/user/Library/Application Support/io.github.vallewillian-source.popharness/server/poph.toml"
     );
 }
 
@@ -469,7 +534,9 @@ fn toml_input() -> PophTomlInput {
     PophTomlInput {
         address: None,
         port: 7480,
-        data_directory: "/home/user/.local/share/pop-harness-tauri/server/data".to_string(),
+        data_directory:
+            "/home/user/.local/share/io.github.vallewillian-source.popharness/server/data"
+                .to_string(),
         default_locale: "en-GB".to_string(),
         llm: Some(LlmProviderInput {
             url_base: "https://api.example.com/v1".to_string(),

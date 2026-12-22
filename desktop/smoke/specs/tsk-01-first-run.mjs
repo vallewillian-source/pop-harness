@@ -11,7 +11,7 @@ export default {
             const connect = await waitForConnectPage(page);
             const url = await connect.url();
             assert.equal(url, "tauri://localhost/connect.html");
-            await connect.waitRole("heading", "Connect to POP Harness (Tauri)", { exact: true });
+            await connect.waitRole("heading", "Connect to POP Harness", { exact: true });
             const input = role("textbox", "Server address");
             await connect.waitVisible(input);
             assert.equal(await connect.inputValue(input), "");

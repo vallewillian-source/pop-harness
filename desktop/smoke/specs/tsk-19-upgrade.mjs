@@ -39,7 +39,7 @@ export default {
             });
             await expectConsoleLogin(page);
             assert.equal(isSetupUrl(await page.url()), false);
-            assert.equal(await page.count(role("heading", "Welcome to POP Harness (Tauri)", { exact: true })), 0);
+            assert.equal(await page.count(role("heading", "Welcome to POP Harness", { exact: true })), 0);
             const deadline = Date.now() + 20000;
             let parsed = null;
             while (Date.now() < deadline) {
