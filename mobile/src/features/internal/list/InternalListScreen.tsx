@@ -1,8 +1,10 @@
 import { useMemo, useState } from "react";
-import { View } from "react-native";
+import { FlatList, View } from "react-native";
+import { useRouter } from "expo-router";
 import { ApiError } from "@console/api/client";
+import type { InboxConversation } from "@console/api/inbox";
 import type { InternalConversation } from "@console/api/internalChat";
-import { actorLabel, isGroup } from "@console/components/internal/internalData";
+import { isGroup } from "@console/components/internal/internalData";
 import { useI18n } from "../../../i18n";
 import { IconLock, IconMessage, IconSearch } from "../../../icons";
 import { spacing, useTheme } from "../../../theme";
@@ -16,10 +18,27 @@ import {
     TextField,
     UnderlineTabs,
 } from "../../../ui";
+import { ConversationRow } from "../../inbox/ConversationRow";
+import {
+    useInboxWhatsappNumbers,
+    useOrgPeople,
+    viaNumberFor,
+} from "../../inbox/inboxData";
 import { useInternalInbox } from "../InternalInboxProvider";
+import { usePersonalConversations } from "../personal/usePersonalConversations";
 import { InternalConversationRow } from "./InternalConversationRow";
+import {
+    entryCounts,
+    filterEntriesBySearch,
+    filterEntriesByTab,
+    mergeListEntries,
+    personalOwnerName,
+    personalRoute,
+    type InternalListEntry,
+    type InternalTab,
+} from "./listEntries";
 
-type InternalTab = "all" | "unread" | "direct" | "group";
+const INTERNAL_INITIAL_RENDER = 12;
 
 function InternalListSkeleton() {
     const { translate } = useI18n();
@@ -53,71 +72,112 @@ function InternalListSkeleton() {
 export function InternalListScreen() {
     const { translate } = useI18n();
     const { tokens } = useTheme();
+    const router = useRouter();
     const inbox = useInternalInbox();
+    const personal = usePersonalConversations(inbox.orgId);
     const [search, setSearch] = useState("");
     const [tab, setTab] = useState<InternalTab>("all");
+    const hasPersonal = personal.conversations.length > 0;
+    const whatsappNumbers = useInboxWhatsappNumbers(inbox.orgId);
+    const people = useOrgPeople(inbox.orgId, hasPersonal);
 
-    const matches = useMemo(() => {
-        const query = search.trim().toLowerCase();
-        return (conversation: InternalConversation) => {
-            if (query === "") return true;
-            if (inbox.conversationTitleOf(conversation).toLowerCase().includes(query)) {
-                return true;
-            }
-            return conversation.participants.some((participant) =>
-                actorLabel(participant.actor_id, inbox.names).toLowerCase().includes(query),
-            );
-        };
-    }, [inbox, search]);
-
-    const base = useMemo(
-        () => inbox.conversations.filter(matches),
-        [inbox.conversations, matches],
+    const entries = useMemo(
+        () => mergeListEntries(inbox.conversations, personal.conversations),
+        [inbox.conversations, personal.conversations],
     );
 
-    const inTab = (conversation: InternalConversation, id: InternalTab): boolean => {
-        switch (id) {
-            case "all":
-                return true;
-            case "unread":
-                return (inbox.unread[conversation.id] ?? 0) > 0;
-            case "direct":
-                return !isGroup(conversation);
-            case "group":
-                return isGroup(conversation);
-        }
-    };
-
-    const visible = base.filter((conversation) => inTab(conversation, tab));
-    const countOf = (id: InternalTab) =>
-        base.filter((conversation) => inTab(conversation, id)).length;
+    const titleOf = inbox.conversationTitleOf;
+    const base = useMemo(
+        () => filterEntriesBySearch(entries, search, titleOf, inbox.names),
+        [entries, inbox.names, search, titleOf],
+    );
+    const visible = useMemo(
+        () => filterEntriesByTab(base, tab, inbox.unread),
+        [base, inbox.unread, tab],
+    );
+    const counts = useMemo(
+        () => entryCounts(base, inbox.unread),
+        [base, inbox.unread],
+    );
 
     const tabs = [
         {
             id: "all",
-            label: `${translate("internal.tabAll")} · ${countOf("all")}`,
+            label: `${translate("internal.tabAll")} · ${counts.all}`,
         },
         {
             id: "unread",
-            label: `${translate("internal.tabUnread")} · ${countOf("unread")}`,
+            label: `${translate("internal.tabUnread")} · ${counts.unread}`,
         },
         {
             id: "direct",
-            label: `${translate("internal.tabDirect")} · ${countOf("direct")}`,
+            label: `${translate("internal.tabDirect")} · ${counts.direct}`,
         },
         {
             id: "group",
-            label: `${translate("internal.tabGroups")} · ${countOf("group")}`,
+            label: `${translate("internal.tabGroups")} · ${counts.group}`,
         },
     ];
 
     const filtered = search.trim() !== "" || tab !== "all";
     const forbidden = inbox.listError instanceof ApiError && inbox.listError.status === 403;
+    const noRows = entries.length === 0;
+    const loading = noRows && (inbox.listLoading || personal.loading);
+    const listFailed = noRows && (inbox.listError !== null || personal.error !== null);
     const now = Date.now();
 
     const clearFilters = () => {
         setSearch("");
         setTab("all");
+    };
+
+    const retry = () => {
+        inbox.reloadList();
+        personal.reload();
+    };
+
+    const memberLabelOf = (conversation: InboxConversation): string | undefined => {
+        const name = personalOwnerName(
+            conversation,
+            inbox.selfId,
+            inbox.selfName,
+            inbox.names,
+            people,
+        );
+        return name === "" ? undefined : translate("internal.personalLineMeta", { name });
+    };
+
+    const renderItem = ({ item }: { item: InternalListEntry }) => {
+        if (item.kind === "internal") {
+            const conversation = item.conversation;
+            return (
+                <InternalConversationRow
+                    conversation={conversation}
+                    selfId={inbox.selfId}
+                    names={inbox.names}
+                    preview={inbox.previews[conversation.id] ?? null}
+                    pending={inbox.pending[conversation.id] === true}
+                    unread={inbox.unread[conversation.id] ?? 0}
+                    departmentName={departmentNameOf(conversation, inbox)}
+                    now={now}
+                    onPress={() => inbox.openConversation(conversation.id)}
+                />
+            );
+        }
+        const conversation = item.conversation;
+        return (
+            <ConversationRow
+                orgId={inbox.orgId}
+                conversation={conversation}
+                actorId={inbox.selfId}
+                actorName={inbox.selfName}
+                now={now}
+                viaNumber={viaNumberFor(conversation, whatsappNumbers)}
+                people={people}
+                memberLabel={memberLabelOf(conversation)}
+                onPress={() => router.push(personalRoute(inbox.orgId, conversation.id))}
+            />
+        );
     };
 
     const header = (
@@ -145,101 +205,99 @@ export function InternalListScreen() {
 
     const feedDown = inbox.feedStatus === "retrying" || inbox.feedStatus === "failed";
 
-    const body =
-        inbox.listLoading && inbox.conversations.length === 0 ? (
-            <InternalListSkeleton />
-        ) : forbidden ? (
+    const body = loading ? (
+        <InternalListSkeleton />
+    ) : forbidden ? (
+        <EmptyState
+            testID="internal-denied-state"
+            icon={<IconLock size={22} color={tokens.popTextMuted} />}
+            title={translate("inbox.deniedTitle")}
+            description={translate("inbox.deniedDescription")}
+            action={
+                <Button
+                    testID="internal-denied-action"
+                    variant="secondary"
+                    size="sm"
+                    onPress={inbox.openInbox}
+                >
+                    {translate("inbox.deniedAction")}
+                </Button>
+            }
+        />
+    ) : listFailed ? (
+        <EmptyState
+            testID="internal-list-error"
+            tone="error"
+            title={translate("internal.errorTitle")}
+            description={translate("internal.errorDescription")}
+            action={
+                <Button
+                    testID="internal-list-retry"
+                    variant="secondary"
+                    size="sm"
+                    onPress={retry}
+                >
+                    {translate("internal.retry")}
+                </Button>
+            }
+        />
+    ) : visible.length === 0 ? (
+        filtered ? (
             <EmptyState
-                testID="internal-denied-state"
-                icon={<IconLock size={22} color={tokens.popTextMuted} />}
-                title={translate("inbox.deniedTitle")}
-                description={translate("inbox.deniedDescription")}
+                testID="internal-filtered-empty"
+                icon={<IconMessage size={22} color={tokens.popTextMuted} />}
+                title={translate("internal.filteredEmptyTitle")}
+                description={
+                    search.trim() === ""
+                        ? translate("internal.filteredEmptyDescription")
+                        : translate("internal.filteredEmptySearch", { query: search.trim() })
+                }
                 action={
                     <Button
-                        testID="internal-denied-action"
+                        testID="internal-clear-filters"
                         variant="secondary"
                         size="sm"
-                        onPress={inbox.openInbox}
+                        onPress={clearFilters}
                     >
-                        {translate("inbox.deniedAction")}
+                        {translate("internal.clearFilters")}
                     </Button>
                 }
             />
-        ) : inbox.listError !== null && inbox.conversations.length === 0 ? (
-            <EmptyState
-                testID="internal-list-error"
-                tone="error"
-                title={translate("internal.errorTitle")}
-                description={translate("internal.errorDescription")}
-                action={
-                    <Button
-                        testID="internal-list-retry"
-                        variant="secondary"
-                        size="sm"
-                        onPress={inbox.reloadList}
-                    >
-                        {translate("internal.retry")}
-                    </Button>
-                }
-            />
-        ) : visible.length === 0 ? (
-            filtered ? (
-                <EmptyState
-                    testID="internal-filtered-empty"
-                    icon={<IconMessage size={22} color={tokens.popTextMuted} />}
-                    title={translate("internal.filteredEmptyTitle")}
-                    description={
-                        search.trim() === ""
-                            ? translate("internal.filteredEmptyDescription")
-                            : translate("internal.filteredEmptySearch", { query: search.trim() })
-                    }
-                    action={
-                        <Button
-                            testID="internal-clear-filters"
-                            variant="secondary"
-                            size="sm"
-                            onPress={clearFilters}
-                        >
-                            {translate("internal.clearFilters")}
-                        </Button>
-                    }
-                />
-            ) : (
-                <EmptyState
-                    testID="internal-empty-state"
-                    icon={<IconMessage size={22} color={tokens.popTextMuted} />}
-                    title={translate("internal.emptyTitle")}
-                    description={translate("internal.emptyDescription")}
-                />
-            )
         ) : (
-            <Surface
+            <EmptyState
+                testID="internal-empty-state"
+                icon={<IconMessage size={22} color={tokens.popTextMuted} />}
+                title={translate("internal.emptyTitle")}
+                description={translate("internal.emptyDescription")}
+            />
+        )
+    ) : (
+        <Surface
+            testID="internal-list-card"
+            tone="card"
+            rounded="card"
+            padding="none"
+            style={{ flex: 1, overflow: "hidden" }}
+        >
+            <FlatList
                 testID="internal-list"
-                tone="card"
-                rounded="card"
-                padding="none"
-                style={{ overflow: "hidden" }}
-            >
-                {visible.map((conversation) => (
-                    <InternalConversationRow
-                        key={conversation.id}
-                        conversation={conversation}
-                        selfId={inbox.selfId}
-                        names={inbox.names}
-                        preview={inbox.previews[conversation.id] ?? null}
-                        pending={inbox.pending[conversation.id] === true}
-                        unread={inbox.unread[conversation.id] ?? 0}
-                        departmentName={departmentNameOf(conversation, inbox)}
-                        now={now}
-                        onPress={() => inbox.openConversation(conversation.id)}
-                    />
-                ))}
-            </Surface>
-        );
+                data={visible}
+                keyExtractor={(entry) => entry.key}
+                renderItem={renderItem}
+                initialNumToRender={INTERNAL_INITIAL_RENDER}
+                maxToRenderPerBatch={INTERNAL_INITIAL_RENDER}
+                windowSize={7}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+                style={{ flex: 1 }}
+            />
+        </Surface>
+    );
 
     return (
         <Screen
             testID="internal-list-screen"
+            scroll={false}
             header={header}
             tabs={
                 <UnderlineTabs

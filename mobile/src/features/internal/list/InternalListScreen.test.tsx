@@ -5,6 +5,17 @@ const mockReplace = jest.fn();
 jest.mock("@console/platform", () =>
     jest.requireActual("../../../platform/testPlatform").createMockPlatformModule(),
 );
+jest.mock("@console/hooks/useAvatarSource", () => ({
+    useAvatarSource: jest.fn(() => null),
+}));
+jest.mock("@console/api/client", () => ({
+    ...jest.requireActual("@console/api/client"),
+    request: jest.fn(),
+}));
+jest.mock("@console/api/inbox", () => ({
+    ...jest.requireActual("@console/api/inbox"),
+    listConversations: jest.fn(),
+}));
 jest.mock("@console/api/internalChat", () => ({
     listInternalConversations: jest.fn(),
     listInternalMessages: jest.fn(),
@@ -64,8 +75,11 @@ jest.mock("../../../shell", () => ({
 }));
 
 import "../../../ui/testMocks";
+import type { ReactElement } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { ApiError } from "@console/api/client";
+import { request } from "@console/api/client";
+import { listConversations, type InboxConversation } from "@console/api/inbox";
 import {
     listInternalConversations,
     listInternalMessages,
@@ -73,15 +87,18 @@ import {
 } from "@console/api/internalChat";
 import { listStructure } from "@console/api/structure";
 import { I18nProvider, setLocale } from "../../../i18n";
+import { flatCatalogs } from "../../../i18n/catalog";
 import { ThemeProvider } from "../../../theme";
 import { InternalInboxProvider } from "../InternalInboxProvider";
 import { InternalListScreen } from "./InternalListScreen";
-import { conversation, NOW } from "./testFixtures";
+import { conversation, NOW, personalConversation } from "./testFixtures";
 
 const listConversationsMock = listInternalConversations as jest.Mock;
 const listMessagesMock = listInternalMessages as jest.Mock;
 const membersMock = listOrganizationMembers as jest.Mock;
 const structureMock = listStructure as jest.Mock;
+const personalListMock = listConversations as jest.Mock;
+const requestMock = request as jest.Mock;
 
 const DIRECT = conversation({
     id: "conv_d",
@@ -116,16 +133,24 @@ const GROUP = conversation({
     },
 });
 
-async function build() {
-    return render(
+function tree(orgId: string): ReactElement {
+    return (
         <ThemeProvider>
             <I18nProvider>
-                <InternalInboxProvider orgId="org_1">
+                <InternalInboxProvider orgId={orgId}>
                     <InternalListScreen />
                 </InternalInboxProvider>
             </I18nProvider>
-        </ThemeProvider>,
+        </ThemeProvider>
     );
+}
+
+async function build(orgId = "org_1") {
+    return render(tree(orgId));
+}
+
+function personalPage(items: InboxConversation[]) {
+    return { items, next_cursor: null };
 }
 
 beforeEach(() => {
@@ -136,6 +161,14 @@ beforeEach(() => {
     listConversationsMock.mockResolvedValue({
         items: [DIRECT, GROUP],
         next_cursor: null,
+    });
+    personalListMock.mockReset();
+    personalListMock.mockResolvedValue(personalPage([]));
+    requestMock.mockReset();
+    requestMock.mockImplementation(async (path: string) => {
+        if (path.includes("/members")) return { items: [], next_cursor: null };
+        if (path.includes("/integrations")) return { items: [], next_cursor: null };
+        return {};
     });
     listMessagesMock.mockReset();
     listMessagesMock.mockResolvedValue({ items: [], next_cursor: null });
@@ -255,5 +288,227 @@ describe("InternalListScreen", () => {
         ).toBeTruthy();
         await fireEvent.press(screen.getByTestId("internal-denied-action"));
         expect(mockReplace).toHaveBeenCalledWith("/orgs/org_1/inbox");
+    });
+
+    it.each(["pt-BR", "en-US"] as const)(
+        "renders mixed team and personal rows with member labels (%s)",
+        async (locale) => {
+            setLocale(locale);
+            const catalog = flatCatalogs[locale];
+            const nullAgent = personalConversation({
+                id: "p_null",
+                agent_id: null,
+                channel_owner_actor_id: "user:me",
+                last_message: {
+                    text: "Phone reply",
+                    at: NOW + 20,
+                    origin: "device",
+                    author_name: null,
+                },
+            });
+            const setAgent = personalConversation({
+                id: "p_set",
+                agent_id: "agent_7",
+                channel_owner_actor_id: "user:leo",
+                last_message_at: NOW + 10,
+                last_message: {
+                    text: "Customer message",
+                    at: NOW + 10,
+                    origin: "client",
+                    author_name: null,
+                },
+            });
+            personalListMock.mockResolvedValue(personalPage([nullAgent, setAgent]));
+            await build();
+            await waitFor(() =>
+                expect(screen.getByTestId("conversation-row-p_null")).toBeTruthy(),
+            );
+            expect(screen.getByTestId("conversation-member-p_null").props.children).toBe(
+                catalog["internal.personalLineMeta"].replace("{name}", "Marina Souza"),
+            );
+            expect(screen.getByTestId("conversation-member-p_set").props.children).toBe(
+                catalog["internal.personalLineMeta"].replace("{name}", "Leo Mendes"),
+            );
+            expect(screen.getByTestId("conversation-preview-p_null").props.children).toBe(
+                `${catalog["conversation.authorDevice"]}: Phone reply`,
+            );
+            expect(screen.getByTestId("conversation-preview-p_set").props.children).toBe(
+                "Customer message",
+            );
+            expect(screen.getByTestId("internal-conversation-conv_d")).toBeTruthy();
+            await fireEvent.press(screen.getByTestId("conversation-row-p_null"));
+            expect(mockPush).toHaveBeenCalledWith("/orgs/org_1/internal/line/p_null");
+            expect(personalListMock).toHaveBeenCalledWith("org_1", {
+                line: "personal",
+                line_owner: "me",
+                sort: "recent",
+                limit: 200,
+            });
+        },
+    );
+
+    it("resolves the owner from the people list when it is not in the session or team names", async () => {
+        requestMock.mockImplementation(async (path: string) => {
+            if (path.includes("/orgs/org_people/members")) {
+                return {
+                    items: [
+                        {
+                            department_id: "dep_1",
+                            actor_ids: ["user:ana"],
+                            actors: [{ actor_id: "user:ana", display_name: "Ana Owner" }],
+                        },
+                    ],
+                    next_cursor: null,
+                };
+            }
+            if (path.includes("/integrations")) return { items: [], next_cursor: null };
+            return { items: [], next_cursor: null };
+        });
+        const personal = personalConversation({
+            id: "p_ana",
+            org_id: "org_people",
+            agent_id: "agent_1",
+            channel_owner_actor_id: "user:ana",
+        });
+        personalListMock.mockResolvedValue(personalPage([personal]));
+        await build("org_people");
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-member-p_ana").props.children).toBe(
+                "WhatsApp of Ana Owner",
+            ),
+        );
+    });
+
+    it("merges, orders and counts personal rows in tabs and searches personal fields", async () => {
+        const catalog = flatCatalogs["en-US"];
+        const recentPersonal = personalConversation({
+            id: "p_new",
+            client_name: "Alex Rivera",
+            external_peer: "5511999990000",
+            unread: 3,
+            last_message: {
+                text: "Newest",
+                at: NOW + 10,
+                origin: "client",
+                author_name: null,
+            },
+        });
+        const oldPersonal = personalConversation({
+            id: "p_old",
+            client_name: "Jordan Lee",
+            unread: 0,
+            last_message: {
+                text: "Oldest",
+                at: NOW + 1,
+                origin: "client",
+                author_name: null,
+            },
+        });
+        personalListMock.mockResolvedValue(personalPage([oldPersonal, recentPersonal]));
+        await build();
+        await waitFor(() => expect(screen.getByTestId("conversation-row-p_new")).toBeTruthy());
+        const list = screen.getByTestId("internal-list");
+        expect(list.props.data.map((entry: { key: string }) => entry.key)).toEqual([
+            "personal:p_new",
+            "internal:conv_g",
+            "internal:conv_d",
+            "personal:p_old",
+        ]);
+        expect(screen.getByTestId("tab-all").props.accessibilityLabel).toBe(
+            `${catalog["internal.tabAll"]} · 4`,
+        );
+        expect(screen.getByTestId("tab-unread").props.accessibilityLabel).toBe(
+            `${catalog["internal.tabUnread"]} · 3`,
+        );
+        expect(screen.getByTestId("tab-direct").props.accessibilityLabel).toBe(
+            `${catalog["internal.tabDirect"]} · 1`,
+        );
+        expect(screen.getByTestId("tab-group").props.accessibilityLabel).toBe(
+            `${catalog["internal.tabGroups"]} · 1`,
+        );
+        await fireEvent.press(screen.getByTestId("tab-unread"));
+        expect(
+            screen
+                .getByTestId("internal-list")
+                .props.data.map((entry: { key: string }) => entry.key),
+        ).toEqual(["personal:p_new", "internal:conv_g", "internal:conv_d"]);
+        await fireEvent.press(screen.getByTestId("tab-direct"));
+        expect(
+            screen
+                .getByTestId("internal-list")
+                .props.data.map((entry: { key: string }) => entry.key),
+        ).toEqual(["internal:conv_d"]);
+        await fireEvent.press(screen.getByTestId("tab-group"));
+        expect(
+            screen
+                .getByTestId("internal-list")
+                .props.data.map((entry: { key: string }) => entry.key),
+        ).toEqual(["internal:conv_g"]);
+        await fireEvent.press(screen.getByTestId("tab-all"));
+
+        await fireEvent.changeText(screen.getByTestId("internal-search-input"), "alex");
+        expect(screen.getByTestId("conversation-row-p_new")).toBeTruthy();
+        expect(screen.queryByTestId("conversation-row-p_old")).toBeNull();
+        expect(screen.queryByTestId("internal-conversation-conv_d")).toBeNull();
+        await fireEvent.changeText(screen.getByTestId("internal-search-input"), "(11) 99999");
+        expect(screen.getByTestId("conversation-row-p_new")).toBeTruthy();
+        await fireEvent.changeText(screen.getByTestId("internal-search-input"), "1199999");
+        expect(screen.getByTestId("conversation-row-p_new")).toBeTruthy();
+        await fireEvent.changeText(screen.getByTestId("internal-search-input"), "Bia Costa");
+        expect(screen.getByTestId("internal-conversation-conv_g")).toBeTruthy();
+        expect(screen.queryByTestId("conversation-row-p_new")).toBeNull();
+        await fireEvent.changeText(screen.getByTestId("internal-search-input"), "nobody");
+        expect(await screen.findByTestId("internal-filtered-empty")).toBeTruthy();
+        expect(screen.queryByTestId("conversation-row-p_new")).toBeNull();
+    });
+
+    it("keeps team rows when only the personal query fails", async () => {
+        personalListMock.mockRejectedValue(new Error("offline"));
+        await build();
+        await waitFor(() => expect(screen.getByTestId("internal-conversation-conv_d")).toBeTruthy());
+        expect(screen.getByTestId("internal-conversation-conv_g")).toBeTruthy();
+        expect(screen.queryByTestId("internal-list-error")).toBeNull();
+        expect(screen.queryByTestId("conversation-row-p_null")).toBeNull();
+    });
+
+    it("shows the error state when the screen is empty and retries both queries", async () => {
+        listConversationsMock.mockResolvedValue({ items: [], next_cursor: null });
+        personalListMock.mockRejectedValueOnce(new Error("offline"));
+        await build();
+        expect(await screen.findByTestId("internal-list-error")).toBeTruthy();
+        expect(listConversationsMock).toHaveBeenCalledTimes(1);
+        expect(personalListMock).toHaveBeenCalledTimes(1);
+        const recovered = personalConversation({ id: "p_recovered" });
+        personalListMock.mockResolvedValueOnce(personalPage([recovered]));
+        await fireEvent.press(screen.getByTestId("internal-list-retry"));
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-row-p_recovered")).toBeTruthy(),
+        );
+        expect(listConversationsMock).toHaveBeenCalledTimes(2);
+        expect(personalListMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("virtualizes a 200-item personal list instead of mounting every row", async () => {
+        listConversationsMock.mockResolvedValue({ items: [], next_cursor: null });
+        const items = Array.from({ length: 200 }, (_, index) =>
+            personalConversation({
+                id: `p_${String(index).padStart(3, "0")}`,
+                client_name: `Contact ${index}`,
+                last_message: {
+                    text: `Message ${index}`,
+                    at: NOW - index * 1000,
+                    origin: "client",
+                    author_name: null,
+                },
+                last_message_at: NOW - index * 1000,
+            }),
+        );
+        personalListMock.mockResolvedValue(personalPage(items));
+        await build();
+        await waitFor(() => expect(screen.getByTestId("conversation-row-p_000")).toBeTruthy());
+        expect(screen.getByTestId("internal-list").props.data).toHaveLength(200);
+        const mountedPersonal = screen.queryAllByTestId(/^conversation-row-p_/);
+        expect(mountedPersonal.length).toBeGreaterThan(0);
+        expect(mountedPersonal.length).toBeLessThan(200);
     });
 });

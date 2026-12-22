@@ -171,6 +171,35 @@ describe("ConversationRow", () => {
         expect(screen.queryByTestId("conversation-owner-badge-conv_member")).toBeNull();
     });
 
+    it("uses an explicit member label override and shows device-authored previews", async () => {
+        await renderWithTheme(
+            <ConversationRow
+                orgId="org_1"
+                conversation={conversation({
+                    id: "conv_personal",
+                    agent_id: "agent_1",
+                    channel_owner_actor_id: "user:alex",
+                    last_message: {
+                        text: "Sent from the phone",
+                        at: NOW - 30_000,
+                        origin: "device",
+                        author_name: null,
+                    },
+                })}
+                actorId="actor_1"
+                actorName="Marina Souza"
+                now={NOW}
+                memberLabel="WhatsApp of Alex Rivera"
+            />,
+        );
+        expect(screen.getByTestId("conversation-member-conv_personal").props.children).toBe(
+            "WhatsApp of Alex Rivera",
+        );
+        expect(screen.getByTestId("conversation-preview-conv_personal").props.children).toBe(
+            "Via device: Sent from the phone",
+        );
+    });
+
     it("shows the closed owner line and the contact avatar image from the platform source", async () => {
         (useAvatarSource as jest.Mock).mockReturnValue("blob:avatar-1");
         await renderWithTheme(
