@@ -1,6 +1,5 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
-import react from "@vitejs/plugin-react";
 
 const root = fileURLToPath(new URL("./src/renderer", import.meta.url));
 const outDir = fileURLToPath(new URL("./out/renderer", import.meta.url));
@@ -9,7 +8,9 @@ const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 export default defineConfig({
     root,
     base: "./",
-    plugins: [react()],
+    esbuild: {
+        jsx: "automatic",
+    },
     server: {
         fs: {
             allow: [repoRoot],

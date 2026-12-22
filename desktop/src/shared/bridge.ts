@@ -1,34 +1,9 @@
-import type { LocalServerState, ProvisionStepId } from "../main/local-server/types.js";
+import type { LocalServerState, ProvisionStepId } from "./local-server.js";
 import type { ProductProfile } from "./product.js";
 
 export type { LocalServerState, ProvisionStepId };
 
 export type Locale = "en-US" | "pt-BR";
-
-export const IPC_CHANNELS = {
-    getServer: "desktop:get-server",
-    testServer: "desktop:test-server",
-    saveServer: "desktop:save-server",
-    cancel: "desktop:cancel",
-    retry: "desktop:retry",
-    locale: "desktop:locale",
-    localState: "desktop:local-state",
-    localCheck: "local-check",
-    localRunStep: "local-run-step",
-    localCancel: "local-cancel",
-    localSettingsGet: "local-settings-get",
-    localSettingsSet: "local-settings-set",
-    localStart: "local-start",
-    localStop: "local-stop",
-    localRestart: "local-restart",
-    localRevealToken: "local-reveal-token",
-    localOpenFolder: "local-open-folder",
-    choose: "choose",
-    localTestLlm: "desktop:local-test-llm",
-    backToChoice: "desktop:back-to-choice",
-} as const;
-
-export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
 
 export type ProbeErrorCode =
     | "invalid_address"

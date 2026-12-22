@@ -193,8 +193,6 @@ jobs:
     if: needs.lint.outputs.desktop == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    env:
-      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

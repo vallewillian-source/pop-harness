@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { IPC_CHANNELS, type DesktopBridge, type LocalServerState, type LocalStepOutcome } from "./bridge";
+import type { DesktopBridge, LocalServerState, LocalStepOutcome } from "./bridge";
 
 const emptyState: LocalServerState = {
     status: "stopped",
@@ -21,39 +21,6 @@ const failedStep: LocalStepOutcome = {
 };
 
 describe("desktop bridge contract", () => {
-    it("uses unique channel names", () => {
-        const names = Object.values(IPC_CHANNELS);
-        expect(new Set(names).size).toBe(names.length);
-        for (const name of names) {
-            expect(name.startsWith("desktop:") || name.startsWith("local-") || name === "choose").toBe(true);
-        }
-    });
-
-    it("declares the bridge operations", () => {
-        expect(Object.keys(IPC_CHANNELS).sort()).toEqual([
-            "backToChoice",
-            "cancel",
-            "choose",
-            "getServer",
-            "localCancel",
-            "localCheck",
-            "localOpenFolder",
-            "localRestart",
-            "localRevealToken",
-            "localRunStep",
-            "localSettingsGet",
-            "localSettingsSet",
-            "localStart",
-            "localState",
-            "localStop",
-            "localTestLlm",
-            "locale",
-            "retry",
-            "saveServer",
-            "testServer",
-        ]);
-    });
-
     it("types a full bridge implementation", async () => {
         const bridge: DesktopBridge = {
             getServer: () => Promise.reject(new Error("unused")),
