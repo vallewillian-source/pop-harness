@@ -10,8 +10,8 @@ Rust 1.100.0); macOS, Windows, release packaging, signing and auto-update are ou
 phase. The Electron shell is documented in [Desktop app (Electron)](desktop-app.md); the user
 installation guide is [Desktop app install and local server](../getting-started/desktop.md).
 
-Code: `desktop-tauri/` (its own Cargo workspace, excluded from the root workspace) and
-`desktop-tauri/scripts/`.
+Code: `desktop/` (its own Cargo workspace, excluded from the root workspace) and
+`desktop/scripts/`.
 
 ## Architecture
 
@@ -24,19 +24,19 @@ and adds a second IPC hop.
 
 ### D1 — Rust port of the main process, renderer reused
 
-`desktop-tauri/` is a Cargo workspace with two crates:
+`desktop/` is a Cargo workspace with two crates:
 
 | Crate / folder | Role |
 | --- | --- |
-| `desktop-tauri/core` (`poph-desktop-tauri-core`) | Pure logic with no GTK or Tauri dependency: product profile, variant, settings, URL normalization, probe, shell state machine, navigation guards, locale, geometry, notifications rules, background/autostart, and the local server (`local/`: paths, binaries, child environment, `poph.toml`, port policy, secrets, logs, provisioner, supervisor, controller, LLM connection test). Unit-tested in CI without GTK. |
-| `desktop-tauri/app` (`poph-desktop-tauri-app`) | Tauri glue and the `pop-harness-tauri` binary: window, WebKitGTK webview hooks, IPC commands, runtime capabilities, menu, tray, notifications backend, downloads, single instance, window state, title sync, background and quit handling. |
-| `desktop-tauri/web` (`@vallewillian-source/pop-harness-desktop-tauri-web`) | TypeScript bridge shims (`window.desktop`, `window.consoleHost`) typed against `desktop/src/shared/bridge.ts`, bundled by esbuild into the committed `desktop-tauri/app/gen/bridge-init.js`. |
-| `desktop-tauri/variant.json` | The suffix set (`{"nameSuffix":" (Tauri)","executableSuffix":"-tauri","identifierSuffix":".tauri","dataDirSuffix":"-tauri"}`) applied at build time and at startup. |
-| `desktop-tauri/scripts/` | `build.sh`, `fix-appimage.sh`, `tauri-config.mjs`, `test.sh`, `typecheck.sh` and the config script tests. |
+| `desktop/core` (`poph-desktop-tauri-core`) | Pure logic with no GTK or Tauri dependency: product profile, variant, settings, URL normalization, probe, shell state machine, navigation guards, locale, geometry, notifications rules, background/autostart, and the local server (`local/`: paths, binaries, child environment, `poph.toml`, port policy, secrets, logs, provisioner, supervisor, controller, LLM connection test). Unit-tested in CI without GTK. |
+| `desktop/app` (`poph-desktop-tauri-app`) | Tauri glue and the `pop-harness-tauri` binary: window, WebKitGTK webview hooks, IPC commands, runtime capabilities, menu, tray, notifications backend, downloads, single instance, window state, title sync, background and quit handling. |
+| `desktop/web` (`@vallewillian-source/pop-harness-desktop-tauri-web`) | TypeScript bridge shims (`window.desktop`, `window.consoleHost`) typed against `desktop/src/shared/bridge.ts`, bundled by esbuild into the committed `desktop/app/gen/bridge-init.js`. |
+| `desktop/variant.json` | The suffix set (`{"nameSuffix":" (Tauri)","executableSuffix":"-tauri","identifierSuffix":".tauri","dataDirSuffix":"-tauri"}`) applied at build time and at startup. |
+| `desktop/scripts/` | `build.sh`, `fix-appimage.sh`, `tauri-config.mjs`, `test.sh`, `typecheck.sh` and the config script tests. |
 
 The app binary embeds the bundled bridge script with `include_str!("../gen/bridge-init.js")`; the
-committed bundle carries no server origin. `desktop-tauri/scripts/typecheck.sh` runs
-`node desktop-tauri/web/scripts/build.mjs --check`, which fails when the committed file is stale.
+committed bundle carries no server origin. `desktop/scripts/typecheck.sh` runs
+`node desktop/web/scripts/build.mjs --check`, which fails when the committed file is stale.
 
 ### D2 — One window, one webview that navigates
 
@@ -49,7 +49,7 @@ the local-content policy while a local page is visible and the remote policy on 
 
 The packaged frontend comes from `build.sh`, which runs Vite on the unchanged Electron renderer
 into a staging directory and generates the Tauri configuration with that directory as
-`frontendDist`. The committed `desktop-tauri/app/ui/index.html` is only a placeholder for builds
+`frontendDist`. The committed `desktop/app/ui/index.html` is only a placeholder for builds
 that do not run the renderer step.
 
 ### D3 — Bridges by initialization script and Tauri IPC
@@ -76,7 +76,7 @@ and a Rust origin check on every command (see [Security model](#security-model))
 
 ### D4 — Distinct identity everywhere
 
-`desktop-tauri/variant.json` is applied to the unchanged `product.json` at build time by
+`desktop/variant.json` is applied to the unchanged `product.json` at build time by
 `tauri-config.mjs`, and at runtime by the app when the loaded product name does not already carry
 the suffix. For the `pop-harness` profile:
 
@@ -105,7 +105,7 @@ built from the Electron allow-list described in [Security model](#security-model
 ### D6 — Products stay where they are
 
 The POP Harness profile stays in `desktop/products/pop-harness` and is reused unchanged; the
-`pop-harness/desktop-tauri/scripts/build.sh --product <dir>` interface accepts any product profile
+`pop-harness/desktop/scripts/build.sh --product <dir>` interface accepts any product profile
 directory containing `product.json` and `icons/`. Another product ships its profile and icons in its
 own repository and calls `build.sh` with its own directory. No other product's name or files live
 in this repository.
@@ -117,7 +117,7 @@ tests and/or a dev-run proof on the target host (Fedora 44, GNOME 50.6 on Waylan
 2.54.3, Rust 1.100.0, 2026-12-21); **Pending smoke** or **Pending live check** means the
 implementation and unit/dev proof are present but the smoke spec (TAU-13, not merged in this tree at
 the time of writing) or the integration check (TAU-16) has not run yet. Test paths are under
-`desktop-tauri/`.
+`desktop/`.
 
 | # | Electron behaviour | Tauri implementation | Status and where verified |
 | --- | --- | --- | --- |
@@ -172,7 +172,7 @@ The shell keeps the Electron security decisions and adds the Tauri IPC boundary:
   and no Tauri shell plugin.
 - **CSP.** Local pages use
   `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost`
-  (`desktop-tauri/app/tauri.conf.json`). The `ipc:` and `http://ipc.localhost` sources are added to
+  (`desktop/app/tauri.conf.json`). The `ipc:` and `http://ipc.localhost` sources are added to
   the Electron local policy because the local pages call Tauri commands; the local pages make no
   other network request. The remote Console keeps its own server CSP. The spike proved that under
   the Console's `connect-src 'self'`, `invoke` calls travel through Tauri's `postMessage` fallback
@@ -184,7 +184,7 @@ The shell keeps the Electron security decisions and adds the Tauri IPC boundary:
   (Tauri on Linux cannot distinguish main-frame from same-webview iframe requests, so the Rust
   origin check mirrors the same webview URL rule).
 - **ACL, two layers.** Local commands are granted by the static capability
-  `desktop-tauri/app/capabilities/local.json` to window and webview `main` on local content only:
+  `desktop/app/capabilities/local.json` to window and webview `main` on local content only:
   the 20 `desktop_*` commands. Remote commands are granted by a runtime capability created with
   `CapabilityBuilder` (`dynamic-acl`) for each configured server and login origin, named
   `remote-console-<sanitized-origin>`, `local: false`, remote pattern `<origin>/*`, with only
@@ -327,15 +327,15 @@ sudo dnf install webkit2gtk4.1-devel javascriptcoregtk4.1-devel libsoup3-devel g
 ```
 
 The build also needs Node.js ≥ 22.18, pnpm, Rust 1.100.0 (the repository toolchain) and the Tauri
-CLI from `desktop-tauri/node_modules` (`pnpm --dir desktop-tauri install --frozen-lockfile` runs
+CLI from `desktop/node_modules` (`pnpm --dir desktop-tauri install --frozen-lockfile` runs
 automatically when missing). ImageMagick `magick` is optional: when present, `build.sh` resizes
 `icons/icon.png` to 32, 128, 256 and 512 px; otherwise it copies `icons/icon-512.png` and
 `icons/icon.png`.
 
 ```bash
-bash desktop-tauri/scripts/build.sh --product desktop/products/pop-harness \
+bash desktop/scripts/build.sh --product desktop/products/pop-harness \
   --server-bin <dir with poph and poph-extractor> --output <fresh dir>
-bash desktop-tauri/scripts/build.sh --product desktop/products/pop-harness \
+bash desktop/scripts/build.sh --product desktop/products/pop-harness \
   --server-bin <dir> --dir --output <fresh dir>
 ```
 
@@ -356,11 +356,11 @@ bash desktop-tauri/scripts/build.sh --product desktop/products/pop-harness \
 - `-h`, `--help` — usage.
 
 What the script does: reads the version from `desktop/package.json` (0.3.0); applies `variant.json`
-through `desktop-tauri/scripts/tauri-config.mjs`; builds the Electron renderer pages unchanged with
+through `desktop/scripts/tauri-config.mjs`; builds the Electron renderer pages unchanged with
 `pnpm exec vite build --config desktop/vite.renderer.config.ts` into a staging directory; rebuilds
-the bridge bundle (`desktop-tauri/web/scripts/build.mjs`); generates the Tauri configuration and
+the bridge bundle (`desktop/web/scripts/build.mjs`); generates the Tauri configuration and
 desktop template; and runs `tauri build --config <staging>/tauri.conf.json` (`--bundles appimage` or
-`--no-bundle` for `--dir`). It sets `CARGO_TARGET_DIR` (default `desktop-tauri/target`),
+`--no-bundle` for `--dir`). It sets `CARGO_TARGET_DIR` (default `desktop/target`),
 `CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0`, `CARGO_PROFILE_RELEASE_DEBUG=0`,
 `NO_STRIP=1` and `APPIMAGE_EXTRACT_AND_RUN=1`. On hosts with the `/usr/lib64` GStreamer layout it
 also exports `GSTREAMER_PLUGINS_DIR=/usr/lib64/gstreamer-1.0` (when `/usr/lib/gstreamer-1.0` is
@@ -379,7 +379,7 @@ image and verifies that the embedded desktop entry has `Name` ending in ` (Tauri
 `pop-harness-tauri-0.3.0-x86_64.AppImage`) and prints its size and sha256. `--dir` prints the
 binary path, size and sha256.
 
-`desktop-tauri/scripts/fix-appimage.sh` addresses the blank-window library set of the `tauri#15976`
+`desktop/scripts/fix-appimage.sh` addresses the blank-window library set of the `tauri#15976`
 family: `libwayland-cursor.so.0`, `libwayland-egl.so.1`, `libwayland-server.so.0`,
 `libxkbcommon.so.0`, `libxcb-render.so.0` and `libxcb-shm.so.0` under `usr/lib/`. By default it
 removes nothing and reports how many of the six are bundled. With `--remove-bundled-libs` (or
@@ -392,26 +392,26 @@ the libraries present, so the default build does not remove them.
 CI runs the core crate and the web shim tests only; it installs no GTK packages:
 
 ```bash
-bash desktop-tauri/scripts/test.sh       # cargo test -p poph-desktop-tauri-core + web vitest
-bash desktop-tauri/scripts/typecheck.sh  # tsc + bridge bundle freshness check
+bash desktop/scripts/test.sh       # cargo test -p poph-desktop-tauri-core + web vitest
+bash desktop/scripts/typecheck.sh  # tsc + bridge bundle freshness check
 ```
 
 The app crate (`poph-desktop-tauri-app`) and the full Tauri build need the GTK/WebKit system
 packages and run on the local host:
 
 ```bash
-cargo fmt --manifest-path desktop-tauri/Cargo.toml --all -- --check
-cargo clippy --manifest-path desktop-tauri/Cargo.toml \
+cargo fmt --manifest-path desktop/Cargo.toml --all -- --check
+cargo clippy --manifest-path desktop/Cargo.toml \
   -p poph-desktop-tauri-core -p poph-desktop-tauri-app --all-targets --locked -- -D warnings
-cargo test --manifest-path desktop-tauri/Cargo.toml -p poph-desktop-tauri-core --locked
-cargo test --manifest-path desktop-tauri/Cargo.toml -p poph-desktop-tauri-app --locked
+cargo test --manifest-path desktop/Cargo.toml -p poph-desktop-tauri-core --locked
+cargo test --manifest-path desktop/Cargo.toml -p poph-desktop-tauri-app --locked
 ```
 
-Running from source without packaging: build the renderer pages into `desktop-tauri/app/ui` with
+Running from source without packaging: build the renderer pages into `desktop/app/ui` with
 `pnpm --dir desktop exec vite build --config desktop/vite.renderer.config.ts --outDir
-desktop-tauri/app/ui` (the committed placeholder `index.html` has no pages), then
-`cargo build --manifest-path desktop-tauri/Cargo.toml -p poph-desktop-tauri-app --locked` and run
-`desktop-tauri/target/debug/pop-harness-tauri --pop-product desktop/products/pop-harness
+desktop/app/ui` (the committed placeholder `index.html` has no pages), then
+`cargo build --manifest-path desktop/Cargo.toml -p poph-desktop-tauri-app --locked` and run
+`desktop/target/debug/pop-harness-tauri --pop-product desktop/products/pop-harness
 --pop-user-data <temp dir> --pop-server-data <temp dir>`. For local-server runs from source, point
 `POPH_SERVER_BIN_DIR` (or `POPH_BINARY`) at a build of `poph` and `poph-extractor`. `--url <url>`
 opens one URL directly for inspection. A packaged build is identified by the absence of
@@ -444,11 +444,11 @@ from the Electron app in the GNOME app grid and matches the Wayland app_id:
 
 ## Smoke suite
 
-The smoke entry point is `desktop-tauri/scripts/smoke.sh`. It is not present in the tree at the
+The smoke entry point is `desktop/scripts/smoke.sh`. It is not present in the tree at the
 time of writing (the smoke suite task is in progress); the planned contract from the task plan is:
 
 ```bash
-bash desktop-tauri/scripts/smoke.sh --poph <poph-binary> [--app <unpacked dir>] [--out <dir>]
+bash desktop/scripts/smoke.sh --poph <poph-binary> [--app <unpacked dir>] [--out <dir>]
 ```
 
 - Without `--app` the script builds an unpacked build with `build.sh --dir`; with `--app` it uses
@@ -476,7 +476,7 @@ synthetic pointer input and screen capture, so automation runs under Xvfb.
 - **Blank window in the AppImage** — the target host rendered with the bundled Wayland/xcb libraries
   present and without any DMA-BUF workaround. On another host, first try launching with
   `WEBKIT_DISABLE_DMABUF_RENDERER=1`, and then rebuild with `build.sh --fix-bundled-libs` (or run
-  `desktop-tauri/scripts/fix-appimage.sh --remove-bundled-libs <AppImage>` with `appimagetool` in
+  `desktop/scripts/fix-appimage.sh --remove-bundled-libs <AppImage>` with `appimagetool` in
   `PATH`) to drop the six bundled libraries listed under [Building and packaging](#building-and-packaging).
   If the AppImage still fails, use the unpacked `--dir` output with its `resources/` folder.
 - **No audio in the AppImage** — audio needs `bundleMediaFramework: true` (set in the generated
@@ -535,8 +535,8 @@ synthetic pointer input and screen capture, so automation runs under Xvfb.
 
 Findings of the TAU-02 spike on the target Linux host (Fedora 44, GNOME 50.6 on Wayland, WebKitGTK
 2.54.3, Tauri 2.13.1, wry 0.58.2, tao 0.38.0, Rust 1.100.0) that drove the implementation above.
-The spike binary was `desktop-tauri/target/debug/pop-harness-tauri-spike`, built from
-`desktop-tauri/app/` with the `poph-desktop-tauri-app` package; the raw logs are not committed.
+The spike binary was `desktop/target/debug/pop-harness-tauri-spike`, built from
+`desktop/app/` with the `poph-desktop-tauri-app` package; the raw logs are not committed.
 
 ### 1. Remote-origin IPC under the Console CSP: PASS
 
@@ -576,7 +576,7 @@ The spike binary was `desktop-tauri/target/debug/pop-harness-tauri-spike`, built
 - On the live Wayland session the protocol trace showed `xdg_toplevel.set_title(...)` with the
   probe title after both modes. On X11 (Xvfb) `xprop` showed `_NET_WM_NAME` and `WM_NAME` updated
   to the same title.
-- Chosen shape (implemented in `desktop-tauri/app/src/title.rs`): `on_document_title_changed` with
+- Chosen shape (implemented in `desktop/app/src/title.rs`): `on_document_title_changed` with
   `run_on_main_thread(set_title)`, with the product name as the fallback for an empty title
   (guards the reported Wayland no-op in wry#1560; it was not observed on this pair of versions,
   but the deferred call costs nothing).
@@ -719,7 +719,7 @@ with the `WEBKIT_FORCE_SANDBOX=1` opt-in.
 
 ## Shell behaviours
 
-The window and desktop behaviours implemented in `desktop-tauri/app/src/{menu,single_instance,title,downloads,window_state}.rs`:
+The window and desktop behaviours implemented in `desktop/app/src/{menu,single_instance,title,downloads,window_state}.rs`:
 
 - **Menu.** Per profile, mirroring the Electron template: File (Quit), Edit (undo, redo, cut,
   copy, paste, select all), Server only for prompt profiles (**Change server…** plus **Local
@@ -766,7 +766,7 @@ The window and desktop behaviours implemented in `desktop-tauri/app/src/{menu,si
   build per platform.
 - [Desktop app install and local server](../getting-started/desktop.md) — the user installation
   guide for the desktop app.
-- [`desktop-tauri/README.md`](../../desktop-tauri/README.md) — the Tauri shell folder and its
+- [`desktop/README.md`](../../desktop/README.md) — the Tauri shell folder and its
   scripts.
 - [`desktop/README.md`](../../desktop/README.md) — the Electron shell folder.
 
@@ -777,7 +777,7 @@ The window and desktop behaviours implemented in `desktop-tauri/app/src/{menu,si
   this phase.
 - Accepted gaps listed under [Security model](#security-model): plain-text WebKitGTK cookies, no
   web-process sandbox by default (opt-in through `WEBKIT_FORCE_SANDBOX=1`), no fuses.
-- The smoke suite `desktop-tauri/scripts/smoke.sh` is not in this tree yet; the parity rows marked
+- The smoke suite `desktop/scripts/smoke.sh` is not in this tree yet; the parity rows marked
   pending smoke or pending live check (integration phase TAU-16) are not yet closed by those runs.
 - The live Wayland pointer click on a GNOME notification banner is a manual check; automation uses
   X11 under Xvfb. Bare Xvfb has no tray and no session bus, so the live tray and keyring paths are

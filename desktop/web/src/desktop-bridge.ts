@@ -1,4 +1,4 @@
-import type { DesktopBridge } from "../../../desktop/src/shared/bridge.js";
+import type { DesktopBridge } from "../../src/shared/bridge.js";
 import type { InvokeApi } from "./invoke.js";
 
 export function createDesktopBridge(api: InvokeApi): DesktopBridge {

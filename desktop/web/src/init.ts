@@ -1,4 +1,4 @@
-import type { ConsoleHostBridge, DesktopBridge } from "../../../desktop/src/shared/bridge.js";
+import type { ConsoleHostBridge, DesktopBridge } from "../../src/shared/bridge.js";
 import { createConsoleHostBridge } from "./console-host-bridge.js";
 import { createDesktopBridge } from "./desktop-bridge.js";
 import type { InvokeApi, TauriWindow } from "./invoke.js";

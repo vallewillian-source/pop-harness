@@ -14,4 +14,6 @@ if [ ! -d node_modules ]; then
 fi
 
 pnpm run typecheck
+pnpm --dir "$desktop/web" run typecheck
+node "$desktop/web/scripts/build.mjs" --check
 echo "OK: Desktop type check"

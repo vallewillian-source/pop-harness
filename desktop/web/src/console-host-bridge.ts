@@ -1,7 +1,7 @@
 import type {
     ConsoleHostBridge,
     ConsoleHostNotification,
-} from "../../../desktop/src/shared/bridge.js";
+} from "../../src/shared/bridge.js";
 import type { InvokeApi } from "./invoke.js";
 
 export const CONSOLE_HOST_ACTIVATE_EVENT = "console-host-activate";

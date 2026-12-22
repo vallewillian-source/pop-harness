@@ -19,7 +19,7 @@ Options:
   --app <dir>       Unpacked app directory from build.sh --dir (default:
                     built into a fresh temporary directory).
   --out <dir>       Output directory for results.json, screenshots and logs
-                    (default: desktop-tauri/smoke/.output).
+                    (default: desktop/smoke/.output).
   --only <ids>      Comma-separated TSK ids to run (diagnostic partial run;
                     skips the complete results check).
   --keep            Keep the temporary directory after a successful run.
@@ -41,9 +41,8 @@ die() {
 
 export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
 
-desktop_tauri="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-repo_root="$(cd "$desktop_tauri/.." && pwd)"
-desktop="$repo_root/desktop"
+desktop="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="$(cd "$desktop/.." && pwd)"
 
 poph_arg=""
 server_bin_arg=""
@@ -115,7 +114,7 @@ fi
 [ -x "$server_bin_dir/poph" ] || die "poph binary not found in server-bin directory: $server_bin_dir"
 [ -x "$server_bin_dir/poph-extractor" ] || die "poph-extractor not found in server-bin directory: $server_bin_dir"
 
-out="$(absolute_path "${out_arg:-$desktop_tauri/smoke/.output}")"
+out="$(absolute_path "${out_arg:-$desktop/smoke/.output}")"
 control="$desktop/smoke/harness/poph.mjs"
 [ -f "$control" ] || die "smoke helper not found: $control" 1
 node "$control" check-path "$out" "output directory"
@@ -173,10 +172,10 @@ else
     printf 'building unpacked app with build.sh --dir\n'
     set +e
     (
-        export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$desktop_tauri/target}"
+        export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$desktop/target}"
         export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-0}"
         export CARGO_PROFILE_TEST_DEBUG="${CARGO_PROFILE_TEST_DEBUG:-0}"
-        bash "$desktop_tauri/scripts/build.sh" --product "$desktop/products/pop-harness" --server-bin "$server_bin_dir" --dir --output "$app_dir"
+        bash "$desktop/scripts/build.sh" --product "$desktop/products/pop-harness" --server-bin "$server_bin_dir" --dir --output "$app_dir"
     ) >"$out/build.log" 2>&1
     build_rc=$?
     set -e
@@ -195,7 +194,7 @@ if [ -x "$app_dir/resources/server/poph" ] && [ -x "$app_dir/resources/server/po
 fi
 
 runner=(
-    node "$desktop_tauri/smoke/run.mjs"
+    node "$desktop/smoke/run.mjs"
     --root "$root"
     --out "$out"
     --app-dir "$app_dir"
@@ -229,7 +228,7 @@ else
 fi
 node_pid=""
 if [ -z "$only_arg" ] && [ -f "$out/results.json" ]; then
-    node "$desktop_tauri/smoke/check-results.mjs" "$out/results.json"
+    node "$desktop/smoke/check-results.mjs" "$out/results.json"
     check_rc=$?
 else
     check_rc=$run_rc

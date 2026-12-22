@@ -32,7 +32,7 @@ tauri build with NO_STRIP=1 and APPIMAGE_EXTRACT_AND_RUN=1. On hosts with the
 /usr/lib64 GStreamer layout the GSTREAMER_PLUGINS_DIR and
 GSTREAMER_HELPERS_DIR variables are exported so bundleMediaFramework finds the
 plugins. CARGO_TARGET_DIR is honored from the environment and defaults to
-desktop-tauri/target. The AppImage is verified (embedded desktop entry name and
+desktop/target. The AppImage is verified (embedded desktop entry name and
 StartupWMClass, bundled server binaries are ELF x86-64) and renamed to
 <executable>-tauri-<version>-x86_64.AppImage under --output, with its size and
 sha256 printed. Nothing is installed and nothing is published.
@@ -44,9 +44,8 @@ die() {
     exit "${2:-2}"
 }
 
-desktop_tauri="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-repo_root="$(cd "$desktop_tauri/.." && pwd)"
-desktop="$repo_root/desktop"
+desktop="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="$(cd "$desktop/.." && pwd)"
 
 staging=""
 cleanup() {
@@ -134,7 +133,7 @@ node "$desktop/scripts/product-check.mjs" "$product"
 profile_id="$(node -e 'const fs = require("node:fs"); process.stdout.write(JSON.parse(fs.readFileSync(process.argv[1], "utf8")).id)' "$product/product.json")"
 profile_local="$(node -e 'const fs = require("node:fs"); const profile = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); process.stdout.write(String(profile.server && profile.server.mode === "prompt" && profile.server.local === true))' "$product/product.json")"
 version="$(node -e 'const fs = require("node:fs"); process.stdout.write(JSON.parse(fs.readFileSync(process.argv[1], "utf8")).version)' "$desktop/package.json")"
-variant_executable="$(node -e 'const fs = require("node:fs"); const variant = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); const profile = JSON.parse(fs.readFileSync(process.argv[2], "utf8")); process.stdout.write(profile.executableName + variant.executableSuffix)' "$desktop_tauri/variant.json" "$product/product.json")"
+variant_executable="$(node -e 'const fs = require("node:fs"); const variant = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); const profile = JSON.parse(fs.readFileSync(process.argv[2], "utf8")); process.stdout.write(profile.executableName + variant.executableSuffix)' "$desktop/variant.json" "$product/product.json")"
 
 server_bin=""
 if [ "$profile_local" = "true" ]; then
@@ -168,10 +167,7 @@ printf 'product %s version=%s executable=%s\n' "$profile_id" "$version" "$varian
     pnpm exec vite build --config "$desktop/vite.renderer.config.ts" --outDir "$renderer_dir"
 )
 
-if [ ! -d "$desktop_tauri/node_modules" ]; then
-    pnpm --dir "$desktop_tauri" install --frozen-lockfile
-fi
-node "$desktop_tauri/web/scripts/build.mjs"
+node "$desktop/web/scripts/build.mjs"
 
 icon_args=()
 if command -v magick >/dev/null; then
@@ -187,8 +183,8 @@ fi
 
 config_args=(
     --product "$product"
-    --variant "$desktop_tauri/variant.json"
-    --base-config "$desktop_tauri/app/tauri.conf.json"
+    --variant "$desktop/variant.json"
+    --base-config "$desktop/app/tauri.conf.json"
     --version "$version"
     --frontend-dist "$renderer_dir"
     --desktop-template-out "$staging/$variant_executable.desktop.template"
@@ -198,9 +194,9 @@ config_args=(
 if [ -n "$server_bin" ]; then
     config_args+=(--server-bin "$server_bin")
 fi
-node "$desktop_tauri/scripts/tauri-config.mjs" "${config_args[@]}"
+node "$desktop/scripts/tauri-config.mjs" "${config_args[@]}"
 
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$desktop_tauri/target}"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$desktop/target}"
 export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-0}"
 export CARGO_PROFILE_TEST_DEBUG="${CARGO_PROFILE_TEST_DEBUG:-0}"
 export CARGO_PROFILE_RELEASE_DEBUG="${CARGO_PROFILE_RELEASE_DEBUG:-0}"
@@ -225,8 +221,8 @@ else
 fi
 
 (
-    cd "$desktop_tauri/app"
-    "$desktop_tauri/node_modules/.bin/tauri" "${tauri_args[@]}"
+    cd "$desktop/app"
+    "$desktop/node_modules/.bin/tauri" "${tauri_args[@]}"
 )
 
 mkdir -p "$output"
@@ -284,9 +280,9 @@ if [ -z "$image" ] || [ ! -f "$image" ]; then
 fi
 
 if [ "$fix_libs" -eq 1 ]; then
-    bash "$desktop_tauri/scripts/fix-appimage.sh" --remove-bundled-libs "$image"
+    bash "$desktop/scripts/fix-appimage.sh" --remove-bundled-libs "$image"
 else
-    bash "$desktop_tauri/scripts/fix-appimage.sh" "$image"
+    bash "$desktop/scripts/fix-appimage.sh" "$image"
 fi
 
 extract_dir="$(mktemp -d)"
