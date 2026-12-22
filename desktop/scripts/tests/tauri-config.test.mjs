@@ -6,14 +6,21 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+    assertHostMatchesTarget,
     buildTauriConfig,
+    bundleIconsForPlatform,
+    bundleTargetsForPlatform,
     collectResources,
+    defaultInfoPlistPath,
     deriveIdentity,
     desktopFileName,
     identityProfile,
     main,
+    platformFromNodePlatform,
+    platformFromUname,
     renderDesktopTemplate,
     tauriCategory,
+    validateBundleIcons,
 } from "../tauri-config.mjs";
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
@@ -32,6 +39,7 @@ const baseConfig = readJson(baseConfigPath);
 function fixtureProductDir() {
     const dir = mkdtempSync(path.join(tmpdir(), "tauri-config-fixture-"));
     mkdirSync(path.join(dir, "icons"), { recursive: true });
+    writeFileSync(path.join(dir, "icons", "icon.png"), "icon-bytes");
     writeFileSync(path.join(dir, "icons", "tray.png"), "tray-bytes");
     writeFileSync(
         path.join(dir, "product.json"),
@@ -146,7 +154,9 @@ test("buildTauriConfig overlays product, version, icons and resources", () => {
     assert.ok(destinations.includes("product.json"));
     assert.ok(destinations.includes("server/poph"));
     assert.ok(destinations.includes("server/poph-extractor"));
-    assert.ok(destinations.includes("tray.png"));
+    assert.ok(destinations.includes("icons/icon.png"));
+    assert.ok(destinations.includes("icons/tray.png"));
+    assert.deepEqual(config.bundle.targets, ["appimage"]);
     assert.equal(baseConfig.productName, "POP Harness");
     assert.equal(baseConfig.mainBinaryName, "pop-harness");
 });
@@ -166,16 +176,19 @@ test("buildTauriConfig omits server and tray resources when they are absent", ()
     assert.equal(config.mainBinaryName, "test-fixed");
     assert.equal(config.bundle.category, "Utility");
     const destinations = Object.values(config.bundle.resources);
-    assert.deepEqual(destinations, ["product.json"]);
+    assert.deepEqual(destinations, ["product.json", "icons/icon.png"]);
 });
 
 test("collectResources picks the tray icon only when the product ships one", () => {
     const withTray = collectResources({ productDir: popHarnessDir, serverBin: null });
-    assert.equal(withTray[path.join(popHarnessDir, "icons", "tray.png")], "tray.png");
+    assert.equal(withTray[path.join(popHarnessDir, "icons", "tray.png")], "icons/tray.png");
+    assert.equal(withTray[path.join(popHarnessDir, "icons", "icon.png")], "icons/icon.png");
     const withFixtureTray = collectResources({ productDir: fixtureProductDir(), serverBin: null });
-    assert.ok(Object.values(withFixtureTray).includes("tray.png"));
+    assert.ok(Object.values(withFixtureTray).includes("icons/tray.png"));
+    assert.ok(Object.values(withFixtureTray).includes("icons/icon.png"));
     const withoutTray = collectResources({ productDir: testFixedDir, serverBin: null });
-    assert.ok(!Object.values(withoutTray).includes("tray.png"));
+    assert.ok(!Object.values(withoutTray).includes("icons/tray.png"));
+    assert.ok(Object.values(withoutTray).includes("icons/icon.png"));
 });
 
 test("main writes the generated config and the desktop template", () => {
@@ -208,6 +221,181 @@ test("main writes the generated config and the desktop template", () => {
     assert.equal(config.productName, "POP Harness");
     assert.equal(config.mainBinaryName, "pop-harness");
     assert.equal(config.bundle.linux.deb.desktopTemplate, templateOut);
+    assert.ok(Object.values(config.bundle.resources).includes("icons/icon.png"));
     assert.ok(existsSync(templateOut));
     assert.match(readFileSync(templateOut, "utf8"), /^StartupWMClass=pop-harness$/m);
+});
+
+test("host platform detection maps uname and node platform values", () => {
+    assert.equal(platformFromUname("Linux"), "linux");
+    assert.equal(platformFromUname("Darwin"), "mac");
+    assert.equal(platformFromUname("MINGW64_NT-10.0"), "win");
+    assert.equal(platformFromUname("MSYS_NT-10.0"), "win");
+    assert.equal(platformFromUname("Windows_NT"), "win");
+    assert.throws(() => platformFromUname("FreeBSD"), /unsupported host platform/);
+    assert.equal(platformFromNodePlatform("linux"), "linux");
+    assert.equal(platformFromNodePlatform("darwin"), "mac");
+    assert.equal(platformFromNodePlatform("win32"), "win");
+    assert.throws(() => platformFromNodePlatform("freebsd"), /unsupported host platform/);
+});
+
+test("cross-build targets are refused", () => {
+    assert.equal(assertHostMatchesTarget("linux", "linux"), "linux");
+    assert.equal(assertHostMatchesTarget("mac", null), "mac");
+    assert.throws(() => assertHostMatchesTarget("linux", "mac"), /refusing to cross-build/);
+    assert.throws(() => assertHostMatchesTarget("win", "linux"), /refusing to cross-build/);
+    assert.throws(() => assertHostMatchesTarget("linux", "plan9"), /unknown platform/);
+});
+
+test("bundle targets follow the host platform", () => {
+    assert.deepEqual(bundleTargetsForPlatform("linux"), ["appimage"]);
+    assert.deepEqual(bundleTargetsForPlatform("mac"), ["app", "dmg"]);
+    assert.deepEqual(bundleTargetsForPlatform("win"), ["nsis"]);
+    assert.throws(() => bundleTargetsForPlatform("plan9"), /unknown platform/);
+});
+
+test("bundle icons follow the host platform", () => {
+    assert.deepEqual(
+        bundleIconsForPlatform({ platform: "mac", productDir: popHarnessDir }),
+        [path.join(popHarnessDir, "icons", "icon.icns")],
+    );
+    assert.deepEqual(
+        bundleIconsForPlatform({ platform: "win", productDir: popHarnessDir }),
+        [path.join(popHarnessDir, "icons", "icon.ico")],
+    );
+    assert.deepEqual(
+        bundleIconsForPlatform({
+            platform: "linux",
+            productDir: popHarnessDir,
+            generatedIcons: ["/staging/icons/512x512.png"],
+        }),
+        ["/staging/icons/512x512.png"],
+    );
+    assert.throws(
+        () => bundleIconsForPlatform({ platform: "mac", productDir: fixtureProductDir() }),
+        /icon\.icns/,
+    );
+    assert.throws(
+        () => bundleIconsForPlatform({ platform: "win", productDir: fixtureProductDir() }),
+        /icon\.ico/,
+    );
+    assert.throws(() => validateBundleIcons("mac", ["/staging/icons/512x512.png"]), /requires the profile \.icns/);
+    assert.throws(() => validateBundleIcons("win", ["/staging/icons/512x512.png"]), /requires the profile \.ico/);
+    assert.throws(() => validateBundleIcons("linux", ["/staging/icons/icon.ico"]), /requires generated PNG/);
+});
+
+test("macOS config carries ad-hoc signing and narrow ATS keys", () => {
+    const product = readJson(path.join(popHarnessDir, "product.json"));
+    const config = buildTauriConfig({
+        base: baseConfig,
+        product,
+        version: "0.3.0",
+        frontendDist: "/staging/renderer",
+        icons: bundleIconsForPlatform({ platform: "mac", productDir: popHarnessDir }),
+        resources: collectResources({ productDir: popHarnessDir, serverBin: null, platform: "mac" }),
+        desktopTemplate: null,
+        platform: "mac",
+    });
+    assert.deepEqual(config.bundle.targets, ["app", "dmg"]);
+    assert.equal(config.bundle.macOS.signingIdentity, "-");
+    assert.equal(config.bundle.macOS.hardenedRuntime, false);
+    assert.equal(config.bundle.macOS.infoPlist, defaultInfoPlistPath());
+    const plist = readFileSync(config.bundle.macOS.infoPlist, "utf8");
+    assert.match(plist, /<key>NSAllowsArbitraryLoadsInWebContent<\/key>/);
+    assert.match(plist, /<key>NSAllowsLocalNetworking<\/key>/);
+    assert.ok(!plist.includes("<key>NSAllowsArbitraryLoads</key>"));
+});
+
+test("Windows config is per-user NSIS with the WebView2 bootstrapper", () => {
+    const product = readJson(path.join(popHarnessDir, "product.json"));
+    const serverBin = fakeServerBinDir();
+    writeFileSync(path.join(serverBin, "poph.exe"), "poph-bytes");
+    writeFileSync(path.join(serverBin, "poph-extractor.exe"), "extractor-bytes");
+    const resources = collectResources({ productDir: popHarnessDir, serverBin, platform: "win" });
+    assert.equal(resources[path.join(serverBin, "poph.exe")], "server/poph.exe");
+    assert.equal(resources[path.join(serverBin, "poph-extractor.exe")], "server/poph-extractor.exe");
+    const config = buildTauriConfig({
+        base: baseConfig,
+        product,
+        version: "0.3.0",
+        frontendDist: "/staging/renderer",
+        icons: bundleIconsForPlatform({ platform: "win", productDir: popHarnessDir }),
+        resources,
+        desktopTemplate: null,
+        platform: "win",
+    });
+    assert.deepEqual(config.bundle.targets, ["nsis"]);
+    assert.equal(config.bundle.windows.nsis.installMode, "currentUser");
+    assert.deepEqual(config.bundle.windows.webviewInstallMode, { type: "downloadBootstrapper" });
+});
+
+test("base config carries the per-system packaging defaults", () => {
+    assert.equal(baseConfig.bundle.macOS.signingIdentity, "-");
+    assert.equal(baseConfig.bundle.windows.nsis.installMode, "currentUser");
+    assert.deepEqual(baseConfig.bundle.windows.webviewInstallMode, { type: "downloadBootstrapper" });
+    assert.ok(existsSync(defaultInfoPlistPath()));
+    assert.ok(existsSync(path.join(desktopRoot, "app", "icons", "icon.icns")));
+    assert.ok(existsSync(path.join(desktopRoot, "app", "icons", "icon.ico")));
+});
+
+test("main refuses a cross-build target", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "tauri-config-cross-"));
+    assert.throws(
+        () =>
+            main([
+                "--product",
+                popHarnessDir,
+                "--base-config",
+                baseConfigPath,
+                "--version",
+                "0.3.0",
+                "--frontend-dist",
+                "/staging/renderer",
+                "--icon",
+                "/staging/icons/512x512.png",
+                "--desktop-template-out",
+                path.join(dir, "pop-harness.desktop.template"),
+                "--output",
+                path.join(dir, "tauri.conf.json"),
+                "--platform",
+                "linux",
+                "--target",
+                "mac",
+            ]),
+        /refusing to cross-build/,
+    );
+});
+
+test("main writes a Windows config for a Windows platform", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "tauri-config-win-"));
+    const serverBin = fakeServerBinDir();
+    writeFileSync(path.join(serverBin, "poph.exe"), "poph-bytes");
+    writeFileSync(path.join(serverBin, "poph-extractor.exe"), "extractor-bytes");
+    const output = path.join(dir, "tauri.conf.json");
+    const result = main([
+        "--product",
+        popHarnessDir,
+        "--base-config",
+        baseConfigPath,
+        "--version",
+        "0.3.0",
+        "--frontend-dist",
+        "/staging/renderer",
+        "--icon",
+        path.join(popHarnessDir, "icons", "icon.ico"),
+        "--server-bin",
+        serverBin,
+        "--desktop-template-out",
+        path.join(dir, "pop-harness.desktop.template"),
+        "--output",
+        output,
+        "--platform",
+        "win",
+    ]);
+    assert.equal(result, 0);
+    const config = readJson(output);
+    assert.deepEqual(config.bundle.targets, ["nsis"]);
+    assert.equal(config.bundle.windows.nsis.installMode, "currentUser");
+    assert.ok(Object.values(config.bundle.resources).includes("server/poph.exe"));
+    assert.ok(Object.values(config.bundle.resources).includes("icons/icon.png"));
 });
