@@ -1,5 +1,5 @@
 import { render } from "@testing-library/react-native";
-import { ALL_ICONS, GLYPH_STROKE_WIDTH, GLYPH_VIEWBOX, IconSearch } from "./icons";
+import { ALL_ICONS, GLYPHS, GLYPH_STROKE_WIDTH, GLYPH_VIEWBOX, IconEmoji, IconSearch } from "./icons";
 
 describe("icons", () => {
     it("uses the 24 grid with stroke 1.8", () => {
@@ -8,7 +8,16 @@ describe("icons", () => {
     });
 
     it("exposes the full SofaUI glyph set", () => {
-        expect(Object.keys(ALL_ICONS)).toHaveLength(59);
+        expect(Object.keys(ALL_ICONS)).toHaveLength(60);
+    });
+
+    it("exposes the emoji glyph in the shared stroke style", async () => {
+        expect(ALL_ICONS.IconEmoji).toBe(IconEmoji);
+        expect(GLYPHS.IconEmoji.length).toBeGreaterThan(0);
+        const { toJSON } = await render(<IconEmoji size={20} color="#f5a623" />);
+        const tree = JSON.stringify(toJSON());
+        expect(tree).toContain("M8.5 14s1.3 2 3.5 2 3.5-2 3.5-2");
+        expect(GLYPH_STROKE_WIDTH).toBe(1.8);
     });
 
     it("renders a glyph with size and color", async () => {

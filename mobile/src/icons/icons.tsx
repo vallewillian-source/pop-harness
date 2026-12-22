@@ -86,6 +86,7 @@ const glyphs = {
     IconCopy: [{ type: "rect", x: 9, y: 9, width: 12, height: 12, rx: 2.5 }, { type: "path", d: "M15 5.5A2.5 2.5 0 0 0 12.5 3h-7A2.5 2.5 0 0 0 3 5.5v7A2.5 2.5 0 0 0 5.5 15" }],
     IconDatabase: [{ type: "ellipse", cx: 12, cy: 5.5, rx: 8, ry: 3 }, { type: "path", d: "M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" }],
     IconDownload: [{ type: "path", d: "M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 20h16" }],
+    IconEmoji: [{ type: "circle", cx: 12, cy: 12, r: 8.5 }, { type: "path", d: "M9 10h.01M15 10h.01M8.5 14s1.3 2 3.5 2 3.5-2 3.5-2" }],
     IconExternalLink: [{ type: "path", d: "M14 4h6v6M20 4l-8.5 8.5" }, { type: "path", d: "M18 14v4.5A2.5 2.5 0 0 1 15.5 21h-9A2.5 2.5 0 0 1 4 18.5v-9A2.5 2.5 0 0 1 6.5 7H11" }],
     IconEye: [{ type: "path", d: "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" }, { type: "circle", cx: 12, cy: 12, r: 3 }],
     IconEyeOff: [{ type: "path", d: "M4 4l16 16" }, { type: "path", d: "M9.6 5.9A9 9 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.9 4M6.3 8A17 17 0 0 0 2.5 12S6 18.5 12 18.5a9 9 0 0 0 3.3-.6" }],
@@ -147,6 +148,7 @@ export const IconClose = createIcon(glyphs.IconClose);
 export const IconCopy = createIcon(glyphs.IconCopy);
 export const IconDatabase = createIcon(glyphs.IconDatabase);
 export const IconDownload = createIcon(glyphs.IconDownload);
+export const IconEmoji = createIcon(glyphs.IconEmoji);
 export const IconExternalLink = createIcon(glyphs.IconExternalLink);
 export const IconEye = createIcon(glyphs.IconEye);
 export const IconEyeOff = createIcon(glyphs.IconEyeOff);
@@ -208,6 +210,7 @@ export const ALL_ICONS: Record<string, IconComponent> = {
     IconCopy,
     IconDatabase,
     IconDownload,
+    IconEmoji,
     IconExternalLink,
     IconEye,
     IconEyeOff,

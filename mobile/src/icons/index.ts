@@ -23,6 +23,7 @@ export {
     IconCopy,
     IconDatabase,
     IconDownload,
+    IconEmoji,
     IconExternalLink,
     IconEye,
     IconEyeOff,

@@ -15,6 +15,13 @@ export const typography = {
         letterSpacing: -0.6,
         fontWeight: "600",
     },
+    titleSm: {
+        fontFamily: fontFamilies.sansSemibold,
+        fontSize: 15,
+        lineHeight: 20,
+        letterSpacing: -0.3,
+        fontWeight: "600",
+    },
     titleMd: {
         fontFamily: fontFamilies.sansSemibold,
         fontSize: 18,

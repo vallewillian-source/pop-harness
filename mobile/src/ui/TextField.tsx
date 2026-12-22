@@ -21,6 +21,7 @@ export type TextFieldProps = {
     hint?: string;
     error?: string;
     required?: boolean;
+    hideLabel?: boolean;
     disabled?: boolean;
     disabledReason?: string;
     secureTextEntry?: boolean;
@@ -52,6 +53,7 @@ export function TextField({
     hint,
     error,
     required = false,
+    hideLabel = false,
     disabled = false,
     disabledReason,
     secureTextEntry,
@@ -100,20 +102,22 @@ export function TextField({
 
     return (
         <View testID={testID} style={[{ gap: spacing.sm }, style]}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                <AppText
-                    nativeID={labelId}
-                    variant="bodySm"
-                    style={{ fontFamily: fontFamilies.sansSemibold, color: labelColor }}
-                >
-                    {label}
-                </AppText>
-                {required ? (
-                    <AppText variant="bodySm" tone="accentInk">
-                        *
+            {hideLabel ? null : (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                    <AppText
+                        nativeID={labelId}
+                        variant="bodySm"
+                        style={{ fontFamily: fontFamilies.sansSemibold, color: labelColor }}
+                    >
+                        {label}
                     </AppText>
-                ) : null}
-            </View>
+                    {required ? (
+                        <AppText variant="bodySm" tone="accentInk">
+                            *
+                        </AppText>
+                    ) : null}
+                </View>
+            )}
             <View
                 testID={testID === undefined ? undefined : `${testID}-box`}
                 onTouchStart={focusHandlers.onPointerDown}
@@ -138,7 +142,7 @@ export function TextField({
                     nativeID={generatedId}
                     accessibilityLabel={accessibilityLabel ?? label}
                     accessibilityHint={error ?? hint ?? disabledReason ?? accessibilityHint}
-                    accessibilityLabelledBy={labelId}
+                    accessibilityLabelledBy={hideLabel ? undefined : labelId}
                     accessibilityState={{ disabled }}
                     editable={!disabled}
                     value={value}
