@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 type LoadedAdaptiveIcon = {
     foregroundImage?: string;
     backgroundColor?: string;
@@ -9,6 +13,13 @@ type LoadedConfig = {
         adaptiveIcon?: LoadedAdaptiveIcon;
     };
     plugins?: unknown[];
+    extra?: {
+        brand?: {
+            symbol?: string;
+            lockupDark?: string;
+            lockupLight?: string;
+        };
+    };
 };
 
 function loadConfig(profile: Record<string, unknown> | undefined): LoadedConfig {
@@ -77,6 +88,35 @@ describe("product profile in app.config", () => {
             foregroundImage: "icons/adaptive-foreground.png",
             backgroundColor: "#1E232A",
         });
+    });
+
+    it("embeds only the declared brand files into extra.brand", () => {
+        const dir = mkdtempSync(join(tmpdir(), "poph-brand-"));
+        try {
+            const symbol = join(dir, "symbol.svg");
+            const lockupDark = join(dir, "lockup-dark.svg");
+            writeFileSync(symbol, "<svg>symbol</svg>");
+            writeFileSync(lockupDark, "<svg>lockup-dark</svg>");
+            const config = loadConfig({ brand: { symbol, lockupDark } });
+            expect(config.extra?.brand).toEqual({
+                symbol: "<svg>symbol</svg>",
+                lockupDark: "<svg>lockup-dark</svg>",
+            });
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    it("does not create extra.brand without a brand block", () => {
+        const config = loadConfig({ name: "Generic" });
+        expect(config.extra).toBeUndefined();
+    });
+
+    it("fails when a declared brand file does not exist", () => {
+        const missing = join(tmpdir(), "poph-brand-missing-symbol.svg");
+        expect(() => loadConfig({ brand: { symbol: missing } })).toThrow(
+            `Brand file declared in product profile not found: ${missing}`,
+        );
     });
 
     it("accepts a background-only adaptiveIcon", () => {

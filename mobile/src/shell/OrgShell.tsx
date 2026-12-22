@@ -3,7 +3,9 @@ import { KeyboardAvoidingView, Pressable, useWindowDimensions, View } from "reac
 import { usePathname, useRouter } from "expo-router";
 import { SafeAreaInsetsContext, type EdgeInsets } from "react-native-safe-area-context";
 import { useI18n } from "../i18n";
+import { BrandSymbol } from "../brand/BrandMark";
 import { IconBuilding, IconChevronDown } from "../icons";
+import { embeddedBrand } from "../platform/brand";
 import { useSession } from "../session";
 import { radii, spacing, useTheme } from "../theme";
 import { AppText, Avatar, Badge, IconButton } from "../ui";
@@ -39,6 +41,7 @@ export function OrgShell({ orgId, children }: OrgShellProps) {
     const orgName = org?.name ?? "";
     const accountName =
         session?.user?.display_name?.trim() || session?.user?.email?.trim() || "?";
+    const brand = embeddedBrand();
     const active = activeTabFromPath(pathname);
     const live = status === "open";
 
@@ -88,7 +91,11 @@ export function OrgShell({ orgId, children }: OrgShellProps) {
                         borderRadius: radii.item,
                     }}
                 >
-                    <IconBuilding size={18} color={tokens.popTextSecondary} />
+                    {brand?.symbol ? (
+                        <BrandSymbol brand={brand} testID="org-brand-symbol" />
+                    ) : (
+                        <IconBuilding size={18} color={tokens.popTextSecondary} />
+                    )}
                     <View style={{ flex: 1, minWidth: 0 }}>
                         <AppText variant="labelCaps" tone="muted" numberOfLines={1}>
                             {translate("shell.orgLabel")}
