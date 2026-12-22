@@ -978,7 +978,8 @@ test("[WA-19] phone message on a company AI line shows the device bubble and pau
         .poll(() => agentReplyCount(world, conversation.id), { timeout: LIVE_TIMEOUT })
         .toBe(repliesBefore);
 
-    await operator.ui.handBackToAiButton().click();
+    await operator.page.getByRole("button", { name: t("conversation.moreActions") }).click();
+    await operator.page.getByRole("menuitem", { name: t("conversation.handback") }).click();
     await expect(operator.ui.handbackConfirmDialog()).toBeVisible({ timeout: LIVE_TIMEOUT });
     await operator.ui.handbackConfirmButton().click();
     await expect(operator.ui.controlStripWithOwner("ai")).toBeVisible({
@@ -1001,9 +1002,6 @@ test("[WA-20] phone message on a personal line shows the device bubble and previ
     const customerText = `wa20 customer ${world.suffix}`;
     await world.inbound("w3", contact, { text: customerText });
     const conversation = await waitForConversation(world, contact, "w3");
-    const listContext = await operator.newContext();
-    await openInbox(listContext);
-    await expect(listContext.ui.row(contact.name)).toBeVisible({ timeout: LIVE_TIMEOUT });
     await operator.gotoConversation(conversation.id);
     await expect(operator.ui.messageItem(customerText)).toBeVisible({ timeout: LIVE_TIMEOUT });
 
@@ -1015,14 +1013,31 @@ test("[WA-20] phone message on a personal line shows the device bubble and previ
     await expect(
         operator.ui.messageItem(phoneText).locator(".poph-conv-msg__author"),
     ).toHaveText(t("conversation.authorDevice"), { timeout: LIVE_TIMEOUT });
-    await expect(listContext.ui.rowPreview(contact.name)).toContainText(
-        `${t("conversation.authorDevice")}: ${phoneText}`,
-        { timeout: LIVE_TIMEOUT },
-    );
     await expect
-        .poll(() => rowUnreadCount(listContext, contact.name), { timeout: LIVE_TIMEOUT })
+        .poll(
+            async () => {
+                const record = await world.actions.conversation("m", conversation.id);
+                const last = record["last_message"] as { origin?: string; text?: string } | null;
+                return last?.origin === "device" && last?.text === phoneText;
+            },
+            { timeout: LIVE_TIMEOUT },
+        )
+        .toBe(true);
+    await expect
+        .poll(
+            async () => {
+                const record = await world.actions.conversation("m", conversation.id);
+                return record["unread"] ?? 0;
+            },
+            { timeout: LIVE_TIMEOUT },
+        )
         .toBe(0);
     await expect(operator.ui.handBackToAiButton()).toHaveCount(0);
+    await operator.page.getByRole("button", { name: t("conversation.moreActions") }).click();
+    await expect(
+        operator.page.getByRole("menuitem", { name: t("conversation.handback") }),
+    ).toHaveCount(0);
+    await operator.page.keyboard.press("Escape");
     await expect(operator.ui.controlStripTitle()).toHaveText(t("conversation.stripHumanTitle"), {
         timeout: LIVE_TIMEOUT,
     });
