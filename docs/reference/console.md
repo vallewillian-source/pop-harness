@@ -1164,7 +1164,7 @@ channels screen; the Inbox itself never reads the Matrix module.
  `main.tsx` registers it at boot, and it only handles `push`, `notificationclick`, `pushsubscriptionchange` and
  `message`. On install it calls `skipWaiting()` and on activate it calls `clients.claim()`.
 - **Notification core (`console/src/notifications/`).** Capability detection is pure and classifies the Console as
- `desktop-app` (the Electron `window.consoleHost` bridge is present), `insecure` (`isSecureContext` is false),
+ `desktop-app` (the Tauri desktop `window.consoleHost` bridge is present), `insecure` (`isSecureContext` is false),
  `unsupported` (no `Notification`), `page-only` (no service worker, no `PushManager`, or the server has Web Push
  off) or `push` (all present). A browser hint (`brave` through `navigator.brave`, `safari`, `firefox` including Zen,
  `chromium`, `ios-browser` when iOS is not standalone, `unknown`) selects the guidance copy only.
@@ -1201,7 +1201,7 @@ channels screen; the Inbox itself never reads the Matrix module.
  labelled with the short state (`Active`, `Blocked`, `Insecure address`, `Off`, `Not supported`); selecting it
  opens the small `SofaModal` from `console/src/components/notifications/NotificationSettingsDialog.tsx`. The body
  shows a `SofaStatusDot` with the status label and one sentence; a **Notifications on this device** switch (or
- **Notifications in this app** in Electron) bound to the per-device preference; a **Sound** switch; a **Send test
+ **Notifications in this app** in the desktop app) bound to the per-device preference; a **Sound** switch; a **Send test
  notification** button with result feedback; and a contextual guidance block. The device switch is disabled while
  the permission is denied or the state is `insecure` or `unsupported`. In `push` mode the test button calls
  `POST …/push/test` with the current endpoint and reports `ok`, `expired`, `rejected`, `unreachable` or
@@ -1234,14 +1234,14 @@ channels screen; the Inbox itself never reads the Matrix module.
  unlocked by the first user gesture, at most once per conversation per 10 seconds; the choice lives in `localStorage`
  under `poph-console.inbox-sound` (`on`/`off`) and defaults to on. The OS notification is presented only when the
  document is hidden or unfocused, the device preference for the organization is not `off`, and no active Web Push
- subscription covers this device (the Electron bridge always presents when hidden or unfocused). Presentation uses
+ subscription covers this device (the desktop bridge always presents when hidden or unfocused). Presentation uses
  `window.consoleHost.notify` in the desktop app, `registration.showNotification` with a service worker, otherwise
  `new Notification`, with tag `conversation:<id>` and `silent` when the chime played; clicking routes to
  `/orgs/{org}/inbox/{conversation}` through the `notification-click` message or `consoleHost.onActivate`. The
  title and body are built in the Console locale from the `pwa.*` templates. A browser without `AudioContext` stays
  silent without throwing.
-- **Electron notifications.** The desktop app does not use Web Push; the remote Console receives the narrow
- `window.consoleHost` bridge and sends notifications through the main process (`Notification`), including when the
+- **Desktop app notifications.** The Tauri desktop app does not use Web Push; the remote Console receives the narrow
+ `window.consoleHost` bridge and sends notifications through the native platform backend, including when the
  window is minimized or unfocused. Details are in [`docs/guides/desktop-app.md`](../guides/desktop-app.md).
 - The notification body is the department and the channel only; the title is "New message" or "New assignment". The
  customer name and the message text never enter the notification. Clicking it opens

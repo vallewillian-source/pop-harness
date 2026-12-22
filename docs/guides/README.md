@@ -15,8 +15,9 @@ external systems.
   Application Services at once.
 - [Console UI modules](console-modules.md) — configuring an external module for the Console shell: the
   manifest, capabilities, mount contract and host states.
-- [Desktop app](desktop-app.md) — the Electron shell for the Console: product profiles, builds per
-  platform, security model, sessions, local smoke suite and troubleshooting.
+- [Desktop app](desktop-app.md) — the Tauri 2 desktop app for the Console: architecture, product
+  profiles, local server, install per system, data folders, upgrade from 0.3, release signing, build
+  and release, security model, sessions, smoke suite and known gaps.
 - [Connecting an MCP client](mcp.md) — enabling the MCP endpoint per organization, MCP keys and
   levels, toolsets and URL filters, client setup (Claude Code, Codex, Cursor/VS Code, Claude
   Desktop, curl), the security model and troubleshooting.

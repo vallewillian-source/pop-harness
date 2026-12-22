@@ -540,7 +540,7 @@ fn decision_tables_have_at_least_thirty_cases() {
 }
 
 #[test]
-fn decide_navigation_matches_the_electron_decision_table() {
+fn decide_navigation_matches_the_decision_table() {
     for (name, url, main_frame, context, policy, expected) in navigation_cases() {
         let decision = decide_navigation(url, main_frame, &context, policy);
         assert_eq!(decision.action(), expected, "{name}");
@@ -551,7 +551,7 @@ fn decide_navigation_matches_the_electron_decision_table() {
 }
 
 #[test]
-fn decide_window_open_matches_the_electron_decision_table() {
+fn decide_window_open_matches_the_decision_table() {
     for (name, url, context, opener, expected) in window_open_cases() {
         let decision = decide_window_open(url, &context, opener);
         assert_eq!(decision.action(), expected, "{name}");
@@ -708,7 +708,7 @@ fn permission_cases() -> Vec<(&'static str, &'static str, &'static str, GuardCon
 }
 
 #[test]
-fn decide_permission_matches_the_electron_decision_table() {
+fn decide_permission_matches_the_decision_table() {
     for (name, permission, url, context, expected) in permission_cases() {
         assert_eq!(
             decide_permission(permission, url, &context),
@@ -730,7 +730,7 @@ fn decide_permission_matches_the_electron_decision_table() {
 }
 
 #[test]
-fn is_allowed_external_url_matches_the_electron_table() {
+fn is_allowed_external_url_matches_the_table() {
     for url in [
         "https://example.com/help",
         "http://127.0.0.1:43123/path",
@@ -755,7 +755,7 @@ fn is_allowed_external_url_matches_the_electron_table() {
 }
 
 #[test]
-fn is_offline_failure_trigger_matches_the_electron_table() {
+fn is_offline_failure_trigger_matches_the_table() {
     assert!(!is_offline_failure_trigger(-3, true));
     assert!(is_offline_failure_trigger(-105, true));
     assert!(is_offline_failure_trigger(-102, true));

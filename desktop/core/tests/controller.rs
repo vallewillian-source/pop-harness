@@ -94,7 +94,7 @@ fn parent_env(root: &Path) -> LocalServerEnv {
     );
     env.insert("LANG".to_string(), "C.UTF-8".to_string());
     env.insert("NODE_OPTIONS".to_string(), "--inspect".to_string());
-    env.insert("ELECTRON_RUN_AS_NODE".to_string(), "1".to_string());
+    env.insert("RUST_BACKTRACE".to_string(), "1".to_string());
     env
 }
 
@@ -1109,7 +1109,7 @@ fn starts_stops_restarts_and_builds_a_minimal_child_environment() {
             Some(API_KEY)
         );
         assert!(!env.contains_key("NODE_OPTIONS"));
-        assert!(!env.contains_key("ELECTRON_RUN_AS_NODE"));
+        assert!(!env.contains_key("RUST_BACKTRACE"));
         assert!(harness.controller.is_active());
         assert_eq!(
             harness.controller.managed_origin().as_deref(),
@@ -1483,7 +1483,7 @@ fn llm_probe_rejects_malformed_provider_addresses_before_fetching() {
 }
 
 #[test]
-fn serializes_bridge_results_with_electron_shapes() {
+fn serializes_bridge_results_with_expected_shapes() {
     let settings = LocalSettingsSetResult::Ok {
         settings: poph_desktop_tauri_core::local::controller::LocalSettingsSnapshot {
             start_at_login: true,

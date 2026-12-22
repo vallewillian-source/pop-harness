@@ -1,4 +1,4 @@
-#![doc = "Notification decision for the Console and the Electron shell."]
+#![doc = "Notification decision for the Console and the Tauri desktop app."]
 #![doc = ""]
 #![doc = "`GET /admin/v1/orgs/{org_id}/notifications/events/{seq}` answers `{\"notify\": false}` or `{\"notify\": true, \"notification\": {...}}` for the event and the calling actor, using the same target rule and notification object as Web Push delivery. An event from another organization, an unknown sequence, a non-notifying kind or a non-target actor all answer the same `{\"notify\": false}` body. The route works whether or not the server has a VAPID key pair."]
 use axum::Json;

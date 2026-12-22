@@ -26,9 +26,9 @@ one flow end to end.
 
 - [Getting started](getting-started/README.md) — the path: desktop app or terminal quick start, Console tour,
   first flow, where next.
-- [Desktop app install and local server](getting-started/desktop.md) — install on Linux, macOS or Windows,
-  the first-run choice, the local setup wizard, data and log folders, backup, switching servers,
-  troubleshooting and uninstall.
+- [Desktop app install and local server](getting-started/desktop.md) — install on Linux x64, macOS
+  arm64 or Windows x64, upgrade from 0.3, the first-run choice, the local setup wizard, data and log
+  folders, backup, switching servers, troubleshooting and uninstall.
 - [Your first flow](getting-started/first-flow.md) — validate, publish, release and trigger an example flow.
 
 ### Concepts
@@ -69,11 +69,9 @@ How-to pages for operators and integrators.
   - [Matrix acceptance script](guides/operations/matrix-acceptance.md) — the rules the acceptance script
     relies on.
 - [Model providers](guides/model-providers.md) — pointing the Harness at a model service.
-- [Desktop app](guides/desktop-app.md) — the Electron shell for the Console: product profiles, server modes,
-  the managed local server, security model, builds per platform, smoke suite and troubleshooting.
-- [Desktop shell on Tauri](guides/desktop-tauri.md) — the Tauri 2 shell for the Console: architecture,
-  parity matrix, security model and accepted gaps, data folders, build and install, smoke suite,
-  troubleshooting and platform findings.
+- [Desktop app](guides/desktop-app.md) — the Tauri 2 desktop app: product profiles, server modes,
+  the managed local server, install per system, data folders, upgrade from 0.3, release signing,
+  build and release steps, security model, smoke suite and known gaps.
 - [WhatsApp through EvolutionAPI](guides/whatsapp-evolution.md) — the EvolutionAPI client, webhook and output.
 - [Channel plugin example](guides/channel-plugin-example.md) — a worked example of a channel plugin.
 - [Matrix local environment](guides/matrix-local-environment.md) — an isolated development Synapse with two

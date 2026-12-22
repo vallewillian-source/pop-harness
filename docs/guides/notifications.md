@@ -1,7 +1,7 @@
 # Console notifications: browser matrix and manual test
 
 The Console notifies operators about queue, assignment and internal-chat events through Web Push in a browser,
-a page-level `Notification` while the tab is open, or the native desktop notification bridge in the Electron app.
+a page-level `Notification` while the tab is open, or the native desktop notification bridge in the Tauri desktop app.
 The behaviour and the settings dialog are described in
 [Console reference](../reference/console.md#pwa-web-push-and-notifications); the desktop bridge is described in
 [the desktop app guide](desktop-app.md#sessions-and-notifications).
@@ -20,9 +20,9 @@ notifications on a local installation. The automated coverage is the `@notificat
 | Brave | Web Push through Google FCM | With **Use Google services for push messaging** off (`brave://settings/privacy`), enabling shows the Brave guidance and the `page-only` state ("works while the Console is open"). Turn the option on, reload the Console, and repeat steps 1–3 to get background push. |
 | Safari (macOS 13+, Safari 16.4+) | Web Push through Apple push | Requires a secure connection to the Console: `https://` for any non-loopback address, or `localhost` on the same machine. Steps 1–6; if the browser blocks the prompt, allow the site in Safari ▸ Settings ▸ Websites ▸ Notifications. A focused visible Console window shows then closes the notification, and a test push always stays visible. |
 | Any browser at `http://<LAN-IP>:18491` | none (insecure context) | Notifications require a secure context. The prompt does not appear; the settings dialog shows "Not a secure address" and the guidance to open the Console at an `https://` or `localhost` address. |
-| Desktop app, Linux AppImage | Native Electron notification through the main-process bridge | The remote Console does not use Web Push. Open the app, account menu → Notifications: the state is "On in this app" and the switch is "Notifications in this app". A test notification is a native notification; minimized or unfocused, an inbound message or assignment shows one native notification and clicking it restores the window on the conversation. |
-| Desktop app, macOS | Native Electron notification | Build and sign the app on macOS (an unsigned bundle can fail to register with Notification Center). Allow the system prompt on the first notification or adjust System Settings ▸ Notifications afterwards. Repeat the Linux desktop steps. |
-| Desktop app, Windows | Native Electron notification | Build with the NSIS installer; the Start-menu shortcut carries the application id used by `app.setAppUserModelId`, so toasts match the app. Repeat the Linux desktop steps. |
+| Desktop app, Linux AppImage | Native notification through the Tauri desktop bridge (freedesktop D-Bus service) | The remote Console does not use Web Push. Open the app, account menu → Notifications: the state is "On in this app" and the switch is "Notifications in this app". A test notification is a native notification; minimized or unfocused, an inbound message or assignment shows one native notification and clicking it restores the window on the conversation. Needs the desktop notification service and a session bus. |
+| Desktop app, macOS arm64 | Native Notification Center notification through the Tauri desktop bridge | The app is ad-hoc signed, not notarized; allow notifications in **System Settings ▸ Notifications** on the first notification or adjust it afterwards. An unsigned bundle can fail to register with Notification Center. Clicks use the app run loop. Repeat the Linux desktop steps. |
+| Desktop app, Windows x64 | Native Windows toast through the Tauri desktop bridge | Install with the NSIS setup; the Start-menu shortcut carries the application id used for the toast's AppUserModelID, so toasts match the app. Foreground focus rules may limit activation from a background app. Repeat the Linux desktop steps. |
 | iOS / iPadOS Safari | Web Push only for an installed Home Screen web app | Web push works only when the Console is added to the Home Screen and opened from there on iOS 16.4 or newer. In a regular tab the dialog shows the guidance to add the Console to the Home Screen first. |
 
 The notification payload carries the department and the channel only; the customer name and the message text never

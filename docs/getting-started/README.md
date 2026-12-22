@@ -6,12 +6,14 @@ of the project.
 
 ## 1. Install the desktop app
 
-The fastest path is the [desktop app](desktop.md) for Linux x64, macOS arm64 or Windows x64. Install it, then
-choose **Use this computer as the server** to set up a local server on this computer (the app downloads and
-manages the server and opens the Console signed in) or **Connect to an existing server**. Setup asks for an
-organization name, an optional OpenAI-compatible model provider and whether to download the search model;
-no terminal is needed. The page also covers the data and log folders, backup and restore, switching between
-local and remote servers, troubleshooting and uninstall.
+The fastest path is the [desktop app](desktop.md) for Linux x64, macOS arm64 or Windows x64 (a
+Tauri 2 shell). Install it, then choose **Use this computer as the server** to set up a local server
+on this computer (the app downloads and manages the server and opens the Console signed in) or
+**Connect to an existing server**. Setup asks for an organization name, an optional
+OpenAI-compatible model provider and whether to download the search model; no terminal is needed.
+Coming from 0.3, uninstall it first: local-server data from 0.3 is not migrated and stays in the old
+folders, and remote-server users reconnect once. The page also covers the data and log folders,
+backup and restore, switching between local and remote servers, troubleshooting and uninstall.
 
 ## 2. Run the quick start from the terminal
 

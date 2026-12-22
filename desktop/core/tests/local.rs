@@ -228,7 +228,7 @@ fn binary_names_and_build_paths() {
 }
 
 #[test]
-fn argv_dir_parsing_matches_electron() {
+fn argv_dir_parsing_accepts_equals_and_split_forms() {
     assert_eq!(
         parse_pop_user_data_arg(
             &["app", "--pop-user-data=/tmp/profile-a", "--other"],
@@ -387,7 +387,7 @@ fn child_env_copies_only_posix_allowlist() {
         ("LANG", "C.UTF-8"),
         ("LC_ALL", "C.UTF-8"),
         ("NODE_OPTIONS", "--require evil"),
-        ("ELECTRON_RUN_AS_NODE", "1"),
+        ("RUST_BACKTRACE", "1"),
         ("RANDOM_SECRET", "nope"),
         ("USERPROFILE", "C:\\Users\\user"),
         ("EMPTY", ""),

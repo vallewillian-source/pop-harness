@@ -210,6 +210,51 @@ change; it is always marked **Breaking** in the notes.
 
 - `docs/` reorganized into sections with a cover page (`docs/README.md`).
 
+## [0.4.0] - 2026-12-22
+
+### Breaking
+
+- **Tauri 2 is the only desktop shell.** Electron source, scripts, dependencies and build paths are
+  removed; one `desktop/` package builds the POP Harness app for Linux x64, macOS arm64 and Windows
+  x64. The final identity has no name or path suffix: **POP Harness**, executable/icon/Wayland app
+  id `pop-harness`, identifier `io.github.vallewillian-source.popharness` and `pop-harness.desktop`.
+- **Desktop data folders moved to the identifier.** Settings, webview data and the local server now
+  live under `<appId>`: Linux `~/.config/<id>` and `~/.local/share/<id>/server`, macOS
+  `~/Library/Application Support/<id>/server`, Windows `%LOCALAPPDATA%\<id>\server`. Local-server
+  settings, secrets and data from 0.3 are not migrated and stay in the old folders; 0.3
+  `safe_storage` secrets are refused (`legacy_safe_storage`). Uninstall 0.3 before installing 0.4
+  and start a new local setup; remote-server users reconnect once.
+
+### Added
+
+- **Desktop app on three systems.** Linux x64 AppImage with `desktop/scripts/install-appimage.sh` for
+  the GNOME app grid and icon cache refresh; macOS arm64 `.dmg`/`.zip` ad-hoc signed; Windows x64
+  per-user NSIS setup with the WebView2 bootstrapper. Same product profile, server modes, local
+  setup wizard, managed local server, automatic Console sign-in (`consoleHost.localSession`),
+  native notifications, downloads with saved-file notice, single instance, start at login,
+  tray/menu and Dock/macOS reopen on all three systems; openers run without a shell (`xdg-open`,
+  `/usr/bin/open`, `explorer.exe`). `.github/workflows/desktop-release.yml` builds on `ubuntu-22.04`,
+  `macos-15` and `windows-2022`, collects
+  `POP-Harness-Desktop-<version>-{linux-x86_64.AppImage,macos-arm64.dmg,macos-arm64.zip,windows-x64-setup.exe}`
+  with `SHA256SUMS`/`SIZES.txt`, and GPG-signs them into
+  `POP-Harness-Desktop-<version>-signatures`. The version source is `desktop/package.json`;
+  `desktop-portability` runs core tests and OS integration checks on macOS and Windows.
+- **One desktop guide.** `docs/guides/desktop-app.md` covers install per system, data folders,
+  upgrade from 0.3, download verification, signing, build and release, security model, smoke suite
+  and known gaps; the old parallel guide is removed.
+
+### Known limitations
+
+- Linux cookies are stored unencrypted and the WebKitGTK web-process sandbox is off by default
+  (`WEBKIT_FORCE_SANDBOX=1` opt-in); hardening is deferred.
+- macOS and Windows builds are verified by automated checks on GitHub runners only; no hands-on
+  test. Builds are ad-hoc signed (macOS) or unsigned (Windows), so Gatekeeper/SmartScreen warn;
+  macOS Notification Center needs a signed bundle and user approval; Windows toast focus/`silent`
+  limits and the NSIS setup icon are documented gaps.
+- The Linux AppImage is larger (about 219 MB) because it bundles WebKitGTK and GStreamer media
+  plugins. No auto-update, Intel Mac, Linux arm64 or Windows arm64 builds; `rpm`/`deb`/Flatpak are
+  not built.
+
 ## [0.3.0] - 2026-12-20
 
 ### Added
