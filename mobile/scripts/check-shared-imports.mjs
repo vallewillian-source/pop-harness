@@ -28,6 +28,8 @@ const ALLOWED = new Set([
     "console/src/api/agentAvatars.ts",
     "console/src/api/conversationFiles.ts",
     "console/src/api/avatars.ts",
+    "console/src/components/emoji/emojiData.ts",
+    "console/src/components/emoji/insertAtCursor.ts",
     "console/src/components/inbox/conversationData.ts",
     "console/src/components/inbox/useConversation.ts",
     "console/src/components/internal/internalData.ts",
