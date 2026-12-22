@@ -10,7 +10,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Notify};
 
 pub const APP_ORIGIN: &str = "app://local";
 pub const OFFLINE_RETRY_INTERVAL_MS: u64 = 10_000;
@@ -318,6 +318,7 @@ pub struct ShellController {
     probe: Arc<dyn ProbePort>,
     local: Option<Arc<dyn LocalServerPort>>,
     inner: Mutex<Inner>,
+    start_notify: Notify,
 }
 
 impl ShellController {
@@ -337,6 +338,7 @@ impl ShellController {
             probe,
             local: options.local,
             inner: Mutex::new(Inner::new()),
+            start_notify: Notify::new(),
         }
     }
 
@@ -397,7 +399,21 @@ impl ShellController {
     }
 
     pub async fn server_state(&self) -> ServerState {
-        let inner = self.inner.lock().await;
+        loop {
+            let notified = self.start_notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            {
+                let inner = self.inner.lock().await;
+                if inner.mode != ShellMode::Starting {
+                    return self.server_state_from(&inner);
+                }
+            }
+            notified.await;
+        }
+    }
+
+    fn server_state_from(&self, inner: &Inner) -> ServerState {
         let fixed = self.is_fixed();
         let server = if fixed {
             self.fixed_origin()
@@ -427,6 +443,11 @@ impl ShellController {
     }
 
     pub async fn start(&self) {
+        self.start_inner().await;
+        self.start_notify.notify_waiters();
+    }
+
+    async fn start_inner(&self) {
         let settings = match self.store.load() {
             Ok(settings) => settings,
             Err(_) => empty_settings(),

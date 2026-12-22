@@ -89,6 +89,10 @@ name or path suffix.
   address, **Try again** and, in prompt mode, **Change server**. When `serverKind` is `local`, the
   offline page also offers **Local server…**. While the page is visible the app retries
   automatically every 10 s.
+- **starting** — the window opens on the local connect page while the startup probe runs.
+  `desktop_get_server` waits for the shell to leave its starting state, so the connect page shows
+  its loading state until the Console or the offline page loads; the connect-page load error appears
+  only when the bridge is missing or the state read fails.
 
 For a profile with `server.local: true`, the setup path runs without a terminal:
 
@@ -535,10 +539,10 @@ and `SHA256SUMS` per target.
   `window.consoleHost` (frozen, `version: 2`, `isSupported`, `notify`, `localSession` and
   `onActivate`) only on the configured server origin, and nothing on any other origin. The origin is
   not in the committed bundle; it is injected per navigation. The script is installed for the top
-  frame only. On macOS and Windows the script is passed when the window is created and the main
-  window is recreated when the server origin changes; on Linux the WebKitGTK `UserScript` is
-  replaced at runtime. Event listening for `onActivate` uses Tauri's event plugin
-  (`plugin:event|listen`/`unlisten`).
+  frame only and is passed when the window is created on every platform, so the first local page
+  already has `window.desktop`. On macOS and Windows the main window is recreated when the server
+  origin changes; on Linux the WebKitGTK `UserScript` is replaced at runtime. Event listening for
+  `onActivate` uses Tauri's event plugin (`plugin:event|listen`/`unlisten`).
 - **ACL, two layers.** Local commands are granted by the static capability
   `desktop/app/capabilities/local.json` to window and webview `main` on local content only. Remote
   commands are granted by a runtime capability created per configured server and login origin
