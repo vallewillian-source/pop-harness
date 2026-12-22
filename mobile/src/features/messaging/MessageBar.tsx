@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
     ActivityIndicator,
     Platform,
@@ -112,6 +112,7 @@ export function MessageBar({
         onSelectionChange,
     });
     const [emojiOpen, setEmojiOpen] = useState(false);
+    const restoreAfterEmojiRef = useRef(false);
     const resolvedInputTestID = inputTestID ?? `${testID}-input`;
     const resolvedEmojiTestID = emojiTestID ?? `${testID}-emoji`;
     const resolvedSendTestID = sendTestID ?? `${testID}-send`;
@@ -129,12 +130,19 @@ export function MessageBar({
     const fieldBackground = controlBackground(plane, mode, bar.focused ? "active" : "rest");
 
     const openEmoji = () => {
+        restoreAfterEmojiRef.current = false;
         bar.blur();
         setEmojiOpen(true);
     };
 
     const closeEmoji = () => {
+        restoreAfterEmojiRef.current = true;
         setEmojiOpen(false);
+    };
+
+    const handleEmojiClosed = () => {
+        if (!restoreAfterEmojiRef.current) return;
+        restoreAfterEmojiRef.current = false;
         bar.restoreFocus();
     };
 
@@ -422,6 +430,7 @@ export function MessageBar({
             <EmojiSheet
                 visible={emojiOpen}
                 onClose={closeEmoji}
+                onClosed={handleEmojiClosed}
                 onSelect={bar.insertEmoji}
                 onDelete={bar.deleteEmoji}
             />

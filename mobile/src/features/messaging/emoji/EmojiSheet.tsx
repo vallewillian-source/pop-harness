@@ -76,6 +76,7 @@ type CategoryTab = {
 export type EmojiSheetProps = {
     visible: boolean;
     onClose: () => void;
+    onClosed?: () => void;
     onSelect: (emoji: string) => void;
     onDelete: () => void;
     testID?: string;
@@ -585,6 +586,7 @@ function EmojiSheetWindow({ onClose, onDelete, testID = "emoji-sheet", state }: 
                     }}
                 />
                 <View
+                    pointerEvents="box-none"
                     style={{
                         flex: 1,
                         justifyContent: "flex-end",
@@ -732,6 +734,16 @@ function EmojiSheetWindow({ onClose, onDelete, testID = "emoji-sheet", state }: 
 export function EmojiSheet(props: EmojiSheetProps) {
     const { translate, locale } = useI18n();
     const state = useEmojiSheetState(props, translate, locale);
+    const wasVisibleRef = useRef(false);
+    useEffect(() => {
+        if (props.visible) {
+            wasVisibleRef.current = true;
+            return;
+        }
+        if (!wasVisibleRef.current) return;
+        wasVisibleRef.current = false;
+        if (Platform.OS === "android") props.onClosed?.();
+    }, [props.visible, props.onClosed]);
     return (
         <Modal
             visible={props.visible}
@@ -739,6 +751,7 @@ export function EmojiSheet(props: EmojiSheetProps) {
             animationType="slide"
             statusBarTranslucent
             onRequestClose={props.onClose}
+            onDismiss={props.onClosed}
         >
             {Platform.OS === "web" ? (
                 <EmojiSheetWindow {...props} state={state} />
