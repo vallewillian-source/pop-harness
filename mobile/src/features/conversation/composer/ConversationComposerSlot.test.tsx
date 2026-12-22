@@ -33,9 +33,11 @@ jest.mock(
     { virtual: true },
 );
 
+import "../../../markdown/testEsm";
 import "../../../ui/testMocks";
 import { useState } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { clearAgentAvatarCache } from "@console/api/agentAvatars";
 import { clearAvatarCache } from "@console/api/avatars";
 import { setToken } from "@console/api/client";
@@ -49,6 +51,9 @@ import { resetDrafts } from "@console/components/inbox/useDrafts";
 import { apiError, FakeServer, type Call } from "@console/testing/server";
 import { I18nProvider, setLocale } from "../../../i18n";
 import { ThemeProvider } from "../../../theme";
+import { flattenedStyle } from "../../../ui/testStyles";
+import { ConversationControlStrip, useConversationControl } from "../control";
+import { ConversationTimeline } from "../timeline";
 import { ConversationComposerSlot } from "./ConversationComposerSlot";
 
 function conversation(overrides: Partial<InboxConversation> = {}): InboxConversation {
@@ -127,24 +132,57 @@ function Harness({
     onRefresh,
 }: HarnessProps) {
     const [current, setCurrent] = useState(initial);
+    const [messages, setMessages] = useState<ConversationMessage[]>([]);
     const resolved =
         abilities ?? conversationAbilities("operator", true, initial.agent_id);
+    const control = useConversationControl({
+        orgId: "org_1",
+        conversationId: "conv_1",
+        conversation: current,
+        actorName: "B Operator",
+        abilities: resolved,
+        onConversationChange: (next) => {
+            setCurrent(next);
+            onConversationChange?.(next);
+        },
+        onMessageSent: (sent) => {
+            setMessages((previous) => [
+                ...previous.filter((item) => item.id !== sent.id),
+                sent,
+            ]);
+            onMessageSent?.(sent);
+        },
+        onRefresh: () => onRefresh?.(),
+    });
     return (
         <ThemeProvider>
             <I18nProvider>
-                <ConversationComposerSlot
+                <ConversationControlStrip control={control} />
+                <ConversationTimeline
                     orgId="org_1"
                     conversationId="conv_1"
-                    conversation={current}
-                    actorName="B Operator"
-                    abilities={resolved}
-                    onConversationChange={(next) => {
-                        setCurrent(next);
-                        onConversationChange?.(next);
+                    messages={messages}
+                    loading={false}
+                    error={null}
+                    onRetry={jest.fn()}
+                    hasMore={false}
+                    loadingMore={false}
+                    onLoadMore={jest.fn()}
+                    unread={0}
+                    unreadMarker={null}
+                    viewerId={null}
+                    channel={current.channel}
+                    agentAvatar={{
+                        agentId: current.agent_id,
+                        avatarVersion: current.agent_avatar_version ?? null,
+                        borderColor: current.agent_avatar_border_color ?? null,
                     }}
-                    onMessageSent={(sent) => onMessageSent?.(sent)}
-                    onRefresh={() => onRefresh?.()}
+                    streaming={null}
+                    names={{ client: "Ana Paula", agent: "Bia", actor: "B Operator" }}
+                    optimistic={control.optimistic}
+                    onRetryOptimistic={control.retry}
                 />
+                <ConversationComposerSlot control={control} />
             </I18nProvider>
         </ThemeProvider>
     );
@@ -190,7 +228,7 @@ afterEach(() => {
     setToken(null);
 });
 
-describe("ConversationComposerSlot", () => {
+describe("useConversationControl with the strip and the message bar", () => {
     it("sends the text with the conversation version and applies the server result", async () => {
         const posted: Call[] = [];
         baseServer()
@@ -218,13 +256,16 @@ describe("ConversationComposerSlot", () => {
                 onRefresh={onRefresh}
             />,
         );
-        await waitFor(() => expect(screen.getByText("AI ACTIVE")).toBeTruthy());
-        expect(screen.getByTestId("conversation-control-body").props.children).toBe(
-            "Take over the conversation to reply as a human attendant.",
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-control-title").props.children).toBe(
+                "Bia is leading the conversation",
+            ),
         );
         expect(
             screen.getByTestId("conversation-composer-send").props.accessibilityLabel,
         ).toBe("Send and take over");
+        await fireEvent(screen.getByTestId("conversation-composer-input"), "focus");
+        expect(screen.getByText("Send and take over pauses the AI assistant.")).toBeTruthy();
 
         await fireEvent.changeText(
             screen.getByTestId("conversation-composer-input"),
@@ -253,17 +294,78 @@ describe("ConversationComposerSlot", () => {
         });
         expect(onRefresh).toHaveBeenCalled();
         expect(screen.getByTestId("conversation-composer-input").props.value).toBe("");
-        expect(screen.queryByTestId("conversation-composer-optimistic")).toBeNull();
+        expect(screen.queryByText("Sending…")).toBeNull();
         expect(screen.queryByTestId("conversation-composer-error")).toBeNull();
-        expect(screen.getByText("HUMAN MODE")).toBeTruthy();
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-control-title").props.children).toBe(
+                "You took over this conversation",
+            ),
+        );
         expect(
             screen.getByTestId("conversation-composer-send").props.accessibilityLabel,
         ).toBe("Send");
+        await fireEvent(screen.getByTestId("conversation-composer-input"), "focus");
         expect(screen.getByText("Replying as B Operator.")).toBeTruthy();
+        expect(screen.getAllByText("Hello from mobile")).toHaveLength(1);
         await view.unmount();
     });
 
-    it("keeps the optimistic bubble on failure and retries with the same client message id", async () => {
+    it("moves the in-flight message to the end of the conversation without duplicating the real one", async () => {
+        baseServer()
+            .respond("POST", "/conversations/conv_1/messages", (call) => {
+                const body = call.body as { text: string };
+                return {
+                    status: 201,
+                    body: sentPayload(body.text, { version: 2 }),
+                };
+            })
+            .install();
+        const baseFetch = globalThis.fetch;
+        let release: (() => void) | null = null;
+        globalThis.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+            const url =
+                typeof input === "string"
+                    ? input
+                    : input instanceof URL
+                      ? input.toString()
+                      : input.url;
+            if (url.includes("/conversations/conv_1/messages") && init?.method === "POST") {
+                await new Promise<void>((resolve) => {
+                    release = resolve;
+                });
+            }
+            return baseFetch(input, init);
+        }) as unknown as typeof fetch;
+        const onMessageSent = jest.fn();
+        await render(<Harness initial={conversation()} onMessageSent={onMessageSent} />);
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-control-title")).toBeTruthy(),
+        );
+        await fireEvent.changeText(
+            screen.getByTestId("conversation-composer-input"),
+            "In flight hello",
+        );
+        await fireEvent.press(screen.getByTestId("conversation-composer-send"));
+
+        await waitFor(() => expect(screen.getByText("In flight hello")).toBeTruthy());
+        expect(screen.getByTestId("conversation-composer-optimistic-out:1")).toBeTruthy();
+        expect(
+            screen.getByTestId("conversation-composer-optimistic-status-out:1").props
+                .children,
+        ).toBe("Sending…");
+        expect(screen.getByTestId("conversation-composer-input").props.value).toBe("");
+        await waitFor(() => expect(release).not.toBeNull());
+        await act(async () => {
+            release?.();
+        });
+        await waitFor(() => expect(onMessageSent).toHaveBeenCalledTimes(1));
+        expect(
+            screen.queryByTestId("conversation-composer-optimistic-out:1"),
+        ).toBeNull();
+        expect(screen.getAllByText("In flight hello")).toHaveLength(1);
+    });
+
+    it("keeps the failed message with retry and resends with the same client message id", async () => {
         const ids: string[] = [];
         let attempts = 0;
         baseServer()
@@ -279,7 +381,9 @@ describe("ConversationComposerSlot", () => {
             .install();
         const onMessageSent = jest.fn();
         await render(<Harness initial={conversation()} onMessageSent={onMessageSent} />);
-        await productReady();
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-control-title")).toBeTruthy(),
+        );
         await fireEvent.changeText(
             screen.getByTestId("conversation-composer-input"),
             "Retry hello",
@@ -292,6 +396,7 @@ describe("ConversationComposerSlot", () => {
             ),
         );
         expect(screen.getByTestId("conversation-composer-input").props.value).toBe("");
+        expect(screen.getByTestId("conversation-composer-optimistic-out:1")).toBeTruthy();
         expect(screen.getByText("Retry hello")).toBeTruthy();
         const retry = await waitFor(() =>
             screen.getByTestId("conversation-composer-retry-out:1"),
@@ -305,17 +410,17 @@ describe("ConversationComposerSlot", () => {
         expect(onMessageSent.mock.calls[0]?.[0]).toMatchObject({
             text: "Retry hello",
         });
-        expect(screen.queryByTestId("conversation-composer-optimistic")).toBeNull();
+        expect(screen.queryByTestId("conversation-composer-optimistic-out:1")).toBeNull();
         expect(screen.queryByTestId("conversation-composer-error")).toBeNull();
         expect(screen.queryByTestId("conversation-composer-retry-out:1")).toBeNull();
     });
 
-    it("shows the conflict banner, keeps the draft and reloads the conversation version", async () => {
+    it("shows the conflict notice, keeps the draft and reloads the conversation version", async () => {
         const versions: string[] = [];
         baseServer()
             .respond("GET", "/conversations/conv_1", {
                 status: 200,
-                body: conversation({ version: 5 }),
+                body: conversation({ version: 5, target_department_id: "dep_1" }),
             })
             .respond("POST", "/conversations/conv_1/messages", (call) => {
                 const body = call.body as { text: string };
@@ -335,7 +440,9 @@ describe("ConversationComposerSlot", () => {
                 onMessageSent={onMessageSent}
             />,
         );
-        await productReady();
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-control-title")).toBeTruthy(),
+        );
         await fireEvent.changeText(
             screen.getByTestId("conversation-composer-input"),
             "Conflict draft",
@@ -352,7 +459,7 @@ describe("ConversationComposerSlot", () => {
         expect(screen.getByTestId("conversation-composer-input").props.value).toBe(
             "Conflict draft",
         );
-        expect(screen.queryByTestId("conversation-composer-optimistic")).toBeNull();
+        expect(screen.queryByTestId("conversation-composer-optimistic-out:1")).toBeNull();
         expect(screen.queryByTestId("conversation-composer-error")).toBeNull();
 
         await fireEvent.press(screen.getByTestId("conversation-composer-reload"));
@@ -370,7 +477,7 @@ describe("ConversationComposerSlot", () => {
         expect(versions).toEqual(["3", "5"]);
     });
 
-    it("takes over the conversation and enables the human composer", async () => {
+    it("takes over the conversation once and enables the human message bar", async () => {
         const taken: Call[] = [];
         baseServer()
             .respond("POST", "/conversations/conv_1/takeover", (call) => {
@@ -394,27 +501,74 @@ describe("ConversationComposerSlot", () => {
                 onRefresh={onRefresh}
             />,
         );
-        await productReady();
-        expect(screen.getByText("AI ACTIVE")).toBeTruthy();
-        expect(screen.getByText("Send and take over pauses the AI assistant.")).toBeTruthy();
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-control-title").props.children).toBe(
+                "Bia is leading the conversation",
+            ),
+        );
         expect(
-            screen.getByTestId("conversation-composer-input").props.accessibilityState,
-        ).toMatchObject({ disabled: false });
+            screen.getByTestId("conversation-composer-send").props.accessibilityLabel,
+        ).toBe("Send and take over");
+        await fireEvent(screen.getByTestId("conversation-composer-input"), "focus");
+        expect(screen.getByText("Send and take over pauses the AI assistant.")).toBeTruthy();
 
         await fireEvent.press(screen.getByTestId("conversation-control-takeover"));
-        await waitFor(() => expect(screen.getByText("HUMAN MODE")).toBeTruthy());
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-control-title").props.children).toBe(
+                "You took over this conversation",
+            ),
+        );
         expect(taken).toHaveLength(1);
         expect(onConversationChange).toHaveBeenCalledWith(
             expect.objectContaining({ assignee_id: "user:usr_b", version: 2 }),
         );
         expect(onRefresh).toHaveBeenCalled();
-        expect(
-            screen.getByTestId("conversation-composer-input").props.accessibilityState,
-        ).toMatchObject({ disabled: false });
+        await fireEvent(screen.getByTestId("conversation-composer-input"), "focus");
         expect(screen.getByText("Replying as B Operator.")).toBeTruthy();
         expect(
             screen.getByTestId("conversation-composer-send").props.accessibilityLabel,
         ).toBe("Send");
+    });
+
+    it("takes over once from the strip action and from the modal action", async () => {
+        const taken: Call[] = [];
+        baseServer()
+            .respond("POST", "/conversations/conv_1/takeover", (call) => {
+                taken.push(call);
+                return {
+                    status: 200,
+                    body: conversation({
+                        status: "transferred",
+                        assignee_id: "user:usr_b",
+                        version: 2,
+                    }),
+                };
+            })
+            .install();
+        const first = await render(<Harness initial={conversation()} />);
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-control-takeover")).toBeTruthy(),
+        );
+        await fireEvent.press(screen.getByTestId("conversation-control-takeover"));
+        await waitFor(() => expect(taken).toHaveLength(1));
+        await first.unmount();
+
+        resetDrafts();
+        taken.length = 0;
+        await render(<Harness initial={conversation()} />);
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-control-open")).toBeTruthy(),
+        );
+        await fireEvent.press(screen.getByTestId("conversation-control-open"));
+        await screen.findByTestId("conversation-control-sheet");
+        await fireEvent.press(screen.getByTestId("conversation-control-sheet-action"));
+        await waitFor(() => expect(taken).toHaveLength(1));
+        await waitFor(() =>
+            expect(screen.queryByTestId("conversation-control-sheet")).toBeNull(),
+        );
+        expect(screen.getByTestId("conversation-control-title").props.children).toBe(
+            "You took over this conversation",
+        );
     });
 
     it("confirms hand back and returns ownership to the assistant", async () => {
@@ -445,8 +599,11 @@ describe("ConversationComposerSlot", () => {
                 onRefresh={onRefresh}
             />,
         );
-        await productReady();
-        expect(screen.getByText("HUMAN MODE")).toBeTruthy();
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-control-title").props.children).toBe(
+                "You took over this conversation",
+            ),
+        );
 
         await fireEvent.press(screen.getByTestId("conversation-control-handback"));
         await waitFor(() =>
@@ -469,7 +626,11 @@ describe("ConversationComposerSlot", () => {
             expect(screen.getByTestId("conversation-handback-confirm")).toBeTruthy(),
         );
         await fireEvent.press(screen.getByTestId("conversation-handback-confirm"));
-        await waitFor(() => expect(screen.getByText("AI ACTIVE")).toBeTruthy());
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-control-title").props.children).toBe(
+                "Bia is leading the conversation",
+            ),
+        );
         expect(handed).toHaveLength(1);
         expect(screen.queryByTestId("conversation-handback-sheet")).toBeNull();
         expect(onConversationChange).toHaveBeenCalledWith(
@@ -481,7 +642,54 @@ describe("ConversationComposerSlot", () => {
         ).toBe("Send and take over");
     });
 
-    it("shows the action error inside the hand back sheet when the server refuses", async () => {
+    it("closes the control modal before opening the handback confirmation and calls handback once", async () => {
+        const handed: Call[] = [];
+        baseServer()
+            .respond("POST", "/conversations/conv_1/handback", (call) => {
+                handed.push(call);
+                return {
+                    status: 200,
+                    body: conversation({
+                        status: "open",
+                        assignee_id: null,
+                        version: 3,
+                    }),
+                };
+            })
+            .install();
+        await render(
+            <Harness
+                initial={conversation({
+                    status: "transferred",
+                    assignee_id: "user:usr_b",
+                    version: 2,
+                })}
+            />,
+        );
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-control-open")).toBeTruthy(),
+        );
+        await fireEvent.press(screen.getByTestId("conversation-control-open"));
+        await screen.findByTestId("conversation-control-sheet");
+        expect(
+            within(screen.getByTestId("conversation-control-badge")).getByText(
+                "HUMAN MODE",
+            ),
+        ).toBeTruthy();
+        await fireEvent.press(screen.getByTestId("conversation-control-sheet-action"));
+        await waitFor(() =>
+            expect(screen.queryByTestId("conversation-control-sheet")).toBeNull(),
+        );
+        await screen.findByTestId("conversation-handback-sheet");
+        await fireEvent.press(screen.getByTestId("conversation-handback-confirm"));
+        await waitFor(() => expect(handed).toHaveLength(1));
+        await waitFor(() =>
+            expect(screen.queryByTestId("conversation-handback-sheet")).toBeNull(),
+        );
+        expect(handed).toHaveLength(1);
+    });
+
+    it("shows the handback error inside the sheet when the server refuses", async () => {
         baseServer()
             .respond(
                 "POST",
@@ -498,7 +706,9 @@ describe("ConversationComposerSlot", () => {
                 })}
             />,
         );
-        await productReady();
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-control-handback")).toBeTruthy(),
+        );
         await fireEvent.press(screen.getByTestId("conversation-control-handback"));
         await waitFor(() =>
             expect(screen.getByTestId("conversation-handback-confirm")).toBeTruthy(),
@@ -512,21 +722,29 @@ describe("ConversationComposerSlot", () => {
         expect(screen.getByTestId("conversation-handback-sheet")).toBeTruthy();
     });
 
-    it("shows the takeover error below the strip", async () => {
+    it("replaces the strip text with the failure and opens the detail in the modal", async () => {
         baseServer()
             .respond(
                 "POST",
                 "/conversations/conv_1/takeover",
-                apiError(403, "forbidden", "no permission"),
+                apiError(409, "version_conflict", "stale version"),
             )
             .install();
         await render(<Harness initial={conversation()} />);
-        await productReady();
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-control-takeover")).toBeTruthy(),
+        );
         await fireEvent.press(screen.getByTestId("conversation-control-takeover"));
         await waitFor(() =>
             expect(screen.getByTestId("conversation-control-error").props.children).toBe(
                 "The action did not complete. Try again.",
             ),
+        );
+        expect(screen.queryByTestId("conversation-control-title")).toBeNull();
+        await fireEvent.press(screen.getByTestId("conversation-control-open"));
+        await screen.findByTestId("conversation-control-sheet");
+        expect(screen.getByTestId("conversation-control-sheet-error").props.children).toBe(
+            "The action did not complete. Try again.",
         );
     });
 
@@ -561,11 +779,14 @@ describe("ConversationComposerSlot", () => {
                 onMessageSent={onMessageSent}
             />,
         );
-        await productReady();
-        expect(screen.getByText("CLOSED")).toBeTruthy();
-        expect(screen.getByTestId("conversation-composer-input").props.placeholder).toBe(
-            "Closed conversation — write to reopen it",
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-control-title").props.children).toBe(
+                "Conversation closed",
+            ),
         );
+        expect(
+            screen.getByTestId("conversation-composer-input").props.placeholder,
+        ).toBe("Closed conversation — write to reopen it");
         expect(
             screen.getByTestId("conversation-composer-send").props.accessibilityLabel,
         ).toBe("Send and reopen");
@@ -577,15 +798,35 @@ describe("ConversationComposerSlot", () => {
         await fireEvent.press(screen.getByTestId("conversation-composer-send"));
         await waitFor(() => expect(onMessageSent).toHaveBeenCalledTimes(1));
         expect(posted).toHaveLength(1);
-        expect(screen.getByTestId("conversation-composer-reopened").props.children).toBe(
-            "Conversation reopened and assigned to you.",
+        expect(screen.getByText("Conversation reopened and assigned to you.")).toBeTruthy();
+    });
+
+    it("keeps the closed notice without a field when reopening is not allowed", async () => {
+        baseServer().install();
+        await render(
+            <Harness
+                initial={conversation({
+                    status: "closed",
+                    channel: "matrix",
+                    assignee_id: "user:usr_b",
+                })}
+            />,
         );
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-composer-readonly")).toBeTruthy(),
+        );
+        expect(
+            screen.getByText("This conversation is closed. Reopen it to reply."),
+        ).toBeTruthy();
+        expect(screen.queryByTestId("conversation-composer-input")).toBeNull();
     });
 
     it("keeps the draft per conversation through the shared drafts hook", async () => {
         baseServer().install();
         const first = await render(<Harness initial={conversation()} />);
-        await productReady();
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-composer-input")).toBeTruthy(),
+        );
         await fireEvent.changeText(
             screen.getByTestId("conversation-composer-input"),
             "Draft in progress",
@@ -593,13 +834,14 @@ describe("ConversationComposerSlot", () => {
         await first.unmount();
 
         await render(<Harness initial={conversation()} />);
-        await productReady();
-        expect(screen.getByTestId("conversation-composer-input").props.value).toBe(
-            "Draft in progress",
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-composer-input").props.value).toBe(
+                "Draft in progress",
+            ),
         );
     });
 
-    it("passes the assistant avatar version and ring to the control strip", async () => {
+    it("passes the assistant avatar version and ring to the control sheet", async () => {
         const server = baseServer()
             .respond("GET", "/avatar", {
                 status: 200,
@@ -615,7 +857,11 @@ describe("ConversationComposerSlot", () => {
                 })}
             />,
         );
-        await productReady();
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-control-open")).toBeTruthy(),
+        );
+        await fireEvent.press(screen.getByTestId("conversation-control-open"));
+        await screen.findByTestId("conversation-control-sheet");
         const image = await screen.findByTestId("conversation-control-avatar-image");
         expect(image.props.source).toEqual({ uri: "blob:avatar-1" });
         const calls = server.callsFor("GET", "/agents/agent_1/avatar");
@@ -623,7 +869,7 @@ describe("ConversationComposerSlot", () => {
         expect(calls[0]?.url).toContain("v=ver_1");
     });
 
-    it("shows the channel owner label and sends without a name header for a personal conversation", async () => {
+    it("shows the personal WhatsApp label without hand back and sends without a name header", async () => {
         setLocale("pt-BR");
         const posted: Call[] = [];
         baseServer()
@@ -676,6 +922,8 @@ describe("ConversationComposerSlot", () => {
                 "WhatsApp de Alice Prado",
             ),
         );
+        expect(screen.queryByTestId("conversation-control-handback")).toBeNull();
+        expect(screen.queryByTestId("conversation-control-takeover")).toBeTruthy();
 
         await fireEvent.changeText(
             screen.getByTestId("conversation-composer-input"),
@@ -695,8 +943,36 @@ describe("ConversationComposerSlot", () => {
     });
 });
 
-async function productReady(): Promise<void> {
-    await waitFor(() =>
-        expect(screen.getByTestId("conversation-control-strip")).toBeTruthy(),
-    );
-}
+describe("ConversationComposerSlot", () => {
+    it("adds the route bottom safe area padding below the message bar", async () => {
+        baseServer().install();
+        function Layout() {
+            const [current] = useState(conversation());
+            const control = useConversationControl({
+                orgId: "org_1",
+                conversationId: "conv_1",
+                conversation: current,
+                actorName: "B Operator",
+                abilities: conversationAbilities("operator", true, current.agent_id),
+                onConversationChange: jest.fn(),
+                onMessageSent: jest.fn(),
+                onRefresh: jest.fn(),
+            });
+            return (
+                <ThemeProvider>
+                    <I18nProvider>
+                        <SafeAreaInsetsContext.Provider
+                            value={{ top: 0, left: 0, right: 0, bottom: 24 }}
+                        >
+                            <ConversationComposerSlot control={control} />
+                        </SafeAreaInsetsContext.Provider>
+                    </I18nProvider>
+                </ThemeProvider>
+            );
+        }
+        await render(<Layout />);
+        const slot = screen.getByTestId("conversation-composer-slot");
+        expect(flattenedStyle(slot.props.style).paddingBottom).toBe(24);
+        expect(flattenedStyle(slot.props.style).backgroundColor).toBe("#151719");
+    });
+});

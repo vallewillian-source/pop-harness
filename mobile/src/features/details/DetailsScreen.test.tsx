@@ -35,21 +35,30 @@ jest.mock(
 
 import "../../ui/testMocks";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import type { ConversationAttachment, ConversationMessage } from "@console/api/conversation";
 import type { InboxConversation } from "@console/api/inbox";
 import { setRefreshHandler, setToken, whenExpired } from "@console/api/client";
 import { configurePlatform } from "@console/platform";
 import { FakeServer } from "@console/testing/server";
 import { vi } from "vitest";
-import { I18nProvider, setLocale } from "../../i18n";
+import { I18nProvider, setLocale, translate } from "../../i18n";
 import { ThemeProvider } from "../../theme";
-import { positiveBorderWidths } from "../../ui/testStyles";
+import { flattenedStyle, positiveBorderWidths } from "../../ui/testStyles";
 import { DetailsScreen } from "./DetailsScreen";
 import { formatStartedAt } from "./detailsData";
 
 const mockClipboard = { setStringAsync: jest.fn(async (_text: string) => true) };
 jest.mock("expo-clipboard", () => ({
     setStringAsync: (text: string) => mockClipboard.setStringAsync(text),
+}));
+const mockPush = jest.fn();
+jest.mock("expo-router", () => ({
+    useRouter: () => ({ push: mockPush }),
+}));
+const mockCreateThread = jest.fn();
+jest.mock("@console/api/assistant", () => ({
+    createThread: (...args: unknown[]) => mockCreateThread(...args),
 }));
 
 const mockSessionState = {
@@ -60,6 +69,7 @@ const mockSessionState = {
 };
 jest.mock("../../session", () => ({
     useSession: () => ({
+        level: mockSessionState.canWrite ? "write" : "read",
         session: {
             token: "poph_test",
             scope: "org",
@@ -307,6 +317,9 @@ beforeEach(() => {
     whenExpired(null);
     mockDownload.mockReset();
     mockBack.mockReset();
+    mockPush.mockReset();
+    mockCreateThread.mockReset();
+    mockCreateThread.mockResolvedValue({ id: "thread_9" });
     mockClipboard.setStringAsync.mockReset();
     mockClipboard.setStringAsync.mockResolvedValue(true);
     configurePlatform({ download: mockDownload });
@@ -764,6 +777,69 @@ describe("DetailsScreen", () => {
             { timeout: 2000 },
         );
         expect(server.callsFor("GET", "/conversations/conv_1").length).toBeGreaterThanOrEqual(2);
+        await view.unmount();
+    });
+
+    it("shows the ask-bot row first and opens a bot thread with the conversation context", async () => {
+        installServer();
+        const view = await render(element());
+        await waitFor(() => expect(screen.getByTestId("details-owner-title")).toBeTruthy());
+        const tree = JSON.stringify(screen.toJSON());
+        expect(tree.indexOf("details-ask-bot")).toBeGreaterThanOrEqual(0);
+        expect(tree.indexOf("details-ask-bot")).toBeLessThan(
+            tree.indexOf("details-section-control"),
+        );
+        const ask = screen.getByTestId("conversation-ask-bot");
+        expect(ask.props.accessibilityLabel).toBe(
+            translate("bot.askPopBot", { bot: translate("assistant.headerTitle") }),
+        );
+        expect(ask.props.accessibilityRole).toBe("button");
+        expect(
+            screen.getByText(
+                translate("bot.askPopBot", { bot: translate("assistant.headerTitle") }),
+            ),
+        ).toBeTruthy();
+        await fireEvent.press(ask);
+        await waitFor(() => expect(mockCreateThread).toHaveBeenCalledWith("org_1"));
+        await waitFor(() =>
+            expect(mockPush).toHaveBeenCalledWith("/orgs/org_1/bot/thread_9"),
+        );
+        await view.unmount();
+    });
+
+    it("shows an error when the bot thread cannot be created", async () => {
+        installServer();
+        mockCreateThread.mockRejectedValueOnce(new Error("offline"));
+        const view = await render(element());
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-ask-bot")).toBeTruthy(),
+        );
+        await fireEvent.press(screen.getByTestId("conversation-ask-bot"));
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-ask-bot-error")).toBeTruthy(),
+        );
+        expect(screen.getByText(translate("assistant.error"))).toBeTruthy();
+        expect(mockPush).not.toHaveBeenCalled();
+        await view.unmount();
+    });
+
+    it("respects the bottom safe area inset from the route contract", async () => {
+        installServer();
+        const view = await render(
+            <SafeAreaInsetsContext.Provider
+                value={{ top: 0, left: 0, right: 0, bottom: 24 }}
+            >
+                {element()}
+            </SafeAreaInsetsContext.Provider>,
+        );
+        await waitFor(() => expect(screen.getByTestId("details-owner-title")).toBeTruthy());
+        expect(
+            flattenedStyle(screen.getByTestId("conversation-details-placeholder").props.style)
+                .paddingBottom,
+        ).toBe(24);
+        expect(
+            flattenedStyle(screen.getByTestId("details-ask-bot").props.style).borderWidth,
+        ).toBeUndefined();
         await view.unmount();
     });
 });

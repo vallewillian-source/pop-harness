@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { useLocalSearchParams, usePathname, useRouter } from "expo-router";
 import { isGroupPeer, normalizeAvatarVersion } from "@console/api/avatars";
-import type { ConversationMessage } from "@console/api/conversation";
 import {
     ORG_EVENT_AGENT_AVATAR,
     ORG_EVENT_ASSIGNMENT_CHANGED,
@@ -26,7 +25,6 @@ import {
     conversationOwner,
     isAiActive,
     turnIsStreaming,
-    type ConversationAbilities,
 } from "@console/components/inbox/conversationData";
 import {
     useConversationDetail,
@@ -36,32 +34,22 @@ import {
 import { useReadMarker } from "@console/components/inbox/useReadMarker";
 import { ConversationComposerSlot } from "../../../../../src/features/conversation/composer";
 import {
+    CONTROL_STRIP_HEIGHT,
+    ConversationControlStrip,
+    useConversationControl,
+} from "../../../../../src/features/conversation/control";
+import {
     ConversationHeader,
+    ConversationHeaderChrome,
     channelLabelKey,
     conversationDisplayName,
 } from "../../../../../src/features/conversation/header";
 import { ConversationTimeline } from "../../../../../src/features/conversation/timeline";
 import { useI18n } from "../../../../../src/i18n";
-import { IconArrowLeft } from "../../../../../src/icons";
 import { useSession } from "../../../../../src/session";
 import { useOrgEventsContext } from "../../../../../src/shell";
 import { spacing, useTheme } from "../../../../../src/theme";
-import { AppText, Button, EmptyState, IconButton, Skeleton } from "../../../../../src/ui";
-
-export type ComposerSlotProps = {
-    orgId: string;
-    conversationId: string;
-    conversation: InboxConversation;
-    actorName: string;
-    abilities: ConversationAbilities;
-    onConversationChange: (conversation: InboxConversation) => void;
-    onMessageSent: (message: ConversationMessage) => void;
-    onRefresh: () => void;
-};
-
-export function ComposerSlot(props: ComposerSlotProps): ReactNode {
-    return <ConversationComposerSlot {...props} />;
-}
+import { Button, EmptyState, Skeleton } from "../../../../../src/ui";
 
 function turnIdOf(event: OrgEvent): string | null {
     const rawPayload = event.data["payload"];
@@ -359,29 +347,53 @@ export default function ConversationScreen() {
         );
     }, [router, orgId, conversationId, insideInternalLine]);
 
+    const control = useConversationControl({
+        orgId,
+        conversationId,
+        conversation,
+        actorName,
+        abilities,
+        onConversationChange: detail.apply,
+        onMessageSent: messageState.append,
+        onRefresh: messageState.refresh,
+    });
+
     if (detail.loading && conversation === null) {
         return (
             <View
                 testID="conversation-screen-loading"
                 style={{ flex: 1, backgroundColor: tokens.popBg }}
             >
+                <ConversationHeaderChrome
+                    onBack={goBack}
+                    backLabel={translate("conversation.backToInbox")}
+                >
+                    <View
+                        style={{
+                            flex: 1,
+                            minWidth: 0,
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: spacing.md,
+                        }}
+                    >
+                        <Skeleton width={36} height={36} radius="avatar" />
+                        <View style={{ flex: 1, minWidth: 0, gap: spacing.xs }}>
+                            <Skeleton width={160} height={20} />
+                            <Skeleton width={110} height={16} />
+                        </View>
+                    </View>
+                </ConversationHeaderChrome>
                 <View
+                    testID="conversation-control-skeleton"
                     style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: spacing.md,
-                        paddingHorizontal: spacing.lg,
-                        paddingVertical: spacing.md,
-                        borderBottomWidth: 1,
-                        borderBottomColor: tokens.popLine,
+                        height: CONTROL_STRIP_HEIGHT,
+                        justifyContent: "center",
+                        paddingHorizontal: spacing.xl,
+                        backgroundColor: tokens.popSurfaceCard,
                     }}
                 >
-                    <Skeleton width={44} height={44} radius="avatarSm" />
-                    <Skeleton width={36} height={36} radius="avatar" />
-                    <View style={{ flex: 1, gap: spacing.xs }}>
-                        <Skeleton width={160} height={16} />
-                        <Skeleton width={110} height={12} />
-                    </View>
+                    <Skeleton width={180} height={12} />
                 </View>
                 <View
                     accessible
@@ -414,23 +426,13 @@ export default function ConversationScreen() {
                 testID="conversation-screen-error"
                 style={{ flex: 1, backgroundColor: tokens.popBg }}
             >
-                <View
-                    style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        paddingHorizontal: spacing.lg,
-                        paddingVertical: spacing.md,
-                    }}
+                <ConversationHeaderChrome
+                    onBack={goBack}
+                    backLabel={translate("conversation.backToInbox")}
+                    backTestID="conversation-error-back"
                 >
-                    <IconButton
-                        testID="conversation-error-back"
-                        label={translate("conversation.backToInbox")}
-                        variant="ghost"
-                        onPress={goBack}
-                    >
-                        <IconArrowLeft size={18} />
-                    </IconButton>
-                </View>
+                    <View style={{ flex: 1 }} />
+                </ConversationHeaderChrome>
                 <EmptyState
                     tone="error"
                     title={translate(denied ? "inbox.deniedTitle" : "inbox.errorTitle")}
@@ -488,6 +490,7 @@ export default function ConversationScreen() {
                 onBack={goBack}
                 onOpenDetails={openDetails}
             />
+            <ConversationControlStrip control={control} />
             <ConversationTimeline
                 orgId={orgId}
                 conversationId={conversationId}
@@ -510,17 +513,10 @@ export default function ConversationScreen() {
                 }}
                 streaming={streaming}
                 names={{ client: clientName, agent: agentName, actor: actorName }}
+                optimistic={control.optimistic}
+                onRetryOptimistic={control.retry}
             />
-            <ComposerSlot
-                orgId={orgId}
-                conversationId={conversationId}
-                conversation={conversation}
-                actorName={actorName}
-                abilities={abilities}
-                onConversationChange={detail.apply}
-                onMessageSent={messageState.append}
-                onRefresh={messageState.refresh}
-            />
+            <ConversationComposerSlot control={control} />
         </View>
     );
 }

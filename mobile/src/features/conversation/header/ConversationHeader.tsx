@@ -1,18 +1,59 @@
+import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import type { InboxConversation } from "@console/api/inbox";
 import { conversationContactAvatarVersion } from "@console/api/avatars";
 import { useAvatarSource } from "@console/hooks/useAvatarSource";
 import { useI18n } from "../../../i18n";
 import { IconArrowLeft, IconInfo } from "../../../icons";
-import { radii, spacing, sizes, useTheme } from "../../../theme";
+import { radii, sizes, spacing, useTheme } from "../../../theme";
 import { AppText, Avatar, IconButton, Surface } from "../../../ui";
-import { useKeyboardCompact } from "../../../ui/useKeyboardOpen";
-import { AskBotSlot } from "./AskBotSlot";
 import {
     conversationDisplayName,
     ownerStatusKey,
     type ConversationOwner,
 } from "./conversationLabels";
+
+export type ConversationHeaderChromeProps = {
+    onBack: () => void;
+    backLabel: string;
+    backTestID?: string;
+    testID?: string;
+    children?: ReactNode;
+};
+
+export function ConversationHeaderChrome({
+    onBack,
+    backLabel,
+    backTestID = "conversation-header-back",
+    testID = "conversation-header",
+    children,
+}: ConversationHeaderChromeProps) {
+    const { tokens } = useTheme();
+    return (
+        <Surface
+            testID={testID}
+            tone="panel"
+            rounded="none"
+            style={{
+                flexDirection: "row",
+                alignItems: "center",
+                minHeight: sizes.topbarHeight,
+                paddingHorizontal: spacing.xs,
+                backgroundColor: tokens.popSurfacePanel,
+            }}
+        >
+            <IconButton
+                testID={backTestID}
+                label={backLabel}
+                variant="ghost"
+                onPress={onBack}
+            >
+                <IconArrowLeft size={18} />
+            </IconButton>
+            {children}
+        </Surface>
+    );
+}
 
 export type ConversationHeaderProps = {
     orgId: string;
@@ -33,7 +74,6 @@ export function ConversationHeader({
 }: ConversationHeaderProps) {
     const { translate } = useI18n();
     const { tokens } = useTheme();
-    const compactKeyboard = useKeyboardCompact();
     const avatarVersion = conversationContactAvatarVersion(conversation);
     const avatarUrl = useAvatarSource({
         orgId,
@@ -43,105 +83,99 @@ export function ConversationHeader({
     });
     const name = conversationDisplayName(conversation);
     const statusLabel = translate(ownerStatusKey(owner));
-
-    if (compactKeyboard) return null;
+    const detailsLabel = translate("conversation.rightTabDetails");
 
     return (
-        <Surface
-            testID="conversation-header"
-            tone="card"
-            rounded="none"
-            style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: spacing.md,
-                minHeight: 64,
-                paddingHorizontal: spacing.lg,
-                paddingVertical: spacing.md,
-                borderBottomWidth: 1,
-                borderBottomColor: tokens.popLine,
-            }}
+        <ConversationHeaderChrome
+            onBack={onBack}
+            backLabel={translate("conversation.backToInbox")}
         >
-            <IconButton
-                testID="conversation-header-back"
-                label={translate("conversation.backToInbox")}
-                variant="ghost"
-                onPress={onBack}
+            <View
+                style={{
+                    flex: 1,
+                    minWidth: 0,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: spacing.md,
+                }}
             >
-                <IconArrowLeft size={18} />
-            </IconButton>
-            <Avatar
-                testID="conversation-header-avatar"
-                name={name === "" ? "?" : name}
-                imageSource={avatarUrl === null ? null : { uri: avatarUrl }}
-                size={36}
-            />
-            <View style={{ flex: 1, minWidth: 0, gap: spacing.micro }}>
-                <AppText
-                    testID="conversation-header-name"
-                    variant="titleMd"
-                    tone="primary"
-                    numberOfLines={1}
-                    accessibilityRole="header"
-                >
-                    {name === "" ? "—" : name}
-                </AppText>
-                <View
-                    style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        flexWrap: "wrap",
-                        gap: spacing.xs,
-                    }}
-                >
+                <Avatar
+                    testID="conversation-header-avatar"
+                    name={name === "" ? "?" : name}
+                    imageSource={avatarUrl === null ? null : { uri: avatarUrl }}
+                    size={36}
+                />
+                <View style={{ flex: 1, minWidth: 0, gap: spacing.micro }}>
                     <AppText
-                        testID="conversation-header-status"
-                        variant="bodySm"
-                        tone="muted"
+                        testID="conversation-header-name"
+                        variant="titleSm"
+                        tone="primary"
                         numberOfLines={1}
+                        ellipsizeMode="tail"
+                        accessibilityRole="header"
                     >
-                        {statusLabel}
+                        {name === "" ? "—" : name}
                     </AppText>
-                    {channelLabel === "" ? null : (
-                        <>
-                            <AppText variant="bodySm" tone="muted">
-                                ·
-                            </AppText>
-                            <AppText
-                                testID="conversation-header-channel"
-                                variant="bodySm"
-                                tone="muted"
-                                numberOfLines={1}
-                            >
-                                {channelLabel}
-                            </AppText>
-                        </>
-                    )}
+                    <View
+                        testID="conversation-header-meta"
+                        style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: spacing.xs,
+                            minWidth: 0,
+                        }}
+                    >
+                        {channelLabel === "" ? null : (
+                            <>
+                                <AppText
+                                    testID="conversation-header-channel"
+                                    variant="bodySm"
+                                    tone="muted"
+                                    numberOfLines={1}
+                                    ellipsizeMode="tail"
+                                    style={{ flexShrink: 1, minWidth: 0, lineHeight: 16 }}
+                                >
+                                    {channelLabel}
+                                </AppText>
+                                <AppText
+                                    variant="bodySm"
+                                    tone="muted"
+                                    style={{ flexShrink: 0, lineHeight: 16 }}
+                                >
+                                    ·
+                                </AppText>
+                            </>
+                        )}
+                        <AppText
+                            testID="conversation-header-status"
+                            variant="bodySm"
+                            tone="muted"
+                            numberOfLines={1}
+                            style={{ flexShrink: 0, lineHeight: 16 }}
+                        >
+                            {statusLabel}
+                        </AppText>
+                    </View>
                 </View>
             </View>
-            <AskBotSlot orgId={orgId} conversation={conversation} />
             <Pressable
                 testID="conversation-details-link"
                 accessibilityRole="link"
-                accessibilityLabel={translate("conversation.rightTabDetails")}
+                accessibilityLabel={detailsLabel}
                 onPress={onOpenDetails}
                 style={({ pressed }) => ({
-                    minHeight: sizes.minTapTarget,
+                    width: sizes.minTapTarget,
+                    height: sizes.minTapTarget,
                     minWidth: sizes.minTapTarget,
-                    flexDirection: "row",
+                    minHeight: sizes.minTapTarget,
                     alignItems: "center",
                     justifyContent: "center",
-                    gap: spacing.xs,
-                    paddingHorizontal: spacing.sm,
                     borderRadius: radii.item,
                     backgroundColor: pressed ? tokens.popNeutralFillPressed : "transparent",
                 })}
             >
-                <IconInfo size={16} color={tokens.popTextSecondary} />
-                <AppText variant="labelMd" tone="secondary" numberOfLines={1}>
-                    {translate("conversation.rightTabDetails")}
-                </AppText>
+                <IconInfo size={18} color={tokens.popTextSecondary} />
             </Pressable>
-        </Surface>
+        </ConversationHeaderChrome>
     );
 }

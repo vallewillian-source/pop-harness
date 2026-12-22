@@ -4,15 +4,11 @@ jest.mock("@console/platform", () =>
 
 import "../../../ui/testMocks";
 import type { ReactElement } from "react";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, within } from "@testing-library/react-native";
 import { I18nProvider, setLocale } from "../../../i18n";
 import { darkTokens, ThemeProvider } from "../../../theme";
 import { flattenedStyle, positiveBorderWidths } from "../../../ui/testStyles";
-import {
-    ConversationComposer,
-    type ConversationComposerProps,
-    type OptimisticMessage,
-} from "./ConversationComposer";
+import { ConversationComposer, type ConversationComposerProps } from "./ConversationComposer";
 
 function renderComposer(
     overrides: Partial<ConversationComposerProps> = {},
@@ -30,9 +26,7 @@ function renderComposer(
         conflict: false,
         onReload: jest.fn(),
         channel: "whatsapp",
-        optimistic: [],
         onSend: jest.fn(),
-        onRetry: jest.fn(),
         reopened: false,
         ...overrides,
     };
@@ -50,16 +44,39 @@ beforeEach(() => {
 });
 
 describe("ConversationComposer", () => {
-    it("shows the label, placeholder and human hint and sends trimmed text", async () => {
+    it("adopts the resting MessageBar with a 56 bar, 44 field and 44 buttons without borders", async () => {
+        await render(renderComposer({ draft: "Hello" }));
+        const bar = screen.getByTestId("conversation-composer");
+        const barStyle = flattenedStyle(bar.props.style);
+        expect(barStyle.minHeight).toBe(56);
+        expect(barStyle.backgroundColor).toBe(darkTokens.popSurfacePanel);
+        expect(positiveBorderWidths(bar.props.style)).toEqual([]);
+        const field = screen.getByTestId("conversation-composer-field");
+        const fieldStyle = flattenedStyle(field.props.style);
+        expect(fieldStyle.height).toBe(44);
+        expect(fieldStyle.borderRadius).toBe(22);
+        expect(positiveBorderWidths(field.props.style)).toEqual([]);
+        const emoji = screen.getByTestId("conversation-composer-emoji");
+        expect(emoji.props.accessibilityLabel).toBe("Insert emoji");
+        expect(flattenedStyle(emoji.props.style).width).toBe(44);
+        const send = screen.getByTestId("conversation-composer-send");
+        expect(flattenedStyle(send.props.style).width).toBe(44);
+        expect(flattenedStyle(send.props.style).height).toBe(44);
+    });
+
+    it("shows the context line only on focus and sends trimmed text", async () => {
         const onSend = jest.fn();
         const view = await render(
             renderComposer({ draft: "  Hello there  ", onSend }),
         );
-        expect(screen.getByText("Message to the customer")).toBeTruthy();
-        expect(screen.getByTestId("conversation-composer-input").props.placeholder).toBe(
-            "Write your reply…",
+        const input = screen.getByTestId("conversation-composer-input");
+        expect(input.props.placeholder).toBe("Write your reply…");
+        expect(screen.queryByTestId("conversation-composer-context")).toBeNull();
+        expect(screen.queryByText("Replying as B Operator.")).toBeNull();
+        await fireEvent(input, "focus");
+        expect(screen.getByTestId("conversation-composer-context").props.children).toBe(
+            "Replying as B Operator.",
         );
-        expect(screen.getByText("Replying as B Operator.")).toBeTruthy();
         const send = screen.getByTestId("conversation-composer-send");
         expect(send.props.accessibilityState).toMatchObject({ disabled: false });
         expect(send.props.accessibilityLabel).toBe("Send");
@@ -81,9 +98,6 @@ describe("ConversationComposer", () => {
         const sending = await render(
             renderComposer({ draft: "Hello", sending: true, onSend }),
         );
-        expect(
-            screen.getByTestId("conversation-composer-input").props.accessibilityState,
-        ).toMatchObject({ disabled: true });
         const busy = screen.getByTestId("conversation-composer-send");
         expect(busy.props.accessibilityState).toMatchObject({
             disabled: true,
@@ -94,44 +108,40 @@ describe("ConversationComposer", () => {
         await sending.unmount();
     });
 
-    it("shows the AI assumption hint and send-and-take-over label", async () => {
+    it("shows the AI assumption context and send-and-take-over label on focus", async () => {
         const onSend = jest.fn();
         await render(renderComposer({ draft: "Hello", aiActive: true, onSend }));
-        expect(screen.getByText("Send and take over pauses the AI assistant.")).toBeTruthy();
+        await fireEvent(screen.getByTestId("conversation-composer-input"), "focus");
+        expect(screen.getByTestId("conversation-composer-context").props.children).toBe(
+            "Send and take over pauses the AI assistant.",
+        );
         const send = screen.getByTestId("conversation-composer-send");
         expect(send.props.accessibilityLabel).toBe("Send and take over");
         await fireEvent.press(send);
         expect(onSend).toHaveBeenCalledWith("Hello");
     });
 
-    it("shows the read-only reason and blocks the input", async () => {
+    it("shows the read-only notice on one line without a field", async () => {
         const onSend = jest.fn();
         await render(renderComposer({ draft: "Hello", canReply: false, onSend }));
-        expect(
-            screen.getByTestId("conversation-composer-input").props.accessibilityState,
-        ).toMatchObject({ disabled: true });
+        expect(screen.getByTestId("conversation-composer-readonly")).toBeTruthy();
         expect(
             screen.getByText("You can read and mark as read, but you cannot reply."),
         ).toBeTruthy();
-        const send = screen.getByTestId("conversation-composer-send");
-        expect(send.props.accessibilityState).toMatchObject({ disabled: true });
-        await fireEvent.press(send);
-        expect(onSend).not.toHaveBeenCalled();
+        expect(screen.queryByTestId("conversation-composer-input")).toBeNull();
+        expect(screen.queryByTestId("conversation-composer-send")).toBeNull();
+        expect(screen.queryByTestId("conversation-composer-emoji")).toBeNull();
     });
 
-    it("shows the closed state without send, or with reopen-on-send rules", async () => {
+    it("shows the closed notice without a field, or reopens on send", async () => {
         const closed = await render(
             renderComposer({ closed: true, draft: "Hello" }),
         );
-        expect(screen.getByTestId("conversation-composer-input").props.placeholder).toBe(
-            "Conversation closed — reopen to reply",
-        );
+        expect(screen.getByTestId("conversation-composer-readonly")).toBeTruthy();
         expect(
             screen.getByText("This conversation is closed. Reopen it to reply."),
         ).toBeTruthy();
-        expect(
-            screen.getByTestId("conversation-composer-input").props.accessibilityState,
-        ).toMatchObject({ disabled: true });
+        expect(screen.queryByTestId("conversation-composer-input")).toBeNull();
         expect(screen.queryByTestId("conversation-composer-send")).toBeNull();
         await closed.unmount();
 
@@ -144,14 +154,12 @@ describe("ConversationComposer", () => {
                 onSend,
             }),
         );
-        expect(screen.getByTestId("conversation-composer-input").props.placeholder).toBe(
-            "Closed conversation — write to reopen it",
+        const input = screen.getByTestId("conversation-composer-input");
+        expect(input.props.placeholder).toBe("Closed conversation — write to reopen it");
+        await fireEvent(input, "focus");
+        expect(screen.getByTestId("conversation-composer-context").props.children).toBe(
+            "Sending reopens the conversation and assigns it to you. The AI does not reply while it is with you.",
         );
-        expect(
-            screen.getByText(
-                "Sending reopens the conversation and assigns it to you. The AI does not reply while it is with you.",
-            ),
-        ).toBeTruthy();
         const send = screen.getByTestId("conversation-composer-send");
         expect(send.props.accessibilityLabel).toBe("Send and reopen");
         await fireEvent.press(send);
@@ -159,12 +167,12 @@ describe("ConversationComposer", () => {
     });
 
     it("shows the counter from 3500 characters, the whatsapp cut warning and the byte limit", async () => {
-        const counter = await render(
-            renderComposer({ draft: "a".repeat(3500) }),
-        );
-        expect(screen.getByTestId("conversation-composer-counter").props.children).toBe(
-            "3500 of 16384",
-        );
+        const counter = await render(renderComposer({ draft: "a".repeat(3500) }));
+        expect(
+            within(screen.getByTestId("conversation-composer-counter")).getByText(
+                "3500 of 16384",
+            ),
+        ).toBeTruthy();
         expect(screen.queryByTestId("conversation-composer-whatsapp-warning")).toBeNull();
         await counter.unmount();
 
@@ -172,8 +180,10 @@ describe("ConversationComposer", () => {
             renderComposer({ draft: "a".repeat(4001), channel: "whatsapp" }),
         );
         expect(
-            screen.getByTestId("conversation-composer-whatsapp-warning").props.children,
-        ).toBe("Above 4000 characters the customer receives the text cut.");
+            within(screen.getByTestId("conversation-composer-whatsapp-warning")).getByText(
+                "Above 4000 characters the customer receives the text cut.",
+            ),
+        ).toBeTruthy();
         expect(
             screen.getByTestId("conversation-composer-send").props.accessibilityState,
         ).toMatchObject({ disabled: false });
@@ -185,12 +195,12 @@ describe("ConversationComposer", () => {
         expect(screen.queryByTestId("conversation-composer-whatsapp-warning")).toBeNull();
         await site.unmount();
 
-        const tooLong = await render(
-            renderComposer({ draft: "a".repeat(16385) }),
-        );
-        expect(screen.getByTestId("conversation-composer-too-long").props.children).toBe(
-            "The message exceeds the 16 KiB limit and cannot be sent.",
-        );
+        const tooLong = await render(renderComposer({ draft: "a".repeat(16385) }));
+        expect(
+            within(screen.getByTestId("conversation-composer-too-long")).getByText(
+                "The message exceeds the 16 KiB limit and cannot be sent.",
+            ),
+        ).toBeTruthy();
         const send = screen.getByTestId("conversation-composer-send");
         expect(send.props.accessibilityState).toMatchObject({ disabled: true });
         await fireEvent.press(send);
@@ -209,74 +219,47 @@ describe("ConversationComposer", () => {
         expect(onReload).toHaveBeenCalledTimes(1);
     });
 
-    it("shows optimistic bubbles with sending status and retry on failure", async () => {
-        const onRetry = jest.fn();
-        const sending: OptimisticMessage = {
-            id: "out:1",
-            text: "Pending hello",
-            status: "sending",
-        };
-        const view = await render(
-            renderComposer({ optimistic: [sending], onRetry }),
-        );
-        expect(screen.getByText("Pending hello")).toBeTruthy();
-        expect(screen.getByText("Sending…")).toBeTruthy();
-        expect(screen.queryByTestId("conversation-composer-retry-out:1")).toBeNull();
-        await view.unmount();
-
-        const failed: OptimisticMessage = {
-            id: "out:2",
-            text: "Failed hello",
-            status: "failed",
-        };
+    it("shows the send error above the field", async () => {
         await render(
             renderComposer({
-                optimistic: [failed],
+                draft: "Hello",
                 error: "The message was not sent. Try again.",
-                onRetry,
             }),
         );
-        expect(screen.getByText("Failed hello")).toBeTruthy();
         expect(screen.getByTestId("conversation-composer-error").props.children).toBe(
             "The message was not sent. Try again.",
         );
-        await fireEvent.press(screen.getByTestId("conversation-composer-retry-out:2"));
-        expect(onRetry).toHaveBeenCalledWith("out:2");
     });
 
     it("announces that the conversation was reopened", async () => {
-        await render(renderComposer({ reopened: true }));
+        await render(renderComposer({ draft: "Hello", reopened: true }));
         expect(
-            screen.getByTestId("conversation-composer-reopened").props.children,
-        ).toBe("Conversation reopened and assigned to you.");
+            within(screen.getByTestId("conversation-composer-reopened")).getByText(
+                "Conversation reopened and assigned to you.",
+            ),
+        ).toBeTruthy();
     });
 
-    it("keeps only the allowed composer top line and renders borderless optimistic bubbles", async () => {
+    it("renders borderless form, conflict notice and notices", async () => {
         await render(
             renderComposer({
                 conflict: true,
-                optimistic: [
-                    { id: "out:1", text: "Pending hello", status: "sending" },
-                    { id: "out:2", text: "Failed hello", status: "failed" },
-                ],
+                draft: "a".repeat(4001),
             }),
         );
         const form = screen.getByTestId("conversation-composer-form");
         const formStyle = flattenedStyle(form.props.style);
-        expect(formStyle.borderTopWidth).toBe(1);
-        expect(formStyle.borderBottomWidth ?? 0).toBe(0);
-        expect(positiveBorderWidths(screen.getByTestId("conversation-composer-conflict").props.style)).toEqual(
-            [],
+        expect(formStyle.backgroundColor).toBe(darkTokens.popSurfacePanel);
+        expect(positiveBorderWidths(form.props.style)).toEqual([]);
+        const conflict = screen.getByTestId("conversation-composer-conflict");
+        expect(positiveBorderWidths(conflict.props.style)).toEqual([]);
+        expect(flattenedStyle(conflict.props.style).backgroundColor).toBe(
+            darkTokens.popWarnSoft,
         );
-        const sending = screen.getByTestId("conversation-composer-optimistic-bubble-out:1");
-        expect(positiveBorderWidths(sending.props.style)).toEqual([]);
-        expect(flattenedStyle(sending.props.style).backgroundColor).toBe(
-            darkTokens.popSuccessSoft,
-        );
-        const failed = screen.getByTestId("conversation-composer-optimistic-bubble-out:2");
-        expect(positiveBorderWidths(failed.props.style)).toEqual([]);
-        expect(flattenedStyle(failed.props.style).backgroundColor).toBe(
-            darkTokens.popDangerSoft,
-        );
+        expect(
+            positiveBorderWidths(
+                screen.getByTestId("conversation-composer-whatsapp-warning").props.style,
+            ),
+        ).toEqual([]);
     });
 });

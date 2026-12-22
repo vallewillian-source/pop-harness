@@ -24,8 +24,8 @@ import { useI18n } from "../../i18n";
 import { useSession } from "../../session";
 import { useOrgEventsContext } from "../../shell";
 import { spacing } from "../../theme";
-import { Button, EmptyState, Screen, Skeleton } from "../../ui";
-import { channelLabelKey } from "../conversation/header";
+import { Button, EmptyState, Screen, Skeleton, Surface } from "../../ui";
+import { AskBotButton, channelLabelKey } from "../conversation/header";
 import { DetailsContactSection } from "./DetailsContactSection";
 import { DetailsContextSection } from "./DetailsContextSection";
 import { DetailsControlSection } from "./DetailsControlSection";
@@ -305,6 +305,13 @@ export function DetailsScreen({ orgId, conversationId, onBack }: DetailsScreenPr
             onBack={onBack}
             backLabel={translate("conversation.backToConversation")}
         >
+            <Surface testID="details-ask-bot" tone="card" rounded="card" padding="none">
+                <AskBotButton
+                    orgId={orgId}
+                    conversation={conversation}
+                    variant="row"
+                />
+            </Surface>
             <DetailsControlSection
                 orgId={orgId}
                 conversation={conversation}

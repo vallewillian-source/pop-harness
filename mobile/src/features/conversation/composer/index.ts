@@ -1,12 +1,12 @@
 export {
     ConversationComposer,
     type ConversationComposerProps,
-    type OptimisticMessage,
 } from "./ConversationComposer";
 export {
     ConversationComposerSlot,
     type ConversationComposerSlotProps,
 } from "./ConversationComposerSlot";
+export type { OptimisticMessage } from "../control";
 export {
     COUNTER_FROM,
     LIMIT_SEND_BYTES,

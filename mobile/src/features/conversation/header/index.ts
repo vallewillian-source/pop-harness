@@ -1,5 +1,11 @@
+export { AskBotButton, type AskBotButtonProps } from "./AskBotButton";
 export { AskBotSlot, type AskBotSlotProps } from "./AskBotSlot";
-export { ConversationHeader, type ConversationHeaderProps } from "./ConversationHeader";
+export {
+    ConversationHeader,
+    ConversationHeaderChrome,
+    type ConversationHeaderChromeProps,
+    type ConversationHeaderProps,
+} from "./ConversationHeader";
 export {
     channelLabelKey,
     conversationDisplayName,

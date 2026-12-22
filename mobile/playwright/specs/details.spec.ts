@@ -193,9 +193,13 @@ test("[DET-01] details card shows the owner card, controls and sections in Conso
     );
     await expect(page.getByTestId("details-owner-tone")).toBeVisible();
     await expect(page.getByTestId("details-owner-avatar")).toHaveCount(0);
-    await expect(page.getByTestId("org-events-status-label")).toHaveText(t("inbox.live"), {
-        timeout: LIVE_TIMEOUT,
-    });
+    await expect(page.getByTestId("org-header")).toHaveCount(0);
+    const ask = page.getByTestId("conversation-ask-bot");
+    await expect(ask).toBeVisible();
+    await expect(ask).toHaveAttribute("aria-label", `Ask ${t("assistant.headerTitle")}`);
+    const askRowBox = await page.getByTestId("details-ask-bot").boundingBox();
+    const askControlBox = await page.getByTestId("details-section-control").boundingBox();
+    expect(askRowBox?.y ?? 0).toBeLessThan(askControlBox?.y ?? 0);
     await page.screenshot({
         path: testInfo.outputPath(`details-collapsed-${testInfo.project.name}.png`),
     });
@@ -535,9 +539,6 @@ test("[DET-06] details technical section stays collapsed, copies the id and show
     await expect(copy).toHaveAttribute("aria-label", t("conversation.copiedValue"));
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(conversation.id);
 
-    await expect(page.getByTestId("org-events-status-label")).toHaveText(t("inbox.live"), {
-        timeout: LIVE_TIMEOUT,
-    });
     await world.inbound("w2", contact, { text: `DET-06 live ${world.suffix}` });
     await expect
         .poll(
@@ -553,4 +554,32 @@ test("[DET-06] details technical section stays collapsed, copies the id and show
     await page.screenshot({
         path: testInfo.outputPath(`details-expanded-${testInfo.project.name}.png`),
     });
+});
+
+test("[DET-07] asks the bot from the first row in details with the conversation context", async ({
+    page,
+    harness,
+    api,
+    identity,
+    openMobile,
+}, testInfo) => {
+    const { world, org } = await setupWorld(
+        page,
+        harness,
+        api,
+        identity,
+        testInfo.project.name,
+        "b",
+    );
+    const contact = world.addContact(`DET Ask ${world.suffix}`);
+    await world.inbound("w2", contact, { text: `DET-07 hello ${world.suffix}` });
+    const conversation = await waitForConversation(world, contact);
+    await openDetails(page, openMobile, org.id, conversation.id);
+    const ask = page.getByTestId("conversation-ask-bot");
+    await expect(ask).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(ask).toHaveAttribute("aria-label", `Ask ${t("assistant.headerTitle")}`);
+    await ask.click();
+    await expect
+        .poll(() => new URL(page.url()).pathname, { timeout: LOAD_TIMEOUT })
+        .toMatch(new RegExp(`^/orgs/${org.id}/bot/[^/]+$`));
 });
