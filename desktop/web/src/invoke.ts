@@ -34,6 +34,15 @@ export type TauriWindow = {
     __TAURI_INTERNALS__?: TauriInternals;
 };
 
+export type OriginWindow = {
+    location?: { origin?: unknown };
+};
+
+export function windowOrigin(win: OriginWindow): string | null {
+    const origin = win.location?.origin;
+    return typeof origin === "string" && origin.length > 0 ? origin : null;
+}
+
 export function createInvokeApi(win: TauriWindow): InvokeApi | null {
     const internals = win.__TAURI_INTERNALS__;
     if (internals === undefined) {

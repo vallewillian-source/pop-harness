@@ -14,9 +14,38 @@ use tokio::sync::Mutex;
 
 pub const APP_ORIGIN: &str = "app://local";
 pub const OFFLINE_RETRY_INTERVAL_MS: u64 = 10_000;
+pub const REMOTE_LOAD_TIMEOUT_MS: u64 = 15_000;
+pub const REMOTE_LOAD_FINISHED_GRACE_MS: u64 = 3_000;
 
 pub fn offline_retry_interval_ms() -> u64 {
     OFFLINE_RETRY_INTERVAL_MS
+}
+
+pub fn initial_server_origin(
+    profile: &ProductProfile,
+    settings: &Settings,
+    dev_origin: Option<&str>,
+) -> Option<String> {
+    if let Some(origin) = dev_origin {
+        return Some(origin.to_string());
+    }
+    if profile.server.is_fixed() {
+        return profile.server.fixed_url().map(str::to_string);
+    }
+    if settings.server_kind == Some(ServerKind::Local) {
+        return None;
+    }
+    settings.server.clone()
+}
+
+pub fn remote_load_failed(ready: bool, elapsed_ms: u64, finished_age_ms: Option<u64>) -> bool {
+    if ready {
+        return false;
+    }
+    if elapsed_ms >= REMOTE_LOAD_TIMEOUT_MS {
+        return true;
+    }
+    matches!(finished_age_ms, Some(age) if age >= REMOTE_LOAD_FINISHED_GRACE_MS)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

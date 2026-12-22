@@ -1,10 +1,17 @@
 use crate::background::BackgroundState;
 use async_trait::async_trait;
-use poph_desktop_tauri_core::guards::{GuardContext, is_allowed_external_url};
+#[cfg(not(target_os = "linux"))]
+use poph_desktop_tauri_core::guards::REMOTE_LOAD_ERROR_CODE;
+use poph_desktop_tauri_core::guards::{
+    BridgeScriptConfig, GuardContext, bridge_script_update_needed, is_allowed_external_url,
+    local_app_origin, render_bridge_init_script,
+};
 use poph_desktop_tauri_core::local::controller::LocalServerController;
 use poph_desktop_tauri_core::locale::Locale;
 use poph_desktop_tauri_core::probe::{ProbeErrorCode, ProbeResult, ReqwestClient, probe_server};
 use poph_desktop_tauri_core::settings::{ServerKind, Settings, SettingsStore};
+#[cfg(not(target_os = "linux"))]
+use poph_desktop_tauri_core::shell::remote_load_failed;
 use poph_desktop_tauri_core::shell::{
     AppPage, ProbePort, ShellController, ShellSettings, ShellSurface,
 };
@@ -15,7 +22,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Url, WebviewWindow, ipc::CapabilityBuilder};
 
-pub const APP_ORIGIN: &str = "tauri://localhost";
 pub const BRIDGE_BUNDLE: &str = include_str!("../gen/bridge-init.js");
 const REMOTE_CAPABILITY_PERMISSIONS: [&str; 5] = [
     "allow-console-host-is-supported",
@@ -24,7 +30,27 @@ const REMOTE_CAPABILITY_PERMISSIONS: [&str; 5] = [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
 ];
+#[cfg(not(target_os = "linux"))]
+const REMOTE_CAPABILITY_PERMISSIONS_EXTRA: [&str; 1] = ["allow-console-host-page-ready"];
+#[cfg(target_os = "linux")]
+const REMOTE_CAPABILITY_PERMISSIONS_EXTRA: [&str; 0] = [];
 const EXTERNAL_OPEN_DEDUPE_MS: u64 = 250;
+
+#[cfg(not(target_os = "linux"))]
+pub type BridgeRebuilder = Arc<dyn Fn(Option<&str>) -> bool + Send + Sync>;
+
+pub fn app_origin() -> &'static str {
+    local_app_origin()
+}
+
+pub fn render_bridge_script(server_origin: Option<&str>) -> String {
+    let config = BridgeScriptConfig {
+        app_origin: app_origin().to_string(),
+        server_origin: server_origin.map(str::to_string),
+        report_page_ready: cfg!(not(target_os = "linux")),
+    };
+    render_bridge_init_script(&config, BRIDGE_BUNDLE)
+}
 
 #[derive(Clone, Debug)]
 pub struct GuardState {
@@ -43,6 +69,13 @@ pub struct Shared {
     child_counter: AtomicU64,
     smoke_notifier: AtomicBool,
     smoke_hooks: AtomicBool,
+    rebuilding_window: AtomicBool,
+    remote_load_started: AtomicU64,
+    remote_load_ready: AtomicU64,
+    #[cfg(not(target_os = "linux"))]
+    remote_load_finished: AtomicU64,
+    #[cfg(not(target_os = "linux"))]
+    bridge_rebuilder: Mutex<Option<BridgeRebuilder>>,
 }
 
 impl Shared {
@@ -66,6 +99,13 @@ impl Shared {
             child_counter: AtomicU64::new(0),
             smoke_notifier: AtomicBool::new(false),
             smoke_hooks: AtomicBool::new(false),
+            rebuilding_window: AtomicBool::new(false),
+            remote_load_started: AtomicU64::new(0),
+            remote_load_ready: AtomicU64::new(0),
+            #[cfg(not(target_os = "linux"))]
+            remote_load_finished: AtomicU64::new(0),
+            #[cfg(not(target_os = "linux"))]
+            bridge_rebuilder: Mutex::new(None),
         }
     }
 
@@ -101,6 +141,106 @@ impl Shared {
         self.smoke_hooks.load(Ordering::SeqCst)
     }
 
+    #[cfg(not(target_os = "linux"))]
+    pub fn set_rebuilding_window(&self, rebuilding: bool) {
+        self.rebuilding_window.store(rebuilding, Ordering::SeqCst);
+    }
+
+    pub fn is_rebuilding_window(&self) -> bool {
+        self.rebuilding_window.load(Ordering::SeqCst)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn set_bridge_rebuilder(&self, rebuilder: BridgeRebuilder) {
+        *self.bridge_rebuilder.lock().unwrap() = Some(rebuilder);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn mark_bridge_installed(&self, server_origin: Option<&str>) {
+        *self.bridge_state.lock().unwrap() = Some(server_origin.map(str::to_string));
+    }
+
+    pub fn note_remote_page_ready(&self) {
+        let generation = self.remote_load_started.load(Ordering::SeqCst);
+        self.remote_load_ready.store(generation, Ordering::SeqCst);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn note_remote_page_finished(&self) {
+        let generation = self.remote_load_started.load(Ordering::SeqCst);
+        self.remote_load_finished
+            .store(generation, Ordering::SeqCst);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn begin_remote_load(self: &Arc<Self>, origin: &str) -> u64 {
+        let generation = self.remote_load_started.fetch_add(1, Ordering::SeqCst) + 1;
+        let shared = self.clone();
+        let watched_origin = origin.to_string();
+        tauri::async_runtime::spawn(async move {
+            let start = Instant::now();
+            let mut finished_at: Option<Instant> = None;
+            loop {
+                if shared.remote_load_started.load(Ordering::SeqCst) != generation {
+                    return;
+                }
+                if shared.remote_load_ready.load(Ordering::SeqCst) >= generation {
+                    return;
+                }
+                if finished_at.is_none()
+                    && shared.remote_load_finished.load(Ordering::SeqCst) >= generation
+                {
+                    finished_at = Some(Instant::now());
+                }
+                let elapsed_ms = start.elapsed().as_millis() as u64;
+                let finished_age_ms = finished_at.map(|time| time.elapsed().as_millis() as u64);
+                if remote_load_failed(false, elapsed_ms, finished_age_ms) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            if shared.remote_load_started.load(Ordering::SeqCst) != generation {
+                return;
+            }
+            if shared.remote_load_ready.load(Ordering::SeqCst) >= generation {
+                return;
+            }
+            if shared.guard_context().server_origin.as_deref() != Some(watched_origin.as_str()) {
+                return;
+            }
+            let shell = shared
+                .app_handle
+                .try_state::<AppState>()
+                .map(|state| state.shell.clone());
+            if let Some(shell) = shell {
+                shell
+                    .handle_remote_fail_load(REMOTE_LOAD_ERROR_CODE, true)
+                    .await;
+            }
+        });
+        generation
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn fail_remote_load(self: &Arc<Self>, origin: &str) {
+        let shared = self.clone();
+        let watched_origin = origin.to_string();
+        tauri::async_runtime::spawn(async move {
+            if shared.guard_context().server_origin.as_deref() != Some(watched_origin.as_str()) {
+                return;
+            }
+            let shell = shared
+                .app_handle
+                .try_state::<AppState>()
+                .map(|state| state.shell.clone());
+            if let Some(shell) = shell {
+                shell
+                    .handle_remote_fail_load(REMOTE_LOAD_ERROR_CODE, true)
+                    .await;
+            }
+        });
+    }
+
     pub fn set_guard_context(&self, context: &GuardContext) {
         {
             let mut guard = self.guard.lock().unwrap();
@@ -134,6 +274,9 @@ impl Shared {
             for permission in REMOTE_CAPABILITY_PERMISSIONS {
                 capability = capability.permission(permission);
             }
+            for permission in REMOTE_CAPABILITY_PERMISSIONS_EXTRA {
+                capability = capability.permission(permission);
+            }
             if self.smoke_notifier.load(Ordering::SeqCst) {
                 capability = capability.permission("allow-smoke-notify-click");
             }
@@ -150,24 +293,36 @@ impl Shared {
     }
 
     pub fn update_bridge_script(&self, server_origin: Option<&str>) {
-        let current = server_origin.map(|value| value.to_string());
+        let current = server_origin.map(str::to_string);
+        let installed = self.bridge_state.lock().unwrap().clone();
+        if !bridge_script_update_needed(
+            installed.as_ref().map(|origin| origin.as_deref()),
+            current.as_deref(),
+        ) {
+            return;
+        }
+        #[cfg(target_os = "linux")]
         {
-            let state = self.bridge_state.lock().unwrap();
-            if let Some(last) = state.as_ref()
-                && *last == current
-            {
+            let Some(window) = self.main_window() else {
                 return;
+            };
+            let source = render_bridge_script(current.as_deref());
+            let result = window.with_webview(move |platform| {
+                install_webkit_user_script(platform, source);
+            });
+            if result.is_ok() {
+                *self.bridge_state.lock().unwrap() = Some(current);
             }
         }
-        let Some(window) = self.main_window() else {
-            return;
-        };
-        let source = render_bridge_init_script(current.as_deref(), BRIDGE_BUNDLE);
-        let result = window.with_webview(move |platform| {
-            install_webkit_user_script(platform, source);
-        });
-        if result.is_ok() {
-            *self.bridge_state.lock().unwrap() = Some(current);
+        #[cfg(not(target_os = "linux"))]
+        {
+            let rebuilder = self.bridge_rebuilder.lock().unwrap().clone();
+            let Some(rebuilder) = rebuilder else {
+                return;
+            };
+            if rebuilder(current.as_deref()) {
+                *self.bridge_state.lock().unwrap() = Some(current);
+            }
         }
     }
 
@@ -217,11 +372,6 @@ pub fn capability_identifier(origin: &str) -> String {
         })
         .collect();
     format!("remote-console-{suffix}")
-}
-
-pub fn render_bridge_init_script(server_origin: Option<&str>, bundle: &str) -> String {
-    let literal = serde_json::to_string(&server_origin).unwrap_or_else(|_| "null".to_string());
-    format!("window.__POPH_SERVER_ORIGIN__={literal};\n{bundle}")
 }
 
 #[cfg(target_os = "linux")]
@@ -351,7 +501,15 @@ impl ShellSurface for AppSurface {
             return;
         };
         if let Ok(parsed) = Url::parse(url) {
-            let _ = window.navigate(parsed);
+            #[cfg(not(target_os = "linux"))]
+            self.shared.begin_remote_load(url);
+            let result = window.navigate(parsed);
+            #[cfg(not(target_os = "linux"))]
+            if result.is_err() {
+                self.shared.fail_remote_load(url);
+            }
+            #[cfg(target_os = "linux")]
+            let _ = result;
         }
     }
 

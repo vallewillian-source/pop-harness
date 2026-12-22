@@ -1,5 +1,10 @@
 "use strict";
 (() => {
+  var local_origins_default = {
+    tauri: "tauri://localhost",
+    windows: "http://tauri.localhost"
+  };
+
   var CONSOLE_HOST_ACTIVATE_EVENT = "console-host-activate";
   function activationPath(payload) {
     if (typeof payload === "string") {
@@ -89,6 +94,10 @@
     };
   }
 
+  function windowOrigin(win) {
+    const origin = win.location?.origin;
+    return typeof origin === "string" && origin.length > 0 ? origin : null;
+  }
   function createInvokeApi(win) {
     const internals = win.__TAURI_INTERNALS__;
     if (internals === void 0) {
@@ -140,8 +149,12 @@
     };
   }
 
-  var TAURI_APP_ORIGIN = "tauri://localhost";
+  var TAURI_APP_ORIGIN = local_origins_default.tauri;
+  var WINDOWS_APP_ORIGIN = local_origins_default.windows;
+  var APP_ORIGIN_GLOBAL = "__POPH_APP_ORIGIN__";
   var SERVER_ORIGIN_GLOBAL = "__POPH_SERVER_ORIGIN__";
+  var REPORT_PAGE_READY_GLOBAL = "__POPH_REPORT_PAGE_READY__";
+  var PAGE_READY_COMMAND = "console_host_page_ready";
   function normalizeServerOrigin(value) {
     if (typeof value !== "string") {
       return null;
@@ -156,20 +169,37 @@
       return trimmed.replace(/\/+$/, "");
     }
   }
-  function installBridges(win, api, serverOrigin) {
-    if (win.location.origin === TAURI_APP_ORIGIN) {
+  function isAppOrigin(origin, expected) {
+    if (origin !== TAURI_APP_ORIGIN && origin !== WINDOWS_APP_ORIGIN) {
+      return false;
+    }
+    if (expected === void 0) {
+      return true;
+    }
+    return typeof expected === "string" && origin === expected;
+  }
+  function installBridges(win, api, serverOrigin, appOrigin, reportPageReady) {
+    const origin = windowOrigin(win);
+    if (origin !== null && isAppOrigin(origin, appOrigin)) {
       win.desktop = createDesktopBridge(api);
       return { desktop: true, consoleHost: false };
     }
     const configured = normalizeServerOrigin(serverOrigin);
-    if (configured !== null && win.location.origin === configured) {
+    if (origin !== null && configured !== null && origin === configured) {
       win.consoleHost = createConsoleHostBridge(api);
+      if (reportPageReady === true) {
+        void Promise.resolve(api.invoke(PAGE_READY_COMMAND, {})).catch(() => void 0);
+      }
       return { desktop: false, consoleHost: true };
     }
     return { desktop: false, consoleHost: false };
   }
-  function renderBridgeInitScript(serverOrigin, bundleSource) {
-    const prefix = `window.${SERVER_ORIGIN_GLOBAL}=${JSON.stringify(serverOrigin)};`;
+  function renderBridgeInitScript(appOrigin, serverOrigin, reportPageReady, bundleSource) {
+    const prefix = [
+      `window.${APP_ORIGIN_GLOBAL}=${JSON.stringify(appOrigin)};`,
+      `window.${SERVER_ORIGIN_GLOBAL}=${JSON.stringify(serverOrigin)};`,
+      `window.${REPORT_PAGE_READY_GLOBAL}=${reportPageReady ? "true" : "false"};`
+    ].join("\n");
     return `${prefix}
 ${bundleSource}`;
   }
@@ -178,7 +208,13 @@ ${bundleSource}`;
     const win = globalWindow.window;
     const api = createInvokeApi(win);
     if (api !== null) {
-      installBridges(win, api, win[SERVER_ORIGIN_GLOBAL]);
+      installBridges(
+        win,
+        api,
+        win[SERVER_ORIGIN_GLOBAL],
+        win[APP_ORIGIN_GLOBAL],
+        win[REPORT_PAGE_READY_GLOBAL]
+      );
     }
   }
 })();

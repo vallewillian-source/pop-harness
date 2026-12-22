@@ -6,9 +6,10 @@ use poph_desktop_tauri_core::probe::{ProbeErrorCode, ProbeResult, ProbeSuccess};
 use poph_desktop_tauri_core::product::{ProductProfile, ProductServerConfig};
 use poph_desktop_tauri_core::settings::{ServerKind, Settings, empty_settings};
 use poph_desktop_tauri_core::shell::{
-    AppPage, CancelAction, LocalServerPort, ProbePort, RetryResult, SaveServerErrorCode,
-    SaveServerResult, ServerChoice, ShellController, ShellMode, ShellOptions, ShellSettings,
-    ShellSurface, offline_retry_interval_ms,
+    AppPage, CancelAction, LocalServerPort, ProbePort, REMOTE_LOAD_FINISHED_GRACE_MS,
+    REMOTE_LOAD_TIMEOUT_MS, RetryResult, SaveServerErrorCode, SaveServerResult, ServerChoice,
+    ShellController, ShellMode, ShellOptions, ShellSettings, ShellSurface, initial_server_origin,
+    offline_retry_interval_ms, remote_load_failed,
 };
 use std::collections::VecDeque;
 use std::future::Future;
@@ -1532,4 +1533,50 @@ async fn fixed_mode_opens_the_offline_page_on_failure_and_retries_the_fixed_orig
         Some(format!("remote:{fixed_url}").as_str())
     );
     assert!(!h.controller.offline_timer_active().await);
+}
+
+#[test]
+fn initial_server_origin_picks_fixed_saved_local_and_dev_origins() {
+    let mut settings = empty_settings();
+    assert_eq!(
+        initial_server_origin(&prompt_profile(), &settings, None),
+        None
+    );
+    assert_eq!(
+        initial_server_origin(&fixed_profile(), &settings, None),
+        Some("http://127.0.0.1:43123".to_string())
+    );
+    assert_eq!(
+        initial_server_origin(&fixed_profile(), &settings, Some("http://127.0.0.1:9999")),
+        Some("http://127.0.0.1:9999".to_string())
+    );
+    settings.server = Some("https://harness.example.com".to_string());
+    settings.server_kind = Some(ServerKind::Remote);
+    assert_eq!(
+        initial_server_origin(&prompt_profile(), &settings, None),
+        Some("https://harness.example.com".to_string())
+    );
+    settings.server = None;
+    settings.server_kind = Some(ServerKind::Local);
+    assert_eq!(
+        initial_server_origin(&prompt_profile(), &settings, None),
+        None
+    );
+}
+
+#[test]
+fn remote_load_failure_requires_missing_ready_beacon_and_times_out() {
+    assert!(!remote_load_failed(true, REMOTE_LOAD_TIMEOUT_MS + 1, None));
+    assert!(!remote_load_failed(false, 0, None));
+    assert!(!remote_load_failed(
+        false,
+        REMOTE_LOAD_TIMEOUT_MS - 1,
+        Some(REMOTE_LOAD_FINISHED_GRACE_MS - 1)
+    ));
+    assert!(remote_load_failed(
+        false,
+        REMOTE_LOAD_TIMEOUT_MS - 1,
+        Some(REMOTE_LOAD_FINISHED_GRACE_MS)
+    ));
+    assert!(remote_load_failed(false, REMOTE_LOAD_TIMEOUT_MS, None));
 }

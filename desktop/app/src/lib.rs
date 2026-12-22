@@ -17,12 +17,16 @@ mod window_state;
 use poph_desktop_tauri_core::flags::{
     parse_flag_value, parse_pop_product_arg, parse_pop_server_data_arg, parse_pop_user_data_arg,
 };
-use poph_desktop_tauri_core::guards::{GuardContext, origin_for_current_url};
+use poph_desktop_tauri_core::guards::{GuardContext, is_app_origin_url, origin_for_current_url};
 use poph_desktop_tauri_core::product::load_product_profile;
 use poph_desktop_tauri_core::settings::SettingsStore;
+#[cfg(not(target_os = "linux"))]
+use poph_desktop_tauri_core::shell::initial_server_origin;
 use poph_desktop_tauri_core::shell::{ShellController, ShellMode, ShellOptions};
+#[cfg(not(target_os = "linux"))]
+use shell_glue::render_bridge_script;
 use shell_glue::{
-    APP_ORIGIN, AppState, AppSurface, HttpProbe, Shared, StorePort, create_private_dir,
+    AppState, AppSurface, HttpProbe, Shared, StorePort, app_origin, create_private_dir,
     detect_locale, load_profile_logo,
 };
 use std::sync::{Arc, Mutex};
@@ -56,6 +60,7 @@ pub fn run() {
             console_host::console_host_is_supported,
             console_host::console_host_notify,
             console_host::console_host_local_session,
+            console_host::console_host_page_ready,
             notifications::smoke_notify_click,
             smoke::smoke_menu_event,
             smoke::smoke_menu_state,
@@ -136,7 +141,7 @@ fn setup(app: &mut tauri::App, argv: Vec<String>) -> Result<(), Box<dyn std::err
     ));
     let shared = Arc::new(Shared::new(
         app.handle().clone(),
-        APP_ORIGIN.to_string(),
+        app_origin().to_string(),
         "main".to_string(),
     ));
     let smoke_hooks = smoke::smoke_hooks_enabled(
@@ -156,7 +161,7 @@ fn setup(app: &mut tauri::App, argv: Vec<String>) -> Result<(), Box<dyn std::err
             profile: profile.clone(),
             logo_data_url,
             locale,
-            app_origin: Some(APP_ORIGIN.to_string()),
+            app_origin: Some(app_origin().to_string()),
             local: Some(local_port),
         },
         Arc::new(StorePort::new(settings.clone())),
@@ -186,14 +191,51 @@ fn setup(app: &mut tauri::App, argv: Vec<String>) -> Result<(), Box<dyn std::err
     title::set_product_name(&profile.product_name);
     background::apply_initial_login_item(&profile, initial_settings.local.start_at_login);
 
+    #[cfg(not(target_os = "linux"))]
+    let initial_origin = {
+        let dev_origin = dev_url
+            .as_ref()
+            .and_then(|url| origin_for_current_url(url.as_str()));
+        initial_server_origin(&profile, &initial_settings, dev_origin.as_deref())
+    };
+    #[cfg(not(target_os = "linux"))]
+    let initial_script = Some(render_bridge_script(initial_origin.as_deref()));
+    #[cfg(target_os = "linux")]
+    let initial_script: Option<String> = None;
+    #[cfg(not(target_os = "linux"))]
+    {
+        let rebuild_shared = shared.clone();
+        let rebuild_shell = shell.clone();
+        let rebuild_profile = profile.clone();
+        let rebuild_settings = settings.clone();
+        let rebuild_app = app.handle().clone();
+        let rebuild_webview_dir = webview_data_dir.clone();
+        let rebuild_dev_url = dev_url.clone();
+        shared.set_bridge_rebuilder(Arc::new(move |origin: Option<&str>| {
+            window::rebuild_main_window(
+                &rebuild_app,
+                &rebuild_shared,
+                &rebuild_shell,
+                &rebuild_profile,
+                &rebuild_settings,
+                rebuild_webview_dir.clone(),
+                rebuild_dev_url.clone(),
+                origin,
+            )
+            .is_some()
+        }));
+    }
     let window = window::create_main_window(
-        app,
+        app.handle(),
         &shared,
         &initial_settings,
         webview_data_dir,
         dev_url.clone(),
-        profile.product_name.clone(),
+        &profile,
+        initial_script.as_deref(),
     )?;
+    #[cfg(not(target_os = "linux"))]
+    shared.mark_bridge_installed(initial_origin.as_deref());
     background::apply_start_hidden(&window, background_requested);
     window_state::attach(&window, settings.clone());
     window::initialize_webview(&window, &shared, &shell, &profile);
@@ -214,9 +256,9 @@ fn setup(app: &mut tauri::App, argv: Vec<String>) -> Result<(), Box<dyn std::err
                 let context = GuardContext {
                     server_origin: Some(origin),
                     login_origin: None,
-                    app_origin: APP_ORIGIN.to_string(),
+                    app_origin: app_origin().to_string(),
                 };
-                shared.set_local_contents(false);
+                shared.set_local_contents(is_app_origin_url(url.as_str(), app_origin()));
                 shared.set_guard_context(&context);
             }
         }

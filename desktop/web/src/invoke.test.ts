@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createInvokeApi, requireInvokeApi } from "./invoke.js";
+import { createInvokeApi, requireInvokeApi, windowOrigin } from "./invoke.js";
 import type { TauriInternals } from "./invoke.js";
 
 function baseInternals(overrides: Partial<TauriInternals> = {}): TauriInternals {
@@ -120,5 +120,26 @@ describe("createInvokeApi", () => {
 
     it("requireInvokeApi throws when Tauri internals are absent", () => {
         expect(() => requireInvokeApi({})).toThrow("Tauri internals are not available");
+    });
+});
+
+describe("windowOrigin", () => {
+    it("reads both local origins and look-alike origins verbatim", () => {
+        expect(windowOrigin({ location: { origin: "tauri://localhost" } })).toBe(
+            "tauri://localhost",
+        );
+        expect(windowOrigin({ location: { origin: "http://tauri.localhost" } })).toBe(
+            "http://tauri.localhost",
+        );
+        expect(windowOrigin({ location: { origin: "http://tauri.localhost.evil.test" } })).toBe(
+            "http://tauri.localhost.evil.test",
+        );
+    });
+
+    it("returns null when the location origin is absent or not a string", () => {
+        expect(windowOrigin({})).toBeNull();
+        expect(windowOrigin({ location: {} })).toBeNull();
+        expect(windowOrigin({ location: { origin: "" } })).toBeNull();
+        expect(windowOrigin({ location: { origin: 42 } })).toBeNull();
     });
 });

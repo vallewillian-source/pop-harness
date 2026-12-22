@@ -1,3 +1,5 @@
+use serde::Deserialize;
+use std::sync::LazyLock;
 use url::Url;
 
 pub const ALLOWED_PERMISSIONS: [&str; 4] = [
@@ -6,6 +8,73 @@ pub const ALLOWED_PERMISSIONS: [&str; 4] = [
     "clipboard-read",
     "fullscreen",
 ];
+
+pub const APP_ORIGIN_GLOBAL: &str = "__POPH_APP_ORIGIN__";
+pub const SERVER_ORIGIN_GLOBAL: &str = "__POPH_SERVER_ORIGIN__";
+pub const REPORT_PAGE_READY_GLOBAL: &str = "__POPH_REPORT_PAGE_READY__";
+pub const REMOTE_LOAD_ERROR_CODE: i32 = -105;
+
+#[derive(Deserialize)]
+struct LocalOriginsFile {
+    tauri: String,
+    windows: String,
+}
+
+static LOCAL_ORIGINS: LazyLock<LocalOriginsFile> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../local-origins.json"))
+        .expect("local origins file is valid JSON")
+});
+
+pub fn tauri_local_origin() -> &'static str {
+    LOCAL_ORIGINS.tauri.as_str()
+}
+
+pub fn windows_local_origin() -> &'static str {
+    LOCAL_ORIGINS.windows.as_str()
+}
+
+#[cfg(target_os = "windows")]
+pub fn local_app_origin() -> &'static str {
+    windows_local_origin()
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn local_app_origin() -> &'static str {
+    tauri_local_origin()
+}
+
+pub fn is_local_app_origin(origin: &str) -> bool {
+    origin == tauri_local_origin() || origin == windows_local_origin()
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BridgeScriptConfig {
+    pub app_origin: String,
+    pub server_origin: Option<String>,
+    pub report_page_ready: bool,
+}
+
+pub fn render_bridge_init_script(config: &BridgeScriptConfig, bundle: &str) -> String {
+    let app_origin =
+        serde_json::to_string(&config.app_origin).unwrap_or_else(|_| "null".to_string());
+    let server_origin =
+        serde_json::to_string(&config.server_origin).unwrap_or_else(|_| "null".to_string());
+    let report_page_ready = if config.report_page_ready {
+        "true"
+    } else {
+        "false"
+    };
+    format!(
+        "window.{APP_ORIGIN_GLOBAL}={app_origin};\nwindow.{SERVER_ORIGIN_GLOBAL}={server_origin};\nwindow.{REPORT_PAGE_READY_GLOBAL}={report_page_ready};\n{bundle}"
+    )
+}
+
+pub fn bridge_script_update_needed(installed: Option<Option<&str>>, next: Option<&str>) -> bool {
+    match installed {
+        None => true,
+        Some(last) => last != next,
+    }
+}
 
 const EXTERNAL_SCHEMES: [&str; 4] = ["http", "https", "mailto", "tel"];
 
@@ -143,7 +212,7 @@ fn is_app_scheme(scheme: &str) -> bool {
 }
 
 fn app_style_origin(parsed: &Url) -> Option<String> {
-    if !is_app_scheme(parsed.scheme()) || has_credentials(parsed) {
+    if !is_app_scheme(parsed.scheme()) || has_credentials(parsed) || parsed.port().is_some() {
         return None;
     }
     let host = parsed.host_str()?;
@@ -154,6 +223,12 @@ fn app_style_origin(parsed: &Url) -> Option<String> {
 }
 
 fn matches_app_origin(parsed: &Url, app_origin: &str) -> bool {
+    if is_http_or_https(parsed) {
+        if has_credentials(parsed) {
+            return false;
+        }
+        return parsed.origin().ascii_serialization() == app_origin;
+    }
     match app_style_origin(parsed) {
         Some(origin) => origin == app_origin,
         None => false,
@@ -179,12 +254,17 @@ pub fn decide_navigation(
         };
     };
     let scheme = parsed.scheme().to_string();
-    if is_app_scheme(&scheme) {
-        if policy.allow_app_origin && matches_app_origin(&parsed, &context.app_origin) {
+    if matches_app_origin(&parsed, &context.app_origin) {
+        if policy.allow_app_origin {
             return NavigationDecision::Allow {
                 reason: "app_origin",
             };
         }
+        return NavigationDecision::Deny {
+            reason: "app_origin_disallowed".to_string(),
+        };
+    }
+    if is_app_scheme(&scheme) {
         return NavigationDecision::Deny {
             reason: if policy.allow_app_origin {
                 "foreign_app_origin".to_string()

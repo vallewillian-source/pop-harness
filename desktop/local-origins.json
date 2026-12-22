@@ -1,0 +1,4 @@
+{
+    "tauri": "tauri://localhost",
+    "windows": "http://tauri.localhost"
+}

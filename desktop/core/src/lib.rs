@@ -10,6 +10,7 @@ pub mod product;
 pub mod settings;
 pub mod shell;
 pub mod url;
+pub mod user_agent;
 
 pub fn scaffold_marker() -> u32 {
     42
