@@ -4,14 +4,55 @@ jest.mock("@console/platform", () =>
 
 import "../../../ui/testMocks";
 import type { ReactElement } from "react";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
+import { clearAgentAvatarCache } from "@console/api/agentAvatars";
+import { clearAvatarCache } from "@console/api/avatars";
+import { setToken } from "@console/api/client";
 import type { ConversationAbilities } from "@console/components/inbox/conversationData";
 import { I18nProvider, setLocale } from "../../../i18n";
-import { ThemeProvider } from "../../../theme";
+import { ThemeProvider, darkTokens } from "../../../theme";
 import {
     ConversationControlStrip,
     type ConversationControlStripProps,
 } from "./ConversationControlStrip";
+
+const createObjectURL = jest.fn();
+const revokeObjectURL = jest.fn();
+let objectUrlSequence = 0;
+
+type AvatarResponse = {
+    status: number;
+    bytes?: string;
+};
+
+function stubAvatarFetch(
+    respond: (url: string) => AvatarResponse = () => ({ status: 200, bytes: "image-bytes" }),
+) {
+    const calls: string[] = [];
+    const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
+        const url =
+            typeof input === "string"
+                ? input
+                : input instanceof URL
+                  ? input.toString()
+                  : input.url;
+        calls.push(url);
+        const result = respond(url);
+        return {
+            status: result.status,
+            ok: result.status >= 200 && result.status < 300,
+            headers: new Headers({
+                "content-type": "image/png",
+                "cache-control": "private, max-age=60",
+            }),
+            blob: async () => new Blob([result.bytes ?? ""]),
+            text: async () => result.bytes ?? "",
+        } as unknown as Response;
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    return { calls, fetchMock };
+}
 
 const WRITER: ConversationAbilities = {
     canReply: true,
@@ -35,7 +76,7 @@ const VIEWER: ConversationAbilities = {
     canMarkRead: true,
 };
 
-function renderStrip(overrides: Partial<ConversationControlStripProps> = {}): ReactElement {
+function stripElement(overrides: Partial<ConversationControlStripProps> = {}): ReactElement {
     const props: ConversationControlStripProps = {
         owner: "human",
         agentName: "Bia",
@@ -45,6 +86,7 @@ function renderStrip(overrides: Partial<ConversationControlStripProps> = {}): Re
         busy: false,
         onTakeover: jest.fn(),
         onHandback: jest.fn(),
+        orgId: "org_1",
         agentId: "agent_1",
         ...overrides,
     };
@@ -57,8 +99,35 @@ function renderStrip(overrides: Partial<ConversationControlStripProps> = {}): Re
     );
 }
 
+function renderStrip(overrides: Partial<ConversationControlStripProps> = {}): ReactElement {
+    return stripElement(overrides);
+}
+
 beforeEach(() => {
     setLocale("en-US");
+    objectUrlSequence = 0;
+    createObjectURL.mockReset();
+    createObjectURL.mockImplementation(() => `blob:avatar-${++objectUrlSequence}`);
+    revokeObjectURL.mockReset();
+    Object.defineProperty(URL, "createObjectURL", {
+        configurable: true,
+        writable: true,
+        value: createObjectURL,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+        configurable: true,
+        writable: true,
+        value: revokeObjectURL,
+    });
+    clearAvatarCache();
+    clearAgentAvatarCache();
+    setToken("poph_test_token");
+});
+
+afterEach(() => {
+    clearAvatarCache();
+    clearAgentAvatarCache();
+    setToken(null);
 });
 
 describe("ConversationControlStrip", () => {
@@ -178,5 +247,108 @@ describe("ConversationControlStrip", () => {
         });
         await fireEvent.press(button);
         expect(onTakeover).not.toHaveBeenCalled();
+    });
+});
+
+describe("ConversationControlStrip assistant avatars", () => {
+    it("shows the assistant photo with the chosen ring when the assistant leads the conversation", async () => {
+        const fetchStub = stubAvatarFetch();
+        await render(
+            renderStrip({
+                owner: "ai",
+                agentAvatarVersion: "ver_1",
+                agentAvatarBorderColor: "emerald",
+            }),
+        );
+
+        const image = await screen.findByTestId("conversation-control-avatar-image");
+        expect(image.props.source).toEqual({ uri: "blob:avatar-1" });
+        const avatar = screen.getByTestId("conversation-control-avatar");
+        expect(StyleSheet.flatten(avatar.props.style).borderColor).toBe(
+            darkTokens.pophAgentRingEmerald,
+        );
+        expect(fetchStub.calls).toHaveLength(1);
+        expect(fetchStub.calls[0]).toContain("/admin/v1/orgs/org_1/agents/agent_1/avatar");
+        expect(fetchStub.calls[0]).toContain("v=ver_1");
+    });
+
+    it("keeps initials and a valid fallback ring without a photo or with an unknown ring colour", async () => {
+        const fetchStub = stubAvatarFetch();
+        await render(
+            renderStrip({
+                owner: "queue",
+                agentAvatarVersion: null,
+                agentAvatarBorderColor: "purple",
+            }),
+        );
+
+        const avatar = screen.getByTestId("conversation-control-avatar");
+        const style = StyleSheet.flatten(avatar.props.style);
+        expect(style.borderColor).toBe(darkTokens.pophAgentRingBlue);
+        expect(style.borderColor).toMatch(/^#[0-9a-f]{6}$/i);
+        expect(screen.queryByTestId("conversation-control-avatar-image")).toBeNull();
+        expect(screen.getByText("B")).toBeTruthy();
+        await waitFor(() => expect(fetchStub.calls).toHaveLength(0));
+    });
+
+    it("falls back to initials when the assistant photo request fails", async () => {
+        const fetchStub = stubAvatarFetch(() => ({ status: 500, bytes: "boom" }));
+        await render(
+            renderStrip({
+                owner: "ai",
+                agentAvatarVersion: "ver_1",
+                agentAvatarBorderColor: "rose",
+            }),
+        );
+
+        await waitFor(() => expect(fetchStub.calls).toHaveLength(1));
+        expect(screen.queryByTestId("conversation-control-avatar-image")).toBeNull();
+        expect(screen.getByText("B")).toBeTruthy();
+    });
+
+    it("loads the new assistant photo when the version changes", async () => {
+        const fetchStub = stubAvatarFetch();
+        const view = await render(
+            renderStrip({
+                owner: "ai",
+                agentAvatarVersion: "ver_1",
+                agentAvatarBorderColor: "teal",
+            }),
+        );
+        const first = await screen.findByTestId("conversation-control-avatar-image");
+        expect(first.props.source).toEqual({ uri: "blob:avatar-1" });
+
+        await view.rerender(
+            stripElement({
+                owner: "ai",
+                agentAvatarVersion: "ver_2",
+                agentAvatarBorderColor: "teal",
+            }),
+        );
+        await waitFor(() => {
+            const image = screen.getByTestId("conversation-control-avatar-image");
+            expect(image.props.source).toEqual({ uri: "blob:avatar-2" });
+        });
+        expect(fetchStub.calls).toHaveLength(2);
+        expect(fetchStub.calls[1]).toContain("v=ver_2");
+    });
+
+    it("keeps member initials and does not request the assistant photo when a member owns the conversation", async () => {
+        const fetchStub = stubAvatarFetch();
+        await render(
+            renderStrip({
+                owner: "human",
+                agentAvatarVersion: "ver_1",
+                agentAvatarBorderColor: "teal",
+            }),
+        );
+
+        const avatar = screen.getByTestId("conversation-control-avatar");
+        expect(StyleSheet.flatten(avatar.props.style).borderColor).toBe(
+            darkTokens.popIdentityMembers,
+        );
+        expect(screen.queryByTestId("conversation-control-avatar-image")).toBeNull();
+        expect(screen.getByText("BO")).toBeTruthy();
+        await waitFor(() => expect(fetchStub.calls).toHaveLength(0));
     });
 });

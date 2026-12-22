@@ -1,33 +1,10 @@
 import { View } from "react-native";
 import { useAgentAvatarSource } from "@console/api/agentAvatars";
 import { IconCheck, IconClock } from "../../icons";
-import { radii, spacing, useTheme, type ThemeTokens } from "../../theme";
+import { radii, spacing, useTheme } from "../../theme";
+import { agentRingColor } from "../../theme/agentRing";
 import { AppText, Avatar } from "../../ui";
 import type { OwnerCardInfo } from "./detailsData";
-
-function agentRingColor(tokens: ThemeTokens, borderColor: string | null): string {
-    const key = (borderColor ?? "").trim().toLowerCase();
-    switch (key) {
-        case "cyan":
-            return tokens.pophAgentRingCyan;
-        case "teal":
-            return tokens.pophAgentRingTeal;
-        case "emerald":
-            return tokens.pophAgentRingEmerald;
-        case "amber":
-            return tokens.pophAgentRingAmber;
-        case "orange":
-            return tokens.pophAgentRingOrange;
-        case "rose":
-            return tokens.pophAgentRingRose;
-        case "indigo":
-            return tokens.pophAgentRingIndigo;
-        case "blue":
-            return tokens.pophAgentRingBlue;
-        default:
-            return tokens.pophAgentRingBlue;
-    }
-}
 
 export type DetailsOwnerCardProps = {
     orgId: string;

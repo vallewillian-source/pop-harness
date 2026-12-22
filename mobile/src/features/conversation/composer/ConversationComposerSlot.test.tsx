@@ -36,6 +36,9 @@ jest.mock(
 import "../../../ui/testMocks";
 import { useState } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { clearAgentAvatarCache } from "@console/api/agentAvatars";
+import { clearAvatarCache } from "@console/api/avatars";
+import { setToken } from "@console/api/client";
 import type { ConversationMessage, SentMessage } from "@console/api/conversation";
 import type { InboxConversation } from "@console/api/inbox";
 import {
@@ -147,6 +150,10 @@ function Harness({
     );
 }
 
+const createObjectURL = jest.fn();
+const revokeObjectURL = jest.fn();
+let objectUrlSequence = 0;
+
 function baseServer(): FakeServer {
     return new FakeServer().respond("GET", "/admin/v1/orgs/org_1/departments", {
         status: 200,
@@ -157,10 +164,30 @@ function baseServer(): FakeServer {
 beforeEach(() => {
     setLocale("en-US");
     resetDrafts();
+    objectUrlSequence = 0;
+    createObjectURL.mockReset();
+    createObjectURL.mockImplementation(() => `blob:avatar-${++objectUrlSequence}`);
+    revokeObjectURL.mockReset();
+    Object.defineProperty(URL, "createObjectURL", {
+        configurable: true,
+        writable: true,
+        value: createObjectURL,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+        configurable: true,
+        writable: true,
+        value: revokeObjectURL,
+    });
+    clearAvatarCache();
+    clearAgentAvatarCache();
+    setToken("poph_test_token");
 });
 
 afterEach(() => {
     resetDrafts();
+    clearAvatarCache();
+    clearAgentAvatarCache();
+    setToken(null);
 });
 
 describe("ConversationComposerSlot", () => {
@@ -570,6 +597,30 @@ describe("ConversationComposerSlot", () => {
         expect(screen.getByTestId("conversation-composer-input").props.value).toBe(
             "Draft in progress",
         );
+    });
+
+    it("passes the assistant avatar version and ring to the control strip", async () => {
+        const server = baseServer()
+            .respond("GET", "/avatar", {
+                status: 200,
+                text: "image-bytes",
+                headers: { "content-type": "image/png", "cache-control": "private, max-age=60" },
+            })
+            .install();
+        await render(
+            <Harness
+                initial={conversation({
+                    agent_avatar_version: "ver_1",
+                    agent_avatar_border_color: "emerald",
+                })}
+            />,
+        );
+        await productReady();
+        const image = await screen.findByTestId("conversation-control-avatar-image");
+        expect(image.props.source).toEqual({ uri: "blob:avatar-1" });
+        const calls = server.callsFor("GET", "/agents/agent_1/avatar");
+        expect(calls).toHaveLength(1);
+        expect(calls[0]?.url).toContain("v=ver_1");
     });
 });
 

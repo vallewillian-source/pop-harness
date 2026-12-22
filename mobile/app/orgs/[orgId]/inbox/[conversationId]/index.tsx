@@ -520,6 +520,7 @@ export default function ConversationScreen() {
                 avatarVersions={avatarVersions}
                 agentAvatar={{
                     agentId: conversation.agent_id,
+                    avatarVersion: conversation.agent_avatar_version ?? null,
                     borderColor: conversation.agent_avatar_border_color ?? null,
                 }}
                 streaming={streaming}

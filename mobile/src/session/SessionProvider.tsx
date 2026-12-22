@@ -16,6 +16,8 @@ import {
     whenExpired,
     type Org,
 } from "@console/api/client";
+import { clearAgentAvatarCache } from "@console/api/agentAvatars";
+import { clearAvatarCache } from "@console/api/avatars";
 import {
     canAdmin as levelCanAdmin,
     canWrite as levelCanWrite,
@@ -93,6 +95,11 @@ export type SessionContextValue = {
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
+function clearAvatarCaches(): void {
+    clearAvatarCache();
+    clearAgentAvatarCache();
+}
+
 function tokenScope(token: string, orgs: Org[]): SessionScope {
     if (token.startsWith("pophg_")) return "global";
     if (token.startsWith("poph_")) return "org";
@@ -163,6 +170,7 @@ export function SessionProvider({
             void logoutHumanSession(token);
         }
         setToken(null);
+        clearAvatarCaches();
         sessionRef.current = null;
         setSession(null);
         await storage.clearActiveTenant();
@@ -172,6 +180,7 @@ export function SessionProvider({
     const signOut = useCallback(async () => {
         const token = getToken();
         setToken(null);
+        clearAvatarCaches();
         sessionRef.current = null;
         setSession(null);
         setExpired(false);
@@ -246,6 +255,7 @@ export function SessionProvider({
 
     const adoptHuman = useCallback(async (auth: HumanAuth): Promise<Session> => {
         setToken(auth.access_token);
+        clearAvatarCaches();
         try {
             const orgs = await loadOrgs();
             const next = buildSession(auth, orgs);
@@ -348,6 +358,7 @@ export function SessionProvider({
                     user: live.user,
                 };
                 setToken(switched.access_token);
+                clearAvatarCaches();
                 const next = buildSession(auth, orgs);
                 sessionRef.current = next;
                 setSession(next);
@@ -403,6 +414,7 @@ export function SessionProvider({
             if (!alive.current) return;
             if (sessionRef.current !== null) return;
             if (stored !== null) {
+                clearAvatarCaches();
                 await storage.clearSession();
                 if (alive.current) setExpired(error instanceof ApiError && error.unauthorized);
             }

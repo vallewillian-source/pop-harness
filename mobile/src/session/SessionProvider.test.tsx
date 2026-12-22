@@ -46,7 +46,7 @@ jest.mock(
     { virtual: true },
 );
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Text, TouchableOpacity, View } from "react-native";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import * as SecureStore from "expo-secure-store";
@@ -59,6 +59,13 @@ import {
     setToken,
     whenExpired,
 } from "@console/api/client";
+import {
+    agentAvatarCacheSize,
+    clearAgentAvatarCache,
+    requestAgentAvatarSource,
+    useAgentAvatarSource,
+} from "@console/api/agentAvatars";
+import { avatarCacheSize, clearAvatarCache, requestAvatarSource } from "@console/api/avatars";
 import type { UiConfig } from "@console/ui/config";
 import { UiConfigProvider } from "../core/uiConfig";
 import { OrgSwitchError } from "./orgs";
@@ -212,6 +219,18 @@ function Probe() {
                 <Text>login</Text>
             </TouchableOpacity>
             <TouchableOpacity
+                testID="login-other"
+                onPress={() => run(() => session.signInWithPassword("bia@example.com", "secret"))}
+            >
+                <Text>login-other</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+                testID="refresh"
+                onPress={() => run(() => session.refreshForTab())}
+            >
+                <Text>refresh</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
                 testID="signup"
                 onPress={() =>
                     run(() =>
@@ -256,7 +275,17 @@ function Probe() {
     );
 }
 
-function renderProvider(config: UiConfig = ACCOUNT_CONFIG) {
+function AvatarProbe() {
+    const session = useSession();
+    const url = useAgentAvatarSource(
+        session.activeOrgId ?? "",
+        session.session === null ? "" : "agent_1",
+        session.session === null ? null : "ver_1",
+    );
+    return <Text testID="avatar-probe">{url ?? "none"}</Text>;
+}
+
+function renderProvider(config: UiConfig = ACCOUNT_CONFIG, extra?: ReactNode) {
     const fetcher = jest.fn(async () =>
         new Response(JSON.stringify(config), {
             status: 200,
@@ -267,6 +296,7 @@ function renderProvider(config: UiConfig = ACCOUNT_CONFIG) {
         <UiConfigProvider fetcher={fetcher as unknown as typeof fetch}>
             <SessionProvider>
                 <Probe />
+                {extra}
             </SessionProvider>
         </UiConfigProvider>,
     );
@@ -276,8 +306,37 @@ function stateText(): string {
     return String(screen.getByTestId("state").props.children);
 }
 
+function avatarProbeText(): string {
+    return String(screen.getByTestId("avatar-probe").props.children);
+}
+
+const createObjectURL = jest.fn();
+const revokeObjectURL = jest.fn();
+let objectUrlSequence = 0;
+
+beforeEach(() => {
+    objectUrlSequence = 0;
+    createObjectURL.mockReset();
+    createObjectURL.mockImplementation(() => `blob:avatar-${++objectUrlSequence}`);
+    revokeObjectURL.mockReset();
+    Object.defineProperty(URL, "createObjectURL", {
+        configurable: true,
+        writable: true,
+        value: createObjectURL,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+        configurable: true,
+        writable: true,
+        value: revokeObjectURL,
+    });
+    clearAvatarCache();
+    clearAgentAvatarCache();
+});
+
 afterEach(() => {
     vi.unstubAllGlobals();
+    clearAvatarCache();
+    clearAgentAvatarCache();
     setToken(null);
     setRefreshHandler(null);
     whenExpired(null);
@@ -543,5 +602,397 @@ describe("SessionProvider", () => {
         await waitFor(() => expect(stateText()).toContain("ready|unsupported|fresh|none"));
         expect(server.callsFor("POST", "/v1/auth/refresh")).toHaveLength(0);
         expect(getToken()).toBeNull();
+    });
+
+    function avatarRoute(server: FakeServer): FakeServer {
+        return server.respond("GET", "/avatar", {
+            status: 200,
+            text: "image-bytes",
+            headers: { "content-type": "image/png", "cache-control": "private, max-age=60" },
+        });
+    }
+
+    function accountAuth(token: string, id: string, email: string, name: string) {
+        const base = authFor(token);
+        return {
+            ...base,
+            user: { ...base.user, id, email, display_name: name },
+        };
+    }
+
+    async function seedAvatarCaches(): Promise<void> {
+        const contact = await requestAvatarSource({
+            orgId: "org_1",
+            conversationId: "conv_1",
+            kind: "contact",
+            version: "v1",
+        });
+        const agent = await requestAgentAvatarSource({
+            orgId: "org_1",
+            agentId: "agent_1",
+            version: "v1",
+        });
+        expect(contact?.url).toMatch(/^blob:/);
+        expect(agent?.url).toMatch(/^blob:/);
+        expect(avatarCacheSize()).toBe(1);
+        expect(agentAvatarCacheSize()).toBe(1);
+    }
+
+    function avatarBytesResponse(onBlob?: () => void): Response {
+        return {
+            status: 200,
+            ok: true,
+            headers: new Headers({
+                "content-type": "image/png",
+                "cache-control": "private, max-age=60",
+            }),
+            blob: async () => {
+                onBlob?.();
+                return new Blob(["image-bytes"]);
+            },
+            text: async () => "image-bytes",
+        } as unknown as Response;
+    }
+
+    function requestUrl(input: RequestInfo | URL): string {
+        return typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : input.url;
+    }
+
+    it("clears both avatar caches on sign-out", async () => {
+        const server = avatarRoute(
+            new FakeServer()
+                .respond("POST", "/v1/auth/refresh", {
+                    status: 401,
+                    body: { error: "unauthorized" },
+                })
+                .respond("POST", "/v1/auth/login", { status: 200, body: authFor(TOKEN_A) })
+                .respond("GET", "/admin/v1/orgs?limit=200", {
+                    status: 200,
+                    body: { items: [HARNESS_A], next_cursor: null },
+                })
+                .respond("POST", "/v1/auth/logout", { status: 204 }),
+        ).install();
+
+        await renderProvider();
+        await waitFor(() => expect(stateText()).toContain("ready|account|fresh|none"));
+        await fireEvent.press(screen.getByTestId("login"));
+        await waitFor(() => expect(stateText()).toContain(`fresh|${TOKEN_A}:`));
+        await seedAvatarCaches();
+        expect(revokeObjectURL).not.toHaveBeenCalled();
+
+        await fireEvent.press(screen.getByTestId("sign-out"));
+        await waitFor(() => expect(stateText()).toContain("ready|account|fresh|none"));
+        expect(avatarCacheSize()).toBe(0);
+        expect(agentAvatarCacheSize()).toBe(0);
+        expect(revokeObjectURL).toHaveBeenCalledTimes(2);
+        expect(server.callsFor("POST", "/v1/auth/logout")).toHaveLength(1);
+    });
+
+    it("clears both avatar caches when the session expires", async () => {
+        let orgCalls = 0;
+        avatarRoute(
+            new FakeServer()
+                .respond("POST", "/v1/auth/refresh", {
+                    status: 401,
+                    body: { error: "unauthorized" },
+                })
+                .respond("POST", "/v1/auth/login", { status: 200, body: authFor(TOKEN_A) })
+                .respond("GET", "/admin/v1/orgs?limit=200", () => {
+                    orgCalls += 1;
+                    if (orgCalls === 1) {
+                        return { status: 200, body: { items: [HARNESS_A], next_cursor: null } };
+                    }
+                    return { status: 401, body: { error: "unauthorized" } };
+                })
+                .respond("POST", "/v1/auth/logout", { status: 204 }),
+        ).install();
+
+        await renderProvider();
+        await waitFor(() => expect(stateText()).toContain("ready|account|fresh|none"));
+        await fireEvent.press(screen.getByTestId("login"));
+        await waitFor(() => expect(stateText()).toContain(`fresh|${TOKEN_A}:`));
+        await seedAvatarCaches();
+
+        await fireEvent.press(screen.getByTestId("reload"));
+        await waitFor(() => expect(stateText()).toContain("ready|account|expired|none"));
+        expect(avatarCacheSize()).toBe(0);
+        expect(agentAvatarCacheSize()).toBe(0);
+        expect(revokeObjectURL).toHaveBeenCalledTimes(2);
+    });
+
+    it("clears both avatar caches when signing in with another account", async () => {
+        avatarRoute(
+            new FakeServer()
+                .respond("POST", "/v1/auth/refresh", {
+                    status: 401,
+                    body: { error: "unauthorized" },
+                })
+                .respond("POST", "/v1/auth/login", (call) => {
+                    const body = call.body as { email?: string } | undefined;
+                    if (body?.email === "bia@example.com") {
+                        return {
+                            status: 200,
+                            body: accountAuth(TOKEN_A2, "usr_2", "bia@example.com", "Bia"),
+                        };
+                    }
+                    return { status: 200, body: authFor(TOKEN_A) };
+                })
+                .respond("GET", "/admin/v1/orgs?limit=200", {
+                    status: 200,
+                    body: { items: [HARNESS_A], next_cursor: null },
+                })
+                .respond("POST", "/v1/auth/logout", { status: 204 }),
+        ).install();
+
+        await renderProvider();
+        await waitFor(() => expect(stateText()).toContain("ready|account|fresh|none"));
+        await fireEvent.press(screen.getByTestId("login"));
+        await waitFor(() => expect(stateText()).toContain(`fresh|${TOKEN_A}:`));
+        await seedAvatarCaches();
+
+        await fireEvent.press(screen.getByTestId("login-other"));
+        await waitFor(() => expect(stateText()).toContain(`fresh|${TOKEN_A2}:`));
+        expect(avatarCacheSize()).toBe(0);
+        expect(agentAvatarCacheSize()).toBe(0);
+        expect(revokeObjectURL).toHaveBeenCalledTimes(2);
+    });
+
+    it("clears both avatar caches on organization switch", async () => {
+        avatarRoute(
+            new FakeServer()
+                .respond("POST", "/v1/auth/refresh", {
+                    status: 401,
+                    body: { error: "unauthorized" },
+                })
+                .respond("POST", "/v1/auth/login", {
+                    status: 200,
+                    body: authFor(TOKEN_A, BOTH_MEMBERSHIPS),
+                })
+                .respond("POST", "/v1/auth/switch-org", {
+                    status: 200,
+                    body: { access_token: TOKEN_B, token_type: "Bearer", expires_in: 600 },
+                })
+                .respond("GET", "/admin/v1/orgs?limit=200", (call) => ({
+                    status: 200,
+                    body: {
+                        items:
+                            call.headers["authorization"] === `Bearer ${TOKEN_B}`
+                                ? [HARNESS_B]
+                                : [HARNESS_A],
+                        next_cursor: null,
+                    },
+                })),
+        ).install();
+
+        await renderProvider();
+        await waitFor(() => expect(stateText()).toContain("ready|account|fresh|none"));
+        await fireEvent.press(screen.getByTestId("login"));
+        await waitFor(() => expect(stateText()).toContain(`fresh|${TOKEN_A}:`));
+        await seedAvatarCaches();
+
+        await fireEvent.press(screen.getByTestId("switch-b"));
+        await waitFor(() => expect(stateText()).toContain(`fresh|${TOKEN_B}:viewer:read`));
+        expect(avatarCacheSize()).toBe(0);
+        expect(agentAvatarCacheSize()).toBe(0);
+        expect(revokeObjectURL).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps both avatar caches when an organization switch is refused", async () => {
+        avatarRoute(
+            new FakeServer()
+                .respond("POST", "/v1/auth/refresh", {
+                    status: 401,
+                    body: { error: "unauthorized" },
+                })
+                .respond("POST", "/v1/auth/login", {
+                    status: 200,
+                    body: authFor(TOKEN_A, BOTH_MEMBERSHIPS),
+                })
+                .respond("POST", "/v1/auth/switch-org", {
+                    status: 403,
+                    body: { code: "forbidden", message: "not a member" },
+                })
+                .respond("GET", "/admin/v1/orgs?limit=200", {
+                    status: 200,
+                    body: { items: [HARNESS_A], next_cursor: null },
+                }),
+        ).install();
+
+        await renderProvider();
+        await waitFor(() => expect(stateText()).toContain("ready|account|fresh|none"));
+        await fireEvent.press(screen.getByTestId("login"));
+        await waitFor(() => expect(stateText()).toContain(`fresh|${TOKEN_A}:`));
+        await seedAvatarCaches();
+
+        await fireEvent.press(screen.getByTestId("switch-b"));
+        await waitFor(() =>
+            expect(String(screen.getByTestId("error").props.children)).toContain("not-a-member"),
+        );
+        expect(stateText()).toContain(`fresh|${TOKEN_A}:`);
+        expect(avatarCacheSize()).toBe(1);
+        expect(agentAvatarCacheSize()).toBe(1);
+        expect(revokeObjectURL).not.toHaveBeenCalled();
+    });
+
+    it("keeps both avatar caches when the token of the same session is refreshed", async () => {
+        let refreshes = 0;
+        avatarRoute(
+            new FakeServer()
+                .respond("POST", "/v1/auth/refresh", () => {
+                    refreshes += 1;
+                    if (refreshes === 1) {
+                        return { status: 401, body: { error: "unauthorized" } };
+                    }
+                    return { status: 200, body: authFor(TOKEN_A2) };
+                })
+                .respond("POST", "/v1/auth/login", { status: 200, body: authFor(TOKEN_A) })
+                .respond("GET", "/admin/v1/orgs?limit=200", {
+                    status: 200,
+                    body: { items: [HARNESS_A], next_cursor: null },
+                })
+                .respond("POST", "/v1/auth/logout", { status: 204 }),
+        ).install();
+
+        await renderProvider();
+        await waitFor(() => expect(stateText()).toContain("ready|account|fresh|none"));
+        await fireEvent.press(screen.getByTestId("login"));
+        await waitFor(() => expect(stateText()).toContain(`fresh|${TOKEN_A}:`));
+        await seedAvatarCaches();
+
+        await fireEvent.press(screen.getByTestId("refresh"));
+        await waitFor(() => expect(stateText()).toContain(`fresh|${TOKEN_A2}:`));
+        expect(avatarCacheSize()).toBe(1);
+        expect(agentAvatarCacheSize()).toBe(1);
+        expect(revokeObjectURL).not.toHaveBeenCalled();
+    });
+
+    it("discards a delayed avatar response from the previous account after sign-out", async () => {
+        new FakeServer()
+            .respond("POST", "/v1/auth/refresh", {
+                status: 401,
+                body: { error: "unauthorized" },
+            })
+            .respond("POST", "/v1/auth/login", { status: 200, body: authFor(TOKEN_A) })
+            .respond("GET", "/admin/v1/orgs?limit=200", {
+                status: 200,
+                body: { items: [HARNESS_A], next_cursor: null },
+            })
+            .respond("POST", "/v1/auth/logout", { status: 204 })
+            .install();
+        const baseFetch = globalThis.fetch;
+        let pending = 0;
+        const gateState: { resolve: () => void } = { resolve: () => undefined };
+        const gate = new Promise<void>((resolve) => {
+            gateState.resolve = resolve;
+        });
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+                if (requestUrl(input).includes("/avatar")) {
+                    pending += 1;
+                    await gate;
+                    return avatarBytesResponse();
+                }
+                return baseFetch(input as RequestInfo, init);
+            }),
+        );
+
+        await renderProvider();
+        await waitFor(() => expect(stateText()).toContain("ready|account|fresh|none"));
+        await fireEvent.press(screen.getByTestId("login"));
+        await waitFor(() => expect(stateText()).toContain(`fresh|${TOKEN_A}:`));
+
+        const contactPending = requestAvatarSource({
+            orgId: "org_1",
+            conversationId: "conv_1",
+            kind: "contact",
+            version: "v1",
+        });
+        const agentPending = requestAgentAvatarSource({
+            orgId: "org_1",
+            agentId: "agent_1",
+            version: "v1",
+        });
+        await waitFor(() => expect(pending).toBe(2));
+
+        await fireEvent.press(screen.getByTestId("sign-out"));
+        await waitFor(() => expect(stateText()).toContain("ready|account|fresh|none"));
+        expect(avatarCacheSize()).toBe(0);
+        expect(agentAvatarCacheSize()).toBe(0);
+
+        gateState.resolve();
+        await expect(contactPending).resolves.toBeNull();
+        await expect(agentPending).resolves.toBeNull();
+        expect(avatarCacheSize()).toBe(0);
+        expect(agentAvatarCacheSize()).toBe(0);
+        expect(createObjectURL).not.toHaveBeenCalled();
+    });
+
+    it("does not show a delayed assistant photo from the previous account after switching accounts", async () => {
+        new FakeServer()
+            .respond("POST", "/v1/auth/refresh", {
+                status: 401,
+                body: { error: "unauthorized" },
+            })
+            .respond("POST", "/v1/auth/login", (call) => {
+                const body = call.body as { email?: string } | undefined;
+                if (body?.email === "bia@example.com") {
+                    return {
+                        status: 200,
+                        body: accountAuth(TOKEN_A2, "usr_2", "bia@example.com", "Bia"),
+                    };
+                }
+                return { status: 200, body: authFor(TOKEN_A) };
+            })
+            .respond("GET", "/admin/v1/orgs?limit=200", {
+                status: 200,
+                body: { items: [HARNESS_A], next_cursor: null },
+            })
+            .respond("POST", "/v1/auth/logout", { status: 204 })
+            .install();
+        const baseFetch = globalThis.fetch;
+        const resolvers: Array<(response: Response) => void> = [];
+        const urls: string[] = [];
+        let blobsRead = 0;
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+                const url = requestUrl(input);
+                if (url.includes("/avatar")) {
+                    urls.push(url);
+                    return await new Promise<Response>((resolve) => {
+                        resolvers.push(resolve);
+                    });
+                }
+                return baseFetch(input as RequestInfo, init);
+            }),
+        );
+
+        await renderProvider(ACCOUNT_CONFIG, <AvatarProbe />);
+        await waitFor(() => expect(stateText()).toContain("ready|account|fresh|none"));
+        await fireEvent.press(screen.getByTestId("login"));
+        await waitFor(() => expect(stateText()).toContain(`fresh|${TOKEN_A}:`));
+        await waitFor(() => expect(resolvers).toHaveLength(1));
+        expect(avatarProbeText()).toBe("none");
+
+        await fireEvent.press(screen.getByTestId("login-other"));
+        await waitFor(() => expect(stateText()).toContain(`fresh|${TOKEN_A2}:`));
+        await waitFor(() => expect(resolvers).toHaveLength(2));
+
+        resolvers[0]?.(avatarBytesResponse(() => (blobsRead += 1)));
+        await waitFor(() => expect(blobsRead).toBe(1));
+        expect(avatarProbeText()).toBe("none");
+        expect(createObjectURL).not.toHaveBeenCalled();
+        expect(agentAvatarCacheSize()).toBe(0);
+
+        resolvers[1]?.(avatarBytesResponse(() => (blobsRead += 1)));
+        await waitFor(() => expect(avatarProbeText()).toMatch(/^blob:avatar-/));
+        expect(agentAvatarCacheSize()).toBe(1);
+        expect(urls).toHaveLength(2);
+        expect(urls[0]).toContain("/agents/agent_1/avatar");
     });
 });
