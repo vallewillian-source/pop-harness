@@ -271,36 +271,39 @@ describe("ConversationControlStrip", () => {
         }> = [
             {
                 overrides: { owner: "human" },
-                title: "Você assumiu esta conversa",
-                action: "Devolver para IA",
-                badge: "MODO HUMANO",
-                body: "Bia pausado",
+                title: translate("conversation.stripHumanTitle"),
+                action: translate("conversation.stripHumanAction"),
+                badge: translate("conversation.stripHumanBadge"),
+                body: translate("conversation.stripHumanBody", { agent: "Bia" }),
             },
             {
                 overrides: { owner: "ai" },
-                title: "Bia está conduzindo o atendimento",
-                action: "Assumir agora",
-                badge: "IA ATIVA",
-                body: "Assuma a conversa para responder como atendente humano.",
+                title: translate("conversation.stripAiTitle", { agent: "Bia" }),
+                action: translate("conversation.stripAiAction"),
+                badge: translate("conversation.stripAiBadge"),
+                body: translate("conversation.stripAiBody"),
             },
             {
                 overrides: { owner: "queue" },
-                title: "Aguardando atendente no departamento",
-                action: "Assumir atendimento",
-                badge: "NA FILA",
-                body: "Bia transferiu para Sales",
+                title: translate("conversation.stripQueuedTitle"),
+                action: translate("conversation.stripQueuedAction"),
+                badge: translate("conversation.stripQueuedBadge"),
+                body: translate("conversation.stripQueuedBody", {
+                    agent: "Bia",
+                    department: "Sales",
+                }),
             },
             {
                 overrides: { owner: "closed" },
-                title: "Conversa encerrada",
+                title: translate("conversation.conversationClosed"),
                 action: null,
-                badge: "ENCERRADA",
+                badge: translate("inbox.ownerClosedTag"),
             },
             {
                 overrides: { owner: "ai", agentId: null, agentName: "" },
-                title: "Sem assistente",
-                action: "Assumir agora",
-                badge: "SEM DONO",
+                title: translate("inbox.noAssistant"),
+                action: translate("conversation.stripAiAction"),
+                badge: translate("inbox.ownerUnassigned"),
             },
             {
                 overrides: {
@@ -309,8 +312,8 @@ describe("ConversationControlStrip", () => {
                     agentName: "",
                     memberLabel: translate("inbox.memberWhatsapp", { name: "Alice Prado" }),
                 },
-                title: "WhatsApp de Alice Prado",
-                action: "Assumir agora",
+                title: translate("inbox.memberWhatsapp", { name: "Alice Prado" }),
+                action: translate("conversation.stripAiAction"),
             },
             {
                 overrides: {
@@ -319,7 +322,7 @@ describe("ConversationControlStrip", () => {
                     agentName: "",
                     memberLabel: translate("inbox.memberWhatsapp", { name: "Alice Prado" }),
                 },
-                title: "WhatsApp de Alice Prado",
+                title: translate("inbox.memberWhatsapp", { name: "Alice Prado" }),
                 action: null,
             },
         ];
@@ -378,7 +381,7 @@ describe("ConversationControlStrip", () => {
         expect(controlStripHeight(1.3)).toBe(47);
         expect(controlStripHeight(1.5)).toBe(52);
         expect(controlStripHeight(3)).toBe(52);
-        expect(controlStripHeight(Number.NaN)).toBe(36);
+        expect(controlStripHeight(Number.POSITIVE_INFINITY)).toBe(36);
     });
 
     it("gives the text and action full-height targets of at least 44 px", async () => {

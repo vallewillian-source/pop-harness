@@ -780,7 +780,7 @@ describe("DetailsScreen", () => {
         await view.unmount();
     });
 
-    it("shows the Ask POP Bot row first and opens a bot thread with the conversation context", async () => {
+    it("shows the ask-bot row first and opens a bot thread with the conversation context", async () => {
         installServer();
         const view = await render(element());
         await waitFor(() => expect(screen.getByTestId("details-owner-title")).toBeTruthy());
@@ -794,7 +794,11 @@ describe("DetailsScreen", () => {
             translate("bot.askPopBot", { bot: translate("assistant.headerTitle") }),
         );
         expect(ask.props.accessibilityRole).toBe("button");
-        expect(screen.getByText("Ask POP Bot")).toBeTruthy();
+        expect(
+            screen.getByText(
+                translate("bot.askPopBot", { bot: translate("assistant.headerTitle") }),
+            ),
+        ).toBeTruthy();
         await fireEvent.press(ask);
         await waitFor(() => expect(mockCreateThread).toHaveBeenCalledWith("org_1"));
         await waitFor(() =>
@@ -803,7 +807,7 @@ describe("DetailsScreen", () => {
         await view.unmount();
     });
 
-    it("shows an error when the POP Bot thread cannot be created", async () => {
+    it("shows an error when the bot thread cannot be created", async () => {
         installServer();
         mockCreateThread.mockRejectedValueOnce(new Error("offline"));
         const view = await render(element());

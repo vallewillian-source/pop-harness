@@ -556,7 +556,7 @@ test("[DET-06] details technical section stays collapsed, copies the id and show
     });
 });
 
-test("[DET-07] asks the POP Bot from the first row in details with the conversation context", async ({
+test("[DET-07] asks the bot from the first row in details with the conversation context", async ({
     page,
     harness,
     api,
