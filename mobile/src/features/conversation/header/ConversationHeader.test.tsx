@@ -4,9 +4,6 @@ jest.mock("@console/platform", () =>
 jest.mock("expo-router", () => ({
     useRouter: () => ({ push: jest.fn() }),
 }));
-jest.mock("../../../session", () => ({
-    useSession: () => ({ level: "write" }),
-}));
 
 import "../../../ui/testMocks";
 import type { ReactElement } from "react";
@@ -15,7 +12,8 @@ import { Dimensions } from "react-native";
 import type { InboxConversation } from "@console/api/inbox";
 import { I18nProvider, setLocale, translate } from "../../../i18n";
 import { installKeyboardMock } from "../../../ui/testMocks";
-import { ThemeProvider } from "../../../theme";
+import { flattenedStyle, positiveBorderWidths } from "../../../ui/testStyles";
+import { darkTokens, ThemeProvider } from "../../../theme";
 import { ConversationHeader } from "./ConversationHeader";
 import { ownerStatusKey } from "./conversationLabels";
 
@@ -53,7 +51,7 @@ beforeEach(() => {
 });
 
 describe("ConversationHeader", () => {
-    it("shows the contact name, channel, owner status and actions", async () => {
+    it("shows the contact name, channel, owner status and the details icon without text", async () => {
         const onBack = jest.fn();
         const onOpenDetails = jest.fn();
         await wrap(
@@ -74,11 +72,108 @@ describe("ConversationHeader", () => {
         expect(screen.getByTestId("conversation-details-link").props.accessibilityLabel).toBe(
             "Details",
         );
+        expect(screen.queryByText("Details")).toBeNull();
+        expect(screen.queryByTestId("conversation-ask-bot")).toBeNull();
 
-        await fireEvent.press(screen.getByTestId("conversation-header-back"));
+        const back = screen.getByTestId("conversation-header-back");
+        expect(back.props.accessibilityLabel).toBe(translate("conversation.backToInbox"));
+        expect(flattenedStyle(back.props.style).width).toBe(44);
+        expect(flattenedStyle(back.props.style).height).toBe(44);
+        const details = screen.getByTestId("conversation-details-link");
+        expect(flattenedStyle(details.props.style).width).toBe(44);
+        expect(flattenedStyle(details.props.style).height).toBe(44);
+
+        await fireEvent.press(back);
         expect(onBack).toHaveBeenCalledTimes(1);
-        await fireEvent.press(screen.getByTestId("conversation-details-link"));
+        await fireEvent.press(details);
         expect(onOpenDetails).toHaveBeenCalledTimes(1);
+    });
+
+    it("uses the compact header layout, titleSm and channel before status", async () => {
+        await wrap(
+            <ConversationHeader
+                orgId="org_1"
+                conversation={conversation()}
+                channelLabel="WhatsApp"
+                owner="human"
+                onBack={jest.fn()}
+                onOpenDetails={jest.fn()}
+            />,
+        );
+
+        const header = screen.getByTestId("conversation-header");
+        const headerStyle = flattenedStyle(header.props.style);
+        expect(headerStyle.backgroundColor).toBe(darkTokens.popSurfacePanel);
+        expect(headerStyle.minHeight).toBe(56);
+        expect(positiveBorderWidths(header.props.style)).toEqual([]);
+
+        const name = screen.getByTestId("conversation-header-name");
+        expect(name.props.numberOfLines).toBe(1);
+        expect(name.props.ellipsizeMode).toBe("tail");
+        const nameStyle = flattenedStyle(name.props.style);
+        expect(nameStyle.fontSize).toBe(15);
+        expect(nameStyle.lineHeight).toBe(20);
+        expect(nameStyle.fontWeight).toBe("600");
+
+        const avatar = screen.getByTestId("conversation-header-avatar");
+        expect(flattenedStyle(avatar.props.style).width).toBe(36);
+        expect(flattenedStyle(avatar.props.style).height).toBe(36);
+
+        const channel = screen.getByTestId("conversation-header-channel");
+        const status = screen.getByTestId("conversation-header-status");
+        expect(flattenedStyle(channel.props.style).flexShrink).toBe(1);
+        expect(flattenedStyle(status.props.style).flexShrink).toBe(0);
+        expect(flattenedStyle(channel.props.style).lineHeight).toBe(16);
+        expect(flattenedStyle(status.props.style).lineHeight).toBe(16);
+        expect(flattenedStyle(screen.getByTestId("conversation-header-meta").props.style).flexWrap).toBeUndefined();
+        const tree = JSON.stringify(screen.toJSON());
+        expect(tree.indexOf("conversation-header-channel")).toBeLessThan(
+            tree.indexOf("conversation-header-status"),
+        );
+    });
+
+    it("keeps an 80-character name on one line with the whole status in a 320px header", async () => {
+        const original = Dimensions.get("window");
+        await act(async () => {
+            Dimensions.set({
+                window: { ...original, width: 320, height: 640 },
+                screen: { ...original, width: 320, height: 640 },
+            });
+        });
+        try {
+            const longName = "A".repeat(80);
+            await wrap(
+                <ConversationHeader
+                    orgId="org_1"
+                    conversation={conversation({ client_name: longName })}
+                    channelLabel={translate("inbox.channelWhatsapp")}
+                    owner="human"
+                    onBack={jest.fn()}
+                    onOpenDetails={jest.fn()}
+                />,
+            );
+            const name = screen.getByTestId("conversation-header-name");
+            expect(name.props.children).toBe(longName);
+            expect(name.props.numberOfLines).toBe(1);
+            expect(screen.getByTestId("conversation-header-status").props.children).toBe(
+                "In service",
+            );
+            expect(screen.getByTestId("conversation-header-channel").props.children).toBe(
+                "WhatsApp",
+            );
+            expect(
+                flattenedStyle(screen.getByTestId("conversation-header-channel").props.style)
+                    .flexShrink,
+            ).toBe(1);
+            expect(
+                flattenedStyle(screen.getByTestId("conversation-header-status").props.style)
+                    .flexShrink,
+            ).toBe(0);
+        } finally {
+            await act(async () => {
+                Dimensions.set({ window: original, screen: original });
+            });
+        }
     });
 
     it("maps every owner state to its status label", async () => {
@@ -126,28 +221,14 @@ describe("ConversationHeader", () => {
         );
     });
 
-    it("shows the ask assistant action in the assistant slot", async () => {
-        await wrap(
-            <ConversationHeader
-                orgId="org_1"
-                conversation={conversation()}
-                channelLabel="WhatsApp"
-                owner="ai"
-                onBack={jest.fn()}
-                onOpenDetails={jest.fn()}
-            />,
-        );
-        const ask = screen.getByTestId("conversation-ask-bot");
-        expect(ask.props.accessibilityLabel).toBe(
-            translate("bot.askPopBot", { bot: translate("assistant.headerTitle") }),
-        );
-    });
-
-    it("hides on a compact keyboard layout and returns when the keyboard closes", async () => {
+    it("keeps the header visible with the keyboard open on a compact layout", async () => {
         const keyboard = installKeyboardMock();
         const original = Dimensions.get("window");
         await act(async () => {
-            Dimensions.set({ window: { ...original, width: 360, height: 640 }, screen: { ...original, width: 360, height: 640 } });
+            Dimensions.set({
+                window: { ...original, width: 360, height: 640 },
+                screen: { ...original, width: 360, height: 640 },
+            });
         });
         try {
             await wrap(
@@ -162,7 +243,10 @@ describe("ConversationHeader", () => {
             );
             expect(screen.getByTestId("conversation-header")).toBeTruthy();
             await act(async () => keyboard.emit("keyboardWillShow", 275));
-            expect(screen.queryByTestId("conversation-header")).toBeNull();
+            expect(screen.getByTestId("conversation-header")).toBeTruthy();
+            expect(screen.getByTestId("conversation-header-name").props.children).toBe(
+                "Ana Paula",
+            );
             await act(async () => keyboard.emit("keyboardWillShow", 0));
             expect(screen.getByTestId("conversation-header")).toBeTruthy();
         } finally {
@@ -171,5 +255,23 @@ describe("ConversationHeader", () => {
                 Dimensions.set({ window: original, screen: original });
             });
         }
+    });
+
+    it("uses the Portuguese accessible label for details", async () => {
+        setLocale("pt-BR");
+        await wrap(
+            <ConversationHeader
+                orgId="org_1"
+                conversation={conversation()}
+                channelLabel={translate("inbox.channelWhatsapp")}
+                owner="ai"
+                onBack={jest.fn()}
+                onOpenDetails={jest.fn()}
+            />,
+        );
+        expect(screen.getByTestId("conversation-details-link").props.accessibilityLabel).toBe(
+            "Detalhes",
+        );
+        expect(screen.queryByText("Detalhes")).toBeNull();
     });
 });

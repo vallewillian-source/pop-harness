@@ -35,8 +35,9 @@ jest.mock(
 
 import "../../../markdown/testEsm";
 import "../../../ui/testMocks";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { StyleSheet } from "react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { Dimensions, StyleSheet } from "react-native";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { clearAgentAvatarCache } from "@console/api/agentAvatars";
 import { clearAvatarCache } from "@console/api/avatars";
 import type { OrgEvent } from "@console/api/events";
@@ -47,7 +48,9 @@ import { FakeServer } from "@console/testing/server";
 import { vi } from "vitest";
 import { I18nProvider, setLocale } from "../../../i18n";
 import { ThemeProvider, darkTokens } from "../../../theme";
-import ConversationScreen, { ComposerSlot } from "../../../../app/orgs/[orgId]/inbox/[conversationId]/index";
+import { installKeyboardMock } from "../../../ui/testMocks";
+import { flattenedStyle } from "../../../ui/testStyles";
+import ConversationScreen from "../../../../app/orgs/[orgId]/inbox/[conversationId]/index";
 import ConversationDetailsRoute from "../../../../app/orgs/[orgId]/inbox/[conversationId]/details";
 
 jest.mock("../../details", () => {
@@ -423,6 +426,10 @@ describe("ConversationScreen", () => {
         );
         expect(screen.getByText("You do not have access to this department")).toBeTruthy();
         expect(screen.getByTestId("conversation-error-action")).toBeTruthy();
+        expect(screen.getByTestId("conversation-error-back")).toBeTruthy();
+        expect(screen.getByTestId("conversation-error-back").props.accessibilityLabel).toBe(
+            "Back to conversations",
+        );
         await view.unmount();
     });
 
@@ -458,6 +465,8 @@ describe("ConversationScreen", () => {
                 screen.getByTestId("conversation-message-avatar-msg_agent").props.style,
             ).borderColor,
         ).toBe(darkTokens.pophAgentRingEmerald);
+        await fireEvent.press(screen.getByTestId("conversation-control-open"));
+        await screen.findByTestId("conversation-control-sheet");
         const strip = await screen.findByTestId("conversation-control-avatar-image");
         expect(strip.props.source).toEqual({ uri: "blob:avatar-1" });
         expect(server.callsFor("GET", "/agents/agent_1/avatar")).toHaveLength(1);
@@ -510,29 +519,6 @@ describe("ConversationScreen", () => {
                 .some((call) => call.url.includes("v=ver_2")),
         ).toBe(true);
         await view.unmount();
-    });
-
-    it("exposes the ComposerSlot export point for the composer task", () => {
-        const slot = ComposerSlot({
-            orgId: "org_1",
-            conversationId: "conv_1",
-            conversation: conversation(),
-            actorName: "B Operator",
-            abilities: {
-                canReply: true,
-                canTakeover: true,
-                canHandback: false,
-                canAssignSelf: true,
-                canAssignOthers: false,
-                canClose: true,
-                canReopen: true,
-                canMarkRead: true,
-            },
-            onConversationChange: jest.fn(),
-            onMessageSent: jest.fn(),
-            onRefresh: jest.fn(),
-        });
-        expect(slot).not.toBeNull();
     });
 
     it("opens details and goes back inside Interno from the internal line route", async () => {
@@ -600,7 +586,8 @@ describe("ConversationScreen", () => {
         await view.unmount();
     });
 
-    it("does not redirect a personal conversation already inside Interno", async () => {
+    it("does not redirect a personal conversation already inside Interno and returns to Interno", async () => {
+        setLocale("pt-BR");
         mockPathname.current = "/orgs/org_1/internal/line/conv_1";
         currentConversation = conversation({
             agent_id: null,
@@ -614,7 +601,18 @@ describe("ConversationScreen", () => {
                 "Ana Paula",
             ),
         );
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-control-title").props.children).toBe(
+                "WhatsApp de alice",
+            ),
+        );
+        expect(screen.queryByTestId("conversation-control-handback")).toBeNull();
         expect(mockReplace).not.toHaveBeenCalled();
+        await fireEvent.press(screen.getByTestId("conversation-header-back"));
+        expect(mockBack).toHaveBeenCalledTimes(1);
+        mockCanGoBack.current = false;
+        await fireEvent.press(screen.getByTestId("conversation-header-back"));
+        expect(mockReplace).toHaveBeenCalledWith("/orgs/org_1/internal");
         await view.unmount();
     });
 
@@ -653,6 +651,102 @@ describe("ConversationScreen", () => {
         mockCanGoBack.current = false;
         await fireEvent.press(screen.getByTestId("details-screen-back"));
         expect(mockReplace).toHaveBeenCalledWith("/orgs/org_1/internal/line/conv_1");
+        await view.unmount();
+    });
+
+    it("shows the header with a back arrow and a 36 px control skeleton while loading", async () => {
+        const server = installServer();
+        const baseFetch = globalThis.fetch;
+        let release: (() => void) | null = null;
+        globalThis.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+            const url =
+                typeof input === "string"
+                    ? input
+                    : input instanceof URL
+                      ? input.toString()
+                      : input.url;
+            const method = (init?.method ?? "GET").toUpperCase();
+            if (method === "GET" && url.endsWith("/conversations/conv_1")) {
+                await new Promise<void>((resolve) => {
+                    release = resolve;
+                });
+            }
+            return baseFetch(input, init);
+        }) as unknown as typeof fetch;
+        const view = await render(element());
+        expect(screen.getByTestId("conversation-screen-loading")).toBeTruthy();
+        expect(screen.getByTestId("conversation-header")).toBeTruthy();
+        expect(screen.getByTestId("conversation-header-back")).toBeTruthy();
+        expect(
+            flattenedStyle(screen.getByTestId("conversation-control-skeleton").props.style)
+                .height,
+        ).toBe(36);
+        expect(screen.queryByTestId("conversation-control-strip")).toBeNull();
+        await waitFor(() => expect(release).not.toBeNull());
+        await act(async () => {
+            release?.();
+        });
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-header-name").props.children).toBe(
+                "Ana Paula",
+            ),
+        );
+        expect(server.callsFor("GET", "/conversations/conv_1").length).toBeGreaterThanOrEqual(1);
+        await view.unmount();
+    });
+
+    it("keeps the header and message field visible and hides the strip when the keyboard leaves 400 px", async () => {
+        const keyboard = installKeyboardMock();
+        const originalWindow = Dimensions.get("window");
+        const originalScreen = Dimensions.get("screen");
+        await act(async () => {
+            Dimensions.set({
+                window: { ...originalWindow, width: 390, height: 844 },
+                screen: { ...originalScreen, width: 390, height: 844 },
+            });
+        });
+        try {
+            installServer();
+            const view = await render(element());
+            await waitFor(() =>
+                expect(screen.getByText("First customer message")).toBeTruthy(),
+            );
+            expect(screen.getByTestId("conversation-control-strip")).toBeTruthy();
+            await act(async () => keyboard.emit("keyboardWillShow", 444));
+            expect(screen.getByTestId("conversation-header")).toBeTruthy();
+            expect(screen.getByTestId("conversation-composer-input")).toBeTruthy();
+            expect(screen.getByTestId("conversation-composer-send")).toBeTruthy();
+            expect(screen.queryByTestId("conversation-control-strip")).toBeNull();
+            await act(async () => keyboard.emit("keyboardWillShow", 0));
+            expect(screen.getByTestId("conversation-control-strip")).toBeTruthy();
+            await view.unmount();
+        } finally {
+            keyboard.restore();
+            await act(async () => {
+                Dimensions.set({
+                    window: { ...originalWindow },
+                    screen: { ...originalScreen },
+                });
+            });
+        }
+    });
+
+    it("applies the conversation route bottom safe area below the message bar", async () => {
+        installServer();
+        const view = await render(
+            <SafeAreaInsetsContext.Provider
+                value={{ top: 0, left: 0, right: 0, bottom: 24 }}
+            >
+                {element()}
+            </SafeAreaInsetsContext.Provider>,
+        );
+        await waitFor(() =>
+            expect(screen.getByText("First customer message")).toBeTruthy(),
+        );
+        expect(
+            flattenedStyle(screen.getByTestId("conversation-composer-slot").props.style)
+                .paddingBottom,
+        ).toBe(24);
         await view.unmount();
     });
 });

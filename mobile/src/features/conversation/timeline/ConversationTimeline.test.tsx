@@ -12,6 +12,7 @@ import { clearAvatarCache } from "@console/api/avatars";
 import type { ConversationMessage } from "@console/api/conversation";
 import { I18nProvider, setLocale } from "../../../i18n";
 import { ThemeProvider, darkTokens } from "../../../theme";
+import { flattenedStyle, positiveBorderWidths } from "../../../ui/testStyles";
 import { ConversationTimeline, type ConversationTimelineProps } from "./ConversationTimeline";
 import { buildTimelineRows, dayLabelFor } from "./timelineRows";
 
@@ -327,6 +328,53 @@ describe("ConversationTimeline", () => {
         });
         await fireEvent.press(screen.getByTestId("conversation-load-more"));
         expect(onLoadMore).toHaveBeenCalledTimes(1);
+    });
+
+    it("renders optimistic messages at the end of the conversation with sending and retry states", async () => {
+        const onRetryOptimistic = jest.fn();
+        await renderTimeline({
+            messages: [message({ id: "msg_1", text: "Earlier message" })],
+            optimistic: [
+                { id: "out:1", text: "Pending hello", status: "sending" },
+                { id: "out:2", text: "Failed hello", status: "failed" },
+            ],
+            onRetryOptimistic,
+        });
+        expect(screen.getByText("Earlier message")).toBeTruthy();
+        expect(screen.getByText("Pending hello")).toBeTruthy();
+        expect(screen.getByText("Sending…")).toBeTruthy();
+        expect(screen.getByText("Failed hello")).toBeTruthy();
+        expect(
+            screen.queryByTestId("conversation-composer-retry-out:1"),
+        ).toBeNull();
+        const sendingBubble = screen.getByTestId(
+            "conversation-composer-optimistic-bubble-out:1",
+        );
+        expect(positiveBorderWidths(sendingBubble.props.style)).toEqual([]);
+        expect(flattenedStyle(sendingBubble.props.style).backgroundColor).toBe(
+            darkTokens.popSuccessSoft,
+        );
+        expect(flattenedStyle(sendingBubble.props.style).opacity).toBe(0.72);
+        const failedBubble = screen.getByTestId(
+            "conversation-composer-optimistic-bubble-out:2",
+        );
+        expect(positiveBorderWidths(failedBubble.props.style)).toEqual([]);
+        expect(flattenedStyle(failedBubble.props.style).backgroundColor).toBe(
+            darkTokens.popDangerSoft,
+        );
+        const tree = JSON.stringify(screen.toJSON());
+        expect(tree.indexOf("out:2")).toBeLessThan(tree.indexOf("msg_1"));
+        await fireEvent.press(screen.getByTestId("conversation-composer-retry-out:2"));
+        expect(onRetryOptimistic).toHaveBeenCalledWith("out:2");
+    });
+
+    it("shows optimistic messages when the history is empty", async () => {
+        await renderTimeline({
+            messages: [],
+            optimistic: [{ id: "out:1", text: "Only pending", status: "sending" }],
+        });
+        expect(screen.queryByTestId("conversation-history-empty")).toBeNull();
+        expect(screen.getByText("Only pending")).toBeTruthy();
     });
 
     it("shows reaction pills under their message without reaction controls", async () => {

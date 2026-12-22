@@ -3,8 +3,10 @@ import { FlatList, View } from "react-native";
 import type { MessageAvatarVersions } from "@console/api/avatars";
 import type { ConversationMessage as Message } from "@console/api/conversation";
 import { useI18n } from "../../../i18n";
-import { spacing, useTheme } from "../../../theme";
+import { IconRefresh } from "../../../icons";
+import { radii, spacing, useTheme } from "../../../theme";
 import { AppText, Button, EmptyState, Skeleton } from "../../../ui";
+import type { OptimisticMessage } from "../control";
 import {
     ConversationMessageItem,
     StreamingMessageRow,
@@ -17,7 +19,8 @@ import {
 
 type RenderRow =
     | TimelineRow
-    | { kind: "streaming"; key: string };
+    | { kind: "streaming"; key: string }
+    | { kind: "optimistic"; key: string; item: OptimisticMessage };
 
 export type ConversationTimelineProps = {
     orgId: string;
@@ -41,6 +44,8 @@ export type ConversationTimelineProps = {
     };
     streaming: { agentName: string; tools: string[] } | null;
     names: { client: string; agent: string; actor: string };
+    optimistic?: readonly OptimisticMessage[];
+    onRetryOptimistic?: (id: string) => void;
 };
 
 function DaySeparator({ dayKey, label }: { dayKey: string; label: string }) {
@@ -90,6 +95,65 @@ function UnreadDivider({ count }: { count: number }) {
     );
 }
 
+function OptimisticRow({
+    item,
+    onRetry,
+}: {
+    item: OptimisticMessage;
+    onRetry?: (id: string) => void;
+}) {
+    const { translate } = useI18n();
+    const { tokens } = useTheme();
+    const failed = item.status === "failed";
+    return (
+        <View
+            testID={`conversation-composer-optimistic-${item.id}`}
+            style={{ alignItems: "flex-end" }}
+        >
+            <View
+                testID={`conversation-composer-optimistic-bubble-${item.id}`}
+                style={{
+                    maxWidth: "86%",
+                    paddingVertical: spacing.md,
+                    paddingHorizontal: spacing.lg,
+                    borderRadius: radii.button,
+                    backgroundColor: failed ? tokens.popDangerSoft : tokens.popSuccessSoft,
+                    gap: spacing.xs,
+                    opacity: failed ? 1 : 0.72,
+                }}
+            >
+                <AppText
+                    testID={`conversation-composer-optimistic-text-${item.id}`}
+                    variant="bodyMd"
+                >
+                    {item.text}
+                </AppText>
+                {failed ? (
+                    <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+                        <Button
+                            testID={`conversation-composer-retry-${item.id}`}
+                            variant="secondary"
+                            size="sm"
+                            icon={<IconRefresh size={14} />}
+                            onPress={() => onRetry?.(item.id)}
+                        >
+                            {translate("conversation.retrySend")}
+                        </Button>
+                    </View>
+                ) : (
+                    <AppText
+                        testID={`conversation-composer-optimistic-status-${item.id}`}
+                        variant="bodySm"
+                        tone="muted"
+                    >
+                        {translate("conversation.sendingMessage")}
+                    </AppText>
+                )}
+            </View>
+        </View>
+    );
+}
+
 export function ConversationTimeline({
     orgId,
     conversationId,
@@ -108,6 +172,8 @@ export function ConversationTimeline({
     agentAvatar,
     streaming,
     names,
+    optimistic = [],
+    onRetryOptimistic,
 }: ConversationTimelineProps) {
     const { translate, locale } = useI18n();
 
@@ -120,10 +186,15 @@ export function ConversationTimeline({
             locale,
             translate,
         });
-        const all: RenderRow[] =
-            streaming === null ? rows : [...rows, { kind: "streaming", key: "streaming" }];
-        return [...all].reverse();
-    }, [messages, unreadMarker, unread, viewerId, locale, translate, streaming]);
+        const all: RenderRow[] = [...rows];
+        if (streaming !== null) {
+            all.push({ kind: "streaming", key: "streaming" });
+        }
+        for (const item of optimistic) {
+            all.push({ kind: "optimistic", key: `optimistic-${item.id}`, item });
+        }
+        return all.reverse();
+    }, [messages, unreadMarker, unread, viewerId, locale, translate, streaming, optimistic]);
 
     if (loading && messages.length === 0) {
         return (
@@ -172,7 +243,7 @@ export function ConversationTimeline({
         );
     }
 
-    if (messages.length === 0 && streaming === null) {
+    if (messages.length === 0 && streaming === null && optimistic.length === 0) {
         return (
             <View
                 testID="conversation-history-empty"
@@ -215,6 +286,9 @@ export function ConversationTimeline({
                 }
                 if (item.kind === "system") {
                     return <SystemEventRow message={item.message} locale={locale} />;
+                }
+                if (item.kind === "optimistic") {
+                    return <OptimisticRow item={item.item} onRetry={onRetryOptimistic} />;
                 }
                 if (item.kind === "streaming") {
                     return streaming === null ? null : (

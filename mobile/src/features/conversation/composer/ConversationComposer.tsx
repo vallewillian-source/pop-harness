@@ -1,27 +1,19 @@
 import { View } from "react-native";
 import { useI18n } from "../../../i18n";
-import { IconRefresh, IconSend } from "../../../icons";
-import { radii, spacing, useTheme } from "../../../theme";
-import { AppText, Button, Surface, TextField } from "../../../ui";
+import { spacing, useTheme } from "../../../theme";
+import { AppText, Button, Surface } from "../../../ui";
+import { MessageBar, type MessageBarNotice } from "../../messaging";
 import {
     characterCount,
     composerCanSend,
     composerHint,
-    composerLocked,
     composerPlaceholderKey,
     composerShowCounter,
     composerTooLong,
     composerWhatsappWarning,
     LIMIT_SEND_BYTES,
-    sendButtonVisible,
     sendLabelKey,
 } from "./composerState";
-
-export type OptimisticMessage = {
-    id: string;
-    text: string;
-    status: "sending" | "failed";
-};
 
 export type ConversationComposerProps = {
     draft: string;
@@ -36,68 +28,10 @@ export type ConversationComposerProps = {
     conflict: boolean;
     onReload: () => void;
     channel: string | null;
-    optimistic: readonly OptimisticMessage[];
     onSend: (text: string) => void;
-    onRetry: (id: string) => void;
     reopened: boolean;
     testID?: string;
 };
-
-function OptimisticBubble({
-    item,
-    onRetry,
-}: {
-    item: OptimisticMessage;
-    onRetry: (id: string) => void;
-}) {
-    const { translate } = useI18n();
-    const { tokens } = useTheme();
-    const failed = item.status === "failed";
-    return (
-        <View
-            testID={`conversation-composer-optimistic-${item.id}`}
-            style={{ alignItems: "flex-end" }}
-        >
-            <View
-                testID={`conversation-composer-optimistic-bubble-${item.id}`}
-                style={{
-                    maxWidth: "86%",
-                    paddingVertical: spacing.md,
-                    paddingHorizontal: spacing.lg,
-                    borderRadius: radii.button,
-                    backgroundColor: failed ? tokens.popDangerSoft : tokens.popSuccessSoft,
-                    gap: spacing.xs,
-                    opacity: failed ? 1 : 0.72,
-                }}
-            >
-                <AppText testID={`conversation-composer-optimistic-text-${item.id}`} variant="bodyMd">
-                    {item.text}
-                </AppText>
-                {failed ? (
-                    <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-                        <Button
-                            testID={`conversation-composer-retry-${item.id}`}
-                            variant="secondary"
-                            size="sm"
-                            icon={<IconRefresh size={14} />}
-                            onPress={() => onRetry(item.id)}
-                        >
-                            {translate("conversation.retrySend")}
-                        </Button>
-                    </View>
-                ) : (
-                    <AppText
-                        testID={`conversation-composer-optimistic-status-${item.id}`}
-                        variant="bodySm"
-                        tone="muted"
-                    >
-                        {translate("conversation.sendingMessage")}
-                    </AppText>
-                )}
-            </View>
-        </View>
-    );
-}
 
 export function ConversationComposer({
     draft,
@@ -112,17 +46,15 @@ export function ConversationComposer({
     conflict,
     onReload,
     channel,
-    optimistic,
     onSend,
-    onRetry,
     reopened,
     testID = "conversation-composer",
 }: ConversationComposerProps) {
     const { translate } = useI18n();
     const { tokens } = useTheme();
     const flags = { canReply, closed, reopenOnSend, sending };
-    const locked = composerLocked(flags);
     const canSend = composerCanSend(flags, draft);
+    const sendAvailable = composerCanSend({ ...flags, sending: false }, draft);
     const tooLong = composerTooLong(draft);
     const characters = characterCount(draft);
     const whatsappWarning = composerWhatsappWarning(channel, draft);
@@ -130,26 +62,50 @@ export function ConversationComposer({
     const resolvedHint = translate(hint.key, hint.params);
     const placeholder = translate(composerPlaceholderKey({ closed, reopenOnSend }));
     const sendLabel = translate(sendLabelKey({ reopenOnSend, aiActive }));
-    const showSend = sendButtonVisible({ closed, reopenOnSend });
+    const readOnly = !canReply || (closed && !reopenOnSend);
     const composerLabel = translate("conversation.composerLabel");
 
-    const submit = () => {
-        if (!canSend) return;
-        onSend(draft.trim());
-    };
+    const notices: MessageBarNotice[] = [];
+    if (composerShowCounter(draft)) {
+        notices.push({
+            key: "counter",
+            testID: "conversation-composer-counter",
+            tone: "muted",
+            text: translate("conversation.composerCharacterCount", {
+                count: characters,
+                limit: LIMIT_SEND_BYTES,
+            }),
+        });
+    }
+    if (whatsappWarning) {
+        notices.push({
+            key: "whatsapp-warning",
+            testID: "conversation-composer-whatsapp-warning",
+            tone: "warning",
+            text: translate("conversation.composerWhatsappWarning"),
+        });
+    }
+    if (tooLong) {
+        notices.push({
+            key: "too-long",
+            testID: "conversation-composer-too-long",
+            tone: "danger",
+            text: translate("conversation.composerTooLong"),
+        });
+    }
+    if (reopened) {
+        notices.push({
+            key: "reopened",
+            testID: "conversation-composer-reopened",
+            tone: "success",
+            text: translate("conversation.reopenedAnnouncement"),
+        });
+    }
 
     return (
-        <Surface
+        <View
             testID={`${testID}-form`}
-            tone="panel"
-            rounded="none"
-            style={{
-                borderTopWidth: 1,
-                borderTopColor: tokens.popLine,
-                paddingHorizontal: spacing.xl,
-                paddingVertical: spacing.md,
-                gap: spacing.sm,
-            }}
+            style={{ backgroundColor: tokens.popSurfacePanel }}
         >
             {conflict ? (
                 <Surface
@@ -157,7 +113,7 @@ export function ConversationComposer({
                     tone="warn"
                     rounded="button"
                     padding="md"
-                    style={{ gap: spacing.xs }}
+                    style={{ gap: spacing.xs, marginHorizontal: spacing.md, marginTop: spacing.sm }}
                 >
                     <View role="alert" accessibilityLiveRegion="assertive">
                         <AppText variant="bodySm" tone="warning">
@@ -177,117 +133,27 @@ export function ConversationComposer({
                     </Button>
                 </Surface>
             ) : null}
-
-            {optimistic.length === 0 ? null : (
-                <View
-                    testID="conversation-composer-optimistic"
-                    style={{ gap: spacing.sm }}
-                >
-                    {optimistic.map((item) => (
-                        <OptimisticBubble key={item.id} item={item} onRetry={onRetry} />
-                    ))}
-                </View>
-            )}
-
-            <TextField
+            <MessageBar
                 testID={testID}
                 inputTestID={`${testID}-input`}
-                label={composerLabel}
-                accessibilityLabel={composerLabel}
+                sendTestID={`${testID}-send`}
                 value={draft}
                 onChangeText={onDraftChange}
-                placeholder={placeholder}
-                hint={resolvedHint}
-                disabled={locked}
-                multiline
-                numberOfLines={3}
-                returnKeyType="send"
-                onSubmitEditing={submit}
-            />
-
-            <View
-                style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: spacing.md,
+                onSend={() => {
+                    if (!canSend) return;
+                    onSend(draft.trim());
                 }}
-            >
-                <View style={{ flex: 1, minWidth: 0, gap: spacing.micro }}>
-                    {composerShowCounter(draft) ? (
-                        <AppText
-                            testID="conversation-composer-counter"
-                            variant="bodySm"
-                            tone="muted"
-                            accessibilityLiveRegion="polite"
-                        >
-                            {translate("conversation.composerCharacterCount", {
-                                count: characters,
-                                limit: LIMIT_SEND_BYTES,
-                            })}
-                        </AppText>
-                    ) : null}
-                    {whatsappWarning ? (
-                        <AppText
-                            testID="conversation-composer-whatsapp-warning"
-                            variant="bodySm"
-                            tone="warning"
-                        >
-                            {translate("conversation.composerWhatsappWarning")}
-                        </AppText>
-                    ) : null}
-                </View>
-                {showSend ? (
-                    <Button
-                        testID="conversation-composer-send"
-                        variant="primary"
-                        size="md"
-                        icon={<IconSend size={14} />}
-                        loading={sending}
-                        disabled={!canSend}
-                        accessibilityLabel={sendLabel}
-                        onPress={submit}
-                    >
-                        {sendLabel}
-                    </Button>
-                ) : null}
-            </View>
-
-            {tooLong ? (
-                <View role="alert" accessibilityLiveRegion="assertive">
-                    <AppText
-                        testID="conversation-composer-too-long"
-                        variant="bodySm"
-                        tone="danger"
-                    >
-                        {translate("conversation.composerTooLong")}
-                    </AppText>
-                </View>
-            ) : null}
-
-            {error === null ? null : (
-                <View role="alert" accessibilityLiveRegion="assertive">
-                    <AppText
-                        testID="conversation-composer-error"
-                        variant="bodySm"
-                        tone="danger"
-                    >
-                        {error}
-                    </AppText>
-                </View>
-            )}
-
-            {reopened ? (
-                <AppText
-                    testID="conversation-composer-reopened"
-                    variant="bodySm"
-                    tone="success"
-                    role="status"
-                    accessibilityLiveRegion="polite"
-                >
-                    {translate("conversation.reopenedAnnouncement")}
-                </AppText>
-            ) : null}
-        </Surface>
+                sendLabel={sendLabel}
+                contextLine={resolvedHint}
+                notices={notices}
+                error={error}
+                placeholder={placeholder}
+                label={composerLabel}
+                sending={sending}
+                canSend={sendAvailable}
+                readOnly={readOnly}
+                readOnlyNotice={resolvedHint}
+            />
+        </View>
     );
 }
