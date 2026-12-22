@@ -1016,7 +1016,7 @@ test("[WA-20] phone message on a personal line shows the device bubble and previ
     await expect
         .poll(
             async () => {
-                const record = await world.actions.conversation("m", conversation.id);
+                const record = await operator.api.conversation(conversation.id);
                 const last = record["last_message"] as { origin?: string; text?: string } | null;
                 return last?.origin === "device" && last?.text === phoneText;
             },
@@ -1026,7 +1026,7 @@ test("[WA-20] phone message on a personal line shows the device bubble and previ
     await expect
         .poll(
             async () => {
-                const record = await world.actions.conversation("m", conversation.id);
+                const record = await operator.api.conversation(conversation.id);
                 return record["unread"] ?? 0;
             },
             { timeout: LIVE_TIMEOUT },
