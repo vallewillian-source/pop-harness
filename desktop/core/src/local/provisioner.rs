@@ -564,17 +564,14 @@ fn is_executable_file(path: &str) -> bool {
     let Ok(metadata) = fs::metadata(path) else {
         return false;
     };
-    if !metadata.is_file() {
-        return false;
-    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        metadata.permissions().mode() & 0o111 != 0
+        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
     }
     #[cfg(not(unix))]
     {
-        true
+        metadata.is_file()
     }
 }
 
@@ -724,9 +721,6 @@ fn send_signal(pid: Option<u32>, signal: rustix::process::Signal) {
         let _ = rustix::process::kill_process(pid, signal);
     }
 }
-
-#[cfg(not(unix))]
-fn send_signal(_pid: Option<u32>, _signal: ()) {}
 
 #[cfg(unix)]
 async fn terminate_and_wait(

@@ -202,9 +202,11 @@ fn file_size(path: &Path) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use super::LOG_FILE_MODE;
     use super::{
-        DEFAULT_LOG_MAX_BYTES, DEFAULT_LOG_MAX_FILES, DEFAULT_RECENT_LOG_LINES, LOG_FILE_MODE,
-        REDACTED_VALUE, ServerLog, ServerLogOptions, redact_secrets,
+        DEFAULT_LOG_MAX_BYTES, DEFAULT_LOG_MAX_FILES, DEFAULT_RECENT_LOG_LINES, REDACTED_VALUE,
+        ServerLog, ServerLogOptions, redact_secrets,
     };
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -321,8 +323,8 @@ mod tests {
         assert!(combined.contains("line-05"));
         assert!(combined.contains("line-09"));
         assert!(combined.contains("line-10"));
+        #[cfg(unix)]
         for name in files {
-            #[cfg(unix)]
             assert_eq!(mode_of(&root.path().join(name)), LOG_FILE_MODE);
         }
     }

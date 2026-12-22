@@ -861,12 +861,14 @@ fn write_secrets_file(path: &Path, content: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use super::SECRETS_FILE_MODE;
     use super::{
         CIPHER_KEY_BYTES, DEFAULT_KEYRING_ACCOUNT, DEFAULT_KEYRING_SERVICE, KeyringBackend,
-        MemoryKeyring, SECRETS_FILE_MODE, SECRETS_REDACTED, SecretServiceKeyring, SecretsBackend,
-        SecretsErrorCode, SecretsOptions, SecretsPatch, SecretsRecord, decode_key_material,
-        ensure_secrets, ensure_secrets_with_random, generate_cipher_key, is_valid_cipher_key,
-        load_secrets, redact_secrets, resolve_secrets_backend, save_secrets, update_secrets,
+        MemoryKeyring, SECRETS_REDACTED, SecretServiceKeyring, SecretsBackend, SecretsErrorCode,
+        SecretsOptions, SecretsPatch, SecretsRecord, decode_key_material, ensure_secrets,
+        ensure_secrets_with_random, generate_cipher_key, is_valid_cipher_key, load_secrets,
+        redact_secrets, resolve_secrets_backend, save_secrets, update_secrets,
     };
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD;
