@@ -109,6 +109,22 @@ struct FakeSetup {
 
 impl Drop for FakeSetup {
     fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!("fake setup port: {}", self.port);
+            eprintln!(
+                "fake setup trace:\n{}",
+                fs::read_to_string(&self.trace_path).unwrap_or_default()
+            );
+            eprintln!(
+                "fake setup state:\n{}",
+                fs::read_to_string(&self.state_path).unwrap_or_default()
+            );
+            eprintln!(
+                "fake setup log:\n{}",
+                fs::read_to_string(&self.log_path).unwrap_or_default()
+            );
+            eprintln!("fake setup supervisor: {:?}", self.supervisor.get_state());
+        }
         let _ = fs::remove_dir_all(&self.root);
     }
 }

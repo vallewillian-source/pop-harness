@@ -196,11 +196,31 @@ async fn async_main() {
     }
     let trace_path = env::var("FAKE_SERVE_TRACE").unwrap_or_default();
     trace(&trace_path, "start", Some(json!({"args": args})));
-    let port = env::var("FAKE_SERVE_PORT")
-        .ok()
-        .and_then(|value| value.parse::<u16>().ok())
-        .or_else(|| read_config_port(&args))
-        .unwrap_or(0);
+    let env_port = env::var("FAKE_SERVE_PORT").ok();
+    let parsed_env_port = env_port
+        .as_deref()
+        .and_then(|value| value.parse::<u16>().ok());
+    let config_port = read_config_port(&args);
+    let port = parsed_env_port.or(config_port).unwrap_or(0);
+    trace(
+        &trace_path,
+        "port",
+        Some(json!({
+            "env": env_port,
+            "parsed_env": parsed_env_port,
+            "config": config_port,
+            "chosen": port,
+        })),
+    );
+    let panic_trace_path = trace_path.clone();
+    std::panic::set_hook(Box::new(move |info| {
+        trace(
+            &panic_trace_path,
+            "panic",
+            Some(json!({"message": info.to_string()})),
+        );
+        eprintln!("{info}");
+    }));
     let mode = env::var("FAKE_SERVE_MODE").unwrap_or_else(|_| "normal".to_string());
     if mode == "port-busy" || env::var("FAKE_SERVE_PORT_BUSY").ok().as_deref() == Some("1") {
         trace(&trace_path, "port-busy", None);
@@ -239,6 +259,11 @@ async fn async_main() {
     let listener = match TcpListener::bind(("127.0.0.1", port)).await {
         Ok(listener) => listener,
         Err(error) => {
+            trace(
+                &state.trace_path,
+                "listen-error",
+                Some(json!({"port": port, "message": error.to_string()})),
+            );
             eprintln!("listen error: {error}");
             process::exit(1);
         }
@@ -278,21 +303,30 @@ async fn async_main() {
     ));
     let stdin_state = state.clone();
     std::thread::spawn(move || {
+        trace(&stdin_state.trace_path, "stdin-start", None);
         let stdin = std::io::stdin();
         let mut handle = stdin.lock();
         let mut buffer = [0u8; 64];
         loop {
             match handle.read(&mut buffer) {
                 Ok(0) => {
-                    trace(&stdin_state.trace_path, "stdin-eof", None);
+                    trace(
+                        &stdin_state.trace_path,
+                        "stdin-eof",
+                        Some(json!({"kind": "closed"})),
+                    );
                     if env::var("FAKE_SERVE_IGNORE_STDIN_EOF").ok().as_deref() == Some("1") {
                         return;
                     }
                     shutdown(&stdin_state, 0);
                 }
                 Ok(_) => {}
-                Err(_) => {
-                    trace(&stdin_state.trace_path, "stdin-eof", None);
+                Err(error) => {
+                    trace(
+                        &stdin_state.trace_path,
+                        "stdin-eof",
+                        Some(json!({"kind": "error", "message": error.to_string()})),
+                    );
                     if env::var("FAKE_SERVE_IGNORE_STDIN_EOF").ok().as_deref() == Some("1") {
                         return;
                     }
