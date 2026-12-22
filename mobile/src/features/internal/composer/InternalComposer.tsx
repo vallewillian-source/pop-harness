@@ -1,7 +1,5 @@
-import { View } from "react-native";
 import { useI18n } from "../../../i18n";
-import { spacing } from "../../../theme";
-import { AppText, Button, TextField } from "../../../ui";
+import { MessageBar } from "../../messaging";
 
 export type InternalComposerProps = {
     value: string;
@@ -25,41 +23,27 @@ export function InternalComposer({
     const { translate } = useI18n();
     const canSend = !readOnly && !sending && value.trim() !== "";
     const submit = () => {
-        if (!canSend) return;
-        onSend(value.trim());
+        const clean = value.trim();
+        if (!canSend || clean === "") return;
+        onSend(clean);
     };
     return (
-        <View testID="internal-composer-form" style={{ gap: spacing.sm }}>
-            <TextField
-                testID="internal-composer"
-                label={translate("internal.composerLabel")}
-                value={value}
-                onChangeText={onChange}
-                placeholder={placeholder}
-                disabled={readOnly}
-                disabledReason={readOnly ? translate("internal.readOnly") : undefined}
-                returnKeyType="send"
-                onSubmitEditing={submit}
-                rightSlot={
-                    <Button
-                        testID="internal-send"
-                        variant="primary"
-                        size="sm"
-                        loading={sending}
-                        disabled={!canSend}
-                        onPress={submit}
-                    >
-                        {translate("internal.send")}
-                    </Button>
-                }
-            />
-            {error === null ? null : (
-                <View role="alert" accessibilityLiveRegion="polite">
-                    <AppText testID="internal-composer-error" variant="bodySm" tone="danger">
-                        {error}
-                    </AppText>
-                </View>
-            )}
-        </View>
+        <MessageBar
+            testID="internal-composer"
+            inputTestID="internal-composer-input"
+            sendTestID="internal-send"
+            value={value}
+            onChangeText={onChange}
+            onSend={submit}
+            sendLabel={translate("internal.send")}
+            placeholder={placeholder}
+            label={translate("internal.composerLabel")}
+            sending={sending}
+            canSend={canSend}
+            submitOnEnter
+            error={error}
+            readOnly={readOnly}
+            readOnlyNotice={translate("internal.readOnly")}
+        />
     );
 }

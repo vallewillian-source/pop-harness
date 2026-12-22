@@ -158,6 +158,9 @@ test("[INT-03] new internal conversation: member picker, direct reuse and group 
         timeout: LOAD_TIMEOUT,
     });
     await expect(page.getByTestId("internal-thread-summary")).toContainText("3 participants");
+    await expect(page.getByTestId("internal-thread-mark-read")).toHaveCount(0);
+    const groupHeaderBox = await page.getByTestId("internal-thread-header").boundingBox();
+    expect(groupHeaderBox?.height ?? 999).toBeLessThanOrEqual(56);
     await expect
         .poll(
             async () => {
@@ -223,6 +226,13 @@ test("[INT-04] participants sheet: lists, adds a member and leaves the group wit
     await expect(page.getByTestId("internal-thread-title")).toHaveText(groupTitle, {
         timeout: LOAD_TIMEOUT,
     });
+    await expect(page.getByTestId("internal-thread-mark-read")).toHaveCount(0);
+    await expect(page.getByTestId("internal-thread-participants")).toHaveAttribute(
+        "aria-label",
+        t("internal.participantsButton"),
+    );
+    const threadHeaderBox = await page.getByTestId("internal-thread-header").boundingBox();
+    expect(threadHeaderBox?.height ?? 999).toBeLessThanOrEqual(56);
 
     await page.getByTestId("internal-thread-participants").click();
     const sheet = page.getByTestId("internal-participants-sheet");

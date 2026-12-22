@@ -70,6 +70,8 @@ jest.mock("../../../shell", () => ({
 import "../../../ui/testMocks";
 import type { ReactElement } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
+import { ApiError } from "@console/api/client";
 import type { OrgEvent } from "@console/api/events";
 import {
     listInternalConversations,
@@ -130,8 +132,8 @@ const MEMBERS = [
     },
 ];
 
-function wrap(conversationId: string): ReactElement {
-    return (
+function wrap(conversationId: string, bottomInset?: number): ReactElement {
+    const content = (
         <ThemeProvider>
             <I18nProvider>
                 <InternalInboxProvider orgId="org_1" conversationId={conversationId}>
@@ -140,10 +142,18 @@ function wrap(conversationId: string): ReactElement {
             </I18nProvider>
         </ThemeProvider>
     );
+    if (bottomInset === undefined) return content;
+    return (
+        <SafeAreaInsetsContext.Provider
+            value={{ top: 0, left: 0, right: 0, bottom: bottomInset }}
+        >
+            {content}
+        </SafeAreaInsetsContext.Provider>
+    );
 }
 
-async function build(conversationId: string) {
-    return render(wrap(conversationId));
+async function build(conversationId: string, bottomInset?: number) {
+    return render(wrap(conversationId, bottomInset));
 }
 
 beforeEach(() => {
@@ -206,9 +216,22 @@ describe("InternalThreadScreen", () => {
         expect(screen.getByTestId("internal-thread-title").props.children).toBe("Leo Mendes");
         expect(screen.getByText("Can you cover the 16h shift?")).toBeTruthy();
         expect(screen.getByText("Please confirm")).toBeTruthy();
-        expect(screen.getByText("INTERNAL · DIRECT")).toBeTruthy();
         expect(screen.getByText("YOU")).toBeTruthy();
         expect(screen.getByText("Marina Souza, Leo Mendes · 2 participants")).toBeTruthy();
+        const header = screen.getByTestId("internal-thread-header");
+        expect(flattenedStyle(header.props.style).minHeight).toBe(56);
+        expect(flattenedStyle(header.props.style).backgroundColor).toBe(
+            darkTokens.popSurfacePanel,
+        );
+        expect(positiveBorderWidths(header.props.style)).toEqual([]);
+        const title = screen.getByTestId("internal-thread-title");
+        expect(flattenedStyle(title.props.style).fontSize).toBe(15);
+        expect(flattenedStyle(title.props.style).lineHeight).toBe(20);
+        expect(flattenedStyle(screen.getByTestId("internal-thread-summary").props.style).lineHeight).toBe(
+            16,
+        );
+        const bar = screen.getByTestId("internal-composer");
+        expect(flattenedStyle(bar.props.style).minHeight).toBeLessThanOrEqual(56);
         expect(screen.getByTestId("internal-unread-divider")).toBeTruthy();
         expect(screen.getByText("NEW MESSAGES · 2")).toBeTruthy();
         const inbound = screen.getByTestId("internal-message-msg_1");
@@ -226,8 +249,10 @@ describe("InternalThreadScreen", () => {
         await waitFor(() =>
             expect(mockResetInternalUnread).toHaveBeenCalledWith("conv_d"),
         );
+        expect(screen.getByTestId("internal-thread-mark-read")).toBeTruthy();
         await fireEvent.press(screen.getByTestId("internal-thread-mark-read"));
         await waitFor(() => expect(markReadMock).toHaveBeenCalledTimes(2));
+        expect(screen.queryByTestId("internal-thread-mark-read")).toBeNull();
 
         const live = message({
             id: "msg_4",
@@ -342,5 +367,98 @@ describe("InternalThreadScreen", () => {
         });
         await fireEvent.press(screen.getByTestId("internal-thread-retry"));
         expect(await screen.findByText("Back online")).toBeTruthy();
+    });
+
+    it("hides mark as read when the conversation was already read", async () => {
+        listConversationsMock.mockResolvedValue({ items: [GROUP], next_cursor: null });
+        listMessagesMock.mockResolvedValue({
+            items: [message({ id: "msg_1", text: "Already seen" })],
+            next_cursor: null,
+        });
+        await build("conv_g");
+        expect(await screen.findByText("Already seen")).toBeTruthy();
+        expect(screen.queryByTestId("internal-thread-mark-read")).toBeNull();
+    });
+
+    it("shows the mark-read error in place of the second line and lets the user retry", async () => {
+        const messages = [message({ id: "msg_1", text: "Please confirm", created_at: NOW + 1 })];
+        listMessagesMock.mockResolvedValue({ items: messages, next_cursor: null });
+        await build("conv_d");
+        await waitFor(() => expect(screen.getByTestId("internal-thread-mark-read")).toBeTruthy());
+        await waitFor(() =>
+            expect(markReadMock).toHaveBeenCalledWith("org_1", "conv_d", "msg_1"),
+        );
+        markReadMock.mockRejectedValueOnce(new Error("offline"));
+        await fireEvent.press(screen.getByTestId("internal-thread-mark-read"));
+        expect(await screen.findByTestId("internal-thread-read-error")).toBeTruthy();
+        expect(screen.getByText("Could not mark as read.")).toBeTruthy();
+        expect(screen.queryByTestId("internal-thread-summary")).toBeNull();
+        expect(await screen.findByTestId("internal-thread-mark-read")).toBeTruthy();
+    });
+
+    it("opens the participants panel from the header details icon", async () => {
+        listConversationsMock.mockResolvedValue({ items: [GROUP], next_cursor: null });
+        await build("conv_g");
+        await waitFor(() => expect(screen.getByTestId("internal-thread-participants")).toBeTruthy());
+        expect(screen.getByTestId("internal-thread-participants").props.accessibilityLabel).toBe(
+            "Participants",
+        );
+        await fireEvent.press(screen.getByTestId("internal-thread-participants"));
+        expect(await screen.findByTestId("internal-participants-sheet")).toBeTruthy();
+    });
+
+    it("shows the read-only notice without a field when the profile cannot write", async () => {
+        mockSessionState.canWrite = false;
+        await build("conv_d");
+        expect(
+            await screen.findByText(
+                "Your profile reads the internal conversations, without sending messages.",
+            ),
+        ).toBeTruthy();
+        expect(screen.getByTestId("internal-composer-readonly")).toBeTruthy();
+        expect(screen.queryByTestId("internal-composer-input")).toBeNull();
+        expect(screen.queryByTestId("internal-send")).toBeNull();
+    });
+
+    it("pads the bottom with the route safe area inset", async () => {
+        await build("conv_d", 24);
+        await waitFor(() => expect(screen.getByTestId("internal-thread-screen")).toBeTruthy());
+        expect(
+            flattenedStyle(screen.getByTestId("internal-thread-screen").props.style).paddingBottom,
+        ).toBe(24);
+        expect(flattenedStyle(screen.getByTestId("internal-thread-screen").props.style).paddingTop).toBeUndefined();
+    });
+
+    it("keeps the header with the back arrow while loading", async () => {
+        let resolveList: (value: unknown) => void = () => undefined;
+        listConversationsMock.mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    resolveList = resolve;
+                }),
+        );
+        await build("conv_d");
+        expect(screen.getByTestId("internal-thread-loading")).toBeTruthy();
+        const back = screen.getByTestId("internal-thread-back");
+        expect(back.props.accessibilityLabel).toBe("Back to conversations");
+        expect(flattenedStyle(back.props.style).width).toBe(44);
+        await act(async () => {
+            resolveList({ items: [DIRECT], next_cursor: null });
+        });
+    });
+
+    it("keeps the header with the back arrow on error and denied states", async () => {
+        listConversationsMock.mockRejectedValueOnce(new Error("offline"));
+        const failed = await build("conv_d");
+        expect(await screen.findByTestId("internal-thread-error")).toBeTruthy();
+        expect(screen.getByTestId("internal-thread-back")).toBeTruthy();
+        await fireEvent.press(screen.getByTestId("internal-thread-back"));
+        expect(mockReplace).toHaveBeenCalledWith("/orgs/org_1/internal");
+        failed.unmount();
+        mockReplace.mockReset();
+        listConversationsMock.mockRejectedValueOnce(new ApiError(403, "forbidden", "no"));
+        await build("conv_d");
+        expect(await screen.findByTestId("internal-thread-denied")).toBeTruthy();
+        expect(screen.getByTestId("internal-thread-back")).toBeTruthy();
     });
 });
