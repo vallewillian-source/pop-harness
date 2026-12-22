@@ -183,6 +183,46 @@ suite imports the Console fixtures, both trees must load one single
 `console/playwright/node_modules/@playwright/test` to the mobile copy
 before running, and refuses a conflicting entry there.
 
+### Personal WhatsApp lines in Interno
+
+Interno merges team conversations with conversations from the signed-in
+actor's own WhatsApp lines, newest first (ties broken by conversation id).
+Personal rows reuse the Atendimentos row: contact photo, name, preview,
+time, unread badge and a "WhatsApp of {name}" label, where the name is
+resolved from the session owner, then known Interno members, then the
+org people list. A message typed on the phone shows as "Via device: …"
+in the preview and moves the row up without duplicating it.
+
+Personal conversations count under "All" and "Unread", never under
+"Direct" or "Groups"; search matches the contact name, the formatted
+number and the bare digits. The Interno tab badge adds personal unread
+conversations to team unread; Atendimentos only queries company lines,
+so a conversation never appears in both lists. New personal messages
+refresh the list live (one debounced reload per burst), and reconnects
+refresh it too. The personal query is the last 200 conversations with
+`line=personal` and `line_owner=me`; when it fails, rows already on
+screen stay and an empty screen shows the retry state.
+
+Tapping a personal row opens `/orgs/:org/internal/line/:id` with the
+standard conversation screen, Interno stays the active tab (Details
+included, and back returns to the conversation). Replies use the usual
+send path: the server picks the conversation's channel and adds no
+`*[Name]*:` header. An old `/orgs/:org/inbox/:id` link to a personal
+conversation redirects (replace) to the internal line route. Nobody
+sees another member's personal line in the list; the app never decides
+permission itself.
+
+Proof: `playwright/specs/personal-lines.spec.ts` (PLM-01 to PLM-07)
+runs against the isolated harness with channel `w3` of actor `a`:
+
+```sh
+bash mobile/scripts/e2e.sh --spec playwright/specs/personal-lines.spec.ts
+```
+
+PLM-07 captures the mixed list and conversation in pt-BR and en-US at
+390×844 and 320×640; set `WPM04_CAPTURE_DIR` to write the PNG files
+there instead of the run output directory.
+
 Isolation rules, inherited from the Console harness and its guards:
 output never goes under `~/.cache/poph-local-stack`, and the runner
 refuses that path for the binary, the output directory and the web
