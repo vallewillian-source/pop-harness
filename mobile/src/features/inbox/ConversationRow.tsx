@@ -5,7 +5,7 @@ import type { InboxConversation } from "@console/api/inbox";
 import { useAvatarSource } from "@console/hooks/useAvatarSource";
 import { useI18n } from "../../i18n";
 import { IconBot, IconCheck, IconClock, IconUser } from "../../icons";
-import { radii, spacing, useTheme } from "../../theme";
+import { controlBackground, radii, spacing, useTheme } from "../../theme";
 import { AppText, Avatar, Badge, Tag, type TagTone } from "../../ui";
 import {
     channelKey,
@@ -50,7 +50,7 @@ function ownerTone(owner: InboxOwnerKind): TagTone {
 }
 
 function OwnerBadge({ owner, testID }: { owner: InboxOwnerKind; testID: string }) {
-    const { tokens } = useTheme();
+    const { tokens, mode } = useTheme();
     if (owner === "queue") return null;
     const color =
         owner === "ai"
@@ -72,9 +72,7 @@ function OwnerBadge({ owner, testID }: { owner: InboxOwnerKind; testID: string }
                 alignItems: "center",
                 justifyContent: "center",
                 borderRadius: radii.full,
-                borderWidth: 1,
-                borderColor: tokens.popLineStrong,
-                backgroundColor: tokens.popSurfaceRaised,
+                backgroundColor: controlBackground("card", mode, "rest"),
             }}
         >
             {owner === "ai" ? (
@@ -100,7 +98,7 @@ export function ConversationRow({
     onPress,
 }: ConversationRowProps) {
     const { translate: t } = useI18n();
-    const { tokens, fontFamilies } = useTheme();
+    const { tokens, mode, fontFamilies } = useTheme();
     const [hovered, setHovered] = useState(false);
     const avatarSrc = useAvatarSource({
         orgId: conversation.org_id || orgId,
@@ -177,10 +175,12 @@ export function ConversationRow({
                 paddingVertical: spacing.lg,
                 paddingHorizontal: spacing.lg,
                 borderRadius: radii.card,
-                borderWidth: 1,
-                borderColor: unread > 0 ? tokens.popLineStrong : tokens.popLine,
                 backgroundColor:
-                    pressed || hovered ? tokens.popSurfaceHover : tokens.popSurfaceCard,
+                    pressed || hovered
+                        ? controlBackground("card", mode, "active")
+                        : unread > 0
+                          ? tokens.popSurfaceHover
+                          : tokens.popSurfaceCard,
             })}
         >
             <View style={{ position: "relative", marginTop: spacing.micro }}>

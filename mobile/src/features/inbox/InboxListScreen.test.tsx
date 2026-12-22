@@ -103,6 +103,8 @@ jest.mock(
 
 import { FakeServer } from "@console/testing/server";
 import { setLocale } from "../../i18n";
+import { controlBackground, darkTokens } from "../../theme";
+import { flattenedStyle, positiveBorderWidths } from "../../ui/testStyles";
 import { renderWithTheme } from "../../ui/testUtils";
 import { InboxListScreen } from "./InboxListScreen";
 
@@ -318,6 +320,12 @@ describe("InboxListScreen", () => {
         expect(screen.getByTestId("scope-tab-queue-count").props.children).toBe(1);
         expect(screen.getByTestId("scope-tab-all-count").props.children).toBe(4);
 
+        const departmentButton = screen.getByTestId("inbox-department-button");
+        expect(positiveBorderWidths(departmentButton.props.style)).toEqual([]);
+        expect(flattenedStyle(departmentButton.props.style).backgroundColor).toBe(
+            darkTokens.popSurfaceCard,
+        );
+
         await fireEvent.press(screen.getByTestId("scope-tab-mine"));
         expect(mockSetParams).toHaveBeenCalledWith({ scope: "mine", department: undefined });
         await waitFor(() =>
@@ -380,6 +388,11 @@ describe("InboxListScreen", () => {
         await waitFor(() =>
             expect(screen.getByTestId("inbox-title").props.children).toBe("Reception"),
         );
+        const activeDepartment = screen.getByTestId("inbox-department-button");
+        expect(positiveBorderWidths(activeDepartment.props.style)).toEqual([]);
+        expect(flattenedStyle(activeDepartment.props.style).backgroundColor).toBe(
+            darkTokens.popAccentSoft,
+        );
         expect(screen.getByTestId("inbox-back-all-departments")).toBeTruthy();
         await fireEvent.press(screen.getByTestId("inbox-back-all-departments"));
         await waitFor(() =>
@@ -388,6 +401,18 @@ describe("InboxListScreen", () => {
 
         await fireEvent.press(screen.getByTestId("inbox-filter-button"));
         expect(screen.getByTestId("inbox-filter-sheet")).toBeTruthy();
+        const selectedChoice = screen.getByTestId("filter-status-all");
+        expect(positiveBorderWidths(selectedChoice.props.style)).toEqual([]);
+        expect(flattenedStyle(selectedChoice.props.style).backgroundColor).toBe(
+            darkTokens.popAccentSoft,
+        );
+        expect(screen.getByTestId("filter-status-all-check")).toBeTruthy();
+        const unselectedChoice = screen.getByTestId("filter-status-closed");
+        expect(positiveBorderWidths(unselectedChoice.props.style)).toEqual([]);
+        expect(flattenedStyle(unselectedChoice.props.style).backgroundColor).toBe(
+            controlBackground("card", "dark", "rest"),
+        );
+        expect(screen.queryByTestId("filter-status-closed-check")).toBeNull();
         await fireEvent.press(screen.getByTestId("filter-status-closed"));
         await fireEvent.press(screen.getByTestId("inbox-filter-apply"));
         await waitFor(() =>
@@ -396,7 +421,9 @@ describe("InboxListScreen", () => {
         await waitFor(() =>
             expect(screen.queryByTestId("conversation-row-conv_ai")).toBeNull(),
         );
-        expect(screen.getByTestId("inbox-filter-chip-status")).toBeTruthy();
+        const chip = screen.getByTestId("inbox-filter-chip-status");
+        expect(positiveBorderWidths(chip.props.style)).toEqual([]);
+        expect(flattenedStyle(chip.props.style).backgroundColor).toBe(darkTokens.popAccentSoft);
         await fireEvent.press(screen.getByTestId("inbox-clear-filters"));
         await waitFor(() =>
             expect(screen.getByTestId("conversation-row-conv_ai")).toBeTruthy(),
@@ -420,7 +447,9 @@ describe("InboxListScreen", () => {
         }
         await renderWithTheme(<LiveScreen />);
         await waitFor(() => expect(screen.getByTestId("conversation-row-conv_ai")).toBeTruthy());
-        expect(screen.getByTestId("inbox-feed-banner")).toBeTruthy();
+        const banner = screen.getByTestId("inbox-feed-banner");
+        expect(positiveBorderWidths(banner.props.style)).toEqual([]);
+        expect(banner).toBeTruthy();
         await fireEvent.press(screen.getByTestId("inbox-feed-reconnect"));
         expect(mockEventsValue.reconnect).toHaveBeenCalledTimes(1);
 

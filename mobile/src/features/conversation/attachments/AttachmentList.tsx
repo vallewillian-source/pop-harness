@@ -4,7 +4,7 @@ import type { ConversationAttachment } from "@console/api/conversation";
 import { formatFileSize, isImageAttachment } from "@console/api/conversationFiles";
 import { useI18n } from "../../../i18n";
 import { IconFile } from "../../../icons";
-import { radii, spacing, useTheme } from "../../../theme";
+import { controlBackground, radii, spacing, useTheme } from "../../../theme";
 import { AppText, Button, Skeleton } from "../../../ui";
 import { downloadAttachmentSource, useAttachmentSource } from "./attachmentSource";
 
@@ -24,7 +24,7 @@ function AttachmentItem({
     conversationId: string;
 }) {
     const { translate } = useI18n();
-    const { tokens } = useTheme();
+    const { tokens, mode } = useTheme();
     const validId = attachment.id !== "" && !attachment.id.startsWith("attachment-");
     const source = useAttachmentSource({
         orgId,
@@ -154,9 +154,9 @@ function AttachmentItem({
                     paddingHorizontal: spacing.md,
                     paddingVertical: spacing.md,
                     borderRadius: radii.item,
-                    borderWidth: failed ? 1 : 0,
-                    borderColor: failed ? tokens.popDangerLine : undefined,
-                    backgroundColor: failed ? tokens.popDangerSoft : tokens.popSurfaceRaised,
+                    backgroundColor: failed
+                        ? tokens.popDangerSoft
+                        : controlBackground("card", mode, "rest"),
                 }}
             >
                 {failed ? (
@@ -205,8 +205,6 @@ function AttachmentItem({
                             height: 165,
                             maxWidth: "100%",
                             borderRadius: radii.item,
-                            borderWidth: 1,
-                            borderColor: tokens.popLine,
                             overflow: "hidden",
                             alignItems: "center",
                             justifyContent: "center",
@@ -236,9 +234,9 @@ function AttachmentItem({
                 paddingHorizontal: spacing.md,
                 paddingVertical: spacing.md,
                 borderRadius: radii.item,
-                borderWidth: failed ? 1 : 0,
-                borderColor: failed ? tokens.popDangerLine : undefined,
-                backgroundColor: failed ? tokens.popDangerSoft : tokens.popSurfaceRaised,
+                backgroundColor: failed
+                    ? tokens.popDangerSoft
+                    : controlBackground("card", mode, "rest"),
             }}
         >
             {fileBody}

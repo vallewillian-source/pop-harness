@@ -73,7 +73,8 @@ import {
 } from "@console/api/internalChat";
 import { listStructure } from "@console/api/structure";
 import { I18nProvider, setLocale } from "../../../i18n";
-import { ThemeProvider } from "../../../theme";
+import { darkTokens, ThemeProvider } from "../../../theme";
+import { flattenedStyle, positiveBorderWidths } from "../../../ui/testStyles";
 import { InternalInboxProvider } from "../InternalInboxProvider";
 import { conversation, NOW } from "../list/testFixtures";
 import { NewInternalConversationScreen } from "./NewInternalConversationScreen";
@@ -205,6 +206,12 @@ describe("NewInternalConversationScreen", () => {
         await screen.findByTestId("internal-new-member-user:leo");
 
         await fireEvent.press(screen.getByTestId("tab-group"));
+        const unchecked = screen.getByTestId("internal-new-member-check-user:leo");
+        expect(positiveBorderWidths(unchecked.props.style)).toEqual([]);
+        expect(flattenedStyle(unchecked.props.style).backgroundColor).toBe(
+            darkTokens.pophLineReader,
+        );
+        expect(flattenedStyle(unchecked.props.style).borderRadius).toBe(4);
         await fireEvent.press(screen.getByTestId("internal-new-start"));
         expect(screen.getByTestId("internal-new-group-name-error").props.children).toBe(
             "Give the group a name.",
@@ -216,6 +223,9 @@ describe("NewInternalConversationScreen", () => {
 
         await fireEvent.press(screen.getByTestId("internal-new-member-user:leo"));
         await fireEvent.press(screen.getByTestId("internal-new-member-user:bia"));
+        const checked = screen.getByTestId("internal-new-member-check-user:leo");
+        expect(positiveBorderWidths(checked.props.style)).toEqual([]);
+        expect(flattenedStyle(checked.props.style).backgroundColor).toBe(darkTokens.popAccent);
         expect(screen.getByText("2 selected")).toBeTruthy();
         await fireEvent.press(screen.getByTestId("internal-new-member-user:leo"));
         expect(screen.getByText("1 selected")).toBeTruthy();

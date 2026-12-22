@@ -2,7 +2,7 @@ import { View, type StyleProp, type ViewStyle } from "react-native";
 import type { ReactionGroup } from "@console/api/conversation";
 import { ownReaction, reactionTotal } from "@console/components/inbox/conversationData";
 import { useI18n } from "../../../i18n";
-import { radii, spacing, useTheme } from "../../../theme";
+import { controlBackground, radii, spacing, usePlane, useTheme } from "../../../theme";
 import { AppText } from "../../../ui";
 
 export type ReactionPillProps = {
@@ -13,7 +13,8 @@ export type ReactionPillProps = {
 
 export function ReactionPill({ groups, testID, style }: ReactionPillProps) {
     const { translate } = useI18n();
-    const { tokens, fontFamilies } = useTheme();
+    const { mode, fontFamilies } = useTheme();
+    const plane = usePlane();
     if (groups.length === 0) return null;
     const total = reactionTotal(groups);
     const own = ownReaction(groups);
@@ -44,10 +45,8 @@ export function ReactionPill({ groups, testID, style }: ReactionPillProps) {
                     minHeight: 32,
                     paddingHorizontal: spacing.lg,
                     paddingVertical: spacing.xs,
-                    borderWidth: 1,
-                    borderColor: tokens.popLine,
                     borderRadius: radii.control,
-                    backgroundColor: tokens.popSurfaceRaised,
+                    backgroundColor: controlBackground(plane, mode, "rest"),
                 },
                 style,
             ]}

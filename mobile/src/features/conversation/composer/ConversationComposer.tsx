@@ -59,13 +59,12 @@ function OptimisticBubble({
             style={{ alignItems: "flex-end" }}
         >
             <View
+                testID={`conversation-composer-optimistic-bubble-${item.id}`}
                 style={{
                     maxWidth: "86%",
                     paddingVertical: spacing.md,
                     paddingHorizontal: spacing.lg,
-                    borderWidth: 1,
                     borderRadius: radii.button,
-                    borderColor: failed ? tokens.popDangerLine : tokens.popSuccessLine,
                     backgroundColor: failed ? tokens.popDangerSoft : tokens.popSuccessSoft,
                     gap: spacing.xs,
                     opacity: failed ? 1 : 0.72,

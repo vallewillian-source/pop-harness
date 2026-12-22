@@ -28,7 +28,7 @@ import {
 } from "../../icons";
 import { useOrgEventsContext } from "../../shell/OrgEventsProvider";
 import { useSession } from "../../session";
-import { radii, spacing, useTheme } from "../../theme";
+import { controlBackground, radii, spacing, useTheme } from "../../theme";
 import { AppText, Button, DepartmentSeal, IconButton, TextField } from "../../ui";
 import { ConversationRow } from "./ConversationRow";
 import { DepartmentSheet } from "./DepartmentSheet";
@@ -99,7 +99,7 @@ export function InboxListScreen({ orgId }: InboxListScreenProps) {
     }>();
     const router = useRouter();
     const { translate: t, locale } = useI18n();
-    const { tokens } = useTheme();
+    const { tokens, mode, fontFamilies } = useTheme();
     const { session } = useSession();
     const orgEvents = useOrgEventsContext();
     const departmentFromUrl = paramText(params.department).trim() || "all";
@@ -554,17 +554,19 @@ export function InboxListScreen({ orgId }: InboxListScreenProps) {
                                 count: groups.closedToday.length,
                             })}
                             onPress={() => update({ status: "closed", scope: "all" })}
-                            style={{
+                            style={({ pressed }) => ({
                                 minHeight: 44,
                                 flexDirection: "row",
                                 alignItems: "center",
                                 justifyContent: "center",
                                 gap: spacing.xs,
                                 borderRadius: radii.button,
-                                borderWidth: 1,
-                                borderColor: tokens.popLine,
-                                backgroundColor: tokens.popSurfaceCard,
-                            }}
+                                backgroundColor: controlBackground(
+                                    "background",
+                                    mode,
+                                    pressed ? "active" : "rest",
+                                ),
+                            })}
                         >
                             <AppText variant="labelMd" tone="secondary">
                                 {t("inbox.closedToday", { count: groups.closedToday.length })}
@@ -685,7 +687,7 @@ export function InboxListScreen({ orgId }: InboxListScreenProps) {
                                 : t("inbox.allDepartments")
                         }`}
                         onPress={() => setDepartmentOpen(true)}
-                        style={{
+                        style={({ pressed }) => ({
                             flex: 1,
                             minWidth: 0,
                             minHeight: 44,
@@ -694,12 +696,14 @@ export function InboxListScreen({ orgId }: InboxListScreenProps) {
                             gap: spacing.sm,
                             paddingHorizontal: spacing.lg,
                             borderRadius: radii.button,
-                            borderWidth: 1,
-                            borderColor: departmentActive
-                                ? tokens.popAccentLine
-                                : tokens.popLine,
-                            backgroundColor: tokens.popSurfaceGlass,
-                        }}
+                            backgroundColor: departmentActive
+                                ? tokens.popAccentSoft
+                                : controlBackground(
+                                      "background",
+                                      mode,
+                                      pressed ? "active" : "rest",
+                                  ),
+                        })}
                     >
                         {departmentActive && department !== undefined ? (
                             <DepartmentSeal
@@ -709,19 +713,36 @@ export function InboxListScreen({ orgId }: InboxListScreenProps) {
                                 decorative
                             />
                         ) : (
-                            <IconBuilding size={16} color={tokens.popTextSecondary} />
+                            <IconBuilding
+                                size={16}
+                                color={
+                                    departmentActive
+                                        ? tokens.popWarnText
+                                        : tokens.popTextSecondary
+                                }
+                            />
                         )}
                         <AppText
                             variant="labelMd"
                             tone="primary"
                             numberOfLines={1}
-                            style={{ flex: 1 }}
+                            style={{
+                                flex: 1,
+                                color: departmentActive
+                                    ? tokens.popWarnText
+                                    : tokens.popTextPrimary,
+                            }}
                         >
                             {departmentActive
                                 ? (department?.name ?? t("inbox.allDepartments"))
                                 : t("inbox.allDepartments")}
                         </AppText>
-                        <IconChevronDown size={14} color={tokens.popTextMuted} />
+                        <IconChevronDown
+                            size={14}
+                            color={
+                                departmentActive ? tokens.popWarnText : tokens.popTextMuted
+                            }
+                        />
                     </Pressable>
                     <Button
                         testID="inbox-filter-button"
@@ -774,15 +795,19 @@ export function InboxListScreen({ orgId }: InboxListScreenProps) {
                                     gap: spacing.xs,
                                     paddingHorizontal: spacing.md,
                                     borderRadius: radii.full,
-                                    borderWidth: 1,
-                                    borderColor: tokens.popLine,
-                                    backgroundColor: tokens.popSurfaceRaised,
+                                    backgroundColor: tokens.popAccentSoft,
                                 }}
                             >
-                                <AppText variant="bodySm" tone="secondary">
+                                <AppText
+                                    variant="bodySm"
+                                    style={{
+                                        color: tokens.popWarnText,
+                                        fontFamily: fontFamilies.sansSemibold,
+                                    }}
+                                >
                                     {active.label}
                                 </AppText>
-                                <IconClose size={12} color={tokens.popTextMuted} />
+                                <IconClose size={12} color={tokens.popWarnText} />
                             </Pressable>
                         ))}
                         <Pressable

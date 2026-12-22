@@ -211,9 +211,6 @@ export function ConversationControlStrip({
                 gap: spacing.md,
                 paddingHorizontal: spacing.xl,
                 paddingVertical: spacing.md,
-                borderTopWidth: 1,
-                borderBottomWidth: 1,
-                borderColor: tokens.popLine,
             }}
         >
             <View

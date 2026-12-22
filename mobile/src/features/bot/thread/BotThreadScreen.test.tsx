@@ -38,7 +38,8 @@ import {
 } from "@console/api/assistant";
 import { lastThreadByOrg, resetAssistantThreadMemory } from "@console/components/assistant/threadMemory";
 import { I18nProvider, setLocale, translate } from "../../../i18n";
-import { ThemeProvider } from "../../../theme";
+import { darkTokens, ThemeProvider } from "../../../theme";
+import { flattenedStyle, positiveBorderWidths } from "../../../ui/testStyles";
 import { BotThreadScreen } from "./BotThreadScreen";
 import { resetBotThreadMessages } from "./threadMessages";
 
@@ -146,6 +147,12 @@ describe("BotThreadScreen", () => {
         ]);
         expect(mockSendMessage.mock.calls[0]?.[4]?.["signal"]).toBeDefined();
         expect(screen.getByText("Hello bot")).toBeTruthy();
+        const userBubble = screen.getByText("Hello bot").parent;
+        expect(userBubble).not.toBeNull();
+        expect(positiveBorderWidths(userBubble?.props.style)).toEqual([]);
+        expect(flattenedStyle(userBubble?.props.style).backgroundColor).toBe(
+            darkTokens.popSurfaceCard,
+        );
         expect(screen.getByTestId("bot-composer-input").props.value).toBe("");
 
         await fireEventFromServer({

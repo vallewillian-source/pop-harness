@@ -10,6 +10,8 @@ import { fireEvent, screen } from "@testing-library/react-native";
 import type { InboxConversation } from "@console/api/inbox";
 import { useAvatarSource } from "@console/hooks/useAvatarSource";
 import { setLocale } from "../../i18n";
+import { controlBackground, darkTokens, lightTokens } from "../../theme";
+import { flattenedStyle, positiveBorderWidths } from "../../ui/testStyles";
 import { renderWithTheme } from "../../ui/testUtils";
 import { ConversationRow } from "./ConversationRow";
 
@@ -188,4 +190,49 @@ describe("ConversationRow", () => {
         expect(screen.getByText("Closed · Marina Souza")).toBeTruthy();
         expect(screen.getByTestId("conversation-avatar-conv_closed-image")).toBeTruthy();
     });
+
+    it.each([
+        ["dark", darkTokens],
+        ["light", lightTokens],
+    ] as const)(
+        "renders borderless cards with an unread fill and a card-plane owner badge (%s)",
+        async (mode, tokens) => {
+            await renderWithTheme(
+                <>
+                    <ConversationRow
+                        orgId="org_1"
+                        conversation={conversation({ id: "conv_read", unread: 0 })}
+                        actorId="actor_1"
+                        actorName="Marina Souza"
+                        now={NOW}
+                    />
+                    <ConversationRow
+                        orgId="org_1"
+                        conversation={conversation({ id: "conv_unread", unread: 3 })}
+                        actorId="actor_1"
+                        actorName="Marina Souza"
+                        now={NOW}
+                    />
+                </>,
+                mode,
+            );
+            const read = screen.getByTestId("conversation-row-conv_read");
+            const unread = screen.getByTestId("conversation-row-conv_unread");
+            for (const node of [
+                read,
+                unread,
+                screen.getByTestId("conversation-owner-badge-conv_read"),
+            ]) {
+                expect(positiveBorderWidths(node.props.style)).toEqual([]);
+            }
+            expect(flattenedStyle(read.props.style).backgroundColor).toBe(tokens.popSurfaceCard);
+            expect(flattenedStyle(unread.props.style).backgroundColor).toBe(
+                tokens.popSurfaceHover,
+            );
+            expect(
+                flattenedStyle(screen.getByTestId("conversation-owner-badge-conv_read").props.style)
+                    .backgroundColor,
+            ).toBe(controlBackground("card", mode, "rest"));
+        },
+    );
 });

@@ -6,7 +6,8 @@ import "../../../ui/testMocks";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import type { ReactionGroup } from "@console/api/conversation";
 import { I18nProvider, setLocale } from "../../../i18n";
-import { ThemeProvider } from "../../../theme";
+import { darkTokens, ThemeProvider } from "../../../theme";
+import { flattenedStyle, positiveBorderWidths } from "../../../ui/testStyles";
 import { ReactionPill } from "./ReactionPill";
 
 function group(emoji: string, count: number, own = false): ReactionGroup {
@@ -40,6 +41,10 @@ describe("ReactionPill", () => {
             group("😮", 1),
         ]);
         const pill = screen.getByTestId("pill");
+        expect(positiveBorderWidths(pill.props.style)).toEqual([]);
+        expect(flattenedStyle(pill.props.style).backgroundColor).toBe(
+            darkTokens.popSurfaceCard,
+        );
         expect(pill.props.accessibilityLabel).toBe(
             "5 reactions: 👍 1, ❤️ 2, 😂 1, 😮 1. Open reactions",
         );

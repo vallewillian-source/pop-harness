@@ -2,14 +2,15 @@ import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { actorLabel } from "@console/components/internal/internalData";
 import { useI18n } from "../../../i18n";
-import { IconCheck, IconSearch } from "../../../icons";
-import { spacing, useTheme } from "../../../theme";
+import { IconSearch } from "../../../icons";
+import { spacing } from "../../../theme";
 import {
     AppText,
     Avatar,
     Button,
     ListRow,
     Screen,
+    SelectionMark,
     Surface,
     Tag,
     TextField,
@@ -37,7 +38,6 @@ function MemberOption({
     disabled,
     onPress,
 }: MemberOptionProps) {
-    const { tokens } = useTheme();
     return (
         <ListRow
             testID={`internal-new-member-${actorId}`}
@@ -47,21 +47,12 @@ function MemberOption({
             onPress={onPress}
             leading={<Avatar name={label} size={34} />}
             trailing={
-                <View
+                <SelectionMark
                     testID={`internal-new-member-check-${actorId}`}
-                    style={{
-                        width: 22,
-                        height: 22,
-                        borderRadius: multiple ? 4 : 11,
-                        borderWidth: 2,
-                        borderColor: selected ? tokens.popAccent : tokens.popLineStrong,
-                        backgroundColor: selected ? tokens.popAccent : "transparent",
-                        alignItems: "center",
-                        justifyContent: "center",
-                    }}
-                >
-                    {selected ? <IconCheck size={12} color={tokens.popAccentText} /> : null}
-                </View>
+                    checked={selected}
+                    shape={multiple ? "square" : "round"}
+                    size={22}
+                />
             }
         />
     );
