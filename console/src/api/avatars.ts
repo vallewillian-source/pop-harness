@@ -1,4 +1,5 @@
 import { requestBytes } from "./client";
+import { platform } from "../platform";
 
 export type AvatarKind = "contact" | "account";
 
@@ -36,7 +37,8 @@ export const AVATAR_FAILURE_TTL_MS = 5 * 60_000;
 
 type CacheEntry = {
     url: string | null;
-    blob: Blob;
+    bytes: Uint8Array;
+    mimeType: string;
     etag: string | null;
     expiresAt: number;
 };
@@ -112,9 +114,9 @@ function expiresAtFromHeaders(headers: Headers, now: number): number {
     return now + maxAge * 1000;
 }
 
-function createObjectUrl(blob: Blob): string | null {
+function createObjectUrl(bytes: Uint8Array, mimeType: string): string | null {
     try {
-        return URL.createObjectURL(blob);
+        return platform().imageUrls.create(bytes, mimeType);
     } catch {
         return null;
     }
@@ -122,7 +124,7 @@ function createObjectUrl(blob: Blob): string | null {
 
 function revokeObjectUrl(url: string): void {
     try {
-        URL.revokeObjectURL(url);
+        platform().imageUrls.revoke(url);
     } catch {
         return;
     }
@@ -252,7 +254,7 @@ async function fetchAvatar(
                 throw new Error("avatar not modified without a cached copy");
             }
             const expiresAt = expiresAtFromHeaders(response.headers, now);
-            const url = previous.url ?? createObjectUrl(previous.blob);
+            const url = previous.url ?? createObjectUrl(previous.bytes, previous.mimeType);
             if (url === null) throw new Error("avatar object url unavailable");
             previous.url = url;
             previous.expiresAt = expiresAt;
@@ -265,11 +267,12 @@ async function fetchAvatar(
         if (response.status !== 200) {
             throw new Error(`avatar request answered ${response.status}`);
         }
-        const url = createObjectUrl(response.blob);
+        const url = createObjectUrl(response.bytes, response.mimeType);
         if (url === null) throw new Error("avatar object url unavailable");
         const entry: CacheEntry = {
             url,
-            blob: response.blob,
+            bytes: response.bytes,
+            mimeType: response.mimeType,
             etag: response.headers.get("etag"),
             expiresAt: expiresAtFromHeaders(response.headers, now),
         };

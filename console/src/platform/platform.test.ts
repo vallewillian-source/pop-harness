@@ -89,6 +89,49 @@ describe("web defaults", () => {
         expect(location.assign).toHaveBeenCalledWith("/orgs/org_1/inicio");
     });
 
+    it("creates and revokes web object URLs from image bytes", () => {
+        const originalCreate = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
+        const originalRevoke = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
+        const create = vi.fn((_blob: Blob) => "blob:image-1");
+        const revoke = vi.fn();
+        Object.defineProperty(URL, "createObjectURL", {
+            configurable: true,
+            writable: true,
+            value: create,
+        });
+        Object.defineProperty(URL, "revokeObjectURL", {
+            configurable: true,
+            writable: true,
+            value: revoke,
+        });
+        try {
+            const bytes = new Uint8Array([1, 2, 3]);
+            expect(platform().imageUrls.create(bytes, "image/jpeg")).toBe("blob:image-1");
+            const blob = create.mock.calls[0]?.[0];
+            expect(blob).toBeInstanceOf(Blob);
+            expect(blob?.type).toBe("image/jpeg");
+            expect(blob?.size).toBe(3);
+            platform().imageUrls.revoke("blob:image-1");
+            expect(revoke).toHaveBeenCalledWith("blob:image-1");
+
+            create.mockImplementation(() => {
+                throw new Error("unavailable");
+            });
+            expect(platform().imageUrls.create(bytes, "image/png")).toBeNull();
+        } finally {
+            if (originalCreate === undefined) {
+                delete (URL as unknown as Record<string, unknown>).createObjectURL;
+            } else {
+                Object.defineProperty(URL, "createObjectURL", originalCreate);
+            }
+            if (originalRevoke === undefined) {
+                delete (URL as unknown as Record<string, unknown>).revokeObjectURL;
+            } else {
+                Object.defineProperty(URL, "revokeObjectURL", originalRevoke);
+            }
+        }
+    });
+
     it("downloads through a temporary anchor", () => {
         const clicks: Array<{ href: string; download: string; rel: string; display: string }> = [];
         vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function capture(
@@ -198,6 +241,7 @@ describe("configurePlatform", () => {
         expect(current.documentLanguage).toBe(defaults.documentLanguage);
         expect(current.navigateHard).toBe(defaults.navigateHard);
         expect(current.download).toBe(defaults.download);
+        expect(current.imageUrls).toBe(defaults.imageUrls);
 
         await request("/orgs");
         await requestFlow("/stream");

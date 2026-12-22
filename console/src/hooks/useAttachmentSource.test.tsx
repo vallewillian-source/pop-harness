@@ -247,17 +247,16 @@ describe("useAttachmentSource", () => {
 
     it("keeps the total cached bytes within 64 MiB", async () => {
         expect(ATTACHMENT_CACHE_BYTES).toBe(64 * 1024 * 1024);
-        const huge = (text: string) => {
-            const blob = new Blob([text]);
-            Object.defineProperty(blob, "size", { value: 40 * 1024 * 1024 });
-            return {
+        const large = new ArrayBuffer(40 * 1024 * 1024);
+        const huge = (text: string) =>
+            ({
                 status: 200,
                 ok: true,
                 headers: new Headers({ "content-type": "application/pdf" }),
-                blob: async () => blob,
+                blob: async () => new Blob([large]),
+                arrayBuffer: async () => large,
                 text: async () => text,
-            } as unknown as Response;
-        };
+            }) as unknown as Response;
         const fetchMock = vi.fn(async (input: RequestInfo | URL) => huge(String(input)));
         vi.stubGlobal("fetch", fetchMock);
 

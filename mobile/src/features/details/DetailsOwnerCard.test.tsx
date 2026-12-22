@@ -8,9 +8,13 @@ import { StyleSheet } from "react-native";
 import { clearAgentAvatarCache } from "@console/api/agentAvatars";
 import { clearAvatarCache } from "@console/api/avatars";
 import { setToken } from "@console/api/client";
+import { configurePlatform, platform } from "@console/platform";
 import { ThemeProvider, darkTokens } from "../../theme";
 import { DetailsOwnerCard } from "./DetailsOwnerCard";
 import type { OwnerCardInfo } from "./detailsData";
+import { dataImageUrls } from "../../platform/imageDataUrl";
+
+const defaults = platform();
 
 const createObjectURL = jest.fn();
 const revokeObjectURL = jest.fn();
@@ -42,6 +46,7 @@ function stubAvatarFetch(
                 "cache-control": "private, max-age=60",
             }),
             blob: async () => new Blob([result.bytes ?? ""]),
+            arrayBuffer: async () => new TextEncoder().encode(result.bytes ?? "").buffer,
             text: async () => result.bytes ?? "",
         } as unknown as Response;
     });
@@ -109,6 +114,7 @@ beforeEach(() => {
 afterEach(() => {
     clearAvatarCache();
     clearAgentAvatarCache();
+    configurePlatform(defaults);
     setToken(null);
 });
 
@@ -165,6 +171,19 @@ describe("DetailsOwnerCard assistant avatar", () => {
         });
         expect(fetchStub.calls).toHaveLength(2);
         expect(fetchStub.calls[1]).toContain("v=ver_2");
+    });
+
+    it("renders the assistant photo as a base64 data URL through the native image factory", async () => {
+        configurePlatform({ imageUrls: dataImageUrls });
+        const fetchStub = stubAvatarFetch();
+        await render(element(agentOwner({ avatarVersion: "ver_1", borderColor: "amber" })));
+
+        const image = await screen.findByTestId("details-owner-avatar-image");
+        expect(image.props.source).toEqual({
+            uri: "data:image/png;base64,aW1hZ2UtYnl0ZXM=",
+        });
+        expect(fetchStub.calls).toHaveLength(1);
+        expect(fetchStub.calls[0]).toContain("/admin/v1/orgs/org_1/agents/agent_1/avatar");
     });
 
     it("keeps member initials without requesting an assistant photo", async () => {

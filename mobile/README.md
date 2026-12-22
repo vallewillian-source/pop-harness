@@ -47,9 +47,11 @@ the JSON (see the Android bench builder).
 The config plugin `./plugins/withBlobProvider` runs for every product: it
 adds the `blob_provider_authority` string resource (`<android.package>.blobs`)
 and the non-exported `com.facebook.react.modules.blob.BlobProvider` provider
-to the generated Android project, so `URL.createObjectURL` works on Android
-and photos fetched with the session token render. Both mods are idempotent:
-running prebuild twice does not duplicate entries.
+to the generated Android project, so `URL.createObjectURL` works on Android.
+Both mods are idempotent: running prebuild twice does not duplicate entries.
+Avatar photos do not depend on `URL.createObjectURL`: the shared avatar cache
+turns downloaded bytes into a display URL through the platform `imageUrls`
+factory, which produces base64 `data:` URLs on native.
 
 ## Safe-area edge owners
 
@@ -108,8 +110,11 @@ keys of `expo-constants` `extra` in `app.config.ts`; they default to empty
 (same origin) on web. `src/core/init.ts` calls the Console
 `configurePlatform` once, and `src/core/uiConfig.tsx` loads
 `/admin/v1/ui-config` through the platform fetcher with the generic
-"POP Harness" defaults. Locale resolution is stored choice, then
-`ui-config.default_locale`, then `pt-BR` (`src/i18n/`).
+"POP Harness" defaults. The platform seam also exposes `imageUrls`: web
+creates and revokes `blob:` object URLs, while native encodes image bytes as
+base64 `data:` URLs with a no-op revoke (`src/platform/imageDataUrl.ts`).
+Locale resolution is stored choice, then `ui-config.default_locale`, then
+`pt-BR` (`src/i18n/`).
 
 ## End-to-end tests (Playwright)
 

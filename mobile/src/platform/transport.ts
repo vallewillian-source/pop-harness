@@ -22,6 +22,7 @@ export const mobilePlatform: Platform = {
     download,
     fetch,
     streamFetch,
+    imageUrls: defaults.imageUrls,
     apiBase,
     authBase,
 };

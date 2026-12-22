@@ -57,6 +57,7 @@ function fakeResponse(status: number, headers: Record<string, string>, text = ""
         text: async () => text,
         json: async () => JSON.parse(text),
         blob: async () => new Blob([text]),
+        arrayBuffer: async () => new TextEncoder().encode(text).buffer,
     } as unknown as Response;
 }
 

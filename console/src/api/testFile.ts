@@ -122,8 +122,20 @@ export async function downloadTestAttachment(
     return downloadContent(attachmentPath(org, agent, conversation, message, attachment));
 }
 
+async function readBlobBytes(file: Blob): Promise<Uint8Array> {
+    if (typeof file.arrayBuffer === "function") {
+        return new Uint8Array(await file.arrayBuffer());
+    }
+    return await new Promise<Uint8Array>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+        reader.onerror = () => reject(reader.error ?? new Error("file content unavailable"));
+        reader.readAsArrayBuffer(file);
+    });
+}
+
 export async function readAsDataUrl(file: Blob, mime: string): Promise<string> {
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    const bytes = await readBlobBytes(file);
     let binary = "";
     for (let start = 0; start < bytes.length; start += 0x8000) {
         binary += String.fromCharCode(...bytes.subarray(start, start + 0x8000));

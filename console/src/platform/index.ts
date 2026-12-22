@@ -16,6 +16,11 @@ export type DocumentLanguage = {
 
 export type PlatformFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
+export type ImageUrlFactory = {
+    create(bytes: Uint8Array, mimeType: string): string | null;
+    revoke(url: string): void;
+};
+
 export type Platform = {
     storage: KeyValueStorage;
     sessionStorage: KeyValueStorage;
@@ -25,6 +30,7 @@ export type Platform = {
     download: (url: string, name: string) => void;
     fetch: PlatformFetch;
     streamFetch: PlatformFetch;
+    imageUrls: ImageUrlFactory;
     apiBase: string;
     authBase: string;
 };
@@ -47,6 +53,25 @@ function runtimeStorage(read: () => Storage | undefined): KeyValueStorage {
 
 function defaultAuthBase(): string {
     return (import.meta.env?.VITE_AUTH_BASE ?? "").trim().replace(/\/+$/, "");
+}
+
+function webImageUrls(): ImageUrlFactory {
+    return {
+        create(bytes, mimeType) {
+            try {
+                return URL.createObjectURL(new Blob([bytes as unknown as BlobPart], { type: mimeType }));
+            } catch {
+                return null;
+            }
+        },
+        revoke(url) {
+            try {
+                URL.revokeObjectURL(url);
+            } catch {
+                return;
+            }
+        },
+    };
 }
 
 function webPlatform(): Platform {
@@ -104,6 +129,7 @@ function webPlatform(): Platform {
         streamFetch(input, init) {
             return globalThis.fetch(input, init);
         },
+        imageUrls: webImageUrls(),
         apiBase: "",
         authBase: defaultAuthBase(),
     };

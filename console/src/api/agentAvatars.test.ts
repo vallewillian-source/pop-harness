@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { setToken } from "./client";
+import { configurePlatform, platform } from "../platform";
 import {
     AGENT_AVATAR_CACHE_LIMIT,
     AGENT_AVATAR_MAX_CONCURRENCY,
@@ -16,6 +17,7 @@ import {
 } from "./agentAvatars";
 import { FakeServer } from "../testing/server";
 
+const defaults = platform();
 const createObjectURL = vi.fn();
 const revokeObjectURL = vi.fn();
 let objectUrlSequence = 0;
@@ -78,6 +80,7 @@ function fakeFetchResponse(options: {
         text: async () => content,
         json: async () => JSON.parse(content),
         blob: async () => new Blob([content]),
+        arrayBuffer: async () => new TextEncoder().encode(content).buffer,
     } as unknown as Response;
 }
 
@@ -114,6 +117,7 @@ beforeEach(() => {
 
 afterEach(() => {
     clearAgentAvatarCache();
+    configurePlatform(defaults);
     setToken(null);
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -364,6 +368,36 @@ describe("agent avatar fetching", () => {
         expect(revokeObjectURL).toHaveBeenCalledWith("blob:agent-2");
         expect(peekAgentAvatarSource(request({ agentId: "ag_2" }))).toBeNull();
         expect(peekAgentAvatarSource(request({ agentId: "ag_1" }))?.url).toBe("blob:agent-1");
+    });
+
+    it("builds agent avatar URLs from bytes through the platform factory and revokes them on invalidation", async () => {
+        const create = vi.fn(
+            (bytes: Uint8Array, mimeType: string) =>
+                `data:${mimeType};base64,${bytes.length}`,
+        );
+        const revoke = vi.fn();
+        configurePlatform({ imageUrls: { create, revoke } });
+        const server = new FakeServer()
+            .respond("GET", "/avatar", {
+                status: 200,
+                text: "image-bytes",
+                headers: {
+                    "content-type": "image/png",
+                    "cache-control": "private, max-age=600, immutable",
+                    etag: '"v1"',
+                },
+            })
+            .install();
+
+        const loaded = await requestAgentAvatarSource(request());
+        expect(loaded?.url).toBe("data:image/png;base64,11");
+        expect(new TextDecoder().decode(create.mock.calls[0]?.[0])).toBe("image-bytes");
+        expect(create.mock.calls[0]?.[1]).toBe("image/png");
+
+        invalidateAgentAvatar("org_1", "ag_1");
+        expect(revoke).toHaveBeenCalledWith("data:image/png;base64,11");
+        expect(peekAgentAvatarSource(request())).toBeNull();
+        expect(server.callsFor("GET", "/avatar")).toHaveLength(1);
     });
 
     it("clearAgentAvatarCache revokes every url and empties the cache", async () => {
