@@ -85,7 +85,7 @@ fn notify_saved(path: &Path) {
         let Ok(handle) = shown else {
             return;
         };
-        let _ = handle.wait_for_response(|response| {
+        let _ = handle.wait_for_response(|response: &notify_rust::NotificationResponse| {
             let clicked = matches!(response, notify_rust::NotificationResponse::Default)
                 || matches!(
                     response,

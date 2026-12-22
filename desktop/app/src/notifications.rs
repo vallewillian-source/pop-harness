@@ -448,9 +448,6 @@ mod native_desktop {
             if let Some(icon) = self.options.icon.as_deref() {
                 builder.icon(icon);
             }
-            if self.options.silent {
-                builder.hint(notify_rust::Hint::SuppressSound(true));
-            }
             let handle = builder.show().map_err(|error| error.to_string())?;
             self.shown.store(true, Ordering::SeqCst);
             let listeners = self.listeners.clone();
@@ -460,12 +457,13 @@ mod native_desktop {
                     return;
                 }
                 let mut handled = false;
-                let result = handle.wait_for_response(|response| {
-                    handled = true;
-                    if !closed.load(Ordering::SeqCst) {
-                        dispatch_response(&listeners, response);
-                    }
-                });
+                let result =
+                    handle.wait_for_response(|response: &notify_rust::NotificationResponse| {
+                        handled = true;
+                        if !closed.load(Ordering::SeqCst) {
+                            dispatch_response(&listeners, response);
+                        }
+                    });
                 if result.is_err() || !handled {
                     if !closed.load(Ordering::SeqCst) {
                         let failed = {
