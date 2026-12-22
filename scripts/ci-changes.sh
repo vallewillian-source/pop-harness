@@ -24,7 +24,6 @@ fi
 rust="false"
 console="false"
 desktop="false"
-desktop_tauri="false"
 mobile="false"
 docs_only="true"
 seen="false"
@@ -41,10 +40,6 @@ while IFS= read -r path; do
             ;;
         desktop/*)
             desktop="true"
-            docs_only="false"
-            ;;
-        desktop-tauri/*)
-            desktop_tauri="true"
             docs_only="false"
             ;;
         mobile/*)
@@ -77,9 +72,8 @@ if [ "${seen}" = "false" ]; then
     rust="true"
     console="true"
     desktop="true"
-    desktop_tauri="true"
     mobile="true"
     docs_only="false"
 fi
 
-printf 'rust=%s\nconsole=%s\ndesktop=%s\ndesktop_tauri=%s\ndocs_only=%s\nmobile=%s\n' "${rust}" "${console}" "${desktop}" "${desktop_tauri}" "${docs_only}" "${mobile}"
+printf 'rust=%s\nconsole=%s\ndesktop=%s\ndocs_only=%s\nmobile=%s\n' "${rust}" "${console}" "${desktop}" "${docs_only}" "${mobile}"

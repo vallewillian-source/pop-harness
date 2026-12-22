@@ -6,16 +6,14 @@ console/playwright/.output/
 console/test-results/
 console/playwright-report/
 
-desktop-tauri/target/
-desktop-tauri/node_modules/
-desktop-tauri/web/node_modules/
+desktop/target/
+desktop/web/node_modules/
 
 desktop/node_modules/
 desktop/out/
 desktop/release/
 desktop/build/server-bin.*/
 desktop/smoke/.output/
-desktop-tauri/smoke/.output/
 
 mobile/node_modules/
 mobile/dist/

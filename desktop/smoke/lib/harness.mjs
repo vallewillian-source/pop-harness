@@ -13,8 +13,8 @@ import {
 import { createServer, connect as tcpConnect } from "node:net";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { startFakeLlm, STUB_KEY } from "../../../desktop/smoke/fake-llm.mjs";
-import { readNotifierRecords, waitForNotifierRecord } from "../../../desktop/smoke/fake-notifier.mjs";
+import { startFakeLlm, STUB_KEY } from "../fake-llm.mjs";
+import { readNotifierRecords, waitForNotifierRecord } from "../fake-notifier.mjs";
 import { AppSession, listProcesses, pidsByUserData } from "./wd.mjs";
 import { Page } from "./page.mjs";
 

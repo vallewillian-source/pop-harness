@@ -18,9 +18,9 @@ import {
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptsDir, "../../..");
-const desktopTauriRoot = path.join(repoRoot, "desktop-tauri");
-const variantPath = path.join(desktopTauriRoot, "variant.json");
-const baseConfigPath = path.join(desktopTauriRoot, "app", "tauri.conf.json");
+const desktopRoot = path.join(repoRoot, "desktop");
+const variantPath = path.join(desktopRoot, "variant.json");
+const baseConfigPath = path.join(desktopRoot, "app", "tauri.conf.json");
 const popHarnessDir = path.join(repoRoot, "desktop", "products", "pop-harness");
 const testFixedDir = path.join(repoRoot, "desktop", "products", "test-fixed");
 
@@ -151,7 +151,7 @@ test("buildTauriConfig overlays product, version, icons and resources", () => {
     assert.ok(destinations.includes("server/poph-extractor"));
     assert.ok(destinations.includes("tray.png"));
     assert.equal(baseConfig.productName, "POP Harness (Tauri)");
-    assert.equal(baseConfig.mainBinaryName, undefined);
+    assert.equal(baseConfig.mainBinaryName, "pop-harness-tauri");
 });
 
 test("buildTauriConfig omits server and tray resources when they are absent", () => {

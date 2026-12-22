@@ -2,7 +2,7 @@
 
 Electron shell for the POP Harness Console. One hardened app is built from product profiles: each profile supplies its name, app id, executable, icons and server mode (`prompt` or `fixed`), with an optional managed local server (`server.local`).
 
-The parallel Tauri 2 shell is in [`desktop-tauri/`](../desktop-tauri/README.md); its architecture, parity matrix, security model and build steps are in the [Desktop shell on Tauri guide](../docs/guides/desktop-tauri.md).
+The Tauri 2 shell lives in this package: `core/` is the Rust library crate (`poph-desktop-tauri-core`) with the pure shell logic and the local server, `app/` is the Rust binary crate (`poph-desktop-tauri-app`, the `pop-harness-tauri` binary) with the Tauri application, `web/` is the TypeScript package with the `window.desktop` and `window.consoleHost` bridge shims (bundled by `web/scripts/build.mjs` into the committed `app/gen/bridge-init.js`), and `variant.json` carries the name, executable, identifier and data-directory suffixes applied at build time and at startup. Its architecture, parity matrix, security model and build steps are in the [Desktop shell on Tauri guide](../docs/guides/desktop-tauri.md). The folder is its own Cargo workspace with its own `Cargo.lock`, excluded from the root workspace; the root `package.json` pins the Tauri CLI 2.13.1, esbuild, TypeScript and Vitest, and `web/` is a pnpm workspace package.
 
 ## Commands
 

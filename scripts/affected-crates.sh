@@ -84,7 +84,7 @@ def fail_safe():
 
 direct_paths = []
 for path in changed:
-    if path.startswith("desktop-tauri/"):
+    if path.startswith("desktop/"):
         continue
     if os.path.basename(path) in FULL_BASENAMES:
         fail_safe()

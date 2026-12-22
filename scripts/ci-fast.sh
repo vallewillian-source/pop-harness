@@ -138,14 +138,6 @@ if [ "${scope}" = "full" ]; then
     desktop_steps=1
 fi
 
-desktop_tauri_steps=0
-if grep -qE '^desktop-tauri/' "${changes_file}"; then
-    desktop_tauri_steps=1
-fi
-if [ "${scope}" = "full" ]; then
-    desktop_tauri_steps=1
-fi
-
 mobile_steps=0
 if grep -qE '^mobile/' "${changes_file}"; then
     mobile_steps=1
@@ -157,7 +149,6 @@ fi
 changed_count="$(grep -c . "${changes_file}" || true)"
 docs_only=0
 console_only=0
-desktop_only=0
 if [ "${changed_count}" -gt 0 ]; then
     if ! grep -qvE '\.md$' "${changes_file}"; then
         docs_only=1
@@ -165,28 +156,25 @@ if [ "${changed_count}" -gt 0 ]; then
     if ! grep -qvE '^console/' "${changes_file}"; then
         console_only=1
     fi
-    if ! grep -qvE '^desktop/' "${changes_file}"; then
-        desktop_only=1
-    fi
 fi
-desktop_tauri_only=0
+desktop_only=0
 if [ "${changed_count}" -gt 0 ]; then
-    desktop_tauri_only=1
-    has_desktop_tauri=0
+    desktop_only=1
+    has_desktop=0
     while IFS= read -r path; do
         case "${path}" in
-            desktop-tauri/*) has_desktop_tauri=1 ;;
-            Cargo.toml|.gitignore|scripts/ci-changes.sh|scripts/ci-fast.sh|scripts/ci-base.sh|scripts/affected-crates.sh|.github/workflows/ci.yml|scripts/tests/test-ci-changes.sh) ;;
-            *) desktop_tauri_only=0 ;;
+            desktop/*) has_desktop=1 ;;
+            Cargo.toml|.gitignore|*.md|scripts/ci-changes.sh|scripts/ci-fast.sh|scripts/ci-base.sh|scripts/affected-crates.sh|.github/workflows/ci.yml|.github/workflows/desktop-release.yml|scripts/tests/test-ci-changes.sh) ;;
+            *) desktop_only=0 ;;
         esac
     done < "${changes_file}"
-    if [ "${has_desktop_tauri}" -eq 0 ]; then
-        desktop_tauri_only=0
+    if [ "${has_desktop}" -eq 0 ]; then
+        desktop_only=0
     fi
-    if [ "${desktop_tauri_only}" -eq 1 ] && grep -qx 'Cargo.toml' "${changes_file}"; then
+    if [ "${desktop_only}" -eq 1 ] && grep -qx 'Cargo.toml' "${changes_file}"; then
         cargo_hunk="$(git diff --no-color "${base}...HEAD" -- Cargo.toml | grep -E '^[+-]' | grep -vE '^(\+\+\+|---)' || true)"
-        if [ -n "${cargo_hunk}" ] && printf '%s\n' "${cargo_hunk}" | grep -qvE 'exclude|desktop-tauri'; then
-            desktop_tauri_only=0
+        if [ -n "${cargo_hunk}" ] && printf '%s\n' "${cargo_hunk}" | grep -qvE 'exclude|desktop'; then
+            desktop_only=0
         fi
     fi
 fi
@@ -211,7 +199,7 @@ crates_label="all"
 affected=()
 affected_lib=()
 if [ "${scope}" = "changed" ]; then
-    if [ "${docs_only}" -eq 1 ] || [ "${console_only}" -eq 1 ] || [ "${desktop_only}" -eq 1 ] || [ "${desktop_tauri_only}" -eq 1 ] || [ "${mobile_only}" -eq 1 ]; then
+    if [ "${docs_only}" -eq 1 ] || [ "${console_only}" -eq 1 ] || [ "${desktop_only}" -eq 1 ] || [ "${mobile_only}" -eq 1 ]; then
         rust_needed=0
         crates_label="0"
     else
@@ -315,14 +303,6 @@ if [ "${desktop_steps}" -eq 1 ]; then
 elif [ "${rust_needed}" -eq 1 ]; then
     echo
     echo "==> desktop: skipped, no desktop/ change against ${base}"
-fi
-
-if [ "${desktop_tauri_steps}" -eq 1 ]; then
-    run "desktop-tauri (type check)" bash desktop-tauri/scripts/typecheck.sh
-    run "desktop-tauri (unit tests)" bash desktop-tauri/scripts/test.sh
-elif [ "${rust_needed}" -eq 1 ]; then
-    echo
-    echo "==> desktop-tauri: skipped, no desktop-tauri/ change against ${base}"
 fi
 
 if [ "${mobile_steps}" -eq 1 ]; then

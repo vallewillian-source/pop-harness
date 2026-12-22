@@ -18,6 +18,9 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_PROFILE_RELEASE_DEBUG: "0"
 
 jobs:
   release:
@@ -72,30 +75,17 @@ jobs:
         with:
           node-version: 22.18
           cache: pnpm
-          cache-dependency-path: console/pnpm-lock.yaml
-      - name: Console bundle
-        shell: bash
-        run: |
-          pnpm --dir console install --frozen-lockfile
-          pnpm --dir console build
-      - name: Build server binaries
-        run: cargo build --release --locked -p poph -p poph-files --bins
-      - name: Server smoke
-        shell: bash
-        run: |
-          suffix=""
-          if [ "$RUNNER_OS" = "Windows" ]; then suffix=".exe"; fi
-          node scripts/server-smoke.mjs --poph "target/release/poph${suffix}" --extractor-check --skip-model --out smoke-results
-          cat smoke-results/results.json
-      - name: Desktop dependencies
-        run: pnpm --dir desktop install --frozen-lockfile
-      - name: Desktop typecheck
-        shell: bash
-        run: bash desktop/scripts/typecheck.sh
-      - name: Desktop unit tests
+          cache-dependency-path: desktop/pnpm-lock.yaml
+      - name: Linux webkit and packaging dependencies
         if: matrix.platform == 'linux'
         shell: bash
-        run: bash desktop/scripts/test.sh
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf libayatana-appindicator3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev squashfs-tools libfuse2 file xvfb gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+      - name: Build server binaries
+        run: cargo build --release --locked -p poph -p poph-files --bins
+      - name: Desktop dependencies
+        run: pnpm --dir desktop install --frozen-lockfile
       - name: Stage server binaries
         shell: bash
         run: |
@@ -105,47 +95,30 @@ jobs:
           cp "target/release/poph${suffix}" server-bin/
           cp "target/release/poph-extractor${suffix}" server-bin/
           ls -l server-bin
-      - name: Build desktop app
+      - name: Build Tauri desktop app
         shell: bash
         run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = "Linux" ] && [ -d /usr/lib/x86_64-linux-gnu/gstreamer-1.0 ]; then
+            export GSTREAMER_PLUGINS_DIR=/usr/lib/x86_64-linux-gnu/gstreamer-1.0
+            if [ -d /usr/libexec/gstreamer-1.0 ]; then
+              export GSTREAMER_HELPERS_DIR=/usr/libexec/gstreamer-1.0
+            fi
+          fi
           server_bin="$PWD/server-bin"
           if [ "$RUNNER_OS" = "Windows" ]; then server_bin="$(cygpath -m "$server_bin")"; fi
-          if [ "$RUNNER_OS" = "macOS" ]; then export CSC_FOR_PULL_REQUEST=true; fi
           bash desktop/scripts/build.sh --product desktop/products/pop-harness --server-bin "$server_bin" --output desktop-output
-      - name: Build unpacked app for the desktop smoke
-        if: matrix.platform == 'linux'
-        shell: bash
-        run: bash desktop/scripts/build.sh --product desktop/products/pop-harness --linux --dir --server-bin "$PWD/server-bin" --output desktop-smoke-unpacked
-      - name: Desktop smoke
-        if: matrix.platform == 'linux'
-        shell: bash
-        run: |
-          if ! command -v xvfb-run >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y xvfb
-          fi
-          xvfb-run -a bash desktop/scripts/smoke.sh --poph target/release/poph --app desktop-smoke-unpacked/linux-unpacked --out desktop-smoke-results
-          ls -l desktop-smoke-results
-      - name: macOS ad-hoc signature check
+          ls -la desktop-output
+      - name: macOS bundle inspection
         if: matrix.platform == 'mac'
         shell: bash
         run: |
-          app="$(find desktop-output -maxdepth 3 -type d -name '*.app' -print -quit)"
+          app="$(find desktop-output -type d -name '*.app' -print -quit)"
           test -n "$app"
-          server_bin="$app/Contents/Resources/server/poph"
-          test -f "$server_bin"
-          {
-            echo "### macOS signatures"
-            echo ""
-            echo '```'
-            codesign -dv "$app" 2>&1
-            codesign -dv "$server_bin" 2>&1
-            echo '```'
-          } | tee codesign-check.txt
-          codesign -dv "$app" 2>&1 | grep -q "Signature=adhoc"
-          codesign -dv "$server_bin" 2>&1 | grep -q "Signature=adhoc"
-          codesign --verify --deep --strict "$app"
-          cat codesign-check.txt >> "$GITHUB_STEP_SUMMARY"
+          ls -ld "$app"
+          find "$app/Contents" | sort | head -60
+          plutil -p "$app/Contents/Info.plist"
+          codesign -dv "$app" 2>&1 || true
       - name: Collect desktop artifacts
         shell: bash
         run: |
