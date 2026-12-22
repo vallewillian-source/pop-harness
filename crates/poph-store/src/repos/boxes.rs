@@ -2064,65 +2064,37 @@ fn device_message_is_stale(
         .flatten();
     let mut statement = conn
         .prepare(
-            "SELECT id, created_at, external_id FROM messages
-              WHERE org_id = ?1 AND conversation_id = ?2 AND direction = 'in'
-                AND created_at > ?3",
+            "SELECT m.id FROM messages m
+               LEFT JOIN inbox i
+                 ON i.org_id = m.org_id
+                AND i.integration_id = ?3
+                AND i.external_message_id = m.external_id
+              WHERE m.org_id = ?1 AND m.conversation_id = ?2
+                AND m.direction = 'in' AND m.role = 'user'
+                AND COALESCE(
+                    CAST(json_extract(i.payload_json, '$.channel.occurred_at') AS INTEGER),
+                    m.created_at
+                ) > ?4",
         )
         .map_err(StoreError::from)?;
     let rows = statement
-        .query_map(params![org, conversation, occurred_at], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, i64>(1)?,
-                row.get::<_, Option<String>>(2)?,
-            ))
-        })
+        .query_map(
+            params![
+                org,
+                conversation,
+                integration.as_deref().unwrap_or(""),
+                occurred_at
+            ],
+            |row| row.get::<_, String>(0),
+        )
         .map_err(StoreError::from)?;
     for row in rows {
-        let (message_id, created_at, external_id) = row.map_err(StoreError::from)?;
-        let effective = inbox_occurred_at(
-            conn,
-            org,
-            integration.as_deref(),
-            external_id.as_deref(),
-            created_at,
-        )?;
-        if effective > occurred_at && agent_answered_message(conn, org, conversation, &message_id)?
-        {
+        let message_id = row.map_err(StoreError::from)?;
+        if agent_answered_message(conn, org, conversation, &message_id)? {
             return Ok(true);
         }
     }
     Ok(false)
-}
-
-fn inbox_occurred_at(
-    conn: &rusqlite::Connection,
-    org: &str,
-    integration: Option<&str>,
-    external_id: Option<&str>,
-    fallback: i64,
-) -> TransitionOutcome<i64> {
-    let (Some(integration), Some(external_id)) = (integration, external_id) else {
-        return Ok(fallback);
-    };
-    let payload: Option<String> = conn
-        .query_row(
-            "SELECT payload_json FROM inbox
-              WHERE org_id = ?1 AND integration_id = ?2 AND external_message_id = ?3",
-            params![org, integration, external_id],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(StoreError::from)?;
-    let Some(payload) = payload else {
-        return Ok(fallback);
-    };
-    let value: serde_json::Value =
-        serde_json::from_str(&payload).unwrap_or(serde_json::Value::Null);
-    Ok(value
-        .pointer("/channel/occurred_at")
-        .and_then(serde_json::Value::as_i64)
-        .unwrap_or(fallback))
 }
 
 fn agent_answered_message(
@@ -2169,31 +2141,38 @@ fn unresolved_send_guard(
         )
         .optional()
         .map_err(StoreError::from)?;
-    let conversation = active.as_deref();
-    if conversation.is_none() {
-        let closed: Option<String> = conn
-            .query_row(
-                "SELECT id FROM conversations
-                  WHERE org_id = ?1 AND integration_id = ?2 AND external_peer = ?3
-                    AND status = 'closed'
-                  ORDER BY updated_at DESC, id LIMIT 1",
-                params![org, integration, peer],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(StoreError::from)?;
-        if let Some(closed) = closed
-            && has_pending_or_sending_outbox(conn, org, &closed)?
-        {
-            return Ok(PendingGuard::Echo(closed));
-        }
+    let closed: Option<String> = if active.is_none() {
+        conn.query_row(
+            "SELECT id FROM conversations
+              WHERE org_id = ?1 AND integration_id = ?2 AND external_peer = ?3
+                AND status = 'closed'
+              ORDER BY updated_at DESC, id LIMIT 1",
+            params![org, integration, peer],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(StoreError::from)?
+    } else {
+        None
+    };
+    if let Some(closed_id) = closed.as_deref()
+        && has_pending_or_sending_outbox(conn, org, closed_id)?
+    {
+        return Ok(PendingGuard::Echo(closed_id.to_owned()));
     }
-    if conversation.is_some() || peer.ends_with("@lid") {
+    let scope: Option<Option<&str>> = if peer.ends_with("@lid") {
+        Some(None)
+    } else if let Some(active_id) = active.as_deref() {
+        Some(Some(active_id))
+    } else {
+        closed.as_deref().map(Some)
+    };
+    if let Some(scope_conversation) = scope {
         let (echo, maybe_deferred) = scan_outbox_for_echo(
             conn,
             org,
             integration,
-            conversation,
+            scope_conversation,
             text,
             media,
             occurred_at,

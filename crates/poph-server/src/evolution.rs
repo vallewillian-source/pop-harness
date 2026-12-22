@@ -1093,7 +1093,7 @@ async fn receive_from_device(
         instance = %channel.instance,
         source = source.as_str(),
         status = if matches!(received.situation, Received::New) { "new" } else { "duplicate" },
-        paused = !received.stale,
+        paused = matches!(received.situation, Received::New) && !received.stale,
         stale = received.stale,
         "message typed on the device recorded"
     );

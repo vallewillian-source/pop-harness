@@ -2076,3 +2076,60 @@ async fn v2_p6_resume_after_handback_and_close() {
     assert_eq!(reopened.status, ConversationStatus::Open);
     server.disable().await;
 }
+
+#[tokio::test]
+async fn v2_p4_echo_keeps_ai_active_for_next_customer() {
+    let scenario = Scenario::new("v2-p4-echo-active").await;
+    let server = scenario
+        .start(vec![response(REPLY), response(REPLY)], true)
+        .await;
+    server
+        .webhook(text_event("MSG-V2-ECHO-ACT-1", QUESTION))
+        .await;
+    wait("first reply", || scenario.outputs(OutboxState::Sent) == 1).await;
+    let conversation = scenario.conversation().expect("conversation");
+    let outbox_id = poph_types::OutboxId::generate().to_string();
+    let turn_id = poph_types::TurnId::generate().to_string();
+    rusqlite::Connection::open(scenario.store.harness_path())
+        .expect("database")
+        .execute(
+            "INSERT INTO outbox
+                (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
+                 attempts, created_at)
+             VALUES (?1, ?2, ?3, ?4, 0, 'text', '{\"text\":\"**echo hello**\"}',
+                 'sending', 0, ?5)",
+            rusqlite::params![
+                outbox_id,
+                scenario.org.to_string(),
+                conversation.to_string(),
+                turn_id,
+                scenario.store.now(),
+            ],
+        )
+        .expect("inserts pending echo");
+    let (status, body) = server
+        .webhook(device_event("MSG-V2-ECHO-ACT-DEV", "*echo hello*"))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["effect"], "echo", "{body}");
+    let state = scenario
+        .store
+        .conversations()
+        .get(scenario.org, conversation)
+        .expect("conversation");
+    assert_eq!(state.status, ConversationStatus::Open);
+    server
+        .webhook(text_event("MSG-V2-ECHO-ACT-2", "customer after echo"))
+        .await;
+    wait("reply after echo", || {
+        server.llm_received() == 2 && scenario.pending_inputs() == 0 && scenario.turns().len() >= 2
+    })
+    .await;
+    assert!(
+        scenario
+            .turns()
+            .iter()
+            .all(|turn| turn.state == TurnState::Completed)
+    );
+    server.disable().await;
+}
