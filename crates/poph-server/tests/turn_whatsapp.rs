@@ -9,13 +9,18 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use axum::{Json, Router};
+use futures::StreamExt;
+use futures::future::BoxFuture;
 use poph_agent::actors::{ActorOptions, Actors};
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::entry_output::{Flow, FlowOptions};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsFlow, MetricsMemory, MetricsTurn};
 use poph_agent::turn::{TurnEngine, TurnOptions, TurnProcessor};
-use poph_core::llm::{FakeProvider, FinishReason, LlmEvent, LlmProvider, Script, Usage};
+use poph_core::llm::{
+    FakeProvider, FinishReason, LlmError, LlmEvent, LlmProvider, LlmStream, Request, Script, Usage,
+    validate_request,
+};
 use poph_evolution::webhook::SECRET_HEADER;
 use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient};
 use poph_server::ServerState;
@@ -151,6 +156,50 @@ async fn start_fake_evolution(evo: FakeEvolution) -> String {
     format!("http://{address}")
 }
 
+#[derive(Clone)]
+struct GateProvider {
+    entered: Arc<tokio::sync::Notify>,
+    release: Arc<tokio::sync::Notify>,
+    calls: Arc<AtomicUsize>,
+}
+
+impl GateProvider {
+    fn new() -> Self {
+        Self {
+            entered: Arc::new(tokio::sync::Notify::new()),
+            release: Arc::new(tokio::sync::Notify::new()),
+            calls: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+}
+
+impl LlmProvider for GateProvider {
+    fn stream<'a>(&'a self, request: Request) -> BoxFuture<'a, Result<LlmStream, LlmError>> {
+        let entered = Arc::clone(&self.entered);
+        let release = Arc::clone(&self.release);
+        let calls = Arc::clone(&self.calls);
+        Box::pin(async move {
+            validate_request(&request, true)?;
+            calls.fetch_add(1, Ordering::SeqCst);
+            let first = futures::stream::once(async move {
+                entered.notify_one();
+                Ok(LlmEvent::Text(REPLY.to_owned()))
+            });
+            let rest = futures::stream::once(async move {
+                release.notified().await;
+                Ok(LlmEvent::Usage(Usage {
+                    input: 10,
+                    output: 5,
+                }))
+            })
+            .chain(futures::stream::once(async {
+                Ok(LlmEvent::End(FinishReason::Completed))
+            }));
+            Ok(Box::pin(first.chain(rest)) as LlmStream)
+        })
+    }
+}
+
 struct Scenario {
     folder: PathBuf,
     store: Arc<Store>,
@@ -259,6 +308,16 @@ impl Scenario {
     ) -> (Flow, Arc<FakeProvider>) {
         let fake = Arc::new(FakeProvider::with_scripts(scripts));
         let provider: Arc<dyn LlmProvider> = fake.clone();
+        let flow = self.flow_provider(registration, provider, options);
+        (flow, fake)
+    }
+
+    fn flow_provider(
+        &self,
+        registration: &Registry,
+        provider: Arc<dyn LlmProvider>,
+        options: FlowOptions,
+    ) -> Flow {
         let config = ConfigHot::new(
             Arc::clone(&self.store),
             HotConfigOptions::default(),
@@ -286,7 +345,33 @@ impl Scenario {
             MetricsFlow::register(registration).expect("queue metrics"),
         );
         processor.attach_io(flow.clone());
-        (flow, fake)
+        flow
+    }
+
+    async fn start_provider(&self, provider: Arc<dyn LlmProvider>) -> Server {
+        let state = ServerState::new(Arc::clone(&self.store), HarnessConfig::default())
+            .expect("server state")
+            .with_evolution_channels(vec![self.channel()]);
+        let flow = self.flow_provider(&state.registry, provider, FlowOptions::default());
+        let state = state.with_turn(flow, Duration::from_millis(20));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
+        let (disable, signal) = oneshot::channel::<()>();
+        tokio::spawn(async move {
+            let _ = poph_server::serve_at(listener, state, async {
+                let _ = signal.await;
+            })
+            .await;
+        });
+        Server {
+            base: format!("http://{address}"),
+            client: Client::new(),
+            org: self.org,
+            llm: None,
+            disable: Some(disable),
+        }
     }
 
     async fn start(&self, scripts: Vec<Script>, enable_turn: bool) -> Server {
@@ -1686,5 +1771,308 @@ async fn member_owned_channel_gets_assigned_owner_zero_model_calls_and_no_outbox
         )
         .expect("counts the pending inbox");
     assert_eq!(pending, 0);
+    server.disable().await;
+}
+
+fn device_event_at(id: &str, text: &str, timestamp_secs: i64) -> Value {
+    let mut body = device_event(id, text);
+    body["data"]["messageTimestamp"] = json!(timestamp_secs);
+    body
+}
+
+fn now_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+#[tokio::test]
+async fn v2_p1_phone_message_pauses_ai_and_next_customer_is_skipped() {
+    let scenario = Scenario::new("v2-p1-pause").await;
+    let server = scenario
+        .start(
+            vec![response(REPLY), response("this must not go out")],
+            true,
+        )
+        .await;
+    server.webhook(text_event("MSG-V2-P1-1", QUESTION)).await;
+    wait("first reply goes out", || {
+        scenario.outputs(OutboxState::Sent) == 1
+    })
+    .await;
+    assert_eq!(server.llm_received(), 1);
+    let conversation = scenario.conversation().expect("conversation exists");
+    let before = scenario
+        .store
+        .conversations()
+        .get(scenario.org, conversation)
+        .expect("reads conversation");
+
+    let (status, body) = server
+        .webhook(device_event("MSG-V2-P1-DEV", "answered on the phone"))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["effect"], "device", "{body}");
+    assert_eq!(body["situation"], "new", "{body}");
+    let after = scenario
+        .store
+        .conversations()
+        .get(scenario.org, conversation)
+        .expect("reads conversation");
+    assert_eq!(after.status, ConversationStatus::Transferred);
+    assert_eq!(after.version, before.version + 1);
+    let assignment = scenario
+        .store
+        .conversations()
+        .assignments(scenario.org, &[conversation])
+        .expect("assignments")
+        .remove(&conversation)
+        .expect("assignment row");
+    assert_eq!(assignment.assignee_id, None);
+    let audit: (String, String) = rusqlite::Connection::open(scenario.store.harness_path())
+        .expect("database")
+        .query_row(
+            "SELECT action, detail_json FROM audit_log
+              WHERE org_id = ?1 AND entity_id = ?2 ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            rusqlite::params![scenario.org.to_string(), conversation.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("audit");
+    assert_eq!(audit.0, "device_takeover");
+    let detail: Value = serde_json::from_str(&audit.1).expect("detail json");
+    assert_eq!(detail["transferred"], true);
+    assert!(detail["message_id"].as_str().is_some());
+    assert_eq!(scenario.pending_inputs(), 0);
+    assert_eq!(scenario.turns().len(), 1);
+    assert_eq!(scenario.evo.sends().len(), 1);
+
+    server
+        .webhook(text_event("MSG-V2-P1-2", "customer after phone"))
+        .await;
+    wait("next customer turn skipped", || {
+        scenario.pending_inputs() == 0
+            && scenario
+                .turns()
+                .iter()
+                .any(|turn| turn.state == TurnState::Skipped)
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(server.llm_received(), 1, "the model is not called again");
+    assert_eq!(scenario.evo.sends().len(), 1, "no second reply");
+    let turns = scenario.turns();
+    assert_eq!(turns.last().expect("last turn").state, TurnState::Skipped);
+    server.disable().await;
+}
+
+async fn run_turn_pause_parity(label: &str, phone: bool) -> (usize, usize, Vec<String>, usize) {
+    let scenario = Scenario::new(label).await;
+    let gate = GateProvider::new();
+    let provider: Arc<dyn LlmProvider> = Arc::new(gate.clone());
+    let server = scenario.start_provider(provider).await;
+
+    server
+        .webhook(text_event(&format!("MSG-{label}-1"), QUESTION))
+        .await;
+    tokio::time::timeout(Duration::from_secs(5), gate.entered.notified())
+        .await
+        .expect("model call enters");
+
+    if phone {
+        let (status, body) = server
+            .webhook(device_event(&format!("MSG-{label}-DEV"), "phone pause"))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["effect"], "device", "{body}");
+    } else {
+        let conversation = scenario.conversation().expect("conversation");
+        scenario
+            .store
+            .messages()
+            .register_response_human_message(
+                scenario.org,
+                conversation,
+                poph_store::NewHumanMessage {
+                    client_message_id: &format!("console-{label}-1"),
+                    raw_text: "console reply",
+                    sent_text: "console reply",
+                    author_id: "user:attendant",
+                    author_name: "Attendant",
+                    attachment_ids: &[],
+                },
+            )
+            .expect("console message during the turn");
+    }
+    server
+        .webhook(text_event(&format!("MSG-{label}-2"), "queued question"))
+        .await;
+    gate.release.notify_one();
+    let expected_sends = if phone { 1 } else { 2 };
+    wait("first reply and queued turn settle", || {
+        scenario.outputs(OutboxState::Sent) as usize >= expected_sends
+            && scenario.pending_inputs() == 0
+            && scenario
+                .turns()
+                .iter()
+                .any(|turn| turn.state == TurnState::Skipped)
+    })
+    .await;
+
+    let conversation = scenario.conversation().expect("conversation");
+    let state = scenario
+        .store
+        .conversations()
+        .get(scenario.org, conversation)
+        .expect("conversation state");
+    assert_eq!(state.status, ConversationStatus::Transferred);
+
+    server
+        .webhook(text_event(&format!("MSG-{label}-3"), "after pause"))
+        .await;
+    wait("third message settles as skipped", || {
+        scenario.pending_inputs() == 0 && scenario.turns().len() >= 3
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    let calls = gate.calls.load(Ordering::SeqCst);
+    let sends = scenario
+        .evo
+        .sends()
+        .iter()
+        .filter(|send| send.body.to_string().contains(REPLY))
+        .count();
+    let mut states: Vec<String> = scenario
+        .turns()
+        .iter()
+        .map(|turn| turn.state.as_text().to_owned())
+        .collect();
+    states.sort();
+    let replies = scenario
+        .stored_replies()
+        .into_iter()
+        .filter(|text| text == REPLY)
+        .count();
+    server.disable().await;
+    (calls, sends, states, replies)
+}
+
+#[tokio::test]
+async fn v2_p2_running_turn_and_queued_message_match_console_pause() {
+    let phone = run_turn_pause_parity("v2-p2-phone", true).await;
+    let console = run_turn_pause_parity("v2-p2-console", false).await;
+    assert_eq!(phone.0, 1, "one model call, the running turn");
+    assert_eq!(phone.1, 1, "the running reply goes out once");
+    assert_eq!(phone.3, 1, "one agent reply stored");
+    assert_eq!(
+        phone.2.iter().filter(|state| *state == "skipped").count(),
+        2
+    );
+    assert_eq!(phone.0, console.0, "same model calls as Console");
+    assert_eq!(phone.1, console.1, "same agent reply sends as Console");
+    assert_eq!(phone.2, console.2, "same turn states as Console");
+    assert_eq!(phone.3, console.3, "same agent replies as Console");
+}
+
+#[tokio::test]
+async fn v2_p6_resume_after_handback_and_close() {
+    let scenario = Scenario::new("v2-p6-resume").await;
+    let server = scenario
+        .start(
+            vec![response(REPLY), response(REPLY), response(REPLY)],
+            true,
+        )
+        .await;
+    server.webhook(text_event("MSG-V2-P6-1", QUESTION)).await;
+    wait("first reply", || scenario.outputs(OutboxState::Sent) == 1).await;
+    let conversation = scenario.conversation().expect("conversation");
+    let (status, body) = server
+        .webhook(device_event_at(
+            "MSG-V2-P6-DEV-1",
+            "phone pause",
+            now_secs(),
+        ))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["effect"], "device", "{body}");
+    server
+        .webhook(text_event("MSG-V2-P6-2", "while paused"))
+        .await;
+    wait("paused customer skipped", || {
+        scenario.pending_inputs() == 0
+            && scenario
+                .turns()
+                .iter()
+                .any(|turn| turn.state == TurnState::Skipped)
+    })
+    .await;
+    assert_eq!(server.llm_received(), 1);
+
+    scenario
+        .store
+        .conversations()
+        .handback_audited(scenario.org, conversation, "user:attendant".to_owned())
+        .expect("handback");
+    let (status, repeat) = server
+        .webhook(device_event_at(
+            "MSG-V2-P6-DEV-1",
+            "phone pause",
+            now_secs(),
+        ))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{repeat}");
+    assert_eq!(repeat["situation"], "duplicate", "{repeat}");
+    let open = scenario
+        .store
+        .conversations()
+        .get(scenario.org, conversation)
+        .expect("conversation");
+    assert_eq!(open.status, ConversationStatus::Open);
+    server
+        .webhook(text_event("MSG-V2-P6-3", "after handback"))
+        .await;
+    wait("reply after handback", || {
+        server.llm_received() == 2 && scenario.outputs(OutboxState::Sent) == 2
+    })
+    .await;
+
+    let (status, body) = server
+        .webhook(device_event_at(
+            "MSG-V2-P6-DEV-2",
+            "phone pause again",
+            now_secs(),
+        ))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["effect"], "device", "{body}");
+    let current = scenario
+        .store
+        .conversations()
+        .get(scenario.org, conversation)
+        .expect("conversation");
+    scenario
+        .store
+        .conversations()
+        .close_audited(
+            scenario.org,
+            conversation,
+            current.version,
+            "user:attendant".to_owned(),
+        )
+        .expect("close");
+    server
+        .webhook(text_event("MSG-V2-P6-4", "after close"))
+        .await;
+    wait("reply after close", || {
+        server.llm_received() == 3 && scenario.outputs(OutboxState::Sent) == 3
+    })
+    .await;
+    let reopened = scenario
+        .store
+        .conversations()
+        .get(scenario.org, conversation)
+        .expect("conversation");
+    assert_eq!(reopened.status, ConversationStatus::Open);
     server.disable().await;
 }

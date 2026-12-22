@@ -1693,7 +1693,7 @@ async fn device_message_records_once_and_pauses_agent() {
         &conversation,
     );
     assert_eq!(state[0].as_deref(), Some("transferred"));
-    assert_eq!(state[1].as_deref(), Some("2"));
+    assert_eq!(state[1].as_deref(), Some("1"));
 
     assert_eq!(c.pending_count(), 0, "inbox without the device message");
     assert_eq!(c.count("SELECT COUNT(*) FROM outbox"), 0, "outbox vazia");
@@ -1812,7 +1812,7 @@ async fn org_without_module_records_device_message() {
         "SELECT status, version, assignee_id, agent_id FROM conversations WHERE id = ?1",
         &conversation,
     );
-    assert_eq!(state[0].as_deref(), Some("open"));
+    assert_eq!(state[0].as_deref(), Some("transferred"));
     assert_eq!(state[1].as_deref(), Some("1"));
     assert_eq!(state[2], None);
     assert_eq!(state[3], Some(c.agent.to_string()));
@@ -1822,10 +1822,10 @@ async fn org_without_module_records_device_message() {
         &conversation,
     );
     assert_eq!(audit[0].as_deref(), Some("system"));
-    assert_eq!(audit[1].as_deref(), Some("device_message"));
+    assert_eq!(audit[1].as_deref(), Some("device_takeover"));
     assert_eq!(audit[2].as_deref(), Some("conversation"));
     assert_eq!(
-        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"),
+        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"),
         0
     );
     assert_eq!(c.count("SELECT COUNT(*) FROM turns"), 0);
@@ -1861,11 +1861,11 @@ async fn org_without_module_records_device_message() {
     assert_eq!(c.count("SELECT COUNT(*) FROM messages"), 1);
     assert_eq!(c.count("SELECT COUNT(*) FROM conversations"), 1);
     assert_eq!(
-        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"),
+        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"),
         1
     );
     assert_eq!(
-        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"),
+        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"),
         0
     );
 }
@@ -1901,8 +1901,8 @@ async fn device_message_on_existing_open_conversation_keeps_status_and_unread() 
         "SELECT status, version FROM conversations WHERE id = ?1",
         &conversation,
     );
-    assert_eq!(after[0].as_deref(), Some("open"));
-    assert_eq!(after[1].as_deref(), Some("1"));
+    assert_eq!(after[0].as_deref(), Some("transferred"));
+    assert_eq!(after[1].as_deref(), Some("2"));
     assert_eq!(c.count("SELECT COUNT(*) FROM messages"), 2);
     assert_eq!(c.count("SELECT COUNT(*) FROM turns"), 0);
     assert_eq!(c.pending_count(), inbox_before);
@@ -1915,11 +1915,11 @@ async fn device_message_on_existing_open_conversation_keeps_status_and_unread() 
         .unread;
     assert_eq!(unread_after, unread_before);
     assert_eq!(
-        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"),
+        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"),
         1
     );
     assert_eq!(
-        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"),
+        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"),
         0
     );
 }
@@ -2000,10 +2000,10 @@ async fn device_echo_guards_hold_without_matrix() {
         "SELECT status, version FROM conversations WHERE id = ?1",
         &conversation,
     );
-    assert_eq!(state[0].as_deref(), Some("open"));
-    assert_eq!(state[1].as_deref(), Some("1"));
+    assert_eq!(state[0].as_deref(), Some("transferred"));
+    assert_eq!(state[1].as_deref(), Some("2"));
     assert_eq!(
-        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"),
+        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"),
         1
     );
 }
@@ -2044,7 +2044,7 @@ async fn device_image_without_caption_records_placeholder_without_download() {
         "SELECT status FROM conversations WHERE id = ?1",
         &conversation,
     );
-    assert_eq!(state[0].as_deref(), Some("open"));
+    assert_eq!(state[0].as_deref(), Some("transferred"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -2135,9 +2135,9 @@ async fn device_message_on_personal_channel_keeps_owner_without_matrix() {
         &conversation_id.to_string(),
     );
     assert_eq!(audit[0].as_deref(), Some("system"));
-    assert_eq!(audit[1].as_deref(), Some("device_message"));
+    assert_eq!(audit[1].as_deref(), Some("device_takeover"));
     assert_eq!(
-        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"),
+        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"),
         0
     );
 }
@@ -2195,9 +2195,9 @@ async fn device_message_on_no_assistant_channel_keeps_department_without_matrix(
         &conversation_id.to_string(),
     );
     assert_eq!(audit[0].as_deref(), Some("system"));
-    assert_eq!(audit[1].as_deref(), Some("device_message"));
+    assert_eq!(audit[1].as_deref(), Some("device_takeover"));
     assert_eq!(
-        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"),
+        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"),
         0
     );
 }
@@ -3680,4 +3680,277 @@ async fn device_message_on_member_channel_keeps_owner_assignee_without_turn() {
     assert_eq!(c.conversations().len(), 1);
     assert_eq!(c.count("SELECT COUNT(*) FROM turns"), 0);
     assert_eq!(c.count("SELECT COUNT(*) FROM outbox"), 0);
+}
+
+fn current_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn device_event_at_ms(id: &str, text: &str, timestamp_ms: i64) -> Value {
+    let mut body = device_event(id, text);
+    body["data"]["messageTimestamp"] = json!(timestamp_ms);
+    body
+}
+
+fn text_event_at_ms(id: &str, text: &str, timestamp_ms: i64) -> Value {
+    let mut body = text_event(id, text);
+    body["data"]["messageTimestamp"] = json!(timestamp_ms);
+    body
+}
+
+fn seed_agent_answer(c: &Scenario, customer_message: &str) {
+    let conversation = c
+        .store
+        .conversations()
+        .list(c.org, None, Page::with_limit(10))
+        .expect("lists conversations")[0]
+        .id;
+    let message_id: MessageId = customer_message.parse().expect("customer message id");
+    let turn = c
+        .store
+        .turns()
+        .start_with_messages(c.org, conversation, Some(c.agent), &[message_id])
+        .expect("starts the answering turn")
+        .id;
+    c.store
+        .messages()
+        .write(
+            c.org,
+            poph_store::NewMessage {
+                conversation_id: conversation,
+                direction: poph_store::Direction::Outbound,
+                role: poph_store::Role::Assistant,
+                origin: poph_store::Origin::Agent,
+                author_name: None,
+                text: "agent reply".to_owned(),
+                attachments_json: "[]".to_owned(),
+                external_id: None,
+                turn_id: Some(turn),
+            },
+        )
+        .expect("stores the agent reply");
+}
+
+fn last_audit(c: &Scenario, conversation: &str) -> (String, Value) {
+    let row = c.one_row(
+        "SELECT action, detail_json FROM audit_log
+          WHERE entity_id = ?1 ORDER BY created_at DESC, rowid DESC LIMIT 1",
+        conversation,
+    );
+    (
+        row[0].clone().unwrap_or_default(),
+        row[1]
+            .as_deref()
+            .and_then(|text| serde_json::from_str(text).ok())
+            .unwrap_or(Value::Null),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn v2_p5_stale_when_ai_answered_a_customer_message_sent_after_p() {
+    let c = Scenario::new("v2-p5-s2").await;
+    let now = current_ms();
+    let p = now - 20_000;
+    let customer_ts = now - 10_000;
+    let response = c
+        .deliver(text_event_at_ms("MSG-V2-P5-S2-IN", "question", customer_ts))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    let customer_id = response.body["message_id"]
+        .as_str()
+        .expect("message id")
+        .to_owned();
+    seed_agent_answer(&c, &customer_id);
+    let conversation = c.conversations()[0].id.to_string();
+    let before = c.one_row(
+        "SELECT status, version FROM conversations WHERE id = ?1",
+        &conversation,
+    );
+
+    let device = c
+        .deliver(device_event_at_ms("MSG-V2-P5-S2-DEV", "phone reply", p))
+        .await;
+    assert_eq!(device.status, StatusCode::OK, "{}", device.raw);
+    assert_eq!(device.body["effect"], "device", "{}", device.raw);
+    let after = c.one_row(
+        "SELECT status, version FROM conversations WHERE id = ?1",
+        &conversation,
+    );
+    assert_eq!(after[0].as_deref(), Some("open"));
+    assert_eq!(after[1], before[1]);
+    assert_eq!(
+        c.count(
+            "SELECT COUNT(*) FROM messages WHERE external_id = 'MSG-V2-P5-S2-DEV'
+               AND origin = 'device'"
+        ),
+        1
+    );
+    let (action, detail) = last_audit(&c, &conversation);
+    assert_eq!(action, "device_message");
+    assert_eq!(detail["stale"], true);
+    assert_eq!(
+        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"),
+        0
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn v2_p5_stale_when_handed_back_or_closed_after_p() {
+    let c = Scenario::new("v2-p5-s1").await;
+    let now = current_ms();
+    let p = now - 5_000;
+
+    let first = c.deliver(text_event("MSG-V2-P5-S1-IN", "question")).await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.raw);
+    let conversation = c.conversations()[0].id;
+    c.store
+        .conversations()
+        .handback_audited(c.org, conversation, "user:attendant".to_owned())
+        .expect("handback");
+    let before = c.one_row(
+        "SELECT status, version FROM conversations WHERE id = ?1",
+        &conversation.to_string(),
+    );
+    let device = c
+        .deliver(device_event_at_ms("MSG-V2-P5-S1-DEV", "phone reply", p))
+        .await;
+    assert_eq!(device.status, StatusCode::OK, "{}", device.raw);
+    let after = c.one_row(
+        "SELECT status, version FROM conversations WHERE id = ?1",
+        &conversation.to_string(),
+    );
+    assert_eq!(after[0].as_deref(), Some("open"));
+    assert_eq!(after[1], before[1]);
+    let (action, detail) = last_audit(&c, &conversation.to_string());
+    assert_eq!(action, "device_message");
+    assert_eq!(detail["stale"], true);
+
+    let second = c
+        .deliver(text_event("MSG-V2-P5-S1-IN-2", "another question"))
+        .await;
+    assert_eq!(second.status, StatusCode::OK, "{}", second.raw);
+    let second_conversation = second.body["conversation_id"]
+        .as_str()
+        .map(str::to_owned)
+        .or_else(|| c.conversations().last().map(|conv| conv.id.to_string()))
+        .expect("conversation id");
+    let current = c
+        .store
+        .conversations()
+        .list(c.org, None, Page::with_limit(10))
+        .expect("list");
+    let target = current
+        .iter()
+        .find(|item| item.external_peer.as_deref() == Some(PHONE))
+        .expect("whatsapp conversation");
+    let target_id = target.id;
+    let target_version = target.version;
+    c.store
+        .conversations()
+        .close_audited(
+            c.org,
+            target_id,
+            target_version,
+            "user:attendant".to_owned(),
+        )
+        .expect("close");
+    let before_close = c.one_row(
+        "SELECT status, version FROM conversations WHERE id = ?1",
+        &target_id.to_string(),
+    );
+    let device = c
+        .deliver(device_event_at_ms(
+            "MSG-V2-P5-S1-CLOSED",
+            "phone after close",
+            p,
+        ))
+        .await;
+    assert_eq!(device.status, StatusCode::OK, "{}", device.raw);
+    let after_close = c.one_row(
+        "SELECT status, version FROM conversations WHERE id = ?1",
+        &target_id.to_string(),
+    );
+    assert_eq!(after_close[0].as_deref(), Some("closed"));
+    assert_eq!(after_close[1], before_close[1]);
+    let (action, detail) = last_audit(&c, &target_id.to_string());
+    assert_eq!(action, "device_message");
+    assert_eq!(detail["stale"], true);
+    let _ = second_conversation;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn v2_p5_ai_answer_before_phone_message_does_not_make_it_stale() {
+    let c = Scenario::new("v2-p5-counter").await;
+    let now = current_ms();
+    let customer_ts = now - 20_000;
+    let p = now - 10_000;
+    let response = c
+        .deliver(text_event_at_ms("MSG-V2-P5-C-IN", "question", customer_ts))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    let customer_id = response.body["message_id"]
+        .as_str()
+        .expect("message id")
+        .to_owned();
+    seed_agent_answer(&c, &customer_id);
+    let conversation = c.conversations()[0].id.to_string();
+    let before = c.one_row(
+        "SELECT status, version FROM conversations WHERE id = ?1",
+        &conversation,
+    );
+    let device = c
+        .deliver(device_event_at_ms("MSG-V2-P5-C-DEV", "phone reply", p))
+        .await;
+    assert_eq!(device.status, StatusCode::OK, "{}", device.raw);
+    let after = c.one_row(
+        "SELECT status, version FROM conversations WHERE id = ?1",
+        &conversation,
+    );
+    assert_eq!(after[0].as_deref(), Some("transferred"));
+    let before_version: u64 = before[1].as_deref().unwrap_or("0").parse().unwrap_or(0);
+    let after_version: u64 = after[1].as_deref().unwrap_or("0").parse().unwrap_or(0);
+    assert_eq!(after_version, before_version + 1);
+    let (action, detail) = last_audit(&c, &conversation);
+    assert_eq!(action, "device_takeover");
+    assert_eq!(detail["transferred"], true);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn v2_p5_closed_before_p_reopens_on_phone_message() {
+    let c = Scenario::new("v2-p5-closed-before").await;
+    let response = c.deliver(text_event("MSG-V2-P5-CB-IN", "question")).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    let target = c.conversations()[0].clone();
+    c.store
+        .conversations()
+        .close_audited(
+            c.org,
+            target.id,
+            target.version,
+            "user:attendant".to_owned(),
+        )
+        .expect("closes before P");
+    let p = current_ms() + 5_000;
+    let device = c
+        .deliver(device_event_at_ms("MSG-V2-P5-CB-DEV", "phone later", p))
+        .await;
+    assert_eq!(device.status, StatusCode::OK, "{}", device.raw);
+    let after = c.one_row(
+        "SELECT status FROM conversations WHERE id = ?1",
+        &target.id.to_string(),
+    );
+    assert_eq!(after[0].as_deref(), Some("transferred"));
+    let (action, detail) = last_audit(&c, &target.id.to_string());
+    assert_eq!(action, "device_takeover");
+    assert_eq!(detail["transferred"], false);
+    assert_eq!(
+        c.count(&format!(
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'reopen' AND entity_id = '{}'",
+            target.id
+        )),
+        1
+    );
 }

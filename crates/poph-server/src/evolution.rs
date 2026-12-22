@@ -976,18 +976,6 @@ async fn receive_inbound(
     Ok(Json(inbound_response(&received)))
 }
 
-fn matrix_module_enabled(
-    state: &ServerState,
-    channel: &EvolutionChannel,
-) -> Result<bool, ApiError> {
-    state
-        .store
-        .matrix()
-        .state(channel.org)
-        .map(|state| state.linked)
-        .map_err(|error| store_failure("Matrix module state", &error))
-}
-
 fn typed_on_device(event: &InboundEvent) -> bool {
     event
         .metadata
@@ -1040,7 +1028,6 @@ async fn receive_from_device(
         );
     }
 
-    let takeover = matrix_module_enabled(state, channel)?;
     let media = media.map(|media| poph_store::DeviceMedia {
         mime: media.mime,
         caption: media.caption,
@@ -1053,8 +1040,8 @@ async fn receive_from_device(
         peer: event.peer,
         external_id: event.external_id,
         text: event.text,
-        takeover,
         media,
+        occurred_at: event.occurred_at,
     };
     let started = Instant::now();
     let received = loop {
@@ -1067,6 +1054,15 @@ async fn receive_from_device(
             break received;
         }
         if started.elapsed() >= Duration::from_secs(15) {
+            if source == EventSource::Websocket {
+                tracing::warn!(
+                    target: "poph_server::evolution",
+                    instance = %channel.instance,
+                    "device media still awaits the sending receipt; catch-up scheduled"
+                );
+                crate::evolution_catchup::trigger(state, channel.clone());
+                return Ok(Json(json!({"received": true, "effect": "none"})));
+            }
             tracing::warn!(
                 target: "poph_server::evolution",
                 instance = %channel.instance,
@@ -1097,7 +1093,8 @@ async fn receive_from_device(
         instance = %channel.instance,
         source = source.as_str(),
         status = if matches!(received.situation, Received::New) { "new" } else { "duplicate" },
-        paused = received.just_transferred,
+        paused = !received.stale,
+        stale = received.stale,
         "message typed on the device recorded"
     );
     Ok(Json(device_response(&received)))

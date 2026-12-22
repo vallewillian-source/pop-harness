@@ -229,8 +229,8 @@ fn device(
         peer: peer.to_owned(),
         external_id: external_id.to_owned(),
         text: text.to_owned(),
-        takeover: false,
         media: None,
+        occurred_at: 1_795_177_000_000,
     }
 }
 

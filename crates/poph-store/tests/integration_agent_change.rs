@@ -1617,8 +1617,8 @@ fn inbound_after_switch_to_none_uses_anchor_and_department() {
                 peer: "peer-device".to_owned(),
                 external_id: "MSG-SWITCH-DEVICE".to_owned(),
                 text: "typed on the phone".to_owned(),
-                takeover: false,
                 media: None,
+                occurred_at: 1_795_177_000_000,
             },
         )
         .expect("records the device message");

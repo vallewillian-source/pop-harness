@@ -305,7 +305,7 @@ not resolve: its callbacks answer 404.
 | `connecting` state or transient error | 200, `effect: none` | changes nothing |
 | Event with no effect (e.g. `send.message`) | 200, `effect: none` | does not record |
 | State for an integration that does not exist | 200, `effect: integration_missing` | does not create a row |
-| Message typed on the device | 200, `effect: device` | records the message once as `out`/`device`, with no inbox and no outbox row; outside Matrix it is record-only with audit `device_message`, on a Matrix-linked org the conversation goes to `transferred` with audit `device_takeover`; echo guards discard our own sends; a redelivery does not duplicate |
+| Message typed on the device | 200, `effect: device` | records the message once as `out`/`device`, with no inbox and no outbox row; pauses the AI (`open` → `transferred`, audit `device_takeover`) or records a stale one (`device_message` with `stale: true`); echo guards discard our own sends; a redelivery does not duplicate |
 | Missing or wrong secret | 401, `webhook_not_authorized` | does not read the body nor record |
 | Instance or org not configured | 404 | — |
 | Message for an integration that does not exist or is archived | 404 | does not record (without an owner agent there is no conversation) |
@@ -340,19 +340,31 @@ fake Evolution; the live self-chat proof is ARQ-09.
 **`fromMe`.** A message with `fromMe = true` is both our own send and what the customer typed on the phone.
 `Policy::accept_from_me` (`ChannelConfig::accept_from_me`) is off by default in `poph-evolution`; the server sets it
 to true in `process_event` for every WhatsApp integration, so webhook, websocket and catch-up accept it the same
-way. Our own send is discarded as echo before anything is recorded, all inside the same write transaction: by the
-`external_message_id` recorded when the send was confirmed (scoped to the line's integration), by a stored message
-with the same external id in the same integration, by any `pending`/`sending` `outbox` item of a closed candidate,
-by a `pending`/`sending` text `outbox` item of the active conversation whose WhatsApp-rendered text equals the
-device text after trimming, or by a `pending`/`sending` file `outbox` item whose caption and media family (or
-uncaptioned name and size) match the incoming media. Ambiguous captionless outgoing media is deferred until the
-sending receipt resolves so a genuine phone message is not lost. The
-message typed on the device enters once as `direction out`, `origin device`, no turn and no `inbox` or `outbox`
-row. On a Matrix-linked organization it is a takeover: an `open` conversation moves to `transferred` (`device_takeover`
-audit) and a closed candidate reopens as `transferred`. Outside Matrix it is record-only (`device_message` audit):
-status, assignee and department stay (an open AI conversation stays `open`), a closed conversation reopens as
-`transferred`, and a peer with no conversation gets one by the channel's normal creation rule. It never sends push
-or marks the conversation unread.
+way. Our own send is discarded as echo before anything is recorded, all inside the same write transaction, in
+order: the `external_message_id` confirmed when the send was accepted (scoped to the line's integration); a stored
+message with the same external id in the same integration; and unresolved sends — `pending`/`sending` text or file
+match, `sent` without an id or `sent`/`failed` with more than one attempt when the WhatsApp time P is between 60 s
+before `created_at` and 1 h after `COALESCE(sent_at, created_at)`, `notify_whatsapp` flow effects of the same
+integration with the same rendered text and window (no peer comparison), and unresolved `@lid` sends across the
+whole integration. Ambiguous captionless outgoing media is deferred until the sending receipt resolves; over
+websocket an expired deferral schedules a catch-up so the genuine photo is not lost, and nothing pauses before the
+doubt is settled.
+
+A message typed on the device enters once as `direction out`, `origin device`, no turn and no `inbox` or `outbox`
+row. Unless it is stale, it **pauses the AI** like a Console message: `open` becomes `transferred` (`version + 1`,
+`device_takeover` audit with `{"transferred": true, "message_id": …}`), an existing assignee is kept, a closed
+conversation reopens as `transferred` unassigned (`reopen` with trigger `device` plus `device_takeover`), a new
+conversation is created `transferred`, a personal line gets its active channel owner as assignee, a company line
+without assistant keeps assignee and department, and an AI line left unassigned without a department gets the
+agent's active handoff or default department. A running turn is not cancelled; a queued customer message ends as
+a skipped turn. It never sends push or marks the conversation unread. WhatsApp Business greeting/away messages and
+messages sent by another tool through the same number arrive the same way and pause the AI; turn off greeting and
+away messages on numbers answered by the AI.
+
+A message is **stale** when P is earlier than an admin `handback`/`close`/`reopen` audit by more than 999 ms, or
+when the AI already answered a customer message sent after P. A stale message is recorded without changing status,
+assignee, department or version (a closed conversation stays closed) and audits `device_message` with
+`{"message_id": …, "stale": true}`. A redelivery of the same external id never pauses again.
 
 **Unsupported content (MX-45).** Audio, video, sticker, contact, location and poll enter as **history text**, with the
 fixed notice from `poph_types::UnsupportedContent` (for audio, `[The customer sent an audio, which the system cannot open]`), so the agent knows what happened and can answer; the file itself is not downloaded. The Matrix room shows a

@@ -444,7 +444,15 @@ async fn captionless_genuine_phone_media_defers_and_is_recorded() {
         1
     );
     assert_eq!(
+        h.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"),
+        1
+    );
+    assert_eq!(
         h.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"),
+        0
+    );
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM conversations WHERE status = 'transferred'"),
         1
     );
     let refs = h.refs();

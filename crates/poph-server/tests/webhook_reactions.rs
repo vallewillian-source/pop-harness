@@ -584,8 +584,8 @@ impl Scenario {
                     peer: peer.to_owned(),
                     external_id: external_id.to_owned(),
                     text: text.to_owned(),
-                    takeover: false,
                     media: None,
+                    occurred_at: 1_795_177_000_000,
                 },
             )
             .expect("seeds the device message");
@@ -1287,7 +1287,7 @@ async fn reaction_before_message_is_held_and_attaches_when_recorded() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn own_reaction_applies_with_matrix_off_and_own_text_records_device_message() {
+async fn own_reaction_applies_with_matrix_off_and_own_text_pauses_conversation() {
     let mut scenario = Scenario::new("own-reaction").await;
     scenario.serve().await;
     let received = scenario
@@ -1355,7 +1355,7 @@ async fn own_reaction_applies_with_matrix_off_and_own_text_records_device_messag
     assert_eq!(
         scalar(
             &conn,
-            "SELECT count(*) FROM audit_log WHERE action = 'device_message'",
+            "SELECT count(*) FROM audit_log WHERE action = 'device_takeover'",
             []
         ),
         1
@@ -1368,7 +1368,7 @@ async fn own_reaction_applies_with_matrix_off_and_own_text_records_device_messag
             |row| row.get(0),
         )
         .expect("conversation status");
-    assert_eq!(status, "open");
+    assert_eq!(status, "transferred");
     assert!(
         !scenario
             .store

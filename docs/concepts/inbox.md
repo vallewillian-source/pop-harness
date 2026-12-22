@@ -204,8 +204,9 @@ actor. An org token of another organization is `403` and an unknown org is `404`
   list of the response carries the signed URL of each one.
 - The first message of a conversation moves it to `transferred`, assigns it to the actor and pauses
   the agent, in the same write that stores the message, the outbox item and the `human_takeover`
-  audit; a later message keeps the current assignee when there is one. A closed conversation answers
-  `409 conversation_closed`; the customer's next message opens a new one.
+  audit; a later message assigns it to the actor too (the sender becomes the assignee; with no known
+  sender the existing assignee is kept). A closed conversation answers `409 conversation_closed`; the
+  customer's next message opens a new one.
 
 The outbox item is delivered by the channel loop (WhatsApp, site chat or plugin). The Inbox does not
 call the channel directly, and a channel failure stays in the outbox as any agent answer does.
@@ -217,7 +218,8 @@ message to a WhatsApp conversation. The body is `multipart/form-data` with `file
 `client_message_id` (1 to 128 characters) and an optional `caption` (up to 1024 characters). The same
 authorization, visibility, `If-Match`, closed-conversation and takeover rules of `POST …/messages`
 apply: the first human file transfers the conversation, assigns it to the actor and pauses the agent;
-a later one keeps the assignee. Only `channel = whatsapp` accepts files; another channel answers
+a later one assigns it to the actor (the sender becomes the assignee; with no known sender the current
+assignee is kept). Only `channel = whatsapp` accepts files; another channel answers
 `409 files_not_supported`.
 
 - **One file, one message.** The file is written to the local copy first and, with `[media]

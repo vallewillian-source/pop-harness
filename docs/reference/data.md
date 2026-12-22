@@ -179,6 +179,19 @@ attendant's name and stays null in the other origins. Incoming messages (`direct
 `agent`; that value has no meaning for them. Columns added by migration `0003`, additive: no existing row is
 changed.
 
+**Phone messages (`receive_from_device`).** A `fromMe` message accepted as a device message writes one row in
+`messages` (`direction out`, `role assistant`, `origin device`, `author_name NULL`, no `turn_id`), the channel
+reference and `last_message_at`/`updated_at` in the same transaction. A non-stale message pauses the conversation
+(`open` → `transferred`, `device_takeover` audit with `{"transferred": bool, "message_id": …}`, a reopened closed
+conversation writes `reopen` with trigger `device` plus `device_takeover`, and an AI line unassigned without a
+department receives the agent's active handoff or default department). A stale message (P = WhatsApp `occurred_at`
+older than an admin `handback`/`close`/`reopen` audit by more than 999 ms, or a customer message sent after P
+already answered by an agent turn) changes nothing besides recording the row and writes `device_message` with
+`{"message_id": …, "stale": true}`. Before any write the same transaction checks confirmed outbox ids, stored
+external ids and unresolved sends (pending/sending, sent without id, sent/failed with more than one attempt in the
+window from 60 s before `created_at` to 1 h after `COALESCE(sent_at, created_at)`, `notify_whatsapp` flow effects of
+the same integration, and unresolved `@lid` sends across the integration); an echo records nothing.
+
 **Migration `0004` (MX-04): `audit_log` accepts `matrix_user`.** The `human_takeover` audit of the attendant's
 answer through Element writes `actor_kind = 'matrix_user'` (the attendant's Matrix id goes in `actor_id`). The
 `actor_kind` CHECK of `0001` did not accept that value, so the table is rebuilt with the extended CHECK, in the
@@ -260,7 +273,8 @@ handback or assign); `read.updated` is written together with the read marker. Th
 
 The human message is one write (`Messages::register_response_human_message`): the message with `origin = 'human'`,
 `author_id` and `author_name`, the outbox item with the prefixed text, the transition to `transferred` with the
-actor as assignee (an existing assignee is kept) and the `human_takeover` audit. The idempotency key is
+actor as assignee (the sender becomes the assignee; with no known sender the existing assignee is kept) and the
+`human_takeover` audit. The idempotency key is
 `(conversation_id, client_message_id)`; the transition rises the version once, and a repeated key with another
 content writes nothing. The read marker is an upsert by `(conversation_id, actor_id)`; the unread count is computed
 in the query, not stored. An empty read resolves to the newest message id of the conversation, the marker never
@@ -570,7 +584,8 @@ and its channel is in `AUTO_REOPEN_CHANNELS` (`whatsapp`, `site`, `test`); any o
 `assistant`, `cli` and every adapter channel — never reopens, so an internal conversation stays `closed` by design.
 The final state depends on the source: a customer message, an agent answer and a manual reopen leave the
 conversation `open` with no assignee; a human sender leaves it `transferred` with `assignee_id` set to the sender;
-a device message leaves it `transferred` with no assignee. Every reopening raises `version` by one, reopens the
+a device message leaves it `transferred` with no assignee (or the active channel owner on a member-owned line).
+Every reopening raises `version` by one, reopens the
 Case in the same write (`status = 'open'`, the `closed_*` fields back to `NULL`, `version + 1`, and a `case_opened`
 event with payload `{"reopened":true,"trigger":...,"message_id":...}`; a conversation without a Case, such as a
 `site` one, simply has nothing to reopen), and writes one `audit_log` row with `action = 'reopen'` carrying the

@@ -3291,7 +3291,7 @@ fn device_event(instance: &str, id: &str, text: &str) -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn websocket_device_message_records_without_takeover_and_logs_source() {
+async fn websocket_device_message_pauses_and_logs_source() {
     let scenario = build(
         "device-ws-record",
         EvolutionInbound::Websocket,
@@ -3355,7 +3355,7 @@ async fn websocket_device_message_records_without_takeover_and_logs_source() {
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .expect("conversation state");
-    assert_eq!(status, "open");
+    assert_eq!(status, "transferred");
     assert_eq!(version, 1);
     assert_eq!(scenario.turns_count(), 0);
     assert_eq!(scenario.inbox_rows(), 0);
@@ -3376,7 +3376,7 @@ async fn websocket_device_message_records_without_takeover_and_logs_source() {
     };
     assert_eq!(
         audits,
-        vec![("system".to_owned(), "device_message".to_owned())]
+        vec![("system".to_owned(), "device_takeover".to_owned())]
     );
 
     scenario.evo.emit(
@@ -3404,7 +3404,7 @@ async fn websocket_device_message_records_without_takeover_and_logs_source() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn websocket_binary_device_frame_records_without_takeover_and_logs_source() {
+async fn websocket_binary_device_frame_pauses_and_logs_source() {
     let scenario = build(
         "device-ws-binary",
         EvolutionInbound::Websocket,
@@ -3469,7 +3469,7 @@ async fn websocket_binary_device_frame_records_without_takeover_and_logs_source(
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .expect("conversation state");
-    assert_eq!(status, "open");
+    assert_eq!(status, "transferred");
     assert_eq!(version, 1);
     assert_eq!(scenario.turns_count(), 0);
     assert_eq!(scenario.inbox_rows(), 0);
@@ -3487,12 +3487,12 @@ async fn websocket_binary_device_frame_records_without_takeover_and_logs_source(
     };
     assert_eq!(
         audits,
-        vec![("system".to_owned(), "device_message".to_owned())]
+        vec![("system".to_owned(), "device_takeover".to_owned())]
     );
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn catchup_records_from_me_device_message_without_takeover_and_discards_sending_echo() {
+async fn catchup_records_from_me_device_message_pauses_and_discards_sending_echo() {
     let scenario = catchup_scenario("catchup-device-record", "device-r", None, CLOCK_BASE_MS).await;
     let member = scenario.member(0).clone();
     let (status, body) = scenario
@@ -3570,7 +3570,7 @@ async fn catchup_records_from_me_device_message_without_takeover_and_discards_se
             |row| row.get(0),
         )
         .expect("conversation status");
-    assert_eq!(conversation_status, "open");
+    assert_eq!(conversation_status, "transferred");
     assert_eq!(scenario.turns_count(), 0);
     assert_eq!(scenario.pending(member.org), 1);
     assert_eq!(scenario.external_ids(), vec!["MSG-NORMAL-2".to_owned()]);
@@ -3587,7 +3587,7 @@ async fn catchup_records_from_me_device_message_without_takeover_and_discards_se
     };
     assert_eq!(
         audits,
-        vec![("system".to_owned(), "device_message".to_owned())]
+        vec![("system".to_owned(), "device_takeover".to_owned())]
     );
     wait_for("device message log", || {
         scenario.log_lines().iter().any(|line| {
@@ -3709,7 +3709,7 @@ async fn device_event_replays_across_sources_record_one_message_and_audit() {
     );
     let audits: i64 = connection
         .query_row(
-            "SELECT COUNT(*) FROM audit_log WHERE org_id = ?1 AND action = 'device_message'",
+            "SELECT COUNT(*) FROM audit_log WHERE org_id = ?1 AND action = 'device_takeover'",
             [member.org.to_string()],
             |row| row.get(0),
         )
@@ -3732,4 +3732,233 @@ async fn device_event_replays_across_sources_record_one_message_and_audit() {
         .expect("reads replay message");
     assert_eq!(replay.0, "out");
     assert_eq!(replay.1, "device");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn v2_p5_catchup_stale_device_message_does_not_pause() {
+    let scenario = catchup_scenario("v2-p5-catchup", "p5-catch-a", None, CLOCK_BASE_MS).await;
+    let member = scenario.member(0).clone();
+    let (status, body) = scenario
+        .webhook(
+            &member,
+            &message_event_at(
+                "p5-catch-a",
+                "MSG-V2-P5C-IN",
+                "question",
+                CLOCK_BASE_SECS - 30,
+            ),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["situation"], "new", "{body}");
+    let customer_id: poph_types::MessageId = body["message_id"]
+        .as_str()
+        .expect("customer message id")
+        .parse()
+        .expect("message id");
+    let conversation = scenario
+        .store
+        .conversations()
+        .list(member.org, None, Page::with_limit(5))
+        .expect("conversations")[0]
+        .id;
+    let before = scenario
+        .store
+        .conversations()
+        .get(member.org, conversation)
+        .expect("conversation");
+    let turn = scenario
+        .store
+        .turns()
+        .start_with_messages(member.org, conversation, Some(member.agent), &[customer_id])
+        .expect("turn")
+        .id;
+    scenario
+        .store
+        .messages()
+        .write(
+            member.org,
+            poph_store::NewMessage {
+                conversation_id: conversation,
+                direction: Direction::Outbound,
+                role: poph_store::Role::Assistant,
+                origin: poph_store::Origin::Agent,
+                author_name: None,
+                text: "agent reply".to_owned(),
+                attachments_json: "[]".to_owned(),
+                external_id: None,
+                turn_id: Some(turn),
+            },
+        )
+        .expect("agent reply");
+    scenario.evo.push_messages(
+        "p5-catch-a",
+        vec![device_record_at(
+            "MSG-V2-P5C-DEV",
+            "phone reply",
+            CLOCK_BASE_SECS - 60,
+        )],
+    );
+    scenario
+        .evo
+        .with(|data| data.find_messages_requests.clear());
+    let state = scenario.state.clone();
+    let channel = scenario.channel("p5-catch-a");
+    let summary = run_catchup(&state, &channel, None).await;
+    assert_eq!(summary.scanned, 1);
+    assert_eq!(summary.new, 1);
+    let after = scenario
+        .store
+        .conversations()
+        .get(member.org, conversation)
+        .expect("conversation");
+    assert_eq!(after.status, poph_store::ConversationStatus::Open);
+    assert_eq!(after.version, before.version);
+    let connection = rusqlite::Connection::open(scenario.store.harness_path()).expect("database");
+    let (action, detail): (String, String) = connection
+        .query_row(
+            "SELECT action, detail_json FROM audit_log
+              WHERE org_id = ?1 AND entity_id = ?2
+              ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            rusqlite::params![member.org.to_string(), conversation.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("audit");
+    assert_eq!(action, "device_message");
+    let detail: Value = serde_json::from_str(&detail).expect("detail");
+    assert_eq!(detail["stale"], true);
+    let messages: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM messages WHERE org_id = ?1 AND external_id = 'MSG-V2-P5C-DEV'
+               AND origin = 'device'",
+            [member.org.to_string()],
+            |row| row.get(0),
+        )
+        .expect("messages");
+    assert_eq!(messages, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn v2_p4_websocket_deferral_expiry_schedules_catchup_and_keeps_genuine_photo() {
+    let scenario = catchup_scenario("v2-f21", "f21-a", None, CLOCK_BASE_MS).await;
+    let member = scenario.member(0).clone();
+    let conversation = scenario
+        .store
+        .conversations()
+        .create(
+            member.org,
+            poph_store::NewConversation {
+                agent_id: member.agent,
+                integration_id: Some(member.integration),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some(PHONE.to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("conversation");
+    {
+        let connection =
+            rusqlite::Connection::open(scenario.store.harness_path()).expect("database");
+        connection
+            .execute(
+                "INSERT INTO outbox
+                    (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
+                     attempts, created_at)
+                 VALUES ('out-f21', ?1, ?2, 'turn-f21', 0, 'file',
+                     '{\"blob_ref\":\"o/photo.png\",\"name\":\"photo.png\",\"mime\":\"image/png\",\"size_bytes\":10}',
+                     'sending', 0, ?3)",
+                rusqlite::params![
+                    member.org.to_string(),
+                    conversation.id.to_string(),
+                    CLOCK_BASE_MS,
+                ],
+            )
+            .expect("inserts sending");
+    }
+    let record = json!({
+        "key": {
+            "id": "MSG-V2-F21-DEV",
+            "remoteJid": format!("{PHONE}@s.whatsapp.net"),
+            "fromMe": true
+        },
+        "messageType": "imageMessage",
+        "message": {"imageMessage": {"mimetype": "image/jpeg"}},
+        "messageTimestamp": CLOCK_BASE_SECS - 30
+    });
+    scenario.evo.push_messages("f21-a", vec![record.clone()]);
+    scenario.evo.emit(
+        "messages.upsert",
+        json!({
+            "event": "messages.upsert",
+            "instance": "f21-a",
+            "data": record
+        }),
+    );
+    wait_for("deferral expiry schedules catch-up", || {
+        scenario.log_lines().iter().any(|line| {
+            line.contains("device media still awaits the sending receipt; catch-up scheduled")
+                && log_has_field(line, "instance", "f21-a")
+        })
+    })
+    .await;
+    let connection = rusqlite::Connection::open(scenario.store.harness_path()).expect("database");
+    let before: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM messages WHERE org_id = ?1 AND external_id = 'MSG-V2-F21-DEV'",
+            [member.org.to_string()],
+            |row| row.get(0),
+        )
+        .expect("count before");
+    assert_eq!(before, 0, "never pauses before the doubt is resolved");
+    let status: String = connection
+        .query_row(
+            "SELECT status FROM conversations WHERE id = ?1",
+            [conversation.id.to_string()],
+            |row| row.get(0),
+        )
+        .expect("status");
+    assert_eq!(status, "open");
+    connection
+        .execute(
+            "UPDATE outbox SET state = 'sent', sent_at = ?1, external_message_id = 'EVO-F21-OTHER'
+              WHERE id = 'out-f21'",
+            rusqlite::params![CLOCK_BASE_MS],
+        )
+        .expect("confirms the send");
+    wait_for("catch-up records the genuine photo", || {
+        connection
+            .query_row(
+                "SELECT COUNT(*) FROM messages WHERE org_id = ?1 AND external_id = 'MSG-V2-F21-DEV'",
+                [member.org.to_string()],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap_or(0)
+            == 1
+    })
+    .await;
+    let (origin, text): (String, String) = connection
+        .query_row(
+            "SELECT origin, text FROM messages WHERE org_id = ?1 AND external_id = 'MSG-V2-F21-DEV'",
+            [member.org.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("device row");
+    assert_eq!(origin, "device");
+    assert_eq!(text, poph_types::UnsupportedContent::File.history_text());
+    let status: String = connection
+        .query_row(
+            "SELECT status FROM conversations WHERE id = ?1",
+            [conversation.id.to_string()],
+            |row| row.get(0),
+        )
+        .expect("status");
+    assert_eq!(status, "transferred");
+    let audits: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM audit_log WHERE org_id = ?1 AND action = 'device_takeover'",
+            [member.org.to_string()],
+            |row| row.get(0),
+        )
+        .expect("audits");
+    assert_eq!(audits, 1);
 }

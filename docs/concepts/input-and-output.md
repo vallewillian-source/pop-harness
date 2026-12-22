@@ -214,30 +214,46 @@ order:
    conversation keeps its old agent and stays closed) and channels outside the allowlist.
 
 A message typed on the device (`receive_from_device`, `from_me`) is accepted on every WhatsApp integration:
-`process_event` sets `Policy.accept_from_me = true`, so webhook, websocket and catch-up share the same path. On a
-Matrix-linked organization it is a takeover: an `open` conversation moves to `transferred` (`version` raised by
-one) and the audit action is `device_takeover`; a closed candidate reopens as `transferred` with no assignee. Outside
-Matrix it is **record only**: the message is written (`direction out`, `role assistant`, `origin device`,
-`author_name NULL`, no turn), the channel reference is written, `last_message_at` and `updated_at` move, the intake
-publishes `message.created` and `conversation.updated`, and the audit action is `device_message`. Status, assignee
-and department stay as they are (an `open` AI conversation stays `open`); a closed conversation still reopens
-through today's rules (`ReopenSource::Device`) as `transferred`; and a peer with no conversation gets one by the
-channel's normal creation rule (open on an assistant line, `transferred` with the owner on a member-owned line,
-`transferred` with the department and anchor on a channel without an assistant). A device message never starts a
-turn, never creates an `inbox` processing item, never sends push and never marks a conversation unread.
+`process_event` sets `Policy.accept_from_me = true`, so webhook, websocket and catch-up share the same path. The
+WhatsApp message time is `occurred_at` (P). Unless stale (below), the message **pauses the AI** in the same write
+transaction that stores it, in every organization and with or without Matrix: it writes the message (`direction
+out`, `role assistant`, `origin device`, `author_name NULL`, no turn), the channel reference, moves
+`last_message_at`/`updated_at`, publishes `message.created` and `conversation.updated`, and audits
+`device_takeover` with `{"transferred": bool, "message_id": …}`. State changes: `open` → `transferred`, `version +
+1`, existing assignee kept (none added on company lines); a `transferred` conversation keeps status, version and
+assignee (unassigned stays in the queue; someone else's assignee stays); a closed conversation reopens as
+`transferred` without an assignee, with the `reopen` audit (trigger `device`) plus `device_takeover`; no
+conversation is created `transferred`; a company line without assistant keeps assignee and department; on a
+personal line the channel's active owner becomes the assignee (an inactive or absent owner keeps the assignee);
+groups follow the individual rule. On an AI line left `transferred`, unassigned and without a department, the
+agent's handoff department is filled, else its default department when active. A running turn is not cancelled; a
+queued customer message ends as a skipped turn (status is checked when the turn starts). The device message never
+opens a turn, creates an `inbox` item, sends push or marks unread; reactions never enter this path.
 
-Echo guards run inside the same write transaction, before anything is created, reopened or written: (a) an `outbox`
-row of the same integration with the same `external_message_id` (`sent_with_external_id`, joined through the
-outbox conversation's integration so another line of the same organization is not affected); (b) a message already
-stored with the same external id in the same integration; (c) a closed candidate with an `outbox` item in
-`pending` or `sending`; (d) the active conversation with a `pending` or `sending` `text` `outbox` item whose
-WhatsApp-rendered text (`to_whatsapp` of the queued text, trimmed) equals the device text after trimming; and (e)
-the active conversation with a `pending` or `sending` file `outbox` item whose caption (rendered and truncated as
-the attachment send does) and media family match the incoming media, or whose name and size identify an uncaptioned
-media. Media that only possibly matches a `pending`/`sending` file send (captionless images and other ambiguous
-cases) is deferred until the sending receipt resolves; the confirmed external id then decides between echo and a
-genuine phone message. An echo records nothing, reopens or creates nothing, and answers `{"received": true,
-"effect": "echo"}`. The same external id delivered twice produces one row.
+A message is **stale** when, for the same conversation, either holds: (S1) an `audit_log` row `handback`, `close`
+or `reopen` with `actor_kind = 'admin_token'` (the Console `handback` written as `human` also counts) was created
+after P + 999 ms; or (S2) an `agent` reply exists whose turn (`turns.messages_json`) includes a customer message
+sent after P, using the inbox payload `channel.occurred_at` or the message `created_at` when that row was pruned.
+A stale message is recorded in its conversation and nothing else changes: no status, assignee, department or
+version change, and a closed conversation stays closed; it writes the channel reference, moves timestamps,
+publishes the same events and audits `device_message` with `{"message_id": …, "stale": true}`. The rule is the
+same for webhook, websocket and catch-up.
+
+Echo invariant: a message this server sent never creates a device message, never pauses and never reopens. Echo
+guards run inside the same write transaction, before any creation, reopening or insertion, in this order:
+confirmed outbox `external_message_id` (joined through the conversation's integration, so another line of the same
+organization is unaffected); duplicate stored message external id in the same integration; unresolved sends. The
+unresolved-send guard covers `pending`/`sending` text matching the WhatsApp-rendered text; `pending`/`sending`
+file items matching caption and media family, or name and size for uncaptioned media; `sent` rows without an
+external id and `sent`/`failed` rows with more than one attempt when P falls between 60 s before `created_at` and
+1 h after `COALESCE(sent_at, created_at)`; a `notify_whatsapp` flow effect of the same integration in
+`sending`/`sent`/`failed` with the same rendered text and window (the peer is not compared); and, for an
+unresolved `@lid` peer, the same comparison against the whole integration. A closed candidate with a
+`pending`/`sending` outbox item is also an echo. Ambiguous captionless media against a `pending`/`sending` file
+send is deferred until the sending receipt resolves; the confirmed external id then decides. Over websocket an
+expired deferral schedules a catch-up for that channel so a genuine phone photo is not lost (webhook answers 503
+for Evolution to resend), and nothing pauses before the doubt is settled. Same external id delivered twice
+produces one row. An echo records nothing and answers `{"received": true, "effect": "echo"}`.
 
 Media typed on the device never becomes an empty bubble or disappears: an image or document without caption
 becomes the `UnsupportedContent::File.history_text()` placeholder (a document with caption keeps it), and phone
@@ -256,12 +272,14 @@ reopened conversation keeps an assignee.
 
 Proof: `crates/poph-store/tests/auto_reopen_inbound.rs` (same id, most recent of two closed, changed agent,
 duplicate delivery, auto-closed conversation, existing `transferred`),
-`crates/poph-store/tests/device_message.rs` (device takeover and record-only branches, device reopening and the
-echo guards, including the pending/sending text guard, confirmed ids inside the writer, cross-line isolation and
-the captioned/captionless media correlation and deferral),
-`crates/poph-server/tests/webhook_evolution.rs`, `crates/poph-server/tests/evolution_websocket.rs` and
-`crates/poph-server/tests/device_media_echo.rs` (device message over webhook, websocket text and binary frames and
-catch-up; placeholders for phone media; text and media echo guards before confirmation; genuine phone media),
+`crates/poph-store/tests/device_message.rs` (pause state table, department fill, staleness, device reopening and
+the echo guards, including confirmed ids inside the writer, cross-line isolation, unresolved sends and the
+captioned/captionless media correlation and deferral),
+`crates/poph-server/tests/webhook_evolution.rs`, `crates/poph-server/tests/evolution_websocket.rs`,
+`crates/poph-server/tests/device_media_echo.rs` and `crates/poph-server/tests/turn_whatsapp.rs` (device message
+over webhook, websocket text and binary frames and catch-up; placeholders for phone media; pause, skipped turns and
+Console parity; stale messages by webhook and catch-up; text and media echo guards before confirmation; genuine
+phone media; resume after handback and close),
 `message_after_closure_reopens_conversation` in `crates/poph-server/tests/api.rs` and
 `closed_conversation_reopens_and_turn_replies` in `crates/poph-server/tests/turn_whatsapp.rs` (the turn runs on the
 reopened conversation instead of being skipped).
@@ -427,9 +445,9 @@ messages and events as a channel with an assistant.
 
 **Existing conversations.** An `open` or `transferred` conversation of the same integration and contact is reused;
 the message is appended normally and a human attendant can take over, answer, transfer, close and reopen it. A
-message typed on the device (`receive_from_device`) keeps the conversation `transferred` and its department, with
-the same echo guards; outside Matrix the audit action is `device_message`, and on a Matrix-linked organization it
-stays `device_takeover`.
+message typed on the device (`receive_from_device`) pauses the AI as on any line: it audits `device_takeover` (or
+`device_message` with `stale: true` when stale), keeps the conversation `transferred`, its assignee and its
+department, and applies the same echo guards (a stale message on a closed conversation leaves it closed).
 
 **Reopening and guards.** Closing a conversation and receiving the next customer message reopens it as
 `transferred` with no assignee and reopens its Case, without a turn. A manual reopen of a `closed` anchor
@@ -449,8 +467,10 @@ the anchor agent and the anchor Case. The inbox row is stored already processed,
 and no outbox, and the same `message.created` and `conversation.updated` events are published. An existing `open` or
 `transferred` conversation is reused as is and keeps any reassignment. Reopening a `closed` conversation as
 `Customer`, `Device` or `Manual` assigns the channel's current active owner with `assigned_at = now`; `Human` keeps
-assigning the sender; a released or inactive owner falls back to unassigned. A message typed on the device keeps the
-owner assignee with zero turns, under the same echo guards and `device_message` audit outside Matrix.
+assigning the sender; a released or inactive owner falls back to unassigned. A message typed on the device on a
+personal line assigns the channel's active owner (an inactive or absent owner keeps the assignee), keeps the
+`transferred` status, runs zero turns and uses the same echo guards and `device_takeover` audit (or `device_message`
+when stale).
 
 A human reply sent from the Console on a personal (member-owned) channel carries no sender-name header: the queued
 text is the body as written, with no `**[Name]**:` prefix, because the customer is talking to the member's own

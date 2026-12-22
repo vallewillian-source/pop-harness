@@ -478,8 +478,8 @@ impl Scenario {
                     peer: peer.to_owned(),
                     external_id: external_id.to_owned(),
                     text: "from the phone".to_owned(),
-                    takeover: false,
                     media: None,
+                    occurred_at: 1_795_177_000_000,
                 },
             )
             .expect("seeds the device message");

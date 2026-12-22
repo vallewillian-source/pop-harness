@@ -92,8 +92,8 @@ fn fresh(ready: &OrgReady, external_id: &str, text: &str) -> NewDeviceMessage {
         peer: "5511999990000".to_owned(),
         external_id: external_id.to_owned(),
         text: text.to_owned(),
-        takeover: true,
         media: None,
+        occurred_at: 1_795_177_000_000,
     }
 }
 
@@ -146,8 +146,8 @@ fn writes_device_message_and_pauses_agent() {
 
     assert_eq!(received.situation, Received::New);
     assert!(
-        received.just_transferred,
-        "the conversation was born here and paused"
+        !received.just_transferred,
+        "a conversation born transferred is already paused"
     );
     assert_eq!(received.message.direction.as_text(), "out");
     assert_eq!(received.message.origin, Origin::Device);
@@ -160,7 +160,7 @@ fn writes_device_message_and_pauses_agent() {
         &received.conversation.to_string(),
     );
     assert_eq!(row[0].as_deref(), Some("transferred"));
-    assert_eq!(row[1].as_deref(), Some("2"));
+    assert_eq!(row[1].as_deref(), Some("1"));
 
     let message = single_line(store, SQL_MESSAGE, "MSG-AP-1");
     assert_eq!(message[0].as_deref(), Some("out"));
@@ -228,7 +228,7 @@ fn redelivery_of_same_external_id_does_not_duplicate() {
         "SELECT version FROM conversations WHERE id = ?1",
         &first.conversation.to_string(),
     );
-    assert_eq!(version[0].as_deref(), Some("2"));
+    assert_eq!(version[0].as_deref(), Some("1"));
 }
 
 #[test]
@@ -257,7 +257,7 @@ fn already_transferred_conversation_does_not_raise_version() {
     assert_eq!(row[0].as_deref(), Some("transferred"));
     assert_eq!(
         row[1].as_deref(),
-        Some("2"),
+        Some("1"),
         "the version does not go up again"
     );
     assert_eq!(
@@ -504,8 +504,8 @@ fn device_message_on_no_assistant_channel_keeps_transferred() {
                 peer: "5511999990000".to_owned(),
                 external_id: "MSG-AP-NO-1".to_owned(),
                 text: "typed on the phone".to_owned(),
-                takeover: true,
                 media: None,
+                occurred_at: 1_795_177_000_000,
             },
         )
         .expect("records the device message");
@@ -699,8 +699,8 @@ fn sent_with_external_id_recognizes_only_id_of_confirmed_send() {
                 peer: "5511999990000".to_owned(),
                 external_id: "EVO-XYZ".to_owned(),
                 text: "hi".to_owned(),
-                takeover: false,
                 media: None,
+                occurred_at: 1_795_177_000_000,
             },
         )
         .expect("records on the other line");
@@ -877,8 +877,8 @@ fn record_only(ready: &OrgReady, external_id: &str, text: &str) -> NewDeviceMess
         peer: "5511999990000".to_owned(),
         external_id: external_id.to_owned(),
         text: text.to_owned(),
-        takeover: false,
         media: None,
+        occurred_at: 1_795_177_000_000,
     }
 }
 
@@ -901,10 +901,10 @@ fn insert_outbox(store: &Store, ready: &OrgReady, conversation: &str, payload: &
 }
 
 #[test]
-fn record_only_records_device_message_and_keeps_open_conversation() {
-    let scenario = Scenario::new("record-only-open");
+fn pause_records_device_message_and_transfers_new_conversation() {
+    let scenario = Scenario::new("pause-open");
     let store = scenario.store();
-    let ready = org_ready(store, "record-only-open");
+    let ready = org_ready(store, "pause-open");
 
     let received = store
         .inbox()
@@ -928,7 +928,7 @@ fn record_only_records_device_message_and_keeps_open_conversation() {
         .conversations()
         .get(ready.org, received.conversation)
         .expect("reads the conversation");
-    assert_eq!(conversation.status, ConversationStatus::Open);
+    assert_eq!(conversation.status, ConversationStatus::Transferred);
     assert_eq!(conversation.version, 1);
     assert_eq!(conversation.agent_id, ready.agent);
     assert_eq!(conversation.integration_id, Some(ready.integration));
@@ -944,7 +944,7 @@ fn record_only_records_device_message_and_keeps_open_conversation() {
         &received.conversation.to_string(),
     );
     assert_eq!(audit[0].as_deref(), Some("system"));
-    assert_eq!(audit[1].as_deref(), Some("device_message"));
+    assert_eq!(audit[1].as_deref(), Some("device_takeover"));
     assert_eq!(audit[2].as_deref(), Some("conversation"));
     let detail: serde_json::Value =
         serde_json::from_str(audit[3].as_deref().expect("detail")).expect("detail json");
@@ -952,6 +952,7 @@ fn record_only_records_device_message_and_keeps_open_conversation() {
         detail["message_id"].as_str(),
         Some(received.message.id.to_string().as_str())
     );
+    assert_eq!(detail["transferred"], false);
 
     assert_eq!(count_rows(store, "SELECT COUNT(*) FROM inbox"), 0);
     assert_eq!(count_rows(store, "SELECT COUNT(*) FROM outbox"), 0);
@@ -962,7 +963,7 @@ fn record_only_records_device_message_and_keeps_open_conversation() {
             store,
             "SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"
         ),
-        0
+        1
     );
     let events = store
         .org_events()
@@ -1002,17 +1003,17 @@ fn record_only_records_device_message_and_keeps_open_conversation() {
     assert_eq!(
         count_rows(
             store,
-            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"
         ),
         1
     );
 }
 
 #[test]
-fn record_only_reuses_open_conversation_and_keeps_it_open() {
-    let scenario = Scenario::new("record-only-reuse");
+fn pause_reuses_open_conversation_and_transfers_it() {
+    let scenario = Scenario::new("pause-reuse");
     let store = scenario.store();
-    let ready = org_ready(store, "record-only-reuse");
+    let ready = org_ready(store, "pause-reuse");
     let inbound = store
         .inbox()
         .receive_from_channel(
@@ -1040,13 +1041,13 @@ fn record_only_reuses_open_conversation_and_keeps_it_open() {
         .expect("records the device message");
     assert_eq!(received.situation, Received::New);
     assert_eq!(received.conversation, conversation_id);
-    assert!(!received.just_transferred);
+    assert!(received.just_transferred);
     let conversation = store
         .conversations()
         .get(ready.org, conversation_id)
         .expect("reads the conversation");
-    assert_eq!(conversation.status, ConversationStatus::Open);
-    assert_eq!(conversation.version, 1);
+    assert_eq!(conversation.status, ConversationStatus::Transferred);
+    assert_eq!(conversation.version, 2);
     assert_eq!(
         conversation.last_message_at,
         Some(received.message.created_at)
@@ -1057,17 +1058,17 @@ fn record_only_reuses_open_conversation_and_keeps_it_open() {
     assert_eq!(
         count_rows(
             store,
-            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"
         ),
         1
     );
 }
 
 #[test]
-fn record_only_reopens_closed_conversation_as_transferred() {
-    let scenario = Scenario::new("record-only-closed");
+fn pause_reopens_closed_conversation_as_transferred() {
+    let scenario = Scenario::new("pause-closed");
     let store = scenario.store();
-    let ready = org_ready(store, "record-only-closed");
+    let ready = org_ready(store, "pause-closed");
     let inbound = store
         .inbox()
         .receive_from_channel(
@@ -1131,25 +1132,18 @@ fn record_only_reopens_closed_conversation_as_transferred() {
     assert_eq!(
         count_rows(
             store,
-            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"
-        ),
-        1
-    );
-    assert_eq!(
-        count_rows(
-            store,
             "SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"
         ),
-        0
+        1
     );
     assert_eq!(count_rows(store, "SELECT COUNT(*) FROM turns"), 0);
 }
 
 #[test]
-fn record_only_on_personal_channel_assigns_the_owner() {
-    let scenario = Scenario::new("record-only-member");
+fn pause_on_personal_channel_assigns_the_owner() {
+    let scenario = Scenario::new("pause-member");
     let store = scenario.store();
-    let ready = org_ready(store, "record-only-member");
+    let ready = org_ready(store, "pause-member");
     let channel = store
         .create_org_integration(
             ready.org,
@@ -1172,8 +1166,8 @@ fn record_only_on_personal_channel_assigns_the_owner() {
                 peer: "5511999990005".to_owned(),
                 external_id: "MSG-RO-MEMBER-1".to_owned(),
                 text: "typed on the personal phone".to_owned(),
-                takeover: false,
                 media: None,
+                occurred_at: 1_795_177_000_000,
             },
         )
         .expect("records the device message");
@@ -1199,17 +1193,17 @@ fn record_only_on_personal_channel_assigns_the_owner() {
     assert_eq!(
         count_rows(
             store,
-            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"
         ),
         1
     );
 }
 
 #[test]
-fn record_only_on_no_assistant_channel_keeps_department_and_anchor() {
-    let scenario = Scenario::new("record-only-no-assistant");
+fn pause_on_no_assistant_channel_keeps_department_and_anchor() {
+    let scenario = Scenario::new("pause-no-assistant");
     let store = scenario.store();
-    let ready = org_ready(store, "record-only-no-assistant");
+    let ready = org_ready(store, "pause-no-assistant");
     let department = store
         .departments()
         .create(
@@ -1242,8 +1236,8 @@ fn record_only_on_no_assistant_channel_keeps_department_and_anchor() {
                 peer: "5511999990006".to_owned(),
                 external_id: "MSG-RO-NO-ASSIST-1".to_owned(),
                 text: "typed on the phone".to_owned(),
-                takeover: false,
                 media: None,
+                occurred_at: 1_795_177_000_000,
             },
         )
         .expect("records the device message");
@@ -1261,24 +1255,17 @@ fn record_only_on_no_assistant_channel_keeps_department_and_anchor() {
     assert_eq!(
         count_rows(
             store,
-            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"
-        ),
-        1
-    );
-    assert_eq!(
-        count_rows(
-            store,
             "SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"
         ),
-        0
+        1
     );
 }
 
 #[test]
 fn echo_guard_matches_rendered_pending_and_sending_text_on_open_conversation() {
-    let scenario = Scenario::new("record-only-text-echo");
+    let scenario = Scenario::new("pause-text-echo");
     let store = scenario.store();
-    let ready = org_ready(store, "record-only-text-echo");
+    let ready = org_ready(store, "pause-text-echo");
     let inbound = store
         .inbox()
         .receive_from_channel(
@@ -1358,12 +1345,12 @@ fn echo_guard_matches_rendered_pending_and_sending_text_on_open_conversation() {
         "SELECT status, version FROM conversations WHERE id = ?1",
         &conversation,
     );
-    assert_eq!(row[0].as_deref(), Some("open"));
-    assert_eq!(row[1].as_deref(), Some("1"));
+    assert_eq!(row[0].as_deref(), Some("transferred"));
+    assert_eq!(row[1].as_deref(), Some("2"));
     assert_eq!(
         count_rows(
             store,
-            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"
         ),
         1
     );
@@ -1428,8 +1415,8 @@ fn device_media_message(
         peer: "5511999990000".to_owned(),
         external_id: external_id.to_owned(),
         text: text.to_owned(),
-        takeover: false,
         media: Some(media),
+        occurred_at: 1_795_177_000_000,
     }
 }
 
@@ -1657,7 +1644,7 @@ fn outgoing_captionless_media_defers_then_records_genuine_phone_media() {
     assert_eq!(
         count_rows(
             store,
-            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"
         ),
         1
     );
@@ -1753,4 +1740,1101 @@ fn confirmed_outbox_id_echoes_inside_the_writer_without_external_message_id() {
         ),
         0
     );
+}
+
+fn device_at(
+    _ready: &OrgReady,
+    integration: IntegrationId,
+    peer: &str,
+    external_id: &str,
+    text: &str,
+    occurred_at: i64,
+) -> NewDeviceMessage {
+    NewDeviceMessage {
+        integration_id: integration,
+        channel: "whatsapp".to_owned(),
+        peer: peer.to_owned(),
+        external_id: external_id.to_owned(),
+        text: text.to_owned(),
+        media: None,
+        occurred_at,
+    }
+}
+
+fn seed_conversation(
+    store: &Store,
+    ready: &OrgReady,
+    integration: IntegrationId,
+    peer: &str,
+    status: &str,
+    assignee: Option<&str>,
+    department: Option<&poph_types::DepartmentId>,
+) -> String {
+    let conversation = store
+        .conversations()
+        .create(
+            ready.org,
+            NewConversation {
+                agent_id: ready.agent,
+                integration_id: Some(integration),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some(peer.to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("creates the conversation");
+    connection(store)
+        .execute(
+            "UPDATE conversations
+                SET status = ?2, assignee_id = ?3,
+                    assigned_at = CASE WHEN ?3 IS NULL THEN NULL ELSE 1000 END,
+                    target_department_id = ?4, updated_at = 1000
+              WHERE org_id = ?1 AND id = ?5",
+            rusqlite::params![
+                ready.org.to_string(),
+                status,
+                assignee,
+                department.map(|id| id.to_string()),
+                conversation.id.to_string(),
+            ],
+        )
+        .expect("seeds the conversation state");
+    conversation.id.to_string()
+}
+
+fn assignee_of(store: &Store, conversation: &str) -> Option<String> {
+    single_line(
+        store,
+        "SELECT assignee_id FROM conversations WHERE id = ?1",
+        conversation,
+    )[0]
+    .clone()
+}
+
+fn audit_detail(store: &Store, conversation: &str, action: &str) -> serde_json::Value {
+    let text: Option<String> = connection(store)
+        .query_row(
+            "SELECT detail_json FROM audit_log
+              WHERE entity_id = ?1 AND action = ?2
+              ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            rusqlite::params![conversation, action],
+            |row| row.get(0),
+        )
+        .ok();
+    text.as_deref()
+        .and_then(|value| serde_json::from_str(value).ok())
+        .unwrap_or(serde_json::Value::Null)
+}
+
+#[test]
+fn v2_p3_open_ai_conversation_pauses_and_fills_handoff_department() {
+    let scenario = Scenario::new("v2-p3-open");
+    let store = scenario.store();
+    let ready = org_ready(store, "v2-p3-open");
+    let handoff = store
+        .departments()
+        .create(
+            ready.org,
+            NewDepartment {
+                name: "Handoff".to_owned(),
+                description: String::new(),
+            },
+        )
+        .expect("creates the handoff department");
+    let default = store
+        .departments()
+        .create(
+            ready.org,
+            NewDepartment {
+                name: "Default".to_owned(),
+                description: String::new(),
+            },
+        )
+        .expect("creates the default department");
+    let agent = store
+        .agents()
+        .get(ready.org, ready.agent)
+        .expect("reads agent");
+    store
+        .agents()
+        .update(
+            ready.org,
+            ready.agent,
+            agent.version,
+            poph_store::AgentChange {
+                handoff_department: Some(handoff.id),
+                default_department: Some(default.id),
+                ..Default::default()
+            },
+        )
+        .expect("configures agent departments");
+    let conversation = seed_conversation(
+        store,
+        &ready,
+        ready.integration,
+        "5511999990000",
+        "open",
+        None,
+        None,
+    );
+    let before = store
+        .conversations()
+        .get(ready.org, conversation.parse().expect("id"))
+        .expect("reads before");
+    let occurred_at = store.now();
+    let received = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            device_at(
+                &ready,
+                ready.integration,
+                "5511999990000",
+                "MSG-V2-P3-1",
+                "typed on the phone",
+                occurred_at,
+            ),
+        )
+        .expect("records the device message");
+
+    assert!(!received.echo);
+    let after = store
+        .conversations()
+        .get(ready.org, received.conversation)
+        .expect("reads after");
+    assert_eq!(after.status, ConversationStatus::Transferred);
+    assert_eq!(after.version, before.version + 1);
+    assert_eq!(after.target_department, Some(handoff.id));
+    let assignment = store
+        .conversations()
+        .assignments(ready.org, &[received.conversation])
+        .expect("reads assignment")
+        .remove(&received.conversation)
+        .expect("assignment row");
+    assert_eq!(assignment.assignee_id, None);
+    let audit = single_line(
+        store,
+        "SELECT action, detail_json FROM audit_log WHERE entity_id = ?1",
+        &conversation,
+    );
+    assert_eq!(audit[0].as_deref(), Some("device_takeover"));
+    let detail = audit_detail(store, &conversation, "device_takeover");
+    assert_eq!(detail["transferred"], true);
+    assert_eq!(
+        detail["message_id"].as_str(),
+        Some(received.message.id.to_string().as_str())
+    );
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM inbox"), 0);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM turns"), 0);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM outbox"), 0);
+    let counts = store
+        .conversations()
+        .counts(ready.org, &FilterConversations::default(), "user:viewer")
+        .expect("counts");
+    assert_eq!(counts.unread, 0);
+}
+
+#[test]
+fn v2_p3_transferred_assigned_closed_and_created_states() {
+    let scenario = Scenario::new("v2-p3-states");
+    let store = scenario.store();
+    let ready = org_ready(store, "v2-p3-states");
+    let occurred_at = store.now();
+
+    let unassigned = seed_conversation(
+        store,
+        &ready,
+        ready.integration,
+        "5511999990001",
+        "transferred",
+        None,
+        None,
+    );
+    let before = store
+        .conversations()
+        .get(ready.org, unassigned.parse().expect("id"))
+        .expect("before unassigned");
+    let received = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            device_at(
+                &ready,
+                ready.integration,
+                "5511999990001",
+                "MSG-V2-P3-2",
+                "phone",
+                occurred_at,
+            ),
+        )
+        .expect("unassigned");
+    let after = store
+        .conversations()
+        .get(ready.org, received.conversation)
+        .expect("after unassigned");
+    assert_eq!(after.status, ConversationStatus::Transferred);
+    assert_eq!(after.version, before.version);
+    assert_eq!(assignee_of(store, &unassigned), None);
+    assert_eq!(
+        audit_detail(store, &unassigned, "device_takeover")["transferred"],
+        false
+    );
+
+    let assigned = seed_conversation(
+        store,
+        &ready,
+        ready.integration,
+        "5511999990002",
+        "transferred",
+        Some("user:colleague"),
+        None,
+    );
+    let before = store
+        .conversations()
+        .get(ready.org, assigned.parse().expect("id"))
+        .expect("before assigned");
+    let received = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            device_at(
+                &ready,
+                ready.integration,
+                "5511999990002",
+                "MSG-V2-P3-3",
+                "phone",
+                occurred_at,
+            ),
+        )
+        .expect("assigned");
+    let after = store
+        .conversations()
+        .get(ready.org, received.conversation)
+        .expect("after assigned");
+    assert_eq!(after.status, ConversationStatus::Transferred);
+    assert_eq!(
+        assignee_of(store, &assigned).as_deref(),
+        Some("user:colleague")
+    );
+    assert_eq!(after.version, before.version);
+    assert_eq!(
+        audit_detail(store, &assigned, "device_takeover")["transferred"],
+        false
+    );
+
+    let closed = seed_conversation(
+        store,
+        &ready,
+        ready.integration,
+        "5511999990003",
+        "closed",
+        None,
+        None,
+    );
+    let before = store
+        .conversations()
+        .get(ready.org, closed.parse().expect("id"))
+        .expect("before closed");
+    let received = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            device_at(
+                &ready,
+                ready.integration,
+                "5511999990003",
+                "MSG-V2-P3-4",
+                "phone back",
+                occurred_at,
+            ),
+        )
+        .expect("closed");
+    let after = store
+        .conversations()
+        .get(ready.org, received.conversation)
+        .expect("after closed");
+    assert_eq!(after.status, ConversationStatus::Transferred);
+    assert_eq!(after.version, before.version + 1);
+    assert_eq!(assignee_of(store, &closed), None);
+    assert_eq!(
+        count_rows(
+            store,
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'reopen'
+              AND entity_id = '5511999990003'"
+        ),
+        0,
+        "reopen audit targets the conversation id"
+    );
+    let reopen = single_line(
+        store,
+        "SELECT actor_kind, actor_id, detail_json FROM audit_log
+          WHERE entity_id = ?1 AND action = 'reopen'",
+        &closed,
+    );
+    assert_eq!(reopen[0].as_deref(), Some("system"));
+    assert_eq!(reopen[1].as_deref(), Some("device"));
+    let reopen_detail: serde_json::Value =
+        serde_json::from_str(reopen[2].as_deref().expect("detail")).expect("reopen detail");
+    assert_eq!(reopen_detail["trigger"], "device");
+    assert_eq!(
+        audit_detail(store, &closed, "device_takeover")["transferred"],
+        false
+    );
+
+    let created = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            device_at(
+                &ready,
+                ready.integration,
+                "5511999990004",
+                "MSG-V2-P3-5",
+                "new conversation from phone",
+                occurred_at,
+            ),
+        )
+        .expect("creates conversation");
+    let fresh = store
+        .conversations()
+        .get(ready.org, created.conversation)
+        .expect("created conversation");
+    assert_eq!(fresh.status, ConversationStatus::Transferred);
+    assert_eq!(fresh.version, 1);
+    assert_eq!(assignee_of(store, &created.conversation.to_string()), None);
+    assert_eq!(
+        audit_detail(store, &created.conversation.to_string(), "device_takeover")["transferred"],
+        false
+    );
+}
+
+#[test]
+fn v2_p3_no_assistant_personal_group_and_departments() {
+    let scenario = Scenario::new("v2-p3-lines");
+    let store = scenario.store();
+    let ready = org_ready(store, "v2-p3-lines");
+    let occurred_at = store.now();
+    let dept = store
+        .departments()
+        .create(
+            ready.org,
+            NewDepartment {
+                name: "Support".to_owned(),
+                description: String::new(),
+            },
+        )
+        .expect("department");
+    let no_assistant = store
+        .create_org_integration(
+            ready.org,
+            IntegrationOwner::None,
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({"department_id": dept.id.to_string()}),
+            None,
+        )
+        .expect("no assistant channel");
+    let no_assistant_integration: IntegrationId = no_assistant.id.parse().expect("integration");
+    let no_assistant_conv = seed_conversation(
+        store,
+        &ready,
+        no_assistant_integration,
+        "5511999990010",
+        "transferred",
+        Some("user:colleague"),
+        Some(&dept.id),
+    );
+    let received = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            device_at(
+                &ready,
+                no_assistant_integration,
+                "5511999990010",
+                "MSG-V2-P3-6",
+                "phone",
+                occurred_at,
+            ),
+        )
+        .expect("no assistant");
+    let after = store
+        .conversations()
+        .get(ready.org, received.conversation)
+        .expect("after no assistant");
+    assert_eq!(after.status, ConversationStatus::Transferred);
+    assert_eq!(
+        assignee_of(store, &no_assistant_conv).as_deref(),
+        Some("user:colleague")
+    );
+    assert_eq!(after.target_department, Some(dept.id));
+    assert_eq!(
+        audit_detail(store, &no_assistant_conv, "device_takeover")["transferred"],
+        false
+    );
+
+    let personal = store
+        .create_org_integration(
+            ready.org,
+            IntegrationOwner::Member("user:alice".to_owned()),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({}),
+            None,
+        )
+        .expect("personal channel");
+    let personal_integration: IntegrationId = personal.id.parse().expect("integration");
+    let personal_conv = seed_conversation(
+        store,
+        &ready,
+        personal_integration,
+        "5511999990011",
+        "transferred",
+        Some("user:colleague"),
+        None,
+    );
+    let received = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            device_at(
+                &ready,
+                personal_integration,
+                "5511999990011",
+                "MSG-V2-P3-7",
+                "phone",
+                occurred_at,
+            ),
+        )
+        .expect("personal");
+    let after = store
+        .conversations()
+        .get(ready.org, received.conversation)
+        .expect("after personal");
+    assert_eq!(after.status, ConversationStatus::Transferred);
+    assert_eq!(
+        assignee_of(store, &personal_conv).as_deref(),
+        Some("user:alice")
+    );
+    assert_eq!(after.version, 1);
+    assert_eq!(
+        audit_detail(store, &personal_conv, "device_takeover")["transferred"],
+        false
+    );
+
+    connection(store)
+        .execute(
+            "INSERT INTO actor_offboarding_state
+                (org_id, actor_id, cutoff_at, inactive_at, updated_at)
+             VALUES (?1, 'user:alice', ?2, ?2, ?2)",
+            rusqlite::params![ready.org.to_string(), occurred_at],
+        )
+        .expect("offboards owner");
+    let inactive_conv = seed_conversation(
+        store,
+        &ready,
+        personal_integration,
+        "5511999990012",
+        "transferred",
+        Some("user:colleague"),
+        None,
+    );
+    let received = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            device_at(
+                &ready,
+                personal_integration,
+                "5511999990012",
+                "MSG-V2-P3-8",
+                "phone",
+                occurred_at,
+            ),
+        )
+        .expect("inactive owner");
+    let after = store
+        .conversations()
+        .get(ready.org, received.conversation)
+        .expect("after inactive owner");
+    assert_eq!(after.status, ConversationStatus::Transferred);
+    assert_eq!(
+        assignee_of(store, &inactive_conv).as_deref(),
+        Some("user:colleague")
+    );
+    assert_eq!(
+        audit_detail(store, &inactive_conv, "device_takeover")["transferred"],
+        false
+    );
+
+    let group = seed_conversation(
+        store,
+        &ready,
+        ready.integration,
+        "120363000000000000@g.us",
+        "open",
+        None,
+        None,
+    );
+    let received = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            device_at(
+                &ready,
+                ready.integration,
+                "120363000000000000@g.us",
+                "MSG-V2-P3-9",
+                "group phone",
+                occurred_at,
+            ),
+        )
+        .expect("group");
+    let _after = store
+        .conversations()
+        .get(ready.org, received.conversation)
+        .expect("after group");
+    assert_eq!(_after.status, ConversationStatus::Transferred);
+    assert_eq!(assignee_of(store, &group), None);
+    assert_eq!(
+        audit_detail(store, &group, "device_takeover")["transferred"],
+        true
+    );
+}
+
+#[test]
+fn v2_p4_sent_without_id_retry_and_failed_text_and_media_are_echo() {
+    let scenario = Scenario::new("v2-p4-gaps");
+    let store = scenario.store();
+    let ready = org_ready(store, "v2-p4-gaps");
+    let p = 1_800_000_000_000i64;
+    let cases: [(&str, &str, i64, Option<&str>, u32); 3] = [
+        ("sent-no-id", "sent", 0, None, 1),
+        ("sent-retry", "sent", 1, Some("RETRY-ID"), 2),
+        ("failed-exhausted", "failed", 0, None, 2),
+    ];
+    for (label, state, sent_offset, external_id, attempts) in cases {
+        let conversation = open_conversation(store, &ready, &format!("MSG-IN-{label}"));
+        let id = poph_types::OutboxId::generate().to_string();
+        let created = p - 5_000;
+        let sent_at = (state == "sent").then_some(created + sent_offset);
+        connection(store)
+            .execute(
+                "INSERT INTO outbox
+                    (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
+                     attempts, created_at, sent_at, external_message_id)
+                 VALUES (?1, ?2, ?3, ?4, 0, 'text', '{\"text\":\"**echo**\"}', ?5, ?6, ?7, ?8, ?9)",
+                rusqlite::params![
+                    id,
+                    ready.org.to_string(),
+                    conversation,
+                    format!("turn-{id}"),
+                    state,
+                    attempts as i64,
+                    created,
+                    sent_at,
+                    external_id,
+                ],
+            )
+            .expect("inserts outbox row");
+        let received = store
+            .inbox()
+            .receive_from_device(
+                ready.org,
+                device_at(
+                    &ready,
+                    ready.integration,
+                    "5511999990000",
+                    &format!("MSG-V2-ECHO-{label}"),
+                    "*echo*",
+                    p,
+                ),
+            )
+            .expect("answers echo");
+        assert!(received.echo, "{label}: expected echo");
+        assert!(!received.deferred, "{label}");
+        let row = single_line(
+            store,
+            "SELECT status, version FROM conversations WHERE id = ?1",
+            &conversation,
+        );
+        assert_eq!(row[0].as_deref(), Some("open"), "{label}");
+        assert_eq!(row[1].as_deref(), Some("1"), "{label}");
+        assert_eq!(
+            count_rows(
+                store,
+                "SELECT COUNT(*) FROM messages WHERE origin = 'device'"
+            ),
+            0,
+            "{label}: no device row"
+        );
+    }
+}
+
+#[test]
+fn v2_p4_notify_whatsapp_effect_is_echo_before_and_after_sent() {
+    let scenario = Scenario::new("v2-p4-notify");
+    let store = scenario.store();
+    let ready = org_ready(store, "v2-p4-notify");
+    let p = 1_800_000_000_000i64;
+    let conversation = open_conversation(store, &ready, "MSG-V2-IN-NOTIFY");
+    let case = store
+        .cases()
+        .by_conversation(ready.org, conversation.parse().expect("id"))
+        .expect("reads case")
+        .expect("case exists")
+        .id;
+    connection(store)
+        .execute(
+            "INSERT INTO flow_executions
+                (id, org_id, case_id, flow_id, revision_id, status, current_node, data_json,
+                 started_at, completed_at)
+             VALUES ('exec-v2-notify', ?1, ?2, 'flow-1', 'rev-1', 'completed', 'node', '{}', ?3, ?3)",
+            rusqlite::params![ready.org.to_string(), case.to_string(), p - 10_000],
+        )
+        .expect("inserts execution");
+    for (label, state) in [("sending", "sending"), ("sent", "sent")] {
+        let sent_at = (state == "sent").then_some(p - 1_000);
+        let effect = format!("effect-v2-{label}");
+        connection(store)
+            .execute(
+                "INSERT INTO flow_effects
+                    (id, org_id, case_id, execution_id, key, kind, payload_json, state,
+                     attempts, sent_at, created_at)
+                 VALUES (?1, ?2, ?3, 'exec-v2-notify', ?1, 'notify_whatsapp',
+                     '{\"to\":\"5511888888888\",\"message\":\"**notice**\"}', ?4, 1, ?5, ?6)",
+                rusqlite::params![
+                    effect,
+                    ready.org.to_string(),
+                    case.to_string(),
+                    state,
+                    sent_at,
+                    p - 2_000,
+                ],
+            )
+            .expect("inserts effect");
+        let received = store
+            .inbox()
+            .receive_from_device(
+                ready.org,
+                device_at(
+                    &ready,
+                    ready.integration,
+                    "5511999990000",
+                    &format!("MSG-V2-NOTIFY-{label}"),
+                    "*notice*",
+                    p,
+                ),
+            )
+            .expect("answers notify echo");
+        assert!(received.echo, "{label}");
+        assert!(!received.deferred, "{label}");
+    }
+    assert_eq!(
+        count_rows(
+            store,
+            "SELECT COUNT(*) FROM messages WHERE origin = 'device'"
+        ),
+        0
+    );
+}
+
+#[test]
+fn v2_p4_unresolved_lid_matches_integration_sending() {
+    let scenario = Scenario::new("v2-p4-lid");
+    let store = scenario.store();
+    let ready = org_ready(store, "v2-p4-lid");
+    let p = 1_800_000_000_000i64;
+    let conversation = open_conversation(store, &ready, "MSG-V2-IN-LID");
+    let id = poph_types::OutboxId::generate().to_string();
+    connection(store)
+        .execute(
+            "INSERT INTO outbox
+                (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
+                 attempts, created_at)
+             VALUES (?1, ?2, ?3, ?4, 0, 'text', '{\"text\":\"hello lid\"}', 'sending', 0, ?5)",
+            rusqlite::params![
+                id,
+                ready.org.to_string(),
+                conversation,
+                format!("turn-{id}"),
+                p - 1_000,
+            ],
+        )
+        .expect("inserts sending");
+    let received = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            device_at(
+                &ready,
+                ready.integration,
+                "123456789012345@lid",
+                "MSG-V2-LID-1",
+                "hello lid",
+                p,
+            ),
+        )
+        .expect("answers lid echo");
+    assert!(received.echo, "unresolved lid matches integration send");
+    assert!(!received.deferred);
+    assert_eq!(count_rows(store, "SELECT COUNT(*) FROM conversations"), 1);
+    assert_eq!(
+        count_rows(
+            store,
+            "SELECT COUNT(*) FROM messages WHERE origin = 'device'"
+        ),
+        0
+    );
+}
+
+#[test]
+fn v2_p4_same_text_outside_window_pauses() {
+    let scenario = Scenario::new("v2-p4-window");
+    let store = scenario.store();
+    let ready = org_ready(store, "v2-p4-window");
+    let conversation = open_conversation(store, &ready, "MSG-V2-IN-WINDOW");
+    let p = 1_800_000_000_000i64;
+    let id = poph_types::OutboxId::generate().to_string();
+    connection(store)
+        .execute(
+            "INSERT INTO outbox
+                (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
+                 attempts, created_at, sent_at, external_message_id)
+             VALUES (?1, ?2, ?3, ?4, 0, 'text', '{\"text\":\"old reply\"}', 'sent', 1, ?5, ?5, NULL)",
+            rusqlite::params![
+                id,
+                ready.org.to_string(),
+                conversation,
+                format!("turn-{id}"),
+                p + 120_000,
+            ],
+        )
+        .expect("inserts outbox row outside window");
+    let received = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            device_at(
+                &ready,
+                ready.integration,
+                "5511999990000",
+                "MSG-V2-OUTSIDE",
+                "old reply",
+                p,
+            ),
+        )
+        .expect("records the phone message");
+    assert!(!received.echo);
+    let row = single_line(
+        store,
+        "SELECT status, version FROM conversations WHERE id = ?1",
+        &conversation,
+    );
+    assert_eq!(row[0].as_deref(), Some("transferred"));
+    assert_eq!(row[1].as_deref(), Some("2"));
+    assert_eq!(
+        count_rows(
+            store,
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"
+        ),
+        1
+    );
+}
+
+#[test]
+fn v2_p4_sent_retry_and_failed_media_are_echo() {
+    let scenario = Scenario::new("v2-p4-media-gaps");
+    let store = scenario.store();
+    let ready = org_ready(store, "v2-p4-media-gaps");
+    let p = 1_800_000_000_000i64;
+    let cases: [(&str, &str, Option<&str>, i64); 3] = [
+        ("media-sent-no-id", "sent", None, 0),
+        ("media-retry", "sent", Some("RETRY-MEDIA-ID"), 1),
+        ("media-failed", "failed", None, 0),
+    ];
+    for (label, state, external_id, sent_offset) in cases {
+        let conversation = open_conversation(store, &ready, &format!("MSG-IN-{label}"));
+        let id = poph_types::OutboxId::generate().to_string();
+        let created = p - 5_000;
+        let sent_at = (state == "sent").then_some(created + sent_offset);
+        connection(store)
+            .execute(
+                "INSERT INTO outbox
+                    (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
+                     attempts, created_at, sent_at, external_message_id)
+                 VALUES (?1, ?2, ?3, ?4, 0, 'file', ?5, ?6, 2, ?7, ?8, ?9)",
+                rusqlite::params![
+                    id,
+                    ready.org.to_string(),
+                    conversation,
+                    format!("turn-{id}"),
+                    json!({
+                        "blob_ref": "org/photo.png",
+                        "name": "photo.png",
+                        "mime": "image/png",
+                        "size_bytes": 1234,
+                        "caption": "hello"
+                    })
+                    .to_string(),
+                    state,
+                    created,
+                    sent_at,
+                    external_id,
+                ],
+            )
+            .expect("inserts file outbox row");
+        let received = store
+            .inbox()
+            .receive_from_device(
+                ready.org,
+                NewDeviceMessage {
+                    integration_id: ready.integration,
+                    channel: "whatsapp".to_owned(),
+                    peer: "5511999990000".to_owned(),
+                    external_id: format!("MSG-V2-MEDIA-{label}"),
+                    text: "hello".to_owned(),
+                    media: Some(DeviceMedia {
+                        mime: "image/jpeg".to_owned(),
+                        caption: Some("hello".to_owned()),
+                        name: None,
+                        declared_size: Some(999),
+                    }),
+                    occurred_at: p,
+                },
+            )
+            .expect("answers media echo");
+        assert!(received.echo, "{label}");
+        assert!(!received.deferred, "{label}");
+        assert_eq!(
+            count_rows(
+                store,
+                &format!(
+                    "SELECT COUNT(*) FROM messages WHERE conversation_id = '{conversation}' AND origin = 'device'"
+                )
+            ),
+            0,
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn v2_p3_department_default_fallback_kept_and_inactive() {
+    let scenario = Scenario::new("v2-p3-dept");
+    let store = scenario.store();
+    let ready = org_ready(store, "v2-p3-dept");
+    let default = store
+        .departments()
+        .create(
+            ready.org,
+            NewDepartment {
+                name: "Default".to_owned(),
+                description: String::new(),
+            },
+        )
+        .expect("default department");
+    let kept = store
+        .departments()
+        .create(
+            ready.org,
+            NewDepartment {
+                name: "Kept".to_owned(),
+                description: String::new(),
+            },
+        )
+        .expect("kept department");
+    let agent = store.agents().get(ready.org, ready.agent).expect("agent");
+    store
+        .agents()
+        .update(
+            ready.org,
+            ready.agent,
+            agent.version,
+            poph_store::AgentChange {
+                default_department: Some(default.id),
+                ..Default::default()
+            },
+        )
+        .expect("configures default department");
+    let occurred_at = store.now();
+
+    let empty = seed_conversation(
+        store,
+        &ready,
+        ready.integration,
+        "5511999990020",
+        "open",
+        None,
+        None,
+    );
+    let received = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            device_at(
+                &ready,
+                ready.integration,
+                "5511999990020",
+                "MSG-V2-DEPT-1",
+                "phone",
+                occurred_at,
+            ),
+        )
+        .expect("fills default department");
+    assert_eq!(
+        store
+            .conversations()
+            .get(ready.org, received.conversation)
+            .expect("conversation")
+            .target_department,
+        Some(default.id)
+    );
+
+    let with_department = seed_conversation(
+        store,
+        &ready,
+        ready.integration,
+        "5511999990021",
+        "open",
+        None,
+        Some(&kept.id),
+    );
+    store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            device_at(
+                &ready,
+                ready.integration,
+                "5511999990021",
+                "MSG-V2-DEPT-2",
+                "phone",
+                occurred_at,
+            ),
+        )
+        .expect("keeps department");
+    assert_eq!(
+        store
+            .conversations()
+            .get(ready.org, with_department.parse().expect("conversation"))
+            .expect("conversation")
+            .target_department,
+        Some(kept.id)
+    );
+    connection(store)
+        .execute(
+            "UPDATE departments SET status = 'archived' WHERE id = ?1",
+            [default.id.to_string()],
+        )
+        .expect("archives default department");
+    let inactive = seed_conversation(
+        store,
+        &ready,
+        ready.integration,
+        "5511999990022",
+        "open",
+        None,
+        None,
+    );
+    store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            device_at(
+                &ready,
+                ready.integration,
+                "5511999990022",
+                "MSG-V2-DEPT-3",
+                "phone",
+                occurred_at,
+            ),
+        )
+        .expect("records with inactive department");
+    assert_eq!(
+        store
+            .conversations()
+            .get(ready.org, inactive.parse().expect("conversation"))
+            .expect("conversation")
+            .target_department,
+        None
+    );
+    let _ = empty;
+}
+
+#[test]
+fn v2_p6_auto_close_closes_a_phone_paused_conversation() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicI64, Ordering};
+
+    let folder = std::env::temp_dir().join(format!(
+        "poph-device-autoclose-{}-{}",
+        std::process::id(),
+        AgentId::generate()
+    ));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("folder");
+    let clock = Arc::new(AtomicI64::new(1_800_000_000_000i64));
+    let shared = Arc::clone(&clock);
+    let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
+        .expect("opens store")
+        .with_clock(Arc::new(move || shared.load(Ordering::SeqCst)));
+    let ready = org_ready(&store, "v2-p6-autoclose");
+    let inbound = store
+        .inbox()
+        .receive_from_channel(
+            ready.org,
+            NewChannelInboxItem {
+                integration_id: ready.integration,
+                channel: "whatsapp".to_owned(),
+                external_id: "MSG-V2-P6-CUST".to_owned(),
+                peer: "5511999990030".to_owned(),
+                event_json: "{}".to_owned(),
+                text: "hello".to_owned(),
+                attachments: Vec::new(),
+                customer_name: None,
+            },
+        )
+        .expect("customer message");
+    let conversation = inbound.message.conversation_id;
+    let occurred_at = store.now();
+    store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            device_at(
+                &ready,
+                ready.integration,
+                "5511999990030",
+                "MSG-V2-P6-DEV",
+                "phone",
+                occurred_at,
+            ),
+        )
+        .expect("pauses");
+    let paused = store
+        .conversations()
+        .get(ready.org, conversation)
+        .expect("conversation");
+    assert_eq!(paused.status, ConversationStatus::Transferred);
+    clock.store(occurred_at + 2 * 3_600_000, Ordering::SeqCst);
+    let now = store.now();
+    let cutoff = now - 3_600_000;
+    let channels = vec!["whatsapp".to_owned()];
+    assert!(
+        store
+            .auto_close()
+            .close_inactive(ready.org, conversation, cutoff, &channels, 60, now)
+            .expect("auto close"),
+        "auto-close selects the paused conversation"
+    );
+    assert_eq!(
+        store
+            .conversations()
+            .get(ready.org, conversation)
+            .expect("conversation")
+            .status,
+        ConversationStatus::Closed
+    );
+    let _ = fs::remove_dir_all(&folder);
 }

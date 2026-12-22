@@ -1645,8 +1645,8 @@ pub struct NewDeviceMessage {
     pub peer: String,
     pub external_id: String,
     pub text: String,
-    pub takeover: bool,
     pub media: Option<DeviceMedia>,
+    pub occurred_at: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -1657,6 +1657,7 @@ pub struct ReceivedFromDevice {
     pub just_transferred: bool,
     pub echo: bool,
     pub deferred: bool,
+    pub stale: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1066,8 +1066,8 @@ impl Inbox<'_> {
             peer,
             external_id,
             text,
-            takeover,
             media,
+            occurred_at,
         } = fresh;
         let text_org = org.to_string();
         let text_integration = integration_id.to_string();
@@ -1125,16 +1125,18 @@ impl Inbox<'_> {
                     just_transferred: false,
                     echo: false,
                     deferred: false,
+                    stale: false,
                 });
             }
 
-            match pending_sending_guard(
+            match unresolved_send_guard(
                 conn,
                 &text_org,
                 &text_integration,
                 &peer,
                 &text,
                 media.as_ref(),
+                occurred_at,
             )? {
                 PendingGuard::None => {}
                 PendingGuard::Echo(conversation) => {
@@ -1142,7 +1144,7 @@ impl Inbox<'_> {
                         target: "poph_store",
                         org = %text_org,
                         conversation = %conversation,
-                        "device message treated as echo of a pending sending; nothing recorded"
+                        "device message treated as echo of an unresolved sending; nothing recorded"
                     );
                     return device_unrecorded_result(
                         org,
@@ -1172,142 +1174,325 @@ impl Inbox<'_> {
                     );
                 }
             }
+
             let integration =
                 inbox_integration_in(conn, &text_org, &text_integration, integration_id)?;
-            let (conversation, resolution) = conversation_from_contact(
+            let agent = if integration.has_assistant {
+                integration.agent_id.to_string()
+            } else {
+                ensure_no_assistant_anchor(conn, &text_org, now)?
+            };
+            let member_owner = if integration.has_assistant {
+                None
+            } else {
+                active_member_owner(conn, &text_org, integration.owner_actor_id.as_deref())?
+            };
+            let active = find_active_conversation(
                 conn,
                 &text_org,
                 &text_integration,
-                &integration,
-                &channel,
                 &peer,
-                now,
-                ReopenSource::Device {
-                    message_id: Some(&message_id),
-                },
             )?;
-            if resolution == ContactResolution::Echo {
-                tracing::debug!(
-                    target: "poph_store",
-                    org = %text_org,
-                    conversation = %conversation,
-                    "device message treated as echo of a pending sending; nothing recorded"
-                );
-                return device_unrecorded_result(
-                    org,
-                    &conversation,
-                    &message_id,
-                    &external_id,
-                    &text,
-                    now,
-                    Unrecorded::Echo,
-                );
-            }
-            conn.execute(
-                "INSERT INTO messages
-                    (id, org_id, conversation_id, direction, role, text, attachments_json,
-                     external_id, turn_id, created_at, origin, author_name)
-                 VALUES (?1, ?2, ?3, 'out', ?4, ?5, '[]', ?6, NULL, ?7, ?8, NULL)",
-                params![
-                    &message_id,
+            let closed = if active.is_none() {
+                find_closed_conversation(conn, &text_org, &text_integration, &peer)?
+            } else {
+                None
+            };
+            let existing_id = active
+                .as_ref()
+                .map(|active| active.id.clone())
+                .or_else(|| closed.as_ref().map(|closed| closed.id.clone()));
+            let stale = match existing_id.as_deref() {
+                Some(conversation) => {
+                    device_message_is_stale(conn, &text_org, conversation, occurred_at)?
+                }
+                None => false,
+            };
+
+            if stale {
+                let conversation = existing_id.expect("stale requires an existing conversation");
+                insert_device_message_row(
+                    conn,
                     &text_org,
                     &conversation,
-                    Role::Assistant.as_text(),
-                    &text,
+                    &message_id,
                     &external_id,
+                    &text,
                     now,
-                    Origin::Device.as_text()
-                ],
-            )
-            .map_err(StoreError::from)?;
-
-            if channel == "whatsapp" {
-                write_channel_ref(
-                    conn,
-                    NewChannelRef {
-                        org: &text_org,
-                        integration_id: &text_integration,
-                        chat_key: &peer,
-                        chat_alias: None,
-                        external_id: &external_id,
-                        conversation_id: &conversation,
-                        message_id: &message_id,
-                        remote_jid: None,
-                        from_me: true,
-                        participant: None,
-                        part_seq: 0,
-                        now,
-                    },
                 )?;
-            }
-
-            let just_transferred = if resolution == ContactResolution::Reopened {
+                if channel == "whatsapp" {
+                    write_device_channel_ref(
+                        conn,
+                        &text_org,
+                        &text_integration,
+                        &peer,
+                        &external_id,
+                        &conversation,
+                        &message_id,
+                        now,
+                    )?;
+                }
                 conn.execute(
                     "UPDATE conversations SET last_message_at = ?3, updated_at = ?3
                       WHERE org_id = ?1 AND id = ?2",
                     params![&text_org, &conversation, now],
                 )
                 .map_err(StoreError::from)?;
-                true
-            } else if takeover {
-                let moved = conn
-                    .execute(
-                        "UPDATE conversations
-                        SET status = 'transferred', version = version + 1,
-                            last_message_at = ?3, updated_at = ?3
-                      WHERE org_id = ?1 AND id = ?2 AND status = 'open'",
-                        params![&text_org, &conversation, now],
-                    )
-                    .map_err(StoreError::from)?
-                    > 0;
-                if !moved {
-                    conn.execute(
-                        "UPDATE conversations SET last_message_at = ?3, updated_at = ?3
-                      WHERE org_id = ?1 AND id = ?2",
-                        params![&text_org, &conversation, now],
+                insert_audit(
+                    conn,
+                    &text_org,
+                    "device_message",
+                    &conversation,
+                    &serde_json::json!({
+                        "message_id": message_id,
+                        "stale": true,
+                    }),
+                    now,
+                )?;
+                publish_message(
+                    conn,
+                    &text_org,
+                    MessageEvent {
+                        conversation: &conversation,
+                        message: &message_id,
+                        direction: Direction::Outbound.as_text(),
+                        role: Role::Assistant.as_text(),
+                        origin: Origin::Device.as_text(),
+                        author_id: None,
+                    },
+                    now,
+                )?;
+                publish_conversation(conn, &text_org, &conversation, now)?;
+                let message = conn
+                    .query_row(
+                        "SELECT id, org_id, conversation_id, direction, role, text,
+                                attachments_json, external_id, turn_id, created_at, origin,
+                                author_name
+                           FROM messages WHERE id = ?1",
+                        params![&message_id],
+                        crate::repos::messages::row,
                     )
                     .map_err(StoreError::from)?;
+                return Ok(ReceivedFromDevice {
+                    situation: Received::New,
+                    conversation: conversation_of_text(&conversation)?,
+                    message,
+                    just_transferred: false,
+                    echo: false,
+                    deferred: false,
+                    stale: true,
+                });
+            }
+
+            let mut just_transferred = false;
+            let mut detail_transferred = false;
+            let conversation = if let Some(current) = active {
+                let conversation = current.id.clone();
+                let mut final_status = current.status.clone();
+                let mut version_increment = 0i64;
+                if current.status == "open" {
+                    final_status = "transferred".to_owned();
+                    version_increment = 1;
+                    just_transferred = true;
+                    detail_transferred = true;
                 }
-                moved
-            } else {
+                let mut final_assignee = current.assignee_id.clone();
+                if !integration.has_assistant
+                    && let Some(owner) = member_owner.as_deref()
+                {
+                    final_assignee = Some(owner.to_owned());
+                }
+                let mut final_department = current.target_department_id.clone();
+                if integration.has_assistant
+                    && final_status == "transferred"
+                    && final_assignee.is_none()
+                    && final_department.is_none()
+                {
+                    final_department =
+                        agent_destination_department(conn, &text_org, &current.agent_id)?;
+                }
+                let final_assigned_at = if final_status != "transferred" || final_assignee.is_none()
+                {
+                    None
+                } else if current.status == "open" {
+                    if final_assignee == current.assignee_id {
+                        current.assigned_at.or(Some(now))
+                    } else {
+                        Some(now)
+                    }
+                } else if final_assignee == current.assignee_id {
+                    current.assigned_at
+                } else {
+                    current.assigned_at.or(Some(now))
+                };
+                insert_device_message_row(
+                    conn,
+                    &text_org,
+                    &conversation,
+                    &message_id,
+                    &external_id,
+                    &text,
+                    now,
+                )?;
+                if channel == "whatsapp" {
+                    write_device_channel_ref(
+                        conn,
+                        &text_org,
+                        &text_integration,
+                        &peer,
+                        &external_id,
+                        &conversation,
+                        &message_id,
+                        now,
+                    )?;
+                }
                 conn.execute(
-                    "UPDATE conversations SET last_message_at = ?3, updated_at = ?3
+                    "UPDATE conversations
+                        SET status = ?3, assignee_id = ?4, assigned_at = ?5,
+                            target_department_id = ?6, version = version + ?7,
+                            last_message_at = ?8, updated_at = ?8
                       WHERE org_id = ?1 AND id = ?2",
-                    params![&text_org, &conversation, now],
+                    params![
+                        &text_org,
+                        &conversation,
+                        &final_status,
+                        final_assignee.as_deref(),
+                        final_assigned_at,
+                        final_department.as_deref(),
+                        version_increment,
+                        now,
+                    ],
                 )
                 .map_err(StoreError::from)?;
-                false
-            };
-
-            let action = if takeover {
-                "device_takeover"
-            } else {
-                "device_message"
-            };
-            let detail = if takeover {
-                serde_json::json!({
-                    "transferiu": just_transferred,
-                    "mensagem_id": message_id,
-                })
-            } else {
-                serde_json::json!({ "message_id": message_id })
-            };
-            conn.execute(
-                "INSERT INTO audit_log
-                    (id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json,
-                     created_at)
-                 VALUES (?1, ?2, 'system', NULL, ?3, 'conversation', ?4, ?5, ?6)",
-                params![
-                    AuditId::generate().to_string(),
+                conversation
+            } else if let Some(ClosedConversation {
+                id: closed_id,
+                agent_id: closed_agent,
+                channel: closed_channel,
+            }) = closed
+                && closed_agent == agent
+                && AUTO_REOPEN_CHANNELS.contains(&closed_channel.as_str())
+            {
+                let outcome = reopen_conversation_conn(
+                    conn,
                     &text_org,
-                    action,
-                    &conversation,
-                    detail.to_string(),
-                    now
-                ],
-            )
-            .map_err(StoreError::from)?;
+                    &closed_id,
+                    ReopenSource::Device {
+                        message_id: Some(&message_id),
+                    },
+                    now,
+                    false,
+                )?;
+                match outcome {
+                    ReopenOutcome::Reopened { .. } => {
+                        just_transferred = true;
+                        let assignee: Option<String> = conn
+                            .query_row(
+                                "SELECT assignee_id FROM conversations WHERE org_id = ?1 AND id = ?2",
+                                params![&text_org, &closed_id],
+                                |row| row.get(0),
+                            )
+                            .map_err(StoreError::from)?;
+                        let department: Option<String> = conn
+                            .query_row(
+                                "SELECT target_department_id FROM conversations WHERE org_id = ?1 AND id = ?2",
+                                params![&text_org, &closed_id],
+                                |row| row.get(0),
+                            )
+                            .map_err(StoreError::from)?;
+                        if integration.has_assistant && assignee.is_none() && department.is_none() {
+                            let agent_id: String = conn
+                                .query_row(
+                                    "SELECT agent_id FROM conversations WHERE org_id = ?1 AND id = ?2",
+                                    params![&text_org, &closed_id],
+                                    |row| row.get(0),
+                                )
+                                .map_err(StoreError::from)?;
+                            if let Some(filled) =
+                                agent_destination_department(conn, &text_org, &agent_id)?
+                            {
+                                conn.execute(
+                                    "UPDATE conversations SET target_department_id = ?3
+                                      WHERE org_id = ?1 AND id = ?2",
+                                    params![&text_org, &closed_id, filled],
+                                )
+                                .map_err(StoreError::from)?;
+                            }
+                        }
+                        insert_device_message_row(
+                            conn,
+                            &text_org,
+                            &closed_id,
+                            &message_id,
+                            &external_id,
+                            &text,
+                            now,
+                        )?;
+                        if channel == "whatsapp" {
+                            write_device_channel_ref(
+                                conn,
+                                &text_org,
+                                &text_integration,
+                                &peer,
+                                &external_id,
+                                &closed_id,
+                                &message_id,
+                                now,
+                            )?;
+                        }
+                        conn.execute(
+                            "UPDATE conversations SET last_message_at = ?3, updated_at = ?3
+                              WHERE org_id = ?1 AND id = ?2",
+                            params![&text_org, &closed_id, now],
+                        )
+                        .map_err(StoreError::from)?;
+                        closed_id
+                    }
+                    ReopenOutcome::NotReopened => {
+                        create_device_conversation(
+                            conn,
+                            &text_org,
+                            &text_integration,
+                            &integration,
+                            &agent,
+                            member_owner.as_deref(),
+                            &channel,
+                            &peer,
+                            &message_id,
+                            &external_id,
+                            &text,
+                            now,
+                        )?
+                    }
+                }
+            } else {
+                create_device_conversation(
+                    conn,
+                    &text_org,
+                    &text_integration,
+                    &integration,
+                    &agent,
+                    member_owner.as_deref(),
+                    &channel,
+                    &peer,
+                    &message_id,
+                    &external_id,
+                    &text,
+                    now,
+                )?
+            };
 
+            insert_audit(
+                conn,
+                &text_org,
+                "device_takeover",
+                &conversation,
+                &serde_json::json!({
+                    "transferred": detail_transferred,
+                    "message_id": message_id,
+                }),
+                now,
+            )?;
             publish_message(
                 conn,
                 &text_org,
@@ -1340,6 +1525,7 @@ impl Inbox<'_> {
                 just_transferred,
                 echo: false,
                 deferred: false,
+                stale: false,
             })
         })
     }
@@ -1594,14 +1780,384 @@ enum PendingGuard {
     Deferred(String),
 }
 
-fn pending_sending_guard(
+fn find_active_conversation(
+    conn: &rusqlite::Connection,
+    org: &str,
+    integration: &str,
+    peer: &str,
+) -> TransitionOutcome<Option<ActiveConversation>> {
+    conn.query_row(
+        "SELECT id, status, assignee_id, assigned_at, target_department_id, agent_id
+           FROM conversations
+          WHERE org_id = ?1 AND integration_id = ?2 AND external_peer = ?3
+            AND status IN ('open', 'transferred')
+          ORDER BY updated_at DESC, id LIMIT 1",
+        params![org, integration, peer],
+        |row| {
+            Ok(ActiveConversation {
+                id: row.get(0)?,
+                status: row.get(1)?,
+                assignee_id: row.get(2)?,
+                assigned_at: row.get(3)?,
+                target_department_id: row.get(4)?,
+                agent_id: row.get(5)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(StoreError::from)
+}
+
+fn find_closed_conversation(
+    conn: &rusqlite::Connection,
+    org: &str,
+    integration: &str,
+    peer: &str,
+) -> TransitionOutcome<Option<ClosedConversation>> {
+    conn.query_row(
+        "SELECT id, agent_id, channel FROM conversations
+          WHERE org_id = ?1 AND integration_id = ?2 AND external_peer = ?3
+            AND status = 'closed'
+          ORDER BY updated_at DESC, id LIMIT 1",
+        params![org, integration, peer],
+        |row| {
+            Ok(ClosedConversation {
+                id: row.get(0)?,
+                agent_id: row.get(1)?,
+                channel: row.get(2)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(StoreError::from)
+}
+
+struct ActiveConversation {
+    id: String,
+    status: String,
+    assignee_id: Option<String>,
+    assigned_at: Option<i64>,
+    target_department_id: Option<String>,
+    agent_id: String,
+}
+
+struct ClosedConversation {
+    id: String,
+    agent_id: String,
+    channel: String,
+}
+
+fn agent_destination_department(
+    conn: &rusqlite::Connection,
+    org: &str,
+    agent_id: &str,
+) -> TransitionOutcome<Option<String>> {
+    let row: Option<(Option<String>, Option<String>)> = conn
+        .query_row(
+            "SELECT human_handoff_department_id, default_department_id FROM agents
+              WHERE org_id = ?1 AND id = ?2",
+            params![org, agent_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    let Some((handoff, default)) = row else {
+        return Ok(None);
+    };
+    for candidate in [handoff, default].into_iter().flatten() {
+        let active: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM departments
+                                WHERE org_id = ?1 AND id = ?2 AND status = 'active')",
+                params![org, candidate],
+                |row| row.get(0),
+            )
+            .map_err(StoreError::from)?;
+        if active {
+            return Ok(Some(candidate));
+        }
+    }
+    Ok(None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn create_device_conversation(
+    conn: &rusqlite::Connection,
+    org: &str,
+    integration: &str,
+    channel_integration: &ChannelIntegration,
+    agent: &str,
+    member_owner: Option<&str>,
+    channel: &str,
+    peer: &str,
+    message_id: &str,
+    external_id: &str,
+    text: &str,
+    now: i64,
+) -> TransitionOutcome<String> {
+    let id = ConversationId::generate().to_string();
+    let (assignee, assigned_at, department) = if channel_integration.has_assistant {
+        (None, None, agent_destination_department(conn, org, agent)?)
+    } else if let Some(owner) = member_owner {
+        (Some(owner.to_owned()), Some(now), None)
+    } else {
+        (
+            None,
+            None,
+            active_department(conn, org, channel_integration.department_id)?
+                .map(|id| id.to_string()),
+        )
+    };
+    conn.execute(
+        "INSERT INTO conversations
+            (id, org_id, agent_id, integration_id, channel, external_peer, status,
+             target_department_id, summary, version, created_at, updated_at,
+             last_message_at, assignee_id, assigned_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'transferred', ?7, NULL, 1, ?8, ?8, ?8, ?9, ?10)",
+        params![
+            &id,
+            org,
+            agent,
+            integration,
+            channel,
+            peer,
+            department.as_deref(),
+            now,
+            assignee.as_deref(),
+            assigned_at,
+        ],
+    )
+    .map_err(StoreError::from)?;
+    super::cases::create_case_for_conversation(conn, org, &id, agent, channel, Some(peer), now)?;
+    insert_device_message_row(conn, org, &id, message_id, external_id, text, now)?;
+    if channel == "whatsapp" {
+        write_device_channel_ref(
+            conn,
+            org,
+            integration,
+            peer,
+            external_id,
+            &id,
+            message_id,
+            now,
+        )?;
+    }
+    Ok(id)
+}
+
+fn insert_device_message_row(
+    conn: &rusqlite::Connection,
+    org: &str,
+    conversation: &str,
+    message_id: &str,
+    external_id: &str,
+    text: &str,
+    now: i64,
+) -> TransitionOutcome<()> {
+    conn.execute(
+        "INSERT INTO messages
+            (id, org_id, conversation_id, direction, role, text, attachments_json,
+             external_id, turn_id, created_at, origin, author_name)
+         VALUES (?1, ?2, ?3, 'out', ?4, ?5, '[]', ?6, NULL, ?7, ?8, NULL)",
+        params![
+            message_id,
+            org,
+            conversation,
+            Role::Assistant.as_text(),
+            text,
+            external_id,
+            now,
+            Origin::Device.as_text(),
+        ],
+    )
+    .map_err(StoreError::from)?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_device_channel_ref(
+    conn: &rusqlite::Connection,
+    org: &str,
+    integration: &str,
+    peer: &str,
+    external_id: &str,
+    conversation: &str,
+    message_id: &str,
+    now: i64,
+) -> TransitionOutcome<()> {
+    write_channel_ref(
+        conn,
+        NewChannelRef {
+            org,
+            integration_id: integration,
+            chat_key: peer,
+            chat_alias: None,
+            external_id,
+            conversation_id: conversation,
+            message_id,
+            remote_jid: None,
+            from_me: true,
+            participant: None,
+            part_seq: 0,
+            now,
+        },
+    )?;
+    Ok(())
+}
+
+fn insert_audit(
+    conn: &rusqlite::Connection,
+    org: &str,
+    action: &str,
+    conversation: &str,
+    detail: &serde_json::Value,
+    now: i64,
+) -> TransitionOutcome<()> {
+    conn.execute(
+        "INSERT INTO audit_log
+            (id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json,
+             created_at)
+         VALUES (?1, ?2, 'system', NULL, ?3, 'conversation', ?4, ?5, ?6)",
+        params![
+            AuditId::generate().to_string(),
+            org,
+            action,
+            conversation,
+            detail.to_string(),
+            now,
+        ],
+    )
+    .map_err(StoreError::from)?;
+    Ok(())
+}
+
+fn device_message_is_stale(
+    conn: &rusqlite::Connection,
+    org: &str,
+    conversation: &str,
+    occurred_at: i64,
+) -> TransitionOutcome<bool> {
+    let admin_after: bool = conn
+        .query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM audit_log
+                 WHERE org_id = ?1 AND entity = 'conversation' AND entity_id = ?2
+                   AND created_at > ?3
+                   AND ((action = 'handback' AND actor_kind IN ('admin_token', 'human'))
+                        OR (action IN ('close', 'reopen') AND actor_kind = 'admin_token'))
+            )",
+            params![org, conversation, occurred_at.saturating_add(999)],
+            |row| row.get(0),
+        )
+        .map_err(StoreError::from)?;
+    if admin_after {
+        return Ok(true);
+    }
+    let integration: Option<String> = conn
+        .query_row(
+            "SELECT integration_id FROM conversations WHERE org_id = ?1 AND id = ?2",
+            params![org, conversation],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(StoreError::from)?
+        .flatten();
+    let mut statement = conn
+        .prepare(
+            "SELECT id, created_at, external_id FROM messages
+              WHERE org_id = ?1 AND conversation_id = ?2 AND direction = 'in'
+                AND created_at > ?3",
+        )
+        .map_err(StoreError::from)?;
+    let rows = statement
+        .query_map(params![org, conversation, occurred_at], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, Option<String>>(2)?,
+            ))
+        })
+        .map_err(StoreError::from)?;
+    for row in rows {
+        let (message_id, created_at, external_id) = row.map_err(StoreError::from)?;
+        let effective = inbox_occurred_at(
+            conn,
+            org,
+            integration.as_deref(),
+            external_id.as_deref(),
+            created_at,
+        )?;
+        if effective > occurred_at && agent_answered_message(conn, org, conversation, &message_id)?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn inbox_occurred_at(
+    conn: &rusqlite::Connection,
+    org: &str,
+    integration: Option<&str>,
+    external_id: Option<&str>,
+    fallback: i64,
+) -> TransitionOutcome<i64> {
+    let (Some(integration), Some(external_id)) = (integration, external_id) else {
+        return Ok(fallback);
+    };
+    let payload: Option<String> = conn
+        .query_row(
+            "SELECT payload_json FROM inbox
+              WHERE org_id = ?1 AND integration_id = ?2 AND external_message_id = ?3",
+            params![org, integration, external_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    let Some(payload) = payload else {
+        return Ok(fallback);
+    };
+    let value: serde_json::Value =
+        serde_json::from_str(&payload).unwrap_or(serde_json::Value::Null);
+    Ok(value
+        .pointer("/channel/occurred_at")
+        .and_then(serde_json::Value::as_i64)
+        .unwrap_or(fallback))
+}
+
+fn agent_answered_message(
+    conn: &rusqlite::Connection,
+    org: &str,
+    conversation: &str,
+    message_id: &str,
+) -> TransitionOutcome<bool> {
+    conn.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM messages r
+              JOIN turns t ON t.org_id = r.org_id AND t.id = r.turn_id
+                          AND t.conversation_id = r.conversation_id
+             WHERE r.org_id = ?1 AND r.conversation_id = ?2
+               AND r.direction = 'out' AND r.origin = 'agent' AND r.turn_id IS NOT NULL
+               AND EXISTS (
+                   SELECT 1 FROM json_each(t.messages_json) j WHERE j.value = ?3
+               )
+        )",
+        params![org, conversation, message_id],
+        |row| row.get(0),
+    )
+    .map_err(StoreError::from)
+}
+
+fn unresolved_send_guard(
     conn: &rusqlite::Connection,
     org: &str,
     integration: &str,
     peer: &str,
     text: &str,
     media: Option<&DeviceMedia>,
+    occurred_at: i64,
 ) -> TransitionOutcome<PendingGuard> {
+    let mut deferred: Option<String> = None;
     let active: Option<String> = conn
         .query_row(
             "SELECT id FROM conversations
@@ -1613,69 +2169,223 @@ fn pending_sending_guard(
         )
         .optional()
         .map_err(StoreError::from)?;
-    let Some(conversation) = active else {
-        return Ok(PendingGuard::None);
-    };
-    if let Some(media) = media {
-        let mut statement = conn
-            .prepare(
-                "SELECT payload_json FROM outbox
-                  WHERE org_id = ?1 AND conversation_id = ?2
-                    AND state IN ('pending', 'sending') AND kind = 'file'",
+    let conversation = active.as_deref();
+    if conversation.is_none() {
+        let closed: Option<String> = conn
+            .query_row(
+                "SELECT id FROM conversations
+                  WHERE org_id = ?1 AND integration_id = ?2 AND external_peer = ?3
+                    AND status = 'closed'
+                  ORDER BY updated_at DESC, id LIMIT 1",
+                params![org, integration, peer],
+                |row| row.get(0),
             )
+            .optional()
             .map_err(StoreError::from)?;
-        let rows = statement
-            .query_map(params![org, &conversation], |row| row.get::<_, String>(0))
-            .map_err(StoreError::from)?;
-        let mut deferred = false;
-        for row in rows {
-            let payload = row.map_err(StoreError::from)?;
-            let Some(outgoing) = outbox_media(&payload) else {
-                continue;
-            };
-            match media_guard(&outgoing, media) {
-                MediaMatch::Echo => return Ok(PendingGuard::Echo(conversation)),
-                MediaMatch::Deferred => deferred = true,
-                MediaMatch::None => {}
-            }
+        if let Some(closed) = closed
+            && has_pending_or_sending_outbox(conn, org, &closed)?
+        {
+            return Ok(PendingGuard::Echo(closed));
         }
-        if deferred {
-            return Ok(PendingGuard::Deferred(conversation));
+    }
+    if conversation.is_some() || peer.ends_with("@lid") {
+        let (echo, maybe_deferred) = scan_outbox_for_echo(
+            conn,
+            org,
+            integration,
+            conversation,
+            text,
+            media,
+            occurred_at,
+        )?;
+        if let Some(echo) = echo {
+            return Ok(PendingGuard::Echo(echo));
         }
-        return Ok(PendingGuard::None);
+        deferred = maybe_deferred;
     }
-    let target = text.trim();
-    if target.is_empty() {
-        return Ok(PendingGuard::None);
+    if media.is_none()
+        && let Some(conversation) = notify_whatsapp_echo(conn, org, integration, text, occurred_at)?
+    {
+        return Ok(PendingGuard::Echo(conversation));
     }
+    Ok(match deferred {
+        Some(conversation) => PendingGuard::Deferred(conversation),
+        None => PendingGuard::None,
+    })
+}
+
+fn scan_outbox_for_echo(
+    conn: &rusqlite::Connection,
+    org: &str,
+    integration: &str,
+    conversation: Option<&str>,
+    text: &str,
+    media: Option<&DeviceMedia>,
+    occurred_at: i64,
+) -> TransitionOutcome<(Option<String>, Option<String>)> {
     let mut statement = conn
         .prepare(
-            "SELECT payload_json FROM outbox
-              WHERE org_id = ?1 AND conversation_id = ?2
-                AND state IN ('pending', 'sending') AND kind = 'text'",
+            "SELECT o.conversation_id, o.kind, o.payload_json, o.state, o.attempts,
+                    o.created_at, o.sent_at, o.external_message_id
+               FROM outbox o
+               JOIN conversations c ON c.org_id = o.org_id AND c.id = o.conversation_id
+              WHERE o.org_id = ?1 AND c.integration_id = ?2
+                AND (?3 IS NULL OR o.conversation_id = ?3)",
         )
         .map_err(StoreError::from)?;
     let rows = statement
-        .query_map(params![org, &conversation], |row| row.get::<_, String>(0))
+        .query_map(params![org, integration, conversation], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, i64>(4)?,
+                row.get::<_, i64>(5)?,
+                row.get::<_, Option<i64>>(6)?,
+                row.get::<_, Option<String>>(7)?,
+            ))
+        })
+        .map_err(StoreError::from)?;
+    let target = text.trim();
+    let mut deferred: Option<String> = None;
+    for row in rows {
+        let (row_conversation, kind, payload, state, attempts, created_at, sent_at, external_id) =
+            row.map_err(StoreError::from)?;
+        if !outbox_in_guard_scope(
+            &state,
+            attempts,
+            created_at,
+            sent_at,
+            external_id.as_deref(),
+            occurred_at,
+        ) {
+            continue;
+        }
+        match kind.as_str() {
+            "text" if media.is_none() && !target.is_empty() => {
+                let sent = serde_json::from_str::<serde_json::Value>(&payload)
+                    .ok()
+                    .and_then(|value| {
+                        value
+                            .get("text")
+                            .and_then(serde_json::Value::as_str)
+                            .map(str::to_owned)
+                    });
+                if let Some(sent) = sent
+                    && !sent.trim().is_empty()
+                    && poph_types::to_whatsapp(&sent).trim() == target
+                {
+                    return Ok((Some(row_conversation), None));
+                }
+            }
+            "file" => {
+                let Some(media) = media else {
+                    continue;
+                };
+                let Some(outgoing) = outbox_media(&payload) else {
+                    continue;
+                };
+                match media_guard(&outgoing, media) {
+                    MediaMatch::Echo => return Ok((Some(row_conversation), None)),
+                    MediaMatch::Deferred => {
+                        if matches!(state.as_str(), "pending" | "sending") {
+                            if deferred.is_none() {
+                                deferred = Some(row_conversation);
+                            }
+                        } else {
+                            return Ok((Some(row_conversation), None));
+                        }
+                    }
+                    MediaMatch::None => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok((None, deferred))
+}
+
+fn outbox_in_guard_scope(
+    state: &str,
+    attempts: i64,
+    created_at: i64,
+    sent_at: Option<i64>,
+    external_id: Option<&str>,
+    occurred_at: i64,
+) -> bool {
+    if matches!(state, "pending" | "sending") {
+        return true;
+    }
+    if !send_window(occurred_at, created_at, sent_at) {
+        return false;
+    }
+    match state {
+        "sent" => external_id.is_none() || attempts > 1,
+        "failed" => attempts > 1,
+        _ => false,
+    }
+}
+
+fn send_window(occurred_at: i64, created_at: i64, sent_at: Option<i64>) -> bool {
+    let start = created_at.saturating_sub(60_000);
+    let end = sent_at.unwrap_or(created_at).saturating_add(3_600_000);
+    occurred_at >= start && occurred_at <= end
+}
+
+fn notify_whatsapp_echo(
+    conn: &rusqlite::Connection,
+    org: &str,
+    integration: &str,
+    text: &str,
+    occurred_at: i64,
+) -> TransitionOutcome<Option<String>> {
+    let target = text.trim();
+    if target.is_empty() {
+        return Ok(None);
+    }
+    let mut statement = conn
+        .prepare(
+            "SELECT c.id, f.payload_json, f.created_at, f.sent_at
+               FROM flow_effects f
+               JOIN cases k ON k.org_id = f.org_id AND k.id = f.case_id
+               JOIN conversations c ON c.org_id = k.org_id AND c.id = k.conversation_id
+              WHERE f.org_id = ?1 AND c.integration_id = ?2
+                AND f.kind = 'notify_whatsapp'
+                AND f.state IN ('sending', 'sent', 'failed')",
+        )
+        .map_err(StoreError::from)?;
+    let rows = statement
+        .query_map(params![org, integration], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, Option<i64>>(3)?,
+            ))
+        })
         .map_err(StoreError::from)?;
     for row in rows {
-        let payload = row.map_err(StoreError::from)?;
-        let sent_text = serde_json::from_str::<serde_json::Value>(&payload)
+        let (conversation, payload, created_at, sent_at) = row.map_err(StoreError::from)?;
+        if !send_window(occurred_at, created_at, sent_at) {
+            continue;
+        }
+        let message = serde_json::from_str::<serde_json::Value>(&payload)
             .ok()
             .and_then(|value| {
                 value
-                    .get("text")
+                    .get("message")
                     .and_then(serde_json::Value::as_str)
                     .map(str::to_owned)
             });
-        let Some(sent_text) = sent_text else {
-            continue;
-        };
-        if poph_types::to_whatsapp(&sent_text).trim() == target {
-            return Ok(PendingGuard::Echo(conversation));
+        if let Some(message) = message
+            && !message.trim().is_empty()
+            && poph_types::to_whatsapp(&message).trim() == target
+        {
+            return Ok(Some(conversation));
         }
     }
-    Ok(PendingGuard::None)
+    Ok(None)
 }
 
 struct OutboxMedia {
@@ -1788,6 +2498,7 @@ enum Unrecorded {
     Deferred,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn device_unrecorded_result(
     org: OrgId,
     conversation: &str,
@@ -1820,6 +2531,7 @@ fn device_unrecorded_result(
         just_transferred: false,
         echo: matches!(disposition, Unrecorded::Echo),
         deferred: matches!(disposition, Unrecorded::Deferred),
+        stale: false,
     })
 }
 
