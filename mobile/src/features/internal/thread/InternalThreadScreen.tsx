@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, View, type ScrollViewInstance } from "react-native";
+import { SafeAreaInsetsContext, type EdgeInsets } from "react-native-safe-area-context";
 import { ApiError } from "@console/api/client";
 import type { InternalMessage } from "@console/api/internalChat";
 import {
     actorLabel,
-    isGroup,
     participantSummaryIds,
     type InternalNames,
     type InternalSystemEvent,
@@ -12,10 +12,9 @@ import {
 import { useI18n } from "../../../i18n";
 import {
     IconCheck,
-    IconChevronLeft,
+    IconInfo,
     IconMessage,
     IconRefresh,
-    IconUsers,
 } from "../../../icons";
 import { MessageText } from "../../../markdown/MessageText";
 import { controlBackground, radii, spacing, usePlane, useTheme } from "../../../theme";
@@ -25,10 +24,10 @@ import {
     Button,
     EmptyState,
     IconButton,
-    Screen,
     Skeleton,
     Tag,
 } from "../../../ui";
+import { ConversationTopBar } from "../../thread/ConversationTopBar";
 import { InternalComposer } from "../composer/InternalComposer";
 import {
     useInternalInbox,
@@ -36,6 +35,8 @@ import {
 } from "../InternalInboxProvider";
 import { InternalParticipantsSheet } from "../participants/InternalParticipantsSheet";
 import { internalDate, internalTime } from "../list/stamp";
+
+const ZERO_INSETS: EdgeInsets = { top: 0, left: 0, right: 0, bottom: 0 };
 
 type Entry =
     | { key: string; at: number; kind: "message"; message: InternalMessage }
@@ -264,15 +265,25 @@ export function InternalThreadScreen() {
     const { translate, locale } = useI18n();
     const { tokens } = useTheme();
     const inbox = useInternalInbox();
+    const insets = useContext(SafeAreaInsetsContext) ?? ZERO_INSETS;
     const [draft, setDraft] = useState("");
     const scroller = useRef<ScrollViewInstance | null>(null);
     const nearBottom = useRef(true);
     const selected = inbox.selected;
     const selectedId = inbox.selectedId;
+    const [markedReadId, setMarkedReadId] = useState<string | null>(null);
 
     useEffect(() => {
         setDraft("");
     }, [selectedId]);
+
+    useEffect(() => {
+        setMarkedReadId(null);
+    }, [selectedId]);
+
+    useEffect(() => {
+        if (inbox.readError !== null) setMarkedReadId(null);
+    }, [inbox.readError]);
 
     const selectedConversation = selected;
     const messages = inbox.messages;
@@ -285,6 +296,8 @@ export function InternalThreadScreen() {
     );
     const unreadForOpen =
         selectedConversation === null ? 0 : (inbox.unreadOnOpen[selectedConversation.id] ?? 0);
+    const liveUnread =
+        selectedConversation === null ? 0 : (inbox.unread[selectedConversation.id] ?? 0);
     const dividerLock = useRef<string | null>(null);
     const [dividerId, setDividerId] = useState<string | undefined>(undefined);
     useEffect(() => {
@@ -306,95 +319,123 @@ export function InternalThreadScreen() {
         messages,
     ]);
 
+    const rootStyle = {
+        flex: 1,
+        backgroundColor: tokens.popBg,
+        paddingBottom: insets.bottom,
+    };
+
+    const backBar = (
+        <ConversationTopBar
+            testID="internal-thread-header"
+            backLabel={translate("internal.backToList")}
+            backTestID="internal-thread-back"
+            onBack={inbox.backToList}
+        />
+    );
+
     if (selected === null) {
         if (selectedId === null) return null;
         if (inbox.listLoading) {
             return (
-                <Screen
-                    testID="internal-thread-loading"
-                    onBack={inbox.backToList}
-                    backLabel={translate("internal.backToList")}
-                >
-                    <ThreadSkeleton />
-                </Screen>
+                <View testID="internal-thread-loading" style={rootStyle}>
+                    {backBar}
+                    <View style={{ flex: 1, paddingHorizontal: spacing.xl }}>
+                        <ThreadSkeleton />
+                    </View>
+                </View>
             );
         }
         if (inbox.listError === null) {
             return (
-                <Screen
-                    testID="internal-thread-unavailable"
-                    onBack={inbox.backToList}
-                    backLabel={translate("internal.backToList")}
-                >
-                    <EmptyState
-                        icon={<IconMessage size={22} color={tokens.popTextMuted} />}
-                        title={translate("internal.notFoundTitle")}
-                        description={translate("internal.notFoundDescription")}
-                        action={
-                            <Button
-                                testID="internal-not-found-back"
-                                variant="secondary"
-                                size="sm"
-                                onPress={inbox.backToList}
-                            >
-                                {translate("internal.notFoundAction")}
-                            </Button>
-                        }
-                    />
-                </Screen>
+                <View testID="internal-thread-unavailable" style={rootStyle}>
+                    {backBar}
+                    <View
+                        style={{
+                            flex: 1,
+                            justifyContent: "center",
+                            paddingHorizontal: spacing.xl,
+                        }}
+                    >
+                        <EmptyState
+                            icon={<IconMessage size={22} color={tokens.popTextMuted} />}
+                            title={translate("internal.notFoundTitle")}
+                            description={translate("internal.notFoundDescription")}
+                            action={
+                                <Button
+                                    testID="internal-not-found-back"
+                                    variant="secondary"
+                                    size="sm"
+                                    onPress={inbox.backToList}
+                                >
+                                    {translate("internal.notFoundAction")}
+                                </Button>
+                            }
+                        />
+                    </View>
+                </View>
             );
         }
         if (inbox.listError instanceof ApiError && inbox.listError.status === 403) {
             return (
-                <Screen
-                    testID="internal-thread-denied"
-                    onBack={inbox.backToList}
-                    backLabel={translate("internal.backToList")}
-                >
-                    <EmptyState
-                        icon={<IconMessage size={22} color={tokens.popTextMuted} />}
-                        title={translate("inbox.deniedTitle")}
-                        description={translate("inbox.deniedDescription")}
-                        action={
-                            <Button
-                                testID="internal-denied-action"
-                                variant="secondary"
-                                size="sm"
-                                onPress={inbox.openInbox}
-                            >
-                                {translate("inbox.deniedAction")}
-                            </Button>
-                        }
-                    />
-                </Screen>
+                <View testID="internal-thread-denied" style={rootStyle}>
+                    {backBar}
+                    <View
+                        style={{
+                            flex: 1,
+                            justifyContent: "center",
+                            paddingHorizontal: spacing.xl,
+                        }}
+                    >
+                        <EmptyState
+                            icon={<IconMessage size={22} color={tokens.popTextMuted} />}
+                            title={translate("inbox.deniedTitle")}
+                            description={translate("inbox.deniedDescription")}
+                            action={
+                                <Button
+                                    testID="internal-denied-action"
+                                    variant="secondary"
+                                    size="sm"
+                                    onPress={inbox.openInbox}
+                                >
+                                    {translate("inbox.deniedAction")}
+                                </Button>
+                            }
+                        />
+                    </View>
+                </View>
             );
         }
         return (
-            <Screen
-                testID="internal-thread-error"
-                onBack={inbox.backToList}
-                backLabel={translate("internal.backToList")}
-            >
-                <EmptyState
-                    tone="error"
-                    title={translate("internal.errorTitle")}
-                    description={translate("internal.errorDescription")}
-                    action={
-                        <Button
-                            testID="internal-thread-retry"
-                            variant="secondary"
-                            size="sm"
-                            onPress={inbox.reloadList}
-                        >
-                            {translate("internal.retry")}
-                        </Button>
-                    }
-                />
-            </Screen>
+            <View testID="internal-thread-error" style={rootStyle}>
+                {backBar}
+                <View
+                    style={{
+                        flex: 1,
+                        justifyContent: "center",
+                        paddingHorizontal: spacing.xl,
+                    }}
+                >
+                    <EmptyState
+                        tone="error"
+                        title={translate("internal.errorTitle")}
+                        description={translate("internal.errorDescription")}
+                        action={
+                            <Button
+                                testID="internal-thread-retry"
+                                variant="secondary"
+                                size="sm"
+                                onPress={inbox.reloadList}
+                            >
+                                {translate("internal.retry")}
+                            </Button>
+                        }
+                    />
+                </View>
+            </View>
         );
     }
 
-    const group = isGroup(selected);
     const title = inbox.conversationTitleOf(selected);
     const summaryIds = participantSummaryIds(selected, inbox.selfId);
     const summaryNames = summaryIds.map((actorId) => actorLabel(actorId, inbox.names)).join(", ");
@@ -403,84 +444,83 @@ export function InternalThreadScreen() {
         selected.participants.length === 1
             ? translate("internal.participantsCountOne", { count: selected.participants.length })
             : translate("internal.participantsCountMany", { count: selected.participants.length });
+    const hasUnread = unreadForOpen > 0 || liveUnread > 0;
+    const showMarkRead =
+        hasUnread &&
+        messages.length > 0 &&
+        markedReadId !== selected.id &&
+        !inbox.messagesLoading &&
+        !inbox.messagesFailed;
+
+    const handleMarkRead = () => {
+        if (selected === null) return;
+        setMarkedReadId(selected.id);
+        inbox.markRead();
+    };
 
     const header = (
-        <View testID="internal-thread-header" style={{ gap: spacing.sm }}>
-            <View
-                style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: spacing.md,
-                }}
-            >
-                <IconButton
-                    testID="internal-thread-back"
-                    label={translate("internal.backToList")}
-                    variant="ghost"
-                    onPress={inbox.backToList}
-                >
-                    <IconChevronLeft size={18} />
-                </IconButton>
-                <Avatar name={title} size={40} />
-                <AppText
-                    testID="internal-thread-title"
-                    variant="titleMd"
-                    tone="primary"
-                    numberOfLines={1}
-                    accessibilityRole="header"
-                    style={{ flex: 1, minWidth: 0 }}
-                >
-                    {title}
-                </AppText>
-                <IconButton
-                    testID="internal-thread-participants"
-                    label={translate("internal.participantsButton")}
-                    variant="ghost"
-                    onPress={() => inbox.setDrawerOpen(true)}
-                >
-                    <IconUsers size={18} />
-                </IconButton>
-                <IconButton
-                    testID="internal-thread-mark-read"
-                    label={translate("internal.markAsRead")}
-                    variant="ghost"
-                    loading={inbox.markingRead}
-                    disabled={
-                        inbox.messagesLoading || inbox.messages.length === 0 || inbox.markingRead
-                    }
-                    onPress={inbox.markRead}
-                >
-                    <IconCheck size={16} />
-                </IconButton>
-            </View>
-            <View
-                style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: spacing.sm,
-                }}
-            >
-                <Tag tier="quiet">
-                    {group ? translate("internal.groupTag") : translate("internal.directTag")}
-                </Tag>
-                <AppText
-                    testID="internal-thread-summary"
-                    variant="bodySm"
-                    tone="muted"
-                    numberOfLines={1}
-                    style={{ flex: 1, minWidth: 0 }}
-                >
-                    {`${summaryNames}${summaryMore} · ${count}`}
-                </AppText>
-            </View>
-            {inbox.readError === null ? null : (
-                <View role="alert" accessibilityLiveRegion="polite">
-                    <AppText testID="internal-thread-read-error" variant="bodySm" tone="danger">
-                        {inbox.readError}
+        <ConversationTopBar
+            testID="internal-thread-header"
+            backLabel={translate("internal.backToList")}
+            backTestID="internal-thread-back"
+            onBack={inbox.backToList}
+            leading={<Avatar name={title} size={36} />}
+            title={title}
+            titleTestID="internal-thread-title"
+            secondary={
+                inbox.readError !== null ? (
+                    <View role="alert" accessibilityLiveRegion="polite">
+                        <AppText
+                            testID="internal-thread-read-error"
+                            variant="bodySm"
+                            tone="danger"
+                            numberOfLines={1}
+                            style={{ lineHeight: 16 }}
+                        >
+                            {inbox.readError}
+                        </AppText>
+                    </View>
+                ) : (
+                    <AppText
+                        testID="internal-thread-summary"
+                        variant="bodySm"
+                        tone="muted"
+                        numberOfLines={1}
+                        style={{ lineHeight: 16 }}
+                    >
+                        {`${summaryNames}${summaryMore} · ${count}`}
                     </AppText>
-                </View>
-            )}
-        </View>
+                )
+            }
+            trailing={
+                <>
+                    <IconButton
+                        testID="internal-thread-participants"
+                        label={translate("internal.participantsButton")}
+                        variant="ghost"
+                        onPress={() => inbox.setDrawerOpen(true)}
+                    >
+                        <IconInfo size={18} />
+                    </IconButton>
+                    {showMarkRead ? (
+                        <IconButton
+                            testID="internal-thread-mark-read"
+                            label={translate("internal.markAsRead")}
+                            variant="ghost"
+                            loading={inbox.markingRead}
+                            disabled={
+                                inbox.messagesLoading ||
+                                inbox.messages.length === 0 ||
+                                inbox.markingRead
+                            }
+                            onPress={handleMarkRead}
+                        >
+                            <IconCheck size={18} />
+                        </IconButton>
+                    ) : null}
+                </>
+            }
+        />
     );
 
     const submitDraft = (text: string) => {
@@ -622,24 +662,19 @@ export function InternalThreadScreen() {
         );
 
     return (
-        <Screen
-            testID="internal-thread-screen"
-            header={header}
-            scroll={false}
-            footer={
-                <InternalComposer
-                    value={draft}
-                    onChange={setDraft}
-                    onSend={submitDraft}
-                    sending={inbox.sending}
-                    readOnly={!inbox.canWrite}
-                    placeholder={translate("internal.composerPlaceholder", { name: title })}
-                    error={inbox.sendError}
-                />
-            }
-        >
-            {timeline}
+        <View testID="internal-thread-screen" style={rootStyle}>
+            {header}
+            <View style={{ flex: 1, paddingHorizontal: spacing.xl }}>{timeline}</View>
+            <InternalComposer
+                value={draft}
+                onChange={setDraft}
+                onSend={submitDraft}
+                sending={inbox.sending}
+                readOnly={!inbox.canWrite}
+                placeholder={translate("internal.composerPlaceholder", { name: title })}
+                error={inbox.sendError}
+            />
             <InternalParticipantsSheet />
-        </Screen>
+        </View>
     );
 }

@@ -1,6 +1,5 @@
 import "../../../markdown/testEsm";
 import type { ReactElement } from "react";
-import { fireEvent, render, screen } from "@testing-library/react-native";
 
 jest.mock("@console/platform", () =>
     jest.requireActual("../../../platform/testPlatform").createMockPlatformModule(),
@@ -27,7 +26,8 @@ jest.mock("@console/api/assistant", () => ({
 }));
 
 import "../../../ui/testMocks";
-import { act, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import {
     cancelTurn,
     createThread,
@@ -304,5 +304,64 @@ describe("BotThreadScreen", () => {
         await fireEvent.press(screen.getByTestId("bot-thread-new"));
         await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/orgs/org_1/bot/t2"));
         expect(lastThreadByOrg.get("org_1")).toBe("t2");
+    });
+
+    it("renders the 56 px header and the 56 px message bar with no borders", async () => {
+        await openThread();
+        const header = screen.getByTestId("bot-header");
+        expect(flattenedStyle(header.props.style).minHeight).toBe(56);
+        expect(positiveBorderWidths(header.props.style)).toEqual([]);
+        const title = screen.getByTestId("bot-thread-title");
+        expect(title.props.children).toBe("POP Bot");
+        expect(flattenedStyle(title.props.style).fontSize).toBe(15);
+        expect(flattenedStyle(title.props.style).lineHeight).toBe(20);
+        expect(flattenedStyle(screen.getByTestId("bot-header-subtitle").props.style).lineHeight).toBe(
+            16,
+        );
+        const bar = screen.getByTestId("bot-thread");
+        expect(flattenedStyle(bar.props.style).minHeight).toBeLessThanOrEqual(56);
+        expect(positiveBorderWidths(bar.props.style)).toEqual([]);
+    });
+
+    it("pads the bottom with the route safe area inset", async () => {
+        await wrap(
+            <SafeAreaInsetsContext.Provider
+                value={{ top: 0, left: 0, right: 0, bottom: 24 }}
+            >
+                <BotThreadScreen orgId="org_1" threadId="t1" />
+            </SafeAreaInsetsContext.Provider>,
+        );
+        expect(
+            flattenedStyle(screen.getByTestId("bot-thread-screen").props.style).paddingBottom,
+        ).toBe(24);
+        expect(
+            flattenedStyle(screen.getByTestId("bot-thread-screen").props.style).paddingTop,
+        ).toBeUndefined();
+    });
+
+    it("hides send while streaming and sends again after stopping", async () => {
+        installManualStream();
+        await openThread();
+        await sendText("First");
+        await waitFor(() => expect(mockSendMessage).toHaveBeenCalledTimes(1));
+        await fireEventFromServer({
+            type: "message.start",
+            threadId: "t1",
+            turnId: "turn-8",
+            messageId: "m8",
+        });
+        expect(screen.queryByTestId("bot-send")).toBeNull();
+        expect(screen.getByTestId("bot-stop")).toBeTruthy();
+        await fireEvent.press(screen.getByTestId("bot-stop"));
+        await waitFor(() => expect(mockCancelTurn).toHaveBeenCalledWith("org_1", "turn-8"));
+        await waitFor(() => expect(screen.getByTestId("bot-send")).toBeTruthy());
+        expect(screen.queryByTestId("bot-stop")).toBeNull();
+        await sendText("Second");
+        await waitFor(() => expect(mockSendMessage).toHaveBeenCalledTimes(2));
+        expect(mockSendMessage.mock.calls[1]?.slice(0, 3)).toEqual([
+            "org_1",
+            "t1",
+            "Second",
+        ]);
     });
 });
