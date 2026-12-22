@@ -145,6 +145,44 @@ describe("EmojiSheet", () => {
         expect(screen.getByTestId("emoji-sheet-search-input").props.autoFocus).toBe(false);
     });
 
+    it("reports closure only after the modal dismisses on web", async () => {
+        Object.defineProperty(Platform, "OS", { value: "web", configurable: true });
+        const onClosed = jest.fn();
+        const props = sheetProps({ onClosed });
+        const view = await render(wrap(<EmojiSheet {...props} />));
+        await waitFor(() => expect(screen.getByTestId("emoji-sheet-category-0")).toBeTruthy());
+        const modal = view.container.queryAll(
+            (node) => node.props.onDismiss === onClosed,
+        )[0];
+        expect(modal).toBeTruthy();
+        await view.rerender(wrap(<EmojiSheet {...props} visible={false} />));
+        await waitFor(() => expect(screen.queryByTestId("emoji-sheet")).toBeNull());
+        expect(onClosed).not.toHaveBeenCalled();
+        await act(async () => {
+            modal?.props.onDismiss();
+        });
+        expect(onClosed).toHaveBeenCalledTimes(1);
+    });
+
+    it("reports closure after the modal unmounts on Android", async () => {
+        Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
+        const onClosed = jest.fn();
+        const props = sheetProps({ onClosed });
+        const view = await render(wrap(<EmojiSheet {...props} />));
+        await waitFor(() => expect(screen.getByTestId("emoji-sheet-category-0")).toBeTruthy());
+        expect(onClosed).not.toHaveBeenCalled();
+        await view.rerender(wrap(<EmojiSheet {...props} visible={false} />));
+        await waitFor(() => expect(screen.queryByTestId("emoji-sheet")).toBeNull());
+        await waitFor(() => expect(onClosed).toHaveBeenCalledTimes(1));
+    });
+
+    it("does not report closure when it was never open", async () => {
+        Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
+        const onClosed = jest.fn();
+        await render(wrap(<EmojiSheet {...sheetProps({ visible: false, onClosed })} />));
+        expect(onClosed).not.toHaveBeenCalled();
+    });
+
     it("shows loading while the dataset is pending", async () => {
         let resolveDataset: (value: EmojiDataset) => void = () => undefined;
         const loadDataset = jest.fn(

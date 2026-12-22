@@ -13,7 +13,7 @@ jest.mock("@console/components/emoji/emojiData", () => {
 import "../../ui/testMocks";
 import type { ReactElement } from "react";
 import { useState } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { Keyboard, Platform } from "react-native";
 import { platform } from "@console/platform";
 import {
@@ -369,9 +369,9 @@ describe("MessageBar", () => {
         }
     });
 
-    it("loads emoji data only on first open, inserts at the cursor, keeps the sheet open and restores focus", async () => {
+    it("loads emoji data only on first open, inserts at the cursor, keeps the sheet open and restores focus after the modal closes", async () => {
         const onChangeText = jest.fn();
-        await render(
+        const view = await render(
             wrap(
                 <StatefulBar
                     initial="hello"
@@ -391,11 +391,19 @@ describe("MessageBar", () => {
             expect(screen.getByTestId("emoji-sheet-grid-cell-recent-0-👍")).toBeTruthy(),
         );
         expect(screen.getByTestId("emoji-sheet")).toBeTruthy();
+        const modal = view.container.queryAll(
+            (node) => typeof node.props.onDismiss === "function",
+        )[0];
+        expect(modal).toBeTruthy();
         await fireEvent.press(screen.getByTestId("emoji-sheet-grid-cell-recent-0-👍"));
         expect(onChangeText).toHaveBeenCalledWith("he👍llo");
         expect(screen.getByTestId("emoji-sheet")).toBeTruthy();
         await fireEvent.press(screen.getByTestId("emoji-sheet-close"));
         await waitFor(() => expect(screen.queryByTestId("emoji-sheet")).toBeNull());
+        expect(screen.queryByTestId("message-bar-context")).toBeNull();
+        await act(async () => {
+            modal.props.onDismiss();
+        });
         await waitFor(() =>
             expect(screen.getByTestId("message-bar-input").props.selection).toEqual({
                 start: 4,
