@@ -1147,7 +1147,8 @@ channels screen; the Inbox itself never reads the Matrix module.
  and merges them with the internal conversations by last activity. Personal rows reuse `InboxConvItem` with the
  contact avatar, the `internal.personalLineMeta` label ("WhatsApp de {name}", en-US "WhatsApp of {name}"), the
  device preview label, the unread from the row and a link to `/orgs/:orgId/inbox/internal/line/:conversationId`.
- The "Todas" and "Não lidas" tabs include them, "Diretas" and "Grupos" do not, search matches the contact name
+ The `internal.tabAll` and `internal.tabUnread` tabs include them, `internal.tabDirect` and
+ `internal.tabGroups` do not, search matches the contact name
  and number, and the department filter does not apply to them. A personal conversation refresh is debounced
  like the Inbox list (200 ms) on `message.created`, `conversation.updated`, `read.updated` and `assignment.changed`
  for those conversations.

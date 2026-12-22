@@ -160,6 +160,8 @@ function PersonalRow({
     now,
     viaNumber,
     names,
+    selfId,
+    selfName,
 }: {
     conversation: InboxConversation;
     actorId: string | null;
@@ -168,12 +170,16 @@ function PersonalRow({
     now: number;
     viaNumber?: string;
     names: InternalNames;
+    selfId: string | null;
+    selfName: string;
 }) {
     const { translate: t } = useI18n();
     const memberOwner = useMemberLineOwner(conversation);
     const ownerActorId = conversation.channel_owner_actor_id?.trim() ?? "";
-    const ownerName =
-        memberOwner?.name ?? (ownerActorId === "" ? "" : actorLabel(ownerActorId, names));
+    const ownName =
+        ownerActorId !== "" && ownerActorId === selfId ? selfName.trim() : "";
+    const knownName = ownName !== "" ? ownName : (names[ownerActorId]?.trim() ?? "");
+    const ownerName = knownName !== "" ? knownName : (memberOwner?.name.trim() ?? "");
     const memberLabel =
         ownerName === "" ? undefined : t("internal.personalLineMeta", { name: ownerName });
     return (
@@ -446,6 +452,8 @@ export function InternalConversationList() {
                                 now={now}
                                 viaNumber={viaNumberFor(entry.conversation, whatsappNumbers)}
                                 names={inbox.names}
+                                selfId={inbox.selfId}
+                                selfName={inbox.selfName}
                             />
                         ),
                     )}

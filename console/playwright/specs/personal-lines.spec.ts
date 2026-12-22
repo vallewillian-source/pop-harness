@@ -33,14 +33,23 @@ async function projectSession(
     actor: ReactivityActorSession,
     testInfo: { project: { name: string } },
 ): Promise<ReactivityActorSession> {
-    return actor.newContext(projectOptions(testInfo));
+    const options = projectOptions(testInfo);
+    const session = await actor.newContext(options);
+    await session.context.addInitScript((theme: string) => {
+        try {
+            localStorage.setItem("poph-console.theme", theme);
+        } catch {
+            return;
+        }
+    }, options.colorScheme);
+    return session;
 }
 
 async function waitForLiveList(session: ReactivityActorSession): Promise<void> {
     await expect(session.ui.listRegion()).toBeVisible({ timeout: 30_000 });
-    await expect(
-        session.ui.listRegion().locator(".poph-inbox-live:not(.poph-inbox-live--reconnecting)"),
-    ).toBeVisible({ timeout: 30_000 });
+    const live = session.ui.listRegion().locator(".poph-inbox-live");
+    await expect(live).toHaveCount(1, { timeout: 30_000 });
+    await expect(live).toHaveText(t("inbox.live"), { timeout: 30_000 });
 }
 
 async function waitForConversation(
@@ -105,11 +114,9 @@ test(
         const conversation = await waitForConversation(world, contact, "w3");
         await session.gotoInbox();
         await expect(session.ui.listRegion()).toBeVisible({ timeout: 30_000 });
-        await expect(
-            session.ui
-                .listRegion()
-                .locator(".poph-inbox-live:not(.poph-inbox-live--reconnecting)"),
-        ).toBeVisible({ timeout: 30_000 });
+        const atendimentoLive = session.ui.listRegion().locator(".poph-inbox-live");
+        await expect(atendimentoLive).toHaveCount(1, { timeout: 30_000 });
+        await expect(atendimentoLive).toHaveText(t("inbox.live"), { timeout: 30_000 });
         await expect(session.ui.rowByConversationId(conversation.id)).toHaveCount(0);
         await expect(session.ui.row(contact.name)).toHaveCount(0);
     },
@@ -381,6 +388,10 @@ test(
         await expect(session.ui.rowByConversationId(conversation.id)).toBeVisible({
             timeout: 15_000,
         });
+        const notNow = session.page.getByRole("button", { name: t("notifications.promptDismiss") });
+        if ((await notNow.count()) > 0) {
+            await notNow.first().click();
+        }
         await captureScreenshot(session, testInfo, "mixed-list");
         await session.ui.rowByConversationId(conversation.id).locator("a").click();
         await expect(
@@ -389,6 +400,10 @@ test(
                 .getByRole("heading", { level: 1, name: contact.name }),
         ).toBeVisible({ timeout: 15_000 });
         await expect(session.ui.messageItem(text)).toBeVisible({ timeout: 15_000 });
+        const backModal = session.page.getByRole("button", { name: t("notifications.promptDismiss") });
+        if ((await backModal.count()) > 0) {
+            await backModal.first().click();
+        }
         await captureScreenshot(session, testInfo, "personal-conversation");
     },
 );
