@@ -77,10 +77,16 @@ describe("base components without outlines", () => {
         expect(flattenedStyle(rest.props.style).backgroundColor).toBe("#2a2f34");
         expectNoBorder(rest);
         await releasePress(rest);
-        await fireEvent(rest, "pressIn");
-        await fireEvent(rest, "focus");
-        expectNoBorder(rest);
-        await fireEvent(rest, "blur");
+        for (const id of ["rest", "primary", "secondary", "ghost", "danger"]) {
+            const node = screen.getByTestId(id);
+            await holdPress(node);
+            expectNoBorder(node);
+            await releasePress(node);
+            await fireEvent(node, "pressIn");
+            await fireEvent(node, "focus");
+            expectNoBorder(node);
+            await fireEvent(node, "blur");
+        }
         await fireEvent(rest, "focus");
         expectNoBorder(rest, 2);
     });
@@ -109,14 +115,17 @@ describe("base components without outlines", () => {
         for (const id of ["subtle", "danger", "ghost", "disabled", "loading"]) {
             expectNoBorder(screen.getByTestId(id));
         }
+        for (const id of ["subtle", "danger", "ghost"]) {
+            const node = screen.getByTestId(id);
+            await holdPress(node);
+            expectNoBorder(node);
+            await releasePress(node);
+            await fireEvent(node, "pressIn");
+            await fireEvent(node, "focus");
+            expectNoBorder(node);
+            await fireEvent(node, "blur");
+        }
         const subtle = screen.getByTestId("subtle");
-        await holdPress(subtle);
-        expectNoBorder(subtle);
-        await releasePress(subtle);
-        await fireEvent(subtle, "pressIn");
-        await fireEvent(subtle, "focus");
-        expectNoBorder(subtle);
-        await fireEvent(subtle, "blur");
         await fireEvent(subtle, "focus");
         expectNoBorder(subtle, 2);
     });

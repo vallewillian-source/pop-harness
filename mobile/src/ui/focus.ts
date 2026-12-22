@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, type ViewStyle } from "react-native";
 import type { ThemeTokens } from "../theme";
 
@@ -52,6 +52,9 @@ export function useFocusRing() {
     const [focused, setFocused] = useState(false);
     const [keyboardFocused, setKeyboardFocused] = useState(false);
     const pointer = useRef(false);
+    useEffect(() => {
+        installModalityListeners();
+    }, []);
     const onFocus = useCallback(() => {
         const keyboard = Platform.OS === "web" ? modality === "keyboard" : !pointer.current;
         pointer.current = false;
