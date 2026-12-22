@@ -1,4 +1,17 @@
+import { readFileSync } from "node:fs";
 import type { ExpoConfig } from "expo/config";
+
+type BrandProfile = {
+    symbol?: string;
+    lockupDark?: string;
+    lockupLight?: string;
+};
+
+type EmbeddedBrand = {
+    symbol?: string;
+    lockupDark?: string;
+    lockupLight?: string;
+};
 
 type ProductProfile = {
     name?: string;
@@ -15,6 +28,7 @@ type ProductProfile = {
     ios?: {
         bundleIdentifier?: string;
     };
+    brand?: BrandProfile;
 };
 
 function productProfile(): ProductProfile {
@@ -26,6 +40,34 @@ function productProfile(): ProductProfile {
 }
 
 const product = productProfile();
+
+function readBrandFile(path: string): string {
+    try {
+        return readFileSync(path, "utf8");
+    } catch {
+        throw new Error(`Brand file declared in product profile not found: ${path}`);
+    }
+}
+
+function embeddedBrand(): EmbeddedBrand | undefined {
+    const brand = product.brand;
+    if (!brand) {
+        return undefined;
+    }
+    const embedded: EmbeddedBrand = {};
+    if (brand.symbol) {
+        embedded.symbol = readBrandFile(brand.symbol);
+    }
+    if (brand.lockupDark) {
+        embedded.lockupDark = readBrandFile(brand.lockupDark);
+    }
+    if (brand.lockupLight) {
+        embedded.lockupLight = readBrandFile(brand.lockupLight);
+    }
+    return embedded;
+}
+
+const brand = embeddedBrand();
 
 const profileAdaptiveIcon = product.android?.adaptiveIcon;
 const adaptiveIcon =
@@ -62,6 +104,7 @@ const config: ExpoConfig = {
         output: "single",
         bundler: "metro",
     },
+    ...(brand ? { extra: { brand } } : {}),
     plugins: [
         "expo-router",
         "expo-secure-store",

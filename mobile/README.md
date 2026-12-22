@@ -31,8 +31,23 @@ pnpm --dir mobile install --frozen-lockfile
 profile can override the static identity by passing its JSON in the
 `POPH_MOBILE_PRODUCT` environment variable. Supported keys: `name`, `slug`,
 `scheme`, `icon`, `android.package`, `android.adaptiveIcon.foregroundImage`,
-`android.adaptiveIcon.backgroundColor` and `ios.bundleIdentifier`. The web
+`android.adaptiveIcon.backgroundColor`, `ios.bundleIdentifier` and the
+optional `brand` block (`brand.symbol`, `brand.lockupDark`,
+`brand.lockupLight`). The web
 output is `single` (a single-page app with client-side routing).
+
+`brand` declares SVG files (paths resolved like the icon paths): at build
+time `app.config.ts` reads each declared file from disk and embeds its text
+in `extra.brand`, under only the declared keys. A declared path that does
+not exist fails the build with an error naming the missing file. Without a
+`brand` block, no `extra`/`brand` key is created and the app keeps the
+generic header icon. At runtime `src/platform/brand.ts` reads
+`Constants.expoConfig.extra.brand` on web and Android, and
+`src/brand/BrandMark.tsx` renders the embedded SVG with `SvgXml`:
+`BrandSymbol` (28 dp height by default, transparent, decorative) and
+`BrandLockup` (dark lockup on the dark theme, light lockup on the light
+theme). Both render nothing when no brand art is embedded, so callers fall
+back.
 
 `android.adaptiveIcon` accepts a `foregroundImage` (the transparent
 foreground layer of the adaptive icon) and a `backgroundColor`. When the

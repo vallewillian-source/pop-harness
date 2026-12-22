@@ -7,9 +7,10 @@ import type { ReactElement } from "react";
 import { act, waitFor } from "@testing-library/react-native";
 import { Dimensions, StyleSheet, Text } from "react-native";
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import { TouchableOpacity } from "react-native";
 import { SafeAreaInsetsContext, type EdgeInsets } from "react-native-safe-area-context";
 import { I18nProvider, setLocale } from "../i18n";
-import { spacing, ThemeProvider } from "../theme";
+import { spacing, ThemeProvider, useTheme } from "../theme";
 import { Screen } from "../ui";
 import { installKeyboardMock } from "../ui/testMocks";
 import { OrgShell } from "./OrgShell";
@@ -90,6 +91,24 @@ jest.mock("../session", () => ({
     useSession: () => mockSessionValue,
 }));
 
+const mockBrandValue: { current: { symbol?: string } | null } = { current: null };
+
+jest.mock("../platform/brand", () => ({
+    embeddedBrand: () => mockBrandValue.current,
+}));
+
+function ThemeSwitcher() {
+    const { setTheme } = useTheme();
+    return (
+        <TouchableOpacity testID="to-light" onPress={() => setTheme("light")}>
+            <Text>light</Text>
+        </TouchableOpacity>
+    );
+}
+
+const BRAND_SYMBOL =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><path d="M1 1h98" fill="#111111"/></svg>';
+
 function wrap(ui: ReactElement, insets?: EdgeInsets) {
     return render(
         <ThemeProvider>
@@ -107,6 +126,7 @@ function wrap(ui: ReactElement, insets?: EdgeInsets) {
 }
 
 beforeEach(() => {
+    mockBrandValue.current = null;
     setLocale("en-US");
     mockReplace.mockReset();
     mockPathname.current = "/orgs/org_1/inbox";
@@ -133,6 +153,43 @@ describe("OrgShell", () => {
         expect(screen.getByTestId("tab-inbox").props.accessibilityState).toEqual({
             selected: true,
         });
+    });
+
+    it("uses the building icon in the header without brand art", async () => {
+        const { toJSON } = await wrap(<OrgShell orgId="org_1" />);
+        expect(screen.queryByTestId("org-brand-symbol")).toBeNull();
+        expect(JSON.stringify(toJSON())).toContain("M4 21V5");
+        const button = StyleSheet.flatten(screen.getByTestId("org-switcher-button").props.style);
+        expect(button.minHeight).toBe(44);
+    });
+
+    it("uses the brand symbol in the header and keeps the switcher behavior", async () => {
+        mockBrandValue.current = { symbol: BRAND_SYMBOL };
+        const { toJSON } = await wrap(<OrgShell orgId="org_1" />);
+        expect(screen.getByTestId("org-brand-symbol", { hidden: true })).toBeTruthy();
+        expect(JSON.stringify(toJSON())).toContain("M1 1h98");
+        expect(JSON.stringify(toJSON())).not.toContain("M4 21V5");
+        const button = screen.getByTestId("org-switcher-button");
+        expect(StyleSheet.flatten(button.props.style).minHeight).toBe(44);
+        expect(button.props.accessibilityLabel).toBe("Switch company: Alpha Org");
+        expect(screen.getByTestId("org-header-name").props.children).toBe("Alpha Org");
+        await fireEvent.press(button);
+        expect(screen.getByTestId("org-switcher-sheet")).toBeTruthy();
+    });
+
+    it("keeps the brand symbol in the header in the light theme", async () => {
+        mockBrandValue.current = { symbol: BRAND_SYMBOL };
+        await render(
+            <ThemeProvider>
+                <I18nProvider>
+                    <ThemeSwitcher />
+                    <OrgShell orgId="org_1" />
+                </I18nProvider>
+            </ThemeProvider>,
+        );
+        await fireEvent.press(screen.getByTestId("to-light"));
+        expect(screen.getByTestId("org-brand-symbol", { hidden: true })).toBeTruthy();
+        expect(screen.getByTestId("org-header-name").props.children).toBe("Alpha Org");
     });
 
     it("shows the reconnecting status when the stream is not open", async () => {
