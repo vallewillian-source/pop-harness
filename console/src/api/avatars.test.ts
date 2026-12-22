@@ -495,28 +495,32 @@ describe("avatar fetching", () => {
         configurePlatform({ imageUrls: { create, revoke } });
         let calls = 0;
         const server = new FakeServer()
-            .respond("GET", "/avatar", (call) => {
-                calls += 1;
-                if (calls === 1) {
+            .respond(
+                "GET",
+                "/avatar",
+                (call): { status: number; text?: string; headers: Record<string, string> } => {
+                    calls += 1;
+                    if (calls === 1) {
+                        return {
+                            status: 200,
+                            text: "image-bytes",
+                            headers: {
+                                "content-type": "image/jpeg",
+                                "cache-control": "private, max-age=60",
+                                etag: '"v1"',
+                            },
+                        };
+                    }
+                    expect(call.headers["if-none-match"]).toBe('"v1"');
                     return {
-                        status: 200,
-                        text: "image-bytes",
+                        status: 304,
                         headers: {
-                            "content-type": "image/jpeg",
-                            "cache-control": "private, max-age=60",
+                            "cache-control": "private, max-age=120",
                             etag: '"v1"',
                         },
                     };
-                }
-                expect(call.headers["if-none-match"]).toBe('"v1"');
-                return {
-                    status: 304,
-                    headers: {
-                        "cache-control": "private, max-age=120",
-                        etag: '"v1"',
-                    },
-                };
-            })
+                },
+            )
             .install();
 
         const first = await requestAvatarSource(request());

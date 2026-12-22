@@ -92,7 +92,7 @@ describe("web defaults", () => {
     it("creates and revokes web object URLs from image bytes", () => {
         const originalCreate = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
         const originalRevoke = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
-        const create = vi.fn(() => "blob:image-1");
+        const create = vi.fn((_blob: Blob) => "blob:image-1");
         const revoke = vi.fn();
         Object.defineProperty(URL, "createObjectURL", {
             configurable: true,
@@ -107,10 +107,10 @@ describe("web defaults", () => {
         try {
             const bytes = new Uint8Array([1, 2, 3]);
             expect(platform().imageUrls.create(bytes, "image/jpeg")).toBe("blob:image-1");
-            const blob = create.mock.calls[0]?.[0] as Blob;
+            const blob = create.mock.calls[0]?.[0];
             expect(blob).toBeInstanceOf(Blob);
-            expect(blob.type).toBe("image/jpeg");
-            expect(blob.size).toBe(3);
+            expect(blob?.type).toBe("image/jpeg");
+            expect(blob?.size).toBe(3);
             platform().imageUrls.revoke("blob:image-1");
             expect(revoke).toHaveBeenCalledWith("blob:image-1");
 
