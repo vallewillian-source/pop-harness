@@ -1,15 +1,19 @@
-import { useState, type ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { useContext, useState, type ReactNode } from "react";
+import { KeyboardAvoidingView, Pressable, View } from "react-native";
 import { usePathname, useRouter } from "expo-router";
+import { SafeAreaInsetsContext, type EdgeInsets } from "react-native-safe-area-context";
 import { useI18n } from "../i18n";
 import { IconBuilding, IconChevronDown } from "../icons";
 import { useSession } from "../session";
 import { radii, spacing, useTheme } from "../theme";
 import { AppText, Avatar, Badge, IconButton } from "../ui";
+import { useKeyboardOpen } from "../ui/useKeyboardOpen";
 import { useOrgEventsContext } from "./OrgEventsProvider";
 import { OrgSwitcher } from "./OrgSwitcher";
 import { activeTabFromPath, orgPath, type ShellTabId } from "./routes";
 import { ShellTabBar } from "./TabBar";
+
+const ZERO_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 
 export type OrgShellProps = {
     orgId: string;
@@ -20,6 +24,8 @@ export function OrgShell({ orgId, children }: OrgShellProps) {
     const { session } = useSession();
     const { translate } = useI18n();
     const { tokens } = useTheme();
+    const insets = useContext(SafeAreaInsetsContext) ?? ZERO_INSETS;
+    const keyboardOpen = useKeyboardOpen();
     const router = useRouter();
     const pathname = usePathname();
     const { inboxUnread, internalUnread, status } = useOrgEventsContext();
@@ -39,7 +45,11 @@ export function OrgShell({ orgId, children }: OrgShellProps) {
     };
 
     return (
-        <View style={{ flex: 1, backgroundColor: tokens.popBg }}>
+        <KeyboardAvoidingView
+            testID="org-shell-kav"
+            behavior="padding"
+            style={{ flex: 1, backgroundColor: tokens.popBg }}
+        >
             <View
                 testID="org-header"
                 style={{
@@ -47,8 +57,10 @@ export function OrgShell({ orgId, children }: OrgShellProps) {
                     alignItems: "center",
                     gap: spacing.md,
                     minHeight: 56,
-                    paddingHorizontal: spacing.lg,
-                    paddingVertical: spacing.md,
+                    paddingLeft: spacing.lg + insets.left,
+                    paddingRight: spacing.lg + insets.right,
+                    paddingTop: spacing.md + insets.top,
+                    paddingBottom: spacing.md,
                     backgroundColor: tokens.popSurfacePanel,
                     borderBottomWidth: 1,
                     borderBottomColor: tokens.popLine,
@@ -121,18 +133,31 @@ export function OrgShell({ orgId, children }: OrgShellProps) {
                     <Avatar name={accountName} size={32} />
                 </IconButton>
             </View>
-            <View style={{ flex: 1 }}>{children}</View>
-            <ShellTabBar
-                active={active}
-                inboxUnread={inboxUnread}
-                internalUnread={internalUnread}
-                onSelect={openTab}
-            />
+            <View
+                testID="org-content"
+                style={{
+                    flex: 1,
+                    paddingLeft: insets.left,
+                    paddingRight: insets.right,
+                }}
+            >
+                <SafeAreaInsetsContext.Provider value={ZERO_INSETS}>
+                    {children}
+                </SafeAreaInsetsContext.Provider>
+            </View>
+            {keyboardOpen ? null : (
+                <ShellTabBar
+                    active={active}
+                    inboxUnread={inboxUnread}
+                    internalUnread={internalUnread}
+                    onSelect={openTab}
+                />
+            )}
             <OrgSwitcher
                 visible={switcherOpen}
                 onClose={() => setSwitcherOpen(false)}
                 currentOrgId={orgId}
             />
-        </View>
+        </KeyboardAvoidingView>
     );
 }
