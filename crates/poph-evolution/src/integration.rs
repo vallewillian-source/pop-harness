@@ -6,12 +6,11 @@ use std::sync::{Arc, Mutex};
 use poph_types::{
     Capabilities, ChannelLimits, CommandFuture, Health, HealthFuture, InboundEvent, Integration,
     IntegrationError, IntegrationId, IntegrationState, JsonSchema, Manifest, OutboundCommand,
-    PROTOCOL_VERSION, Presence, Secret, SendFile, SendText, SetPresence,
+    PROTOCOL_VERSION, Presence, Secret, SendFile, SendText, SetPresence, TEXT_LIMIT,
 };
 
 use crate::client::{ATTACHMENT_CAP, EvolutionClient};
 use crate::error::EvolutionError;
-use crate::text::TEXT_LIMIT;
 use crate::webhook::{Decision, Policy, SECRET_HEADER, WebhookError, check_secret, interpret};
 
 #[derive(Clone, Debug)]

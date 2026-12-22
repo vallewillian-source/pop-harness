@@ -983,6 +983,8 @@ fn receive_device_message(
                 peer: DEVICE_PEER.to_owned(),
                 external_id: external_id.to_owned(),
                 text: text.to_owned(),
+                media: None,
+                occurred_at: 1_795_177_000_000,
             },
         )
         .expect("recebe a mensagem do aparelho");

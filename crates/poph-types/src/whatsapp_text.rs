@@ -111,6 +111,16 @@ pub fn truncate(text: &str) -> String {
     truncated
 }
 
+pub fn truncate_caption(caption: &str) -> String {
+    let converted = to_whatsapp(caption);
+    let cap = TEXT_LIMIT / 4;
+    if converted.chars().count() <= cap {
+        converted
+    } else {
+        converted.chars().take(cap - 1).collect::<String>() + "…"
+    }
+}
+
 fn flatten_tables(text: &str) -> String {
     TABLE
         .replace_all(text, |captures: &regex::Captures<'_>| {

@@ -9,6 +9,7 @@ pub mod metrics;
 pub mod prompt_locale;
 pub mod secret;
 pub mod unsupported_content;
+pub mod whatsapp_text;
 
 pub use agent_avatar::{AgentAvatarColor, MAX_AGENT_AVATAR_BYTES, MAX_AGENT_AVATAR_DIMENSION};
 pub use config::{
@@ -42,3 +43,4 @@ pub use metrics::{
 pub use prompt_locale::PromptLocale;
 pub use secret::{Secret, Sensitive};
 pub use unsupported_content::UnsupportedContent;
+pub use whatsapp_text::{TEXT_LIMIT, to_whatsapp, truncate, truncate_caption};

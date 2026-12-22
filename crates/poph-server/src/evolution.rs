@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::body::Bytes;
@@ -802,7 +803,7 @@ pub(crate) async fn process_event(
     source: EventSource,
 ) -> Result<Value, ApiError> {
     let policy = Policy {
-        accept_from_me: matrix_module_enabled(state, &channel)?,
+        accept_from_me: true,
     };
     let event_instance = value
         .get("instance")
@@ -909,7 +910,7 @@ async fn receive_inbound(
     source: EventSource,
 ) -> Result<Json<Value>, ApiError> {
     if typed_on_device(&inbound.event) {
-        return receive_from_device(state, channel, inbound, source);
+        return receive_from_device(state, channel, inbound, source).await;
     }
 
     let already_received = state
@@ -975,18 +976,6 @@ async fn receive_inbound(
     Ok(Json(inbound_response(&received)))
 }
 
-fn matrix_module_enabled(
-    state: &ServerState,
-    channel: &EvolutionChannel,
-) -> Result<bool, ApiError> {
-    state
-        .store
-        .matrix()
-        .state(channel.org)
-        .map(|state| state.linked)
-        .map_err(|error| store_failure("Matrix module state", &error))
-}
-
 fn typed_on_device(event: &InboundEvent) -> bool {
     event
         .metadata
@@ -1016,32 +1005,22 @@ fn webhook_integration(
         })
 }
 
-fn receive_from_device(
+async fn receive_from_device(
     state: &ServerState,
     channel: &EvolutionChannel,
     inbound: ReceivedEntry,
     source: EventSource,
 ) -> Result<Json<Value>, ApiError> {
-    let event = inbound.event;
+    let ReceivedEntry {
+        event,
+        attachments,
+        media,
+    } = inbound;
     let peer_for_avatar = event.peer.clone();
-
-    let is_echo = state
-        .store
-        .outbox()
-        .sent_with_external_id(channel.org, &event.external_id)
-        .map_err(|error| store_failure("outbox query", &error))?;
-    if is_echo {
-        tracing::debug!(
-            target: "poph_server::evolution",
-            instance = %channel.instance,
-            "echo of our own sending discarded"
-        );
-        return Ok(Json(json!({"received": true, "effect": "echo"})));
-    }
 
     webhook_integration(state, channel)?;
 
-    if !inbound.attachments.is_empty() {
+    if !attachments.is_empty() {
         tracing::warn!(
             target: "poph_server::evolution",
             instance = %channel.instance,
@@ -1049,20 +1028,50 @@ fn receive_from_device(
         );
     }
 
-    let received = state
-        .store
-        .inbox()
-        .receive_from_device(
-            channel.org,
-            NewDeviceMessage {
-                integration_id: channel.integration,
-                channel: "whatsapp".to_owned(),
-                peer: event.peer,
-                external_id: event.external_id,
-                text: event.text,
-            },
-        )
-        .map_err(|error| store_failure("device message", &error))?;
+    let media = media.map(|media| poph_store::DeviceMedia {
+        mime: media.mime,
+        caption: media.caption,
+        name: media.name,
+        declared_size: media.declared_size,
+    });
+    let fresh = NewDeviceMessage {
+        integration_id: channel.integration,
+        channel: "whatsapp".to_owned(),
+        peer: event.peer,
+        external_id: event.external_id,
+        text: event.text,
+        media,
+        occurred_at: event.occurred_at,
+    };
+    let started = Instant::now();
+    let received = loop {
+        let received = state
+            .store
+            .inbox()
+            .receive_from_device(channel.org, fresh.clone())
+            .map_err(|error| store_failure("device message", &error))?;
+        if !received.deferred {
+            break received;
+        }
+        if started.elapsed() >= Duration::from_secs(15) {
+            if source == EventSource::Websocket {
+                tracing::warn!(
+                    target: "poph_server::evolution",
+                    instance = %channel.instance,
+                    "device media still awaits the sending receipt; catch-up scheduled"
+                );
+                crate::evolution_catchup::trigger(state, channel.clone());
+                return Ok(Json(json!({"received": true, "effect": "none"})));
+            }
+            tracing::warn!(
+                target: "poph_server::evolution",
+                instance = %channel.instance,
+                "device media still awaits the sending receipt; Evolution must resend the delivery"
+            );
+            return Err(unavailable());
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    };
     if received.echo {
         return Ok(Json(json!({"received": true, "effect": "echo"})));
     }
@@ -1084,7 +1093,8 @@ fn receive_from_device(
         instance = %channel.instance,
         source = source.as_str(),
         status = if matches!(received.situation, Received::New) { "new" } else { "duplicate" },
-        paused = received.just_transferred,
+        paused = matches!(received.situation, Received::New) && !received.stale,
+        stale = received.stale,
         "message typed on the device recorded"
     );
     Ok(Json(device_response(&received)))

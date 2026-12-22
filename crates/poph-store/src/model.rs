@@ -1631,12 +1631,22 @@ pub struct NewChannelInboxItem {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceMedia {
+    pub mime: String,
+    pub caption: Option<String>,
+    pub name: Option<String>,
+    pub declared_size: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewDeviceMessage {
     pub integration_id: poph_types::IntegrationId,
     pub channel: String,
     pub peer: String,
     pub external_id: String,
     pub text: String,
+    pub media: Option<DeviceMedia>,
+    pub occurred_at: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -1646,6 +1656,8 @@ pub struct ReceivedFromDevice {
     pub message: Message,
     pub just_transferred: bool,
     pub echo: bool,
+    pub deferred: bool,
+    pub stale: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

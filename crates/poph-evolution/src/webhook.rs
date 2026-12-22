@@ -83,10 +83,19 @@ pub struct AttachmentToDownload {
     pub data: Value,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReceivedMedia {
+    pub mime: String,
+    pub caption: Option<String>,
+    pub name: Option<String>,
+    pub declared_size: Option<u64>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReceivedEntry {
     pub event: InboundEvent,
     pub attachments: Vec<AttachmentToDownload>,
+    pub media: Option<ReceivedMedia>,
 }
 
 impl ReceivedEntry {
@@ -203,11 +212,16 @@ pub fn interpret(integration: IntegrationId, body: &Value, policy: &Policy) -> D
 
     let mut text = extract_text(&content);
     let mut attachments: Vec<AttachmentToDownload> = Vec::new();
+    let mut media: Option<ReceivedMedia> = None;
 
     if let Some(image) = content.get("imageMessage") {
         let mime = text_in(image, "mimetype").unwrap_or_else(|| "image/jpeg".to_owned());
         if text.is_none() {
             text = text_in(image, "caption");
+        }
+        media = Some(received_media(image, &mime));
+        if from_me && text.is_none() {
+            text = Some(UnsupportedContent::File.history_text().to_owned());
         }
         attachments.push(AttachmentToDownload {
             name: attachment_name(image, &id, &mime, "image"),
@@ -222,6 +236,7 @@ pub fn interpret(integration: IntegrationId, body: &Value, policy: &Policy) -> D
         if text.is_none() {
             text = text_in(document, "caption");
         }
+        media = Some(received_media(document, &mime));
         if !supported_mime(&mime) {
             let history = UnsupportedContent::File.history_text();
             text = Some(match text.take() {
@@ -231,6 +246,9 @@ pub fn interpret(integration: IntegrationId, body: &Value, policy: &Policy) -> D
                 _ => history.to_owned(),
             });
         } else {
+            if from_me && text.is_none() {
+                text = Some(UnsupportedContent::File.history_text().to_owned());
+            }
             attachments.push(AttachmentToDownload {
                 name: attachment_name(document, &id, &mime, "document"),
                 mime,
@@ -239,12 +257,8 @@ pub fn interpret(integration: IntegrationId, body: &Value, policy: &Policy) -> D
                 data: data.clone(),
             });
         }
-    } else if let Some(kind) = unsupported_attachment(&content) {
-        if from_me {
-            return Decision::Ignored(IgnoreReason::AttachmentNotSupported(
-                kind.label().to_owned(),
-            ));
-        }
+    } else if let Some((kind, value)) = unsupported_attachment(&content) {
+        media = Some(received_media(value, ""));
         text = Some(kind.history_text().to_owned());
     }
 
@@ -277,7 +291,21 @@ pub fn interpret(integration: IntegrationId, body: &Value, policy: &Policy) -> D
         metadata,
     };
 
-    Decision::Inbound(ReceivedEntry { event, attachments })
+    Decision::Inbound(ReceivedEntry {
+        event,
+        attachments,
+        media,
+    })
+}
+
+fn received_media(content: &Value, fallback_mime: &str) -> ReceivedMedia {
+    let mime = text_in(content, "mimetype").unwrap_or_else(|| fallback_mime.to_owned());
+    ReceivedMedia {
+        mime,
+        caption: text_in(content, "caption"),
+        name: text_in(content, "fileName"),
+        declared_size: declared_size(content),
+    }
 }
 
 pub fn reaction_record(record: &Value) -> Option<ReactionRecord> {
@@ -654,7 +682,7 @@ fn extract_text(content: &Value) -> Option<String> {
         .map(|candidate| candidate.trim().to_owned())
 }
 
-fn unsupported_attachment(content: &Value) -> Option<UnsupportedContent> {
+fn unsupported_attachment(content: &Value) -> Option<(UnsupportedContent, &Value)> {
     const KEYS: [(&str, UnsupportedContent); 11] = [
         ("audioMessage", UnsupportedContent::Audio),
         ("videoMessage", UnsupportedContent::Video),
@@ -669,8 +697,7 @@ fn unsupported_attachment(content: &Value) -> Option<UnsupportedContent> {
         ("pollCreationMessageV3", UnsupportedContent::Poll),
     ];
     KEYS.iter()
-        .find(|(key, _)| content.get(*key).is_some())
-        .map(|(_, kind)| *kind)
+        .find_map(|(key, kind)| content.get(*key).map(|value| (*kind, value)))
 }
 
 fn supported_mime(mime: &str) -> bool {

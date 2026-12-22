@@ -8,8 +8,8 @@ use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde_json::{Value, json};
 
 use crate::error::EvolutionError;
-use crate::text::{TEXT_LIMIT, to_whatsapp};
 use crate::webhook::ReactionRecord;
+use poph_types::{to_whatsapp, truncate_caption};
 
 const RETRY_DELAY: Duration = Duration::from_millis(500);
 
@@ -1466,16 +1466,6 @@ fn integer_value(value: Option<&Value>) -> Option<i64> {
             .as_str()
             .and_then(|text| text.trim().parse::<i64>().ok())
     })
-}
-
-fn truncate_caption(caption: &str) -> String {
-    let converted = to_whatsapp(caption);
-    let cap = TEXT_LIMIT / 4;
-    if converted.chars().count() <= cap {
-        converted
-    } else {
-        converted.chars().take(cap - 1).collect::<String>() + "…"
-    }
 }
 
 fn normalized_mime(mime: &str) -> &str {

@@ -234,17 +234,146 @@ fn video_caption_does_not_enter_history_as_in_python() {
 }
 
 #[test]
-fn echo_of_unsupported_attachment_from_the_device_stays_discarded() {
-    let mut data = envelope(json!({"audioMessage": {"mimetype": "audio/ogg"}}));
+fn unsupported_attachment_from_the_device_becomes_history_text() {
+    let cases: [(Value, poph_types::UnsupportedContent); 11] = [
+        (
+            json!({"audioMessage": {"mimetype": "audio/ogg"}}),
+            poph_types::UnsupportedContent::Audio,
+        ),
+        (
+            json!({"videoMessage": {"mimetype": "video/mp4"}}),
+            poph_types::UnsupportedContent::Video,
+        ),
+        (
+            json!({"ptvMessage": {"mimetype": "video/mp4"}}),
+            poph_types::UnsupportedContent::Video,
+        ),
+        (
+            json!({"stickerMessage": {"mimetype": "image/webp"}}),
+            poph_types::UnsupportedContent::Sticker,
+        ),
+        (
+            json!({"contactMessage": {"displayName": "John Doe"}}),
+            poph_types::UnsupportedContent::Contact,
+        ),
+        (
+            json!({"contactsArrayMessage": {}}),
+            poph_types::UnsupportedContent::Contact,
+        ),
+        (
+            json!({"locationMessage": {"degreesLatitude": 1}}),
+            poph_types::UnsupportedContent::Location,
+        ),
+        (
+            json!({"liveLocationMessage": {"degreesLatitude": 1}}),
+            poph_types::UnsupportedContent::Location,
+        ),
+        (
+            json!({"pollCreationMessage": {"name": "Which day?"}}),
+            poph_types::UnsupportedContent::Poll,
+        ),
+        (
+            json!({"pollCreationMessageV2": {"name": "Which day?"}}),
+            poph_types::UnsupportedContent::Poll,
+        ),
+        (
+            json!({"pollCreationMessageV3": {"name": "Which day?"}}),
+            poph_types::UnsupportedContent::Poll,
+        ),
+    ];
+    let policy = Policy {
+        accept_from_me: true,
+    };
+    for (message, kind) in cases {
+        let mut data = envelope(message.clone());
+        data["key"]["fromMe"] = json!(true);
+        let body = body("messages.upsert", data);
+        let Decision::Inbound(inbound) = interpret(integration(), &body, &policy) else {
+            panic!("expected an inbound for {message}");
+        };
+        assert_eq!(inbound.event.text, kind.history_text(), "{message}");
+        assert!(inbound.attachments.is_empty(), "{message}");
+    }
+}
+
+#[test]
+fn device_image_without_caption_becomes_placeholder_text() {
+    let mut data = envelope(json!({"imageMessage": {
+        "mimetype": "image/png",
+        "fileLength": 204_800,
+    }}));
     data["key"]["fromMe"] = json!(true);
     let body = body("messages.upsert", data);
     let policy = Policy {
         accept_from_me: true,
     };
+    let Decision::Inbound(inbound) = interpret(integration(), &body, &policy) else {
+        panic!("expected an inbound");
+    };
     assert_eq!(
-        interpret(integration(), &body, &policy),
-        Decision::Ignored(IgnoreReason::AttachmentNotSupported("audio".to_owned()))
+        inbound.event.text,
+        poph_types::UnsupportedContent::File.history_text()
     );
+    assert!(!inbound.event.text.is_empty());
+    assert_eq!(inbound.attachments.len(), 1);
+}
+
+#[test]
+fn device_image_with_caption_keeps_the_caption() {
+    let mut data = envelope(json!({"imageMessage": {
+        "mimetype": "image/jpeg",
+        "caption": "the label of the product",
+    }}));
+    data["key"]["fromMe"] = json!(true);
+    let body = body("messages.upsert", data);
+    let policy = Policy {
+        accept_from_me: true,
+    };
+    let Decision::Inbound(inbound) = interpret(integration(), &body, &policy) else {
+        panic!("expected an inbound");
+    };
+    assert_eq!(inbound.event.text, "the label of the product");
+}
+
+#[test]
+fn device_document_without_caption_becomes_placeholder_text() {
+    let mut data = envelope(json!({"documentMessage": {
+        "mimetype": "application/pdf",
+        "fileName": "quote.pdf",
+        "fileLength": "524288",
+    }}));
+    data["key"]["fromMe"] = json!(true);
+    let body = body("messages.upsert", data);
+    let policy = Policy {
+        accept_from_me: true,
+    };
+    let Decision::Inbound(inbound) = interpret(integration(), &body, &policy) else {
+        panic!("expected an inbound");
+    };
+    assert_eq!(
+        inbound.event.text,
+        poph_types::UnsupportedContent::File.history_text()
+    );
+    assert!(!inbound.event.text.is_empty());
+    assert_eq!(inbound.attachments.len(), 1);
+}
+
+#[test]
+fn device_document_with_caption_keeps_the_caption() {
+    let mut data = envelope(json!({"documentMessage": {
+        "mimetype": "application/pdf",
+        "fileName": "quote.pdf",
+        "caption": "the signed quote",
+    }}));
+    data["key"]["fromMe"] = json!(true);
+    let body = body("messages.upsert", data);
+    let policy = Policy {
+        accept_from_me: true,
+    };
+    let Decision::Inbound(inbound) = interpret(integration(), &body, &policy) else {
+        panic!("expected an inbound");
+    };
+    assert_eq!(inbound.event.text, "the signed quote");
 }
 
 #[test]

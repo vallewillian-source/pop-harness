@@ -1531,11 +1531,33 @@ async fn group_and_device_echo_do_not_record_name() {
 
     let mut eco = event_with_name("MSG-ECO-1", "echo", json!("Dono da Loja"));
     eco["data"]["key"]["fromMe"] = json!(true);
-    c.deliver(eco).await;
+    let conversation = c.conversations()[0].id.to_string();
+    {
+        let connection =
+            rusqlite::Connection::open(c.store.harness_path()).expect("opens the database");
+        connection
+            .execute(
+                "INSERT INTO outbox
+                    (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
+                     attempts, created_at, sent_at, external_message_id)
+                 VALUES ('out-eco-name-1', ?1, ?2, 'turn-eco-name-1', 0, 'text',
+                     '{\"text\":\"echo\"}', 'sent', 1, 1795177000000, 1795177000000, 'MSG-ECO-1')",
+                rusqlite::params![c.org.to_string(), &conversation],
+            )
+            .expect("records the confirmed send");
+    }
+    let echo = c.deliver(eco).await;
+    assert_eq!(echo.status, StatusCode::OK, "{}", echo.raw);
+    assert_eq!(echo.body["effect"], "echo");
     assert_eq!(
         c.conversations().len(),
         1,
         "the echo does not open a conversation"
+    );
+    assert_eq!(
+        c.count("SELECT COUNT(*) FROM messages"),
+        1,
+        "the echo is not recorded as a message"
     );
 }
 
@@ -1671,7 +1693,7 @@ async fn device_message_records_once_and_pauses_agent() {
         &conversation,
     );
     assert_eq!(state[0].as_deref(), Some("transferred"));
-    assert_eq!(state[1].as_deref(), Some("2"));
+    assert_eq!(state[1].as_deref(), Some("1"));
 
     assert_eq!(c.pending_count(), 0, "inbox without the device message");
     assert_eq!(c.count("SELECT COUNT(*) FROM outbox"), 0, "outbox vazia");
@@ -1761,21 +1783,421 @@ async fn echo_of_own_send_is_discarded() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn org_without_module_keeps_discarding_from_me() {
+async fn org_without_module_records_device_message() {
     let c = Scenario::new("device-without-module").await;
 
     let response = c
-        .deliver(device_event("MSG-AP-2", "digitada no celular"))
+        .deliver(device_event("MSG-AP-2", "typed on the phone"))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    assert_eq!(response.body["effect"], "none");
+    assert_eq!(response.body["effect"], "device", "{}", response.raw);
+    assert_eq!(response.body["situation"], "new", "{}", response.raw);
+    let conversation = response.body["conversation_id"]
+        .as_str()
+        .expect("conversation id in the response")
+        .to_owned();
 
-    assert_eq!(c.count("SELECT COUNT(*) FROM messages"), 0, "nada gravado");
-    assert_eq!(c.count("SELECT COUNT(*) FROM conversations"), 0);
+    let message = c.one_row(
+        "SELECT direction, role, origin, turn_id, author_name, text FROM messages WHERE external_id = ?1",
+        "MSG-AP-2",
+    );
+    assert_eq!(message[0].as_deref(), Some("out"));
+    assert_eq!(message[1].as_deref(), Some("assistant"));
+    assert_eq!(message[2].as_deref(), Some("device"));
+    assert_eq!(message[3], None);
+    assert_eq!(message[4], None);
+    assert_eq!(message[5].as_deref(), Some("typed on the phone"));
+
+    let state = c.one_row(
+        "SELECT status, version, assignee_id, agent_id FROM conversations WHERE id = ?1",
+        &conversation,
+    );
+    assert_eq!(state[0].as_deref(), Some("transferred"));
+    assert_eq!(state[1].as_deref(), Some("1"));
+    assert_eq!(state[2], None);
+    assert_eq!(state[3], Some(c.agent.to_string()));
+
+    let audit = c.one_row(
+        "SELECT actor_kind, action, entity FROM audit_log WHERE entity_id = ?1",
+        &conversation,
+    );
+    assert_eq!(audit[0].as_deref(), Some("system"));
+    assert_eq!(audit[1].as_deref(), Some("device_takeover"));
+    assert_eq!(audit[2].as_deref(), Some("conversation"));
+    assert_eq!(
+        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"),
+        0
+    );
+    assert_eq!(c.count("SELECT COUNT(*) FROM turns"), 0);
+    assert_eq!(c.pending_count(), 0, "no inbox pending item");
+    assert_eq!(c.count("SELECT COUNT(*) FROM inbox"), 0);
     assert_eq!(c.count("SELECT COUNT(*) FROM outbox"), 0);
-    assert_eq!(c.pending_count(), 0, "nada na inbox");
+    let counts = c
+        .store
+        .conversations()
+        .counts(c.org, &FilterConversations::default(), "user:viewer")
+        .expect("counts the conversations");
+    assert_eq!(counts.unread, 0, "a device message is never unread");
+
+    let created = c.one_row(
+        "SELECT payload FROM org_events WHERE kind = 'message.created' AND org_id = ?1",
+        &c.org.to_string(),
+    );
+    let payload: Value =
+        serde_json::from_str(created[0].as_deref().expect("payload")).expect("payload json");
+    assert_eq!(payload["direction"], "out");
+    assert_eq!(payload["origin"], "device");
+    assert_eq!(payload["author_id"], Value::Null);
+    assert_eq!(
+        c.count("SELECT COUNT(*) FROM org_events WHERE kind = 'conversation.updated'"),
+        1
+    );
+
+    let repeated = c
+        .deliver(device_event("MSG-AP-2", "typed on the phone"))
+        .await;
+    assert_eq!(repeated.status, StatusCode::OK, "{}", repeated.raw);
+    assert_eq!(repeated.body["situation"], "duplicate", "{}", repeated.raw);
+    assert_eq!(c.count("SELECT COUNT(*) FROM messages"), 1);
+    assert_eq!(c.count("SELECT COUNT(*) FROM conversations"), 1);
     assert_eq!(
         c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"),
+        1
+    );
+    assert_eq!(
+        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"),
+        0
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn device_message_on_existing_open_conversation_keeps_status_and_unread() {
+    let c = Scenario::new("device-existing-open").await;
+    let first = c.deliver(text_event("MSG-CUST-1", "hello")).await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.raw);
+    let conversation = c.conversations()[0].id.to_string();
+    let before = c.one_row(
+        "SELECT status, version, last_message_at FROM conversations WHERE id = ?1",
+        &conversation,
+    );
+    assert_eq!(before[0].as_deref(), Some("open"));
+    let inbox_before = c.pending_count();
+    let unread_before = c
+        .store
+        .conversations()
+        .counts(c.org, &FilterConversations::default(), "user:viewer")
+        .expect("counts before")
+        .unread;
+
+    let response = c
+        .deliver(device_event("MSG-DEV-ON-OPEN-1", "typed on the phone"))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["effect"], "device", "{}", response.raw);
+    assert_eq!(response.body["situation"], "new", "{}", response.raw);
+    assert_eq!(response.body["conversation_id"], conversation.as_str());
+
+    let after = c.one_row(
+        "SELECT status, version FROM conversations WHERE id = ?1",
+        &conversation,
+    );
+    assert_eq!(after[0].as_deref(), Some("transferred"));
+    assert_eq!(after[1].as_deref(), Some("2"));
+    assert_eq!(c.count("SELECT COUNT(*) FROM messages"), 2);
+    assert_eq!(c.count("SELECT COUNT(*) FROM turns"), 0);
+    assert_eq!(c.pending_count(), inbox_before);
+    assert_eq!(c.count("SELECT COUNT(*) FROM outbox"), 0);
+    let unread_after = c
+        .store
+        .conversations()
+        .counts(c.org, &FilterConversations::default(), "user:viewer")
+        .expect("counts after")
+        .unread;
+    assert_eq!(unread_after, unread_before);
+    assert_eq!(
+        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"),
+        1
+    );
+    assert_eq!(
+        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"),
+        0
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn device_echo_guards_hold_without_matrix() {
+    let c = Scenario::new("device-echo-guards").await;
+    c.deliver(text_event("MSG-ECHO-CUST-1", "hello")).await;
+    let conversation = c.conversations()[0].id.to_string();
+    let connection = rusqlite::Connection::open(c.store.harness_path()).expect("opens database");
+    connection
+        .execute(
+            "INSERT INTO outbox
+                (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
+                 attempts, created_at, sent_at, external_message_id)
+             VALUES ('out-device-sending', ?1, ?2, 'turn-device-sending', 0, 'text',
+                 '{\"text\":\"**promo**\"}', 'sending', 1, 1795177000000, NULL, NULL)",
+            rusqlite::params![c.org.to_string(), &conversation],
+        )
+        .expect("inserts the in-progress send");
+
+    let sending = c.deliver(device_event("MSG-ECHO-DEV-1", "*promo*")).await;
+    assert_eq!(sending.status, StatusCode::OK, "{}", sending.raw);
+    assert_eq!(sending.body["effect"], "echo", "{}", sending.raw);
+    assert_eq!(c.count("SELECT COUNT(*) FROM messages"), 1);
+    assert_eq!(
+        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"),
+        0
+    );
+    let state = c.one_row(
+        "SELECT status, version FROM conversations WHERE id = ?1",
+        &conversation,
+    );
+    assert_eq!(state[0].as_deref(), Some("open"));
+    assert_eq!(state[1].as_deref(), Some("1"));
+
+    connection
+        .execute(
+            "UPDATE outbox SET state = 'pending' WHERE id = 'out-device-sending'",
+            [],
+        )
+        .expect("moves the outbox row back to pending");
+    let pending = c.deliver(device_event("MSG-ECHO-DEV-2", "*promo*")).await;
+    assert_eq!(pending.status, StatusCode::OK, "{}", pending.raw);
+    assert_eq!(pending.body["effect"], "echo", "{}", pending.raw);
+    assert_eq!(c.count("SELECT COUNT(*) FROM messages"), 1);
+
+    connection
+        .execute(
+            "INSERT INTO outbox
+                (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
+                 attempts, created_at, sent_at, external_message_id)
+             VALUES ('out-device-sent', ?1, ?2, 'turn-device-sent', 0, 'text',
+                 '{\"text\":\"sent reply\"}', 'sent', 1, 1795177000000, 1795177000000,
+                 'EVO-DEV-SENT-1')",
+            rusqlite::params![c.org.to_string(), &conversation],
+        )
+        .expect("inserts the confirmed send");
+    let sent = c.deliver(device_event("EVO-DEV-SENT-1", "any text")).await;
+    assert_eq!(sent.status, StatusCode::OK, "{}", sent.raw);
+    assert_eq!(sent.body["effect"], "echo", "{}", sent.raw);
+    assert_eq!(c.count("SELECT COUNT(*) FROM messages"), 1);
+
+    let different = c
+        .deliver(device_event("MSG-DEV-DIFFERENT-1", "*another text*"))
+        .await;
+    assert_eq!(different.status, StatusCode::OK, "{}", different.raw);
+    assert_eq!(different.body["effect"], "device", "{}", different.raw);
+    assert_eq!(different.body["situation"], "new", "{}", different.raw);
+    assert_eq!(c.count("SELECT COUNT(*) FROM messages"), 2);
+    let repeated = c
+        .deliver(device_event("MSG-DEV-DIFFERENT-1", "*another text*"))
+        .await;
+    assert_eq!(repeated.status, StatusCode::OK, "{}", repeated.raw);
+    assert_eq!(repeated.body["situation"], "duplicate", "{}", repeated.raw);
+    assert_eq!(c.count("SELECT COUNT(*) FROM messages"), 2);
+    let state = c.one_row(
+        "SELECT status, version FROM conversations WHERE id = ?1",
+        &conversation,
+    );
+    assert_eq!(state[0].as_deref(), Some("transferred"));
+    assert_eq!(state[1].as_deref(), Some("2"));
+    assert_eq!(
+        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"),
+        1
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn device_image_without_caption_records_placeholder_without_download() {
+    let c = Scenario::new("device-image").await;
+    let mut body = image_event("MSG-DEV-IMG-1", "");
+    body["data"]["key"]["fromMe"] = json!(true);
+    let response = c.deliver(body).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["effect"], "device", "{}", response.raw);
+    let message = c.one_row(
+        "SELECT direction, role, origin, turn_id, text FROM messages WHERE external_id = ?1",
+        "MSG-DEV-IMG-1",
+    );
+    assert_eq!(message[0].as_deref(), Some("out"));
+    assert_eq!(message[1].as_deref(), Some("assistant"));
+    assert_eq!(message[2].as_deref(), Some("device"));
+    assert_eq!(message[3], None);
+    assert_eq!(
+        message[4].as_deref(),
+        Some(poph_types::UnsupportedContent::File.history_text())
+    );
+    assert!(
+        !message[4].as_deref().unwrap_or_default().is_empty(),
+        "never an empty bubble"
+    );
+    assert_eq!(
+        c.downloads.load(Ordering::SeqCst),
+        0,
+        "the device path does not download media"
+    );
+    assert_eq!(c.pending_count(), 0);
+    assert_eq!(c.count("SELECT COUNT(*) FROM outbox"), 0);
+    let conversation = c.conversations()[0].id.to_string();
+    let state = c.one_row(
+        "SELECT status FROM conversations WHERE id = ?1",
+        &conversation,
+    );
+    assert_eq!(state[0].as_deref(), Some("transferred"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn device_audio_records_placeholder_text() {
+    let c = Scenario::new("device-audio").await;
+    let body = json!({
+        "event": "messages.upsert",
+        "instance": "loja",
+        "apikey": EVOLUTION_KEY,
+        "destination": "http://harness.test/webhook/evolution/x/store",
+        "data": {
+            "key": {
+                "id": "MSG-DEV-AUDIO-1",
+                "remoteJid": format!("{PHONE}@s.whatsapp.net"),
+                "fromMe": true
+            },
+            "messageType": "audioMessage",
+            "message": {"audioMessage": {"mimetype": "audio/ogg"}},
+            "messageTimestamp": 1795177000
+        }
+    });
+    let response = c.deliver(body).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["effect"], "device", "{}", response.raw);
+    let message = c.one_row(
+        "SELECT direction, role, origin, text FROM messages WHERE external_id = ?1",
+        "MSG-DEV-AUDIO-1",
+    );
+    assert_eq!(message[0].as_deref(), Some("out"));
+    assert_eq!(message[1].as_deref(), Some("assistant"));
+    assert_eq!(message[2].as_deref(), Some("device"));
+    assert_eq!(
+        message[3].as_deref(),
+        Some(poph_types::UnsupportedContent::Audio.history_text())
+    );
+    assert_eq!(c.count("SELECT COUNT(*) FROM turns"), 0);
+    assert_eq!(c.count("SELECT COUNT(*) FROM inbox"), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn device_message_on_personal_channel_keeps_owner_without_matrix() {
+    let c = Scenario::new_with_member("device-member-no-matrix").await;
+    let integration = c.member_integration.expect("the member integration");
+    let anchor = c.anchor.expect("the anchor");
+    let mut body = device_event("MSG-MEMBER-DEV-2", "typed on the personal phone");
+    body["instance"] = json!("member-line");
+    body["destination"] = json!("http://harness.test/webhook/evolution/x/member-line");
+    let response = c
+        .webhook(
+            "member-line",
+            &c.org.to_string(),
+            Some(WEBHOOK_SECRET),
+            body,
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["effect"], "device", "{}", response.raw);
+    assert_eq!(response.body["situation"], "new", "{}", response.raw);
+    let conversation_id: ConversationId = response.body["conversation_id"]
+        .as_str()
+        .expect("conversation id")
+        .parse()
+        .expect("conversation id");
+    let conversation = c
+        .store
+        .conversations()
+        .get(c.org, conversation_id)
+        .expect("reads the conversation");
+    assert_eq!(conversation.status, ConversationStatus::Transferred);
+    assert_eq!(conversation.agent_id, anchor);
+    assert_eq!(conversation.integration_id, Some(integration));
+    assert_eq!(conversation.target_department, None);
+    let assignment = c
+        .store
+        .conversations()
+        .assignments(c.org, &[conversation_id])
+        .expect("reads the assignment")
+        .remove(&conversation_id)
+        .expect("the conversation has an assignment row");
+    assert_eq!(assignment.assignee_id.as_deref(), Some(MEMBER_ACTOR));
+    assert!(assignment.assigned_at.is_some());
+    assert_eq!(c.count("SELECT COUNT(*) FROM turns"), 0);
+    assert_eq!(c.pending_count(), 0);
+    assert_eq!(c.count("SELECT COUNT(*) FROM inbox"), 0);
+    assert_eq!(c.count("SELECT COUNT(*) FROM outbox"), 0);
+    let audit = c.one_row(
+        "SELECT actor_kind, action FROM audit_log WHERE entity_id = ?1",
+        &conversation_id.to_string(),
+    );
+    assert_eq!(audit[0].as_deref(), Some("system"));
+    assert_eq!(audit[1].as_deref(), Some("device_takeover"));
+    assert_eq!(
+        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"),
+        0
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn device_message_on_no_assistant_channel_keeps_department_without_matrix() {
+    let c = Scenario::new_without_assistant("device-no-assist-no-matrix").await;
+    let integration = c
+        .no_assistant_integration
+        .expect("the channel without assistant");
+    let anchor = c.anchor.expect("the anchor");
+    let department = c.department.expect("the department");
+    let mut body = device_event("MSG-NOASSIST-DEV-2", "typed on the phone");
+    body["instance"] = json!("without-assistant");
+    body["destination"] = json!("http://harness.test/webhook/evolution/x/without-assistant");
+    let response = c
+        .webhook(
+            "without-assistant",
+            &c.org.to_string(),
+            Some(WEBHOOK_SECRET),
+            body,
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["effect"], "device", "{}", response.raw);
+    assert_eq!(response.body["situation"], "new", "{}", response.raw);
+    let conversation_id: ConversationId = response.body["conversation_id"]
+        .as_str()
+        .expect("conversation id")
+        .parse()
+        .expect("conversation id");
+    let conversation = c
+        .store
+        .conversations()
+        .get(c.org, conversation_id)
+        .expect("reads the conversation");
+    assert_eq!(conversation.status, ConversationStatus::Transferred);
+    assert_eq!(conversation.agent_id, anchor);
+    assert_eq!(conversation.integration_id, Some(integration));
+    assert_eq!(conversation.target_department, Some(department));
+    let assignment = c
+        .store
+        .conversations()
+        .assignments(c.org, &[conversation_id])
+        .expect("reads the assignment")
+        .remove(&conversation_id)
+        .expect("the conversation has an assignment row");
+    assert_eq!(assignment.assignee_id, None);
+    assert_eq!(c.count("SELECT COUNT(*) FROM turns"), 0);
+    assert_eq!(c.pending_count(), 0);
+    assert_eq!(c.count("SELECT COUNT(*) FROM inbox"), 0);
+    assert_eq!(c.count("SELECT COUNT(*) FROM outbox"), 0);
+    let audit = c.one_row(
+        "SELECT actor_kind, action FROM audit_log WHERE entity_id = ?1",
+        &conversation_id.to_string(),
+    );
+    assert_eq!(audit[0].as_deref(), Some("system"));
+    assert_eq!(audit[1].as_deref(), Some("device_takeover"));
+    assert_eq!(
+        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_message'"),
         0
     );
 }
@@ -3258,4 +3680,277 @@ async fn device_message_on_member_channel_keeps_owner_assignee_without_turn() {
     assert_eq!(c.conversations().len(), 1);
     assert_eq!(c.count("SELECT COUNT(*) FROM turns"), 0);
     assert_eq!(c.count("SELECT COUNT(*) FROM outbox"), 0);
+}
+
+fn current_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn device_event_at_ms(id: &str, text: &str, timestamp_ms: i64) -> Value {
+    let mut body = device_event(id, text);
+    body["data"]["messageTimestamp"] = json!(timestamp_ms);
+    body
+}
+
+fn text_event_at_ms(id: &str, text: &str, timestamp_ms: i64) -> Value {
+    let mut body = text_event(id, text);
+    body["data"]["messageTimestamp"] = json!(timestamp_ms);
+    body
+}
+
+fn seed_agent_answer(c: &Scenario, customer_message: &str) {
+    let conversation = c
+        .store
+        .conversations()
+        .list(c.org, None, Page::with_limit(10))
+        .expect("lists conversations")[0]
+        .id;
+    let message_id: MessageId = customer_message.parse().expect("customer message id");
+    let turn = c
+        .store
+        .turns()
+        .start_with_messages(c.org, conversation, Some(c.agent), &[message_id])
+        .expect("starts the answering turn")
+        .id;
+    c.store
+        .messages()
+        .write(
+            c.org,
+            poph_store::NewMessage {
+                conversation_id: conversation,
+                direction: poph_store::Direction::Outbound,
+                role: poph_store::Role::Assistant,
+                origin: poph_store::Origin::Agent,
+                author_name: None,
+                text: "agent reply".to_owned(),
+                attachments_json: "[]".to_owned(),
+                external_id: None,
+                turn_id: Some(turn),
+            },
+        )
+        .expect("stores the agent reply");
+}
+
+fn last_audit(c: &Scenario, conversation: &str) -> (String, Value) {
+    let row = c.one_row(
+        "SELECT action, detail_json FROM audit_log
+          WHERE entity_id = ?1 ORDER BY created_at DESC, rowid DESC LIMIT 1",
+        conversation,
+    );
+    (
+        row[0].clone().unwrap_or_default(),
+        row[1]
+            .as_deref()
+            .and_then(|text| serde_json::from_str(text).ok())
+            .unwrap_or(Value::Null),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn v2_p5_stale_when_ai_answered_a_customer_message_sent_after_p() {
+    let c = Scenario::new("v2-p5-s2").await;
+    let now = current_ms();
+    let p = now - 20_000;
+    let customer_ts = now - 10_000;
+    let response = c
+        .deliver(text_event_at_ms("MSG-V2-P5-S2-IN", "question", customer_ts))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    let customer_id = response.body["message_id"]
+        .as_str()
+        .expect("message id")
+        .to_owned();
+    seed_agent_answer(&c, &customer_id);
+    let conversation = c.conversations()[0].id.to_string();
+    let before = c.one_row(
+        "SELECT status, version FROM conversations WHERE id = ?1",
+        &conversation,
+    );
+
+    let device = c
+        .deliver(device_event_at_ms("MSG-V2-P5-S2-DEV", "phone reply", p))
+        .await;
+    assert_eq!(device.status, StatusCode::OK, "{}", device.raw);
+    assert_eq!(device.body["effect"], "device", "{}", device.raw);
+    let after = c.one_row(
+        "SELECT status, version FROM conversations WHERE id = ?1",
+        &conversation,
+    );
+    assert_eq!(after[0].as_deref(), Some("open"));
+    assert_eq!(after[1], before[1]);
+    assert_eq!(
+        c.count(
+            "SELECT COUNT(*) FROM messages WHERE external_id = 'MSG-V2-P5-S2-DEV'
+               AND origin = 'device'"
+        ),
+        1
+    );
+    let (action, detail) = last_audit(&c, &conversation);
+    assert_eq!(action, "device_message");
+    assert_eq!(detail["stale"], true);
+    assert_eq!(
+        c.count("SELECT COUNT(*) FROM audit_log WHERE action = 'device_takeover'"),
+        0
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn v2_p5_stale_when_handed_back_or_closed_after_p() {
+    let c = Scenario::new("v2-p5-s1").await;
+    let now = current_ms();
+    let p = now - 5_000;
+
+    let first = c.deliver(text_event("MSG-V2-P5-S1-IN", "question")).await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.raw);
+    let conversation = c.conversations()[0].id;
+    c.store
+        .conversations()
+        .handback_audited(c.org, conversation, "user:attendant".to_owned())
+        .expect("handback");
+    let before = c.one_row(
+        "SELECT status, version FROM conversations WHERE id = ?1",
+        &conversation.to_string(),
+    );
+    let device = c
+        .deliver(device_event_at_ms("MSG-V2-P5-S1-DEV", "phone reply", p))
+        .await;
+    assert_eq!(device.status, StatusCode::OK, "{}", device.raw);
+    let after = c.one_row(
+        "SELECT status, version FROM conversations WHERE id = ?1",
+        &conversation.to_string(),
+    );
+    assert_eq!(after[0].as_deref(), Some("open"));
+    assert_eq!(after[1], before[1]);
+    let (action, detail) = last_audit(&c, &conversation.to_string());
+    assert_eq!(action, "device_message");
+    assert_eq!(detail["stale"], true);
+
+    let second = c
+        .deliver(text_event("MSG-V2-P5-S1-IN-2", "another question"))
+        .await;
+    assert_eq!(second.status, StatusCode::OK, "{}", second.raw);
+    let second_conversation = second.body["conversation_id"]
+        .as_str()
+        .map(str::to_owned)
+        .or_else(|| c.conversations().last().map(|conv| conv.id.to_string()))
+        .expect("conversation id");
+    let current = c
+        .store
+        .conversations()
+        .list(c.org, None, Page::with_limit(10))
+        .expect("list");
+    let target = current
+        .iter()
+        .find(|item| item.external_peer.as_deref() == Some(PHONE))
+        .expect("whatsapp conversation");
+    let target_id = target.id;
+    let target_version = target.version;
+    c.store
+        .conversations()
+        .close_audited(
+            c.org,
+            target_id,
+            target_version,
+            "user:attendant".to_owned(),
+        )
+        .expect("close");
+    let before_close = c.one_row(
+        "SELECT status, version FROM conversations WHERE id = ?1",
+        &target_id.to_string(),
+    );
+    let device = c
+        .deliver(device_event_at_ms(
+            "MSG-V2-P5-S1-CLOSED",
+            "phone after close",
+            p,
+        ))
+        .await;
+    assert_eq!(device.status, StatusCode::OK, "{}", device.raw);
+    let after_close = c.one_row(
+        "SELECT status, version FROM conversations WHERE id = ?1",
+        &target_id.to_string(),
+    );
+    assert_eq!(after_close[0].as_deref(), Some("closed"));
+    assert_eq!(after_close[1], before_close[1]);
+    let (action, detail) = last_audit(&c, &target_id.to_string());
+    assert_eq!(action, "device_message");
+    assert_eq!(detail["stale"], true);
+    let _ = second_conversation;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn v2_p5_ai_answer_before_phone_message_does_not_make_it_stale() {
+    let c = Scenario::new("v2-p5-counter").await;
+    let now = current_ms();
+    let customer_ts = now - 20_000;
+    let p = now - 10_000;
+    let response = c
+        .deliver(text_event_at_ms("MSG-V2-P5-C-IN", "question", customer_ts))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    let customer_id = response.body["message_id"]
+        .as_str()
+        .expect("message id")
+        .to_owned();
+    seed_agent_answer(&c, &customer_id);
+    let conversation = c.conversations()[0].id.to_string();
+    let before = c.one_row(
+        "SELECT status, version FROM conversations WHERE id = ?1",
+        &conversation,
+    );
+    let device = c
+        .deliver(device_event_at_ms("MSG-V2-P5-C-DEV", "phone reply", p))
+        .await;
+    assert_eq!(device.status, StatusCode::OK, "{}", device.raw);
+    let after = c.one_row(
+        "SELECT status, version FROM conversations WHERE id = ?1",
+        &conversation,
+    );
+    assert_eq!(after[0].as_deref(), Some("transferred"));
+    let before_version: u64 = before[1].as_deref().unwrap_or("0").parse().unwrap_or(0);
+    let after_version: u64 = after[1].as_deref().unwrap_or("0").parse().unwrap_or(0);
+    assert_eq!(after_version, before_version + 1);
+    let (action, detail) = last_audit(&c, &conversation);
+    assert_eq!(action, "device_takeover");
+    assert_eq!(detail["transferred"], true);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn v2_p5_closed_before_p_reopens_on_phone_message() {
+    let c = Scenario::new("v2-p5-closed-before").await;
+    let response = c.deliver(text_event("MSG-V2-P5-CB-IN", "question")).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    let target = c.conversations()[0].clone();
+    c.store
+        .conversations()
+        .close_audited(
+            c.org,
+            target.id,
+            target.version,
+            "user:attendant".to_owned(),
+        )
+        .expect("closes before P");
+    let p = current_ms() + 5_000;
+    let device = c
+        .deliver(device_event_at_ms("MSG-V2-P5-CB-DEV", "phone later", p))
+        .await;
+    assert_eq!(device.status, StatusCode::OK, "{}", device.raw);
+    let after = c.one_row(
+        "SELECT status FROM conversations WHERE id = ?1",
+        &target.id.to_string(),
+    );
+    assert_eq!(after[0].as_deref(), Some("transferred"));
+    let (action, detail) = last_audit(&c, &target.id.to_string());
+    assert_eq!(action, "device_takeover");
+    assert_eq!(detail["transferred"], false);
+    assert_eq!(
+        c.count(&format!(
+            "SELECT COUNT(*) FROM audit_log WHERE action = 'reopen' AND entity_id = '{}'",
+            target.id
+        )),
+        1
+    );
 }
