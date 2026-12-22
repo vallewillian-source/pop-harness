@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { View } from "react-native";
-import type { OrgEventsStatus } from "@console/hooks/useOrgEvents";
 import { useI18n } from "../../i18n";
 import { IconAlertTriangle, IconSearch } from "../../icons";
 import { radii, spacing, useTheme } from "../../theme";
@@ -38,47 +37,6 @@ export function InboxListSkeleton() {
                     </View>
                 </View>
             ))}
-        </View>
-    );
-}
-
-export function InboxFeedBanner({
-    status,
-    onReconnect,
-}: {
-    status: OrgEventsStatus;
-    onReconnect: () => void;
-}) {
-    const { translate: t } = useI18n();
-    const { tokens } = useTheme();
-    if (status !== "retrying" && status !== "failed") return null;
-    return (
-        <View
-            testID="inbox-feed-banner"
-            accessibilityRole="alert"
-            style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: spacing.md,
-                marginHorizontal: spacing.xl,
-                marginBottom: spacing.md,
-                paddingHorizontal: spacing.lg,
-                paddingVertical: spacing.md,
-                borderRadius: radii.button,
-                backgroundColor: tokens.popWarnSoft,
-            }}
-        >
-            <AppText variant="bodySm" tone="warning" style={{ flex: 1 }}>
-                {t("inbox.feedReconnecting")}
-            </AppText>
-            <Button
-                testID="inbox-feed-reconnect"
-                variant="subtle"
-                size="sm"
-                onPress={onReconnect}
-            >
-                {t("inbox.feedReconnectNow")}
-            </Button>
         </View>
     );
 }

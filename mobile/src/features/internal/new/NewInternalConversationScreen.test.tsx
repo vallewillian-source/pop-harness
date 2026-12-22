@@ -159,6 +159,15 @@ beforeEach(() => {
 });
 
 describe("NewInternalConversationScreen", () => {
+    it("hides the search label while keeping the accessible name", async () => {
+        await build();
+        await screen.findByTestId("internal-new-member-user:leo");
+        const input = screen.getByTestId("internal-new-search-input");
+        expect(input.props.accessibilityLabel).toBe("Search internal conversations");
+        expect(input.props.accessibilityLabelledBy).toBeUndefined();
+        expect(screen.queryByText("Search internal conversations")).toBeNull();
+    });
+
     it("lists members from the members API grouped by department and filters by search", async () => {
         await build();
         const leo = await screen.findByTestId("internal-new-member-user:leo");

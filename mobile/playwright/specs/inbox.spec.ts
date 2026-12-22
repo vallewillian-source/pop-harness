@@ -242,6 +242,32 @@ test("[INB-01] scope tabs match the Console list for the same seed and keep the 
     await waitLiveStatus(page);
     await expect(page).toHaveURL(new RegExp(`/orgs/${org.id}/inbox`));
     await expect(page.getByTestId("inbox-title")).toHaveText(t("inbox.pageTitle"));
+    await expect(page.getByTestId("inbox-feed-banner")).toHaveCount(0);
+    await expect(page.getByTestId("connection-bar")).toHaveCount(0);
+    await expect(page.getByTestId("inbox-search-input")).toHaveAttribute(
+        "aria-label",
+        t("inbox.searchLabel"),
+    );
+    await expect(page.getByText(t("inbox.searchLabel"), { exact: true })).toHaveCount(0);
+    const titleBox = await page.getByTestId("inbox-title").boundingBox();
+    const searchBox = await page.getByTestId("inbox-search").boundingBox();
+    const departmentBox = await page.getByTestId("inbox-department-button").boundingBox();
+    const filterBox = await page.getByTestId("inbox-filter-button").boundingBox();
+    const scopeTabsBox = await page.getByTestId("inbox-scope-tabs").boundingBox();
+    if (
+        titleBox === null ||
+        searchBox === null ||
+        departmentBox === null ||
+        filterBox === null ||
+        scopeTabsBox === null
+    ) {
+        throw new Error("inbox header controls are not laid out");
+    }
+    expect(searchBox.y).toBeGreaterThan(titleBox.y);
+    expect(departmentBox.y).toBeGreaterThan(searchBox.y);
+    expect(filterBox.y).toBeGreaterThan(searchBox.y);
+    expect(scopeTabsBox.y).toBeGreaterThan(departmentBox.y);
+    expect(searchBox.height).toBe(44);
 
     const tabs = await page
         .getByTestId("inbox-scope-tabs")
@@ -724,4 +750,60 @@ test("[INB-05] shows per-scope empty states and the error state with retry", asy
     await expect(page.getByTestId("inbox-empty")).toContainText(t("inbox.emptyClosedTitle"));
     await page.getByTestId("inbox-empty-action").click();
     await expect(page.getByTestId("inbox-empty")).toContainText(t("inbox.welcomeTitle"));
+});
+
+test("[INB-06] conversation routes hide the main header and tabs", async ({
+    page,
+    harness,
+    api,
+    identity,
+    installAuth,
+    openMobile,
+}, testInfo) => {
+    await prepareProject(page, testInfo);
+    const world = await makeWorld({ harness, api, identity });
+    const org = world.orgs.x;
+    const suffix = world.suffix;
+    await signInOperator(page, installAuth, world);
+    const contact = world.addContact(`Full Screen ${uniquePart()}`);
+    const marker = `inb06 ${suffix}`;
+    const conversationId = await seedConversation(world, "w2", contact, marker);
+
+    await openInbox(page, openMobile);
+    await waitLiveStatus(page);
+    const row = page.getByTestId(`conversation-row-${conversationId}`);
+    await expect(row).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(page.getByTestId("org-header")).toBeVisible();
+    await expect(page.getByTestId("shell-tabbar")).toBeVisible();
+    await row.click();
+    await expect(page).toHaveURL(
+        new RegExp(`/orgs/${org.id}/inbox/${conversationId}`),
+        { timeout: LOAD_TIMEOUT },
+    );
+    await expect(page.getByTestId("conversation-screen")).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(page.getByTestId("conversation-header-name")).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    await expect(page.getByTestId("org-header")).toHaveCount(0);
+    await expect(page.getByTestId("shell-tabbar")).toHaveCount(0);
+    await expect(page.getByTestId("org-events-status-label")).toHaveCount(0);
+    await expect(page.getByTestId("conversation-feed-banner")).toHaveCount(0);
+    await expect(page.getByTestId("inbox-feed-banner")).toHaveCount(0);
+    await expect(page.getByTestId("connection-bar-frame")).toHaveCount(1);
+    expect(
+        await page
+            .getByTestId("connection-bar-frame")
+            .evaluate((element) => getComputedStyle(element).height),
+    ).toBe("0px");
+    await page.screenshot({
+        path: testInfo.outputPath(`inbox-conversation-full-screen-${testInfo.project.name}.png`),
+    });
+
+    await page.getByTestId("conversation-details-link").click();
+    await expect(page).toHaveURL(
+        new RegExp(`/orgs/${org.id}/inbox/${conversationId}/details$`),
+        { timeout: LOAD_TIMEOUT },
+    );
+    await expect(page.getByTestId("org-header")).toHaveCount(0);
+    await expect(page.getByTestId("shell-tabbar")).toHaveCount(0);
 });

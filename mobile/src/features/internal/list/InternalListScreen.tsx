@@ -192,6 +192,7 @@ export function InternalListScreen() {
             </AppText>
             <TextField
                 testID="internal-search"
+                hideLabel
                 label={translate("internal.searchLabel")}
                 value={search}
                 onChangeText={setSearch}
@@ -202,8 +203,6 @@ export function InternalListScreen() {
             />
         </View>
     );
-
-    const feedDown = inbox.feedStatus === "retrying" || inbox.feedStatus === "failed";
 
     const body = loading ? (
         <InternalListSkeleton />
@@ -309,31 +308,6 @@ export function InternalListScreen() {
                 />
             }
         >
-            {feedDown ? (
-                <Surface
-                    testID="internal-feed-banner"
-                    tone="warn"
-                    rounded="control"
-                    padding="lg"
-                    style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: spacing.md,
-                    }}
-                >
-                    <AppText variant="bodySm" tone="warning" style={{ flex: 1 }}>
-                        {translate("inbox.feedReconnecting")}
-                    </AppText>
-                    <Button
-                        testID="internal-feed-reconnect"
-                        variant="subtle"
-                        size="sm"
-                        onPress={inbox.reconnectFeed}
-                    >
-                        {translate("inbox.feedReconnectNow")}
-                    </Button>
-                </Surface>
-            ) : null}
             {body}
         </Screen>
     );
