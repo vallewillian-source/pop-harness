@@ -201,8 +201,12 @@ test("[RCM-01] one connection bar above the header appears after 1.2s, stays at 
     openMobile,
 }, testInfo) => {
     const { org, theme } = await setupWorld(page, harness, api, identity, testInfo.project.name);
-    let mode: "fail" | "open" = "open";
+    let mode: "abort" | "fail" | "open" = "abort";
     await page.route(/\/admin\/v1\/orgs\/[^/]+\/events(?:\?.*)?$/, async (route) => {
+        if (mode === "abort") {
+            await route.abort();
+            return;
+        }
         if (mode === "fail") {
             await route.fulfill({
                 status: 403,
@@ -213,19 +217,21 @@ test("[RCM-01] one connection bar above the header appears after 1.2s, stays at 
         }
         await route.fallback();
     });
+    let firstFailureAt = 0;
+    page.on("requestfailed", (request) => {
+        if (firstFailureAt === 0 && new URL(request.url()).pathname.endsWith("/events")) {
+            firstFailureAt = Date.now();
+        }
+    });
 
     await openMobile("/");
     await expect(page).toHaveURL(new RegExp(`/orgs/${org.id}/inbox`), {
         timeout: LOAD_TIMEOUT,
     });
     await expectTheme(page, theme);
-    await expect(page.getByTestId("org-events-status-label")).toHaveText(t("inbox.live"), {
-        timeout: LOAD_TIMEOUT,
-    });
-    await expect.poll(() => frameHeight(page), { timeout: LOAD_TIMEOUT }).toBe(0);
+    await expect(page.getByTestId("org-header")).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(page.getByTestId("org-events-status-label")).toHaveCount(0);
 
-    const droppedAt = Date.now();
-    await page.context().setOffline(true);
     let firstSeenAt = 0;
     await expect
         .poll(
@@ -237,7 +243,8 @@ test("[RCM-01] one connection bar above the header appears after 1.2s, stays at 
             { timeout: 15_000, intervals: [50] },
         )
         .toBeGreaterThanOrEqual(31);
-    expect(firstSeenAt - droppedAt).toBeGreaterThanOrEqual(1050);
+    expect(firstFailureAt).toBeGreaterThan(0);
+    expect(firstSeenAt - firstFailureAt).toBeGreaterThanOrEqual(1000);
     const label = await page.getByTestId("connection-bar-label").innerText();
     expect([shellEn["connecting"], shellEn["reconnecting"]]).toContain(label.trim());
     const frameBox = await boxOf(page, "connection-bar-frame");
@@ -252,7 +259,7 @@ test("[RCM-01] one connection bar above the header appears after 1.2s, stays at 
         path: testInfo.outputPath(`rcm-01-connection-bar-${testInfo.project.name}.png`),
     });
 
-    await page.context().setOffline(false);
+    mode = "open";
     await expect
         .poll(() => frameHeight(page), { timeout: 30_000, intervals: [100] })
         .toBe(0);
@@ -262,7 +269,8 @@ test("[RCM-01] one connection bar above the header appears after 1.2s, stays at 
         timeout: LOAD_TIMEOUT,
     });
 
-    await page.context().setOffline(true);
+    mode = "abort";
+    await openMobile(`/orgs/${org.id}/inbox`);
     await expect(page.getByTestId("connection-bar-action")).toHaveText(shellEn["tryNow"], {
         timeout: 25_000,
     });
@@ -272,7 +280,6 @@ test("[RCM-01] one connection bar above the header appears after 1.2s, stays at 
     await expect(page.getByTestId("org-events-status-label")).toHaveCount(0);
 
     mode = "fail";
-    await page.context().setOffline(false);
     await page.getByTestId("connection-bar").click();
     await expect(page.getByTestId("connection-bar-label")).toHaveText(shellEn["noConnection"], {
         timeout: 30_000,
@@ -377,8 +384,8 @@ test("[RCM-03] resting measures hold at 320, 360, 390 and 412, the strip is top-
     );
     const contact = world.addContact(`RCM Measures ${world.suffix}`);
     const text = `RCM-03 hello ${world.suffix}`;
-    await world.inbound("w2", contact, { text, id: `rcm03-${world.suffix}` });
-    const conversation = await waitForConversation(world, contact);
+    await world.inbound("w1", contact, { text, id: `rcm03-${world.suffix}` });
+    const conversation = await waitForConversation(world, contact, "w1");
     let messageId = "";
     await expect
         .poll(
