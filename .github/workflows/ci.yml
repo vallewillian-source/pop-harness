@@ -248,6 +248,10 @@ jobs:
         run: cargo clippy --manifest-path desktop/Cargo.toml -p poph-desktop-tauri-core --all-targets --locked -- -D warnings
       - name: Core tests
         run: cargo test --manifest-path desktop/Cargo.toml -p poph-desktop-tauri-core --locked
+      - name: OS integration proof
+        run: >-
+          cargo test --manifest-path desktop/Cargo.toml -p poph-desktop-tauri-core
+          --test os_integration --test background --locked -- --nocapture
       - name: App check
         run: cargo check --manifest-path desktop/Cargo.toml -p poph-desktop-tauri-app --locked
 

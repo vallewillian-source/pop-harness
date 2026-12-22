@@ -26,13 +26,18 @@ png = "0.18"
 poph-desktop-tauri-core = { path = "../core" }
 serde.workspace = true
 serde_json.workspace = true
-notify-rust = { version = "4.19.1", default-features = false, features = ["z"] }
 tauri = { version = "2", features = ["dynamic-acl", "devtools", "tray-icon"] }
 tokio = { version = "1", features = ["rt", "sync", "time"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = { version = "0.19", features = ["v3_24"] }
 webkit2gtk = { version = "3.1", features = ["v2_40"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+notify-rust = { version = "4.19.1", default-features = false, features = ["z"] }
+
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+notify-rust = { version = "4.19.1", default-features = false }
 
 [lints]
 workspace = true

@@ -816,6 +816,27 @@ fn focuses_the_app_on_macos_and_flashes_the_window_on_windows() {
 }
 
 #[test]
+fn click_activates_macos_and_windows_with_the_conversation_path() {
+    for platform in [NotificationPlatform::MacOs, NotificationPlatform::Windows] {
+        let state = trigger_click(SetupOptions {
+            platform,
+            ..Default::default()
+        });
+        state.harness.created()[0].click();
+        assert_eq!(
+            state.harness.sent(),
+            vec![(state.first.clone(), "/inbox/a".to_string())]
+        );
+        let expected = if platform == NotificationPlatform::MacOs {
+            vec!["present".to_string(), "focus".to_string()]
+        } else {
+            vec!["present".to_string(), "flash".to_string()]
+        };
+        assert_eq!(state.harness.events(), expected);
+    }
+}
+
+#[test]
 fn skips_activate_when_the_sender_was_destroyed() {
     let state = trigger_click(SetupOptions::default());
     state.harness.set_sender_url(&state.first, None);

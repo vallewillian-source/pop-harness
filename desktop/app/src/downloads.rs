@@ -1,126 +1,14 @@
-use std::path::{Path, PathBuf};
+use poph_desktop_tauri_core::downloads::saved_notice_for;
+use std::path::Path;
 use tauri::Runtime;
 use tauri::webview::DownloadEvent;
 
-pub const FALLBACK_DOWNLOAD_NAME: &str = "download";
-
-pub fn parse_user_dirs_download(text: &str, home: &Path) -> Option<PathBuf> {
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let Some(rest) = line.strip_prefix("XDG_DOWNLOAD_DIR=") else {
-            continue;
-        };
-        let value = rest.trim().trim_matches('"');
-        if value.is_empty() {
-            continue;
-        }
-        let expanded = expand_home(value, home);
-        return Some(absolute_download_dir(&expanded, home));
-    }
-    None
-}
-
-pub fn expand_home(value: &str, home: &Path) -> PathBuf {
-    if value == "$HOME" {
-        return home.to_path_buf();
-    }
-    if let Some(rest) = value.strip_prefix("$HOME/") {
-        return home.join(rest);
-    }
-    PathBuf::from(value)
-}
-
-pub fn absolute_download_dir(value: &Path, home: &Path) -> PathBuf {
-    if value.is_absolute() {
-        value.to_path_buf()
-    } else {
-        home.join(value)
-    }
-}
-
-pub fn resolve_download_dir_from(
-    env_download: Option<&str>,
-    user_dirs_text: Option<&str>,
-    home: Option<&Path>,
-) -> PathBuf {
-    let home = home
-        .map(|value| value.to_path_buf())
-        .unwrap_or_else(|| PathBuf::from("~"));
-    if let Some(value) = env_download
-        && !value.trim().is_empty()
-    {
-        let expanded = expand_home(value.trim(), &home);
-        return absolute_download_dir(&expanded, &home);
-    }
-    if let Some(text) = user_dirs_text
-        && let Some(dir) = parse_user_dirs_download(text, &home)
-    {
-        return dir;
-    }
-    home.join("Downloads")
-}
-
-pub fn resolve_download_dir() -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let env_download = std::env::var("XDG_DOWNLOAD_DIR").ok();
-    let user_dirs_text = home.as_ref().and_then(|home_dir| {
-        let config_home = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home_dir.join(".config"));
-        std::fs::read_to_string(config_home.join("user-dirs.dirs")).ok()
-    });
-    resolve_download_dir_from(
-        env_download.as_deref(),
-        user_dirs_text.as_deref(),
-        home.as_deref(),
-    )
-}
-
-pub fn sanitize_file_name(name: &str) -> Option<String> {
-    let file_name = Path::new(name)
-        .file_name()
-        .map(|value| value.to_string_lossy().to_string())
-        .unwrap_or_else(|| name.to_string());
-    let cleaned: String = file_name
-        .chars()
-        .map(|character| {
-            if character == '/' || character == '\\' || character == '\0' {
-                '_'
-            } else {
-                character
-            }
-        })
-        .collect();
-    let trimmed = cleaned.trim();
-    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
-        None
-    } else {
-        Some(trimmed.to_string())
-    }
-}
-
-pub fn percent_decode(segment: &str) -> String {
-    let bytes = segment.as_bytes();
-    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'%'
-            && index + 2 < bytes.len()
-            && let Ok(hex) = std::str::from_utf8(&bytes[index + 1..index + 3])
-            && let Ok(byte) = u8::from_str_radix(hex, 16)
-        {
-            out.push(byte);
-            index += 3;
-        } else {
-            out.push(bytes[index]);
-            index += 1;
-        }
-    }
-    String::from_utf8_lossy(&out).to_string()
-}
+#[cfg(test)]
+pub use poph_desktop_tauri_core::downloads::resolve_download_dir_from;
+pub use poph_desktop_tauri_core::downloads::{
+    FALLBACK_DOWNLOAD_NAME, percent_decode, resolve_download_dir, sanitize_file_name,
+    unique_download_path,
+};
 
 pub fn suggested_file_name(destination: &Path, url: &tauri::Url) -> String {
     let destination_name = destination
@@ -146,27 +34,6 @@ pub fn suggested_file_name(destination: &Path, url: &tauri::Url) -> String {
     FALLBACK_DOWNLOAD_NAME.to_string()
 }
 
-fn split_stem_extension(name: &str) -> (String, String) {
-    match name.rfind('.') {
-        Some(0) | None => (name.to_string(), String::new()),
-        Some(index) => (name[..index].to_string(), name[index..].to_string()),
-    }
-}
-
-pub fn unique_download_path(dir: &Path, file_name: &str) -> PathBuf {
-    let (stem, extension) = split_stem_extension(file_name);
-    let mut candidate = dir.join(file_name);
-    for counter in 0..1000_u32 {
-        if counter > 0 {
-            candidate = dir.join(format!("{stem} ({counter}){extension}"));
-        }
-        if !candidate.exists() {
-            return candidate;
-        }
-    }
-    candidate
-}
-
 pub fn handle_download<R: Runtime>(_webview: tauri::Webview<R>, event: DownloadEvent<'_>) -> bool {
     match event {
         DownloadEvent::Requested {
@@ -190,17 +57,10 @@ pub fn handle_download<R: Runtime>(_webview: tauri::Webview<R>, event: DownloadE
 
 #[cfg(target_os = "linux")]
 fn notify_saved(path: &Path) {
-    let file_name = path
-        .file_name()
-        .map(|value| value.to_string_lossy().to_string())
-        .unwrap_or_else(|| FALLBACK_DOWNLOAD_NAME.to_string());
-    let folder = path
-        .parent()
-        .map(|value| value.to_path_buf())
-        .unwrap_or_else(|| PathBuf::from("."));
+    let notice = saved_notice_for(path);
     std::thread::spawn(move || {
         let shown = notify_rust::Notification::new()
-            .summary(&format!("Saved {file_name}"))
+            .summary(&notice.title)
             .action("default", "Open folder")
             .show();
         let Ok(handle) = shown else {
@@ -208,14 +68,35 @@ fn notify_saved(path: &Path) {
         };
         handle.wait_for_action(|action| {
             if action == "default" {
-                open_folder(&folder);
+                open_folder(&notice.folder);
             }
         });
     });
 }
 
 #[cfg(not(target_os = "linux"))]
-fn notify_saved(_path: &Path) {}
+fn notify_saved(path: &Path) {
+    let notice = saved_notice_for(path);
+    std::thread::spawn(move || {
+        let shown = notify_rust::Notification::new()
+            .summary(&notice.title)
+            .action("default", "Open folder")
+            .show();
+        let Ok(handle) = shown else {
+            return;
+        };
+        let _ = handle.wait_for_response(|response| {
+            let clicked = matches!(response, notify_rust::NotificationResponse::Default)
+                || matches!(
+                    response,
+                    notify_rust::NotificationResponse::Action(name) if name == "default"
+                );
+            if clicked {
+                open_folder(&notice.folder);
+            }
+        });
+    });
+}
 
 fn open_folder(folder: &Path) {
     let _ = crate::opener::open_path(&folder.to_string_lossy());
@@ -224,6 +105,7 @@ fn open_folder(folder: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static COUNTER: AtomicU64 = AtomicU64::new(0);

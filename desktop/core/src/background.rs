@@ -7,6 +7,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const BACKGROUND_ARG: &str = "--background";
+pub const MACOS_LAUNCH_AGENTS_DIR: &str = "Library/LaunchAgents";
+pub const WINDOWS_RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BackgroundPlatform {
@@ -107,9 +109,20 @@ pub struct ApplyLoginItemDeps<'a> {
     pub executable_path: &'a str,
     pub executable_name: &'a str,
     pub product_name: &'a str,
+    pub app_id: &'a str,
     pub set_login_item_settings: Option<SetLoginItemFn<'a>>,
     pub write_autostart_file: Option<WriteAutostartFn<'a>>,
     pub remove_autostart_file: Option<RemoveAutostartFn<'a>>,
+}
+
+pub struct LoginItemQueryDeps<'a> {
+    pub platform: BackgroundPlatform,
+    pub home_dir: &'a str,
+    pub env: EnvLookup<'a>,
+    pub executable_path: &'a str,
+    pub executable_name: &'a str,
+    pub product_name: &'a str,
+    pub app_id: &'a str,
 }
 
 fn non_empty(value: Option<&str>) -> Option<String> {
@@ -281,14 +294,289 @@ fn default_remove_autostart_file(path: &str) -> Result<(), String> {
     }
 }
 
-pub fn apply_login_item(deps: &ApplyLoginItemDeps<'_>) -> LoginItemResult {
-    if uses_login_item_settings(&deps.platform) {
-        let Some(setter) = deps.set_login_item_settings else {
-            return LoginItemResult::Err {
-                code: LoginItemErrorCode::ExecUnavailable,
-                message: "login item settings are unavailable".to_string(),
-            };
+fn xml_escape(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+pub fn macos_launch_agent_label(app_id: &str, executable_name: &str) -> String {
+    non_empty(Some(app_id))
+        .or_else(|| non_empty(Some(executable_name)))
+        .unwrap_or_else(|| "pop-harness".to_string())
+}
+
+pub fn macos_launch_agent_path(home_dir: &str, app_id: &str, executable_name: &str) -> String {
+    let label = macos_launch_agent_label(app_id, executable_name);
+    join_path(
+        &BackgroundPlatform::Macos,
+        &[
+            home_dir,
+            "Library",
+            "LaunchAgents",
+            &format!("{label}.plist"),
+        ],
+    )
+}
+
+pub fn render_macos_launch_agent_plist(
+    label: &str,
+    executable_path: &str,
+    args: &[String],
+) -> String {
+    let mut arguments = vec![format!("<string>{}</string>", xml_escape(executable_path))];
+    for arg in args {
+        arguments.push(format!("<string>{}</string>", xml_escape(arg)));
+    }
+    let mut lines = Vec::new();
+    lines.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>".to_string());
+    lines.push("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">".to_string());
+    lines.push("<plist version=\"1.0\">".to_string());
+    lines.push("<dict>".to_string());
+    lines.push("  <key>Label</key>".to_string());
+    lines.push(format!("  <string>{}</string>", xml_escape(label)));
+    lines.push("  <key>ProgramArguments</key>".to_string());
+    lines.push(format!("  <array>{}</array>", arguments.join("")));
+    lines.push("  <key>RunAtLoad</key>".to_string());
+    lines.push("  <true/>".to_string());
+    lines.push("</dict>".to_string());
+    lines.push("</plist>".to_string());
+    lines.join("\n") + "\n"
+}
+
+pub fn macos_login_item_enabled_content(
+    content: &str,
+    executable_path: &str,
+    args: &[String],
+) -> bool {
+    content.contains("<key>RunAtLoad</key>")
+        && content.contains("<true/>")
+        && content.contains(&format!("<string>{}</string>", xml_escape(executable_path)))
+        && args
+            .iter()
+            .all(|arg| content.contains(&format!("<string>{}</string>", xml_escape(arg))))
+}
+
+fn quote_windows_arg(value: &str) -> String {
+    if value.is_empty() {
+        return "\"\"".to_string();
+    }
+    if value.chars().any(|character| character.is_whitespace()) {
+        format!("\"{}\"", value.replace('"', "\\\""))
+    } else {
+        value.to_string()
+    }
+}
+
+pub fn windows_run_value_name(product_name: &str, executable_name: &str) -> String {
+    non_empty(Some(product_name))
+        .or_else(|| non_empty(Some(executable_name)))
+        .unwrap_or_else(|| "pop-harness".to_string())
+}
+
+pub fn render_windows_run_command(executable_path: &str, args: &[String]) -> String {
+    let mut parts = vec![quote_windows_arg(executable_path)];
+    for arg in args {
+        parts.push(quote_windows_arg(arg));
+    }
+    parts.join(" ")
+}
+
+pub fn windows_run_entry_enabled_content(value: Option<&str>) -> bool {
+    value.is_some_and(|text| !text.trim().is_empty() && text.contains(BACKGROUND_ARG))
+}
+
+fn resolve_login_home(platform: &BackgroundPlatform, home_dir: &str, env: EnvLookup<'_>) -> String {
+    let trimmed = home_dir.trim();
+    if !trimmed.is_empty() {
+        return trimmed.to_string();
+    }
+    resolve_home_dir(platform, env).unwrap_or_default()
+}
+
+#[cfg(target_os = "windows")]
+fn windows_set_run_entry(value_name: &str, command: &str) -> Result<(), String> {
+    use winreg::RegKey;
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
+    let current_user = RegKey::predef(HKEY_CURRENT_USER);
+    let key = current_user
+        .open_subkey_with_flags(WINDOWS_RUN_KEY, KEY_SET_VALUE)
+        .map_err(|error| error.to_string())?;
+    key.set_value(value_name, &command)
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "windows")]
+fn windows_remove_run_entry(value_name: &str) -> Result<(), String> {
+    use winreg::RegKey;
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
+    let current_user = RegKey::predef(HKEY_CURRENT_USER);
+    let key = current_user
+        .open_subkey_with_flags(WINDOWS_RUN_KEY, KEY_SET_VALUE)
+        .map_err(|error| error.to_string())?;
+    match key.delete_value(value_name) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn windows_read_run_entry(value_name: &str) -> Option<String> {
+    use winreg::RegKey;
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_READ};
+    let current_user = RegKey::predef(HKEY_CURRENT_USER);
+    let key = current_user
+        .open_subkey_with_flags(WINDOWS_RUN_KEY, KEY_READ)
+        .ok()?;
+    key.get_value::<String, _>(value_name).ok()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn windows_set_run_entry(_value_name: &str, _command: &str) -> Result<(), String> {
+    Err("Windows start at login is unavailable on this platform".to_string())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn windows_remove_run_entry(_value_name: &str) -> Result<(), String> {
+    Err("Windows start at login is unavailable on this platform".to_string())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn windows_read_run_entry(_value_name: &str) -> Option<String> {
+    None
+}
+
+fn apply_macos_login_item(deps: &ApplyLoginItemDeps<'_>) -> LoginItemResult {
+    let home = resolve_login_home(&deps.platform, deps.home_dir, deps.env);
+    if home.is_empty() {
+        return LoginItemResult::Err {
+            code: LoginItemErrorCode::WriteFailed,
+            message: "home directory is unavailable".to_string(),
         };
+    }
+    let path = macos_launch_agent_path(&home, deps.app_id, deps.executable_name);
+    if !deps.enabled {
+        return match default_remove_autostart_file(&path) {
+            Ok(()) => LoginItemResult::Ok {
+                platform: deps.platform.clone(),
+                autostart_path: Some(path),
+            },
+            Err(message) => LoginItemResult::Err {
+                code: LoginItemErrorCode::WriteFailed,
+                message,
+            },
+        };
+    }
+    let Some(executable) = non_empty(Some(deps.executable_path)) else {
+        return LoginItemResult::Err {
+            code: LoginItemErrorCode::ExecUnavailable,
+            message: "no executable path is available for login item".to_string(),
+        };
+    };
+    let label = macos_launch_agent_label(deps.app_id, deps.executable_name);
+    let args = login_item_settings_for(true).args;
+    let content = render_macos_launch_agent_plist(&label, &executable, &args);
+    match default_write_autostart_file(&path, &content) {
+        Ok(()) => LoginItemResult::Ok {
+            platform: deps.platform.clone(),
+            autostart_path: Some(path),
+        },
+        Err(message) => LoginItemResult::Err {
+            code: LoginItemErrorCode::WriteFailed,
+            message,
+        },
+    }
+}
+
+fn apply_windows_login_item(deps: &ApplyLoginItemDeps<'_>) -> LoginItemResult {
+    let value_name = windows_run_value_name(deps.product_name, deps.executable_name);
+    let path = format!("HKCU\\{}\\{}", WINDOWS_RUN_KEY, value_name);
+    if !deps.enabled {
+        return match windows_remove_run_entry(&value_name) {
+            Ok(()) => LoginItemResult::Ok {
+                platform: deps.platform.clone(),
+                autostart_path: Some(path),
+            },
+            Err(message) => LoginItemResult::Err {
+                code: LoginItemErrorCode::WriteFailed,
+                message,
+            },
+        };
+    }
+    let Some(executable) = non_empty(Some(deps.executable_path)) else {
+        return LoginItemResult::Err {
+            code: LoginItemErrorCode::ExecUnavailable,
+            message: "no executable path is available for login item".to_string(),
+        };
+    };
+    let command = render_windows_run_command(&executable, &[BACKGROUND_ARG.to_string()]);
+    match windows_set_run_entry(&value_name, &command) {
+        Ok(()) => LoginItemResult::Ok {
+            platform: deps.platform.clone(),
+            autostart_path: Some(path),
+        },
+        Err(message) => LoginItemResult::Err {
+            code: LoginItemErrorCode::WriteFailed,
+            message,
+        },
+    }
+}
+
+pub fn login_item_enabled(deps: &LoginItemQueryDeps<'_>) -> bool {
+    let expected = resolve_background_exec_path(deps.env, deps.executable_path);
+    match deps.platform {
+        BackgroundPlatform::Macos => {
+            let home = resolve_login_home(&deps.platform, deps.home_dir, deps.env);
+            if home.is_empty() {
+                return false;
+            }
+            let path = macos_launch_agent_path(&home, deps.app_id, deps.executable_name);
+            let Ok(content) = fs::read_to_string(&path) else {
+                return false;
+            };
+            let args = login_item_settings_for(true).args;
+            match expected.as_deref() {
+                Some(executable) => macos_login_item_enabled_content(&content, executable, &args),
+                None => false,
+            }
+        }
+        BackgroundPlatform::Windows => {
+            let value_name = windows_run_value_name(deps.product_name, deps.executable_name);
+            let Some(content) = windows_read_run_entry(&value_name) else {
+                return false;
+            };
+            if !windows_run_entry_enabled_content(Some(content.as_str())) {
+                return false;
+            }
+            match expected.as_deref() {
+                Some(executable) => content.contains(executable),
+                None => false,
+            }
+        }
+        BackgroundPlatform::Linux => {
+            let home = resolve_login_home(&deps.platform, deps.home_dir, deps.env);
+            if home.is_empty() {
+                return false;
+            }
+            let path = autostart_file_path(&deps.platform, &home, deps.env, deps.executable_name);
+            let Ok(content) = fs::read_to_string(&path) else {
+                return false;
+            };
+            let Some(executable) = expected.as_deref() else {
+                return false;
+            };
+            content.contains(executable) && content.contains(BACKGROUND_ARG)
+        }
+        BackgroundPlatform::Other(_) => false,
+    }
+}
+
+pub fn apply_login_item(deps: &ApplyLoginItemDeps<'_>) -> LoginItemResult {
+    if let Some(setter) = deps.set_login_item_settings {
         if let Err(message) = setter(login_item_settings_for(deps.enabled)) {
             return LoginItemResult::Err {
                 code: LoginItemErrorCode::WriteFailed,
@@ -300,14 +588,19 @@ pub fn apply_login_item(deps: &ApplyLoginItemDeps<'_>) -> LoginItemResult {
             autostart_path: None,
         };
     }
-    if deps.platform != BackgroundPlatform::Linux {
-        return LoginItemResult::Err {
-            code: LoginItemErrorCode::UnsupportedPlatform,
-            message: format!(
-                "start at login is not supported on {}",
-                deps.platform.as_str()
-            ),
-        };
+    match deps.platform {
+        BackgroundPlatform::Macos => return apply_macos_login_item(deps),
+        BackgroundPlatform::Windows => return apply_windows_login_item(deps),
+        BackgroundPlatform::Linux => {}
+        BackgroundPlatform::Other(_) => {
+            return LoginItemResult::Err {
+                code: LoginItemErrorCode::UnsupportedPlatform,
+                message: format!(
+                    "start at login is not supported on {}",
+                    deps.platform.as_str()
+                ),
+            };
+        }
     }
     let path = autostart_file_path(
         &deps.platform,
@@ -417,11 +710,18 @@ impl BackgroundMode {
         self.present_or_reopen();
     }
 
+    pub fn handle_dock_reopen(&self) {
+        self.present_or_reopen();
+    }
+
     pub fn sync_tray(&self) {
         self.deps.sync_tray(self.tray_visible());
     }
 
     fn tray_visible(&self) -> bool {
-        self.backgrounded.load(Ordering::SeqCst) || self.deps.is_server_active()
+        crate::tray::tray_should_be_visible(
+            self.backgrounded.load(Ordering::SeqCst),
+            self.deps.is_server_active(),
+        )
     }
 }

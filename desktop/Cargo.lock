@@ -2685,6 +2685,7 @@ dependencies = [
  "aes-gcm",
  "async-trait",
  "base64 0.22.1",
+ "dirs",
  "getrandom 0.3.4",
  "keyring",
  "regex",
@@ -2695,6 +2696,7 @@ dependencies = [
  "sys-locale",
  "tokio",
  "url",
+ "winreg",
 ]
 
 [[package]]
