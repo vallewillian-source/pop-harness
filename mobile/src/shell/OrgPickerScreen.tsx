@@ -84,7 +84,7 @@ export function OrgPickerScreen() {
             ) : (
                 <Surface tone="card" rounded="card" padding="none">
                     <View>
-                        {options.map((option, index) => {
+                        {options.map((option) => {
                             const pending = pendingId === option.tenantId;
                             return (
                                 <ListRow
@@ -111,7 +111,6 @@ export function OrgPickerScreen() {
                                     }
                                     selected={option.current}
                                     disabled={busy}
-                                    showDivider={index < options.length - 1}
                                     onPress={() => {
                                         void choose(option);
                                     }}

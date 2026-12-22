@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { View, type StyleProp, type ViewStyle } from "react-native";
-import { spacing, useTheme, type Radii, type Spacing, type ThemeTokens } from "../theme";
+import { PlaneProvider, spacing, useTheme, type Radii, type Spacing, type ThemeTokens } from "../theme";
 
 export type SurfaceTone =
     | "canvas"
@@ -17,7 +17,6 @@ export type SurfaceProps = {
     tone?: SurfaceTone;
     rounded?: keyof Radii | "none";
     padding?: keyof Spacing | "none" | number;
-    bordered?: boolean;
     children?: ReactNode;
     style?: StyleProp<ViewStyle>;
     testID?: string;
@@ -51,7 +50,6 @@ export function Surface({
     tone = "panel",
     rounded = "card",
     padding = "none",
-    bordered = false,
     children,
     style,
     testID,
@@ -60,6 +58,7 @@ export function Surface({
     const { tokens, radii } = useTheme();
     const resolvedPadding =
         padding === "none" ? 0 : typeof padding === "number" ? padding : spacing[padding];
+    const plane = tone === "card" || tone === "raised" || tone === "glass" ? "card" : "background";
     return (
         <View
             testID={testID}
@@ -69,13 +68,11 @@ export function Surface({
                     backgroundColor: surfaceColor(tone, tokens),
                     borderRadius: rounded === "none" ? 0 : radii[rounded],
                     padding: resolvedPadding,
-                    borderWidth: bordered ? 1 : 0,
-                    borderColor: bordered ? tokens.popLine : undefined,
                 },
                 style,
             ]}
         >
-            {children}
+            <PlaneProvider plane={plane}>{children}</PlaneProvider>
         </View>
     );
 }

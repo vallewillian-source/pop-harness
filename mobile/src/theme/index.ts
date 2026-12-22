@@ -1,5 +1,7 @@
 export { darkTokens, lightTokens, tokensByMode } from "./tokens";
 export type { ThemeMode, ThemeTokens } from "./tokens";
+export { PlaneProvider, controlBackground, usePlane } from "./plane";
+export type { ControlState, Plane } from "./plane";
 export {
     THEME_STORAGE_KEY,
     ThemeProvider,

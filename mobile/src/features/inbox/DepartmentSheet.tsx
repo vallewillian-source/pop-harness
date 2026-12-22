@@ -112,10 +112,9 @@ export function DepartmentSheet({
                         ) : undefined
                     }
                     selected={selected === "all"}
-                    showDivider={sorted.length > 0}
                     onPress={() => select("all")}
                 />
-                {sorted.map((department, index) => {
+                {sorted.map((department) => {
                     const active = selected === department.id;
                     return (
                         <ListRow
@@ -149,7 +148,6 @@ export function DepartmentSheet({
                                 </View>
                             }
                             selected={active}
-                            showDivider={index < sorted.length - 1}
                             onPress={() => select(department.id)}
                         />
                     );

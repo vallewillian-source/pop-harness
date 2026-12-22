@@ -158,7 +158,6 @@ export function ConversationComposer({
                     tone="warn"
                     rounded="button"
                     padding="md"
-                    bordered
                     style={{ gap: spacing.xs }}
                 >
                     <View role="alert" accessibilityLiveRegion="assertive">

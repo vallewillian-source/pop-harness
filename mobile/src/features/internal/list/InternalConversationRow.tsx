@@ -21,7 +21,6 @@ export type InternalConversationRowProps = {
     pending: boolean;
     unread: number;
     departmentName?: string;
-    showDivider?: boolean;
     now: number;
     onPress: () => void;
 };
@@ -53,7 +52,6 @@ export function InternalConversationRow({
     pending,
     unread,
     departmentName,
-    showDivider = false,
     now,
     onPress,
 }: InternalConversationRowProps) {
@@ -83,7 +81,6 @@ export function InternalConversationRow({
             description={description}
             meta={stamp}
             unread={unread > 0}
-            showDivider={showDivider}
             leading={
                 <View style={{ position: "relative" }}>
                     <Avatar name={title} size={40} />

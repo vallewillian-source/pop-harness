@@ -6,9 +6,19 @@ import {
     type StyleProp,
     type ViewStyle,
 } from "react-native";
-import { radii, sizes, spacing, useTheme, type ThemeTokens } from "../theme";
+import {
+    controlBackground,
+    radii,
+    sizes,
+    spacing,
+    usePlane,
+    useTheme,
+    type Plane,
+    type ThemeMode,
+    type ThemeTokens,
+} from "../theme";
 import { AppText } from "./AppText";
-import { focusBorder } from "./focus";
+import { focusRing, useFocusRing } from "./focus";
 
 export type ButtonVariant = "primary" | "secondary" | "subtle" | "danger" | "ghost";
 export type ButtonSize = "sm" | "md";
@@ -32,12 +42,15 @@ export type ButtonProps = {
 type ButtonState = {
     pressed: boolean;
     hovered: boolean;
+    focused: boolean;
 };
 
 function stateColors(
     variant: ButtonVariant,
     tokens: ThemeTokens,
-    { pressed, hovered }: ButtonState,
+    mode: ThemeMode,
+    plane: Plane,
+    { pressed, hovered, focused }: ButtonState,
 ): { backgroundColor: string; color: string } {
     if (variant === "primary") {
         return {
@@ -70,22 +83,16 @@ function stateColors(
         };
     }
     if (variant === "ghost") {
+        const active = pressed || hovered || focused;
         return {
-            backgroundColor: pressed
-                ? tokens.popNeutralFillPressed
-                : hovered
-                  ? tokens.popSurfaceHover
-                  : "transparent",
-            color: pressed || hovered ? tokens.popTextPrimary : tokens.popTextSecondary,
+            backgroundColor: active ? controlBackground(plane, mode, "active") : "transparent",
+            color: active ? tokens.popTextPrimary : tokens.popTextSecondary,
         };
     }
+    const active = pressed || hovered || focused;
     return {
-        backgroundColor: pressed
-            ? tokens.popNeutralFillPressed
-            : hovered
-              ? tokens.popSurfaceHover
-              : tokens.popSurfaceRaised,
-        color: pressed || hovered ? tokens.popTextPrimary : tokens.popTextSecondary,
+        backgroundColor: controlBackground(plane, mode, active ? "active" : "rest"),
+        color: active ? tokens.popTextPrimary : tokens.popTextSecondary,
     };
 }
 
@@ -104,12 +111,17 @@ export function Button({
     testID,
     style,
 }: ButtonProps) {
-    const { tokens } = useTheme();
-    const [focused, setFocused] = useState(false);
+    const { tokens, mode } = useTheme();
+    const plane = usePlane();
+    const { focused, keyboardFocused, focusHandlers } = useFocusRing();
     const [hovered, setHovered] = useState(false);
     const blocked = disabled || loading;
     const label = accessibilityLabel ?? (typeof children === "string" ? children : undefined);
-    const idleColor = stateColors(variant, tokens, { pressed: false, hovered: false }).color;
+    const idleColor = stateColors(variant, tokens, mode, plane, {
+        pressed: false,
+        hovered: false,
+        focused: false,
+    }).color;
     const renderedIcon =
         icon === undefined || icon === null
             ? null
@@ -135,17 +147,19 @@ export function Button({
                     if (blocked) return;
                     onPress?.();
                 }}
-                onFocus={() => setFocused(true)}
+                onFocus={focusHandlers.onFocus}
                 onBlur={() => {
-                    setFocused(false);
+                    focusHandlers.onBlur();
                     setHovered(false);
                 }}
+                onPressIn={focusHandlers.onPointerDown}
                 onHoverIn={() => setHovered(true)}
                 onHoverOut={() => setHovered(false)}
                 style={({ pressed }) => {
-                    const colors = stateColors(variant, tokens, {
+                    const colors = stateColors(variant, tokens, mode, plane, {
                         pressed: pressed && !blocked,
                         hovered: hovered && !blocked,
+                        focused: focused && !blocked,
                     });
                     return [
                         {
@@ -162,7 +176,7 @@ export function Button({
                             transform: [{ translateY: pressed && !blocked ? 1 : 0 }],
                             width: fullWidth ? "100%" : undefined,
                         },
-                        focusBorder(focused, tokens),
+                        focusRing(keyboardFocused, tokens),
                     ];
                 }}
             >

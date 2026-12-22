@@ -1,14 +1,17 @@
 import { cloneElement, isValidElement, useId, useState, type ReactElement, type ReactNode } from "react";
 import {
+    Platform,
     TextInput,
     View,
     type StyleProp,
     type TextInputProps,
+    type TextStyle,
     type ViewStyle,
 } from "react-native";
-import { radii, spacing, useTheme } from "../theme";
+import { controlBackground, radii, spacing, usePlane, useTheme } from "../theme";
 import { IconAlertCircle } from "../icons";
 import { AppText } from "./AppText";
+import { focusRing, useFocusRing } from "./focus";
 
 export type TextFieldProps = {
     label: string;
@@ -71,23 +74,27 @@ export function TextField({
     inputTestID,
     style,
 }: TextFieldProps) {
-    const { tokens, typography, fontFamilies } = useTheme();
-    const [focused, setFocused] = useState(false);
+    const { tokens, typography, fontFamilies, mode } = useTheme();
+    const plane = usePlane();
+    const { focused, keyboardFocused, focusHandlers } = useFocusRing();
     const generatedId = useId();
     const labelId = `${generatedId}-label`;
     const invalid = error !== undefined && error !== "";
-    const borderColor = focused
-        ? tokens.pophAccentInk
-        : invalid
-          ? tokens.popDanger
-          : "transparent";
+    const background = invalid
+        ? tokens.popDangerSoft
+        : controlBackground(plane, mode, focused ? "active" : "rest");
+    const labelColor = focused ? tokens.pophAccentInk : tokens.popTextSecondary;
     const inputId = inputTestID ?? (testID === undefined ? undefined : `${testID}-input`);
+    const webCaretStyle =
+        Platform.OS === "web"
+            ? ({ caretColor: tokens.pophAccentInk } as unknown as TextStyle)
+            : null;
     const renderedLeftIcon =
         leftIcon === undefined
             ? null
             : isValidElement(leftIcon)
               ? cloneElement(leftIcon as ReactElement<{ color?: string }>, {
-                    color: tokens.popTextMuted,
+                    color: tokens.pophTextMutedStrong,
                 })
               : leftIcon;
 
@@ -97,7 +104,7 @@ export function TextField({
                 <AppText
                     nativeID={labelId}
                     variant="bodySm"
-                    style={{ fontFamily: fontFamilies.sansSemibold, color: tokens.popTextSecondary }}
+                    style={{ fontFamily: fontFamilies.sansSemibold, color: labelColor }}
                 >
                     {label}
                 </AppText>
@@ -109,19 +116,21 @@ export function TextField({
             </View>
             <View
                 testID={testID === undefined ? undefined : `${testID}-box`}
-                style={{
-                    minHeight: multiline ? 88 : 44,
-                    flexDirection: "row",
-                    alignItems: multiline ? "flex-start" : "center",
-                    gap: 8,
-                    paddingHorizontal: 12,
-                    paddingVertical: multiline ? 10 : 0,
-                    borderRadius: radii.button,
-                    borderWidth: 2,
-                    borderColor,
-                    backgroundColor: tokens.popSurfaceGlass,
-                    opacity: disabled ? 0.4 : 1,
-                }}
+                onTouchStart={focusHandlers.onPointerDown}
+                style={[
+                    {
+                        minHeight: multiline ? 88 : 44,
+                        flexDirection: "row",
+                        alignItems: multiline ? "flex-start" : "center",
+                        gap: 8,
+                        paddingHorizontal: 12,
+                        paddingVertical: multiline ? 10 : 0,
+                        borderRadius: radii.button,
+                        backgroundColor: background,
+                        opacity: disabled ? 0.4 : 1,
+                    },
+                    focusRing(keyboardFocused, tokens),
+                ]}
             >
                 {renderedLeftIcon}
                 <TextInput
@@ -135,7 +144,9 @@ export function TextField({
                     value={value}
                     onChangeText={onChangeText}
                     placeholder={placeholder}
-                    placeholderTextColor={tokens.popTextMuted}
+                    placeholderTextColor={tokens.pophTextMutedStrong}
+                    selectionColor={tokens.pophAccentInk}
+                    cursorColor={tokens.pophAccentInk}
                     secureTextEntry={secureTextEntry}
                     keyboardType={keyboardType}
                     autoCapitalize={autoCapitalize}
@@ -143,12 +154,13 @@ export function TextField({
                     textContentType={textContentType}
                     returnKeyType={returnKeyType}
                     onSubmitEditing={onSubmitEditing}
+                    onPressIn={focusHandlers.onPointerDown}
                     onFocus={() => {
-                        setFocused(true);
+                        focusHandlers.onFocus();
                         onFocus?.();
                     }}
                     onBlur={() => {
-                        setFocused(false);
+                        focusHandlers.onBlur();
                         onBlur?.();
                     }}
                     multiline={multiline}
@@ -164,7 +176,11 @@ export function TextField({
                             paddingHorizontal: 0,
                             color: tokens.popTextPrimary,
                             textAlignVertical: multiline ? "top" : "center",
+                            outlineWidth: 0,
+                            outlineStyle: "solid",
+                            outlineColor: "transparent",
                         },
+                        webCaretStyle,
                     ]}
                 />
                 {rightSlot}

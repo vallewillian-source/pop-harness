@@ -7,7 +7,9 @@ import { spacing } from "../theme";
 import { AppText } from "./AppText";
 import { Button } from "./Button";
 import { Sheet, type SheetProps } from "./Sheet";
+import { TextField } from "./TextField";
 import { installKeyboardMock } from "./testMocks";
+import { flattenedStyle, outlineWidth, positiveBorderWidths } from "./testStyles";
 import { renderWithTheme } from "./testUtils";
 
 const originalOS = Platform.OS;
@@ -77,6 +79,29 @@ describe("Sheet", () => {
         expect(screen.getByText("Narrow the conversation list")).toBeTruthy();
         expect(screen.getByText("Body")).toBeTruthy();
         expect(screen.getByText("Apply")).toBeTruthy();
+    });
+
+    it("renders its surface and controls without borders on the card plane", async () => {
+        await renderWithTheme(
+            <Sheet
+                visible
+                onClose={jest.fn()}
+                title="Filters"
+                testID="sheet"
+                footer={<Button testID="apply" variant="subtle">Apply</Button>}
+            >
+                <TextField testID="query" label="Query" value="" onChangeText={jest.fn()} />
+            </Sheet>,
+        );
+        const dialog = screen.getByTestId("sheet");
+        expect(positiveBorderWidths(dialog.props.style)).toEqual([]);
+        expect(outlineWidth(dialog.props.style)).toBe(0);
+        const field = screen.getByTestId("query-box");
+        expect(flattenedStyle(field.props.style).backgroundColor).toBe("#2a2f34");
+        expect(positiveBorderWidths(field.props.style)).toEqual([]);
+        const apply = screen.getByTestId("apply");
+        expect(flattenedStyle(apply.props.style).backgroundColor).toBe("#2a2f34");
+        expect(positiveBorderWidths(apply.props.style)).toEqual([]);
     });
 
     it("closes from the close button with its accessible label", async () => {
