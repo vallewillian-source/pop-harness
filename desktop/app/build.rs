@@ -22,6 +22,7 @@ const COMMANDS: &[&str] = &[
     "console_host_is_supported",
     "console_host_notify",
     "console_host_local_session",
+    "console_host_page_ready",
     "smoke_notify_click",
     "smoke_menu_event",
     "smoke_menu_state",

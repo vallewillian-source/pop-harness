@@ -91,6 +91,18 @@ fn local_session_payload(
 }
 
 #[tauri::command]
+pub async fn console_host_page_ready(
+    webview: tauri::Webview,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    if !is_trusted_server_sender(&webview, &state) {
+        return Err(untrusted_sender_error());
+    }
+    state.shared.note_remote_page_ready();
+    Ok(true)
+}
+
+#[tauri::command]
 pub async fn console_host_local_session(
     webview: tauri::Webview,
     state: State<'_, AppState>,

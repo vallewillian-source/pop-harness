@@ -5,10 +5,24 @@ import { fileURLToPath } from "node:url";
 
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const desktopRoot = path.resolve(webRoot, "..");
+const originsPath = path.join(desktopRoot, "local-origins.json");
 const entryPoint = path.join(webRoot, "src", "init.ts");
 const outfile = path.join(desktopRoot, "app", "gen", "bridge-init.js");
 
-async function bundleToText() {
+async function loadOrigins() {
+    const origins = JSON.parse(await readFile(originsPath, "utf8"));
+    for (const key of ["tauri", "windows"]) {
+        if (typeof origins[key] !== "string" || origins[key].length === 0) {
+            throw new Error(`local-origins.json is missing ${key}`);
+        }
+    }
+    if (origins.tauri === origins.windows) {
+        throw new Error("local-origins.json must list distinct local origins");
+    }
+    return origins;
+}
+
+async function bundleToText(origins) {
     const result = await build({
         entryPoints: [entryPoint],
         bundle: true,
@@ -22,15 +36,22 @@ async function bundleToText() {
     if (output === undefined) {
         throw new Error("esbuild produced no output for the bridge init script");
     }
-    return output.text
+    const text = output.text
         .split("\n")
         .filter((line) => !/^ {2}\/\/ \S+$/.test(line))
         .join("\n");
+    for (const key of ["tauri", "windows"]) {
+        if (!text.includes(JSON.stringify(origins[key]))) {
+            throw new Error(`bridge bundle is missing the ${key} local origin`);
+        }
+    }
+    return text;
 }
 
 async function main() {
     const check = process.argv.includes("--check");
-    const text = await bundleToText();
+    const origins = await loadOrigins();
+    const text = await bundleToText(origins);
     if (check) {
         let committed;
         try {

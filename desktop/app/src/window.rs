@@ -1,27 +1,57 @@
 use crate::shell_glue::Shared;
+#[cfg(not(target_os = "linux"))]
+use crate::shell_glue::render_bridge_script;
 use crate::window_state;
 use poph_desktop_tauri_core::geometry::{WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH};
+#[cfg(not(target_os = "linux"))]
+use poph_desktop_tauri_core::guards::origin_for_current_url;
 use poph_desktop_tauri_core::guards::{
     LOCAL_CONTENTS_POLICY, NavigationDecision, REMOTE_CONTENTS_POLICY, WindowOpenDecision,
-    decide_navigation, decide_window_open,
+    decide_navigation, decide_permission, decide_window_open,
 };
 use poph_desktop_tauri_core::product::ProductProfile;
 use poph_desktop_tauri_core::settings::Settings;
+#[cfg(not(target_os = "linux"))]
+use poph_desktop_tauri_core::settings::{SettingsStore, empty_settings};
 use poph_desktop_tauri_core::shell::ShellController;
 use std::path::PathBuf;
 use std::sync::Arc;
+#[cfg(not(target_os = "linux"))]
+use std::sync::Mutex;
 use tauri::webview::{NewWindowFeatures, NewWindowResponse};
+#[cfg(not(target_os = "linux"))]
+use tauri::webview::{PageLoadEvent, PermissionResponse};
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
 
+#[cfg(target_os = "macos")]
+fn profile_user_agent(profile: &ProductProfile) -> Option<String> {
+    Some(poph_desktop_tauri_core::user_agent::macos_user_agent(
+        env!("CARGO_PKG_VERSION"),
+        &profile.id,
+    ))
+}
+
+#[cfg(target_os = "windows")]
+fn profile_user_agent(profile: &ProductProfile) -> Option<String> {
+    let version = tauri::webview_version().ok()?;
+    poph_desktop_tauri_core::user_agent::windows_user_agent(
+        &version,
+        env!("CARGO_PKG_VERSION"),
+        &profile.id,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn create_main_window(
-    app: &tauri::App,
+    app: &AppHandle,
     shared: &Arc<Shared>,
     settings: &Settings,
     webview_data_dir: Option<PathBuf>,
     dev_url: Option<Url>,
-    product_name: String,
+    profile: &ProductProfile,
+    initialization_script: Option<&str>,
 ) -> tauri::Result<WebviewWindow> {
-    let (bounds, _saved_maximized) = window_state::initial_geometry_for_app(app.handle(), settings);
+    let (bounds, _saved_maximized) = window_state::initial_geometry_for_app(app, settings);
     let initial_url = match dev_url {
         Some(url) => WebviewUrl::External(url),
         None => WebviewUrl::App(PathBuf::from("connect.html")),
@@ -30,7 +60,7 @@ pub fn create_main_window(
     let new_window_shared = shared.clone();
     let app_handle = shared.app_handle().clone();
     let mut builder = WebviewWindowBuilder::new(app, &shared.window_label, initial_url)
-        .title(product_name)
+        .title(profile.product_name.clone())
         .position(bounds.x, bounds.y)
         .inner_size(bounds.width, bounds.height)
         .min_inner_size(WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT)
@@ -42,10 +72,95 @@ pub fn create_main_window(
             crate::title::handle_title_changed(window, title);
         })
         .on_download(crate::downloads::handle_download);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let permission_shared = shared.clone();
+        builder = builder.on_permission_request(move |webview, kind| {
+            let url = webview
+                .url()
+                .map(|value| value.to_string())
+                .unwrap_or_default();
+            let context = permission_shared.guard_context();
+            let permission = kind.to_string();
+            if decide_permission(&permission, &url, &context) {
+                PermissionResponse::Allow
+            } else {
+                PermissionResponse::Deny
+            }
+        });
+        if let Some(agent) = profile_user_agent(profile) {
+            builder = builder.user_agent(&agent);
+        }
+        let page_shared = shared.clone();
+        builder = builder.on_page_load(move |_window, payload| {
+            if matches!(payload.event(), PageLoadEvent::Finished) {
+                let finished_origin = origin_for_current_url(payload.url().as_str());
+                if finished_origin.is_some()
+                    && finished_origin == page_shared.guard_context().server_origin
+                {
+                    page_shared.note_remote_page_finished();
+                }
+            }
+        });
+    }
     if let Some(directory) = webview_data_dir {
         builder = builder.data_directory(directory);
     }
+    if let Some(script) = initialization_script {
+        builder = builder.initialization_script(script.to_string());
+    }
     builder.build()
+}
+
+#[cfg(not(target_os = "linux"))]
+#[allow(clippy::too_many_arguments)]
+pub fn rebuild_main_window(
+    app_handle: &AppHandle,
+    shared: &Arc<Shared>,
+    shell: &Arc<ShellController>,
+    profile: &ProductProfile,
+    settings: &Arc<Mutex<SettingsStore>>,
+    webview_data_dir: Option<PathBuf>,
+    dev_url: Option<Url>,
+    bridge_origin: Option<&str>,
+) -> Option<WebviewWindow> {
+    let current_settings = settings
+        .lock()
+        .ok()
+        .map(|mut store| store.load())
+        .unwrap_or_else(empty_settings);
+    let was_visible = shared
+        .main_window()
+        .and_then(|window| window.is_visible().ok())
+        .unwrap_or(true);
+    shared.set_rebuilding_window(true);
+    if let Some(window) = shared.main_window() {
+        let _ = window.destroy();
+    }
+    for _ in 0..200 {
+        if shared.main_window().is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let script = render_bridge_script(bridge_origin);
+    let created = create_main_window(
+        app_handle,
+        shared,
+        &current_settings,
+        webview_data_dir,
+        dev_url,
+        profile,
+        Some(&script),
+    );
+    shared.set_rebuilding_window(false);
+    let window = created.ok()?;
+    window_state::attach(&window, settings.clone());
+    if !was_visible {
+        let _ = window.hide();
+    }
+    initialize_webview(&window, shared, shell, profile);
+    Some(window)
 }
 
 pub fn navigation_allowed(shared: &Arc<Shared>, url: &Url) -> bool {
@@ -117,7 +232,6 @@ pub fn initialize_webview(
     let shared_webview = shared.clone();
     let shell_webview = shell.clone();
     let _ = window.with_webview(move |platform| {
-        use poph_desktop_tauri_core::guards::decide_permission;
         use webkit2gtk::{PermissionRequestExt, SettingsExt, WebViewExt};
 
         let webview = platform.inner();

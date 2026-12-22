@@ -1,7 +1,10 @@
 use poph_desktop_tauri_core::guards::{
-    ALLOWED_PERMISSIONS, GuardContext, NavigationPolicy, blob_origin, decide_navigation,
-    decide_permission, decide_window_open, is_allowed_external_url, is_offline_failure_trigger,
-    origin_for_current_url,
+    ALLOWED_PERMISSIONS, APP_ORIGIN_GLOBAL, BridgeScriptConfig, GuardContext,
+    LOCAL_CONTENTS_POLICY, NavigationPolicy, REMOTE_CONTENTS_POLICY, REPORT_PAGE_READY_GLOBAL,
+    SERVER_ORIGIN_GLOBAL, blob_origin, bridge_script_update_needed, decide_navigation,
+    decide_permission, decide_window_open, is_allowed_external_url, is_app_origin_url,
+    is_local_app_origin, is_offline_failure_trigger, local_app_origin, origin_for_current_url,
+    render_bridge_init_script, tauri_local_origin, windows_local_origin,
 };
 
 fn http_context() -> GuardContext {
@@ -788,7 +791,143 @@ fn origin_for_current_url_handles_http_and_app_origins() {
         origin_for_current_url("tauri://localhost/connect.html"),
         Some("tauri://localhost".to_string())
     );
+    assert_eq!(
+        origin_for_current_url("http://tauri.localhost/connect.html"),
+        Some("http://tauri.localhost".to_string())
+    );
     assert_eq!(origin_for_current_url(""), None);
     assert_eq!(origin_for_current_url("not a url"), None);
     assert_eq!(origin_for_current_url("app://user:pass@local/x"), None);
+}
+
+fn local_origin_context(app_origin: &str) -> GuardContext {
+    GuardContext::new(Some("http://127.0.0.1:43123".to_string()), None, app_origin)
+}
+
+#[test]
+fn local_app_origin_comes_from_one_shared_source_per_platform() {
+    assert_eq!(tauri_local_origin(), "tauri://localhost");
+    assert_eq!(windows_local_origin(), "http://tauri.localhost");
+    if cfg!(target_os = "windows") {
+        assert_eq!(local_app_origin(), windows_local_origin());
+    } else {
+        assert_eq!(local_app_origin(), tauri_local_origin());
+    }
+    assert!(is_local_app_origin("tauri://localhost"));
+    assert!(is_local_app_origin("http://tauri.localhost"));
+    for lookalike in [
+        "tauri://localhost.evil.test",
+        "http://tauri.localhost.evil.test",
+        "https://tauri.localhost",
+        "http://localhost",
+        "https://tauri.localhost:443",
+        "tauri://localhost:8080",
+        "http://evil.tauri.localhost",
+    ] {
+        assert!(!is_local_app_origin(lookalike), "{lookalike}");
+    }
+}
+
+#[test]
+fn navigation_accepts_both_local_origins_in_local_policy_only() {
+    for origin in [tauri_local_origin(), windows_local_origin()] {
+        let context = local_origin_context(origin);
+        let page = format!("{origin}/connect.html");
+        assert_eq!(
+            decide_navigation(&page, true, &context, LOCAL_CONTENTS_POLICY).action(),
+            "allow",
+            "{origin}"
+        );
+        assert_eq!(
+            decide_navigation(&page, true, &context, REMOTE_CONTENTS_POLICY).action(),
+            "deny",
+            "{origin}"
+        );
+        assert!(is_app_origin_url(&page, origin), "{origin}");
+    }
+}
+
+#[test]
+fn navigation_rejects_lookalike_local_origins() {
+    let tauri_context = local_origin_context(tauri_local_origin());
+    for url in [
+        "tauri://localhost.evil.test/connect.html",
+        "tauri://localhost:8080/connect.html",
+        "tauri://user:pass@localhost/connect.html",
+        "http://tauri.localhost/connect.html",
+        "https://tauri.localhost/connect.html",
+    ] {
+        let decision = decide_navigation(url, true, &tauri_context, LOCAL_CONTENTS_POLICY);
+        assert_ne!(decision.action(), "allow", "{url}");
+        assert!(!is_app_origin_url(url, tauri_local_origin()), "{url}");
+    }
+    let windows_context = local_origin_context(windows_local_origin());
+    for url in [
+        "http://tauri.localhost.evil.test/connect.html",
+        "https://tauri.localhost/connect.html",
+        "http://tauri.localhost:43124/connect.html",
+        "http://user:pass@tauri.localhost/connect.html",
+        "http://evil.tauri.localhost/connect.html",
+        "http://tauri.localhost@evil.test/connect.html",
+        "tauri://localhost/connect.html",
+    ] {
+        let decision = decide_navigation(url, true, &windows_context, LOCAL_CONTENTS_POLICY);
+        assert_ne!(decision.action(), "allow", "{url}");
+        assert!(!is_app_origin_url(url, windows_local_origin()), "{url}");
+    }
+}
+
+#[test]
+fn bridge_script_renders_app_origin_server_origin_and_ready_flag() {
+    let config = BridgeScriptConfig {
+        app_origin: windows_local_origin().to_string(),
+        server_origin: Some("http://127.0.0.1:7480".to_string()),
+        report_page_ready: true,
+    };
+    let script = render_bridge_init_script(&config, "BUNDLE_SOURCE");
+    assert_eq!(
+        script,
+        "window.__POPH_APP_ORIGIN__=\"http://tauri.localhost\";\nwindow.__POPH_SERVER_ORIGIN__=\"http://127.0.0.1:7480\";\nwindow.__POPH_REPORT_PAGE_READY__=true;\nBUNDLE_SOURCE"
+    );
+    assert_eq!(APP_ORIGIN_GLOBAL, "__POPH_APP_ORIGIN__");
+    assert_eq!(SERVER_ORIGIN_GLOBAL, "__POPH_SERVER_ORIGIN__");
+    assert_eq!(REPORT_PAGE_READY_GLOBAL, "__POPH_REPORT_PAGE_READY__");
+    let linux_script = render_bridge_init_script(
+        &BridgeScriptConfig {
+            app_origin: tauri_local_origin().to_string(),
+            server_origin: None,
+            report_page_ready: false,
+        },
+        "BUNDLE_SOURCE",
+    );
+    assert_eq!(
+        linux_script,
+        "window.__POPH_APP_ORIGIN__=\"tauri://localhost\";\nwindow.__POPH_SERVER_ORIGIN__=null;\nwindow.__POPH_REPORT_PAGE_READY__=false;\nBUNDLE_SOURCE"
+    );
+}
+
+#[test]
+fn bridge_script_is_reinstalled_only_when_the_server_origin_changes() {
+    assert!(bridge_script_update_needed(None, None));
+    assert!(bridge_script_update_needed(
+        None,
+        Some("http://127.0.0.1:7480")
+    ));
+    assert!(!bridge_script_update_needed(Some(None), None));
+    assert!(bridge_script_update_needed(
+        Some(None),
+        Some("http://127.0.0.1:7480")
+    ));
+    assert!(!bridge_script_update_needed(
+        Some(Some("http://127.0.0.1:7480")),
+        Some("http://127.0.0.1:7480")
+    ));
+    assert!(bridge_script_update_needed(
+        Some(Some("http://127.0.0.1:7480")),
+        Some("http://127.0.0.1:7481")
+    ));
+    assert!(bridge_script_update_needed(
+        Some(Some("http://127.0.0.1:7480")),
+        None
+    ));
 }
