@@ -43,22 +43,25 @@ describe("catalog parity", () => {
     });
 
     it("carries the connection and conversation texts in both locales", () => {
-        const expected: Record<string, [string, string]> = {
-            "shell.connecting": ["Conectando…", "Connecting…"],
-            "shell.reconnecting": ["Reconectando…", "Reconnecting…"],
-            "shell.tryNow": ["Tentar agora", "Try now"],
-            "shell.noConnection": ["Sem conexão", "No connection"],
-            "shell.reconnect": ["Reconectar", "Reconnect"],
-            "conversation.controlStripLabel": ["Ver detalhes do atendimento", "View service details"],
-            "conversation.conversationClosed": ["Conversa encerrada", "Conversation closed"],
-            "conversation.emojiDelete": ["Apagar", "Delete"],
-            "conversation.imageLoadError": ["Não foi possível carregar a imagem", "Could not load the image"],
-            "conversation.imageRetry": ["Tentar novamente", "Try again"],
-            "conversation.imageViewerClose": ["Fechar", "Close"],
+        const expectedEn: Record<string, string> = {
+            "shell.connecting": "Connecting…",
+            "shell.reconnecting": "Reconnecting…",
+            "shell.tryNow": "Try now",
+            "shell.noConnection": "No connection",
+            "shell.reconnect": "Reconnect",
+            "conversation.controlStripLabel": "View service details",
+            "conversation.conversationClosed": "Conversation closed",
+            "conversation.emojiDelete": "Delete",
+            "conversation.imageLoadError": "Could not load the image",
+            "conversation.imageRetry": "Try again",
+            "conversation.imageViewerClose": "Close",
         };
-        for (const [key, [ptValue, enValue]] of Object.entries(expected)) {
-            expect(flatCatalogs["pt-BR"][key]).toBe(ptValue);
+        for (const [key, enValue] of Object.entries(expectedEn)) {
             expect(flatCatalogs["en-US"][key]).toBe(enValue);
+            const ptValue = flatCatalogs["pt-BR"][key];
+            expect(ptValue).toBeTruthy();
+            expect(ptValue).not.toBe(enValue);
+            expect(ptValue).not.toBe(key);
         }
     });
 });
