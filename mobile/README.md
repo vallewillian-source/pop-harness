@@ -226,11 +226,11 @@ there instead of the run output directory.
 ### Conversation refinements
 
 Conversation routes (`/orgs/:org/inbox/:id`, `/orgs/:org/internal/line/:id`,
-their `details` routes, team threads `/orgs/:org/internal/:id` and POP Bot
-threads `/orgs/:org/bot/:threadId`) are full-screen: `OrgShell` hides the
+their `details` routes, team threads `/orgs/:org/internal/:id` and bot
+assistant threads `/orgs/:org/bot/:threadId`) are full-screen: `OrgShell` hides the
 main header and the bottom tab bar there (`isConversationPath` in
 `src/shell/routes.ts`), and the conversation header touches the status-bar
-inset instead. Inbox, Interno, new conversation, POP Bot history and Account
+inset instead. Inbox, Interno, new conversation, bot assistant history and Account
 keep the main header and tab bar. Screens inside the shell receive the
 remaining insets from `OrgShell`; on conversation routes the screen owns the
 bottom inset.
@@ -254,11 +254,11 @@ the accessible name stays the field label, so assistive technology still
 announces it.
 
 **Message bar.** `src/features/messaging/MessageBar.tsx` is the shared
-composer for customer, personal, team and POP Bot conversations. At rest it
+composer for customer, personal, team and bot assistant conversations. At rest it
 is 56 dp tall (44 dp emoji button, field and send button); on focus a
 context line appears and the field grows with the text up to six lines
 before scrolling inside. Send carries a full accessible name ("Send",
-"Send and take over", "Send and reopen", or "Stop" on POP Bot while it
+"Send and take over", "Send and reopen", or "Stop" on the bot assistant while it
 answers). Enter breaks the line except on the team screen with a physical
 keyboard, where Enter sends. Read-only states render a one-line notice
 instead of a field. `ConversationComposer`, the internal composer and the
