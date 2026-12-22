@@ -108,7 +108,6 @@ export function InternalParticipantsSheet() {
                     tone="danger"
                     rounded="card"
                     padding="lg"
-                    bordered
                     style={{ gap: spacing.md }}
                 >
                     <AppText variant="titleMd" tone="primary">
@@ -155,7 +154,6 @@ export function InternalParticipantsSheet() {
                     tone="danger"
                     rounded="card"
                     padding="lg"
-                    bordered
                     style={{ gap: spacing.md }}
                 >
                     <AppText variant="titleMd" tone="primary">
@@ -238,7 +236,7 @@ export function InternalParticipantsSheet() {
                                             padding="none"
                                             style={{ overflow: "hidden" }}
                                         >
-                                            {memberGroup.actors.map((actorId, index) => {
+                                            {memberGroup.actors.map((actorId) => {
                                                 const label = actorLabel(actorId, inbox.names);
                                                 return (
                                                     <ListRow
@@ -246,10 +244,6 @@ export function InternalParticipantsSheet() {
                                                         testID={`internal-participant-candidate-${actorId}`}
                                                         title={label}
                                                         leading={<Avatar name={label} size={30} />}
-                                                        showDivider={
-                                                            index <
-                                                            memberGroup.actors.length - 1
-                                                        }
                                                         trailing={
                                                             <Button
                                                                 testID={`internal-participant-add-${actorId}`}
@@ -295,7 +289,7 @@ export function InternalParticipantsSheet() {
                             padding="none"
                             style={{ overflow: "hidden" }}
                         >
-                            {conversation.participants.map((participant, index) => {
+                            {conversation.participants.map((participant) => {
                                 const label = participantLabel(participant, inbox.names);
                                 const self = participant.actor_id === inbox.selfId;
                                 const removable = canRemove && !self;
@@ -309,9 +303,6 @@ export function InternalParticipantsSheet() {
                                             description === "" ? undefined : description
                                         }
                                         leading={<Avatar name={label} size={34} />}
-                                        showDivider={
-                                            index < conversation.participants.length - 1
-                                        }
                                         trailing={
                                             self ? (
                                                 <Tag

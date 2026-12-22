@@ -220,7 +220,7 @@ export function InternalListScreen() {
                 padding="none"
                 style={{ overflow: "hidden" }}
             >
-                {visible.map((conversation, index) => (
+                {visible.map((conversation) => (
                     <InternalConversationRow
                         key={conversation.id}
                         conversation={conversation}
@@ -230,7 +230,6 @@ export function InternalListScreen() {
                         pending={inbox.pending[conversation.id] === true}
                         unread={inbox.unread[conversation.id] ?? 0}
                         departmentName={departmentNameOf(conversation, inbox)}
-                        showDivider={index < visible.length - 1}
                         now={now}
                         onPress={() => inbox.openConversation(conversation.id)}
                     />
@@ -258,7 +257,6 @@ export function InternalListScreen() {
                     tone="warn"
                     rounded="control"
                     padding="lg"
-                    bordered
                     style={{
                         flexDirection: "row",
                         alignItems: "center",

@@ -1,6 +1,7 @@
 import "./testMocks";
 import { fireEvent, screen } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
+import { flattenedStyle, outlineWidth, positiveBorderWidths } from "./testStyles";
 import { renderWithTheme } from "./testUtils";
 import { UnderlineTabs } from "./UnderlineTabs";
 
@@ -45,6 +46,24 @@ describe("UnderlineTabs", () => {
         expect(disabled.props.accessibilityState).toEqual({ selected: false, disabled: true });
         await fireEvent.press(disabled);
         expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("uses the 2px outline only on keyboard focus and never adds a control border", async () => {
+        await renderWithTheme(
+            <UnderlineTabs testID="tabs" tabs={tabs} value="queue" onChange={jest.fn()} label="Scopes" />,
+        );
+        const tab = screen.getByTestId("tab-mine");
+        expect(positiveBorderWidths(tab.props.style)).toEqual([]);
+        expect(outlineWidth(tab.props.style)).toBe(0);
+        await fireEvent(tab, "focus");
+        expect(flattenedStyle(tab.props.style).outlineWidth).toBe(2);
+        expect(flattenedStyle(tab.props.style).outlineColor).toBe("#f5a623");
+        expect(positiveBorderWidths(tab.props.style)).toEqual([]);
+        await fireEvent(tab, "blur");
+        expect(outlineWidth(tab.props.style)).toBe(0);
+        await fireEvent(tab, "pressIn");
+        await fireEvent(tab, "focus");
+        expect(outlineWidth(tab.props.style)).toBe(0);
     });
 
     it("draws the amber underline only on the active tab", async () => {

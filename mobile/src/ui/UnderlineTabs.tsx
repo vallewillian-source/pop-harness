@@ -1,8 +1,7 @@
-import { useState } from "react";
 import { Pressable, View, type StyleProp, type ViewStyle } from "react-native";
 import { sizes, spacing, useTheme } from "../theme";
 import { AppText } from "./AppText";
-import { focusBorder } from "./focus";
+import { focusRing, useFocusRing } from "./focus";
 
 export type UnderlineTab = {
     id: string;
@@ -29,7 +28,7 @@ function UnderlineTabButton({
     onSelect: (id: string) => void;
 }) {
     const { tokens } = useTheme();
-    const [focused, setFocused] = useState(false);
+    const { keyboardFocused, focusHandlers } = useFocusRing();
     const disabled = tab.disabled === true;
     return (
         <Pressable
@@ -42,8 +41,9 @@ function UnderlineTabButton({
                 if (disabled || active) return;
                 onSelect(tab.id);
             }}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
+            onFocus={focusHandlers.onFocus}
+            onBlur={focusHandlers.onBlur}
+            onPressIn={focusHandlers.onPointerDown}
             style={[
                 {
                     minHeight: sizes.minTapTarget,
@@ -51,7 +51,7 @@ function UnderlineTabButton({
                     borderRadius: 2,
                     opacity: disabled ? 0.4 : 1,
                 },
-                focusBorder(focused, tokens),
+                focusRing(keyboardFocused, tokens),
             ]}
         >
             <View

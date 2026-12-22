@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Pressable, View, type StyleProp, type ViewStyle } from "react-native";
-import { radii, sizes, spacing, useTheme, type Spacing } from "../theme";
-import { focusBorder } from "./focus";
+import { PlaneProvider, radii, sizes, spacing, useTheme, type Spacing } from "../theme";
+import { focusRing, useFocusRing } from "./focus";
 
 export type CardProps = {
     children?: ReactNode;
@@ -25,7 +25,7 @@ export function Card({
     style,
 }: CardProps) {
     const { tokens } = useTheme();
-    const [focused, setFocused] = useState(false);
+    const { keyboardFocused, focusHandlers } = useFocusRing();
     const [hovered, setHovered] = useState(false);
     const resolvedPadding = typeof padding === "number" ? padding : spacing[padding];
     const base = {
@@ -34,11 +34,12 @@ export function Card({
         minHeight: sizes.minTapTarget,
         padding: resolvedPadding,
     };
+    const content = <PlaneProvider plane="card">{children}</PlaneProvider>;
 
     if (onPress === undefined) {
         return (
             <View testID={testID} accessibilityLabel={accessibilityLabel} style={[base, style]}>
-                {children}
+                {content}
             </View>
         );
     }
@@ -55,11 +56,12 @@ export function Card({
                 if (disabled) return;
                 onPress();
             }}
-            onFocus={() => setFocused(true)}
+            onFocus={focusHandlers.onFocus}
             onBlur={() => {
-                setFocused(false);
+                focusHandlers.onBlur();
                 setHovered(false);
             }}
+            onPressIn={focusHandlers.onPointerDown}
             onHoverIn={() => setHovered(true)}
             onHoverOut={() => setHovered(false)}
             style={({ pressed }) => [
@@ -73,11 +75,11 @@ export function Card({
                               : tokens.popSurfaceCard,
                     opacity: disabled ? 0.4 : 1,
                 },
-                focusBorder(focused, tokens),
+                focusRing(keyboardFocused, tokens),
                 style,
             ]}
         >
-            {children}
+            {content}
         </Pressable>
     );
 }

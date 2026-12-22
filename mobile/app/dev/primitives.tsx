@@ -24,6 +24,7 @@ import {
     ListRow,
     PasswordField,
     Screen,
+    SelectionMark,
     Sheet,
     Skeleton,
     Surface,
@@ -241,6 +242,15 @@ function PrimitivesGallery() {
                 </Stack>
             </Section>
 
+            <Section title="SelectionMark">
+                <Row>
+                    <SelectionMark testID="selection-unchecked" checked={false} />
+                    <SelectionMark testID="selection-checked" checked />
+                    <SelectionMark testID="selection-round-unchecked" checked={false} shape="round" />
+                    <SelectionMark testID="selection-round-checked" checked shape="round" />
+                </Row>
+            </Section>
+
             <Section title="Avatar and DepartmentSeal">
                 <Row>
                     <Avatar name="Maria Silva" size={32} />
@@ -273,19 +283,85 @@ function PrimitivesGallery() {
                             ["danger", "Danger"],
                         ] as const
                     ).map(([tone, label]) => (
-                        <Surface
-                            key={tone}
-                            tone={tone}
-                            rounded="control"
-                            padding="md"
-                            bordered={tone === "panel" || tone === "raised"}
-                        >
+                        <Surface key={tone} tone={tone} rounded="control" padding="md">
                             <AppText variant="labelCaps" tone="secondary">
                                 {label}
                             </AppText>
                         </Surface>
                     ))}
                 </Row>
+            </Section>
+
+            <Section title="Plane controls">
+                <Stack>
+                    <View testID="plane-background" style={{ gap: spacing.lg, padding: spacing.md }}>
+                        <TextField
+                            testID="plane-background-field"
+                            label="Field on background"
+                            value="Background plane"
+                            onChangeText={() => undefined}
+                        />
+                        <Row>
+                            <Button testID="plane-background-button" variant="subtle">
+                                Subtle on background
+                            </Button>
+                            <IconButton
+                                testID="plane-background-icon"
+                                label="Search on background"
+                                variant="subtle"
+                                onPress={() => undefined}
+                            >
+                                <IconSearch size={18} />
+                            </IconButton>
+                        </Row>
+                    </View>
+                    <Surface testID="plane-panel" tone="panel" rounded="card" padding="md">
+                        <Stack>
+                            <TextField
+                                testID="plane-panel-field"
+                                label="Field on panel"
+                                value="Panel plane"
+                                onChangeText={() => undefined}
+                            />
+                            <Row>
+                                <Button testID="plane-panel-button" variant="subtle">
+                                    Subtle on panel
+                                </Button>
+                                <IconButton
+                                    testID="plane-panel-icon"
+                                    label="Search on panel"
+                                    variant="subtle"
+                                    onPress={() => undefined}
+                                >
+                                    <IconSearch size={18} />
+                                </IconButton>
+                            </Row>
+                        </Stack>
+                    </Surface>
+                    <Card testID="plane-card" padding="md">
+                        <Stack>
+                            <TextField
+                                testID="plane-card-field"
+                                label="Field on card"
+                                value="Card plane"
+                                onChangeText={() => undefined}
+                            />
+                            <Row>
+                                <Button testID="plane-card-button" variant="subtle">
+                                    Subtle on card
+                                </Button>
+                                <IconButton
+                                    testID="plane-card-icon"
+                                    label="Search on card"
+                                    variant="subtle"
+                                    onPress={() => undefined}
+                                >
+                                    <IconSearch size={18} />
+                                </IconButton>
+                            </Row>
+                        </Stack>
+                    </Card>
+                </Stack>
             </Section>
 
             <Section title="Card">
@@ -391,7 +467,6 @@ function PrimitivesGallery() {
                         leading={<Avatar name="Maria Silva" size={32} />}
                         trailing={<Badge count={2} tone="accent" />}
                         selected={selectedRow === "maria"}
-                        showDivider
                         onPress={() => setSelectedRow("maria")}
                     />
                     <ListRow
@@ -402,7 +477,6 @@ function PrimitivesGallery() {
                         leading={<DepartmentSeal id="a" name="Sales" size={24} />}
                         trailing={<Tag tier="quiet">AI</Tag>}
                         selected={selectedRow === "ana"}
-                        showDivider
                         onPress={() => setSelectedRow("ana")}
                     />
                     <ListRow

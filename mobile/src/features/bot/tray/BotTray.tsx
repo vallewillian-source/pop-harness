@@ -137,7 +137,6 @@ export function BotTray({ orgId, threadId }: BotTrayProps) {
                 testID="bot-tray-loading"
                 tone="card"
                 rounded="card"
-                bordered
                 padding="md"
             >
                 <Skeleton lines={1} />
@@ -151,7 +150,6 @@ export function BotTray({ orgId, threadId }: BotTrayProps) {
                 testID="bot-tray-error"
                 tone="card"
                 rounded="card"
-                bordered
                 padding="md"
                 style={{ gap: spacing.md, alignItems: "flex-start" }}
             >
@@ -187,7 +185,6 @@ export function BotTray({ orgId, threadId }: BotTrayProps) {
                 testID="bot-tray"
                 tone="card"
                 rounded="card"
-                bordered
                 padding="md"
                 accessibilityLabel={translate("assistant.trayTitle")}
                 style={{ gap: spacing.md }}

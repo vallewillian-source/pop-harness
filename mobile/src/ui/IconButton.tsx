@@ -5,8 +5,17 @@ import {
     type StyleProp,
     type ViewStyle,
 } from "react-native";
-import { radii, sizes, useTheme, type ThemeTokens } from "../theme";
-import { focusBorder } from "./focus";
+import {
+    controlBackground,
+    radii,
+    sizes,
+    usePlane,
+    useTheme,
+    type Plane,
+    type ThemeMode,
+    type ThemeTokens,
+} from "../theme";
+import { focusRing, useFocusRing } from "./focus";
 
 export type IconButtonVariant = "subtle" | "danger" | "ghost";
 
@@ -27,36 +36,40 @@ export type IconButtonProps = {
 function stateColors(
     variant: IconButtonVariant,
     tokens: ThemeTokens,
+    mode: ThemeMode,
+    plane: Plane,
     pressed: boolean,
     hovered: boolean,
+    focused: boolean,
 ): { backgroundColor: string; color: string } {
     if (variant === "danger") {
+        if (pressed) {
+            return {
+                backgroundColor: tokens.popDangerFill,
+                color: tokens.pophAvatarScrimInk,
+            };
+        }
+        if (hovered) {
+            return {
+                backgroundColor: tokens.popDangerFillHover,
+                color: tokens.pophAvatarScrimInk,
+            };
+        }
         return {
-            backgroundColor: pressed
-                ? tokens.popDangerFill
-                : hovered
-                  ? tokens.popDangerFillHover
-                  : tokens.popSurfaceRaised,
-            color: pressed || hovered ? tokens.pophAvatarScrimInk : tokens.popTextSecondary,
+            backgroundColor: controlBackground(plane, mode, focused ? "active" : "rest"),
+            color: focused ? tokens.popTextPrimary : tokens.popTextSecondary,
         };
     }
+    const active = pressed || hovered || focused;
     if (variant === "ghost") {
         return {
-            backgroundColor: pressed
-                ? tokens.popNeutralFillPressed
-                : hovered
-                  ? tokens.popSurfaceHover
-                  : "transparent",
-            color: pressed || hovered ? tokens.popTextPrimary : tokens.popTextSecondary,
+            backgroundColor: active ? controlBackground(plane, mode, "active") : "transparent",
+            color: active ? tokens.popTextPrimary : tokens.popTextSecondary,
         };
     }
     return {
-        backgroundColor: pressed
-            ? tokens.popNeutralFillPressed
-            : hovered
-              ? tokens.popSurfaceHover
-              : tokens.popSurfaceRaised,
-        color: pressed || hovered ? tokens.popTextPrimary : tokens.popTextSecondary,
+        backgroundColor: controlBackground(plane, mode, active ? "active" : "rest"),
+        color: active ? tokens.popTextPrimary : tokens.popTextSecondary,
     };
 }
 
@@ -73,13 +86,14 @@ export function IconButton({
     testID,
     style,
 }: IconButtonProps) {
-    const { tokens } = useTheme();
-    const [focused, setFocused] = useState(false);
+    const { tokens, mode } = useTheme();
+    const plane = usePlane();
+    const { focused, keyboardFocused, focusHandlers } = useFocusRing();
     const [hovered, setHovered] = useState(false);
     const blocked = disabled || loading;
     const side = Math.max(size, sizes.minTapTarget);
     const glyph = icon ?? children;
-    const base = stateColors(variant, tokens, false, hovered && !blocked);
+    const base = stateColors(variant, tokens, mode, plane, false, hovered && !blocked, focused && !blocked);
     const glyphColor = base.color;
     const renderedGlyph =
         glyph === undefined || glyph === null
@@ -100,15 +114,24 @@ export function IconButton({
                 if (blocked) return;
                 onPress?.();
             }}
-            onFocus={() => setFocused(true)}
+            onFocus={focusHandlers.onFocus}
             onBlur={() => {
-                setFocused(false);
+                focusHandlers.onBlur();
                 setHovered(false);
             }}
+            onPressIn={focusHandlers.onPointerDown}
             onHoverIn={() => setHovered(true)}
             onHoverOut={() => setHovered(false)}
             style={({ pressed }) => {
-                const colors = stateColors(variant, tokens, pressed && !blocked, hovered && !blocked);
+                const colors = stateColors(
+                    variant,
+                    tokens,
+                    mode,
+                    plane,
+                    pressed && !blocked,
+                    hovered && !blocked,
+                    focused && !blocked,
+                );
                 return [
                     {
                         width: side,
@@ -121,7 +144,7 @@ export function IconButton({
                         backgroundColor: colors.backgroundColor,
                         opacity: disabled ? 0.4 : 1,
                     },
-                    focusBorder(focused, tokens),
+                    focusRing(keyboardFocused, tokens),
                     style,
                 ];
             }}

@@ -148,14 +148,13 @@ export function BotHistoryScreen({ orgId }: BotHistoryScreenProps) {
                                 rounded="card"
                                 padding="none"
                             >
-                                {threads.map((thread, index) => (
+                                {threads.map((thread) => (
                                     <ListRow
                                         key={thread.id}
                                         testID={`bot-thread-${thread.id}`}
                                         title={threadTitle(thread)}
                                         description={updatedLabel(thread)}
                                         selected={thread.id === selectedId}
-                                        showDivider={index < threads.length - 1}
                                         leading={<BotAvatar size={32} />}
                                         trailing={<IconChevronRight size={16} />}
                                         onPress={() => selectThread(thread)}

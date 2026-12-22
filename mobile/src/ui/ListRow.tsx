@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import {
     Pressable,
     View,
@@ -7,7 +7,7 @@ import {
 } from "react-native";
 import { radii, spacing, useTheme } from "../theme";
 import { AppText } from "./AppText";
-import { focusBorder } from "./focus";
+import { focusRing, useFocusRing } from "./focus";
 
 export type ListRowProps = {
     title: string;
@@ -19,7 +19,6 @@ export type ListRowProps = {
     selected?: boolean;
     unread?: boolean;
     disabled?: boolean;
-    showDivider?: boolean;
     accessibilityLabel?: string;
     accessibilityHint?: string;
     testID?: string;
@@ -36,14 +35,13 @@ export function ListRow({
     selected = false,
     unread = false,
     disabled = false,
-    showDivider = false,
     accessibilityLabel,
     accessibilityHint,
     testID,
     style,
 }: ListRowProps) {
     const { tokens, fontFamilies } = useTheme();
-    const [focused, setFocused] = useState(false);
+    const { keyboardFocused, focusHandlers } = useFocusRing();
     const label =
         accessibilityLabel ??
         [title, description].filter((value): value is string => value !== undefined && value !== "").join(", ");
@@ -96,8 +94,6 @@ export function ListRow({
         paddingVertical: 10,
         paddingHorizontal: spacing.lg,
         borderRadius: radii.item,
-        borderBottomWidth: showDivider ? 1 : 0,
-        borderBottomColor: showDivider ? tokens.popLine : undefined,
         backgroundColor: selected ? tokens.popSurfacePanelActive : "transparent",
         opacity: disabled ? 0.4 : 1,
     };
@@ -122,8 +118,9 @@ export function ListRow({
                 if (disabled) return;
                 onPress();
             }}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
+            onFocus={focusHandlers.onFocus}
+            onBlur={focusHandlers.onBlur}
+            onPressIn={focusHandlers.onPointerDown}
             style={({ pressed }) => [
                 baseStyle,
                 {
@@ -133,7 +130,7 @@ export function ListRow({
                           ? tokens.popSurfacePanelActive
                           : "transparent",
                 },
-                focusBorder(focused, tokens),
+                focusRing(keyboardFocused, tokens),
                 style,
             ]}
         >

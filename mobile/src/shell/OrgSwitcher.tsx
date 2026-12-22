@@ -91,7 +91,7 @@ export function OrgSwitcherSheet({
                 <EmptyState title={translate("navigation.orgNone")} testID="org-switcher-empty" />
             ) : (
                 <View style={{ gap: spacing.xs }}>
-                    {options.map((option, index) => {
+                    {options.map((option) => {
                         const pending = pendingId === option.tenantId;
                         return (
                             <ListRow
@@ -115,7 +115,6 @@ export function OrgSwitcherSheet({
                                 }
                                 selected={option.current}
                                 disabled={busy}
-                                showDivider={index < options.length - 1}
                                 onPress={() => {
                                     if (busy) return;
                                     onSelect(option);

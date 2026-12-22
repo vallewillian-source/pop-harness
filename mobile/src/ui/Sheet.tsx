@@ -14,7 +14,7 @@ import {
     SafeAreaProvider,
     type EdgeInsets,
 } from "react-native-safe-area-context";
-import { radii, spacing, useTheme } from "../theme";
+import { PlaneProvider, radii, spacing, useTheme } from "../theme";
 import { IconClose } from "../icons";
 import { AppText } from "./AppText";
 import { IconButton } from "./IconButton";
@@ -119,65 +119,76 @@ function SheetWindow({
                             style,
                         ]}
                     >
-                        <View
-                            accessibilityElementsHidden
-                            importantForAccessibility="no-hide-descendants"
-                            style={{
-                                width: 36,
-                                height: 4,
-                                alignSelf: "center",
-                                marginBottom: spacing.lg,
-                                borderRadius: radii.full,
-                                backgroundColor: tokens.popLine,
-                            }}
-                        />
-                        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.lg }}>
-                            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                                <AppText
-                                    variant="titleMd"
-                                    tone="primary"
-                                    accessibilityRole="header"
-                                >
-                                    {title}
-                                </AppText>
-                                {description === undefined ? null : (
-                                    <AppText variant="bodySm" tone="secondary">
-                                        {description}
-                                    </AppText>
-                                )}
-                            </View>
-                            <IconButton
-                                testID={testID === undefined ? undefined : `${testID}-close`}
-                                label={closeLabel}
-                                variant="ghost"
-                                onPress={onClose}
-                            >
-                                <IconClose size={16} />
-                            </IconButton>
-                        </View>
-                        {children === undefined ? null : (
-                            <ScrollView
-                                style={{ flexGrow: 0 }}
-                                contentContainerStyle={{ gap: spacing.lg, paddingVertical: spacing.lg }}
-                                showsVerticalScrollIndicator={false}
-                                keyboardShouldPersistTaps="handled"
-                            >
-                                {children}
-                            </ScrollView>
-                        )}
-                        {footer === undefined ? null : (
+                        <PlaneProvider plane="card">
+                            <View
+                                accessibilityElementsHidden
+                                importantForAccessibility="no-hide-descendants"
+                                style={{
+                                    width: 36,
+                                    height: 4,
+                                    alignSelf: "center",
+                                    marginBottom: spacing.lg,
+                                    borderRadius: radii.full,
+                                    backgroundColor: tokens.popLine,
+                                }}
+                            />
                             <View
                                 style={{
                                     flexDirection: "row",
-                                    flexWrap: "wrap",
-                                    justifyContent: "flex-end",
-                                    gap: spacing.md,
-                                    paddingTop: spacing.lg,
+                                    alignItems: "flex-start",
+                                    gap: spacing.lg,
                                 }}
                             >
-                                {footer}
+                                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                                    <AppText
+                                        variant="titleMd"
+                                        tone="primary"
+                                        accessibilityRole="header"
+                                    >
+                                        {title}
+                                    </AppText>
+                                    {description === undefined ? null : (
+                                        <AppText variant="bodySm" tone="secondary">
+                                            {description}
+                                        </AppText>
+                                    )}
+                                </View>
+                                <IconButton
+                                    testID={testID === undefined ? undefined : `${testID}-close`}
+                                    label={closeLabel}
+                                    variant="ghost"
+                                    onPress={onClose}
+                                >
+                                    <IconClose size={16} />
+                                </IconButton>
                             </View>
-                        )}
+                            {children === undefined ? null : (
+                                <ScrollView
+                                    style={{ flexGrow: 0 }}
+                                    contentContainerStyle={{
+                                        gap: spacing.lg,
+                                        paddingVertical: spacing.lg,
+                                    }}
+                                    showsVerticalScrollIndicator={false}
+                                    keyboardShouldPersistTaps="handled"
+                                >
+                                    {children}
+                                </ScrollView>
+                            )}
+                            {footer === undefined ? null : (
+                                <View
+                                    style={{
+                                        flexDirection: "row",
+                                        flexWrap: "wrap",
+                                        justifyContent: "flex-end",
+                                        gap: spacing.md,
+                                        paddingTop: spacing.lg,
+                                    }}
+                                >
+                                    {footer}
+                                </View>
+                            )}
+                        </PlaneProvider>
                     </View>
                 </View>
             </View>

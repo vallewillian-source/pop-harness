@@ -209,7 +209,7 @@ export function FormAlert({
     const textTone = tone === "danger" ? "danger" : tone === "warn" ? "warning" : "info";
     return (
         <View testID={testID} role="alert" accessibilityLiveRegion="polite">
-            <Surface tone={surfaceTone} rounded="control" padding="lg" bordered>
+            <Surface tone={surfaceTone} rounded="control" padding="lg">
                 <AppText testID={`${testID}-text`} variant="bodySm" tone={textTone}>
                     {message}
                 </AppText>

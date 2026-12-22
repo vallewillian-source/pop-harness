@@ -26,7 +26,6 @@ type MemberOptionProps = {
     selected: boolean;
     multiple: boolean;
     disabled: boolean;
-    showDivider: boolean;
     onPress: () => void;
 };
 
@@ -36,7 +35,6 @@ function MemberOption({
     selected,
     multiple,
     disabled,
-    showDivider,
     onPress,
 }: MemberOptionProps) {
     const { tokens } = useTheme();
@@ -46,7 +44,6 @@ function MemberOption({
             title={label}
             selected={selected}
             disabled={disabled}
-            showDivider={showDivider}
             onPress={onPress}
             leading={<Avatar name={label} size={34} />}
             trailing={
@@ -251,7 +248,7 @@ export function NewInternalConversationScreen() {
                                 padding="none"
                                 style={{ overflow: "hidden" }}
                             >
-                                {memberGroup.actors.map((actorId, index) => (
+                                {memberGroup.actors.map((actorId) => (
                                     <MemberOption
                                         key={actorId}
                                         actorId={actorId}
@@ -259,7 +256,6 @@ export function NewInternalConversationScreen() {
                                         selected={selected.includes(actorId)}
                                         multiple={group}
                                         disabled={inbox.creating}
-                                        showDivider={index < memberGroup.actors.length - 1}
                                         onPress={() => toggle(actorId)}
                                     />
                                 ))}

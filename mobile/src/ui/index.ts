@@ -25,6 +25,8 @@ export { PasswordField } from "./PasswordField";
 export type { PasswordFieldProps } from "./PasswordField";
 export { Screen } from "./Screen";
 export type { ScreenProps } from "./Screen";
+export { SelectionMark } from "./SelectionMark";
+export type { SelectionMarkProps } from "./SelectionMark";
 export { Sheet } from "./Sheet";
 export type { SheetProps } from "./Sheet";
 export { Skeleton } from "./Skeleton";

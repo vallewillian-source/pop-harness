@@ -279,17 +279,15 @@ export function DetailsControlSection({
                         testID="details-transfer-option-none"
                         title={t("conversation.departmentNone")}
                         selected={currentDepartment === ""}
-                        showDivider={departments.length > 0}
                         disabled={busy}
                         onPress={() => chooseTransfer("")}
                     />
-                    {departments.map((department, index) => (
+                    {departments.map((department) => (
                         <ListRow
                             key={department.id}
                             testID={`details-transfer-option-${department.id}`}
                             title={department.name}
                             selected={currentDepartment === department.id}
-                            showDivider={index < departments.length - 1}
                             disabled={busy}
                             onPress={() => chooseTransfer(department.id)}
                         />
@@ -309,17 +307,15 @@ export function DetailsControlSection({
                         testID="details-assign-option-none"
                         title={t("conversation.assignNone")}
                         selected={assignee === ""}
-                        showDivider={options.length > 0}
                         disabled={busy}
                         onPress={() => chooseAssign("")}
                     />
-                    {options.map((option, index) => (
+                    {options.map((option) => (
                         <ListRow
                             key={option.value}
                             testID={`details-assign-option-${option.value}`}
                             title={option.label}
                             selected={assignee !== "" && sameActor(option.value, assignee)}
-                            showDivider={index < options.length - 1}
                             disabled={busy}
                             onPress={() => chooseAssign(option.value)}
                         />
