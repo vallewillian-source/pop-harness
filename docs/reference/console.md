@@ -1089,7 +1089,9 @@ channels screen; the Inbox itself never reads the Matrix module.
  the member owner row with the member avatar and name; handback stays hidden because a member line has no
  assistant. The "via {phone}" indicator and the reassignment dialog stay unchanged.
 - Loading, empty, filtered-empty and error are distinct states; `403` from visibility shows the denied state instead
- of an empty list. The conversation opens at `/orgs/:orgId/inbox/:conversationId`.
+ of an empty list. The conversation opens at `/orgs/:orgId/inbox/:conversationId`. A member-line conversation
+ opened there replaces the URL with `/orgs/:orgId/inbox/internal/line/:conversationId` (push deep links, search
+ snippets and bookmarks land in Internas).
 
 ### Conversation (`/orgs/:orgId/inbox/:conversationId`)
 
@@ -1141,6 +1143,18 @@ channels screen; the Inbox itself never reads the Matrix module.
  and removes a participant when the actor created the group or is a manager; a direct conversation only offers leave.
 - The internal chat lives in the same shell and the same styles as the Inbox conversation, without the customer
  header, without an agent tag and without the takeover/handback controls.
+- The Internas list also loads personal lines owned by the actor (`GET …/conversations?line=personal&line_owner=me&sort=recent&limit=200`)
+ and merges them with the internal conversations by last activity. Personal rows reuse `InboxConvItem` with the
+ contact avatar, the `internal.personalLineMeta` label ("WhatsApp de {name}", en-US "WhatsApp of {name}"), the
+ device preview label, the unread from the row and a link to `/orgs/:orgId/inbox/internal/line/:conversationId`.
+ The "Todas" and "Não lidas" tabs include them, "Diretas" and "Grupos" do not, search matches the contact name
+ and number, and the department filter does not apply to them. A personal conversation refresh is debounced
+ like the Inbox list (200 ms) on `message.created`, `conversation.updated`, `read.updated` and `assignment.changed`
+ for those conversations.
+- `/orgs/:orgId/inbox/internal/line/:conversationId` renders `ConversationView` inside the Internas workspace, with
+ the Internas list on the left and the details panel allowed; the mobile back link returns to `/inbox/internal`.
+- A phone message (`origin` `device`) on a personal line keeps the row in the owner's Internas, assigned to the
+ owner, shows the device preview and never offers handback because the line has no assistant.
 
 ### PWA, Web Push and notifications
 

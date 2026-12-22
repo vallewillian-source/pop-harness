@@ -137,9 +137,10 @@ export function InboxWorkspace() {
 
     const conversationMatch = useMatch("/orgs/:orgId/inbox/:conversationId");
     const internalMatch = useMatch("/orgs/:orgId/inbox/internal/*");
+    const lineMatch = useMatch("/orgs/:orgId/inbox/internal/line/:conversationId");
     const indexMatch = useMatch("/orgs/:orgId/inbox");
     const internalIndexMatch = useMatch("/orgs/:orgId/inbox/internal");
-    const selected = conversationMatch !== null && internalMatch === null;
+    const selected = lineMatch !== null || (conversationMatch !== null && internalMatch === null);
     const hasConversation = indexMatch === null && internalIndexMatch === null;
     const panelOpen = panel === "open" && selected;
 

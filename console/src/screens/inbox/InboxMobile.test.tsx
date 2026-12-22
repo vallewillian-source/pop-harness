@@ -96,7 +96,7 @@ function openStream(): ReadableStream<Uint8Array> {
     return new ReadableStream({ start() {} });
 }
 
-function install(): FakeServer {
+function install(conversationOverride?: Record<string, unknown>): FakeServer {
     return new FakeServer()
         .respond("GET", `/admin/v1/orgs/${ORG}/conversations/${CONVERSATION}/messages`, {
             status: 200,
@@ -117,7 +117,7 @@ function install(): FakeServer {
         })
         .respond("GET", `/admin/v1/orgs/${ORG}/conversations/${CONVERSATION}`, {
             status: 200,
-            body: conversation(),
+            body: conversationOverride ?? conversation(),
         })
         .respond("GET", `/admin/v1/orgs/${ORG}/conversations`, {
             status: 200,
@@ -147,6 +147,10 @@ function build(path: string) {
                     <Route index element={<InboxWorkspaceEmpty />} />
                     <Route path=":conversationId" element={<ConversationView />} />
                 </Route>
+                <Route
+                    path="/orgs/:orgId/inbox/internal/line/:conversationId"
+                    element={<ConversationView />}
+                />
             </Routes>
         </MemoryRouter>,
     );
@@ -283,6 +287,28 @@ describe("Inbox mobile at 320", () => {
         expect(composer).not.toBeNull();
         expect(composer?.closest(".poph-conv")).not.toBeNull();
         expectInsideViewport(workspace(), MOBILE_WIDTH);
+    });
+
+    it("points the back link of a personal line conversation to internals", async () => {
+        install(
+            conversation({
+                agent_id: null,
+                agent_name: null,
+                channel_owner_actor_id: "user:alice",
+                assignee_id: "user:alice",
+                target_department_id: null,
+            }),
+        );
+        build(`/orgs/${ORG}/inbox/internal/line/${CONVERSATION}`);
+
+        expect(
+            await screen.findByRole("heading", { level: 1, name: "Ana Paula" }),
+        ).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Back to conversations" })).toHaveAttribute(
+            "href",
+            `/orgs/${ORG}/inbox/internal`,
+        );
+        expect(screen.getByRole("textbox", { name: "Message to the customer" })).toBeEnabled();
     });
 });
 

@@ -2,7 +2,8 @@ import { internal as ptBRInternal } from "../pt-BR/internal";
 
 export const internal: Record<keyof typeof ptBRInternal, string> = {
     pageTitle: "Internal chats",
-    pageDescription: "Direct and group conversations between the company colleagues.",
+    pageDescription:
+        "Direct and group conversations between colleagues and conversations from your personal WhatsApp channels.",
     eyebrow: "Team · {org}",
     newConversation: "New conversation",
     cancel: "Cancel",
@@ -26,6 +27,7 @@ export const internal: Record<keyof typeof ptBRInternal, string> = {
     allDepartments: "All departments",
     groupMembers: "Group · {count} participants",
     directWith: "Direct conversation",
+    personalLineMeta: "WhatsApp of {name}",
     groupBadge: "GROUP · {count}",
     directTag: "INTERNAL · DIRECT",
     groupTag: "INTERNAL · GROUP",
@@ -84,7 +86,7 @@ export const internal: Record<keyof typeof ptBRInternal, string> = {
     closeDialog: "Close",
     emptyTitle: "Talk with your team",
     emptyDescription:
-        "Your direct and group conversations with colleagues show up here. No one has started one with you yet.",
+        "Your direct and group conversations with colleagues, and conversations from your personal WhatsApp channels, show up here. No one has started one with you yet.",
     emptyHintsTitle: "Kinds of conversation",
     emptyHintDirectDescription: "Just you and one colleague.",
     emptyHintGroupDescription: "Several people, such as a whole department.",

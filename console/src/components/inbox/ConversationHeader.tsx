@@ -40,6 +40,7 @@ export type ConversationHeaderProps = {
     onMarkRead: () => void;
     onReopen: () => void;
     onTogglePanel?: () => void;
+    backTo?: string;
 };
 
 function statusLabel(
@@ -73,6 +74,7 @@ export function ConversationHeader({
     onMarkRead,
     onReopen,
     onTogglePanel,
+    backTo,
 }: ConversationHeaderProps) {
     const { translate: t } = useI18n();
     const mobile = useIsMobile();
@@ -86,6 +88,7 @@ export function ConversationHeader({
         version: conversationContactAvatarVersion(conversation),
     });
     const orgId = conversation.org_id;
+    const backTarget = backTo ?? `/orgs/${encodeURIComponent(orgId)}/inbox`;
     const name = conversationName(conversation);
     const resolvedDepartmentId = departmentId ?? conversation.target_department_id ?? "";
     const showDepartment = departmentName.trim() !== "";
@@ -173,7 +176,7 @@ export function ConversationHeader({
             {mobile && (
                 <Link
                     className="poph-conv-head__back"
-                    to={`/orgs/${encodeURIComponent(orgId)}/inbox`}
+                    to={backTarget}
                     aria-label={t("conversation.backToInbox")}
                 >
                     <IconArrowLeft size={18} aria-hidden="true" />

@@ -29,6 +29,9 @@ describe("shell navigation", () => {
         expect(isShellNavActive(INBOX, "/orgs/org_1/inbox", "org_1")).toBe(true);
         expect(isShellNavActive(INBOX, "/orgs/org_1/inbox/conv_1", "org_1")).toBe(true);
         expect(isShellNavActive(INBOX, "/orgs/org_1/inbox/internal", "org_1")).toBe(false);
+        expect(isShellNavActive(INBOX, "/orgs/org_1/inbox/internal/line/conv_1", "org_1")).toBe(
+            false,
+        );
         expect(isShellNavActive(INBOX, "/orgs/org_1/agents", "org_1")).toBe(false);
     });
 
@@ -42,6 +45,9 @@ describe("shell navigation", () => {
         expect(isShellNavActive(internal, "/orgs/org_1/inbox/internal/conv_1", "org_1")).toBe(
             true,
         );
+        expect(
+            isShellNavActive(internal, "/orgs/org_1/inbox/internal/line/conv_1", "org_1"),
+        ).toBe(true);
         expect(isShellNavActive(internal, "/orgs/org_1/inbox", "org_1")).toBe(false);
     });
 

@@ -343,6 +343,7 @@ export function App() {
                     <Route index element={<InboxWorkspaceEmpty />} />
                     <Route path=":conversationId" element={<KeyedConversationView />} />
                     <Route path="internal" element={<KeyedInternalChat />} />
+                    <Route path="internal/line/:conversationId" element={<KeyedConversationView />} />
                     <Route path="internal/:conversationId" element={<KeyedInternalChat />} />
                 </Route>
                 <Route path="/orgs/:orgId/channels" element={<ChannelsScreen />} />
