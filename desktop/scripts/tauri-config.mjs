@@ -22,21 +22,21 @@ export function tauriCategory(product) {
     return CATEGORY_MAP[product.linuxCategory] ?? "Utility";
 }
 
-export function deriveVariant(product, variant) {
+export function deriveIdentity(product) {
     return {
-        productName: `${product.productName}${variant.nameSuffix}`,
-        executableName: `${product.executableName}${variant.executableSuffix}`,
-        identifier: `${product.appId}${variant.identifierSuffix}`,
-        dataDirName: `${product.executableName}${variant.dataDirSuffix}`,
+        productName: product.productName,
+        executableName: product.executableName,
+        identifier: product.appId,
+        dataDirName: product.appId,
     };
 }
 
-export function desktopFileName(product, variant) {
-    return `${deriveVariant(product, variant).executableName}.desktop`;
+export function desktopFileName(product) {
+    return `${deriveIdentity(product).executableName}.desktop`;
 }
 
-export function variantProfile(product, variant) {
-    const derived = deriveVariant(product, variant);
+export function identityProfile(product) {
+    const derived = deriveIdentity(product);
     return {
         ...product,
         productName: derived.productName,
@@ -45,8 +45,8 @@ export function variantProfile(product, variant) {
     };
 }
 
-export function renderDesktopTemplate({ product, variant }) {
-    const derived = deriveVariant(product, variant);
+export function renderDesktopTemplate({ product }) {
+    const derived = deriveIdentity(product);
     const lines = [
         "[Desktop Entry]",
         "Name={{name}}",
@@ -64,14 +64,13 @@ export function renderDesktopTemplate({ product, variant }) {
 export function buildTauriConfig({
     base,
     product,
-    variant,
     version,
     frontendDist,
     icons,
     resources,
     desktopTemplate,
 }) {
-    const derived = deriveVariant(product, variant);
+    const derived = deriveIdentity(product);
     const config = structuredClone(base);
     config.productName = derived.productName;
     config.version = version;
@@ -148,7 +147,6 @@ export function collectResources({ productDir, serverBin }) {
 
 export function main(argv) {
     const productDir = path.resolve(requireValue(argv, "--product"));
-    const variantPath = path.resolve(requireValue(argv, "--variant"));
     const basePath = path.resolve(requireValue(argv, "--base-config"));
     const version = requireValue(argv, "--version");
     const frontendDist = path.resolve(requireValue(argv, "--frontend-dist"));
@@ -161,14 +159,12 @@ export function main(argv) {
         throw new Error("at least one --icon value is required");
     }
     const product = readJson(path.join(productDir, "product.json"));
-    const variant = readJson(variantPath);
     const base = readJson(basePath);
-    const templateText = renderDesktopTemplate({ product, variant });
+    const templateText = renderDesktopTemplate({ product });
     writeFileSync(desktopTemplateOut, templateText, "utf8");
     const config = buildTauriConfig({
         base,
         product,
-        variant,
         version,
         frontendDist,
         icons,
@@ -176,7 +172,7 @@ export function main(argv) {
         desktopTemplate: desktopTemplateOut,
     });
     writeFileSync(output, `${JSON.stringify(config, null, 2)}\n`, "utf8");
-    const derived = deriveVariant(product, variant);
+    const derived = deriveIdentity(product);
     process.stdout.write(
         `tauri-config product=${derived.productName} executable=${derived.executableName} identifier=${derived.identifier} version=${version}\n`,
     );

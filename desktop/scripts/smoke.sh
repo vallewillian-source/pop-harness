@@ -185,7 +185,7 @@ else
     fi
     printf 'app built: %s\n' "$app_dir"
 fi
-app_bin="$app_dir/pop-harness-tauri"
+app_bin="$app_dir/pop-harness"
 [ -x "$app_bin" ] || die "unpacked app executable not found: $app_bin"
 
 server_bin_for_run="$server_bin_dir"

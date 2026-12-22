@@ -50,18 +50,12 @@ mod tests {
 
     #[test]
     fn empty_title_falls_back() {
-        assert_eq!(
-            resolve_title("", "POP Harness (Tauri)"),
-            "POP Harness (Tauri)"
-        );
+        assert_eq!(resolve_title("", "POP Harness"), "POP Harness");
     }
 
     #[test]
     fn non_empty_title_wins() {
-        assert_eq!(
-            resolve_title("(3) Inbox", "POP Harness (Tauri)"),
-            "(3) Inbox"
-        );
+        assert_eq!(resolve_title("(3) Inbox", "POP Harness"), "(3) Inbox");
         assert_eq!(resolve_title(" ", "Fallback"), " ");
     }
 

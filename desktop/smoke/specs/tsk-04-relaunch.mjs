@@ -41,7 +41,7 @@ export default {
             await expectConsoleLogin(page);
             await page.waitForUrl((url) => new URL(url).pathname === "/login", { label: "login path" });
             assert.equal(await page.count(role("textbox", "Server address")), 0);
-            assert.equal(await page.count(role("heading", "Connect to POP Harness (Tauri)", { exact: true })), 0);
+            assert.equal(await page.count(role("heading", "Connect to POP Harness", { exact: true })), 0);
             assert.ok((await page.url()).startsWith(ctx.serverOrigin));
 
             const before = await windowState(page);

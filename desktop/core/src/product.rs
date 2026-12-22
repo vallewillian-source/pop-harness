@@ -553,7 +553,7 @@ pub fn resolve_product_path(
             profile_dir: resources_path.to_path_buf(),
         });
     }
-    let parsed = crate::variant::parse_flag_value(argv, "--pop-product");
+    let parsed = crate::flags::parse_flag_value(argv, "--pop-product");
     if !parsed.present {
         return Err(ProductPathError {
             code: ProductPathErrorCode::MissingProductArg,

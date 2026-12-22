@@ -3,7 +3,7 @@ address = "127.0.0.1"
 port = 7480
 
 [data]
-directory = "/home/user/.local/share/pop-harness-tauri/server/data"
+directory = "/home/user/.local/share/io.github.vallewillian-source.popharness/server/data"
 
 [log]
 level = "info"

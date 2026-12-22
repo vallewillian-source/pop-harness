@@ -68,7 +68,7 @@ export default {
             });
             await expectConsoleSignedIn(second.page);
             assert.equal(
-                await second.page.count(role("heading", "Welcome to POP Harness (Tauri)", { exact: true })),
+                await second.page.count(role("heading", "Welcome to POP Harness", { exact: true })),
                 0,
             );
             await expectHealthz(origin);

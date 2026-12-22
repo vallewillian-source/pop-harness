@@ -16,9 +16,7 @@ use poph_desktop_tauri_core::locale::Locale;
 use poph_desktop_tauri_core::probe::{HttpClient, HttpError, HttpResponse, ReqwestClient};
 use poph_desktop_tauri_core::product::ProductProfile;
 use poph_desktop_tauri_core::settings::{ServerKind, SettingsStore};
-use poph_desktop_tauri_core::variant::Variant;
 use std::path::Path;
-use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager, RunEvent, WebviewWindow, Window, WindowEvent};
@@ -68,17 +66,6 @@ pub fn apply_start_hidden(window: &WebviewWindow, hidden: bool) {
     }
 }
 
-fn open_with_xdg_open(path: &str) -> Result<(), String> {
-    Command::new("xdg-open")
-        .arg(path)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map(|_| ())
-        .map_err(|error| error.to_string())
-}
-
 struct LocalHttpClient;
 
 impl HttpClient for LocalHttpClient {
@@ -91,11 +78,10 @@ pub fn resolve_paths(
     platform: ServerPlatform,
     home_dir: &str,
     env_lookup: &dyn Fn(&str) -> Option<String>,
-    data_dir_suffix: &str,
+    identifier: &str,
     override_dir: Option<&str>,
 ) -> ServerPaths {
-    let mut options = ServerDirOptions::new(platform, home_dir, env_lookup);
-    options.data_dir_suffix = data_dir_suffix;
+    let mut options = ServerDirOptions::new(platform, home_dir, env_lookup, identifier);
     options.override_dir = override_dir;
     resolve_server_paths(&options)
 }
@@ -103,7 +89,6 @@ pub fn resolve_paths(
 pub fn create_local_controller(
     app_handle: &AppHandle,
     profile: &ProductProfile,
-    variant: &Variant,
     locale: Locale,
     settings: Arc<Mutex<SettingsStore>>,
     is_packaged: bool,
@@ -117,7 +102,7 @@ pub fn create_local_controller(
         platform,
         &home_dir,
         &env_lookup,
-        &variant.data_dir_suffix,
+        &profile.app_id,
         override_text.as_deref(),
     );
     let parent_env: LocalServerEnv = std::env::vars().collect();
@@ -128,7 +113,7 @@ pub fn create_local_controller(
         .map(|path| path.to_string_lossy().into_owned());
     let product_name = profile.product_name.clone();
     let executable_name = profile.executable_name.clone();
-    let open_path: OpenPathFn = Arc::new(|path: &str| open_with_xdg_open(path));
+    let open_path: OpenPathFn = Arc::new(|path: &str| crate::opener::open_path(path));
     let on_start_at_login_change: StartAtLoginFn = Arc::new(move |enabled| {
         sync_login_item(&product_name, &executable_name, enabled);
     });
