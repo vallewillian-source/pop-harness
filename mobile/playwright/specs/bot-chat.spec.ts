@@ -48,7 +48,9 @@ async function startNewThread(page: Page, org: { id: string }): Promise<string> 
         .toMatch(new RegExp(`^/orgs/${org.id}/bot/[^/]+$`));
     await expect(page.getByTestId("bot-thread-screen")).toBeVisible({ timeout: LOAD_TIMEOUT });
     await expect(page.getByTestId("bot-header")).toBeVisible({ timeout: LOAD_TIMEOUT });
-    await expect(page.getByTestId("bot-thread-title")).toHaveText("POP Bot");
+    await expect(page.getByTestId("bot-thread-title")).toHaveText(
+        t("assistant.headerTitle"),
+    );
     await expect(page.getByTestId("org-header")).toHaveCount(0);
     await expect(page.getByTestId("tab-bot")).toHaveCount(0);
     const headerBox = await page.getByTestId("bot-header").boundingBox();

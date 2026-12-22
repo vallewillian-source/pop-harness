@@ -312,7 +312,7 @@ describe("BotThreadScreen", () => {
         expect(flattenedStyle(header.props.style).minHeight).toBe(56);
         expect(positiveBorderWidths(header.props.style)).toEqual([]);
         const title = screen.getByTestId("bot-thread-title");
-        expect(title.props.children).toBe("POP Bot");
+        expect(title.props.children).toBe(translate("assistant.headerTitle"));
         expect(flattenedStyle(title.props.style).fontSize).toBe(15);
         expect(flattenedStyle(title.props.style).lineHeight).toBe(20);
         expect(flattenedStyle(screen.getByTestId("bot-header-subtitle").props.style).lineHeight).toBe(

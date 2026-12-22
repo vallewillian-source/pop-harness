@@ -132,14 +132,14 @@ describe("BotComposer", () => {
             <BotComposer
                 value="Hello"
                 streaming={false}
-                error="Could not reach POP Bot."
+                error={translate("assistant.error")}
                 onChangeText={jest.fn()}
                 onSend={jest.fn()}
                 onStop={jest.fn()}
             />,
         );
         expect(screen.getByTestId("bot-thread-error").props.children).toBe(
-            "Could not reach POP Bot.",
+            translate("assistant.error"),
         );
         expect(screen.getByTestId("bot-thread-error")).toBeTruthy();
     });

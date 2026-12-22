@@ -5,7 +5,7 @@ jest.mock("@console/platform", () =>
 import "../../../ui/testMocks";
 import type { ReactElement } from "react";
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import { I18nProvider, setLocale } from "../../../i18n";
+import { I18nProvider, setLocale, translate } from "../../../i18n";
 import { ThemeProvider, darkTokens } from "../../../theme";
 import { flattenedStyle, positiveBorderWidths } from "../../../ui/testStyles";
 import { BotHeader } from "./BotHeader";
@@ -34,7 +34,7 @@ describe("BotHeader", () => {
         expect(headerStyle.backgroundColor).toBe(darkTokens.popSurfacePanel);
         expect(positiveBorderWidths(header.props.style)).toEqual([]);
         const title = screen.getByTestId("bot-thread-title");
-        expect(title.props.children).toBe("POP Bot");
+        expect(title.props.children).toBe(translate("assistant.headerTitle"));
         const titleStyle = flattenedStyle(title.props.style);
         expect(titleStyle.fontSize).toBe(15);
         expect(titleStyle.lineHeight).toBe(20);
@@ -57,6 +57,8 @@ describe("BotHeader", () => {
         await wrap(<BotHeader onBack={jest.fn()} />);
         expect(screen.getByTestId("bot-back")).toBeTruthy();
         expect(screen.queryByTestId("bot-thread-new")).toBeNull();
-        expect(screen.getByTestId("bot-thread-title").props.children).toBe("POP Bot");
+        expect(screen.getByTestId("bot-thread-title").props.children).toBe(
+            translate("assistant.headerTitle"),
+        );
     });
 });
