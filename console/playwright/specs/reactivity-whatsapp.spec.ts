@@ -662,10 +662,14 @@ test("[WA-13] device echo on a member line appends the outbound bubble and previ
 
     await expect(operator.ui.messageItem(echoText)).toBeVisible({ timeout: LIVE_TIMEOUT });
     await expect(operator.ui.messageItem(echoText)).toHaveCount(1);
+    await expect(
+        operator.ui.messageItem(echoText).locator(".poph-conv-msg__author"),
+    ).toHaveText(t("conversation.authorDevice"), { timeout: LIVE_TIMEOUT });
     await expect(operator.ui.incomingBubbles()).toHaveCount(1, { timeout: LIVE_TIMEOUT });
-    await expect(listContext.ui.rowPreview(contact.name)).toContainText(echoText, {
-        timeout: LIVE_TIMEOUT,
-    });
+    await expect(listContext.ui.rowPreview(contact.name)).toContainText(
+        `${t("conversation.authorDevice")}: ${echoText}`,
+        { timeout: LIVE_TIMEOUT },
+    );
     await expect
         .poll(() => rowUnreadCount(listContext, contact.name), { timeout: LIVE_TIMEOUT })
         .toBe(0);
@@ -872,5 +876,123 @@ test("[WA-18] inbound on the second number shows the via-number badge and the pa
     });
     await expect(manager.ui.panelContactPeer()).toHaveText(contact.phoneFormatted, {
         timeout: LIVE_TIMEOUT,
+    });
+});
+
+test("[WA-19] phone message on a company AI line shows the device bubble and paused strip, then handback resumes the AI @reactivity @matrix-off", async ({
+    world,
+    actors,
+}, testInfo) => {
+    const operator = actors.a;
+    const contact = world.contact("c1");
+    const customerText = `wa19 customer ${world.suffix}`;
+    await world.inbound("w1", contact, { text: customerText });
+    const conversation = await waitForConversation(world, contact, "w1");
+    await settleAgentReply(world, conversation.id);
+    const listContext = await operator.newContext();
+    await openInbox(listContext);
+    await expect(listContext.ui.row(contact.name)).toBeVisible({ timeout: LIVE_TIMEOUT });
+    await operator.gotoConversation(conversation.id);
+    await expect(operator.ui.messageItem(customerText)).toBeVisible({ timeout: LIVE_TIMEOUT });
+    await expect(operator.ui.agentBubbles().first()).toBeVisible({ timeout: LIVE_TIMEOUT });
+    const repliesBefore = await agentReplyCount(world, conversation.id);
+    expect(repliesBefore).toBeGreaterThan(0);
+
+    const phoneText = `wa19 phone ${world.suffix}`;
+    await world.inbound("w1", contact, { fromMe: true, text: phoneText });
+
+    await expect(operator.ui.messageItem(phoneText)).toBeVisible({ timeout: LIVE_TIMEOUT });
+    await expect(operator.ui.messageItem(phoneText)).toHaveCount(1);
+    await expect(
+        operator.ui.messageItem(phoneText).locator(".poph-conv-msg__author"),
+    ).toHaveText(t("conversation.authorDevice"), { timeout: LIVE_TIMEOUT });
+    await expect(listContext.ui.rowPreview(contact.name)).toContainText(
+        `${t("conversation.authorDevice")}: ${phoneText}`,
+        { timeout: LIVE_TIMEOUT },
+    );
+    await expect
+        .poll(() => rowUnreadCount(listContext, contact.name), { timeout: LIVE_TIMEOUT })
+        .toBe(0);
+    await expect(operator.ui.controlStripTitle()).toHaveText(t("conversation.stripDeviceTitle"), {
+        timeout: LIVE_TIMEOUT,
+    });
+    await expect(operator.ui.controlStripText()).toContainText(
+        t("conversation.stripHumanBody", { agent: world.integrations.w1.agentName ?? "" }),
+        { timeout: LIVE_TIMEOUT },
+    );
+    await expect(operator.ui.controlStripBadge()).toHaveText(t("conversation.stripHumanBadge"), {
+        timeout: LIVE_TIMEOUT,
+    });
+    await expect(operator.ui.takeOverNowButton()).toBeVisible({ timeout: LIVE_TIMEOUT });
+    await expect(operator.ui.handBackToAiButton()).toBeVisible({ timeout: LIVE_TIMEOUT });
+    await testInfo.attach("wa19-device-strip.png", {
+        body: await operator.page.screenshot(),
+        contentType: "image/png",
+    });
+
+    const nextCustomerText = `wa19 customer again ${world.suffix}`;
+    await world.inbound("w1", contact, { text: nextCustomerText });
+    await expect(operator.ui.messageItem(nextCustomerText)).toBeVisible({
+        timeout: LIVE_TIMEOUT,
+    });
+    await expect(operator.ui.controlStripTitle()).toHaveText(t("conversation.stripQueuedTitle"), {
+        timeout: LIVE_TIMEOUT,
+    });
+    await operator.page.waitForTimeout(1_500);
+    await expect
+        .poll(() => agentReplyCount(world, conversation.id), { timeout: LIVE_TIMEOUT })
+        .toBe(repliesBefore);
+
+    await operator.ui.handBackToAiButton().click();
+    await expect(operator.ui.handbackConfirmDialog()).toBeVisible({ timeout: LIVE_TIMEOUT });
+    await operator.ui.handbackConfirmButton().click();
+    await expect(operator.ui.controlStripWithOwner("ai")).toBeVisible({
+        timeout: LIVE_TIMEOUT,
+    });
+
+    const resumedText = `wa19 after handback ${world.suffix}`;
+    await world.inbound("w1", contact, { text: resumedText });
+    await expect
+        .poll(() => agentReplyCount(world, conversation.id), { timeout: LIVE_TIMEOUT })
+        .toBe(repliesBefore + 1);
+});
+
+test("[WA-20] phone message on a personal line shows the device bubble and preview without handback @reactivity @matrix-off", async ({
+    world,
+    actors,
+}, testInfo) => {
+    const operator = actors.a;
+    const contact = world.contact("c1");
+    const customerText = `wa20 customer ${world.suffix}`;
+    await world.inbound("w3", contact, { text: customerText });
+    const conversation = await waitForConversation(world, contact, "w3");
+    const listContext = await operator.newContext();
+    await openInbox(listContext);
+    await expect(listContext.ui.row(contact.name)).toBeVisible({ timeout: LIVE_TIMEOUT });
+    await operator.gotoConversation(conversation.id);
+    await expect(operator.ui.messageItem(customerText)).toBeVisible({ timeout: LIVE_TIMEOUT });
+
+    const phoneText = `wa20 phone ${world.suffix}`;
+    await world.inbound("w3", contact, { fromMe: true, text: phoneText });
+
+    await expect(operator.ui.messageItem(phoneText)).toBeVisible({ timeout: LIVE_TIMEOUT });
+    await expect(operator.ui.messageItem(phoneText)).toHaveCount(1);
+    await expect(
+        operator.ui.messageItem(phoneText).locator(".poph-conv-msg__author"),
+    ).toHaveText(t("conversation.authorDevice"), { timeout: LIVE_TIMEOUT });
+    await expect(listContext.ui.rowPreview(contact.name)).toContainText(
+        `${t("conversation.authorDevice")}: ${phoneText}`,
+        { timeout: LIVE_TIMEOUT },
+    );
+    await expect
+        .poll(() => rowUnreadCount(listContext, contact.name), { timeout: LIVE_TIMEOUT })
+        .toBe(0);
+    await expect(operator.ui.handBackToAiButton()).toHaveCount(0);
+    await expect(operator.ui.controlStripTitle()).toHaveText(t("conversation.stripHumanTitle"), {
+        timeout: LIVE_TIMEOUT,
+    });
+    await testInfo.attach("wa20-device-bubble.png", {
+        body: await operator.page.screenshot(),
+        contentType: "image/png",
     });
 });

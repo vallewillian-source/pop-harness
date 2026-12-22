@@ -253,7 +253,7 @@ async function installAuthRoutes(
 }
 
 export const test = base.extend<ReactivityFixtures>({
-    world: async ({ harness, api, identity }, use) => {
+    world: async ({ harness, api, identity }, use, testInfo) => {
         const run = readRunJson(e2eOutDir());
         if (run.bridgeUrl === undefined || run.sink === undefined) {
             throw new Error("the e2e run record has no bridge or evolution sink");
@@ -265,6 +265,7 @@ export const test = base.extend<ReactivityFixtures>({
             mint: (user, extra) => identity.mint(user, extra),
             bridgeUrl: run.bridgeUrl,
             sinkUrl: run.sink.url,
+            linkMatrix: testInfo.title.includes("@matrix-off") ? false : undefined,
         });
         await use(world);
     },

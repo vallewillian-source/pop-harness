@@ -169,13 +169,13 @@ trace and video only on failure.
 ## Reactivity catalog
 
 The reactivity suite proves that conversation changes reach every authorized viewer live, without a
-reload. Its 81 tests all carry `@reactivity`: the 80 cases are grouped by spec file below, and
+reload. Its 83 tests all carry `@reactivity`: the 82 cases are grouped by spec file below, and
 `specs/reactivity-smoke.spec.ts` (`[RCV-SMOKE]`) proves the tooling (the world boots, an inbound
 message reaches A's list live and the recorder captures `message.created`):
 
 | Spec | Cases | Focus |
 | --- | --- | --- |
-| `specs/reactivity-whatsapp.spec.ts` | WA-01..WA-18 | WhatsApp inbound text, media, reactions, echo, connection, avatar, member lines and via number |
+| `specs/reactivity-whatsapp.spec.ts` | WA-01..WA-20 | WhatsApp inbound text, media, reactions, echo, connection, avatar, member lines, via number and phone (`device`) messages |
 | `specs/reactivity-operator.spec.ts` | HU-01..HU-17 | Operator reply, takeover, handback, assignment, transfer, close/reopen, read and reaction actions |
 | `specs/reactivity-ai-system.spec.ts` | AI-01..AI-08, SY-01..SY-11 | Assistant reply, typing, failure, transfer, summary, file reply and system changes |
 | `specs/reactivity-internal.spec.ts` | IN-01..IN-10 | Internal conversations, groups, membership changes, read state and visibility |
@@ -257,7 +257,7 @@ selection. The full reactivity suite is `--grep "@reactivity"` without `--spec`:
 bash scripts/console-e2e.sh --binary "$HOME/.cache/pop-harness-console-e2e/bin/<short-sha>/poph" --grep "@reactivity"
 ```
 
-With the default `full` tier and no `--project`, all 80 cases and `[RCV-SMOKE]` run in `desktop-light`;
+With the default `full` tier and no `--project`, all 82 cases and `[RCV-SMOKE]` run in `desktop-light`;
 the three matrix projects run only `XS-13` (the single `@matrix` case). `--tier smoke` never selects a
 reactivity test.
 
@@ -278,7 +278,7 @@ reactivity test.
   failure it passes the suite while it fails; remove the marker when the event lands.
 
 A `desktop-light` run with `--grep "@reactivity"` therefore has 3 skipped cases, 1 expected failure and
-77 passing tests (the 76 remaining cases plus `[RCV-SMOKE]`).
+79 passing tests (the 78 remaining cases plus `[RCV-SMOKE]`).
 
 ### Cases
 
@@ -304,6 +304,8 @@ A `desktop-light` run with `--grep "@reactivity"` therefore has 3 skipped cases,
 | WA-16 | Operator outside the department receives no event and no row for an inbound conversation. |
 | WA-17 | Inbound on a member-owned line appears in the owner's Comigo list, count and title only for the owner. |
 | WA-18 | Inbound on the second number shows the via-number badge and the panel contact number. |
+| WA-19 | Phone message (`fromMe`, Matrix off via `@matrix-off`) on a company AI line shows one "Via aparelho" bubble and preview without unread, the "Atendimento pelo aparelho" strip state with take over and hand back; the next customer message gets no AI reply and the strip returns to the queue state, and hand back makes the AI answer again. |
+| WA-20 | Phone message on a personal line (Matrix off via `@matrix-off`) shows the "Via aparelho" bubble and preview without unread and no hand back. |
 
 #### HU — Operator actions
 
