@@ -7,4 +7,9 @@ export const shell: Record<string, string> = {
     accountSignOutFailed: "Não foi possível sair. Tente de novo.",
     orgPickerTitle: "Escolha uma organização",
     orgPickerDescription: "Selecione a organização que deseja abrir.",
+    connecting: "Conectando…",
+    reconnecting: "Reconectando…",
+    tryNow: "Tentar agora",
+    noConnection: "Sem conexão",
+    reconnect: "Reconectar",
 };
