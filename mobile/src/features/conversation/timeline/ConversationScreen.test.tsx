@@ -48,12 +48,27 @@ import { vi } from "vitest";
 import { I18nProvider, setLocale } from "../../../i18n";
 import { ThemeProvider, darkTokens } from "../../../theme";
 import ConversationScreen, { ComposerSlot } from "../../../../app/orgs/[orgId]/inbox/[conversationId]/index";
+import ConversationDetailsRoute from "../../../../app/orgs/[orgId]/inbox/[conversationId]/details";
+
+jest.mock("../../details", () => {
+    const React = jest.requireActual<typeof import("react")>("react");
+    const { Pressable, Text } = jest.requireActual("react-native");
+    return {
+        DetailsScreen: (props: { onBack: () => void }) =>
+            React.createElement(
+                Pressable,
+                { testID: "details-screen-back", onPress: props.onBack },
+                React.createElement(Text, null, "details back"),
+            ),
+    };
+});
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
 const mockReplace = jest.fn();
 const mockReconnect = jest.fn();
 const mockParams = { current: { orgId: "org_1", conversationId: "conv_1" } };
+const mockPathname = { current: "/orgs/org_1/inbox/conv_1" };
 const mockCanGoBack = { current: true };
 const mockEvents: { current: OrgEvent[] } = { current: [] };
 const mockStream = {
@@ -64,6 +79,7 @@ const mockStream = {
 
 jest.mock("expo-router", () => ({
     useLocalSearchParams: () => mockParams.current,
+    usePathname: () => mockPathname.current,
     useRouter: () => ({
         push: mockPush,
         back: mockBack,
@@ -195,6 +211,10 @@ function installServer() {
             status: 200,
             body: currentConversation,
         })
+        .respond("GET", "/members?limit=200", {
+            status: 200,
+            body: { items: [], next_cursor: null },
+        })
         .respond("GET", "/avatar", {
             status: 200,
             text: "image-bytes",
@@ -244,6 +264,7 @@ beforeEach(() => {
     mockReconnect.mockReset();
     mockCanGoBack.current = true;
     mockParams.current = { orgId: "org_1", conversationId: "conv_1" };
+    mockPathname.current = "/orgs/org_1/inbox/conv_1";
     mockEvents.current = [];
     mockStream.status = "open";
     mockStream.lastEventId = null;
@@ -512,5 +533,126 @@ describe("ConversationScreen", () => {
             onRefresh: jest.fn(),
         });
         expect(slot).not.toBeNull();
+    });
+
+    it("opens details and goes back inside Interno from the internal line route", async () => {
+        mockPathname.current = "/orgs/org_1/internal/line/conv_1";
+        installServer();
+        const view = await render(element());
+
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-header-name").props.children).toBe(
+                "Ana Paula",
+            ),
+        );
+        expect(mockReplace).not.toHaveBeenCalled();
+
+        await fireEvent.press(screen.getByTestId("conversation-details-link"));
+        expect(mockPush).toHaveBeenCalledWith("/orgs/org_1/internal/line/conv_1/details");
+
+        await fireEvent.press(screen.getByTestId("conversation-header-back"));
+        expect(mockBack).toHaveBeenCalledTimes(1);
+        mockCanGoBack.current = false;
+        await fireEvent.press(screen.getByTestId("conversation-header-back"));
+        expect(mockReplace).toHaveBeenCalledWith("/orgs/org_1/internal");
+        await view.unmount();
+    });
+
+    it("redirects a personal conversation from the inbox link when agent_id is null", async () => {
+        currentConversation = conversation({
+            agent_id: null,
+            channel_owner_actor_id: "user:alice",
+        });
+        installServer();
+        const view = await render(element());
+
+        await waitFor(() =>
+            expect(mockReplace).toHaveBeenCalledWith("/orgs/org_1/internal/line/conv_1"),
+        );
+        await view.unmount();
+    });
+
+    it("redirects a personal conversation from the inbox link when agent_id is set", async () => {
+        currentConversation = conversation({
+            agent_id: "agent_1",
+            agent_name: "Bia",
+            channel_owner_actor_id: "user:alice",
+        });
+        installServer();
+        const view = await render(element());
+
+        await waitFor(() =>
+            expect(mockReplace).toHaveBeenCalledWith("/orgs/org_1/internal/line/conv_1"),
+        );
+        await view.unmount();
+    });
+
+    it("does not redirect a company conversation from the inbox link", async () => {
+        installServer();
+        const view = await render(element());
+
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-header-name").props.children).toBe(
+                "Ana Paula",
+            ),
+        );
+        expect(mockReplace).not.toHaveBeenCalled();
+        await view.unmount();
+    });
+
+    it("does not redirect a personal conversation already inside Interno", async () => {
+        mockPathname.current = "/orgs/org_1/internal/line/conv_1";
+        currentConversation = conversation({
+            agent_id: null,
+            channel_owner_actor_id: "user:alice",
+        });
+        installServer();
+        const view = await render(element());
+
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-header-name").props.children).toBe(
+                "Ana Paula",
+            ),
+        );
+        expect(mockReplace).not.toHaveBeenCalled();
+        await view.unmount();
+    });
+
+    it("redirects personal details from the inbox link to the internal line details", async () => {
+        mockPathname.current = "/orgs/org_1/inbox/conv_1/details";
+        currentConversation = conversation({
+            agent_id: "agent_1",
+            agent_name: "Bia",
+            channel_owner_actor_id: "user:alice",
+        });
+        installServer();
+        const view = await render(<ConversationDetailsRoute />);
+
+        await waitFor(() =>
+            expect(mockReplace).toHaveBeenCalledWith(
+                "/orgs/org_1/internal/line/conv_1/details",
+            ),
+        );
+        await view.unmount();
+    });
+
+    it("goes back from internal line details to the conversation with and without history", async () => {
+        mockPathname.current = "/orgs/org_1/internal/line/conv_1/details";
+        currentConversation = conversation({
+            agent_id: null,
+            channel_owner_actor_id: "user:alice",
+        });
+        installServer();
+        const view = await render(<ConversationDetailsRoute />);
+
+        await waitFor(() => expect(screen.getByTestId("details-screen-back")).toBeTruthy());
+        expect(mockReplace).not.toHaveBeenCalled();
+
+        await fireEvent.press(screen.getByTestId("details-screen-back"));
+        expect(mockBack).toHaveBeenCalledTimes(1);
+        mockCanGoBack.current = false;
+        await fireEvent.press(screen.getByTestId("details-screen-back"));
+        expect(mockReplace).toHaveBeenCalledWith("/orgs/org_1/internal/line/conv_1");
+        await view.unmount();
     });
 });

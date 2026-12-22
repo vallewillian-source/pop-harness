@@ -15,6 +15,8 @@ describe("shell routes", () => {
         expect(activeTabFromPath("/orgs/org_1/inbox/conv_1")).toBe("inbox");
         expect(activeTabFromPath("/orgs/org_1/internal")).toBe("internal");
         expect(activeTabFromPath("/orgs/org_1/internal/conv_1")).toBe("internal");
+        expect(activeTabFromPath("/orgs/org_1/internal/line/conv_1")).toBe("internal");
+        expect(activeTabFromPath("/orgs/org_1/internal/line/conv_1/details")).toBe("internal");
         expect(activeTabFromPath("/orgs/org_1/bot/thread_1")).toBe("bot");
         expect(activeTabFromPath("/orgs/org_1/account")).toBe("account");
         expect(activeTabFromPath("/orgs/org_1")).toBe("inbox");

@@ -205,7 +205,7 @@ function shellServer(streamChunks: string[] = []) {
             status: 200,
             body: { items: [ORG], next_cursor: null },
         })
-        .respond("GET", `/admin/v1/orgs/${ORG_ID}/conversations?limit=200&unread=true`, {
+        .respond("GET", `/admin/v1/orgs/${ORG_ID}/conversations?limit=200&unread=true&line=company`, {
             status: 200,
             body: {
                 items: [inboxItem("conv_mine", "user:usr_ana", 2)],
@@ -215,6 +215,14 @@ function shellServer(streamChunks: string[] = []) {
         .respond("GET", `/admin/v1/orgs/${ORG_ID}/internal-conversations?limit=200`, {
             status: 200,
             body: { items: [internalItem("int_1", 1)], next_cursor: null },
+        })
+        .respond("GET", "line=personal&line_owner=me", {
+            status: 200,
+            body: {
+                items: [],
+                next_cursor: null,
+                counts: { all: 0, queue: 0, mine: 0, ai: 0, unread: 0, closed: 0 },
+            },
         })
         .respond("GET", `/admin/v1/orgs/${ORG_ID}/events`, {
             status: 200,

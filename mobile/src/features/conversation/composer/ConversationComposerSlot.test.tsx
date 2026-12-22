@@ -622,6 +622,77 @@ describe("ConversationComposerSlot", () => {
         expect(calls).toHaveLength(1);
         expect(calls[0]?.url).toContain("v=ver_1");
     });
+
+    it("shows the channel owner label and sends without a name header for a personal conversation", async () => {
+        setLocale("pt-BR");
+        const posted: Call[] = [];
+        baseServer()
+            .respond("GET", "/members?limit=200", {
+                status: 200,
+                body: {
+                    items: [
+                        {
+                            actor_ids: ["user:alice"],
+                            actors: [
+                                { actor_id: "user:alice", display_name: "Alice Prado" },
+                            ],
+                        },
+                    ],
+                    next_cursor: null,
+                },
+            })
+            .respond("POST", "/conversations/conv_1/messages", (call) => {
+                posted.push(call);
+                const body = call.body as { text: string };
+                return {
+                    status: 201,
+                    body: sentPayload(body.text, {
+                        status: "open",
+                        assignee_id: "user:usr_b",
+                        agent_id: null,
+                        agent_name: null,
+                        channel_owner_actor_id: "user:alice",
+                        version: 2,
+                    }),
+                };
+            })
+            .install();
+        const onMessageSent = jest.fn();
+        await render(
+            <Harness
+                initial={conversation({
+                    agent_id: null,
+                    agent_name: null,
+                    channel_owner_actor_id: "user:alice",
+                    status: "open",
+                    assignee_id: null,
+                })}
+                onMessageSent={onMessageSent}
+            />,
+        );
+
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-control-title").props.children).toBe(
+                "WhatsApp de Alice Prado",
+            ),
+        );
+
+        await fireEvent.changeText(
+            screen.getByTestId("conversation-composer-input"),
+            "  Hello on my own number  ",
+        );
+        await fireEvent.press(screen.getByTestId("conversation-composer-send"));
+
+        await waitFor(() => expect(onMessageSent).toHaveBeenCalledTimes(1));
+        expect(posted).toHaveLength(1);
+        expect(posted[0]?.url).toContain("/admin/v1/orgs/org_1/conversations/conv_1/messages");
+        expect(posted[0]?.body).toMatchObject({ text: "Hello on my own number" });
+        expect(
+            Object.values(posted[0]?.headers ?? {}).some((value) =>
+                String(value).includes("Alice"),
+            ),
+        ).toBe(false);
+    });
 });
 
 async function productReady(): Promise<void> {

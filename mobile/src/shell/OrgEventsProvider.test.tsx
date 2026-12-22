@@ -81,11 +81,21 @@ jest.mock(
     { virtual: true },
 );
 
-import { Text } from "react-native";
-import { render, screen, waitFor } from "@testing-library/react-native";
+import { Pressable, Text } from "react-native";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { FakeServer } from "@console/testing/server";
 import { vi } from "vitest";
 import { OrgEventsProvider, useOrgEventsContext } from "./OrgEventsProvider";
+
+jest.mock("@console/api/inbox", () => {
+    const actual = jest.requireActual<typeof import("@console/api/inbox")>(
+        "@console/api/inbox",
+    );
+    return {
+        ...actual,
+        loadUnreadPersonalConversationCount: jest.fn(async () => 0),
+    };
+});
 
 jest.mock("../session", () => ({
     useSession: () => ({
@@ -227,8 +237,27 @@ function Consumer({ suffix = "a" }: { suffix?: string }) {
             <Text testID={`internal-unread-${suffix}`}>{String(context.internalUnread)}</Text>
             <Text testID={`event-count-${suffix}`}>{String(context.events.length)}</Text>
             <Text testID={`stream-status-${suffix}`}>{context.status}</Text>
+            <Pressable
+                testID={`refresh-unread-${suffix}`}
+                onPress={() => context.refreshUnread()}
+            >
+                <Text>refresh</Text>
+            </Pressable>
         </>
     );
+}
+
+function personalCountMock(): jest.Mock {
+    return jest.requireMock("@console/api/inbox")
+        .loadUnreadPersonalConversationCount as jest.Mock;
+}
+
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+    let resolve: (value: T) => void = () => undefined;
+    const promise = new Promise<T>((candidate) => {
+        resolve = candidate;
+    });
+    return { promise, resolve };
 }
 
 function providerTree(orgId: string, focusGraceMs?: number) {
@@ -255,6 +284,8 @@ function platformMock(): { __pushFocus(): void; __resetFocus(): void } {
 
 beforeEach(() => {
     platformMock().__resetFocus();
+    personalCountMock().mockReset();
+    personalCountMock().mockResolvedValue(0);
 });
 
 afterEach(() => {
@@ -267,7 +298,7 @@ describe("OrgEventsProvider", () => {
         const stream = heldStream();
         let unreadItems: InboxItem[] = [];
         const server = new FakeServer()
-            .respond("GET", `/admin/v1/orgs/${org}/conversations?limit=200&unread=true`, () => ({
+            .respond("GET", `/admin/v1/orgs/${org}/conversations?limit=200&unread=true&line=company`, () => ({
                 status: 200,
                 body: { items: unreadItems, next_cursor: null },
             }))
@@ -336,7 +367,7 @@ describe("OrgEventsProvider", () => {
         const org = "shell_org_internal";
         const stream = heldStream();
         const server = new FakeServer()
-            .respond("GET", `/admin/v1/orgs/${org}/conversations?limit=200&unread=true`, {
+            .respond("GET", `/admin/v1/orgs/${org}/conversations?limit=200&unread=true&line=company`, {
                 status: 200,
                 body: { items: [], next_cursor: null },
             })
@@ -396,7 +427,7 @@ describe("OrgEventsProvider", () => {
         const org = "shell_org_focus";
         const stream = heldStream();
         const server = new FakeServer()
-            .respond("GET", `/admin/v1/orgs/${org}/conversations?limit=200&unread=true`, {
+            .respond("GET", `/admin/v1/orgs/${org}/conversations?limit=200&unread=true&line=company`, {
                 status: 200,
                 body: { items: [], next_cursor: null },
             })
@@ -426,7 +457,7 @@ describe("OrgEventsProvider", () => {
         const org = "shell_org_focus_grace";
         const stream = heldStream();
         const server = new FakeServer()
-            .respond("GET", `/admin/v1/orgs/${org}/conversations?limit=200&unread=true`, {
+            .respond("GET", `/admin/v1/orgs/${org}/conversations?limit=200&unread=true&line=company`, {
                 status: 200,
                 body: { items: [], next_cursor: null },
             })
@@ -445,6 +476,178 @@ describe("OrgEventsProvider", () => {
         platformMock().__pushFocus();
         await new Promise((resolve) => setTimeout(resolve, 50));
         expect(server.callsFor("GET", `/admin/v1/orgs/${org}/events`)).toHaveLength(1);
+        view.unmount();
+    });
+
+    it("counts personal unread only in Interno and company unread only in Atendimentos", async () => {
+        const org = "shell_org_personal_counts";
+        const stream = heldStream();
+        personalCountMock().mockResolvedValue(2);
+        const server = new FakeServer()
+            .respond(
+                "GET",
+                `/admin/v1/orgs/${org}/conversations?limit=200&unread=true&line=company`,
+                {
+                    status: 200,
+                    body: {
+                        items: [
+                            inboxItem({
+                                id: "conv_mine",
+                                assignee_id: "user:usr_shell",
+                                status: "open",
+                                unread: 2,
+                            }),
+                            inboxItem({
+                                id: "conv_queue",
+                                status: "transferred",
+                                assignee_id: null,
+                                unread: 1,
+                            }),
+                        ],
+                        next_cursor: null,
+                    },
+                },
+            )
+            .respond("GET", `/admin/v1/orgs/${org}/internal-conversations?limit=200`, {
+                status: 200,
+                body: {
+                    items: [internalItem({ id: "int_1", unread: 1, event_seq: 1 })],
+                    next_cursor: null,
+                },
+            })
+            .respond("GET", `/admin/v1/orgs/${org}/events`, () => ({
+                status: 200,
+                stream: stream.open(),
+            }))
+            .install();
+
+        const view = await render(providerTree(org));
+        await waitFor(() => expect(textOf("inbox-unread-a")).toBe("2"));
+        await waitFor(() => expect(textOf("internal-unread-a")).toBe("3"));
+        expect(personalCountMock()).toHaveBeenCalledWith(org);
+        expect(
+            server.callsFor(
+                "GET",
+                `/conversations?limit=200&unread=true&line=company`,
+            ).length,
+        ).toBeGreaterThan(0);
+        view.unmount();
+    });
+
+    it("clears the personal counter after the conversation is read", async () => {
+        const org = "shell_org_personal_read";
+        const stream = heldStream();
+        let personal = 2;
+        personalCountMock().mockImplementation(async () => personal);
+        new FakeServer()
+            .respond(
+                "GET",
+                `/admin/v1/orgs/${org}/conversations?limit=200&unread=true&line=company`,
+                { status: 200, body: { items: [], next_cursor: null } },
+            )
+            .respond("GET", `/admin/v1/orgs/${org}/internal-conversations?limit=200`, {
+                status: 200,
+                body: { items: [], next_cursor: null },
+            })
+            .respond("GET", `/admin/v1/orgs/${org}/events`, () => ({
+                status: 200,
+                stream: stream.open(),
+            }))
+            .install();
+
+        const view = await render(providerTree(org));
+        await waitFor(() => expect(textOf("internal-unread-a")).toBe("2"));
+
+        personal = 0;
+        stream.send(
+            eventFrame(org, 1, "read.updated", "conv_personal", {
+                actor_id: "usr_shell",
+            }),
+        );
+        await waitFor(() => expect(textOf("internal-unread-a")).toBe("0"), {
+            timeout: 3000,
+        });
+        view.unmount();
+    });
+
+    it("keeps the last personal counter when the refresh fails", async () => {
+        const org = "shell_org_personal_failure";
+        const stream = heldStream();
+        personalCountMock().mockResolvedValue(2);
+        new FakeServer()
+            .respond(
+                "GET",
+                `/admin/v1/orgs/${org}/conversations?limit=200&unread=true&line=company`,
+                { status: 200, body: { items: [], next_cursor: null } },
+            )
+            .respond("GET", `/admin/v1/orgs/${org}/internal-conversations?limit=200`, {
+                status: 200,
+                body: { items: [], next_cursor: null },
+            })
+            .respond("GET", `/admin/v1/orgs/${org}/events`, () => ({
+                status: 200,
+                stream: stream.open(),
+            }))
+            .install();
+
+        const view = await render(providerTree(org));
+        await waitFor(() => expect(textOf("internal-unread-a")).toBe("2"));
+
+        personalCountMock().mockRejectedValue(new Error("offline"));
+        await fireEvent.press(screen.getByTestId("refresh-unread-a"));
+        await waitFor(() =>
+            expect(personalCountMock().mock.calls.length).toBeGreaterThan(1),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(textOf("internal-unread-a")).toBe("2");
+        view.unmount();
+    });
+
+    it("zeroes the counters on org switch and discards a late personal response", async () => {
+        const orgA = "shell_org_switch_a";
+        const orgB = "shell_org_switch_b";
+        const streamA = heldStream();
+        const streamB = heldStream();
+        let callA = deferred<number>();
+        const callB = deferred<number>();
+        personalCountMock().mockImplementation((org: string) =>
+            org === orgA ? callA.promise : callB.promise,
+        );
+        const emptyOrg = (org: string, stream: HeldStream) =>
+            new FakeServer()
+                .respond(
+                    "GET",
+                    `/admin/v1/orgs/${org}/conversations?limit=200&unread=true&line=company`,
+                    { status: 200, body: { items: [], next_cursor: null } },
+                )
+                .respond(
+                    "GET",
+                    `/admin/v1/orgs/${org}/internal-conversations?limit=200`,
+                    { status: 200, body: { items: [], next_cursor: null } },
+                )
+                .respond("GET", `/admin/v1/orgs/${org}/events`, () => ({
+                    status: 200,
+                    stream: stream.open(),
+                }));
+        emptyOrg(orgA, streamA).install();
+
+        const view = await render(providerTree(orgA));
+        callA.resolve(3);
+        await waitFor(() => expect(textOf("internal-unread-a")).toBe("3"));
+
+        callA = deferred<number>();
+        await fireEvent.press(screen.getByTestId("refresh-unread-a"));
+        emptyOrg(orgB, streamB).install();
+        await view.rerender(providerTree(orgB));
+        expect(textOf("internal-unread-a")).toBe("0");
+        expect(textOf("inbox-unread-a")).toBe("0");
+
+        callB.resolve(1);
+        await waitFor(() => expect(textOf("internal-unread-a")).toBe("1"));
+
+        callA.resolve(9);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(textOf("internal-unread-a")).toBe("1");
         view.unmount();
     });
 });
