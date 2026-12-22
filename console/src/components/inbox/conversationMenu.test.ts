@@ -40,13 +40,34 @@ describe("conversationMenuActions", () => {
         expect(ids(writer, conversation())).toEqual(["takeover", "assign", "close"]);
     });
 
-    it("offers takeover for a queued conversation", () => {
+    it("offers takeover and handback for a queued conversation with an assistant", () => {
         expect(
             ids(
-                writer,
+                conversationAbilities("operator", true, "agent_1"),
                 conversation({ status: "transferred", owner_type: "queue" }),
             ),
-        ).toEqual(["takeover", "assign", "close"]);
+        ).toEqual(["takeover", "handback", "assign", "close"]);
+    });
+
+    it("does not offer handback for a queued conversation without an assistant", () => {
+        expect(
+            ids(
+                conversationAbilities("operator", true, "agent_1"),
+                conversation({ status: "transferred", owner_type: "queue", agent_id: null }),
+            ),
+        ).not.toContain("handback");
+        expect(
+            ids(
+                conversationAbilities("operator", true, null),
+                conversation({ status: "transferred", owner_type: "queue" }),
+            ),
+        ).not.toContain("handback");
+        expect(
+            ids(
+                viewer,
+                conversation({ status: "transferred", owner_type: "queue" }),
+            ),
+        ).not.toContain("handback");
     });
 
     it("offers handback, assign, unassign and close when the conversation is mine", () => {

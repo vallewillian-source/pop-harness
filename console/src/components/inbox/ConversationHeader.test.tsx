@@ -451,6 +451,27 @@ describe("conversation header without an assistant", () => {
         ).toBeInTheDocument();
     });
 
+    it("offers handback in the mobile menu for a queued conversation with an assistant", async () => {
+        const user = userEvent.setup();
+        mobileViewport();
+        renderHeader("queue", { agent_id: "agent_1", agent_name: "Bia" });
+        await user.click(screen.getByRole("button", { name: "More actions" }));
+        expect(
+            await screen.findByRole("menuitem", { name: "Hand back to assistant" }),
+        ).toBeInTheDocument();
+    });
+
+    it("hides handback in the mobile menu for a queued conversation without an assistant", async () => {
+        const user = userEvent.setup();
+        mobileViewport();
+        renderHeader("queue", { agent_id: null, agent_name: null });
+        await user.click(screen.getByRole("button", { name: "More actions" }));
+        expect(await screen.findByRole("menu", { name: "More actions" })).toBeInTheDocument();
+        expect(
+            screen.queryByRole("menuitem", { name: "Hand back to assistant" }),
+        ).toBeNull();
+    });
+
     it("shows the member WhatsApp label instead of no assistant in the header", async () => {
         peopleServer([{ actor_id: "user:alice", display_name: "Alice Prado" }]);
         renderHeader("human", {

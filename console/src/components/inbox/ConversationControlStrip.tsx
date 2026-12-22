@@ -20,6 +20,7 @@ export type ConversationControlStripProps = {
     busy: boolean;
     onTakeover: () => void;
     onHandback: () => void;
+    devicePaused?: boolean;
     orgId?: string;
     agentId?: string | null;
     agentAvatarVersion?: string | null;
@@ -45,6 +46,7 @@ export function ConversationControlStrip({
     busy,
     onTakeover,
     onHandback,
+    devicePaused = false,
     orgId = "",
     agentId = "",
     agentAvatarVersion,
@@ -62,6 +64,7 @@ export function ConversationControlStrip({
     const actor = actorName.trim() === "" ? t("conversation.stripHumanTitle") : actorName.trim();
     const department =
         departmentName.trim() === "" ? t("inbox.allDepartments") : departmentName.trim();
+    const device = owner === "queue" && devicePaused && !noAssistant;
 
     const visuals: Record<ConversationOwner, OwnerVisual> = {
         human: {
@@ -84,16 +87,28 @@ export function ConversationControlStrip({
                 : t("conversation.stripAiTitle", { agent: agent }),
             body: noAssistant ? "" : t("conversation.stripAiBody"),
         },
-        queue: {
-            tone: "attention",
-            avatarName: agent,
-            identity: "agents",
-            badge: t("conversation.stripQueuedBadge"),
-            title: t("conversation.stripQueuedTitle"),
-            body: noAssistant
-                ? `${noAssistantLabel} · ${department}`
-                : t("conversation.stripQueuedBody", { agent: agent, department: department }),
-        },
+        queue: device
+            ? {
+                  tone: "success",
+                  avatarName: agent,
+                  identity: "agents",
+                  badge: t("conversation.stripHumanBadge"),
+                  title: t("conversation.stripDeviceTitle"),
+                  body: t("conversation.stripHumanBody", { agent: agent }),
+              }
+            : {
+                  tone: "attention",
+                  avatarName: agent,
+                  identity: "agents",
+                  badge: t("conversation.stripQueuedBadge"),
+                  title: t("conversation.stripQueuedTitle"),
+                  body: noAssistant
+                      ? `${noAssistantLabel} · ${department}`
+                      : t("conversation.stripQueuedBody", {
+                            agent: agent,
+                            department: department,
+                        }),
+              },
         closed: {
             tone: "muted",
             avatarName: actor,
@@ -136,22 +151,55 @@ export function ConversationControlStrip({
                     </SofaButton>
                 )
               : owner === "queue"
-                ? abilities.canTakeover && (
-                      <SofaButton
-                          className="poph-conv-strip__cta"
-                          variant="primary"
-                          size="sm"
-                          icon={<IconUser size={12} aria-hidden="true" />}
-                          loading={busy}
-                          onClick={onTakeover}
-                      >
-                          {t("conversation.stripQueuedAction")}
-                      </SofaButton>
+                ? device ? (
+                      <>
+                          {abilities.canTakeover && (
+                              <SofaButton
+                                  className="poph-conv-strip__cta"
+                                  variant="primary"
+                                  size="sm"
+                                  icon={<IconUser size={12} aria-hidden="true" />}
+                                  loading={busy}
+                                  onClick={onTakeover}
+                              >
+                                  {t("conversation.stripQueuedAction")}
+                              </SofaButton>
+                          )}
+                          {abilities.canHandback && !noAssistant && (
+                              <SofaButton
+                                  className="poph-conv-strip__cta"
+                                  variant="secondary"
+                                  size="sm"
+                                  loading={busy}
+                                  onClick={onHandback}
+                              >
+                                  {t("conversation.stripHumanAction")}
+                              </SofaButton>
+                          )}
+                      </>
+                  ) : (
+                      abilities.canTakeover && (
+                          <SofaButton
+                              className="poph-conv-strip__cta"
+                              variant="primary"
+                              size="sm"
+                              icon={<IconUser size={12} aria-hidden="true" />}
+                              loading={busy}
+                              onClick={onTakeover}
+                          >
+                              {t("conversation.stripQueuedAction")}
+                          </SofaButton>
+                      )
                   )
                 : null;
 
     return (
-        <div className={`poph-conv-strip poph-conv-strip--${owner}`} role="status">
+        <div
+            className={`poph-conv-strip poph-conv-strip--${owner}${
+                device ? " poph-conv-strip--device" : ""
+            }`}
+            role="status"
+        >
             <SofaStatusDot tone={visual.tone} />
             {owner !== "closed" &&
                 !(noAssistant && (owner === "ai" || owner === "queue")) &&

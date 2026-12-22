@@ -66,6 +66,7 @@ import {
     conversationActionErrorKey,
     conversationOwner,
     isAiActive,
+    isDevicePaused,
     isVersionConflict,
     newClientMessageId,
     parseAttachments,
@@ -213,6 +214,7 @@ export function ConversationView() {
         conversation?.status ?? "open",
         conversation?.assignee_id ?? null,
     );
+    const devicePaused = isDevicePaused(conversation);
     const aiActive =
         conversation !== null &&
         conversation.agent_id !== null &&
@@ -585,6 +587,7 @@ export function ConversationView() {
 
             <ConversationControlStrip
                 owner={owner}
+                devicePaused={devicePaused}
                 agentName={agentName}
                 actorName={actorName}
                 departmentName={departmentName}

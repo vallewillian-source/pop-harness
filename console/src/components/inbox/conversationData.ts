@@ -245,6 +245,26 @@ export function isAiActive(
     return status === "open" && (assigneeId ?? "") === "";
 }
 
+export type DevicePausedConversation = {
+    status: string;
+    assignee_id?: string | null;
+    agent_id?: string | null;
+    last_message?: { origin: string } | null;
+};
+
+export function isDevicePaused(
+    conversation: DevicePausedConversation | null | undefined,
+): boolean {
+    return (
+        conversation !== null &&
+        conversation !== undefined &&
+        conversation.status === "transferred" &&
+        (conversation.assignee_id ?? "") === "" &&
+        (conversation.agent_id ?? "") !== "" &&
+        conversation.last_message?.origin === "device"
+    );
+}
+
 export function conversationOwner(
     status: string,
     assigneeId: string | null | undefined,

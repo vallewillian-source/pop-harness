@@ -41,7 +41,7 @@ export function conversationMenuActions(
         if (
             abilities.canHandback &&
             conversation.agent_id !== null &&
-            (owner === "human-you" || owner === "human-other")
+            (owner === "human-you" || owner === "human-other" || owner === "queue")
         ) {
             actions.push("handback");
         }

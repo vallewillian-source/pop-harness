@@ -148,6 +148,23 @@ describe("conversation message", () => {
         expect(screen.getByText("HUMAN ATTENDANT")).toBeInTheDocument();
     });
 
+    it("names a device message after the phone instead of the viewer", () => {
+        build(
+            {
+                id: "msg_device_name",
+                direction: "out",
+                origin: "device",
+                author_name: "Marina Souza",
+                text: "Sent from the phone",
+            },
+            { actorName: "Marina Souza" },
+        );
+
+        expect(screen.getByText("Via device")).toBeInTheDocument();
+        expect(screen.queryByText("Marina Souza")).toBeNull();
+        expect(screen.getByText("HUMAN ATTENDANT")).toBeInTheDocument();
+    });
+
     it("shows the profile name when the author name is the actor id", () => {
         build(
             {

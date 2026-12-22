@@ -365,7 +365,10 @@ export function ConversationMessage({
               : side === "system"
                 ? ""
                 : actorName;
-    const name = authorName(message, fallback);
+    const name =
+        message.origin === "device"
+            ? t("conversation.authorDevice")
+            : authorName(message, fallback);
     const attachments = parseAttachments(message.attachments);
     const text = message.text?.trim() ?? "";
     const dialect = channel === "whatsapp" && message.direction === "in" ? "whatsapp" : "markdown";

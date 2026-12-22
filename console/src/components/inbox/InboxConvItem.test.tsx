@@ -152,6 +152,24 @@ describe("InboxConvItem", () => {
         expect(screen.getByText("2 min")).toBeInTheDocument();
     });
 
+    it("shows the phone as the preview author for a device last message", () => {
+        renderItem(
+            conversation({
+                status: "transferred",
+                last_message: {
+                    text: "Answered from the phone",
+                    at: NOW - 30_000,
+                    origin: "device",
+                    author_name: "Marina Souza",
+                },
+            }),
+        );
+
+        expect(screen.getByText("Via device:")).toBeInTheDocument();
+        expect(screen.getByText("Answered from the phone")).toBeInTheDocument();
+        expect(screen.queryByText("You:")).toBeNull();
+    });
+
     it("shows no assistant in the preview and owner line without an assistant", () => {
         const { container } = renderItem(
             conversation({

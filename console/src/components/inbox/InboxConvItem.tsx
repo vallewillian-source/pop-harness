@@ -84,6 +84,7 @@ function previewAuthor(
         return { author: null, text: summary === "" ? t("inbox.noPreview") : summary };
     }
     const origin = last?.origin ?? "client";
+    if (origin === "device") return { author: t("conversation.authorDevice"), text };
     if (origin === "client" || origin === "system") return { author: null, text };
     if (origin === "agent") {
         if (conversation.agent_id === null) {
