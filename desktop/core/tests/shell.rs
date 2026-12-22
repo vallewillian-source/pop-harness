@@ -16,6 +16,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 
 fn prompt_profile() -> ProductProfile {
@@ -517,6 +518,30 @@ async fn probes_a_saved_server_and_opens_the_console_on_success() {
     );
     assert_eq!(context.app_origin, "app://local");
     assert_eq!(h.store.writes(), Vec::<Option<String>>::new());
+}
+
+#[tokio::test]
+async fn server_state_waits_for_the_startup_probe_to_finish() {
+    let (probe, _calls, mut rx) = control_probe();
+    let h = setup_probe(fixed_profile(), None, None, None, probe);
+    let controller = h.controller.clone();
+    let starting = tokio::spawn(async move { controller.start().await });
+    let (origin, respond) = rx.recv().await.expect("startup probe");
+    assert_eq!(origin, "http://127.0.0.1:43123");
+    let controller = h.controller.clone();
+    let mut waiting = tokio::spawn(async move { controller.server_state().await });
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), &mut waiting)
+            .await
+            .is_err(),
+        "server_state must stay pending while the shell is starting"
+    );
+    respond.send(probe_ok("")).expect("probe response");
+    starting.await.expect("start task");
+    let state = waiting.await.expect("server state task");
+    assert_eq!(state.server.as_deref(), Some("http://127.0.0.1:43123"));
+    assert!(!state.can_cancel);
+    assert_eq!(h.controller.mode().await, ShellMode::Remote);
 }
 
 #[tokio::test]

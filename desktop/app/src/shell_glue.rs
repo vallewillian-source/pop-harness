@@ -155,7 +155,6 @@ impl Shared {
         *self.bridge_rebuilder.lock().unwrap() = Some(rebuilder);
     }
 
-    #[cfg(not(target_os = "linux"))]
     pub fn mark_bridge_installed(&self, server_origin: Option<&str>) {
         *self.bridge_state.lock().unwrap() = Some(server_origin.map(str::to_string));
     }

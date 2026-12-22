@@ -20,14 +20,12 @@ use poph_desktop_tauri_core::flags::{
 use poph_desktop_tauri_core::guards::{GuardContext, is_app_origin_url, origin_for_current_url};
 use poph_desktop_tauri_core::product::load_product_profile;
 use poph_desktop_tauri_core::settings::SettingsStore;
-#[cfg(not(target_os = "linux"))]
-use poph_desktop_tauri_core::shell::initial_server_origin;
-use poph_desktop_tauri_core::shell::{ShellController, ShellMode, ShellOptions};
-#[cfg(not(target_os = "linux"))]
-use shell_glue::render_bridge_script;
+use poph_desktop_tauri_core::shell::{
+    ShellController, ShellMode, ShellOptions, initial_server_origin,
+};
 use shell_glue::{
     AppState, AppSurface, HttpProbe, Shared, StorePort, app_origin, create_private_dir,
-    detect_locale, load_profile_logo,
+    detect_locale, load_profile_logo, render_bridge_script,
 };
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -191,17 +189,13 @@ fn setup(app: &mut tauri::App, argv: Vec<String>) -> Result<(), Box<dyn std::err
     title::set_product_name(&profile.product_name);
     background::apply_initial_login_item(&profile, initial_settings.local.start_at_login);
 
-    #[cfg(not(target_os = "linux"))]
     let initial_origin = {
         let dev_origin = dev_url
             .as_ref()
             .and_then(|url| origin_for_current_url(url.as_str()));
         initial_server_origin(&profile, &initial_settings, dev_origin.as_deref())
     };
-    #[cfg(not(target_os = "linux"))]
     let initial_script = Some(render_bridge_script(initial_origin.as_deref()));
-    #[cfg(target_os = "linux")]
-    let initial_script: Option<String> = None;
     #[cfg(not(target_os = "linux"))]
     {
         let rebuild_shared = shared.clone();
@@ -234,7 +228,6 @@ fn setup(app: &mut tauri::App, argv: Vec<String>) -> Result<(), Box<dyn std::err
         &profile,
         initial_script.as_deref(),
     )?;
-    #[cfg(not(target_os = "linux"))]
     shared.mark_bridge_installed(initial_origin.as_deref());
     background::apply_start_hidden(&window, background_requested);
     window_state::attach(&window, settings.clone());

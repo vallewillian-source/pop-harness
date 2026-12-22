@@ -130,6 +130,7 @@ describe("ConnectPage", () => {
         mocks.getServer.mockReturnValueOnce(pending);
         render(<ConnectPage />);
         expect(screen.getByText(t("common.loading"))).not.toBeNull();
+        expect(screen.queryByText(t("common.loadError"))).toBeNull();
         await act(async () => {
             resolveState(serverState());
             await pending;
@@ -383,6 +384,23 @@ describe("ConnectPage", () => {
 
     it("shows the unavailable state when the bridge is missing", async () => {
         render(<ConnectPage />);
+        await screen.findByText(t("common.loadError"));
+    });
+
+    it("shows the unavailable state when the state read rejects", async () => {
+        let rejectState!: (error: Error) => void;
+        const pending = new Promise<ServerState>((_resolve, reject) => {
+            rejectState = reject;
+        });
+        const mocks = installBridge(serverState());
+        mocks.getServer.mockReturnValueOnce(pending);
+        render(<ConnectPage />);
+        expect(screen.getByText(t("common.loading"))).not.toBeNull();
+        expect(screen.queryByText(t("common.loadError"))).toBeNull();
+        await act(async () => {
+            rejectState(new Error("settings unavailable"));
+            await pending.catch(() => undefined);
+        });
         await screen.findByText(t("common.loadError"));
     });
 
