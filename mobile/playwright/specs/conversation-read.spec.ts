@@ -1,5 +1,5 @@
 import { deflateSync } from "node:zlib";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
@@ -115,9 +115,7 @@ function pngChunk(type: string, data: Buffer): Buffer {
     return Buffer.concat([length, typeBytes, data, crc]);
 }
 
-function samplePng(): Buffer {
-    const width = 96;
-    const height = 64;
+function samplePng(width = 96, height = 64): Buffer {
     const raw = Buffer.alloc((width * 3 + 1) * height);
     for (let y = 0; y < height; y += 1) {
         const row = y * (width * 3 + 1);
@@ -146,6 +144,94 @@ function samplePng(): Buffer {
 }
 
 const PNG_BYTES = samplePng();
+
+type Rect = {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+};
+
+async function boxOf(page: Page, testId: string): Promise<Rect> {
+    const locator = page.getByTestId(testId);
+    await locator.scrollIntoViewIfNeeded();
+    const box = await locator.boundingBox();
+    if (box === null) throw new Error(`element has no box: ${testId}`);
+    return box;
+}
+
+async function rawBox(page: Page, testId: string): Promise<Rect> {
+    const box = await page.getByTestId(testId).boundingBox();
+    if (box === null) throw new Error(`element has no box: ${testId}`);
+    return box;
+}
+
+async function viewerScale(page: Page): Promise<number> {
+    return page.getByTestId("image-viewer-frame").evaluate((element) => {
+        const transform = getComputedStyle(element).transform;
+        if (transform === "" || transform === "none") return 1;
+        const matrix = transform.match(/matrix\(([^)]+)\)/);
+        if (matrix !== null) {
+            const parts = (matrix[1] ?? "").split(",").map(Number);
+            return Math.hypot(parts[0] ?? 1, parts[1] ?? 0);
+        }
+        return 1;
+    });
+}
+
+async function waitForViewerScale(page: Page, scale: number): Promise<void> {
+    await expect.poll(() => viewerScale(page), { timeout: 5000 }).toBeCloseTo(scale, 1);
+}
+
+async function openViewer(page: Page, attachmentId: string): Promise<void> {
+    await page.getByTestId(`attachment-image-button-${attachmentId}`).click();
+    await expect(page.getByTestId("image-viewer")).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(page.getByTestId("image-viewer-image")).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(page.getByTestId("image-viewer-loading")).toHaveCount(0);
+    await expect
+        .poll(
+            () =>
+                page.getByTestId("image-viewer").evaluate((element) => {
+                    let node: Element | null = element;
+                    while (node !== null) {
+                        const value = Number.parseFloat(getComputedStyle(node).opacity);
+                        if (Number.isFinite(value) && value < 0.99) return value;
+                        node = node.parentElement;
+                    }
+                    return 1;
+                }),
+            { timeout: 5000 },
+        )
+        .toBeGreaterThanOrEqual(0.99);
+}
+
+async function viewerCenter(page: Page): Promise<{ x: number; y: number }> {
+    const box = await boxOf(page, "image-viewer-stage");
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+async function waitMessagesWithAttachments(
+    world: ReactivityWorld,
+    conversationId: string,
+    names: string[],
+): Promise<MessageRecord[]> {
+    return pollMessages(world, conversationId, (list) => {
+        const present = list.flatMap((item) => attachmentsOf(item).map((attach) => attach.name));
+        return names.every((name) => present.includes(name));
+    });
+}
+
+async function attachmentByName(
+    items: MessageRecord[],
+    name: string,
+): Promise<{ attachment: AttachmentJson; message: MessageRecord }> {
+    for (const item of items) {
+        const found = attachmentsOf(item).find((attach) => attach.name === name);
+        if (found !== undefined) return { attachment: found, message: item };
+    }
+    throw new Error(`attachment not returned by the API: ${name}`);
+}
+
 
 interface AttachmentJson {
     id: string;
@@ -511,13 +597,32 @@ test("[CNV-03] timeline renders image and file attachments and downloads through
     });
     await expect(page.getByTestId(`attachment-image-button-${imageAttachment.id}`)).toBeVisible();
     await expect(page.getByTestId(`attachment-file-${fileAttachment.id}`)).toBeVisible();
-    await expect(page.getByTestId(`attachment-name-${imageAttachment.id}`)).toHaveText(
-        "cnv-three.png",
-    );
+    await expect(page.getByTestId(`attachment-name-${imageAttachment.id}`)).toHaveCount(0);
+    await expect(page.getByTestId(`attachment-download-${imageAttachment.id}`)).toHaveCount(0);
     await expect(page.getByTestId(`attachment-name-${fileAttachment.id}`)).toHaveText(
         "cnv-three.pdf",
     );
     await expect(page.getByTestId(`attachment-image-loading-${imageAttachment.id}`)).toHaveCount(0);
+    await expect(page.getByTestId(`attachment-image-${imageAttachment.id}`)).toBeVisible();
+    const imageMessage = items.find((item) =>
+        attachmentsOf(item).some((attach) => attach.id === imageAttachment.id),
+    );
+    if (imageMessage === undefined) {
+        throw new Error("image message was not returned by the API");
+    }
+    const imageBox = await page.getByTestId(`attachment-image-${imageAttachment.id}`).boundingBox();
+    const rowBox = await page.getByTestId(`conversation-message-${imageMessage.id}`).boundingBox();
+    const bubbleBox = await page
+        .getByTestId(`conversation-message-bubble-${imageMessage.id}`)
+        .boundingBox();
+    if (imageBox === null || rowBox === null || bubbleBox === null) {
+        throw new Error("image attachment has no box");
+    }
+    expect(imageBox.width).toBeLessThanOrEqual(240);
+    expect(imageBox.height).toBeGreaterThanOrEqual(120);
+    expect(imageBox.height).toBeLessThanOrEqual(320);
+    expect(bubbleBox.width).toBeLessThanOrEqual(rowBox.width * 0.84 + 1);
+    expect(bubbleBox.x + bubbleBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width + 1);
 
     await page.screenshot({
         path: testInfo.outputPath(`conversation-attachments-${testInfo.project.name}.png`),
@@ -527,11 +632,26 @@ test("[CNV-03] timeline renders image and file attachments and downloads through
         page.getByTestId(`attachment-download-${fileAttachment.id}`).click(),
     ]);
     expect(fileDownload.suggestedFilename()).toBe("cnv-three.pdf");
+
+    await page.getByTestId(`attachment-image-button-${imageAttachment.id}`).click();
+    await expect(page.getByTestId("image-viewer")).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(page.getByTestId("image-viewer-author")).toContainText(contact.name);
+    await expect(page.getByTestId("image-viewer-caption")).toHaveText(
+        /^cnv-three\.png · /,
+    );
+    await expect(page.getByTestId("image-viewer-image")).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(page.getByTestId("image-viewer-loading")).toHaveCount(0);
+    await page.screenshot({
+        path: testInfo.outputPath(`conversation-viewer-${testInfo.project.name}.png`),
+    });
     const [imageDownload] = await Promise.all([
         page.waitForEvent("download", { timeout: LOAD_TIMEOUT }),
-        page.getByTestId(`attachment-image-button-${imageAttachment.id}`).click(),
+        page.getByTestId("image-viewer-download").click(),
     ]);
     expect(imageDownload.suggestedFilename()).toBe("cnv-three.png");
+    await page.getByTestId("image-viewer-close").click();
+    await expect(page.getByTestId("image-viewer")).toHaveCount(0);
+    await expect(page.getByTestId(`attachment-image-button-${imageAttachment.id}`)).toBeFocused();
 });
 
 test("[CNV-04] timeline displays reaction pills without reaction controls", async ({
@@ -800,5 +920,777 @@ test("[CNV-08] assistant photo appears in the bubble, control strip and details 
     await expect(page.getByTestId("details-owner-avatar")).toHaveCount(0);
     await page.screenshot({
         path: testInfo.outputPath(`org-switch-no-avatar-${theme}.png`),
+    });
+});
+
+test("[CNV-13] viewer toggles controls, zooms on double click and wheel, pans only zoomed and closes by Escape, drag and X", async ({
+    page,
+    harness,
+    api,
+    identity,
+    openMobile,
+}, testInfo) => {
+    const { world, org, theme } = await setupWorld(
+        page,
+        harness,
+        api,
+        identity,
+        testInfo.project.name,
+    );
+    const contact = world.addContact(`CNV Viewer ${world.suffix}`);
+    const fileName = "viewer-photo.png";
+    await world.inbound("w2", contact, {
+        id: `cnv13-image-${world.suffix}`,
+        image: {
+            mimetype: "image/png",
+            fileName,
+            caption: `CNV-13 caption ${world.suffix}`,
+            bytes: samplePng(400, 300),
+        },
+    });
+    const conversation = await waitForConversation(world, contact);
+    const items = await waitMessagesWithAttachments(world, conversation.id, [fileName]);
+    const image = await attachmentByName(items, fileName);
+
+    await openConversation(page, openMobile, org.id, conversation.id);
+    await expectTheme(page, theme);
+    await expect(page.getByTestId(`attachment-image-${image.attachment.id}`)).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    await expect(page.getByTestId(`attachment-image-loading-${image.attachment.id}`)).toHaveCount(0);
+
+    await openViewer(page, image.attachment.id);
+    const background = await page
+        .getByTestId("image-viewer")
+        .evaluate((element) => getComputedStyle(element).backgroundColor);
+    expect(background).toBe("rgb(16, 18, 20)");
+    const closeBox = await boxOf(page, "image-viewer-close");
+    const downloadBox = await boxOf(page, "image-viewer-download");
+    expect(Math.round(closeBox.width)).toBe(44);
+    expect(Math.round(closeBox.height)).toBe(44);
+    expect(Math.round(downloadBox.width)).toBe(44);
+    expect(Math.round(downloadBox.height)).toBe(44);
+    await expect(page.getByTestId("image-viewer-caption")).toHaveText(/^viewer-photo\.png · /);
+    await expect(page.getByTestId("image-viewer-author")).toContainText(contact.name);
+    await page.screenshot({
+        path: testInfo.outputPath(`viewer-controls-${testInfo.project.name}.png`),
+    });
+
+    const center = await viewerCenter(page);
+    await page.mouse.click(center.x, center.y);
+    await expect(page.getByTestId("image-viewer-topbar")).toHaveCount(0, { timeout: 3000 });
+    await page.waitForTimeout(350);
+    await page.mouse.click(center.x, center.y);
+    await expect(page.getByTestId("image-viewer-topbar")).toBeVisible({ timeout: 3000 });
+
+    await page.mouse.dblclick(center.x, center.y);
+    await waitForViewerScale(page, 2.5);
+    await page.screenshot({
+        path: testInfo.outputPath(`viewer-zoomed-${testInfo.project.name}.png`),
+    });
+    await page.mouse.dblclick(center.x, center.y);
+    await waitForViewerScale(page, 1);
+
+    await page.mouse.move(center.x, center.y);
+    await page.mouse.wheel(0, -400);
+    await expect.poll(() => viewerScale(page), { timeout: 3000 }).toBeGreaterThan(1);
+    await page.mouse.wheel(0, 1000);
+    await waitForViewerScale(page, 1);
+
+    await page.mouse.move(center.x, center.y - 100);
+    await page.mouse.down();
+    await page.mouse.move(center.x, center.y + 180, { steps: 8 });
+    await page.mouse.up();
+    await expect(page.getByTestId("image-viewer")).toHaveCount(0, { timeout: 3000 });
+    await expect(page.getByTestId(`attachment-image-button-${image.attachment.id}`)).toBeFocused();
+
+    await openViewer(page, image.attachment.id);
+    await page.mouse.dblclick(center.x, center.y);
+    await waitForViewerScale(page, 2.5);
+    await page.mouse.move(center.x, center.y);
+    await page.mouse.down();
+    await page.mouse.move(center.x, center.y + 200, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    await expect(page.getByTestId("image-viewer")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("image-viewer")).toHaveCount(0, { timeout: 3000 });
+    await expect(page.getByTestId(`attachment-image-button-${image.attachment.id}`)).toBeFocused();
+
+    await openViewer(page, image.attachment.id);
+    await page.getByTestId("image-viewer-close").click();
+    await expect(page.getByTestId("image-viewer")).toHaveCount(0);
+    await expect(page.getByTestId(`attachment-image-button-${image.attachment.id}`)).toBeFocused();
+});
+
+test("[CNV-09] long file name and 60-character author keep the bubble within 84% of the column at 320, 360, 390 and 412", async ({
+    page,
+    harness,
+    api,
+    identity,
+    openMobile,
+}, testInfo) => {
+    const { world, org, theme } = await setupWorld(
+        page,
+        harness,
+        api,
+        identity,
+        testInfo.project.name,
+    );
+    const longAuthor = "A".repeat(60);
+    const contact = world.addContact(longAuthor);
+    const longImageName = `${"f".repeat(116)}.png`;
+    const longFileName = `${"d".repeat(116)}.pdf`;
+    const imageCaption = `CNV-09 caption ${world.suffix}`;
+    await world.inbound("w2", contact, {
+        id: `cnv09-image-${world.suffix}`,
+        image: {
+            mimetype: "image/png",
+            fileName: longImageName,
+            caption: imageCaption,
+            bytes: PNG_BYTES,
+        },
+    });
+    const conversation = await waitForConversation(world, contact);
+    await world.inbound("w2", contact, {
+        id: `cnv09-doc-${world.suffix}`,
+        document: {
+            mimetype: "application/pdf",
+            fileName: longFileName,
+            bytes: minimalPdfBytes("CNV-09 document"),
+        },
+    });
+    const items = await waitMessagesWithAttachments(world, conversation.id, [
+        longImageName,
+        longFileName,
+    ]);
+    const image = await attachmentByName(items, longImageName);
+    const file = await attachmentByName(items, longFileName);
+
+    await openConversation(page, openMobile, org.id, conversation.id);
+    await expectTheme(page, theme);
+    await expect(page.getByTestId(`attachment-image-${image.attachment.id}`)).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    await expect(page.getByTestId(`attachment-image-loading-${image.attachment.id}`)).toHaveCount(0);
+    await expect(page.getByTestId(`attachment-file-${file.attachment.id}`)).toBeVisible();
+
+    const viewports = [
+        { width: 320, height: 640 },
+        { width: 360, height: 800 },
+        { width: 390, height: 844 },
+        { width: 412, height: 915 },
+    ];
+    for (const viewport of viewports) {
+        await page.setViewportSize(viewport);
+        await page.waitForTimeout(120);
+        for (const messageId of [image.message.id, file.message.id]) {
+            const row = await boxOf(page, `conversation-message-${messageId}`);
+            const container = await boxOf(page, `conversation-message-container-${messageId}`);
+            const bubble = await boxOf(page, `conversation-message-bubble-${messageId}`);
+            expect(container.width).toBeLessThanOrEqual(row.width * 0.84 + 1);
+            expect(bubble.width).toBeLessThanOrEqual(row.width * 0.84 + 1);
+            expect(container.x).toBeGreaterThanOrEqual(row.x - 1);
+            expect(container.x + container.width).toBeLessThanOrEqual(row.x + row.width + 1);
+            expect(bubble.x).toBeGreaterThanOrEqual(row.x - 1);
+            expect(bubble.x + bubble.width).toBeLessThanOrEqual(row.x + row.width + 1);
+            expect(bubble.x + bubble.width).toBeLessThanOrEqual(viewport.width + 1);
+            expect(bubble.width).toBeGreaterThan(100);
+            const author = await boxOf(page, `conversation-message-author-${messageId}`);
+            expect(author.height).toBeLessThan(32);
+            expect(author.x + author.width).toBeLessThanOrEqual(bubble.x + bubble.width + 1);
+        }
+        const imageBox = await boxOf(page, `attachment-image-${image.attachment.id}`);
+        const imageBubble = await boxOf(page, `conversation-message-bubble-${image.message.id}`);
+        expect(imageBox.width).toBeLessThanOrEqual(240);
+        expect(imageBox.width).toBeLessThanOrEqual(imageBubble.width);
+        expect(imageBox.height).toBeGreaterThanOrEqual(120);
+        expect(imageBox.height).toBeLessThanOrEqual(320);
+        expect(imageBox.x + imageBox.width).toBeLessThanOrEqual(imageBubble.x + imageBubble.width + 1);
+        const fileName = await boxOf(page, `attachment-name-${file.attachment.id}`);
+        const fileBubble = await boxOf(page, `conversation-message-bubble-${file.message.id}`);
+        expect(fileName.width).toBeLessThan(fileBubble.width);
+        expect(fileName.x + fileName.width).toBeLessThanOrEqual(fileBubble.x + fileBubble.width + 1);
+        await expect(page.getByTestId(`attachment-name-${image.attachment.id}`)).toHaveCount(0);
+    }
+    await expect(page.getByTestId(`attachment-name-${file.attachment.id}`)).toHaveText(longFileName);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({
+        path: testInfo.outputPath(`conversation-long-names-${testInfo.project.name}.png`),
+    });
+});
+
+test("[CNV-10] image loading, error and retry work in the bubble and in the viewer", async ({
+    page,
+    harness,
+    api,
+    identity,
+    openMobile,
+}, testInfo) => {
+    const { world, org, theme } = await setupWorld(
+        page,
+        harness,
+        api,
+        identity,
+        testInfo.project.name,
+    );
+    const contact = world.addContact(`CNV States ${world.suffix}`);
+    const fileName = "states.png";
+    await world.inbound("w2", contact, {
+        id: `cnv10-image-${world.suffix}`,
+        image: {
+            mimetype: "image/png",
+            fileName,
+            caption: `CNV-10 caption ${world.suffix}`,
+            bytes: PNG_BYTES,
+        },
+    });
+    const conversation = await waitForConversation(world, contact);
+    const items = await waitMessagesWithAttachments(world, conversation.id, [fileName]);
+    const image = await attachmentByName(items, fileName);
+    const attachmentId = image.attachment.id;
+
+    let mode: "slow-fail" | "ok" = "slow-fail";
+    await page.route(
+        (url) => url.pathname.endsWith(`/attachments/${attachmentId}`),
+        async (route) => {
+            if (mode === "slow-fail") {
+                await new Promise((resolve) => setTimeout(resolve, 900));
+                await route.fulfill({
+                    status: 500,
+                    contentType: "text/plain",
+                    body: "image unavailable",
+                });
+                return;
+            }
+            await route.continue();
+        },
+    );
+
+    await openConversation(page, openMobile, org.id, conversation.id);
+    await expectTheme(page, theme);
+    await expect(page.getByTestId(`attachment-image-loading-${attachmentId}`)).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    await expect(page.getByTestId(`attachment-image-error-${attachmentId}`)).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    await expect(page.getByText("Could not load the image")).toBeVisible();
+    await expect(
+        page.getByTestId(`attachment-image-retry-${attachmentId}`),
+    ).toHaveText("Try again");
+    const errorBox = await boxOf(page, `attachment-image-error-${attachmentId}`);
+    expect(errorBox.height).toBe(120);
+    expect(errorBox.width).toBeLessThanOrEqual(240);
+    await page.screenshot({
+        path: testInfo.outputPath(`conversation-image-error-${testInfo.project.name}.png`),
+    });
+
+    mode = "ok";
+    await page.getByTestId(`attachment-image-retry-${attachmentId}`).click();
+    await expect(page.getByTestId(`attachment-image-${attachmentId}`)).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    await expect(page.getByTestId(`attachment-image-loading-${attachmentId}`)).toHaveCount(0);
+    await expect(page.getByTestId(`attachment-image-error-${attachmentId}`)).toHaveCount(0);
+
+    await page.evaluate(() => {
+        const scope = globalThis as unknown as {
+            __rcm04IntersectionObserver?: typeof IntersectionObserver;
+        };
+        scope.__rcm04IntersectionObserver = IntersectionObserver;
+        const Original = IntersectionObserver;
+        IntersectionObserver = class extends Original {
+            constructor(
+                callback: IntersectionObserverCallback,
+                options?: IntersectionObserverInit,
+            ) {
+                super((entries, observer) => {
+                    setTimeout(() => callback(entries, observer), 450);
+                }, options);
+            }
+        };
+    });
+    await page.getByTestId(`attachment-image-button-${attachmentId}`).click();
+    await expect(page.getByTestId("image-viewer")).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(page.getByTestId("image-viewer-loading")).toBeVisible();
+    await page.evaluate(() => {
+        const scope = globalThis as unknown as {
+            __rcm04IntersectionObserver?: typeof IntersectionObserver;
+        };
+        if (scope.__rcm04IntersectionObserver !== undefined) {
+            IntersectionObserver = scope.__rcm04IntersectionObserver;
+        }
+    });
+    await expect(page.getByTestId("image-viewer-image")).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(page.getByTestId("image-viewer-loading")).toHaveCount(0);
+
+    await page.evaluate(() => {
+        const scope = globalThis as unknown as {
+            __rcm04CreateObjectURL?: typeof URL.createObjectURL;
+        };
+        scope.__rcm04CreateObjectURL = URL.createObjectURL;
+        URL.createObjectURL = (() => null) as unknown as typeof URL.createObjectURL;
+    });
+    await page.getByTestId("image-viewer-close").click();
+    await expect(page.getByTestId("image-viewer")).toHaveCount(0);
+    await page.getByTestId(`attachment-image-button-${attachmentId}`).click();
+    await expect(page.getByTestId("image-viewer-error")).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(page.getByText("Could not load the image")).toBeVisible();
+    await expect(page.getByTestId("image-viewer-retry")).toHaveText("Try again");
+    await page.screenshot({
+        path: testInfo.outputPath(`viewer-image-error-${testInfo.project.name}.png`),
+    });
+    await page.evaluate(() => {
+        const scope = globalThis as unknown as {
+            __rcm04CreateObjectURL?: typeof URL.createObjectURL;
+        };
+        if (scope.__rcm04CreateObjectURL !== undefined) {
+            URL.createObjectURL = scope.__rcm04CreateObjectURL;
+        }
+    });
+    await page.getByTestId("image-viewer-retry").click();
+    await expect(page.getByTestId("image-viewer-image")).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(page.getByTestId("image-viewer-error")).toHaveCount(0);
+    await expect(page.getByTestId("image-viewer-loading")).toHaveCount(0);
+    await page.getByTestId("image-viewer-close").click();
+    await expect(page.getByTestId("image-viewer")).toHaveCount(0);
+});
+
+test("[CNV-11] caption below images, two images stacked with 4 between and a mixed image and PDF attachment", async ({
+    page,
+    harness,
+    api,
+    identity,
+    openMobile,
+}, testInfo) => {
+    const { world, org, theme } = await setupWorld(
+        page,
+        harness,
+        api,
+        identity,
+        testInfo.project.name,
+    );
+    const contact = world.addContact(`CNV Mixed ${world.suffix}`);
+    const firstImageName = `cnv11-first-${world.suffix}.png`;
+    const secondImageName = `cnv11-second-${world.suffix}.png`;
+    const mixedImageName = `cnv11-mixed-${world.suffix}.png`;
+    const mixedPdfName = `cnv11-mixed-${world.suffix}.pdf`;
+    const caption = `CNV-11 caption ${world.suffix}`;
+    await world.inbound("w2", contact, {
+        id: `cnv11-first-${world.suffix}`,
+        image: {
+            mimetype: "image/png",
+            fileName: firstImageName,
+            caption,
+            bytes: samplePng(400, 300),
+        },
+    });
+    const conversation = await waitForConversation(world, contact);
+    await world.inbound("w2", contact, {
+        id: `cnv11-second-${world.suffix}`,
+        image: {
+            mimetype: "image/png",
+            fileName: secondImageName,
+            bytes: samplePng(300, 400),
+        },
+    });
+    await world.inbound("w2", contact, {
+        id: `cnv11-mixed-${world.suffix}`,
+        image: {
+            mimetype: "image/png",
+            fileName: mixedImageName,
+            bytes: PNG_BYTES,
+        },
+    });
+    await world.inbound("w2", contact, {
+        id: `cnv11-pdf-${world.suffix}`,
+        document: {
+            mimetype: "application/pdf",
+            fileName: mixedPdfName,
+            bytes: minimalPdfBytes("CNV-11 mixed document"),
+        },
+    });
+    const items = await waitMessagesWithAttachments(world, conversation.id, [
+        firstImageName,
+        secondImageName,
+        mixedImageName,
+        mixedPdfName,
+    ]);
+    const firstImage = await attachmentByName(items, firstImageName);
+    const secondImage = await attachmentByName(items, secondImageName);
+    const mixedImage = await attachmentByName(items, mixedImageName);
+    const mixedPdf = await attachmentByName(items, mixedPdfName);
+
+    await page.route(
+        new RegExp(`/conversations/${conversation.id}/messages\?`),
+        async (route) => {
+            if (route.request().method() !== "GET") {
+                await route.continue();
+                return;
+            }
+            const response = await route.fetch();
+            const body = (await response.json()) as Record<string, unknown>;
+            const rawItems = Array.isArray(body.items) ? body.items : [];
+            const messages = rawItems.filter(
+                (entry): entry is Record<string, unknown> =>
+                    typeof entry === "object" && entry !== null,
+            );
+            const attachmentsOfRaw = (message: Record<string, unknown> | undefined) =>
+                message !== undefined && Array.isArray(message.attachments)
+                    ? (message.attachments as Array<Record<string, unknown>>)
+                    : [];
+            const hasName = (message: Record<string, unknown>, name: string) =>
+                attachmentsOfRaw(message).some((attach) => attach.name === name);
+            const firstMessage = messages.find((entry) => hasName(entry, firstImageName));
+            const secondMessage = messages.find((entry) => hasName(entry, secondImageName));
+            const mixedMessage = messages.find((entry) => hasName(entry, mixedImageName));
+            const pdfMessage = messages.find((entry) => hasName(entry, mixedPdfName));
+            if (
+                firstMessage === undefined ||
+                secondMessage === undefined ||
+                mixedMessage === undefined ||
+                pdfMessage === undefined
+            ) {
+                await route.fulfill({ response, json: body });
+                return;
+            }
+            firstMessage.attachments = [
+                ...attachmentsOfRaw(firstMessage),
+                ...attachmentsOfRaw(secondMessage),
+            ];
+            mixedMessage.attachments = [
+                ...attachmentsOfRaw(mixedMessage),
+                ...attachmentsOfRaw(pdfMessage),
+            ];
+            body.items = messages.filter(
+                (entry) => entry !== secondMessage && entry !== pdfMessage,
+            );
+            await route.fulfill({ response, json: body });
+        },
+    );
+
+    await openConversation(page, openMobile, org.id, conversation.id);
+    await expectTheme(page, theme);
+    for (const id of [
+        firstImage.attachment.id,
+        secondImage.attachment.id,
+        mixedImage.attachment.id,
+    ]) {
+        await page.getByTestId(`attachment-image-button-${id}`).scrollIntoViewIfNeeded();
+        await expect(page.getByTestId(`attachment-image-${id}`)).toBeVisible({
+            timeout: LOAD_TIMEOUT,
+        });
+        await expect(page.getByTestId(`attachment-image-loading-${id}`)).toHaveCount(0);
+    }
+    await page.getByTestId(`attachment-file-${mixedPdf.attachment.id}`).scrollIntoViewIfNeeded();
+    await expect(page.getByTestId(`attachment-file-${mixedPdf.attachment.id}`)).toBeVisible();
+
+    const firstBubble = page.getByTestId(`conversation-message-bubble-${firstImage.message.id}`);
+    const secondBubble = page.getByTestId(`conversation-message-bubble-${mixedImage.message.id}`);
+    await expect(firstBubble.getByTestId(`attachment-image-card-${firstImage.attachment.id}`)).toBeVisible();
+    await expect(firstBubble.getByTestId(`attachment-image-card-${secondImage.attachment.id}`)).toBeVisible();
+    await expect(firstBubble.getByTestId(`attachment-caption-${firstImage.attachment.id}`)).toHaveText(
+        caption,
+    );
+    await expect(firstBubble.getByTestId(`attachment-name-${firstImage.attachment.id}`)).toHaveCount(0);
+    await expect(firstBubble.getByTestId(`attachment-download-${firstImage.attachment.id}`)).toHaveCount(0);
+    await expect(secondBubble.getByTestId(`attachment-image-card-${mixedImage.attachment.id}`)).toBeVisible();
+    await expect(secondBubble.getByTestId(`attachment-file-${mixedPdf.attachment.id}`)).toBeVisible();
+    await expect(secondBubble.getByTestId(`attachment-name-${mixedPdf.attachment.id}`)).toHaveText(
+        mixedPdfName,
+    );
+    await expect(secondBubble.getByTestId(`attachment-download-${mixedPdf.attachment.id}`)).toBeVisible();
+    await expect(secondBubble.getByTestId(`attachment-name-${mixedImage.attachment.id}`)).toHaveCount(0);
+    await expect(secondBubble.getByTestId(`attachment-download-${mixedImage.attachment.id}`)).toHaveCount(0);
+
+    await firstBubble.scrollIntoViewIfNeeded();
+    const firstBox = await rawBox(page, `attachment-image-button-${firstImage.attachment.id}`);
+    const secondBox = await rawBox(page, `attachment-image-button-${secondImage.attachment.id}`);
+    const captionBox = await rawBox(page, `attachment-caption-${firstImage.attachment.id}`);
+    const gap = secondBox.y - (firstBox.y + firstBox.height);
+    expect(Math.abs(gap - 4)).toBeLessThanOrEqual(1);
+    expect(captionBox.y).toBeGreaterThanOrEqual(secondBox.y + secondBox.height - 1);
+    expect(Math.abs(captionBox.width - firstBox.width)).toBeLessThanOrEqual(1);
+    const rowBox = await rawBox(page, `conversation-message-${firstImage.message.id}`);
+    const bubbleBox = await rawBox(page, `conversation-message-bubble-${firstImage.message.id}`);
+    expect(bubbleBox.width).toBeLessThanOrEqual(rowBox.width * 0.84 + 1);
+    await page.screenshot({
+        path: testInfo.outputPath(`conversation-mixed-${testInfo.project.name}.png`),
+    });
+});
+
+test("[CNV-12] image bubbles and viewer capture the R8 and R9 layout at 320, 360 and 390 with measurements", async ({
+    page,
+    harness,
+    api,
+    identity,
+    openMobile,
+}, testInfo) => {
+    const { world, org, theme } = await setupWorld(
+        page,
+        harness,
+        api,
+        identity,
+        testInfo.project.name,
+    );
+    const groupAuthor = "Grupo Familia Souza - Mariana Almeida Castro e Convidados".padEnd(
+        60,
+        "x",
+    );
+    const contact = world.addContact(groupAuthor);
+    const landscapeName = `landscape-${world.suffix}.png`;
+    const portraitName = `portrait-${world.suffix}.png`;
+    const longName = `${"f".repeat(116)}.png`;
+    const groupName = `group-photo-${world.suffix}.png`;
+    const brokenName = `broken-${world.suffix}.png`;
+    const landscapeCaption = `Storefront photo ${world.suffix}`;
+    await world.inbound("w2", contact, {
+        id: `cnv12-landscape-${world.suffix}`,
+        image: {
+            mimetype: "image/png",
+            fileName: landscapeName,
+            caption: landscapeCaption,
+            bytes: samplePng(400, 300),
+        },
+    });
+    const conversation = await waitForConversation(world, contact);
+    await world.inbound("w2", contact, {
+        id: `cnv12-portrait-${world.suffix}`,
+        image: {
+            mimetype: "image/png",
+            fileName: portraitName,
+            bytes: samplePng(300, 400),
+        },
+    });
+    await world.inbound("w2", contact, {
+        id: `cnv12-long-${world.suffix}`,
+        image: {
+            mimetype: "image/png",
+            fileName: longName,
+            bytes: samplePng(320, 240),
+        },
+    });
+    await world.inbound("w2", contact, {
+        id: `cnv12-group-${world.suffix}`,
+        image: {
+            mimetype: "image/png",
+            fileName: groupName,
+            bytes: samplePng(200, 200),
+        },
+    });
+    await world.inbound("w2", contact, {
+        id: `cnv12-broken-${world.suffix}`,
+        image: {
+            mimetype: "image/png",
+            fileName: brokenName,
+            bytes: PNG_BYTES,
+        },
+    });
+    const items = await waitMessagesWithAttachments(world, conversation.id, [
+        landscapeName,
+        portraitName,
+        longName,
+        groupName,
+        brokenName,
+    ]);
+    const landscape = await attachmentByName(items, landscapeName);
+    const portrait = await attachmentByName(items, portraitName);
+    const long = await attachmentByName(items, longName);
+    const group = await attachmentByName(items, groupName);
+    const broken = await attachmentByName(items, brokenName);
+
+    await page.route(
+        (url) => url.pathname.endsWith(`/attachments/${broken.attachment.id}`),
+        async (route) => {
+            await route.fulfill({ status: 500, contentType: "text/plain", body: "broken" });
+        },
+    );
+
+    await openConversation(page, openMobile, org.id, conversation.id);
+    await expectTheme(page, theme);
+    for (const item of [landscape, portrait, long, group]) {
+        await page
+            .getByTestId(`attachment-image-button-${item.attachment.id}`)
+            .scrollIntoViewIfNeeded();
+        await expect(page.getByTestId(`attachment-image-${item.attachment.id}`)).toBeVisible({
+            timeout: LOAD_TIMEOUT,
+        });
+        await expect(
+            page.getByTestId(`attachment-image-loading-${item.attachment.id}`),
+        ).toHaveCount(0);
+    }
+    await page.getByTestId(`attachment-image-card-${broken.attachment.id}`).scrollIntoViewIfNeeded();
+    await expect(page.getByTestId(`attachment-image-error-${broken.attachment.id}`)).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+
+    const viewports = [
+        { width: 320, height: 640 },
+        { width: 360, height: 800 },
+        { width: 390, height: 844 },
+    ];
+    const measurements: Record<string, unknown> = {};
+    const shot = async (name: string) => {
+        await page.screenshot({ path: testInfo.outputPath(`${name}-${theme}.png`) });
+    };
+    const measureCase = async (attachmentId: string, messageId: string) => {
+        const row = await rawBox(page, `conversation-message-${messageId}`);
+        const bubble = await rawBox(page, `conversation-message-bubble-${messageId}`);
+        expect(bubble.width).toBeLessThanOrEqual(row.width * 0.84 + 1);
+        expect(bubble.x + bubble.width).toBeLessThanOrEqual(row.x + row.width + 1);
+        const imageButton = await rawBox(page, `attachment-image-button-${attachmentId}`);
+        expect(imageButton.width).toBeLessThanOrEqual(240);
+        expect(imageButton.height).toBeGreaterThanOrEqual(120);
+        expect(imageButton.height).toBeLessThanOrEqual(320);
+        expect(imageButton.x + imageButton.width).toBeLessThanOrEqual(bubble.x + bubble.width + 1);
+        const image = await rawBox(page, `attachment-image-${attachmentId}`);
+        return {
+            column: {
+                x: Math.round(row.x * 10) / 10,
+                width: Math.round(row.width * 10) / 10,
+                maxBubbleWidth: Math.round(row.width * 0.84 * 10) / 10,
+            },
+            bubble: {
+                x: Math.round(bubble.x * 10) / 10,
+                width: Math.round(bubble.width * 10) / 10,
+                height: Math.round(bubble.height * 10) / 10,
+            },
+            imageButton: {
+                width: Math.round(imageButton.width * 10) / 10,
+                height: Math.round(imageButton.height * 10) / 10,
+            },
+            image: {
+                width: Math.round(image.width * 10) / 10,
+                height: Math.round(image.height * 10) / 10,
+            },
+        };
+    };
+
+    for (const viewport of viewports) {
+        await page.setViewportSize(viewport);
+        await page.waitForTimeout(150);
+        const size = `${viewport.width}x${viewport.height}`;
+        const cases: Array<{
+            key: string;
+            item: Awaited<ReturnType<typeof attachmentByName>>;
+        }> = [
+            { key: "landscape", item: landscape },
+            { key: "portrait", item: portrait },
+            { key: "long-filename", item: long },
+            { key: "group-author", item: group },
+        ];
+        const measured: Record<string, unknown> = {};
+        for (const entry of cases) {
+            await page
+                .getByTestId(`attachment-image-button-${entry.item.attachment.id}`)
+                .scrollIntoViewIfNeeded();
+            await page.waitForTimeout(80);
+            await shot(`bubble-${entry.key}-${size}`);
+            measured[entry.key] = await measureCase(
+                entry.item.attachment.id,
+                entry.item.message.id,
+            );
+            if (entry.key === "group-author") {
+                const authorBox = await rawBox(
+                    page,
+                    `conversation-message-author-${entry.item.message.id}`,
+                );
+                const authorStyle = await page
+                    .getByTestId(`conversation-message-author-${entry.item.message.id}`)
+                    .evaluate((element) => {
+                        const style = getComputedStyle(element);
+                        return {
+                            height: element.getBoundingClientRect().height,
+                            whiteSpace: style.whiteSpace,
+                            overflow: style.overflow,
+                            textOverflow: style.textOverflow,
+                            scrollWidth: element.scrollWidth,
+                            clientWidth: element.clientWidth,
+                        };
+                    });
+                expect(authorBox.height).toBeLessThan(32);
+                expect(authorStyle.height).toBeLessThan(32);
+                (measured["group-author"] as Record<string, unknown>).author = {
+                    width: Math.round(authorBox.width * 10) / 10,
+                    height: Math.round(authorBox.height * 10) / 10,
+                    ...authorStyle,
+                };
+            }
+        }
+        await page
+            .getByTestId(`attachment-image-card-${broken.attachment.id}`)
+            .scrollIntoViewIfNeeded();
+        await page.waitForTimeout(80);
+        await shot(`bubble-error-${size}`);
+        const errorTile = await rawBox(page, `attachment-image-error-${broken.attachment.id}`);
+        expect(errorTile.height).toBe(120);
+        expect(errorTile.width).toBeLessThanOrEqual(240);
+        measured.error = {
+            width: Math.round(errorTile.width * 10) / 10,
+            height: Math.round(errorTile.height * 10) / 10,
+        };
+
+        await page
+            .getByTestId(`attachment-image-button-${landscape.attachment.id}`)
+            .scrollIntoViewIfNeeded();
+        await page.waitForTimeout(80);
+        const before = await rawBox(
+            page,
+            `attachment-image-button-${landscape.attachment.id}`,
+        );
+        await openViewer(page, landscape.attachment.id);
+        await shot(`viewer-controls-${size}`);
+        const viewerBackground = await page
+            .getByTestId("image-viewer")
+            .evaluate((element) => getComputedStyle(element).backgroundColor);
+        expect(viewerBackground).toBe("rgb(16, 18, 20)");
+        const close = await rawBox(page, "image-viewer-close");
+        const download = await rawBox(page, "image-viewer-download");
+        expect(Math.round(close.width)).toBe(44);
+        expect(Math.round(close.height)).toBe(44);
+        expect(Math.round(download.width)).toBe(44);
+        expect(Math.round(download.height)).toBe(44);
+        await expect(page.getByTestId("image-viewer-caption")).toContainText(landscapeName);
+        await expect(page.getByTestId("image-viewer-author")).toContainText(groupAuthor.slice(0, 20));
+        const center = await viewerCenter(page);
+        await page.mouse.dblclick(center.x, center.y);
+        await waitForViewerScale(page, 2.5);
+        await page.waitForTimeout(120);
+        await shot(`viewer-zoomed-${size}`);
+        const frame = await rawBox(page, "image-viewer-frame");
+        const zoom = await viewerScale(page);
+        await page.getByTestId("image-viewer-close").click();
+        await expect(page.getByTestId("image-viewer")).toHaveCount(0);
+        await page.waitForTimeout(120);
+        await shot(`viewer-closed-${size}`);
+        const after = await rawBox(
+            page,
+            `attachment-image-button-${landscape.attachment.id}`,
+        );
+        expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(2);
+        measured.viewer = {
+            background: viewerBackground,
+            close: { width: Math.round(close.width), height: Math.round(close.height) },
+            download: {
+                width: Math.round(download.width),
+                height: Math.round(download.height),
+            },
+            zoom,
+            frame: {
+                width: Math.round(frame.width * 10) / 10,
+                height: Math.round(frame.height * 10) / 10,
+            },
+            beforeY: Math.round(before.y * 10) / 10,
+            afterY: Math.round(after.y * 10) / 10,
+        };
+        measurements[`${size}-${theme}`] = measured;
+    }
+    const measurementFile = testInfo.outputPath(`rcm04-measures-${theme}.json`);
+    mkdirSync(dirname(measurementFile), { recursive: true });
+    writeFileSync(measurementFile, JSON.stringify(measurements, null, 2));
+    testInfo.attach("rcm04-measures", {
+        body: JSON.stringify(measurements, null, 2),
+        contentType: "application/json",
     });
 });
