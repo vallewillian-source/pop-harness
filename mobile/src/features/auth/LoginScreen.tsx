@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useI18n } from "../../i18n";
 import { resolveOrgLanding, useSession } from "../../session";
-import { spacing } from "../../theme";
+import { sizes, spacing, typography } from "../../theme";
 import { AppText, Button, PasswordField, TextField } from "../../ui";
 import { AuthHead, AuthLayout, FormAlert, LinkButton } from "./AuthLayout";
 import {
@@ -15,6 +15,11 @@ import {
 } from "./authForm";
 
 const LOGIN_ORDER: LoginField[] = ["email", "password", "totp"];
+const INLINE_FORGOT_MIN_WIDTH = 360;
+const INLINE_FORGOT_MAX_FONT_SCALE = 1.3;
+const FIELD_LABEL_BLOCK = typography.bodySm.lineHeight + spacing.sm;
+const INLINE_FORGOT_ROW_TOP = sizes.minTapTarget - FIELD_LABEL_BLOCK;
+const INLINE_FORGOT_LINK_PADDING_TOP = INLINE_FORGOT_ROW_TOP - spacing.sm;
 
 export function LoginScreen() {
     const { translate } = useI18n();
@@ -27,6 +32,9 @@ export function LoginScreen() {
     const [fields, setFields] = useState<FieldErrors<LoginField>>({});
     const [banner, setBanner] = useState<string | null>(null);
     const [sending, setSending] = useState(false);
+    const { width, fontScale } = useWindowDimensions();
+    const forgotInline =
+        width >= INLINE_FORGOT_MIN_WIDTH && fontScale <= INLINE_FORGOT_MAX_FONT_SCALE;
 
     function fieldError(field: LoginField): string | undefined {
         const key = fields[field];
@@ -86,27 +94,39 @@ export function LoginScreen() {
                         returnKeyType="next"
                         maxLength={320}
                     />
-                    <View style={{ gap: spacing.xs }}>
-                        <PasswordField
-                            testID="login-password"
-                            label={translate("login.passwordLabel")}
-                            value={password}
-                            onChangeText={setPassword}
-                            placeholder={translate("login.accountPasswordPlaceholder")}
-                            autoComplete="current-password"
-                            autoCapitalize="none"
-                            returnKeyType={needsTotp ? "next" : "done"}
-                            onSubmitEditing={() => {
-                                if (!needsTotp) void submit();
-                            }}
-                            showPasswordLabel={translate("login.showPassword")}
-                            hidePasswordLabel={translate("login.hidePassword")}
-                            error={fieldError("password")}
-                        />
+                    <View>
+                        <View style={{ paddingTop: forgotInline ? INLINE_FORGOT_ROW_TOP : 0 }}>
+                            <PasswordField
+                                testID="login-password"
+                                label={translate("login.passwordLabel")}
+                                value={password}
+                                onChangeText={setPassword}
+                                placeholder={translate("login.accountPasswordPlaceholder")}
+                                autoComplete="current-password"
+                                autoCapitalize="none"
+                                returnKeyType={needsTotp ? "next" : "done"}
+                                onSubmitEditing={() => {
+                                    if (!needsTotp) void submit();
+                                }}
+                                showPasswordLabel={translate("login.showPassword")}
+                                hidePasswordLabel={translate("login.hidePassword")}
+                                error={fieldError("password")}
+                            />
+                        </View>
                         <LinkButton
                             testID="login-forgot"
                             label={translate("login.forgotLink")}
                             align="right"
+                            style={
+                                forgotInline
+                                    ? {
+                                          position: "absolute",
+                                          top: 0,
+                                          right: 0,
+                                          paddingTop: INLINE_FORGOT_LINK_PADDING_TOP,
+                                      }
+                                    : { marginTop: spacing.xs }
+                            }
                             onPress={() => router.push("/password/forgot")}
                         />
                     </View>
