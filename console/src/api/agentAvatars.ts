@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { normalizeAvatarVersion, parseAvatarMaxAge } from "./avatars";
 import { requestBytes } from "./client";
 import { platform } from "../platform";
@@ -365,7 +365,7 @@ export function useAgentAvatarSource(
             : peekAgentAvatarSource({ orgId, agentId, version: normalized })?.url ?? null,
     );
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (orgId === "" || agentId === "" || normalized === null) {
             setUrl(null);
             return;
