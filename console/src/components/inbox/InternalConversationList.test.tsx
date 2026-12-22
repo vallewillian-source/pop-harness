@@ -3,8 +3,13 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { InternalConversationList } from "./InternalConversationList";
-import { INTERNAL_LIST_REFRESH_MS, InternalInboxProvider } from "./internalInbox";
+import {
+    INTERNAL_LIST_REFRESH_MS,
+    PERSONAL_LIST_REFRESH_MS,
+    InternalInboxProvider,
+} from "./internalInbox";
 import { FakeServer } from "../../testing/server";
+import type { InboxConversation } from "../../api/inbox";
 import type { InternalConversation, InternalMessage } from "../../api/internalChat";
 
 vi.mock("../../session/Session", () => ({
@@ -139,6 +144,45 @@ const STALE_THREAD_MESSAGES: InternalMessage[] = [
 
 const DEFAULT_PAGE = { items: [DIRECT, GROUP, PREVIEWED], next_cursor: null };
 
+const DEFAULT_DEPARTMENT = {
+    id: "dep_1",
+    org_id: "org_1",
+    name: "Reception",
+    description: "",
+    status: "active",
+    created_at: 1,
+    updated_at: 1,
+    version: 1,
+};
+
+function personalConversation(overrides: Partial<InboxConversation> = {}): InboxConversation {
+    return {
+        id: "conv_wa",
+        org_id: "org_1",
+        agent_id: null,
+        channel_owner_actor_id: "user:me",
+        channel: "whatsapp",
+        status: "transferred",
+        external_peer: "5511999990000",
+        client_name: "Ana Personal",
+        summary: null,
+        target_department_id: null,
+        assignee_id: "user:me",
+        version: 1,
+        created_at: NOW,
+        updated_at: NOW + 50,
+        last_message_at: NOW + 50,
+        last_message: {
+            text: "Hello from WhatsApp",
+            at: NOW + 50,
+            origin: "client",
+            author_name: null,
+        },
+        unread: 0,
+        ...overrides,
+    };
+}
+
 function heldStream(): ReadableStream<Uint8Array> {
     return new ReadableStream<Uint8Array>({
         start() {
@@ -150,15 +194,30 @@ function heldStream(): ReadableStream<Uint8Array> {
 type ServerOptions = {
     messages?: Record<string, InternalMessage[]>;
     stream?: ReadableStream<Uint8Array>;
+    personal?: unknown;
+    actors?: Array<{ actor_id: string; display_name: string }>;
+    departments?: Array<Record<string, unknown>>;
 };
 
 function install(page: unknown = DEFAULT_PAGE, options: ServerOptions = {}): FakeServer {
     const listPage = typeof page === "function" ? (page as () => unknown) : () => page;
+    const personalSource =
+        typeof options.personal === "function"
+            ? (options.personal as () => unknown)
+            : () => options.personal ?? { items: [], next_cursor: null };
     const server = new FakeServer()
         .respond("GET", "/internal-conversations?limit=200", () => ({
             status: 200,
             body: listPage(),
         }))
+        .respond(
+            "GET",
+            "/conversations?limit=200&sort=recent&line=personal&line_owner=me",
+            () => ({
+                status: 200,
+                body: personalSource(),
+            }),
+        )
         .respond("GET", "/members", {
             status: 200,
             body: {
@@ -166,6 +225,7 @@ function install(page: unknown = DEFAULT_PAGE, options: ServerOptions = {}): Fak
                     {
                         department_id: "dep_1",
                         actor_ids: ["user:me", "user:leo", "user:bia", "user:carlos"],
+                        ...(options.actors === undefined ? {} : { actors: options.actors }),
                     },
                 ],
                 next_cursor: null,
@@ -174,18 +234,7 @@ function install(page: unknown = DEFAULT_PAGE, options: ServerOptions = {}): Fak
         .respond("GET", "/departments", {
             status: 200,
             body: {
-                items: [
-                    {
-                        id: "dep_1",
-                        org_id: "org_1",
-                        name: "Reception",
-                        description: "",
-                        status: "active",
-                        created_at: 1,
-                        updated_at: 1,
-                        version: 1,
-                    },
-                ],
+                items: options.departments ?? [DEFAULT_DEPARTMENT],
                 next_cursor: null,
             },
         })
@@ -454,5 +503,212 @@ describe("InternalConversationList", () => {
 
         expect(await screen.findByText("Reception shift")).toBeInTheDocument();
         expect(screen.getByRole("searchbox")).toHaveValue("");
+    });
+
+    it("merges personal line rows with internal rows by last activity and links them inside internals", async () => {
+        const newestPersonal = personalConversation({
+            id: "conv_wa_new",
+            client_name: "Bia Personal",
+            unread: 2,
+            updated_at: NOW + 10,
+            last_message_at: NOW + 10,
+            last_message: {
+                text: "Latest from the phone",
+                at: NOW + 10,
+                origin: "device",
+                author_name: null,
+            },
+        });
+        const oldestPersonal = personalConversation({
+            id: "conv_wa_old",
+            client_name: "Carlos Personal",
+            external_peer: "5511988887777",
+            updated_at: NOW + 1,
+            last_message_at: NOW + 1,
+            last_message: {
+                text: "Older message",
+                at: NOW + 1,
+                origin: "client",
+                author_name: null,
+            },
+        });
+        install(DEFAULT_PAGE, {
+            personal: { items: [oldestPersonal, newestPersonal], next_cursor: null },
+            actors: [{ actor_id: "user:me", display_name: "Marina Souza" }],
+        });
+        build();
+
+        expect(await screen.findByText("Bia Personal")).toBeInTheDocument();
+        const ids = Array.from(
+            document.querySelectorAll<HTMLElement>("[data-conversation-id]"),
+        ).map((element) => element.dataset.conversationId);
+        expect(ids).toEqual([
+            "conv_wa_new",
+            "conv_p",
+            "conv_g",
+            "conv_d",
+            "conv_wa_old",
+        ]);
+        const personalRow = row("conv_wa_new");
+        expect(personalRow.querySelector("a")).toHaveAttribute(
+            "href",
+            "/orgs/org_1/inbox/internal/line/conv_wa_new",
+        );
+        expect(within(personalRow).getByText("Via device:")).toBeInTheDocument();
+        expect(within(personalRow).getByText("Latest from the phone")).toBeInTheDocument();
+        expect(within(personalRow).getByText("WhatsApp of Marina Souza")).toBeInTheDocument();
+        expect(
+            within(row("conv_wa_new")).getByText("2"),
+        ).toBeInTheDocument();
+        expect(
+            within(screen.getByRole("tab", { name: /^All/ })).getByText("5"),
+        ).toBeInTheDocument();
+    });
+
+    it("includes personal rows only in All and Unread tabs and searches by contact name and number", async () => {
+        const user = userEvent.setup();
+        const personal = personalConversation({
+            id: "conv_wa",
+            client_name: "Ana Personal",
+            external_peer: "5511999990000",
+            unread: 3,
+        });
+        install(DEFAULT_PAGE, {
+            personal: { items: [personal], next_cursor: null },
+        });
+        build();
+
+        expect(await screen.findByText("Ana Personal")).toBeInTheDocument();
+        expect(
+            within(screen.getByRole("tab", { name: /^Unread/ })).getByText("1"),
+        ).toBeInTheDocument();
+        expect(
+            within(screen.getByRole("tab", { name: /^Direct/ })).getByText("1"),
+        ).toBeInTheDocument();
+        expect(
+            within(screen.getByRole("tab", { name: /^Groups/ })).getByText("2"),
+        ).toBeInTheDocument();
+
+        await user.click(screen.getByRole("tab", { name: /^Unread/ }));
+        expect(screen.getByText("Ana Personal")).toBeInTheDocument();
+        expect(screen.queryByText("Reception shift")).toBeNull();
+
+        await user.click(screen.getByRole("tab", { name: /^Direct/ }));
+        expect(screen.queryByText("Ana Personal")).toBeNull();
+        expect(screen.getByText("leo")).toBeInTheDocument();
+
+        await user.click(screen.getByRole("tab", { name: /^Groups/ }));
+        expect(screen.queryByText("Ana Personal")).toBeNull();
+        expect(screen.getByText("Reception shift")).toBeInTheDocument();
+
+        await user.click(screen.getByRole("tab", { name: /^All/ }));
+        await user.type(screen.getByRole("searchbox"), "5511999990000");
+        expect(screen.getByText("Ana Personal")).toBeInTheDocument();
+        expect(screen.queryByText("Reception shift")).toBeNull();
+
+        await user.clear(screen.getByRole("searchbox"));
+        await user.type(screen.getByRole("searchbox"), "ana personal");
+        expect(screen.getByText("Ana Personal")).toBeInTheDocument();
+        expect(screen.queryByText("Reception shift")).toBeNull();
+    });
+
+    it("keeps personal rows when a department filter is selected", async () => {
+        const user = userEvent.setup();
+        const personal = personalConversation({ id: "conv_wa", client_name: "Ana Personal" });
+        install(DEFAULT_PAGE, {
+            personal: { items: [personal], next_cursor: null },
+            departments: [
+                DEFAULT_DEPARTMENT,
+                {
+                    ...DEFAULT_DEPARTMENT,
+                    id: "dep_2",
+                    name: "Support",
+                },
+            ],
+        });
+        build();
+
+        expect(await screen.findByText("Ana Personal")).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Filters" }));
+        await user.selectOptions(screen.getByLabelText("Department"), "dep_2");
+
+        expect(screen.getByText("Ana Personal")).toBeInTheDocument();
+        expect(screen.queryByText("Reception shift")).toBeNull();
+        expect(screen.queryByText("leo")).toBeNull();
+        expect(
+            within(screen.getByRole("tab", { name: /^All/ })).getByText("1"),
+        ).toBeInTheDocument();
+    });
+
+    it("refreshes personal rows after a personal live event with a debounce", async () => {
+        let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+        const stream = new ReadableStream<Uint8Array>({
+            start(inner) {
+                controller = inner;
+            },
+        });
+        let items = [
+            personalConversation({
+                id: "conv_wa",
+                client_name: "Ana Personal",
+                last_message: {
+                    text: "Before the event",
+                    at: NOW + 50,
+                    origin: "client",
+                    author_name: null,
+                },
+            }),
+        ];
+        const fake = install(DEFAULT_PAGE, {
+            stream,
+            personal: () => ({ items, next_cursor: null }),
+        });
+        build();
+
+        expect(await screen.findByText("Before the event")).toBeInTheDocument();
+        await waitFor(() => {
+            expect(fake.callsFor("GET", "line=personal")).toHaveLength(1);
+        });
+
+        vi.useFakeTimers();
+        await act(async () => {
+            controller?.enqueue(
+                new TextEncoder().encode(
+                    `id: 21\nevent: message.created\ndata: ${JSON.stringify({
+                        channel: "whatsapp",
+                        conversation_id: "conv_wa",
+                        message_id: "msg_live",
+                        direction: "in",
+                    })}\n\n`,
+                ),
+            );
+        });
+        items = [
+            personalConversation({
+                id: "conv_wa",
+                client_name: "Ana Personal",
+                last_message: {
+                    text: "After the event",
+                    at: NOW + 100,
+                    origin: "device",
+                    author_name: null,
+                },
+            }),
+        ];
+        await act(async () => {
+            vi.advanceTimersByTime(PERSONAL_LIST_REFRESH_MS - 1);
+        });
+        expect(fake.callsFor("GET", "line=personal")).toHaveLength(1);
+        await act(async () => {
+            vi.advanceTimersByTime(1);
+        });
+        await act(async () => {
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+        expect(fake.callsFor("GET", "line=personal")).toHaveLength(2);
+        vi.useRealTimers();
+        expect(await screen.findByText("After the event")).toBeInTheDocument();
+        expect(within(row("conv_wa")).getByText("Via device:")).toBeInTheDocument();
     });
 });

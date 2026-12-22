@@ -1,6 +1,7 @@
 export const internal = {
     pageTitle: "Conversas internas",
-    pageDescription: "Conversas diretas e em grupo entre colegas da empresa.",
+    pageDescription:
+        "Conversas diretas e em grupo entre colegas e conversas dos seus canais pessoais do WhatsApp.",
     eyebrow: "Equipe · {org}",
     newConversation: "Nova conversa",
     cancel: "Cancelar",
@@ -24,6 +25,7 @@ export const internal = {
     allDepartments: "Todos os departamentos",
     groupMembers: "Grupo · {count} participantes",
     directWith: "Conversa direta",
+    personalLineMeta: "WhatsApp de {name}",
     groupBadge: "GRUPO · {count}",
     directTag: "INTERNO · DIRETO",
     groupTag: "INTERNO · GRUPO",
@@ -81,7 +83,8 @@ export const internal = {
     groupFallback: "Grupo",
     closeDialog: "Fechar",
     emptyTitle: "Converse com sua equipe",
-    emptyDescription: "Suas conversas com colegas, diretas ou em grupo, aparecem aqui.",
+    emptyDescription:
+        "Suas conversas com colegas, diretas ou em grupo, e as conversas dos seus canais pessoais do WhatsApp aparecem aqui.",
     emptyHintsTitle: "Tipos de conversa",
     emptyHintDirectDescription: "Só você e um colega.",
     emptyHintGroupDescription: "Várias pessoas, como um departamento inteiro.",

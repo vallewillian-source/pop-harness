@@ -53,6 +53,8 @@ export type InboxConvItemProps = {
         target: HTMLElement,
     ) => boolean;
     viaNumber?: string;
+    to?: string;
+    memberLabel?: string;
 };
 
 type OwnerAvatarSpec =
@@ -121,11 +123,14 @@ export function InboxConvItem({
     onAssume,
     onContextMenu,
     viaNumber,
+    to: linkTo,
+    memberLabel: memberLabelOverride,
 }: InboxConvItemProps) {
     const { translate: t } = useI18n();
     const memberOwner = useMemberLineOwner(conversation);
     const memberLabel =
-        memberOwner === null ? null : t("inbox.memberWhatsapp", { name: memberOwner.name });
+        memberLabelOverride ??
+        (memberOwner === null ? null : t("inbox.memberWhatsapp", { name: memberOwner.name }));
     const avatarSrc = useAvatarSource({
         orgId: conversation.org_id,
         conversationId: conversation.id,
@@ -192,9 +197,11 @@ export function InboxConvItem({
     const details = [ownerLine, channelName, viaLine, departmentName]
         .filter((value): value is string => value !== undefined && value !== "")
         .join(" · ");
-    const to = `/orgs/${encodeURIComponent(conversation.org_id)}/inbox/${encodeURIComponent(
-        conversation.id,
-    )}`;
+    const to =
+        linkTo ??
+        `/orgs/${encodeURIComponent(conversation.org_id)}/inbox/${encodeURIComponent(
+            conversation.id,
+        )}`;
     const canAssume = owner === "queue" && onAssume !== undefined;
     const needsYou = owner === "queue" || owner === "human-you";
     const showTyping = owner === "ai" && typing;

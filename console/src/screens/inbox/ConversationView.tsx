@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useMatch, useNavigate, useParams } from "react-router-dom";
 import { SofaConfirmDialog } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
 import {
@@ -110,6 +110,21 @@ export function ConversationView() {
 
     const detail = useConversationDetail(orgId, conversationId);
     const conversation = detail.conversation;
+    const lineRoute = useMatch("/orgs/:orgId/inbox/internal/line/:conversationId") !== null;
+    const backPath = lineRoute
+        ? `/orgs/${encodeURIComponent(orgId)}/inbox/internal`
+        : `/orgs/${encodeURIComponent(orgId)}/inbox`;
+    useEffect(() => {
+        if (conversation === null || lineRoute) return;
+        const owner = conversation.channel_owner_actor_id?.trim() ?? "";
+        if (owner === "") return;
+        navigate(
+            `/orgs/${encodeURIComponent(orgId)}/inbox/internal/line/${encodeURIComponent(
+                conversation.id,
+            )}`,
+            { replace: true },
+        );
+    }, [conversation, lineRoute, navigate, orgId]);
     const abilities = conversationAbilities(
         session?.role ?? null,
         canWrite,
@@ -489,7 +504,7 @@ export function ConversationView() {
         refresh();
     };
 
-    const goBack = () => navigate(`/orgs/${encodeURIComponent(orgId)}/inbox`);
+    const goBack = () => navigate(backPath);
 
     const assistantNavigate = (route: string) => {
         const base = `/orgs/${encodeURIComponent(orgId)}`;
@@ -583,6 +598,7 @@ export function ConversationView() {
                     )
                 }
                 onTogglePanel={inboxPanel === null ? undefined : inboxPanel.togglePanel}
+                backTo={backPath}
             />
 
             <ConversationControlStrip

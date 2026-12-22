@@ -101,7 +101,7 @@ function openStream(): ReadableStream<Uint8Array> {
     return new ReadableStream({ start() {} });
 }
 
-function install(): FakeServer {
+function install(options: { conversation?: Record<string, unknown>; personal?: unknown[] } = {}): FakeServer {
     return new FakeServer()
         .respond("GET", `/admin/v1/orgs/${ORG}/conversations/${CONVERSATION}/messages`, {
             status: 200,
@@ -122,8 +122,16 @@ function install(): FakeServer {
         })
         .respond("GET", `/admin/v1/orgs/${ORG}/conversations/${CONVERSATION}`, {
             status: 200,
-            body: conversation(),
+            body: options.conversation ?? conversation(),
         })
+        .respond(
+            "GET",
+            `/admin/v1/orgs/${ORG}/conversations?limit=200&sort=recent&line=personal&line_owner=me`,
+            {
+                status: 200,
+                body: { items: options.personal ?? [], next_cursor: null },
+            },
+        )
         .respond("GET", `/admin/v1/orgs/${ORG}/conversations`, {
             status: 200,
             body: PAGE,
@@ -159,6 +167,7 @@ function build(path: string, dock?: AssistantDock) {
                     <Route index element={<InboxWorkspaceEmpty />} />
                     <Route path=":conversationId" element={<ConversationView />} />
                     <Route path="internal" element={<InternalChat />} />
+                    <Route path="internal/line/:conversationId" element={<ConversationView />} />
                     <Route path="internal/:conversationId" element={<InternalChat />} />
                 </Route>
             </Routes>
@@ -390,5 +399,70 @@ describe("Inbox workspace", () => {
         expect(
             screen.queryByRole("button", { name: "Open details panel" }),
         ).not.toBeInTheDocument();
+    });
+
+    it("keeps the internas list and panel on a personal line route", async () => {
+        const personal = conversation({
+            agent_id: null,
+            agent_name: null,
+            channel_owner_actor_id: "user:alice",
+            assignee_id: "actor_1",
+            target_department_id: null,
+            last_message: {
+                text: "Hello from WhatsApp",
+                at: 1_700_000_300_000,
+                origin: "client",
+                author_name: null,
+            },
+            unread: 0,
+        });
+        install({ conversation: personal, personal: [personal] });
+        build(`/orgs/${ORG}/inbox/internal/line/${CONVERSATION}`);
+
+        const centre = screen.getByRole("region", { name: "Conversation" });
+        const list = screen.getByRole("complementary", { name: "Conversations list" });
+        expect(
+            await within(centre).findByRole("heading", { level: 1, name: "Ana Paula" }),
+        ).toBeInTheDocument();
+        expect(within(list).getByRole("heading", { level: 1, name: "Internal chats" })).toBeInTheDocument();
+        expect(
+            within(list).getByRole("link", { name: /Ana Paula/ }),
+        ).toHaveAttribute("href", `/orgs/${ORG}/inbox/internal/line/${CONVERSATION}`);
+        expect(workspace()).toHaveAttribute("data-panel", "open");
+        expect(
+            screen.getByRole("complementary", { name: "Conversation details" }),
+        ).toBeInTheDocument();
+        expect(
+            within(centre).getByRole("textbox", { name: "Message to the customer" }),
+        ).toBeInTheDocument();
+    });
+
+    it("stacks a personal line route below 769px and links back to internals", async () => {
+        stubViewport(390);
+        const personal = conversation({
+            agent_id: null,
+            agent_name: null,
+            channel_owner_actor_id: "user:alice",
+            assignee_id: "actor_1",
+            target_department_id: null,
+            last_message: {
+                text: "Hello from WhatsApp",
+                at: 1_700_000_300_000,
+                origin: "client",
+                author_name: null,
+            },
+            unread: 0,
+        });
+        install({ conversation: personal, personal: [personal] });
+        build(`/orgs/${ORG}/inbox/internal/line/${CONVERSATION}`);
+
+        expect(
+            await screen.findByRole("heading", { level: 1, name: "Ana Paula" }),
+        ).toBeInTheDocument();
+        expect(workspace()).toHaveAttribute("data-layout", "stacked");
+        expect(screen.getByRole("link", { name: "Back to conversations" })).toHaveAttribute(
+            "href",
+            `/orgs/${ORG}/inbox/internal`,
+        );
     });
 });

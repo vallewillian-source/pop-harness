@@ -25,6 +25,26 @@ export class InternalChatPage {
         );
     }
 
+    async gotoPersonalLine(orgId: string, conversationId: string): Promise<void> {
+        await this.page.goto(
+            `${this.baseUrl}/orgs/${encodeURIComponent(orgId)}/inbox/internal/line/${encodeURIComponent(conversationId)}`,
+        );
+    }
+
+    personalRow(conversationId: string): Locator {
+        return this.page.locator(
+            `li.poph-conv-item[data-conversation-id="${conversationId}"]`,
+        );
+    }
+
+    personalRowLink(conversationId: string): Locator {
+        return this.personalRow(conversationId).locator("a.poph-conv-item__row");
+    }
+
+    backLink(): Locator {
+        return this.page.getByRole("link", { name: t("conversation.backToInbox") });
+    }
+
     searchInput(): Locator {
         return this.page.getByLabel(t("internal.searchLabel"));
     }

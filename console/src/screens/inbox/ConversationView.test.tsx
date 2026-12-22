@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { clearAvatarCache } from "../../api/avatars";
 import { setToken } from "../../api/client";
 import { clearAttachmentSources } from "../../hooks/useAttachmentSource";
@@ -293,13 +293,23 @@ function install(options: ServerOptions = {}) {
     return server;
 }
 
-function build() {
+function LocationProbe() {
+    const location = useLocation();
+    return <output data-testid="location">{location.pathname}</output>;
+}
+
+function build(path = `/orgs/${ORG}/inbox/${CONVERSATION}`) {
     return render(
-        <MemoryRouter initialEntries={[`/orgs/${ORG}/inbox/${CONVERSATION}`]}>
+        <MemoryRouter initialEntries={[path]}>
             <Routes>
                 <Route path="/orgs/:orgId/inbox/:conversationId" element={<ConversationView />} />
+                <Route
+                    path="/orgs/:orgId/inbox/internal/line/:conversationId"
+                    element={<ConversationView />}
+                />
                 <Route path="/orgs/:orgId/inbox" element={<p>inbox</p>} />
             </Routes>
+            <LocationProbe />
         </MemoryRouter>,
     );
 }
@@ -1422,6 +1432,11 @@ describe("conversation view", () => {
                 selector: ".poph-conv-head__tag",
             }),
         ).toBeInTheDocument();
+        await waitFor(() => {
+            expect(screen.getByTestId("location")).toHaveTextContent(
+                `/orgs/${ORG}/inbox/internal/line/${CONVERSATION}`,
+            );
+        });
         expect(
             await screen.findByText("Alice Prado", {
                 selector: ".poph-inbox-panel__owner-value",
@@ -1443,6 +1458,63 @@ describe("conversation view", () => {
         expect(screen.queryByRole("button", { name: "Hand back to AI" })).toBeNull();
         expect(screen.queryByRole("menuitem", { name: "Hand back to assistant" })).toBeNull();
         expect(screen.getByRole("textbox", { name: "Message to the customer" })).toBeEnabled();
+    });
+
+    it("redirects a member-line conversation from the inbox route to the internal line route", async () => {
+        install({
+            conversation: conversation({
+                agent_id: null,
+                agent_name: null,
+                channel_owner_actor_id: "user:alice",
+                assignee_id: "user:alice",
+                target_department_id: null,
+            }),
+        });
+        build();
+
+        expect(
+            await screen.findByRole("heading", { level: 1, name: "Ana Paula" }),
+        ).toBeInTheDocument();
+        await waitFor(() => {
+            expect(screen.getByTestId("location")).toHaveTextContent(
+                `/orgs/${ORG}/inbox/internal/line/${CONVERSATION}`,
+            );
+        });
+        expect(screen.getByRole("heading", { level: 1, name: "Ana Paula" })).toBeInTheDocument();
+    });
+
+    it("keeps a company-line conversation on the inbox route", async () => {
+        install();
+        build();
+
+        expect(
+            await screen.findByRole("heading", { level: 1, name: "Ana Paula" }),
+        ).toBeInTheDocument();
+        await waitFor(() => {
+            expect(screen.getByTestId("location")).toHaveTextContent(
+                `/orgs/${ORG}/inbox/${CONVERSATION}`,
+            );
+        });
+    });
+
+    it("keeps a member-line conversation on the internal line route when opened there", async () => {
+        install({
+            conversation: conversation({
+                agent_id: null,
+                agent_name: null,
+                channel_owner_actor_id: "user:alice",
+                assignee_id: "user:alice",
+                target_department_id: null,
+            }),
+        });
+        build(`/orgs/${ORG}/inbox/internal/line/${CONVERSATION}`);
+
+        expect(
+            await screen.findByRole("heading", { level: 1, name: "Ana Paula" }),
+        ).toBeInTheDocument();
+        expect(screen.getByTestId("location")).toHaveTextContent(
+            `/orgs/${ORG}/inbox/internal/line/${CONVERSATION}`,
+        );
     });
 });
 

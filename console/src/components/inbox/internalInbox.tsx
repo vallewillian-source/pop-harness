@@ -10,6 +10,7 @@ import {
 } from "react";
 import { useMatch, useNavigate, useParams } from "react-router-dom";
 import {
+    ORG_EVENT_ASSIGNMENT_CHANGED,
     ORG_EVENT_CONVERSATION_UPDATED,
     ORG_EVENT_MESSAGE_CREATED,
     ORG_EVENT_READ_UPDATED,
@@ -29,6 +30,7 @@ import {
     type InternalMemberGroup,
     type InternalMessage,
 } from "../../api/internalChat";
+import { listConversations, type InboxConversation } from "../../api/inbox";
 import { listStructure } from "../../api/structure";
 import { useOrgEvents } from "../../hooks/useOrgEvents";
 import { useI18n } from "../../i18n";
@@ -63,7 +65,18 @@ const MANAGER_ROLES = new Set(["manager", "admin", "owner"]);
 
 export const INTERNAL_LIST_REFRESH_MS = 500;
 
+export const PERSONAL_LIST_REFRESH_MS = 200;
+
+const PERSONAL_CONVERSATIONS_LIMIT = 200;
+
 const MAX_QUEUED_EVENTS = 200;
+
+const PERSONAL_EVENT_KINDS = new Set<string>([
+    ORG_EVENT_MESSAGE_CREATED,
+    ORG_EVENT_CONVERSATION_UPDATED,
+    ORG_EVENT_READ_UPDATED,
+    ORG_EVENT_ASSIGNMENT_CHANGED,
+]);
 
 function sortConversations(items: InternalConversation[]): InternalConversation[] {
     return [...items].sort((left, right) => lastActivityAt(right) - lastActivityAt(left));
@@ -89,6 +102,7 @@ export type InternalInboxContextValue = {
     manager: boolean;
     conversations: InternalConversation[];
     conversationsCount: number;
+    personalConversations: InboxConversation[];
     listLoading: boolean;
     listError: unknown;
     reloadList: () => void;
@@ -163,7 +177,9 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
     const listPath = `/orgs/${encodeURIComponent(orgId)}/inbox/internal`;
 
     const [conversations, setConversations] = useState<InternalConversation[]>([]);
+    const [personalConversations, setPersonalConversations] = useState<InboxConversation[]>([]);
     const [listLoading, setListLoading] = useState(true);
+    const [personalLoading, setPersonalLoading] = useState(true);
     const [listError, setListError] = useState<unknown>(null);
     const [listToken, setListToken] = useState(0);
     const [memberGroups, setMemberGroups] = useState<InternalMemberGroup[]>([]);
@@ -228,6 +244,9 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
     const queuedEventsRef = useRef<OrgEvent[]>([]);
     const applyEventRef = useRef<(event: OrgEvent) => void>(() => undefined);
     const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const personalRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const personalIdsRef = useRef<Set<string>>(new Set());
+    const personalSeqRef = useRef(0);
     const orgIdRef = useRef(orgId);
     orgIdRef.current = orgId;
 
@@ -260,7 +279,15 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
         refreshTimerRef.current = null;
     }, []);
 
+    const clearPersonalRefreshTimer = useCallback(() => {
+        if (personalRefreshTimerRef.current === null) return;
+        clearTimeout(personalRefreshTimerRef.current);
+        personalRefreshTimerRef.current = null;
+    }, []);
+
     useEffect(() => clearRefreshTimer, [clearRefreshTimer]);
+
+    useEffect(() => clearPersonalRefreshTimer, [clearPersonalRefreshTimer]);
 
     const loadConversations = useCallback(
         async (silent: boolean) => {
@@ -301,6 +328,34 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
         [orgId],
     );
 
+    const loadPersonal = useCallback(
+        async (silent: boolean) => {
+            if (!silent) setPersonalLoading(true);
+            const seq = personalSeqRef.current + 1;
+            personalSeqRef.current = seq;
+            try {
+                const page = await listConversations(orgId, {
+                    line: "personal",
+                    line_owner: "me",
+                    sort: "recent",
+                    limit: PERSONAL_CONVERSATIONS_LIMIT,
+                });
+                if (orgIdRef.current !== orgId || personalSeqRef.current !== seq) return;
+                personalIdsRef.current = new Set(page.items.map((item) => item.id));
+                setPersonalConversations(page.items);
+            } catch {
+                if (orgIdRef.current !== orgId || personalSeqRef.current !== seq) return;
+                if (!silent) {
+                    personalIdsRef.current = new Set();
+                    setPersonalConversations([]);
+                }
+            } finally {
+                if (!silent && orgIdRef.current === orgId) setPersonalLoading(false);
+            }
+        },
+        [orgId],
+    );
+
     const scheduleListRefresh = useCallback(() => {
         clearRefreshTimer();
         refreshTimerRef.current = setTimeout(() => {
@@ -309,22 +364,34 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
         }, INTERNAL_LIST_REFRESH_MS);
     }, [clearRefreshTimer, loadConversations]);
 
+    const schedulePersonalRefresh = useCallback(() => {
+        clearPersonalRefreshTimer();
+        personalRefreshTimerRef.current = setTimeout(() => {
+            personalRefreshTimerRef.current = null;
+            void loadPersonal(true);
+        }, PERSONAL_LIST_REFRESH_MS);
+    }, [clearPersonalRefreshTimer, loadPersonal]);
+
     useEffect(() => {
         baselineReadyRef.current = false;
         baselineSeqRef.current = 0;
         conversationSeqRef.current = {};
         queuedEventsRef.current = [];
+        personalIdsRef.current = new Set();
+        personalSeqRef.current += 1;
         setMessageNames({});
         setThreadPreviews({});
         setPending({});
         setUnread({});
         setSystemEvents({});
+        setPersonalConversations([]);
     }, [orgId]);
 
     useEffect(() => {
         if (!active) return;
         void loadConversations(false);
-    }, [active, loadConversations, listToken]);
+        void loadPersonal(false);
+    }, [active, loadConversations, loadPersonal, listToken]);
 
     useEffect(() => {
         if (!active) return;
@@ -495,14 +562,26 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
     applyEventRef.current = applyInternalEvent;
 
     const handleEvent = (event: OrgEvent) => {
-        if (!isInternalEvent(event)) return;
-        if (!baselineReadyRef.current) {
-            if (queuedEventsRef.current.length < MAX_QUEUED_EVENTS) {
-                queuedEventsRef.current.push(event);
+        if (isInternalEvent(event)) {
+            if (!baselineReadyRef.current) {
+                if (queuedEventsRef.current.length < MAX_QUEUED_EVENTS) {
+                    queuedEventsRef.current.push(event);
+                }
+                return;
             }
+            applyEventRef.current(event);
             return;
         }
-        applyEventRef.current(event);
+        if (!PERSONAL_EVENT_KINDS.has(event.kind)) return;
+        const id = event.conversationId;
+        if (id === null) return;
+        if (
+            event.kind !== ORG_EVENT_MESSAGE_CREATED &&
+            !personalIdsRef.current.has(id)
+        ) {
+            return;
+        }
+        schedulePersonalRefresh();
     };
 
     const feed = useOrgEvents(active ? orgId : null, {
@@ -736,7 +815,8 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
             manager,
             conversations,
             conversationsCount: conversations.length,
-            listLoading,
+            personalConversations,
+            listLoading: listLoading || personalLoading,
             listError,
             reloadList: () => setListToken((value) => value + 1),
             names,
@@ -785,7 +865,9 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
             canWrite,
             manager,
             conversations,
+            personalConversations,
             listLoading,
+            personalLoading,
             listError,
             names,
             previews,

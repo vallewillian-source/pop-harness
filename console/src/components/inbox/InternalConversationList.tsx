@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useMatch, useNavigate } from "react-router-dom";
 import {
     IconPlus,
     SofaAvatar,
@@ -8,7 +8,9 @@ import {
     SofaIconButton,
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
+import type { InboxConversation } from "../../api/inbox";
 import type { InternalConversation } from "../../api/internalChat";
+import { formatPhone } from "../../i18n/format";
 import { useI18n } from "../../i18n";
 import {
     InboxDenied,
@@ -18,7 +20,15 @@ import {
     ListNoResults,
 } from "./InboxStates";
 import { InboxListHeader, type InboxActiveFilter, type InboxListTab } from "./InboxListHeader";
-import { compactStamp } from "./inboxData";
+import {
+    compactStamp,
+    conversationName as inboxConversationName,
+    conversationTimestamp,
+    useInboxWhatsappNumbers,
+    useMemberLineOwner,
+    viaNumberFor,
+} from "./inboxData";
+import { InboxConvItem } from "./InboxConvItem";
 import { useIsMobile } from "./responsive";
 import { InboxMobileBar } from "./InboxMobileBar";
 import { useSession } from "../../session/Session";
@@ -34,6 +44,10 @@ import { InternalNewConversationModal } from "./InternalNewConversationModal";
 import "../../styles/internal.css";
 
 type InternalTab = "all" | "unread" | "direct" | "group";
+
+type ListEntry =
+    | { kind: "internal"; conversation: InternalConversation; at: number }
+    | { kind: "personal"; conversation: InboxConversation; at: number };
 
 type Translate = ReturnType<typeof useI18n>["translate"];
 
@@ -138,6 +152,52 @@ function InternalRow({
     );
 }
 
+function PersonalRow({
+    conversation,
+    actorId,
+    actorName,
+    active,
+    now,
+    viaNumber,
+    names,
+    selfId,
+    selfName,
+}: {
+    conversation: InboxConversation;
+    actorId: string | null;
+    actorName: string;
+    active: boolean;
+    now: number;
+    viaNumber?: string;
+    names: InternalNames;
+    selfId: string | null;
+    selfName: string;
+}) {
+    const { translate: t } = useI18n();
+    const memberOwner = useMemberLineOwner(conversation);
+    const ownerActorId = conversation.channel_owner_actor_id?.trim() ?? "";
+    const ownName =
+        ownerActorId !== "" && ownerActorId === selfId ? selfName.trim() : "";
+    const knownName = ownName !== "" ? ownName : (names[ownerActorId]?.trim() ?? "");
+    const ownerName = knownName !== "" ? knownName : (memberOwner?.name.trim() ?? "");
+    const memberLabel =
+        ownerName === "" ? undefined : t("internal.personalLineMeta", { name: ownerName });
+    return (
+        <InboxConvItem
+            conversation={conversation}
+            actorId={actorId}
+            actorName={actorName}
+            now={now}
+            selected={active}
+            viaNumber={viaNumber}
+            to={`/orgs/${encodeURIComponent(conversation.org_id)}/inbox/internal/line/${encodeURIComponent(
+                conversation.id,
+            )}`}
+            memberLabel={memberLabel}
+        />
+    );
+}
+
 function previewOf(
     preview: InternalPreview | null,
     group: boolean,
@@ -172,6 +232,11 @@ export function InternalConversationList() {
     const { session } = useSession();
     const orgName = session?.orgs.find((item) => item.id === inbox.orgId)?.name ?? "";
     const accountName = session?.user?.display_name ?? "";
+    const actorId = session?.user?.id ?? null;
+    const actorName = session?.user?.display_name ?? "";
+    const lineMatch = useMatch("/orgs/:orgId/inbox/internal/line/:conversationId");
+    const selectedPersonalId = lineMatch?.params.conversationId ?? null;
+    const whatsappNumbers = useInboxWhatsappNumbers(inbox.orgId);
     const [search, setSearch] = useState("");
     const [tab, setTab] = useState<InternalTab>("all");
     const [department, setDepartment] = useState("all");
@@ -201,27 +266,65 @@ export function InternalConversationList() {
         };
     }, [department, departmentsOf, inbox, search]);
 
-    const base = useMemo(
-        () => inbox.conversations.filter(matchesSearchAndDepartment),
-        [inbox.conversations, matchesSearchAndDepartment],
-    );
+    const matchesPersonalSearch = useMemo(() => {
+        const query = search.trim().toLowerCase();
+        const digits = query.replace(/\D/g, "");
+        return (conversation: InboxConversation) => {
+            if (query === "") return true;
+            const name = inboxConversationName(conversation).toLowerCase();
+            if (name.includes(query)) return true;
+            const peer = conversation.external_peer?.trim() ?? "";
+            if (peer.toLowerCase().includes(query)) return true;
+            const formatted = formatPhone(peer).toLowerCase();
+            if (formatted.includes(query)) return true;
+            const peerDigits = peer.replace(/\D/g, "");
+            return digits !== "" && peerDigits.includes(digits);
+        };
+    }, [search]);
 
-    const inTab = (conversation: InternalConversation, id: InternalTab): boolean => {
+    const base = useMemo<ListEntry[]>(() => {
+        const internal: ListEntry[] = inbox.conversations
+            .filter(matchesSearchAndDepartment)
+            .map((conversation) => ({
+                kind: "internal",
+                conversation,
+                at: lastActivityAt(conversation),
+            }));
+        const personal: ListEntry[] = inbox.personalConversations
+            .filter(matchesPersonalSearch)
+            .map((conversation) => ({
+                kind: "personal",
+                conversation,
+                at: conversationTimestamp(conversation),
+            }));
+        return [...internal, ...personal].sort((left, right) => {
+            if (left.at !== right.at) return right.at - left.at;
+            const leftId = left.conversation.id;
+            const rightId = right.conversation.id;
+            return leftId < rightId ? -1 : leftId > rightId ? 1 : 0;
+        });
+    }, [inbox.conversations, inbox.personalConversations, matchesPersonalSearch, matchesSearchAndDepartment]);
+
+    const unreadOf = (entry: ListEntry): number =>
+        entry.kind === "internal"
+            ? (inbox.unread[entry.conversation.id] ?? 0)
+            : (entry.conversation.unread ?? 0);
+
+    const inTab = (entry: ListEntry, id: InternalTab): boolean => {
         switch (id) {
             case "all":
                 return true;
             case "unread":
-                return (inbox.unread[conversation.id] ?? 0) > 0;
+                return unreadOf(entry) > 0;
             case "direct":
-                return !isGroup(conversation);
+                return entry.kind === "internal" && !isGroup(entry.conversation);
             case "group":
-                return isGroup(conversation);
+                return entry.kind === "internal" && isGroup(entry.conversation);
         }
     };
 
-    const visible = base.filter((conversation) => inTab(conversation, tab));
-    const countOf = (id: InternalTab) =>
-        base.filter((conversation) => inTab(conversation, id)).length;
+    const visible = base.filter((entry) => inTab(entry, tab));
+    const countOf = (id: InternalTab) => base.filter((entry) => inTab(entry, id)).length;
 
     const tabs: InboxListTab<InternalTab>[] = [
         {
@@ -291,11 +394,15 @@ export function InternalConversationList() {
     const now = Date.now();
 
     const listBody =
-        inbox.listLoading && inbox.conversations.length === 0 ? (
+        inbox.listLoading &&
+        inbox.conversations.length === 0 &&
+        inbox.personalConversations.length === 0 ? (
             <InboxListSkeleton />
         ) : forbidden ? (
             <InboxDenied onBack={() => navigate(`/orgs/${encodeURIComponent(inbox.orgId)}/inbox`)} />
-        ) : inbox.listError !== null && inbox.conversations.length === 0 ? (
+        ) : inbox.listError !== null &&
+          inbox.conversations.length === 0 &&
+          inbox.personalConversations.length === 0 ? (
             <InboxError
                 error={inbox.listError}
                 onRetry={inbox.reloadList}
@@ -321,20 +428,35 @@ export function InternalConversationList() {
         ) : (
             <div className="poph-inbox-listwrap" aria-label={t("internal.pageTitle")}>
                 <ul className="poph-inbox-list">
-                    {visible.map((conversation) => (
-                        <InternalRow
-                            key={conversation.id}
-                            conversation={conversation}
-                            title={inbox.conversationTitleOf(conversation)}
-                            names={inbox.names}
-                            preview={inbox.previews[conversation.id] ?? null}
-                            pending={inbox.pending[conversation.id] === true}
-                            unread={inbox.unread[conversation.id] ?? 0}
-                            active={conversation.id === inbox.selectedId}
-                            now={now}
-                            meta={metaOf(conversation)}
-                        />
-                    ))}
+                    {visible.map((entry) =>
+                        entry.kind === "internal" ? (
+                            <InternalRow
+                                key={`internal:${entry.conversation.id}`}
+                                conversation={entry.conversation}
+                                title={inbox.conversationTitleOf(entry.conversation)}
+                                names={inbox.names}
+                                preview={inbox.previews[entry.conversation.id] ?? null}
+                                pending={inbox.pending[entry.conversation.id] === true}
+                                unread={inbox.unread[entry.conversation.id] ?? 0}
+                                active={entry.conversation.id === inbox.selectedId}
+                                now={now}
+                                meta={metaOf(entry.conversation)}
+                            />
+                        ) : (
+                            <PersonalRow
+                                key={`personal:${entry.conversation.id}`}
+                                conversation={entry.conversation}
+                                actorId={actorId}
+                                actorName={actorName}
+                                active={entry.conversation.id === selectedPersonalId}
+                                now={now}
+                                viaNumber={viaNumberFor(entry.conversation, whatsappNumbers)}
+                                names={inbox.names}
+                                selfId={inbox.selfId}
+                                selfName={inbox.selfName}
+                            />
+                        ),
+                    )}
                 </ul>
             </div>
         );

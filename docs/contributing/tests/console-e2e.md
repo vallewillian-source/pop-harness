@@ -73,6 +73,9 @@ OWN-01..OWN-10 (directory stub, member-owned channels, Team actions, notificatio
 assistant-channel regression; OWN-04 enables notifications through the compact prompt and confirms the
 registration with the server lookup route) across all four projects; `specs/notifications.spec.ts`
 holds the notification catalog. `specs/reactivity-*.spec.ts` holds the reactivity catalog.
+`specs/personal-lines.spec.ts` covers personal lines inside Internas (`PCH-E2E-02`..`PCH-E2E-06` and the
+checkpoint screenshots) in all four projects with Matrix off; its helpers live in
+`pages/internal-chat.ts`.
 `specs/mcp.spec.ts` (`@mcp`) covers the Company → MCP tab: an admin enables MCP, creates a
 read-level key and copies the client snippet; the spec process then performs JSON-RPC
 `server/discover`, `tools/list` and read-only `tools/call` against the harness `/mcp` endpoint
