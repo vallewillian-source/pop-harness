@@ -30,8 +30,41 @@ pnpm --dir mobile install --frozen-lockfile
 `app.config.ts` defaults to the generic identity "POP Harness". A product
 profile can override the static identity by passing its JSON in the
 `POPH_MOBILE_PRODUCT` environment variable. Supported keys: `name`, `slug`,
-`scheme`, `icon`, `android.package` and `ios.bundleIdentifier`. The web
+`scheme`, `icon`, `android.package`, `android.adaptiveIcon.foregroundImage`,
+`android.adaptiveIcon.backgroundColor` and `ios.bundleIdentifier`. The web
 output is `single` (a single-page app with client-side routing).
+
+`android.adaptiveIcon` accepts a `foregroundImage` (the transparent
+foreground layer of the adaptive icon) and a `backgroundColor`. When the
+profile sets either field, `app.config.ts` uses them as given. When the
+profile does not set `android.adaptiveIcon`, the previous behavior stands:
+the profile `icon` becomes the adaptive-icon foreground, and with no icon
+there is no adaptive icon — other products are unaffected. Icon paths in
+the profile may be relative to the product directory; build tooling that
+copies the profile elsewhere resolves them to absolute paths before passing
+the JSON (see the Android bench builder).
+
+The config plugin `./plugins/withBlobProvider` runs for every product: it
+adds the `blob_provider_authority` string resource (`<android.package>.blobs`)
+and the non-exported `com.facebook.react.modules.blob.BlobProvider` provider
+to the generated Android project, so `URL.createObjectURL` works on Android
+and photos fetched with the session token render. Both mods are idempotent:
+running prebuild twice does not duplicate entries.
+
+## Safe-area edge owners
+
+Each screen surface owns the safe-area insets of its edges exactly once, so
+insets are never added twice:
+
+| Surface | Top | Sides | Bottom |
+| --- | --- | --- | --- |
+| Org screens (inside the shell) | `OrgShell` header | `OrgShell` | tab bar |
+| Login, signup and password recovery | `AuthLayout` | `AuthLayout` | `AuthLayout` |
+| Org picker and other out-of-shell screens | `Screen` | `Screen` | `Screen` |
+| Sheets | `Sheet` | `Sheet` | `Sheet` |
+
+Screens inside the shell receive zero insets, because the shell already
+consumed them.
 
 ## Shared Console modules
 

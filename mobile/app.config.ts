@@ -7,6 +7,10 @@ type ProductProfile = {
     icon?: string;
     android?: {
         package?: string;
+        adaptiveIcon?: {
+            foregroundImage?: string;
+            backgroundColor?: string;
+        };
     };
     ios?: {
         bundleIdentifier?: string;
@@ -23,6 +27,21 @@ function productProfile(): ProductProfile {
 
 const product = productProfile();
 
+const profileAdaptiveIcon = product.android?.adaptiveIcon;
+const adaptiveIcon =
+    profileAdaptiveIcon?.foregroundImage || profileAdaptiveIcon?.backgroundColor
+        ? {
+              ...(profileAdaptiveIcon.foregroundImage
+                  ? { foregroundImage: profileAdaptiveIcon.foregroundImage }
+                  : {}),
+              ...(profileAdaptiveIcon.backgroundColor
+                  ? { backgroundColor: profileAdaptiveIcon.backgroundColor }
+                  : {}),
+          }
+        : product.icon
+          ? { foregroundImage: product.icon }
+          : undefined;
+
 const config: ExpoConfig = {
     name: product.name ?? "POP Harness",
     slug: product.slug ?? "pop-harness-mobile",
@@ -37,13 +56,20 @@ const config: ExpoConfig = {
     },
     android: {
         package: product.android?.package ?? "com.popharness.mobile",
-        adaptiveIcon: product.icon ? { foregroundImage: product.icon } : undefined,
+        adaptiveIcon,
     },
     web: {
         output: "single",
         bundler: "metro",
     },
-    plugins: ["expo-router", "expo-secure-store", "expo-font", "expo-image", "expo-status-bar"],
+    plugins: [
+        "expo-router",
+        "expo-secure-store",
+        "expo-font",
+        "expo-image",
+        "expo-status-bar",
+        "./plugins/withBlobProvider",
+    ],
 };
 
 export default config;
