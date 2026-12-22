@@ -173,7 +173,6 @@ export function SignupScreen() {
                         testID="signup-terms"
                         checked={values.terms}
                         onChange={(value) => change("terms", value)}
-                        error={fields.terms !== undefined}
                         label={termsText}
                     >
                         <AppText variant="bodySm" tone="secondary">

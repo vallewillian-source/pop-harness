@@ -1,6 +1,14 @@
 jest.mock("@console/platform", () =>
     jest.requireActual("../../platform/testPlatform").createMockPlatformModule(),
 );
+
+const mockBrandValue: {
+    current: { symbol?: string; lockupDark?: string; lockupLight?: string } | null;
+} = { current: null };
+
+jest.mock("../../platform/brand", () => ({
+    embeddedBrand: () => mockBrandValue.current,
+}));
 jest.mock("expo-secure-store", () => {
     const store = new Map<string, string>();
     return {
@@ -71,7 +79,7 @@ jest.mock("@react-native-async-storage/async-storage", () => {
     };
 });
 
-import { Text } from "react-native";
+import { Dimensions, StyleSheet, Text } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { fireEvent, renderRouter, screen, waitFor } from "expo-router/testing-library";
 import * as SecureStore from "expo-secure-store";
@@ -80,6 +88,8 @@ import { vi } from "vitest";
 import { getToken, setRefreshHandler, setToken, whenExpired } from "@console/api/client";
 import RootLayout from "../../../app/_layout";
 import { setLocale, translate } from "../../i18n";
+import { flatCatalogs } from "../../i18n/catalog";
+import { spacing, tokensByMode } from "../../theme";
 import { LAST_ORG_STORAGE_KEY, SESSION_STORAGE_KEY } from "../../session";
 import { ForgotPasswordScreen } from "./ForgotPasswordScreen";
 import { LoginScreen } from "./LoginScreen";
@@ -87,6 +97,20 @@ import { ResetPasswordScreen } from "./ResetPasswordScreen";
 import { SignupScreen } from "./SignupScreen";
 
 const TENANT_A = "tenant_a";
+
+const LOCKUP_DARK =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 50"><path d="M2 2h196" fill="#222222"/></svg>';
+const LOCKUP_LIGHT =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 50"><path d="M3 3h194" fill="#333333"/></svg>';
+
+const ORIGINAL_WINDOW = { ...Dimensions.get("window") };
+const ORIGINAL_SCREEN = { ...Dimensions.get("screen") };
+
+function setWindow(width: number, height: number, fontScale = 1): void {
+    const window = { ...ORIGINAL_WINDOW, width, height, scale: 2, fontScale };
+    const screenValue = { ...ORIGINAL_SCREEN, width, height, scale: 2, fontScale };
+    Dimensions.set({ window, screen: screenValue });
+}
 
 const HARNESS_A = {
     id: "org_1",
@@ -242,6 +266,8 @@ afterEach(() => {
     setRefreshHandler(null);
     whenExpired(null);
     secureStore().clear();
+    Dimensions.set({ window: ORIGINAL_WINDOW, screen: ORIGINAL_SCREEN });
+    mockBrandValue.current = null;
 });
 
 describe("LoginScreen", () => {
@@ -746,5 +772,153 @@ describe("ResetPasswordScreen", () => {
             ),
         );
         expect(screen.getByTestId("reset-request-new")).toBeTruthy();
+    });
+});
+
+
+describe("Auth sign-in layout", () => {
+    it("places the forgot-password link on the label row with a 44 dp target", async () => {
+        setWindow(390, 844, 1);
+        const dark = tokensByMode.dark;
+        baseServer().install();
+        await renderAt("/login");
+        const link = screen.getByTestId("login-forgot");
+        const style = StyleSheet.flatten(link.props.style);
+        expect(style.position).toBe("absolute");
+        expect(style.top).toBe(0);
+        expect(style.right).toBe(0);
+        expect(style.minHeight).toBe(44);
+        expect(style.paddingTop).toBe(15);
+        expect(style.borderWidth).toBeUndefined();
+        expect(link.props.accessibilityRole).toBe("link");
+        expect(link.props.accessibilityLabel).toBe(translate("login.forgotLink"));
+        const box = StyleSheet.flatten(screen.getByTestId("login-email-box").props.style);
+        expect(box.backgroundColor).toBe(dark.popNeutralFill);
+        expect(box.borderWidth).toBeUndefined();
+    });
+
+    it.each([
+        ["narrow width", 320, 640, 1],
+        ["large font scale", 390, 844, 1.6],
+    ])("falls back below the password field at %s", async (_name, width, height, fontScale) => {
+        setWindow(width, height, fontScale);
+        baseServer().install();
+        await renderAt("/login");
+        const style = StyleSheet.flatten(screen.getByTestId("login-forgot").props.style);
+        expect(style.position).toBeUndefined();
+        expect(style.minHeight).toBe(44);
+        expect(style.marginTop).toBe(spacing.xs);
+        expect(style.borderWidth).toBeUndefined();
+    });
+
+    it("lifts the field fill on focus without a border", async () => {
+        setWindow(390, 844, 1);
+        const dark = tokensByMode.dark;
+        baseServer().install();
+        await renderAt("/login");
+        const input = screen.getByTestId("login-email-input");
+        const box = () => StyleSheet.flatten(screen.getByTestId("login-email-box").props.style);
+        expect(box().backgroundColor).toBe(dark.popNeutralFill);
+        await fireEvent(input, "touchStart");
+        await fireEvent(input, "focus");
+        await waitFor(() => expect(box().backgroundColor).toBe(dark.popNeutralFillHover));
+        expect(box().borderWidth).toBeUndefined();
+    });
+
+    it("renders the embedded brand lockup on login and keeps the language capsule", async () => {
+        mockBrandValue.current = { lockupDark: LOCKUP_DARK, lockupLight: LOCKUP_LIGHT };
+        baseServer().install();
+        await renderAt("/login");
+        const logo = screen.getByTestId("auth-logo", { hidden: true });
+        expect(StyleSheet.flatten(logo.props.style).height).toBe(28);
+        expect(StyleSheet.flatten(logo.props.style).width).toBe(112);
+        expect(screen.getByTestId("auth-locale-pt-BR")).toBeTruthy();
+        expect(screen.getByTestId("auth-locale-en-US")).toBeTruthy();
+    });
+
+    it("uses the filled SelectionMark for the signup terms checkbox", async () => {
+        const dark = tokensByMode.dark;
+        baseServer().install();
+        await renderAt("/signup");
+        const box = () =>
+            StyleSheet.flatten(screen.getByTestId("signup-terms-box").props.style);
+        expect(box().backgroundColor).toBe(dark.pophLineReader);
+        expect(box().borderWidth).toBeUndefined();
+        expect(screen.getByTestId("signup-terms").props.accessibilityState).toEqual({
+            checked: false,
+        });
+        await fireEvent.press(screen.getByTestId("signup-terms"));
+        await waitFor(() => expect(box().backgroundColor).toBe(dark.popAccent));
+        expect(screen.getByTestId("signup-terms").props.accessibilityState).toEqual({
+            checked: true,
+        });
+        expect(box().borderWidth).toBeUndefined();
+    });
+});
+
+function collectTestIds(node: unknown, out: string[] = []): string[] {
+    if (Array.isArray(node)) {
+        for (const item of node) collectTestIds(item, out);
+        return out;
+    }
+    if (node === null || typeof node !== "object") {
+        return out;
+    }
+    const props = (node as { props?: { testID?: unknown } }).props;
+    if (props !== undefined && typeof props.testID === "string") {
+        out.push(props.testID);
+    }
+    const children = (node as { children?: unknown }).children;
+    if (Array.isArray(children)) {
+        for (const child of children) collectTestIds(child, out);
+    } else {
+        collectTestIds(children, out);
+    }
+    return out;
+}
+
+describe("Auth sign-in focus order and language", () => {
+    it("keeps the tab order from locale through forgot password, submit and create account", async () => {
+        setWindow(390, 844, 1);
+        baseServer().install();
+        const view = await renderAt("/login");
+        const ordered = [
+            "auth-locale-pt-BR",
+            "auth-locale-en-US",
+            "login-email-input",
+            "login-password-input",
+            "login-password-toggle",
+            "login-forgot",
+            "login-submit",
+            "login-create-account",
+        ];
+        const found = collectTestIds(view.toJSON()).filter((id) => ordered.includes(id));
+        expect(found).toEqual(ordered);
+    });
+
+    it("switches the login copy between Portuguese and English", async () => {
+        baseServer().install();
+        await renderAt("/login");
+        expect(screen.getByTestId("auth-head-title").props.children).toBe(
+            flatCatalogs["en-US"]["login.accountTitle"],
+        );
+        await fireEvent.press(screen.getByTestId("auth-locale-pt-BR"));
+        await waitFor(() =>
+            expect(screen.getByTestId("auth-head-title").props.children).toBe(
+                flatCatalogs["pt-BR"]["login.accountTitle"],
+            ),
+        );
+        expect(screen.getByTestId("login-forgot").props.accessibilityLabel).toBe(
+            flatCatalogs["pt-BR"]["login.forgotLink"],
+        );
+        await fireEvent.press(screen.getByTestId("auth-locale-en-US"));
+        await waitFor(() =>
+            expect(screen.getByTestId("auth-head-title").props.children).toBe(
+                flatCatalogs["en-US"]["login.accountTitle"],
+            ),
+        );
+        expect(screen.getByTestId("login-forgot").props.accessibilityLabel).toBe(
+            flatCatalogs["en-US"]["login.forgotLink"],
+        );
     });
 });

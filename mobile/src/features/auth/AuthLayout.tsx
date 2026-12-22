@@ -4,17 +4,28 @@ import {
     KeyboardAvoidingView,
     Pressable,
     ScrollView,
+    useWindowDimensions,
     View,
+    type StyleProp,
+    type ViewStyle,
 } from "react-native";
 import { SafeAreaInsetsContext, type EdgeInsets } from "react-native-safe-area-context";
+import { BrandLockup } from "../../brand/BrandMark";
 import { useUiConfig } from "../../core/uiConfig";
 import { useI18n, type Locale } from "../../i18n";
-import { IconCheck } from "../../icons";
-import { radii, sizes, spacing, useTheme } from "../../theme";
-import { AppText, Surface } from "../../ui";
+import { embeddedBrand } from "../../platform/brand";
+import { controlBackground, radii, sizes, spacing, usePlane, useTheme } from "../../theme";
+import { useKeyboardHeight } from "../../ui/useKeyboardOpen";
+import { AppText, SelectionMark, Surface } from "../../ui";
 
 const LOCALE_ORDER: Locale[] = ["pt-BR", "en-US"];
 const ZERO_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+const CENTERED_MIN_HEIGHT = 720;
+const CARD_MAX_WIDTH = 440;
+const NARROW_WIDTH = 360;
+const CARD_PADDING = 20;
+const CARD_PADDING_NARROW = 16;
+const BRAND_LOCKUP_HEIGHT = 28;
 
 function localeShort(locale: Locale): string {
     return locale === "pt-BR" ? "PT" : "EN";
@@ -26,6 +37,16 @@ function localeLabel(locale: Locale): string {
 
 function BrandLogo() {
     const config = useUiConfig();
+    const brand = embeddedBrand();
+    if (brand?.lockupDark !== undefined || brand?.lockupLight !== undefined) {
+        return (
+            <BrandLockup
+                testID="auth-logo"
+                height={BRAND_LOCKUP_HEIGHT}
+                brand={brand}
+            />
+        );
+    }
     if (config.logo_url !== "") {
         return (
             <Image
@@ -33,7 +54,7 @@ function BrandLogo() {
                 source={{ uri: config.logo_url }}
                 accessibilityLabel={config.product_name}
                 resizeMode="contain"
-                style={{ height: 28, width: 160 }}
+                style={{ height: BRAND_LOCKUP_HEIGHT, width: 160 }}
             />
         );
     }
@@ -52,15 +73,24 @@ function BrandLogo() {
 
 function AuthPreferences() {
     const { translate, locale, setLocale } = useI18n();
-    const { tokens } = useTheme();
+    const { tokens, mode, fontFamilies } = useTheme();
+    const plane = usePlane();
+    const capsule = controlBackground(plane, mode, "rest");
+    const active = controlBackground(plane, mode, "active");
     return (
         <View
             testID="auth-preferences"
             accessibilityLabel={translate("login.preferencesLabel")}
-            style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}
+            style={{
+                flexDirection: "row",
+                alignItems: "center",
+                backgroundColor: capsule,
+                borderRadius: radii.button,
+                overflow: "hidden",
+            }}
         >
             {LOCALE_ORDER.map((item) => {
-                const active = locale === item;
+                const selected = locale === item;
                 const short = localeShort(item);
                 const label = `${short} — ${translate(localeLabel(item))}`;
                 return (
@@ -69,23 +99,26 @@ function AuthPreferences() {
                         testID={`auth-locale-${item}`}
                         accessibilityRole="button"
                         accessibilityLabel={label}
-                        accessibilityState={{ selected: active }}
+                        accessibilityState={{ selected }}
                         onPress={() => setLocale(item)}
                         style={{
                             minHeight: sizes.minTapTarget,
                             minWidth: sizes.minTapTarget,
                             alignItems: "center",
                             justifyContent: "center",
-                            paddingHorizontal: spacing.md,
-                            borderRadius: radii.chip,
-                            borderWidth: 1,
-                            borderColor: active ? tokens.pophAccentInk : tokens.popLine,
-                            backgroundColor: active ? tokens.popAccentSoft : "transparent",
+                            paddingHorizontal: spacing.lg,
+                            backgroundColor: selected ? active : "transparent",
                         }}
                     >
                         <AppText
                             variant="labelMd"
-                            style={{ color: active ? tokens.pophAccentInk : tokens.popTextMuted }}
+                            style={{
+                                fontFamily: selected
+                                    ? fontFamilies.sansSemibold
+                                    : fontFamilies.sansRegular,
+                                fontWeight: selected ? "600" : "400",
+                                color: selected ? tokens.pophAccentInk : tokens.popTextMuted,
+                            }}
                         >
                             {short}
                         </AppText>
@@ -117,6 +150,10 @@ function AuthLegal() {
 export function AuthLayout({ children }: { children: ReactNode }) {
     const { tokens } = useTheme();
     const insets = useContext(SafeAreaInsetsContext) ?? ZERO_INSETS;
+    const { width, height } = useWindowDimensions();
+    const keyboardHeight = useKeyboardHeight();
+    const centered = keyboardHeight === 0 && height >= CENTERED_MIN_HEIGHT;
+    const cardPadding = width < NARROW_WIDTH ? CARD_PADDING_NARROW : CARD_PADDING;
     return (
         <View testID="auth-layout" style={{ flex: 1, backgroundColor: tokens.popBg }}>
             <KeyboardAvoidingView testID="auth-kav" style={{ flex: 1 }} behavior="padding">
@@ -140,20 +177,31 @@ export function AuthLayout({ children }: { children: ReactNode }) {
                             alignItems: "center",
                             justifyContent: "space-between",
                             gap: spacing.md,
+                            minHeight: sizes.minTapTarget,
                         }}
                     >
                         <BrandLogo />
                         <AuthPreferences />
                     </View>
                     <View
+                        testID="auth-center"
                         style={{
+                            flexGrow: 1,
                             width: "100%",
-                            maxWidth: 440,
-                            alignSelf: "center",
-                            gap: spacing.xl,
+                            alignItems: "center",
+                            justifyContent: centered ? "center" : "flex-start",
                         }}
                     >
-                        {children}
+                        <View style={{ width: "100%", maxWidth: CARD_MAX_WIDTH }}>
+                            <Surface
+                                testID="auth-card"
+                                tone="card"
+                                rounded="card"
+                                padding={cardPadding}
+                            >
+                                <View style={{ gap: spacing.xl }}>{children}</View>
+                            </Surface>
+                        </View>
                     </View>
                     <AuthLegal />
                 </ScrollView>
@@ -173,9 +221,21 @@ export function AuthHead({
     subtitle?: string;
     testID?: string;
 }) {
+    const { fontFamilies } = useTheme();
     return (
-        <View testID={testID} style={{ gap: spacing.xs }}>
-            <AppText testID={`${testID}-eyebrow`} variant="eyebrow" tone="muted">
+        <View testID={testID} style={{ gap: spacing.md }}>
+            <AppText
+                testID={`${testID}-eyebrow`}
+                variant="eyebrow"
+                tone="mutedCard"
+                style={{
+                    fontFamily: fontFamilies.monoRegular,
+                    fontSize: 11,
+                    lineHeight: 13,
+                    letterSpacing: 0.66,
+                    fontWeight: "400",
+                }}
+            >
                 {eyebrow}
             </AppText>
             <AppText
@@ -183,11 +243,24 @@ export function AuthHead({
                 variant="displaySm"
                 tone="primary"
                 accessibilityRole="header"
+                style={{
+                    fontFamily: fontFamilies.sansBold,
+                    fontSize: 28,
+                    lineHeight: 34,
+                    letterSpacing: -0.56,
+                    fontWeight: "700",
+                    flexShrink: 1,
+                }}
             >
                 {title}
             </AppText>
             {subtitle === undefined ? null : (
-                <AppText testID={`${testID}-subtitle`} variant="bodyMd" tone="muted">
+                <AppText
+                    testID={`${testID}-subtitle`}
+                    variant="bodyMd"
+                    tone="mutedCard"
+                    style={{ fontSize: 14, lineHeight: 21 }}
+                >
                     {subtitle}
                 </AppText>
             )}
@@ -222,19 +295,15 @@ export function Checkbox({
     checked,
     onChange,
     label,
-    error = false,
     children,
     testID,
 }: {
     checked: boolean;
     onChange: (value: boolean) => void;
     label: string;
-    error?: boolean;
     children?: ReactNode;
     testID?: string;
 }) {
-    const { tokens } = useTheme();
-    const borderColor = error ? tokens.popDanger : checked ? tokens.pophAccentInk : tokens.popLineStrong;
     return (
         <Pressable
             testID={testID}
@@ -250,22 +319,12 @@ export function Checkbox({
                 paddingVertical: spacing.xs,
             }}
         >
-            <View
+            <SelectionMark
                 testID={testID === undefined ? undefined : `${testID}-box`}
-                style={{
-                    width: 22,
-                    height: 22,
-                    marginTop: 1,
-                    borderRadius: radii.chip,
-                    borderWidth: 2,
-                    borderColor,
-                    backgroundColor: checked ? tokens.popAccent : "transparent",
-                    alignItems: "center",
-                    justifyContent: "center",
-                }}
-            >
-                {checked ? <IconCheck size={14} color={tokens.popAccentText} /> : null}
-            </View>
+                checked={checked}
+                size={22}
+                style={{ marginTop: 1 }}
+            />
             <View style={{ flex: 1, minWidth: 0 }}>{children}</View>
         </Pressable>
     );
@@ -276,11 +335,13 @@ export function LinkButton({
     onPress,
     testID,
     align = "left",
+    style,
 }: {
     label: string;
     onPress: () => void;
     testID?: string;
     align?: "left" | "center" | "right";
+    style?: StyleProp<ViewStyle>;
 }) {
     const { tokens } = useTheme();
     const alignSelf = align === "center" ? "center" : align === "right" ? "flex-end" : "flex-start";
@@ -290,14 +351,17 @@ export function LinkButton({
             accessibilityRole="link"
             accessibilityLabel={label}
             onPress={onPress}
-            style={({ pressed }) => ({
-                minHeight: sizes.minTapTarget,
-                minWidth: sizes.minTapTarget,
-                alignSelf,
-                justifyContent: "center",
-                paddingHorizontal: spacing.xs,
-                opacity: pressed ? 0.7 : 1,
-            })}
+            style={({ pressed }) => [
+                {
+                    minHeight: sizes.minTapTarget,
+                    minWidth: sizes.minTapTarget,
+                    alignSelf,
+                    justifyContent: "center",
+                    paddingHorizontal: spacing.xs,
+                    opacity: pressed ? 0.7 : 1,
+                },
+                style,
+            ]}
         >
             <AppText variant="labelMd" style={{ color: tokens.pophAccentInk }}>
                 {label}
