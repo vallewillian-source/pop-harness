@@ -101,6 +101,37 @@ async function rowOrder(session: ReactivityActorSession): Promise<string[]> {
         .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-conversation-id") ?? ""));
 }
 
+async function attachDeviceStateScreenshot(
+    operator: ReactivityActorSession,
+    conversationId: string,
+    messageText: string,
+    stripTitle: string,
+    testInfo: {
+        project: { name: string };
+        attach: (
+            name: string,
+            options: { body: Buffer; contentType: string },
+        ) => Promise<unknown>;
+    },
+    name: string,
+): Promise<void> {
+    const mobile = testInfo.project.name.startsWith("mobile");
+    const dark = testInfo.project.name.endsWith("dark");
+    const session = await operator.newContext({
+        viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+        colorScheme: dark ? "dark" : "light",
+    });
+    await session.gotoConversation(conversationId);
+    await expect(session.ui.messageItem(messageText)).toBeVisible({ timeout: LIVE_TIMEOUT });
+    await expect(session.ui.controlStripTitle()).toHaveText(stripTitle, {
+        timeout: LIVE_TIMEOUT,
+    });
+    await testInfo.attach(name, {
+        body: await session.page.screenshot(),
+        contentType: "image/png",
+    });
+}
+
 async function agentReplyCount(world: ReactivityWorld, conversationId: string): Promise<number> {
     const items = await world.actions.messages("m", conversationId);
     return items.filter((item) => item.origin === "agent" && item.direction === "out").length;
@@ -925,10 +956,14 @@ test("[WA-19] phone message on a company AI line shows the device bubble and pau
     });
     await expect(operator.ui.takeOverNowButton()).toBeVisible({ timeout: LIVE_TIMEOUT });
     await expect(operator.ui.handBackToAiButton()).toBeVisible({ timeout: LIVE_TIMEOUT });
-    await testInfo.attach("wa19-device-strip.png", {
-        body: await operator.page.screenshot(),
-        contentType: "image/png",
-    });
+    await attachDeviceStateScreenshot(
+        operator,
+        conversation.id,
+        phoneText,
+        t("conversation.stripDeviceTitle"),
+        testInfo,
+        "wa19-device-strip.png",
+    );
 
     const nextCustomerText = `wa19 customer again ${world.suffix}`;
     await world.inbound("w1", contact, { text: nextCustomerText });
@@ -991,8 +1026,12 @@ test("[WA-20] phone message on a personal line shows the device bubble and previ
     await expect(operator.ui.controlStripTitle()).toHaveText(t("conversation.stripHumanTitle"), {
         timeout: LIVE_TIMEOUT,
     });
-    await testInfo.attach("wa20-device-bubble.png", {
-        body: await operator.page.screenshot(),
-        contentType: "image/png",
-    });
+    await attachDeviceStateScreenshot(
+        operator,
+        conversation.id,
+        phoneText,
+        t("conversation.stripHumanTitle"),
+        testInfo,
+        "wa20-device-bubble.png",
+    );
 });
