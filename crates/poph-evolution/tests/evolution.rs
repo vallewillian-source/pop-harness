@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -56,6 +58,7 @@ struct ReceivedRequest {
     request_line: String,
     headers: BTreeMap<String, String>,
     body: String,
+    raw_body: Vec<u8>,
 }
 
 impl ReceivedRequest {
@@ -156,6 +159,7 @@ fn read_request(flow: &TcpStream) -> ReceivedRequest {
         request_line: request_line.trim().to_owned(),
         headers,
         body: String::from_utf8_lossy(&body).into_owned(),
+        raw_body: body,
     }
 }
 
@@ -2013,4 +2017,1015 @@ async fn find_messages_window_maps_401_and_5xx_to_response_error() {
         EvolutionError::Response { status: 503, .. }
     ));
     assert_eq!(received.lock().unwrap().len(), 2);
+}
+
+fn temp_media_dir(tag: &str) -> PathBuf {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!(
+        "poph-evolution-{tag}-{}-{nanos}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("temp media dir");
+    dir
+}
+
+fn write_media_file(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
+    let path = dir.join(name);
+    std::fs::write(&path, bytes).expect("media fixture file");
+    path
+}
+
+fn transfer_client(url: &str, dir: &Path) -> EvolutionClient {
+    EvolutionClient::new(
+        ConfigEvolution::new(url, "pop-atende", Secret::new(KEY.to_owned()))
+            .expect("configuration")
+            .with_download_timeout(Duration::from_secs(120))
+            .with_retry_delay(Duration::ZERO)
+            .with_temp_dir(dir),
+    )
+    .expect("client")
+}
+
+#[derive(Debug)]
+struct RawHead {
+    _method: String,
+    path: String,
+    headers: BTreeMap<String, String>,
+}
+
+fn read_raw_head(stream: &mut TcpStream) -> RawHead {
+    let mut raw = Vec::new();
+    let mut byte = [0u8; 1];
+    loop {
+        let read = stream.read(&mut byte).expect("read header byte");
+        assert!(read == 1, "connection closed before the request headers");
+        raw.push(byte[0]);
+        if raw.ends_with(b"\r\n\r\n") {
+            break;
+        }
+    }
+    let text = String::from_utf8_lossy(&raw).into_owned();
+    let mut lines = text.split("\r\n");
+    let request_line = lines.next().unwrap_or_default();
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or_default().to_owned();
+    let path = parts.next().unwrap_or_default().to_owned();
+    let mut headers = BTreeMap::new();
+    for line in lines {
+        if let Some((name, value)) = line.split_once(':') {
+            headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_owned());
+        }
+    }
+    RawHead {
+        _method: method,
+        path,
+        headers,
+    }
+}
+
+impl RawHead {
+    fn content_length(&self) -> u64 {
+        self.headers
+            .get("content-length")
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0)
+    }
+}
+
+fn drain_exact(stream: &mut TcpStream, mut remaining: u64) -> u64 {
+    let mut buffer = [0u8; 65_536];
+    let mut total = 0u64;
+    while remaining > 0 {
+        let wanted = remaining.min(buffer.len() as u64) as usize;
+        match stream.read(&mut buffer[..wanted]) {
+            Ok(0) => break,
+            Ok(read) => {
+                total += read as u64;
+                remaining -= read as u64;
+            }
+            Err(_) => break,
+        }
+    }
+    total
+}
+
+fn write_raw_response(stream: &mut TcpStream, status: u16, body: &[u8]) {
+    let header = format!(
+        "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = stream.write_all(header.as_bytes());
+    let _ = stream.write_all(body);
+    let _ = stream.flush();
+}
+
+fn spawn_raw_server<F>(handler: F) -> String
+where
+    F: Fn(TcpStream) + Send + Sync + 'static,
+{
+    let listener = TcpListener::bind("127.0.0.1:0").expect("raw listener");
+    let port = listener.local_addr().expect("raw address").port();
+    let handler: Arc<dyn Fn(TcpStream) + Send + Sync> = Arc::new(handler);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else {
+                break;
+            };
+            let handler = Arc::clone(&handler);
+            std::thread::spawn(move || handler(stream));
+        }
+    });
+    format!("http://127.0.0.1:{port}")
+}
+
+fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
+}
+
+fn multipart_parts(body: &[u8], boundary: &str) -> (BTreeMap<String, String>, Vec<u8>) {
+    let marker = format!("--{boundary}");
+    let marker = marker.as_bytes();
+    let separator = b"\r\n\r\n";
+    let mut fields = BTreeMap::new();
+    let mut file = Vec::new();
+    let mut offset = 0usize;
+    while let Some(relative) = find_bytes(&body[offset..], marker) {
+        let start = offset + relative + marker.len();
+        if body[start..].starts_with(b"--") {
+            break;
+        }
+        let start = if body[start..].starts_with(b"\r\n") {
+            start + 2
+        } else {
+            start
+        };
+        let Some(header_end) = find_bytes(&body[start..], separator) else {
+            break;
+        };
+        let headers = String::from_utf8_lossy(&body[start..start + header_end]).into_owned();
+        let value_start = start + header_end + separator.len();
+        let next_marker = find_bytes(&body[value_start..], b"\r\n")
+            .and_then(|_| find_bytes(&body[value_start..], marker))
+            .map(|index| value_start + index)
+            .unwrap_or(body.len());
+        let mut value_end = next_marker;
+        if body[value_start..value_end].ends_with(b"\r\n") {
+            value_end -= 2;
+        }
+        let value = &body[value_start..value_end];
+        offset = next_marker;
+        let name = headers
+            .split(';')
+            .find_map(|part| part.trim().strip_prefix("name=\""))
+            .and_then(|part| part.strip_suffix('"'));
+        let Some(name) = name else {
+            continue;
+        };
+        if headers.contains("filename=") || name == "file" {
+            file = value.to_vec();
+        } else {
+            fields.insert(name.to_owned(), String::from_utf8_lossy(value).into_owned());
+        }
+    }
+    (fields, file)
+}
+
+fn boundary_of(headers: &BTreeMap<String, String>) -> String {
+    let content_type = headers.get("content-type").expect("multipart content type");
+    content_type
+        .split("boundary=")
+        .nth(1)
+        .expect("boundary parameter")
+        .trim()
+        .to_owned()
+}
+
+#[test]
+fn attachment_timeout_follows_the_size_formula_and_cap() {
+    assert_eq!(poph_evolution::TEXT_TIMEOUT, Duration::from_secs(20));
+    assert_eq!(
+        poph_evolution::attachment_timeout(0),
+        Duration::from_secs(120)
+    );
+    assert_eq!(
+        poph_evolution::attachment_timeout(200 * 1024),
+        Duration::from_secs(121)
+    );
+    assert_eq!(
+        poph_evolution::attachment_timeout(200 * 1024 + 1),
+        Duration::from_secs(122)
+    );
+    assert_eq!(
+        poph_evolution::attachment_timeout(20 * 1024 * 1024),
+        Duration::from_secs(223)
+    );
+    assert_eq!(
+        poph_evolution::attachment_timeout(104_857_600),
+        Duration::from_secs(600)
+    );
+    assert_eq!(
+        poph_evolution::attachment_timeout(u64::MAX),
+        Duration::from_secs(600)
+    );
+    let config = ConfigEvolution::new(
+        "http://127.0.0.1:9",
+        "pop-atende",
+        Secret::new(KEY.to_owned()),
+    )
+    .expect("configuration");
+    assert_eq!(config.timeout, Duration::from_secs(20));
+    assert_eq!(config.attachment_timeout, None);
+}
+
+#[test]
+fn outbound_media_type_follows_the_audio_rules() {
+    use poph_evolution::OutboundMediaType::{Audio, Document, Image};
+    let cases = [
+        ("audio/mpeg", "song.mp3", Audio),
+        ("audio/mp3", "song.mp3", Audio),
+        ("application/octet-stream", "song.mp3", Audio),
+        ("audio/mp4", "note.m4a", Audio),
+        ("audio/x-m4a", "note.m4a", Audio),
+        ("audio/aac", "note.aac", Audio),
+        ("audio/amr", "note.amr", Audio),
+        ("audio/amr-wb", "note.amr", Audio),
+        ("audio/ogg; codecs=opus", "voice.ogg", Audio),
+        ("audio/opus", "clip.opus", Audio),
+        ("audio/wav", "recording.wav", Document),
+        ("audio/x-wav", "recording.wav", Document),
+        ("audio/flac", "recording.flac", Document),
+        ("audio/x-flac", "recording.flac", Document),
+        ("audio/aiff", "recording.aiff", Document),
+        ("audio/x-aiff", "recording.aif", Document),
+        ("audio/wav", "wrong.mp3", Document),
+        ("application/octet-stream", "recording.wav", Document),
+        ("image/png", "photo.png", Image),
+        ("image/jpeg", "photo.jpg", Image),
+        ("application/pdf", "document.pdf", Document),
+        ("text/plain", "notes.txt", Document),
+    ];
+    for (mime, name, expected) in cases {
+        assert_eq!(
+            poph_evolution::outbound_media_type(mime, name),
+            expected,
+            "{mime} {name}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn multipart_upload_sends_media_by_kind_and_streams_from_disk() {
+    let dir = temp_media_dir("multipart");
+    let cases: [(&str, &str, &[u8], &str); 7] = [
+        ("audio/mpeg", "song.mp3", b"ID3fake-mp3-bytes", "audio"),
+        ("audio/mp4", "note.m4a", b"fake-m4a-bytes", "audio"),
+        (
+            "audio/ogg; codecs=opus",
+            "voice.ogg",
+            b"OggSfake-ogg",
+            "audio",
+        ),
+        ("audio/wav", "recording.wav", b"RIFFfake-wav", "document"),
+        ("image/png", "photo.png", b"\x89PNGfake-png", "image"),
+        ("application/pdf", "quote.pdf", b"%PDF-1.4 fake", "document"),
+        (
+            "application/zip",
+            "package.zip",
+            b"PK\x03\x04fake",
+            "document",
+        ),
+    ];
+    let steps: Vec<Script> = cases
+        .iter()
+        .map(|_| ok(json!({"key": {"id": "ID-MULTI"}})))
+        .collect();
+    let (url, received) = server(steps);
+    let client = transfer_client(&url, &dir);
+    for (index, (mime, name, bytes, _expected_type)) in cases.iter().enumerate() {
+        let path = write_media_file(&dir, &format!("{index}-{name}"), bytes);
+        let caption = if index == 0 {
+            Some("listen to this")
+        } else {
+            None
+        };
+        let id = client
+            .send_media_file("5511999999999", &path, mime, name, caption)
+            .await
+            .unwrap_or_else(|error| panic!("{name}: {error:?}"));
+        assert_eq!(id.as_deref(), Some("ID-MULTI"), "{name}");
+    }
+    let requests = received.lock().unwrap().clone();
+    assert_eq!(requests.len(), cases.len());
+    for (request, (mime, name, bytes, expected_type)) in requests.iter().zip(cases.iter()) {
+        assert_eq!(request.method(), "POST", "{name}");
+        assert_eq!(request.path(), "/message/sendMedia/pop-atende", "{name}");
+        assert_eq!(
+            request.headers.get("apikey").map(String::as_str),
+            Some(KEY),
+            "{name}"
+        );
+        assert!(
+            request
+                .headers
+                .get("content-type")
+                .is_some_and(|value| value.starts_with("multipart/form-data; boundary=")),
+            "{name}: {:?}",
+            request.headers
+        );
+        assert_eq!(
+            request
+                .headers
+                .get("content-length")
+                .and_then(|value| value.parse::<usize>().ok()),
+            Some(request.raw_body.len()),
+            "{name}"
+        );
+        let boundary = boundary_of(&request.headers);
+        let (fields, file) = multipart_parts(&request.raw_body, &boundary);
+        assert_eq!(
+            fields.get("number").map(String::as_str),
+            Some("5511999999999"),
+            "{name}"
+        );
+        assert_eq!(
+            fields.get("mediatype").map(String::as_str),
+            Some(*expected_type),
+            "{name}"
+        );
+        assert_eq!(
+            fields.get("mimetype").map(String::as_str),
+            Some(*mime),
+            "{name}"
+        );
+        assert_eq!(
+            fields.get("fileName").map(String::as_str),
+            Some(*name),
+            "{name}"
+        );
+        assert_eq!(file.as_slice(), *bytes, "{name}");
+        assert!(!fields.contains_key("ptt"), "{name}");
+        assert!(!fields.contains_key("media"), "{name}");
+    }
+    let first = multipart_parts(&requests[0].raw_body, &boundary_of(&requests[0].headers));
+    assert_eq!(
+        first.0.get("caption").map(String::as_str),
+        Some("listen to this")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn multipart_upload_refuses_missing_empty_and_oversized_files_before_sending() {
+    let dir = temp_media_dir("multipart-refuse");
+    let (url, received) = server(vec![]);
+    let client = transfer_client(&url, &dir);
+    let missing = client
+        .send_media_file(
+            "5511999999999",
+            &dir.join("missing.pdf"),
+            "application/pdf",
+            "missing.pdf",
+            None,
+        )
+        .await
+        .expect_err("missing file");
+    assert!(matches!(
+        missing,
+        poph_evolution::TransferError::Evolution(EvolutionError::BlobUnreadable { .. })
+    ));
+    let empty = write_media_file(&dir, "empty.pdf", b"");
+    let error = client
+        .send_media_file(
+            "5511999999999",
+            &empty,
+            "application/pdf",
+            "empty.pdf",
+            None,
+        )
+        .await
+        .expect_err("empty file");
+    assert!(matches!(
+        error,
+        poph_evolution::TransferError::Evolution(EvolutionError::InvalidConfiguration(_))
+    ));
+    let oversized = write_media_file(&dir, "large.pdf", &vec![b'x'; 4097]);
+    let error = client
+        .send_media_file_with_cap(
+            "5511999999999",
+            &oversized,
+            "application/pdf",
+            "large.pdf",
+            None,
+            4096,
+        )
+        .await
+        .expect_err("above cap");
+    assert!(matches!(
+        error,
+        poph_evolution::TransferError::Evolution(EvolutionError::AttachmentTooLarge {
+            bytes: 4097,
+            cap: 4096
+        })
+    ));
+    assert!(received.lock().unwrap().is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn multipart_upload_timeout_after_start_returns_unknown_outcome() {
+    let dir = temp_media_dir("unknown-outcome");
+    let path = write_media_file(&dir, "note.mp3", &vec![b'a'; 32_768]);
+    let url = spawn_raw_server(|mut stream| {
+        let head = read_raw_head(&mut stream);
+        let _ = drain_exact(&mut stream, head.content_length());
+        std::thread::sleep(Duration::from_millis(800));
+    });
+    let client = EvolutionClient::new(
+        ConfigEvolution::new(&url, "pop-atende", Secret::new(KEY.to_owned()))
+            .expect("configuration")
+            .with_attachment_timeout(Duration::from_millis(150))
+            .with_retry_delay(Duration::ZERO)
+            .with_temp_dir(&dir),
+    )
+    .expect("client");
+    let error = client
+        .send_media_file("5511999999999", &path, "audio/mpeg", "note.mp3", None)
+        .await
+        .expect_err("the send stalls after starting");
+    assert!(
+        matches!(error, poph_evolution::TransferError::UnknownOutcome { .. }),
+        "{error:?}"
+    );
+    assert!(error.is_unknown_outcome());
+    assert!(!error.is_transient());
+    assert!(matches!(
+        error.to_integration("enviar_arquivo"),
+        IntegrationError::Refused {
+            code,
+            transient: false,
+            ..
+        } if code == "unknown_outcome"
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn upload_failure_before_start_stays_a_recoverable_network_error() {
+    let dir = temp_media_dir("before-start");
+    let path = write_media_file(&dir, "note.mp3", b"ID3tiny");
+    let port = {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("free port");
+        listener.local_addr().expect("address").port()
+    };
+    let client = EvolutionClient::new(
+        ConfigEvolution::new(
+            format!("http://127.0.0.1:{port}"),
+            "pop-atende",
+            Secret::new(KEY.to_owned()),
+        )
+        .expect("configuration")
+        .with_attachment_timeout(Duration::from_millis(150))
+        .with_retry_delay(Duration::ZERO)
+        .with_temp_dir(&dir),
+    )
+    .expect("client");
+    let error = client
+        .send_media_file("5511999999999", &path, "audio/mpeg", "note.mp3", None)
+        .await
+        .expect_err("no server");
+    assert!(!error.is_unknown_outcome(), "{error:?}");
+    assert!(matches!(
+        error,
+        poph_evolution::TransferError::Evolution(EvolutionError::Network(_))
+    ));
+    assert!(error.is_transient());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn streaming_download_writes_a_temp_file_and_cleans_it_on_drop() {
+    let dir = temp_media_dir("download-file");
+    let content = b"downloaded-media-bytes";
+    let encoded = encoded(content);
+    let (url, received) = server(vec![
+        ok(json!({
+            "base64": encoded,
+            "mimetype": "application/pdf",
+            "fileName": "quote.pdf",
+        })),
+        ok(json!({
+            "data": {
+                "base64": format!("data:application/pdf;base64,{encoded}"),
+                "mimetype": "application/pdf",
+                "fileName": "wrapped.pdf",
+            }
+        })),
+    ]);
+    let client = transfer_client(&url, &dir);
+    let data = json!({"key": {"id": "MSG-FILE-1"}, "message": {"documentMessage": {"mimetype": "application/pdf"}}});
+    let downloaded = client
+        .download_message_file(
+            "MSG-FILE-1",
+            &data,
+            Some(content.len() as u64),
+            ATTACHMENT_CAP,
+        )
+        .await
+        .expect("download");
+    assert_eq!(downloaded.mime, "application/pdf");
+    assert_eq!(downloaded.name.as_deref(), Some("quote.pdf"));
+    assert_eq!(downloaded.size_bytes, content.len() as u64);
+    assert_eq!(downloaded.message_id, "MSG-FILE-1");
+    let path = downloaded.path().to_path_buf();
+    assert_eq!(std::fs::read(&path).expect("downloaded bytes"), content);
+    drop(downloaded);
+    assert!(!path.exists(), "the temporary file is removed on drop");
+
+    let wrapped = client
+        .download_message_file("MSG-FILE-1", &data, None, ATTACHMENT_CAP)
+        .await
+        .expect("wrapped download");
+    assert_eq!(wrapped.name.as_deref(), Some("wrapped.pdf"));
+    assert_eq!(
+        std::fs::read(wrapped.path()).expect("wrapped bytes"),
+        content
+    );
+    let kept = wrapped.into_path();
+    assert_eq!(std::fs::read(&kept).expect("kept bytes"), content);
+    std::fs::remove_file(&kept).expect("remove kept");
+    let requests = received.lock().unwrap();
+    assert_eq!(
+        requests[0].path(),
+        "/chat/getBase64FromMediaMessage/pop-atende"
+    );
+    assert_eq!(
+        requests[0].body_json()["message"]["key"]["id"],
+        "MSG-FILE-1"
+    );
+    assert_eq!(
+        requests[0].headers.get("apikey").map(String::as_str),
+        Some(KEY)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn download_rejects_malformed_truncated_and_oversized_responses() {
+    let dir = temp_media_dir("download-errors");
+    let data = json!({"key": {"id": "MSG-ERR-1"}, "message": {}});
+    let malformed_cases: [(&str, &str); 5] = [
+        ("{\"base64\":", "truncated json"),
+        ("[1, 2, 3]", "not an object"),
+        ("{\"base64\": \"%%%\"}", "invalid base64"),
+        ("{\"base64\": \"YWJ\"}", "truncated base64"),
+        ("{\"unexpected\": true}", "missing base64"),
+    ];
+    for (body, label) in malformed_cases {
+        let (url, _) = server(vec![Script {
+            code: 200,
+            body: body.to_owned(),
+        }]);
+        let client = transfer_client(&url, &dir);
+        let error = client
+            .download_message_file("MSG-ERR-1", &data, None, ATTACHMENT_CAP)
+            .await
+            .expect_err(label);
+        assert!(
+            matches!(
+                error,
+                poph_evolution::TransferError::Evolution(EvolutionError::InvalidResponse(_))
+            ),
+            "{label}: {error:?}"
+        );
+        assert!(
+            std::fs::read_dir(&dir).expect("dir").next().is_none(),
+            "{label}"
+        );
+    }
+
+    let truncated_url = spawn_raw_server(|mut stream| {
+        let head = read_raw_head(&mut stream);
+        let _ = drain_exact(&mut stream, head.content_length());
+        let partial = b"HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: 100\r\nConnection: close\r\n\r\n{\"base64\":\"aGk=";
+        let _ = stream.write_all(partial);
+        let _ = stream.flush();
+    });
+    let client = transfer_client(&truncated_url, &dir);
+    let error = client
+        .download_message_file("MSG-ERR-1", &data, None, ATTACHMENT_CAP)
+        .await
+        .expect_err("truncated transport");
+    assert!(
+        matches!(
+            error,
+            poph_evolution::TransferError::Evolution(EvolutionError::Network(_))
+        ),
+        "{error:?}"
+    );
+    assert!(std::fs::read_dir(&dir).expect("dir").next().is_none());
+
+    let (url, _) = server(vec![ok(json!({"base64": encoded(b"12345")}))]);
+    let client = transfer_client(&url, &dir);
+    let error = client
+        .download_message_file("MSG-ERR-1", &data, None, 4)
+        .await
+        .expect_err("above decoded cap");
+    assert!(matches!(
+        error,
+        poph_evolution::TransferError::Evolution(EvolutionError::AttachmentTooLarge {
+            bytes: 5,
+            cap: 4
+        })
+    ));
+
+    let oversized_body = format!("{{\"base64\":\"{}\"}}", "YWFh".repeat(300_000));
+    let (url, _) = server(vec![Script {
+        code: 200,
+        body: oversized_body,
+    }]);
+    let client = transfer_client(&url, &dir);
+    let error = client
+        .download_message_file("MSG-ERR-1", &data, None, 4)
+        .await
+        .expect_err("above raw cap");
+    assert!(matches!(
+        error,
+        poph_evolution::TransferError::Evolution(EvolutionError::ResponseTooLarge { .. })
+    ));
+    assert!(std::fs::read_dir(&dir).expect("dir").next().is_none());
+
+    let (url, received) = server(vec![ok(json!({"base64": encoded(b"ok")}))]);
+    let client = transfer_client(&url, &dir);
+    let error = client
+        .download_message_file("MSG-OTHER", &data, None, ATTACHMENT_CAP)
+        .await
+        .expect_err("id mismatch");
+    assert!(matches!(
+        error,
+        poph_evolution::TransferError::Evolution(EvolutionError::InvalidResponse(_))
+    ));
+    assert!(received.lock().unwrap().is_empty());
+
+    let (url, _) = server(vec![ok(json!({"base64": encoded(b"ok")}))]);
+    let client = transfer_client(&url, &dir);
+    let error = client
+        .download_message_file("MSG-ERR-1", &data, Some(10), 4)
+        .await
+        .expect_err("declared above cap");
+    assert!(matches!(
+        error,
+        poph_evolution::TransferError::Evolution(EvolutionError::AttachmentTooLarge {
+            bytes: 10,
+            cap: 4
+        })
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn streaming_download_retries_transient_failures() {
+    let dir = temp_media_dir("download-retry");
+    let content = b"retried-media";
+    let (url, received) = server(vec![
+        error(500, "instability"),
+        ok(json!({
+            "base64": encoded(content),
+            "mimetype": "image/png",
+        })),
+    ]);
+    let client = transfer_client(&url, &dir);
+    let data = json!({"key": {"id": "MSG-RETRY-1"}, "message": {}});
+    let downloaded = client
+        .download_message_file("MSG-RETRY-1", &data, None, ATTACHMENT_CAP)
+        .await
+        .expect("retried download");
+    assert_eq!(downloaded.mime, "image/png");
+    assert_eq!(std::fs::read(downloaded.path()).expect("bytes"), content);
+    assert_eq!(received.lock().unwrap().len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn two_large_transfers_never_overlap_even_across_directions() {
+    let dir = temp_media_dir("large-gate");
+    let download_started = Arc::new(tokio::sync::Notify::new());
+    let events: Arc<Mutex<Vec<&'static str>>> = Arc::new(Mutex::new(Vec::new()));
+    let (download_notify, events_handler) = (Arc::clone(&download_started), Arc::clone(&events));
+    let url = spawn_raw_server(move |mut stream| {
+        let head = read_raw_head(&mut stream);
+        let _ = drain_exact(&mut stream, head.content_length());
+        if head.path.starts_with("/chat/getBase64FromMediaMessage/") {
+            events_handler.lock().unwrap().push("download_start");
+            download_notify.notify_one();
+            std::thread::sleep(Duration::from_millis(250));
+            events_handler.lock().unwrap().push("download_end");
+            write_raw_response(
+                &mut stream,
+                201,
+                br#"{"base64":"aGk=","mimetype":"application/pdf"}"#,
+            );
+        } else {
+            events_handler.lock().unwrap().push("upload_start");
+            events_handler.lock().unwrap().push("upload_end");
+            write_raw_response(&mut stream, 201, br#"{"key":{"id":"UP-1"}}"#);
+        }
+    });
+    let client = transfer_client(&url, &dir);
+    let size = poph_evolution::LARGE_TRANSFER_BYTES + 1;
+    let upload_path = dir.join("large-upload.bin");
+    let file = std::fs::File::create(&upload_path).expect("large file");
+    file.set_len(size).expect("sparse large file");
+    drop(file);
+    let download_client = client.clone();
+    let download = tokio::spawn(async move {
+        let data = json!({"key": {"id": "MSG-LARGE-DL"}, "message": {}});
+        download_client
+            .download_message_file(
+                "MSG-LARGE-DL",
+                &data,
+                Some(poph_evolution::LARGE_TRANSFER_BYTES + 1),
+                poph_evolution::LARGE_TRANSFER_BYTES + 100,
+            )
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(2), download_started.notified())
+        .await
+        .expect("the download reached the server");
+    let upload_client = client.clone();
+    let upload_path_for_task = upload_path.clone();
+    let upload = tokio::spawn(async move {
+        upload_client
+            .send_media_file_with_cap(
+                "5511999999999",
+                &upload_path_for_task,
+                "application/octet-stream",
+                "large-upload.bin",
+                None,
+                poph_evolution::LARGE_TRANSFER_BYTES + 100,
+            )
+            .await
+    });
+    let downloaded = tokio::time::timeout(Duration::from_secs(20), download)
+        .await
+        .expect("download finished")
+        .expect("download task")
+        .expect("download succeeded");
+    assert_eq!(downloaded.size_bytes, 2);
+    let uploaded = tokio::time::timeout(Duration::from_secs(20), upload)
+        .await
+        .expect("upload finished")
+        .expect("upload task")
+        .expect("upload succeeded");
+    assert_eq!(uploaded.as_deref(), Some("UP-1"));
+    let recorded = events.lock().unwrap().clone();
+    assert_eq!(recorded.len(), 4, "{recorded:?}");
+    let download_end = recorded
+        .iter()
+        .position(|event| *event == "download_end")
+        .expect("download end");
+    let upload_start = recorded
+        .iter()
+        .position(|event| *event == "upload_start")
+        .expect("upload start");
+    assert!(
+        upload_start > download_end,
+        "the large upload started while the large download was in flight: {recorded:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn up_to_four_small_transfers_run_in_parallel_per_server() {
+    let dir = temp_media_dir("small-gate");
+    let active = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+    let release = Arc::new(AtomicBool::new(false));
+    let (active_handler, peak_handler, release_handler) =
+        (Arc::clone(&active), Arc::clone(&peak), Arc::clone(&release));
+    let url = spawn_raw_server(move |mut stream| {
+        let head = read_raw_head(&mut stream);
+        let _ = drain_exact(&mut stream, head.content_length());
+        let now = active_handler.fetch_add(1, AtomicOrdering::SeqCst) + 1;
+        peak_handler.fetch_max(now, AtomicOrdering::SeqCst);
+        while !release_handler.load(AtomicOrdering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        active_handler.fetch_sub(1, AtomicOrdering::SeqCst);
+        write_raw_response(
+            &mut stream,
+            201,
+            br#"{"base64":"aGk=","mimetype":"image/png"}"#,
+        );
+    });
+    let client = transfer_client(&url, &dir);
+    let tasks: Vec<_> = (0..5)
+        .map(|index| {
+            let client = client.clone();
+            tokio::spawn(async move {
+                let message_id = format!("MSG-SMALL-{index}");
+                let data = json!({"key": {"id": message_id}, "message": {}});
+                client
+                    .download_message_file(&message_id, &data, Some(1024), 4096)
+                    .await
+            })
+        })
+        .collect();
+    let start = std::time::Instant::now();
+    while active.load(AtomicOrdering::SeqCst) < 4 {
+        assert!(
+            start.elapsed() < Duration::from_secs(3),
+            "only {} small transfers ran in parallel",
+            active.load(AtomicOrdering::SeqCst)
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    assert_eq!(active.load(AtomicOrdering::SeqCst), 4);
+    assert_eq!(peak.load(AtomicOrdering::SeqCst), 4);
+    release.store(true, AtomicOrdering::SeqCst);
+    for task in tasks {
+        let downloaded = tokio::time::timeout(Duration::from_secs(5), task)
+            .await
+            .expect("small transfer finished")
+            .expect("small transfer task")
+            .expect("small transfer succeeded");
+        assert_eq!(downloaded.size_bytes, 2);
+    }
+    assert_eq!(peak.load(AtomicOrdering::SeqCst), 4);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn text_send_keeps_the_twenty_second_timeout() {
+    let (url, received) = slow_server(1);
+    let client = EvolutionClient::new(
+        ConfigEvolution::new(&url, "pop-atende", Secret::new(KEY.to_owned()))
+            .expect("configuration")
+            .with_timeout(Duration::from_millis(80))
+            .with_retries(0),
+    )
+    .expect("client");
+    let error = client
+        .send_text("5511999999999", "hi")
+        .await
+        .expect_err("text times out with the text timeout");
+    assert!(
+        matches!(error, EvolutionError::Network(ref reason) if reason == "timed out"),
+        "{error:?}"
+    );
+    assert_eq!(received.lock().unwrap().len(), 1);
+}
+
+fn peak_rss_kb() -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix("VmHWM:") {
+            return rest
+                .split_whitespace()
+                .next()
+                .and_then(|value| value.parse::<u64>().ok());
+        }
+    }
+    None
+}
+
+fn stream_download_response(mut stream: TcpStream, size: u64) {
+    let prefix =
+        b"{\"mimetype\":\"application/octet-stream\",\"fileName\":\"big.bin\",\"base64\":\"";
+    let suffix = b"\"}";
+    let triples = size / 3;
+    let remainder = size % 3;
+    let encoded_length = triples * 4 + if remainder == 0 { 0 } else { 4 };
+    let total = prefix.len() as u64 + encoded_length + suffix.len() as u64;
+    let header = format!(
+        "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: {total}\r\nConnection: close\r\n\r\n"
+    );
+    if stream.write_all(header.as_bytes()).is_err() || stream.write_all(prefix).is_err() {
+        return;
+    }
+    let mut batch = Vec::with_capacity(65_536);
+    for _ in 0..16_384 {
+        batch.extend_from_slice(b"YWFh");
+    }
+    let mut remaining_quads = triples;
+    while remaining_quads >= 16_384 {
+        if stream.write_all(&batch).is_err() {
+            return;
+        }
+        remaining_quads -= 16_384;
+    }
+    let mut tail = Vec::with_capacity(remaining_quads as usize * 4 + 4);
+    for _ in 0..remaining_quads {
+        tail.extend_from_slice(b"YWFh");
+    }
+    match remainder {
+        1 => tail.extend_from_slice(b"YQ=="),
+        2 => tail.extend_from_slice(b"YWE="),
+        _ => {}
+    }
+    if stream.write_all(&tail).is_err() || stream.write_all(suffix).is_err() {
+        return;
+    }
+    let _ = stream.flush();
+}
+
+#[tokio::test]
+async fn hundred_megabyte_download_and_upload_stay_below_the_memory_budget() {
+    const SIZE: u64 = 104_857_600;
+    let dir = temp_media_dir("hundred-megabyte");
+    let upload_observed = Arc::new(Mutex::new((0u64, 0u64, String::new())));
+    let observed_handler = Arc::clone(&upload_observed);
+    let url = spawn_raw_server(move |mut stream| {
+        let head = read_raw_head(&mut stream);
+        let length = head.content_length();
+        if head.path.starts_with("/chat/getBase64FromMediaMessage/") {
+            let _ = drain_exact(&mut stream, length);
+            stream_download_response(stream, SIZE);
+        } else {
+            let mut prefix = Vec::new();
+            let mut remaining = length;
+            let mut buffer = [0u8; 65_536];
+            while remaining > 0 {
+                let wanted = remaining.min(buffer.len() as u64) as usize;
+                match stream.read(&mut buffer[..wanted]) {
+                    Ok(0) => break,
+                    Ok(read) => {
+                        if prefix.len() < 1024 {
+                            let take = (1024 - prefix.len()).min(read);
+                            prefix.extend_from_slice(&buffer[..take]);
+                        }
+                        remaining -= read as u64;
+                    }
+                    Err(_) => break,
+                }
+            }
+            let read_bytes = length - remaining;
+            let content_type = head
+                .headers
+                .get("content-type")
+                .cloned()
+                .unwrap_or_default();
+            *observed_handler.lock().unwrap() = (
+                length,
+                read_bytes,
+                format!("{content_type} {}", String::from_utf8_lossy(&prefix)),
+            );
+            write_raw_response(&mut stream, 201, br#"{"key":{"id":"BIG-UP-1"}}"#);
+        }
+    });
+    let client = transfer_client(&url, &dir);
+    let data = json!({"key": {"id": "MSG-BIG-DL"}, "message": {}});
+    let downloaded = client
+        .download_message_file("MSG-BIG-DL", &data, Some(SIZE), SIZE)
+        .await
+        .expect("100 MiB download");
+    assert_eq!(downloaded.size_bytes, SIZE);
+    let path = downloaded.into_path();
+    assert_eq!(
+        std::fs::metadata(&path).expect("downloaded file").len(),
+        SIZE
+    );
+    let mut file = std::fs::File::open(&path).expect("open downloaded");
+    let mut buffer = [0u8; 65_536];
+    let mut total_read = 0u64;
+    loop {
+        let read = file.read(&mut buffer).expect("read downloaded");
+        if read == 0 {
+            break;
+        }
+        assert!(buffer[..read].iter().all(|byte| *byte == b'a'));
+        total_read += read as u64;
+    }
+    assert_eq!(total_read, SIZE);
+    drop(file);
+    let uploaded = client
+        .send_media_file_with_cap(
+            "5511999999999",
+            &path,
+            "application/octet-stream",
+            "big.bin",
+            None,
+            SIZE,
+        )
+        .await
+        .expect("100 MiB upload");
+    assert_eq!(uploaded.as_deref(), Some("BIG-UP-1"));
+    let (length, read_bytes, observed) = upload_observed.lock().unwrap().clone();
+    assert_eq!(length, read_bytes, "the fake server read the whole body");
+    assert!(length > SIZE, "multipart overhead is present");
+    assert!(observed.contains("multipart/form-data"), "{observed}");
+    assert!(observed.contains("name=\"mediatype\""), "{observed}");
+    assert!(observed.contains("document"), "{observed}");
+    assert!(observed.contains("name=\"file\""), "{observed}");
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_dir_all(&dir);
+    if let Some(peak) = peak_rss_kb() {
+        println!("hundred_megabyte_peak_rss_kb={peak}");
+        assert!(peak < 150 * 1024, "the process peak RSS was {peak} kB");
+    }
 }

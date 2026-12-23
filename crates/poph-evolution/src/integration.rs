@@ -10,7 +10,8 @@ use poph_types::{
 };
 
 use crate::client::{ATTACHMENT_CAP, EvolutionClient};
-use crate::error::EvolutionError;
+use crate::error::{EvolutionError, TransferError};
+use crate::transfer::DownloadedMediaFile;
 use crate::webhook::{Decision, Policy, SECRET_HEADER, WebhookError, check_secret, interpret};
 
 #[derive(Clone, Debug)]
@@ -55,6 +56,13 @@ pub type ReceiptFuture =
 
 pub trait AttachmentSource: Send + Sync + 'static {
     fn read(&self, blob_ref: &str) -> Result<Vec<u8>, EvolutionError>;
+
+    fn resolve(&self, blob_ref: &str) -> Result<PathBuf, EvolutionError> {
+        Err(EvolutionError::BlobUnreadable {
+            blob: blob_ref.to_owned(),
+            reason: "the attachment source does not expose a file path".to_owned(),
+        })
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -66,10 +74,8 @@ impl DiskBlobs {
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self { root: root.into() }
     }
-}
 
-impl AttachmentSource for DiskBlobs {
-    fn read(&self, blob_ref: &str) -> Result<Vec<u8>, EvolutionError> {
+    pub fn path_for(&self, blob_ref: &str) -> Result<PathBuf, EvolutionError> {
         let relative = Path::new(blob_ref);
         let safe = !relative.is_absolute()
             && relative
@@ -81,11 +87,21 @@ impl AttachmentSource for DiskBlobs {
                 reason: "blob reference outside the root".to_owned(),
             });
         }
-        let path = self.root.join(relative);
+        Ok(self.root.join(relative))
+    }
+}
+
+impl AttachmentSource for DiskBlobs {
+    fn read(&self, blob_ref: &str) -> Result<Vec<u8>, EvolutionError> {
+        let path = self.path_for(blob_ref)?;
         std::fs::read(&path).map_err(|error| EvolutionError::BlobUnreadable {
             blob: blob_ref.to_owned(),
             reason: error.to_string(),
         })
+    }
+
+    fn resolve(&self, blob_ref: &str) -> Result<PathBuf, EvolutionError> {
+        self.path_for(blob_ref)
     }
 }
 
@@ -203,6 +219,48 @@ impl WhatsAppEvolution {
             .download_attachment(
                 &attachment.message_id,
                 &attachment.data,
+                self.config.attachment_cap,
+            )
+            .await
+    }
+
+    pub async fn download_attachment_file(
+        &self,
+        attachment: &crate::webhook::AttachmentToDownload,
+    ) -> Result<DownloadedMediaFile, TransferError> {
+        if let Some(declared) = attachment.declared_size
+            && declared > self.config.attachment_cap
+        {
+            return Err(EvolutionError::AttachmentTooLarge {
+                bytes: declared,
+                cap: self.config.attachment_cap,
+            }
+            .into());
+        }
+        self.client
+            .download_attachment_file(attachment, self.config.attachment_cap)
+            .await
+    }
+
+    pub async fn send_file_multipart(
+        &self,
+        command: SendFile,
+    ) -> Result<Option<String>, TransferError> {
+        if command.size_bytes > self.config.attachment_cap {
+            return Err(EvolutionError::AttachmentTooLarge {
+                bytes: command.size_bytes,
+                cap: self.config.attachment_cap,
+            }
+            .into());
+        }
+        let path = self.source.resolve(&command.blob_ref)?;
+        self.client
+            .send_media_file_with_cap(
+                &command.peer,
+                &path,
+                &command.mime,
+                &command.name,
+                command.caption.as_deref(),
                 self.config.attachment_cap,
             )
             .await
