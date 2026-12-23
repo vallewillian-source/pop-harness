@@ -2308,14 +2308,14 @@ async fn orphan_sweep_stops_when_the_store_is_unavailable() {
 
 #[test]
 fn media_constants_and_limits_match_the_contract() {
-    assert_eq!(ATTACHMENT_CAP, 20_971_520);
+    assert_eq!(ATTACHMENT_CAP, 104_857_600);
     assert_eq!(MEDIA_DOWNLOAD_TIMEOUT, Duration::from_secs(600));
     assert_eq!(
         poph_evolution::client::MEDIA_DOWNLOAD_BUDGET,
         Duration::from_secs(960)
     );
     let limit = HarnessConfig::default().media.max_file_bytes;
-    assert_eq!(limit, 20_971_520);
+    assert_eq!(limit, 104_857_600);
     assert!(media_sync::SYNC_INTERVAL >= Duration::from_secs(300));
     assert!(media_sync::SWEEP_INTERVAL >= Duration::from_secs(3600));
 }

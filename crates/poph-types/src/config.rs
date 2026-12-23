@@ -47,6 +47,8 @@ pub struct HarnessConfig {
     pub avatars: AvatarsConfig,
     #[serde(default)]
     pub media: MediaConfig,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transcription: Option<TranscriptionConfig>,
     #[serde(default)]
     pub auto_close: AutoCloseConfig,
     #[serde(default)]
@@ -208,7 +210,7 @@ impl AvatarsConfig {
     }
 }
 
-pub const MEDIA_DEFAULT_MAX_FILE_BYTES: u64 = 20_971_520;
+pub const MEDIA_DEFAULT_MAX_FILE_BYTES: u64 = 104_857_600;
 pub const MEDIA_MAX_FILE_BYTES_LIMIT: u64 = 104_857_600;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -289,6 +291,36 @@ impl MediaConfig {
 impl MediaS3Config {
     pub fn validate(&self) -> DomainResult<()> {
         validate_media_s3(self)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct TranscriptionConfig {
+    pub url_base: String,
+    pub key_env: String,
+    pub model: String,
+    pub max_seconds: u32,
+    pub language: String,
+    pub zero_data_retention: bool,
+}
+
+impl Default for TranscriptionConfig {
+    fn default() -> Self {
+        Self {
+            url_base: String::new(),
+            key_env: String::new(),
+            model: String::new(),
+            max_seconds: 120,
+            language: String::new(),
+            zero_data_retention: true,
+        }
+    }
+}
+
+impl TranscriptionConfig {
+    pub fn validate(&self) -> DomainResult<()> {
+        validate_transcription(self)
     }
 }
 
@@ -817,6 +849,15 @@ pub fn llm_provider_accepted(name: &str) -> bool {
     ACCEPTED_LLM_PROVIDERS.contains(&name)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum VisionMode {
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct LlmConfig {
@@ -833,6 +874,7 @@ pub struct LlmConfig {
     pub concurrent_calls: u32,
     pub temperature: f32,
     pub max_output_tokens: u32,
+    pub vision: VisionMode,
 }
 
 impl LlmConfig {
@@ -857,6 +899,7 @@ pub struct ProviderConfig {
     pub concurrent_calls: Option<u32>,
     pub temperature: Option<f32>,
     pub max_output_tokens: Option<u32>,
+    pub vision: Option<VisionMode>,
 }
 
 impl ProviderConfig {
@@ -881,6 +924,7 @@ impl ProviderConfig {
             concurrent_calls: self.concurrent_calls.unwrap_or(llm.concurrent_calls),
             temperature: self.temperature.unwrap_or(llm.temperature),
             max_output_tokens: self.max_output_tokens.unwrap_or(llm.max_output_tokens),
+            vision: self.vision.unwrap_or(llm.vision),
         }
     }
 }
@@ -1270,6 +1314,7 @@ impl Default for LlmConfig {
             concurrent_calls: 32,
             temperature: 0.0,
             max_output_tokens: 4096,
+            vision: VisionMode::Auto,
         }
     }
 }
@@ -1356,6 +1401,9 @@ impl HarnessConfig {
         validate_flows(&self.flows)?;
         validate_avatars(&self.avatars)?;
         validate_media(&self.media)?;
+        if let Some(transcription) = &self.transcription {
+            validate_transcription(transcription)?;
+        }
         validate_auto_close(&self.auto_close)?;
         Ok(())
     }
@@ -2561,6 +2609,38 @@ fn validate_media(media: &MediaConfig) -> DomainResult<()> {
         return Err(invalid("media.s3", "required when media.backend is \"s3\""));
     };
     validate_media_s3(s3)
+}
+
+fn validate_transcription(transcription: &TranscriptionConfig) -> DomainResult<()> {
+    validate_url("transcription.url_base", &transcription.url_base)?;
+    if !valid_env_name(&transcription.key_env) {
+        return Err(invalid(
+            "transcription.key_env",
+            "must be the name of an environment variable (letters, digits and `_`, starting with a letter or `_`)",
+        ));
+    }
+    if transcription.model.trim().is_empty() {
+        return Err(invalid("transcription.model", "empty model name"));
+    }
+    if !(1..=600).contains(&transcription.max_seconds) {
+        return Err(invalid(
+            "transcription.max_seconds",
+            "must be between 1 and 600 seconds",
+        ));
+    }
+    let language = transcription.language.trim();
+    if !language.is_empty()
+        && (language.len() > 16
+            || !language
+                .chars()
+                .all(|c| c.is_ascii_alphabetic() || matches!(c, '-' | '_')))
+    {
+        return Err(invalid(
+            "transcription.language",
+            "use a language code such as `pt` or `pt-BR`, or leave it empty for automatic detection",
+        ));
+    }
+    Ok(())
 }
 
 fn validate_media_s3(s3: &MediaS3Config) -> DomainResult<()> {
@@ -5711,7 +5791,7 @@ mod media_tests {
     #[test]
     fn media_defaults_match_the_prd() {
         let config = HarnessConfig::default();
-        assert_eq!(config.media.max_file_bytes, 20_971_520);
+        assert_eq!(config.media.max_file_bytes, 104_857_600);
         assert_eq!(config.media.backend, MediaBackend::Disk);
         assert!(config.media.s3.is_none());
         assert_eq!(config.validate(), Ok(()));
@@ -5943,5 +6023,125 @@ mod media_tests {
         assert!(!text.contains("secret-value"), "{text}");
         assert!(!text.contains("access-value"), "{text}");
         assert!(text.contains("POPH_MEDIA_S3_SECRET_KEY"), "{text}");
+    }
+}
+
+#[cfg(test)]
+mod transcription_config_tests {
+    use super::*;
+
+    #[test]
+    fn old_configuration_without_transcription_and_vision_stays_valid() {
+        let config: HarnessConfig = serde_json::from_str(
+            r#"{
+                "server": {"port": 7490},
+                "llm": {
+                    "provider": "openai_compativel",
+                    "url_base": "https://api.example.test/v1",
+                    "model": "example-model"
+                }
+            }"#,
+        )
+        .expect("old configuration");
+        assert_eq!(config.transcription, None);
+        assert_eq!(config.llm.vision, VisionMode::Auto);
+        assert_eq!(config.media.max_file_bytes, 104_857_600);
+        assert_eq!(config.validate(), Ok(()));
+    }
+
+    #[test]
+    fn transcription_section_parses_the_prd_fields_and_defaults_max_seconds() {
+        let config: HarnessConfig = serde_json::from_str(
+            r#"{
+                "transcription": {
+                    "url_base": "https://openrouter.ai/api/v1",
+                    "key_env": "OPENROUTER_API_KEY",
+                    "model": "openai/whisper-large-v3-turbo",
+                    "language": "",
+                    "zero_data_retention": true
+                }
+            }"#,
+        )
+        .expect("transcription section");
+        let transcription = config.transcription.as_ref().expect("present");
+        assert_eq!(transcription.url_base, "https://openrouter.ai/api/v1");
+        assert_eq!(transcription.key_env, "OPENROUTER_API_KEY");
+        assert_eq!(transcription.model, "openai/whisper-large-v3-turbo");
+        assert_eq!(transcription.max_seconds, 120);
+        assert_eq!(transcription.language, "");
+        assert!(transcription.zero_data_retention);
+        assert_eq!(config.validate(), Ok(()));
+    }
+
+    #[test]
+    fn transcription_section_rejects_unknown_keys_and_invalid_values() {
+        let error = serde_json::from_str::<HarnessConfig>(
+            r#"{"transcription": {"url_base": "https://openrouter.ai/api/v1", "key_env": "OPENROUTER_API_KEY", "model": "m", "unknown": 1}}"#,
+        )
+        .expect_err("unknown key");
+        assert!(error.to_string().contains("unknown"), "{error}");
+
+        let cases: [(serde_json::Value, &str); 5] = [
+            (
+                serde_json::json!({"url_base": "openrouter.ai/api/v1", "key_env": "OPENROUTER_API_KEY", "model": "m"}),
+                "transcription.url_base",
+            ),
+            (
+                serde_json::json!({"url_base": "https://openrouter.ai/api/v1", "key_env": "bad name", "model": "m"}),
+                "transcription.key_env",
+            ),
+            (
+                serde_json::json!({"url_base": "https://openrouter.ai/api/v1", "key_env": "OPENROUTER_API_KEY", "model": " "}),
+                "transcription.model",
+            ),
+            (
+                serde_json::json!({"url_base": "https://openrouter.ai/api/v1", "key_env": "OPENROUTER_API_KEY", "model": "m", "max_seconds": 0}),
+                "transcription.max_seconds",
+            ),
+            (
+                serde_json::json!({"url_base": "https://openrouter.ai/api/v1", "key_env": "OPENROUTER_API_KEY", "model": "m", "language": "portugues brasil"}),
+                "transcription.language",
+            ),
+        ];
+        for (transcription, field) in cases {
+            let config: HarnessConfig =
+                serde_json::from_value(serde_json::json!({"transcription": transcription}))
+                    .expect("valid JSON shape");
+            match config.validate() {
+                Err(DomainError::Validation { field: got, .. }) => assert_eq!(got, field),
+                other => panic!("expected validation error for {field}, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn vision_accepts_auto_on_and_off_and_refuses_other_values() {
+        for (text, expected) in [
+            ("auto", VisionMode::Auto),
+            ("on", VisionMode::On),
+            ("off", VisionMode::Off),
+        ] {
+            let config: HarnessConfig = serde_json::from_value(serde_json::json!({
+                "llm": {"vision": text}
+            }))
+            .expect("vision value");
+            assert_eq!(config.llm.vision, expected);
+            assert_eq!(config.validate(), Ok(()));
+        }
+        let error = serde_json::from_value::<HarnessConfig>(serde_json::json!({
+            "llm": {"vision": "sometimes"}
+        }))
+        .expect_err("unknown vision");
+        assert!(error.to_string().contains("sometimes"), "{error}");
+    }
+
+    #[test]
+    fn provider_override_carries_vision_when_set() {
+        let config: HarnessConfig =
+            serde_json::from_str(r#"{"providers": {"strong": {"model": "m2", "vision": "off"}}}"#)
+                .expect("provider");
+        let effective = config.effective_provider("strong").expect("effective");
+        assert_eq!(effective.vision, VisionMode::Off);
+        assert_eq!(config.llm.vision, VisionMode::Auto);
     }
 }

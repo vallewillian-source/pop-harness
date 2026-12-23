@@ -808,7 +808,7 @@ mod tests {
         let state = ServerState::new(store, config).expect("server state");
         assert!(state.media().is_disk());
         assert!(state.media().available());
-        assert_eq!(state.media_limit(), 20_971_520);
+        assert_eq!(state.media_limit(), 104_857_600);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

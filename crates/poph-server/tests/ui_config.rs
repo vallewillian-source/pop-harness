@@ -159,7 +159,7 @@ async fn route_answers_without_token_and_with_an_administrative_token() {
             "pop_auth": false,
             "pop_flow": false,
             "default_locale": "",
-            "max_file_bytes": 20_971_520
+            "max_file_bytes": 104_857_600
         }),
         "defaults of an absent [ui]"
     );

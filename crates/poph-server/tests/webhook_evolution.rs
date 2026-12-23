@@ -1108,7 +1108,7 @@ async fn unaccepted_document_becomes_file_history_without_download() {
 async fn declared_size_above_limit_is_not_downloaded_and_adds_history() {
     let c = Scenario::new("declarado-grande").await;
     let mut event = image_event("MSG-BIG-1", "too large to fetch");
-    event["data"]["message"]["imageMessage"]["fileLength"] = json!(20_971_521u64);
+    event["data"]["message"]["imageMessage"]["fileLength"] = json!(104_857_601u64);
     let response = c.deliver(event).await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
     assert_eq!(response.body["situation"], "new");
@@ -1308,7 +1308,7 @@ fn instance(secret_env: &str) -> EvolutionInstanceConfig {
 fn configuration_reads_secret_from_variable_name_and_rejects_unsafe_name() {
     let config = config_with_instances(vec![instance("POPH_EVO_SECRET_STORE")]);
     config.validate().expect("valid configuration");
-    assert_eq!(config.media.max_file_bytes, 20_971_520);
+    assert_eq!(config.media.max_file_bytes, 104_857_600);
 
     let with_value = channels_from_config(
         &config,
@@ -1318,7 +1318,7 @@ fn configuration_reads_secret_from_variable_name_and_rejects_unsafe_name() {
     .expect("canais");
     assert_eq!(with_value.len(), 1);
     assert!(with_value[0].secret.is_some());
-    assert_eq!(with_value[0].attachment_limit, 20_971_520);
+    assert_eq!(with_value[0].attachment_limit, 104_857_600);
     assert!(
         with_value[0].client.is_some(),
         "with a key, the instance downloads media"

@@ -77,6 +77,10 @@ pub fn generate(input: Input<'_>) -> Report {
             checks.push(database_check("rag.db", &config.rag_db()));
             checks.extend(flow_checks(&config.flows));
             checks.push(mcp_check(&config.mcp));
+            checks.push(transcription_check(
+                config.transcription.as_ref(),
+                input.environment,
+            ));
             checks.extend(provider_checks(config, input));
             if let Some(evolution) = &config.evolution
                 && evolution.inbound == EvolutionInbound::Websocket
@@ -414,6 +418,38 @@ fn mcp_check(mcp: &poph_types::McpConfig) -> Check {
         name: "mcp".to_owned(),
         level,
         detail,
+    }
+}
+
+fn transcription_check(
+    transcription: Option<&poph_types::config::TranscriptionConfig>,
+    environment: Option<&crate::config::Environment>,
+) -> Check {
+    let Some(transcription) = transcription else {
+        return Check {
+            name: "transcription".to_owned(),
+            level: Level::Warning,
+            detail: "off: no [transcription] section".to_owned(),
+        };
+    };
+    let key_set = environment
+        .and_then(|environment| crate::config::llm_key(environment, &transcription.key_env))
+        .is_some();
+    if key_set {
+        Check {
+            name: "transcription".to_owned(),
+            level: Level::Ok,
+            detail: format!(
+                "configured: {} · model {} · key {} set",
+                transcription.url_base, transcription.model, transcription.key_env
+            ),
+        }
+    } else {
+        Check {
+            name: "transcription".to_owned(),
+            level: Level::Warning,
+            detail: format!("key {} missing from the environment", transcription.key_env),
+        }
     }
 }
 
@@ -1182,5 +1218,88 @@ mod tests {
         assert!(report.has_error());
         assert!(!report.text().contains(EVOLUTION_KEY), "key leaked in text");
         assert!(!report.json().contains(EVOLUTION_KEY), "key leaked in JSON");
+    }
+
+    const TRANSCRIPTION_KEY: &str = "SEGREDO-TRANSCRICAO-XYZ-4";
+
+    fn transcription_config() -> poph_types::config::TranscriptionConfig {
+        poph_types::config::TranscriptionConfig {
+            url_base: "https://openrouter.ai/api/v1".to_owned(),
+            key_env: "OPENROUTER_API_KEY".to_owned(),
+            model: "openai/whisper-large-v3-turbo".to_owned(),
+            max_seconds: 120,
+            language: String::new(),
+            zero_data_retention: true,
+        }
+    }
+
+    fn report_with_transcription(
+        folder: &Path,
+        configured: bool,
+        environment: Option<&Environment>,
+    ) -> Report {
+        let mut config = config_em(folder);
+        if configured {
+            config.transcription = Some(transcription_config());
+        }
+        generate(Input {
+            config: Ok(&config),
+            file: None,
+            secrets: &full_secrets(),
+            llm_key: Some(&llm_key_for_test()),
+            environment,
+            agents_by_provider: None,
+        })
+    }
+
+    #[test]
+    fn transcription_check_is_off_without_the_section() {
+        let folder = temp_folder("transcription-off");
+        let report = report_with_transcription(&folder, false, None);
+        let line = achar(&report, "transcription");
+        assert_eq!(line.level, Level::Warning);
+        assert!(line.detail.starts_with("off"), "{}", line.detail);
+        assert!(!report.has_error(), "{}", report.text());
+    }
+
+    #[test]
+    fn transcription_check_warns_when_the_key_is_missing() {
+        let folder = temp_folder("transcription-no-key");
+        let environment = Environment::new();
+        let report = report_with_transcription(&folder, true, Some(&environment));
+        let line = achar(&report, "transcription");
+        assert_eq!(line.level, Level::Warning);
+        assert!(
+            line.detail.contains("key OPENROUTER_API_KEY missing"),
+            "{}",
+            line.detail
+        );
+        assert!(!report.has_error(), "{}", report.text());
+    }
+
+    #[test]
+    fn transcription_check_is_configured_with_the_key_and_never_prints_it() {
+        let folder = temp_folder("transcription-configured");
+        let environment = Environment::from([(
+            "OPENROUTER_API_KEY".to_owned(),
+            TRANSCRIPTION_KEY.to_owned(),
+        )]);
+        let report = report_with_transcription(&folder, true, Some(&environment));
+        let line = achar(&report, "transcription");
+        assert_eq!(line.level, Level::Ok, "{}", line.detail);
+        assert!(line.detail.starts_with("configured"), "{}", line.detail);
+        assert!(
+            line.detail.contains("openai/whisper-large-v3-turbo"),
+            "{}",
+            line.detail
+        );
+        assert!(
+            line.detail.contains("OPENROUTER_API_KEY"),
+            "{}",
+            line.detail
+        );
+        assert!(!report.text().contains(TRANSCRIPTION_KEY));
+        assert!(!report.json().contains(TRANSCRIPTION_KEY));
+        assert!(!report.has_error(), "{}", report.text());
     }
 }

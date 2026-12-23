@@ -764,7 +764,7 @@ mod tests {
     #[test]
     fn defaults_bounds_and_unknown_keys_match_the_prd() {
         let config = HarnessConfig::default();
-        assert_eq!(config.media.max_file_bytes, 20_971_520);
+        assert_eq!(config.media.max_file_bytes, 104_857_600);
         assert_eq!(config.media.backend, MediaBackend::Disk);
         assert!(config.media.s3.is_none());
         assert_eq!(config.validate(), Ok(()));
