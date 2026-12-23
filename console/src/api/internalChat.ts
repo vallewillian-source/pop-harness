@@ -1,5 +1,6 @@
 import { request } from "./client";
 import type { ConversationAttachmentJson } from "./conversation";
+import type { InboxLastMessageMedia } from "./inbox";
 
 export const INTERNAL_PAGE_LIMIT = 200;
 
@@ -22,6 +23,7 @@ export type InternalLastMessage = {
     author_name: string | null;
     text: string;
     created_at: number;
+    media?: InboxLastMessageMedia | null;
 };
 
 export type InternalConversation = {

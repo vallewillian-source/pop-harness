@@ -151,7 +151,7 @@ export const DEFAULT_UI_CONFIG: UiConfig = {
     pop_auth: false,
     pop_flow: false,
     default_locale: "",
-    max_file_bytes: 20_971_520,
+    max_file_bytes: 104_857_600,
     modules: [],
 };
 

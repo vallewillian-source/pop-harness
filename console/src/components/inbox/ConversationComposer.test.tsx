@@ -424,7 +424,8 @@ describe("conversation composer files", () => {
             expect(input?.accept).toContain("image/jpeg");
             expect(input?.accept).toContain("application/pdf");
             expect(input?.accept).toContain(".xlsx");
-            expect(input?.accept).not.toContain("text/plain");
+            expect(input?.accept).toContain("text/plain");
+            expect(input?.accept).toContain("audio/mpeg");
             expect(input?.multiple).toBe(true);
             view.unmount();
         }
@@ -446,7 +447,7 @@ describe("conversation composer files", () => {
     });
 
     it("uses the native title as the only hint and keeps the hint as a visually hidden description", () => {
-        const hint = "Images, PDF, DOCX, XLSX, PPTX or XLS · up to 20 MB";
+        const hint = "Images, PDF, Office, text, audio or video · up to 100 MB";
         const { view } = buildWithFiles();
         const attach = view.getByRole("button", { name: "Attach file" });
         expect(attach).toHaveAttribute("title", hint);
@@ -528,14 +529,14 @@ describe("conversation composer files", () => {
         const user = userEvent.setup({ applyAccept: false });
         const { view, upload, input } = buildWithFiles();
         await chooseFiles(input, [
-            makeFile("huge.pdf", "application/pdf", 20_971_521),
+            makeFile("huge.pdf", "application/pdf", 104_857_601),
         ]);
 
         expect(view.getByText("huge.pdf")).toBeInTheDocument();
         expect(
-            view.getByText("The file is over the 20 MB limit."),
+            view.getByText("The file is over the 100 MB limit."),
         ).toBeInTheDocument();
-        expect(view.getByText("Up to 10 files · 20 MB per file")).toBeInTheDocument();
+        expect(view.getByText("Up to 10 files · 100 MB per file")).toBeInTheDocument();
         expect(upload).not.toHaveBeenCalled();
 
         const field = view.getByRole("textbox", { name: "Message to the customer" });
@@ -550,7 +551,7 @@ describe("conversation composer files", () => {
     it("rejects an unaccepted type before uploading", async () => {
         const { view, upload, input } = buildWithFiles();
         await chooseFiles(input, [
-            makeFile("notes.txt", "text/plain", 10),
+            makeFile("archive.zip", "application/zip", 10),
             makeFile("program.exe", "application/x-msdownload", 10),
         ]);
 
@@ -563,7 +564,7 @@ describe("conversation composer files", () => {
         const user = userEvent.setup();
         const { view, upload, input } = buildWithFiles();
         await chooseFiles(input, [
-            makeFile("limit.pdf", "application/pdf", 20_971_520),
+            makeFile("limit.pdf", "application/pdf", 104_857_600),
         ]);
 
         expect(upload).not.toHaveBeenCalled();

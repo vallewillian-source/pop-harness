@@ -33,12 +33,56 @@ export type ReactionSendResult = {
     reactions: ReactionGroup[];
 };
 
+export type MediaState = "pending" | "ready" | "failed" | (string & {});
+
+export type MediaReason = "expired" | "too_large" | "download_failed" | "storage_low" | (string & {});
+
+export type MediaKind = "image" | "audio" | "video" | "sticker" | "document" | (string & {});
+
+export type ExtractionStatus = "pending" | "ok" | "failed" | "skipped" | (string & {});
+
+export type ExtractionReason =
+    | "password"
+    | "damaged"
+    | "timeout"
+    | "too_large"
+    | "no_text"
+    | "unsupported"
+    | "dangerous"
+    | (string & {});
+
+export type TranscriptionStatus =
+    | "none"
+    | "pending"
+    | "ok"
+    | "failed"
+    | "too_long"
+    | "unsupported"
+    | "disabled"
+    | "empty"
+    | (string & {});
+
 export type ConversationAttachment = {
     id: string;
     name: string | null;
     url: string | null;
     mime: string | null;
     sizeBytes: number | null;
+    mediaState?: MediaState | null;
+    mediaReason?: MediaReason | null;
+    kind?: MediaKind | null;
+    voice?: boolean;
+    forwarded?: boolean;
+    dangerous?: boolean;
+    durationMs?: number | null;
+    extractionStatus?: ExtractionStatus | null;
+    extractionReason?: ExtractionReason | null;
+    extractionTruncated?: boolean;
+    transcriptionStatus?: TranscriptionStatus | null;
+    transcriptionText?: string | null;
+    transcriptionLanguage?: string | null;
+    transcriptionModel?: string | null;
+    transcriptionCostMicros?: number | null;
 };
 
 export type ConversationAttachmentJson = {
@@ -47,6 +91,21 @@ export type ConversationAttachmentJson = {
     mime: string | null;
     size_bytes: number | null;
     url: string | null;
+    media_state?: MediaState | null;
+    media_reason?: MediaReason | null;
+    kind?: MediaKind | null;
+    voice?: boolean;
+    forwarded?: boolean;
+    dangerous?: boolean;
+    duration_ms?: number | null;
+    extraction_status?: ExtractionStatus | null;
+    extraction_reason?: ExtractionReason | null;
+    extraction_truncated?: boolean;
+    transcription_status?: TranscriptionStatus | null;
+    transcription_text?: string | null;
+    transcription_language?: string | null;
+    transcription_model?: string | null;
+    transcription_cost_micros?: number | null;
 };
 
 export type ConversationMessage = {

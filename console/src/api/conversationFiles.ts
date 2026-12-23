@@ -5,34 +5,142 @@ import { platform } from "../platform";
 
 export const MAX_FILES_PER_SEND = 10;
 export const CAPTION_MAX_CHARS = 1024;
-export const DEFAULT_MAX_FILE_BYTES = 20_971_520;
+export const DEFAULT_MAX_FILE_BYTES = 104_857_600;
+
+export function resolveMaxFileBytes(serverBytes: number | null | undefined): number {
+    if (
+        serverBytes !== null &&
+        serverBytes !== undefined &&
+        Number.isFinite(serverBytes) &&
+        serverBytes > 0
+    ) {
+        return Math.trunc(serverBytes);
+    }
+    return DEFAULT_MAX_FILE_BYTES;
+}
+
+export type OutboundFamily = "image" | "document" | "audio" | "video";
+
+export type OutboundFileType = {
+    mime: string;
+    extensions: readonly string[];
+    family: OutboundFamily;
+    playableAudio?: boolean;
+};
 
 const OPENXML_MIME_PREFIX = "application/vnd.openxmlformats-officedocument";
 
-export const ACCEPTED_FILE_MIME_TYPES = [
-    "image/jpeg",
-    "image/png",
-    "image/webp",
-    "image/gif",
-    "application/pdf",
-    `${OPENXML_MIME_PREFIX}.wordprocessingml.document`,
-    `${OPENXML_MIME_PREFIX}.spreadsheetml.sheet`,
-    `${OPENXML_MIME_PREFIX}.presentationml.presentation`,
-    "application/vnd.ms-excel",
-] as const;
+export const OUTBOUND_FILE_TYPES: readonly OutboundFileType[] = [
+    { mime: "image/jpeg", extensions: ["jpg", "jpeg"], family: "image" },
+    { mime: "image/png", extensions: ["png"], family: "image" },
+    { mime: "image/webp", extensions: ["webp"], family: "image" },
+    { mime: "image/gif", extensions: ["gif"], family: "image" },
+    { mime: "application/pdf", extensions: ["pdf"], family: "document" },
+    {
+        mime: `${OPENXML_MIME_PREFIX}.wordprocessingml.document`,
+        extensions: ["docx"],
+        family: "document",
+    },
+    {
+        mime: `${OPENXML_MIME_PREFIX}.spreadsheetml.sheet`,
+        extensions: ["xlsx"],
+        family: "document",
+    },
+    {
+        mime: `${OPENXML_MIME_PREFIX}.presentationml.presentation`,
+        extensions: ["pptx"],
+        family: "document",
+    },
+    { mime: "application/vnd.ms-excel", extensions: ["xls"], family: "document" },
+    { mime: "application/msword", extensions: ["doc"], family: "document" },
+    { mime: "application/vnd.ms-powerpoint", extensions: ["ppt"], family: "document" },
+    {
+        mime: "application/vnd.oasis.opendocument.text",
+        extensions: ["odt"],
+        family: "document",
+    },
+    {
+        mime: "application/vnd.oasis.opendocument.spreadsheet",
+        extensions: ["ods"],
+        family: "document",
+    },
+    {
+        mime: "application/vnd.oasis.opendocument.presentation",
+        extensions: ["odp"],
+        family: "document",
+    },
+    { mime: "text/plain", extensions: ["txt", "log"], family: "document" },
+    { mime: "text/markdown", extensions: ["md"], family: "document" },
+    { mime: "text/csv", extensions: ["csv"], family: "document" },
+    { mime: "text/tab-separated-values", extensions: ["tsv"], family: "document" },
+    { mime: "application/json", extensions: ["json"], family: "document" },
+    { mime: "text/xml", extensions: ["xml"], family: "document" },
+    { mime: "application/xml", extensions: ["xml"], family: "document" },
+    { mime: "application/yaml", extensions: ["yaml", "yml"], family: "document" },
+    { mime: "text/calendar", extensions: ["ics"], family: "document" },
+    { mime: "text/vcard", extensions: ["vcf"], family: "document" },
+    { mime: "text/html", extensions: ["html", "htm"], family: "document" },
+    { mime: "application/rtf", extensions: ["rtf"], family: "document" },
+    { mime: "audio/mpeg", extensions: ["mp3"], family: "audio", playableAudio: true },
+    { mime: "audio/m4a", extensions: ["m4a"], family: "audio", playableAudio: true },
+    { mime: "audio/ogg", extensions: ["ogg", "oga"], family: "audio", playableAudio: true },
+    { mime: "audio/opus", extensions: ["opus"], family: "audio", playableAudio: true },
+    { mime: "audio/x-wav", extensions: ["wav"], family: "document" },
+    { mime: "audio/amr", extensions: ["amr"], family: "audio", playableAudio: true },
+    { mime: "audio/aac", extensions: ["aac"], family: "audio", playableAudio: true },
+    { mime: "audio/x-flac", extensions: ["flac"], family: "document" },
+    { mime: "audio/x-aiff", extensions: ["aiff", "aif"], family: "document" },
+    { mime: "video/mp4", extensions: ["mp4"], family: "video" },
+    { mime: "video/x-m4v", extensions: ["m4v"], family: "video" },
+    { mime: "video/quicktime", extensions: ["mov"], family: "video" },
+    { mime: "video/webm", extensions: ["webm"], family: "video" },
+    { mime: "video/x-matroska", extensions: ["mkv"], family: "video" },
+    { mime: "video/x-msvideo", extensions: ["avi"], family: "video" },
+    { mime: "video/mpeg", extensions: ["mpg", "mpeg"], family: "video" },
+    { mime: "video/x-ms-wmv", extensions: ["wmv"], family: "video" },
+    { mime: "video/x-flv", extensions: ["flv"], family: "video" },
+];
 
-export const ACCEPTED_FILE_EXTENSIONS = [
-    "jpg",
-    "jpeg",
-    "png",
-    "webp",
-    "gif",
-    "pdf",
-    "docx",
-    "xlsx",
-    "pptx",
-    "xls",
-] as const;
+export const BLOCKED_FILE_EXTENSIONS: readonly string[] = [
+    "exe",
+    "dll",
+    "so",
+    "com",
+    "scr",
+    "msi",
+    "bat",
+    "cmd",
+    "ps1",
+    "vbs",
+    "vbe",
+    "js",
+    "jse",
+    "wsf",
+    "sh",
+    "bash",
+    "py",
+    "pl",
+    "rb",
+    "php",
+    "jar",
+    "apk",
+    "app",
+    "deb",
+    "rpm",
+    "dmg",
+    "elf",
+    "svg",
+];
+
+const BLOCKED_EXTENSION_SET = new Set<string>(BLOCKED_FILE_EXTENSIONS);
+
+export const ACCEPTED_FILE_MIME_TYPES: readonly string[] = OUTBOUND_FILE_TYPES.map(
+    (entry) => entry.mime,
+);
+
+export const ACCEPTED_FILE_EXTENSIONS: readonly string[] = [
+    ...new Set(OUTBOUND_FILE_TYPES.flatMap((entry) => entry.extensions)),
+];
 
 export const ACCEPTED_FILE_ACCEPT = [
     ...ACCEPTED_FILE_MIME_TYPES,
@@ -48,7 +156,6 @@ const IMAGE_MIME_TYPES = new Set([
 
 const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "gif"]);
 
-const ACCEPTED_MIME_SET = new Set<string>(ACCEPTED_FILE_MIME_TYPES);
 const ACCEPTED_EXTENSION_SET = new Set<string>(ACCEPTED_FILE_EXTENSIONS);
 
 export type ConversationFileErrorCode =
@@ -106,12 +213,46 @@ function normalizedMime(type: string | null | undefined): string {
     return (type ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
 }
 
+export function isBlockedFileExtension(extension: string): boolean {
+    return BLOCKED_EXTENSION_SET.has(extension.trim().replace(/^\./, "").toLowerCase());
+}
+
+export function outboundTypeOf(file: { name: string; type?: string | null }): OutboundFileType | null {
+    const mime = normalizedMime(file.type);
+    if (mime !== "" && mime !== "application/octet-stream") {
+        return OUTBOUND_FILE_TYPES.find((entry) => entry.mime === mime) ?? null;
+    }
+    const extension = fileExtension(file.name);
+    return OUTBOUND_FILE_TYPES.find((entry) => entry.extensions.includes(extension)) ?? null;
+}
+
+export function outboundFamilyOf(file: { name: string; type?: string | null }): OutboundFamily | null {
+    return outboundTypeOf(file)?.family ?? null;
+}
+
+export function isPlayableAudioFile(file: { name: string; type?: string | null }): boolean {
+    return outboundTypeOf(file)?.playableAudio === true;
+}
+
 export function isAcceptedFileType(file: { name: string; type?: string | null }): boolean {
     const mime = normalizedMime(file.type);
     const extension = fileExtension(file.name);
+    if (BLOCKED_EXTENSION_SET.has(extension)) return false;
     if (mime !== "" && mime !== "application/octet-stream") {
-        if (!ACCEPTED_MIME_SET.has(mime)) return false;
-        if (extension !== "" && !ACCEPTED_EXTENSION_SET.has(extension)) return false;
+        const byMime = OUTBOUND_FILE_TYPES.find((entry) => entry.mime === mime);
+        if (byMime === undefined) return false;
+        if (extension !== "") {
+            if (!ACCEPTED_EXTENSION_SET.has(extension)) return false;
+            if (byMime.extensions.includes(extension)) return true;
+            const byExtension = OUTBOUND_FILE_TYPES.find((entry) =>
+                entry.extensions.includes(extension),
+            );
+            if (byExtension === undefined) return false;
+            const audioVideoPair =
+                (byMime.family === "audio" && byExtension.family === "video") ||
+                (byMime.family === "video" && byExtension.family === "audio");
+            return audioVideoPair || byMime.family === byExtension.family && byMime.family === "audio";
+        }
         return true;
     }
     return ACCEPTED_EXTENSION_SET.has(extension);
