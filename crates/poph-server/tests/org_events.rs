@@ -2129,3 +2129,56 @@ async fn repointing_member_line_owner_reaches_the_previous_owner_only() {
     }
     let _ = disable.send(());
 }
+
+#[tokio::test]
+async fn message_updated_is_delivered_with_only_the_message_id_to_visible_actors() {
+    let c = Scenario::new("message-updated");
+    let org = c.org("message-updated", Some(TENANT_A));
+    let agent = c.agent(org, "bia");
+    let conversation = c.conversation(org, agent.id, "5511999990000", None);
+    let after = c.store.org_events().head(org).expect("head");
+    let (base, disable) = serve(c.state()).await;
+    let org_token = c.token(org, "org");
+    let operator = c.external(TENANT_A, "alice", &["operator"]);
+    let manager = c.external(TENANT_A, "manager", &["manager"]);
+    let mut org_feed = connect(&base, &org_token, org, Some(after), None).await;
+    let mut manager_feed = connect(&base, &manager, org, Some(after), None).await;
+    let mut operator_feed = connect(&base, &operator, org, Some(after), None).await;
+    let message_id = MessageId::generate();
+    c.store
+        .org_events()
+        .record(
+            org,
+            NewOrgEvent {
+                conversation_id: Some(conversation.id),
+                kind: "message.updated",
+                payload: json!({ "message_id": message_id.to_string() }).to_string(),
+            },
+        )
+        .expect("records message.updated");
+    for feed in [&mut org_feed, &mut manager_feed] {
+        let event = feed
+            .event_within(Duration::from_secs(5))
+            .await
+            .expect("message.updated reaches the visible actors");
+        assert_eq!(event["kind"], "message.updated");
+        assert_eq!(event["conversation_id"], conversation.id.to_string());
+        assert_eq!(
+            event["payload"],
+            json!({ "message_id": message_id.to_string() })
+        );
+        assert_eq!(
+            event["payload"].as_object().expect("payload").len(),
+            1,
+            "message.updated carries only message_id"
+        );
+    }
+    assert!(
+        operator_feed
+            .event_within(Duration::from_millis(700))
+            .await
+            .is_none(),
+        "an operator without visibility does not receive the event"
+    );
+    let _ = disable.send(());
+}

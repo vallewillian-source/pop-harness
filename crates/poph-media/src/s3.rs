@@ -1,7 +1,11 @@
 use std::fmt;
+use std::fs::File;
+use std::io::Read;
+use std::path::Path;
+use std::pin::Pin;
 use std::time::Duration;
 
-use futures::StreamExt;
+use futures::{Stream, StreamExt};
 use poph_types::config::MediaS3Config;
 use poph_types::{DomainError, Secret};
 use reqwest::StatusCode;
@@ -13,6 +17,7 @@ use url::Url;
 
 pub const S3_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
+const STREAM_CHUNK: usize = 64 * 1024;
 const SIGNED_URL_TTL: Duration = Duration::from_secs(300);
 const MAX_ERROR_BODY: u64 = 64 * 1024;
 const MAX_LIST_BODY: u64 = 16 * 1024 * 1024;
@@ -54,6 +59,10 @@ pub struct ObjectSummary {
 pub struct ListPage {
     pub objects: Vec<ObjectSummary>,
     pub next_continuation: Option<String>,
+}
+
+pub struct ObjectStream {
+    pub stream: Pin<Box<dyn Stream<Item = Result<Vec<u8>, MediaError>> + Send>>,
 }
 
 #[derive(Clone)]
@@ -149,6 +158,93 @@ impl S3Client {
         }
         let status = response.status().as_u16();
         Err(status_error(status, response).await)
+    }
+
+    pub async fn put_object_file(
+        &self,
+        key: &str,
+        path: &Path,
+        size: u64,
+        content_type: &str,
+    ) -> Result<(), MediaError> {
+        if !valid_key(key) {
+            return Err(MediaError::InvalidKey);
+        }
+        let mut action = self.bucket.put_object(Some(&self.credentials), key);
+        action
+            .headers_mut()
+            .insert("content-type", content_type.to_owned());
+        let url = action.sign(SIGNED_URL_TTL);
+        let file = File::open(path).map_err(|_| MediaError::Unavailable { code: "local_open" })?;
+        let body = file_stream(file, size);
+        let response = self
+            .http
+            .put(url)
+            .header(reqwest::header::CONTENT_TYPE, content_type)
+            .header(
+                reqwest::header::CONTENT_LENGTH,
+                reqwest::header::HeaderValue::from(size),
+            )
+            .body(reqwest::Body::wrap_stream(body))
+            .send()
+            .await
+            .map_err(transport_error)?;
+        if response.status().is_success() {
+            return Ok(());
+        }
+        let status = response.status().as_u16();
+        Err(status_error(status, response).await)
+    }
+
+    pub async fn get_object_stream(
+        &self,
+        key: &str,
+        range: Option<(u64, u64)>,
+    ) -> Result<ObjectStream, MediaError> {
+        if !valid_key(key) {
+            return Err(MediaError::InvalidKey);
+        }
+        let action = self.bucket.get_object(Some(&self.credentials), key);
+        let url = action.sign(SIGNED_URL_TTL);
+        let mut request = self.http.get(url);
+        if let Some((start, end)) = range {
+            request = request.header(reqwest::header::RANGE, format!("bytes={start}-{end}"));
+        }
+        let response = request.send().await.map_err(transport_error)?;
+        let status = response.status();
+        if status == StatusCode::NOT_FOUND {
+            return Err(MediaError::NotFound);
+        }
+        if status == StatusCode::RANGE_NOT_SATISFIABLE {
+            return Err(MediaError::Remote {
+                status: 416,
+                code: "RangeNotSatisfiable".to_owned(),
+            });
+        }
+        if range.is_some() {
+            if status != StatusCode::PARTIAL_CONTENT {
+                if status.is_success() {
+                    return Err(MediaError::Protocol {
+                        code: "range_not_honored",
+                    });
+                }
+                return Err(status_error(status.as_u16(), response).await);
+            }
+        } else if !status.is_success() {
+            return Err(status_error(status.as_u16(), response).await);
+        }
+        let stream = response.bytes_stream().map(|item| {
+            item.map(|bytes| bytes.to_vec()).map_err(|error| {
+                if error.is_timeout() {
+                    MediaError::Unavailable { code: "timeout" }
+                } else {
+                    MediaError::Unavailable { code: "body" }
+                }
+            })
+        });
+        Ok(ObjectStream {
+            stream: Box::pin(stream),
+        })
     }
 
     pub async fn get_object(&self, key: &str, limit: u64) -> Result<Vec<u8>, MediaError> {
@@ -275,6 +371,27 @@ impl S3Client {
             .get_object(Some(&self.credentials), key)
             .sign_with_time(expires, at)
     }
+}
+
+fn file_stream(
+    file: File,
+    size: u64,
+) -> impl Stream<Item = Result<Vec<u8>, std::io::Error>> + Send {
+    futures::stream::unfold((file, size), |(mut file, remaining)| async move {
+        if remaining == 0 {
+            return None;
+        }
+        let want = remaining.min(STREAM_CHUNK as u64) as usize;
+        let mut buffer = vec![0u8; want];
+        match file.read(&mut buffer) {
+            Ok(0) => None,
+            Ok(read) => {
+                buffer.truncate(read);
+                Some((Ok(buffer), (file, remaining - read as u64)))
+            }
+            Err(error) => Some((Err(error), (file, 0))),
+        }
+    })
 }
 
 fn invalid_endpoint() -> MediaError {

@@ -64,7 +64,8 @@ const EVO_KEY: &str = "fictitious-evo-key-ava05";
 const WEBHOOK_SECRET: &str = "webhook-secret-ava05";
 const INSTANCE: &str = "loja";
 const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
-                   img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; \
+                   img-src 'self' data: blob: https:; media-src 'self' blob:; \
+                   font-src 'self' data:; connect-src 'self'; \
                    worker-src 'self'; manifest-src 'self'; \
                    frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
@@ -2102,6 +2103,10 @@ async fn console_csp_allows_blob_images() {
     assert_eq!(content_security_policy, CSP);
     assert!(
         content_security_policy.contains("img-src 'self' data: blob: https:;"),
+        "{content_security_policy}"
+    );
+    assert!(
+        content_security_policy.contains("media-src 'self' blob:;"),
         "{content_security_policy}"
     );
     server.stop().await;

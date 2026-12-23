@@ -227,13 +227,19 @@ assignee is kept). Only `channel = whatsapp` accepts files; another channel answ
   and a `file` outbox item are written in one transaction; delivery uses the normal outbox and the
   configured limit. An Evolution failure leaves the outbox item `failed` and the message and file in
   the conversation.
-- **Real bytes.** The route counts the streamed multipart bytes, never `Content-Length`, and aborts
-  at `max_file_bytes + 1` with `413 file_too_large` and `details.limit_bytes`. A file of exactly
-  `max_file_bytes` passes. The Console pre-checks `File.size` and shows the server reason in the chip
-  when the route refuses it.
-- **Types.** JPEG, PNG, WebP, GIF, PDF, DOCX, XLSX, PPTX and XLS are accepted; the real type comes
-  from the content, not the name. Anything else is `415 file_type_not_accepted`; a missing or empty
-  file is `400`.
+- **Real bytes.** The route streams the multipart file to a temporary file on disk while receiving
+  it, never holding the whole body in memory, counts the streamed bytes (never `Content-Length`), and
+  aborts at `max_file_bytes + 1` with `413 file_too_large` and `details.limit_bytes`. A file of
+  exactly `max_file_bytes` passes; the limit is `[media] max_file_bytes` (default 104,857,600 bytes).
+  The Console pre-checks `File.size` and shows the server reason in the chip when the route refuses
+  it.
+- **Types.** Images (JPEG, PNG, WebP, GIF), PDF, Office (DOC, DOCX, XLS, XLSX, PPT, PPTX),
+  OpenDocument (ODT, ODS, ODP), text formats (TXT, MD, CSV, TSV, JSON, XML, YAML, LOG, ICS, VCF,
+  HTML, RTF), audio (MP3, M4A, AAC, AMR, OGG/Opus, WAV, FLAC, AIFF) and video are accepted; the real
+  type comes from the content, not the name. Executables, scripts, SVG, archives and a content that
+  does not match the extension are `415 file_type_not_accepted`; a missing or empty file is `400`.
+  The accepted file is stored with the hashed blob written from the temporary file and, with
+  `[media] backend = "s3"`, streamed to the bucket from the stored file.
 - **Idempotency.** An identical repetition of `client_message_id` with the same file and caption
   answers `200` with the stored message and `repeated: true`; the same key with another content
   answers `409 idempotency_conflict`.
@@ -437,11 +443,17 @@ optional: when either is sent the signature must be valid, otherwise the route a
 
 Bytes come from the store when `stored_at` is set, falling back to the local copy when the object is
 missing or the store is unavailable; otherwise they come from the local copy, falling back to the
-store. The response keeps the content headers (`Content-Type` from the stored MIME, `Content-Length`,
-`Content-Disposition`, `ETag`, `x-content-sha256`, `nosniff`, the restrictive CSP and
-`private, max-age=0`). The Console fetches the bytes with its bearer token and renders them from a
-`blob:` URL; it never receives a WhatsApp URL or a presigned bucket URL. The signed URL path remains
-for integrations that already use it.
+store. Both sources are streamed. The response keeps the content headers (`Content-Type`,
+`Content-Length`, `Content-Disposition`, `Accept-Ranges`, `ETag`, `x-content-sha256`, `nosniff`, the
+restrictive CSP and `private, max-age=0`). Only common images (JPEG, PNG, WebP, GIF), PDF and
+`audio/*` are displayable and served `inline`; everything else, including HTML, SVG, executables,
+documents and text, is served as `application/octet-stream` with `Content-Disposition: attachment`,
+and a `dangerous` attachment is never displayable. A single `Range` header answers `206` with
+`Content-Range` and the range length, or `416` with `Content-Range: bytes */total` when invalid or
+outside the stored length; access and signature checks run before range handling. The Console
+fetches the bytes with its bearer token and renders them from a `blob:` URL; it never receives a
+WhatsApp URL or a presigned bucket URL. The signed URL path remains for integrations that already
+use it.
 
 ### 6.4 Reconciliation and sweep
 

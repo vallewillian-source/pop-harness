@@ -1622,6 +1622,7 @@ name	value	published json field: value
 name	verify	published cli flag: verify
 name	version	published column: version
 name	via	published column: via
+name	vision	published toml key: vision
 name	visited	published json field: visited
 name	voice	published column: voice
 name	waiting	published json field: waiting

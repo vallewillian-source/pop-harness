@@ -13,7 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::Router;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::routing::get;
 use poph_types::{AttachmentId, ConversationId, OrgId, Secret};
 use ring::hmac;
@@ -106,12 +106,13 @@ fn signature_valid(
     hmac::verify(&mac, input.as_bytes(), &expected).is_ok()
 }
 
-#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/attachments/{attachment_id}", tag="conversations", operation_id="conversations_attachment_content", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path), ("attachment_id"=String, Path), ("exp"=Option<String>, Query), ("sig"=Option<String>, Query)), responses((status=200, description="Attachment content (bytes with the stored MIME)", body=Vec<u8>, content_type="application/octet-stream"), (status=403, description="Signature sent and invalid or expired, or the token is from another org", body=crate::error::ErrorResponse), (status=404, description="Attachment or content not found in the org and conversation", body=crate::error::ErrorResponse)))]
+#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/attachments/{attachment_id}", tag="conversations", operation_id="conversations_attachment_content", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path), ("attachment_id"=String, Path), ("exp"=Option<String>, Query), ("sig"=Option<String>, Query), ("Range"=Option<String>, Header)), responses((status=200, description="Attachment content (bytes with the served MIME; displayable types inline, others as application/octet-stream attachment)", body=Vec<u8>, content_type="application/octet-stream"), (status=206, description="Partial attachment content for one `Range` request, with `Content-Range` and `Content-Length`", body=Vec<u8>, content_type="application/octet-stream"), (status=403, description="Signature sent and invalid or expired, or the token is from another org", body=crate::error::ErrorResponse), (status=404, description="Attachment or content not found in the org and conversation", body=crate::error::ErrorResponse), (status=416, description="Range outside the stored length or invalid (`Content-Range: bytes */<size>`)", body=Vec<u8>, content_type="application/octet-stream")))]
 pub async fn content(
     State(state): State<ServerState>,
     ident: Identity,
     Path(c): Path<AttachmentPath>,
     Query(q): Query<SignedQuery>,
+    headers: HeaderMap,
 ) -> Result<axum::response::Response, ApiError> {
     let started = std::time::Instant::now();
     let org = parse_path_id::<OrgId>(&c.org_id)?;
@@ -152,113 +153,23 @@ pub async fn content(
             ));
         }
     }
-    let bytes = read_attachment_bytes(&state, org, conversation, &attachment).await?;
+    let range = headers
+        .get(header::RANGE)
+        .and_then(|value| value.to_str().ok());
+    let served = super::content::serve_attachment(&state, org, &attachment, range).await?;
     tracing::info!(
         target: "poph_server::files",
         org = %org,
         conversation = %conversation,
         attachment = %attachment_id,
-        size_bytes = bytes.len(),
+        size_bytes = served.size_bytes,
+        partial = served.partial,
         mime = %attachment.mime,
         outcome = "served",
         latency_ms = started.elapsed().as_millis(),
         "attachment content served"
     );
-    Ok(super::content::response(
-        bytes,
-        &attachment.mime,
-        &attachment.name,
-        &attachment.sha256,
-    ))
-}
-
-async fn read_local(
-    state: &ServerState,
-    org: OrgId,
-    conversation: ConversationId,
-    attachment_id: AttachmentId,
-    sha256: &str,
-    limit: u64,
-) -> Result<Vec<u8>, ApiError> {
-    let folder = state.config.blobs();
-    let sha256 = sha256.to_owned();
-    let result = tokio::task::spawn_blocking(move || {
-        super::content::read_blob_with_limit(&folder, org, &sha256, limit)
-    })
-    .await
-    .map_err(|_| ApiError::internal())?;
-    if result.is_err() {
-        tracing::warn!(
-            target: "poph_server::files",
-            org = %org,
-            conversation = %conversation,
-            attachment = %attachment_id,
-            outcome = "unavailable",
-            "attachment content is not in the local copy"
-        );
-    }
-    result
-}
-
-async fn read_attachment_bytes(
-    state: &ServerState,
-    org: OrgId,
-    conversation: ConversationId,
-    attachment: &poph_store::AttachmentRecord,
-) -> Result<Vec<u8>, ApiError> {
-    let limit = state.media_limit();
-    if attachment.stored_at.is_some() {
-        match state.media().get(org, &attachment.sha256, limit).await {
-            Ok(bytes) => return Ok(bytes),
-            Err(error) => {
-                tracing::warn!(
-                    target: "poph_server::files",
-                    org = %org,
-                    conversation = %conversation,
-                    attachment = %attachment.id,
-                    outcome = "local_fallback",
-                    error = %error,
-                    "attachment was not read from the media store; using the local copy"
-                );
-            }
-        }
-        return read_local(
-            state,
-            org,
-            conversation,
-            attachment.id,
-            &attachment.sha256,
-            limit,
-        )
-        .await;
-    }
-    match read_local(
-        state,
-        org,
-        conversation,
-        attachment.id,
-        &attachment.sha256,
-        limit,
-    )
-    .await
-    {
-        Ok(bytes) => Ok(bytes),
-        Err(local_error) => match state.media().get(org, &attachment.sha256, limit).await {
-            Ok(bytes) => Ok(bytes),
-            Err(store_error) => {
-                tracing::warn!(
-                    target: "poph_server::files",
-                    org = %org,
-                    conversation = %conversation,
-                    attachment = %attachment.id,
-                    outcome = "unavailable",
-                    error = %store_error,
-                    "attachment content is unavailable in the media store and in the local copy"
-                );
-                Err(local_error)
-            }
-        },
-    }
+    Ok(served.response)
 }
 
 #[cfg(test)]

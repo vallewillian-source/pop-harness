@@ -238,7 +238,7 @@ Single format across the API (PRD §8.1):
 | `import_overwrites` | 409 | backup import that would update rows that already exist in the org, without `?overwrite=true` (detail in `details.tables`, `details.lines`, `details.examples`); nothing was written |
 | `payload_too_large` | 413 | body above the cap of the route (backup import 64 MB, test chat message 24 MB, webhook 1 MB) |
 | `file_too_large` | 413 | conversation file above `[media] max_file_bytes` on an upload route (`details.limit_bytes`; a file of exactly the limit passes) |
-| `file_type_not_accepted` | 415 | conversation upload content is not JPEG, PNG, WebP, GIF, PDF, DOCX, XLSX, PPTX or XLS (the real type is checked from the content) |
+| `file_type_not_accepted` | 415 | conversation upload content is not an accepted image, PDF, Office, OpenDocument, text, audio or video type (executables, scripts, SVG and archives are refused; the real type is checked from the content) |
 | `files_not_supported` | 409 | file upload on a conversation whose channel is not `whatsapp` (internal chat has its own route) |
 | `storage_unavailable` | 503 | media store unavailable during a Console upload; nothing is recorded, the caller may retry |
 | `idempotency_conflict` | 409 | `client_message_id` already used for another message or file content |
@@ -288,7 +288,7 @@ The Console and the scripts match by `code`, never by `message`.
 | GET/POST | `…/agents/{agent_id}/integrations` | scope of the org | per-agent list and create; the routes are unchanged and their JSON also carries `agent_id`, `owner_kind` and `owner_actor_id` |
 | POST/GET/POST | `…/agents/{agent_id}/integrations/{integration_id}/whatsapp/{qrcode,state,disconnect}` | scope of the org | pairing, state and disconnection; `If-Match` on both writes |
 | GET | `…/agents/{agent_id}/files/{file_id}/content` | scope of the org | bytes of the library file (`Content-Type` recorded, `Content-Disposition` with the name, sha256 in `x-content-sha256`) |
-| GET | `…/agents/{agent_id}/test-chat/{conversation_id}/messages/{message_id}/attachments/{attachment_id}/content` | scope of the org | bytes of the attachment of a test chat message |
+| GET | `…/agents/{agent_id}/test-chat/{conversation_id}/messages/{message_id}/attachments/{attachment_id}/content` | scope of the org | bytes of the attachment of a test chat message (same range and displayable MIME rules as conversation attachments) |
 | GET | `/admin/v1/orgs/{org_id}/backup` | scope of the org | snapshot file of the org (`poph-backup-org` v1) as an attachment; `?with_conversations=true` includes the history (default: no) |
 | POST | `/admin/v1/orgs/{org_id}/backup/import` | scope of the org | raw `application/json` body (cap of 64 MB) with the file from `…/backup`; rebuilds the org of the path and returns the report. Without `?overwrite=true`, it refuses (`409 import_overwrites`) when it would update an existing row |
 | GET | `/admin/v1/orgs/{org_id}/manifests` | scope of the org | plugins declared in `[plugins].integrations`: one item per `kind` with `name`, `version` and `situation` (`ok`/`unavailable`) |
@@ -880,17 +880,22 @@ token reopens assigned to the token id.
 
 **File upload.** `POST …/conversations/{conversation_id}/files` keeps the authorization, visibility, `If-Match`,
 closed-conversation and takeover rules of `POST …/messages`, and only accepts a conversation with
-`channel = whatsapp` (another channel answers `409 files_not_supported`). It validates the real streamed bytes
-against `[media] max_file_bytes` (exactly the limit passes; `limit + 1` answers `413 file_too_large` with
-`details.limit_bytes`) and the content type (JPEG, PNG, WebP, GIF, PDF, DOCX, XLSX, PPTX or XLS; otherwise
-`415 file_type_not_accepted`). A missing or empty `file`, a missing or invalid `client_message_id` or a caption
-above 1024 characters is `400`; a viewer is `403`; a conversation outside the org or visibility is `404`; a closed
-conversation that is not reopenable or an identical key with another content is `409` (`conversation_closed`,
-`idempotency_conflict`). A closed WhatsApp conversation reopens to the sender, as in `POST …/messages`.
-The response has the same shape as `POST …/messages` with `201` (or `200` and `repeated: true` for an identical
-repetition), including `reopened: true` when the upload reopened the conversation; the stored attachment carries `stored_at`, and a `file` outbox item delivers the bytes through the
-channel with the caption. When the media store is unavailable it answers `503 storage_unavailable` and records
-nothing. The bytes stay in the local copy and are also put in the bucket when `[media] backend = "s3"`.
+`channel = whatsapp` (another channel answers `409 files_not_supported`). It streams the multipart file to a
+temporary file on disk while receiving it, never holding the whole body in memory, and validates the real streamed
+bytes against `[media] max_file_bytes` (exactly the limit passes; `limit + 1` answers `413 file_too_large` with
+`details.limit_bytes`). The accepted types are images (JPEG, PNG, WebP, GIF), PDF, Office (DOC, DOCX, XLS, XLSX,
+PPT, PPTX), OpenDocument (ODT, ODS, ODP), text formats (TXT, MD, CSV, TSV, JSON, XML, YAML, LOG, ICS, VCF, HTML,
+RTF), audio (MP3, M4A, AAC, AMR, OGG/Opus, WAV, FLAC, AIFF) and video; executables, scripts, SVG, archives and a
+content that does not match the extension answer `415 file_type_not_accepted`. A missing or empty `file`, a
+missing or invalid `client_message_id` or a caption above 1024 characters is `400`; a viewer is `403`; a
+conversation outside the org or visibility is `404`; a closed conversation that is not reopenable or an identical
+key with another content is `409` (`conversation_closed`, `idempotency_conflict`). A closed WhatsApp conversation
+reopens to the sender, as in `POST …/messages`. The response has the same shape as `POST …/messages` with `201`
+(or `200` and `repeated: true` for an identical repetition), including `reopened: true` when the upload reopened
+the conversation; the stored attachment carries `stored_at`, and a `file` outbox item delivers the bytes through
+the channel with the caption. When the media store is unavailable it answers `503 storage_unavailable` and records
+nothing. The bytes stay in the local copy and, when `[media] backend = "s3"`, are streamed to the bucket from the
+stored file.
 
 ### Assignment and read markers
 
@@ -989,8 +994,8 @@ time-based expiry emit no event. The feed applies the visibility filter of
 [`inbox.md`](../concepts/inbox.md) §2, so an operator outside the department and not assigned receives neither the
 picture nor the event; another organization is `403` on the events route.
 
-The Console CSP is `img-src 'self' data: blob: https:` (only `blob:` added); the browser fetches the route with the
-bearer token and renders `blob:` URLs. Counters in `/metrics`: `poph_avatars_refresh_ready_total`,
+The Console CSP is `img-src 'self' data: blob: https:` and `media-src 'self' blob:` (only `blob:` added for each
+media kind); the browser fetches the route with the bearer token and renders `blob:` URLs. Counters in `/metrics`: `poph_avatars_refresh_ready_total`,
 `poph_avatars_refresh_same_total`, `poph_avatars_refresh_absent_total`, `poph_avatars_refresh_failed_total`,
 `poph_avatars_refresh_skipped_total`, `poph_avatars_cdn_downloads_total`, `poph_avatars_route_200_total`,
 `poph_avatars_route_304_total`, `poph_avatars_route_404_total`, `poph_avatars_route_other_total`,
@@ -1050,15 +1055,36 @@ Tests: `crates/poph-store/tests/conversations_operation.rs` and
 
 ### Attachments
 
-`GET …/conversations/{conversation_id}/attachments/{attachment_id}` serves the bytes with the stored MIME,
-`Content-Length`, `Content-Disposition`, `ETag`, `x-content-sha256`, `nosniff` and the restrictive
-`Content-Security-Policy` headers. It requires a bearer identity of the org and the conversation visibility
-(`require_visible`; an internal conversation requires participation). Another organization, another conversation,
-an invisible conversation or a non-participant answers `404 not_found`; an identity of another org is `403`.
+`GET …/conversations/{conversation_id}/attachments/{attachment_id}` serves the bytes with the served MIME,
+`Content-Length`, `Content-Disposition`, `ETag`, `x-content-sha256`, `Accept-Ranges`, `nosniff` and the restrictive
+`Content-Security-Policy` headers. Only common images (`image/jpeg`, `image/png`, `image/webp`, `image/gif`),
+`application/pdf` and `audio/*` are displayable and answered `inline`; every other type, including HTML, SVG,
+executables, documents and text, is served as `application/octet-stream` with `Content-Disposition: attachment`.
+An attachment marked `dangerous` is never displayable. It requires a bearer identity of the org and the
+conversation visibility (`require_visible`; an internal conversation requires participation). Another organization,
+another conversation, an invisible conversation or a non-participant answers `404 not_found`; an identity of
+another org is `403`.
+
+A single `Range: bytes=…` request is served from the local disk or the media store (S3/MinIO) in a stream, without
+loading the whole file into memory: a satisfiable range answers `206` with `Content-Range: bytes start-end/total`
+and the range `Content-Length`; an unsatisfiable or malformed range answers `416` with
+`Content-Range: bytes */total`. A request without `Range` answers `200` with the full `Content-Length`. Access and
+signature checks run before range handling, so a denied actor receives the same `403`/`404` with or without
+`Range`. The test-chat attachment content route applies the same headers, range rules and displayable MIME
+allowlist.
 
 The route reads from the media store when `attachments.stored_at` is set, falling back to the local copy when the
 object is missing or the store is unavailable; otherwise it reads the local copy first and falls back to the
 store. The read limit is `[media] max_file_bytes`.
+
+Each attachment item of `GET …/conversations/{conversation_id}/messages` and of the internal-chat message JSON
+carries, besides `id`, `name`, `mime`, `size_bytes` and `url`, the media contract fields: `media_state`
+(`pending`/`ready`/`failed`), `media_reason` (`expired`/`too_large`/`download_failed`/`storage_low` or `null`),
+`kind` (`image`/`audio`/`video`/`sticker`/`document`), `voice`, `forwarded`, `dangerous`, `duration_ms`,
+`extraction_status`, `extraction_reason`, `extraction_truncated`, `transcription_status`, `transcription_text`,
+`transcription_language`, `transcription_model` and `transcription_cost_micros`. Each `last_message` of the
+conversation list and detail also carries `media`: `{kind, duration_ms, name, transcription}` for its first
+attachment or `null` when the message has none.
 
 `exp` and `sig` are optional query parameters. When either is sent the signature must be an HMAC-SHA256 over
 `{org_id}/{conversation_id}/{attachment_id}/{exp}` keyed by `POPH_MEDIA_SIGNING_KEY`, valid for 600 seconds;
@@ -1078,7 +1104,7 @@ Both routes share the multipart fields, limits and type allowlist of the Human a
 requires the caller to be a participant (otherwise `404`), accepts the same `file`, `client_message_id` and
 `caption` fields, and writes the message and the attachment in one transaction with no outbox item and a
 `message.created` event. The internal message JSON (list and create) carries `attachments` with the same item
-shape as the inbox messages (`id`, `name`, `mime`, `size_bytes`, `url`), and a file-only message has an empty
+shape as the inbox messages (including the media contract fields described in Attachments), and a file-only message has an empty
 `text` while `last_message.text` previews the file name. A viewer is `403` on both uploads (the write level
 required by the authorization middleware); a non-participant of an internal conversation is `404`.
 
@@ -1158,8 +1184,8 @@ participant:
 An internal conversation is `channel = 'internal'`; another actor receives `404`. A new message publishes
 `message.created`, a participant change publishes `conversation.updated`, and neither writes an outbox item nor
 opens a Case. The caller's name from the token is remembered by the internal-chat and members handlers, with no
-write when it is unchanged. Internal message JSON carries `attachments` (same item shape as inbox messages: `id`,
-`name`, `mime`, `size_bytes`, `url`), and a file-only message keeps an empty `text` with the file name as the
+write when it is unchanged. Internal message JSON carries `attachments` (same item shape as inbox messages,
+including the media contract fields described in Attachments), and a file-only message keeps an empty `text` with the file name as the
 `last_message.text` preview. `POST …/files` accepts one file, `client_message_id` and optional `caption`, applies
 the same `[media] max_file_bytes` limit and type allowlist as the WhatsApp route, and writes the message and
 attachment in one transaction.
@@ -1233,7 +1259,7 @@ the why panel (HR-47).
 | --- | --- | --- |
 | create conversation | `POST /admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat` | opens a new conversation with memory reset (`channel = "test"`, without integration) and returns `201` with `id`, `status`, `version` |
 | list | `GET …/test-chat?limit=&cursor=` | test conversations of the agent, most recent first, with `message_count`, `answered_turns` (turns with state `done` and no error) and `last_turn_state` (`done`, `failed`, `running`, `skipped` or null) |
-| history | `GET …/test-chat/{conversation_id}` | `{conversation, messages, turns}`; each message brings `attachments` (name, mime, size, `sha256`, `extraction_status`, `has_text`), and each turn brings `jev`, `retrieved`, `tools`, `tool_calls`, `timings`, tokens, `error` and `files_out[]` |
+| history | `GET …/test-chat/{conversation_id}` | `{conversation, messages, turns}`; each message brings `attachments` (`id`, `name`, `mime`, `size_bytes`, `sha256`, `has_text`, `media_state`, `media_reason`, `kind`, `voice`, `forwarded`, `dangerous`, `duration_ms`, `extraction_status`, `extraction_reason`, `extraction_truncated`, `transcription_status`, `transcription_text`, `transcription_language`, `transcription_model`, `transcription_cost_micros`), and each turn brings `jev`, `retrieved`, `tools`, `tool_calls`, `timings`, tokens, `error` and `files_out[]` |
 | send message | `POST …/test-chat/{conversation_id}/messages` | `multipart/form-data` body with `text` (optional) and `file` (zero or more) → `text/event-stream` response |
 | reopen | `POST …/test-chat/{conversation_id}/reopen` | requires `If-Match`; returns the conversation to `open` (the same effect as `conversations/{id}/reopen`) |
 
@@ -1317,10 +1343,12 @@ order is that of the turn:
   slot is released and **nothing** is written in the `outbox` — there is no partial answer sent.
 - **Without the model key** the route answers `503 turn_unavailable` (the turn is not on in this server), instead
   of opening a turn that would never answer.
-- **Attachments** go through the intake of HR-23: 16 MB per file, real type by the content, extraction of the
-  document in an isolated process. The extracted text enters the prompt as untrusted content; an **image**
-  (JPEG/PNG/GIF/WebP) goes to the model as a multimodal part (up to 4 per turn, 5 MB per image, 8 MB in total —
-  `docs/concepts/turn.md` §13). A refused file answers `400 validation_error` with `details.field = "file"`.
+- **Attachments** go through the `poph-files` store and read steps: any non-empty file up to the intake limit is
+  stored (dangerous types are kept for download and never read), the real type comes from the content, and the
+  document extraction runs in an isolated process. The extracted text enters the prompt as untrusted content; an
+  **image** (JPEG/PNG/GIF/WebP) goes to the model as a multimodal part (up to 4 per turn, 5 MB per image, 8 MB in
+  total — `docs/concepts/turn.md` §13). A refused file (empty, above the limit or unreadable) answers `400
+  validation_error` with `details.field = "file"`.
 - **Isolation:** a token from another org receives `403` on every route; a conversation of another agent receives
   `404`.
 - The server does not hold the stream behind a proxy: the response carries `x-accel-buffering: no` and

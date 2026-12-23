@@ -453,11 +453,20 @@ fn last_message_json(
         "human" => resolved,
         _ => None,
     };
+    let media = message.media.as_ref().map(|media| {
+        json!({
+            "kind": media.kind,
+            "duration_ms": media.duration_ms,
+            "name": media.name,
+            "transcription": media.transcription,
+        })
+    });
     json!({
         "text": preview_text(&message.text),
         "at": message.created_at,
         "origin": origin,
         "author_name": author_name,
+        "media": media,
     })
 }
 
@@ -508,6 +517,21 @@ pub(super) fn attachment_json(a: &AttachmentRecord, url: Option<String>) -> Valu
         "mime": a.mime,
         "size_bytes": a.size_bytes,
         "url": url,
+        "media_state": a.media_state,
+        "media_reason": a.media_reason,
+        "kind": a.kind,
+        "voice": a.voice,
+        "forwarded": a.forwarded,
+        "dangerous": a.dangerous,
+        "duration_ms": a.duration_ms,
+        "extraction_status": a.extraction_status,
+        "extraction_reason": a.extraction_reason,
+        "extraction_truncated": a.extraction_truncated,
+        "transcription_status": a.transcription_status,
+        "transcription_text": a.transcription_text,
+        "transcription_language": a.transcription_language,
+        "transcription_model": a.transcription_model,
+        "transcription_cost_micros": a.transcription_cost_micros,
     })
 }
 

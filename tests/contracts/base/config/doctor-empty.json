@@ -53,6 +53,11 @@
       "detail": "enabled: POST /mcp is mounted and requires authentication (per-org settings apply)"
     },
     {
+      "name": "transcription",
+      "level": "warning",
+      "detail": "off: no [transcription] section"
+    },
+    {
       "name": "variable POPH_CIPHER_KEY",
       "level": "error",
       "detail": "missing; set POPH_CIPHER_KEY in the environment"

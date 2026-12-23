@@ -470,10 +470,44 @@ async fn attachment_content_serves_bytes_from_the_test_chat() {
     };
     assert_eq!(header("content-type"), "image/png");
     assert_eq!(header("x-content-sha256"), sha);
+    assert_eq!(header("accept-ranges"), "bytes");
     assert!(
         header("content-disposition").contains("filename*=UTF-8''Technical%20caf%C3%A9.png"),
         "name with an accent: {}",
         header("content-disposition")
+    );
+
+    let ranged = c
+        .client
+        .get(c.url(&route))
+        .bearer_auth(&token_a)
+        .header("range", "bytes=0-3")
+        .send()
+        .await
+        .expect("ranged request");
+    assert_eq!(ranged.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        ranged.headers()["content-range"],
+        format!("bytes 0-3/{}", PNG.len())
+    );
+    assert_eq!(ranged.headers()["content-length"], "4");
+    assert_eq!(
+        ranged.bytes().await.expect("range body").to_vec(),
+        PNG[..4].to_vec()
+    );
+
+    let unsatisfiable = c
+        .client
+        .get(c.url(&route))
+        .bearer_auth(&token_a)
+        .header("range", &format!("bytes={}-", PNG.len()))
+        .send()
+        .await
+        .expect("unsatisfiable request");
+    assert_eq!(unsatisfiable.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+    assert_eq!(
+        unsatisfiable.headers()["content-range"],
+        format!("bytes */{}", PNG.len())
     );
 
     let (status, _, _) = c.download(&route, "").await;

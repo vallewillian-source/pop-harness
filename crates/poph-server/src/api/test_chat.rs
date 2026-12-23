@@ -4,7 +4,7 @@ use std::time::Duration;
 use axum::Json;
 use axum::extract::multipart::Field;
 use axum::extract::{Multipart, Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use futures::stream;
@@ -144,8 +144,22 @@ fn attachment_json(a: &AttachmentRecord) -> Value {
         "mime": a.mime,
         "size_bytes": a.size_bytes,
         "sha256": a.sha256,
-        "extraction_status": a.extraction_status,
         "has_text": a.extracted_text.as_ref().is_some_and(|t| !t.trim().is_empty()),
+        "media_state": a.media_state,
+        "media_reason": a.media_reason,
+        "kind": a.kind,
+        "voice": a.voice,
+        "forwarded": a.forwarded,
+        "dangerous": a.dangerous,
+        "duration_ms": a.duration_ms,
+        "extraction_status": a.extraction_status,
+        "extraction_reason": a.extraction_reason,
+        "extraction_truncated": a.extraction_truncated,
+        "transcription_status": a.transcription_status,
+        "transcription_text": a.transcription_text,
+        "transcription_language": a.transcription_language,
+        "transcription_model": a.transcription_model,
+        "transcription_cost_micros": a.transcription_cost_micros,
     })
 }
 
@@ -393,11 +407,12 @@ pub struct AttachmentPath {
 #[doc = " The scope is the whole path — org, agent, conversation, message and attachment: any id from another"]
 #[doc = " org (or from another conversation/agent of the same org) answers `404`, and the content is never served outside the"]
 #[doc = " scope. A blob missing from disk also answers `404` with the same generic message."]
-#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/messages/{message_id}/attachments/{attachment_id}/content", tag="test-chat", operation_id="test_chat_attachment_content", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("conversation_id"=String, Path), ("message_id"=String, Path), ("attachment_id"=String, Path)), responses((status=200, description="Attachment content (bytes with the stored MIME and the sha256 in the `x-content-sha256` header)", body=Vec<u8>, content_type="application/octet-stream"), (status=403, description="Org of another token", body=crate::error::ErrorResponse), (status=404, description="Attachment or content not found", body=crate::error::ErrorResponse)))]
+#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/messages/{message_id}/attachments/{attachment_id}/content", tag="test-chat", operation_id="test_chat_attachment_content", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("conversation_id"=String, Path), ("message_id"=String, Path), ("attachment_id"=String, Path), ("Range"=Option<String>, Header)), responses((status=200, description="Attachment content (bytes with the served MIME, the sha256 in the `x-content-sha256` header; displayable types inline, others as application/octet-stream attachment)", body=Vec<u8>, content_type="application/octet-stream"), (status=206, description="Partial attachment content for one `Range` request, with `Content-Range` and `Content-Length`", body=Vec<u8>, content_type="application/octet-stream"), (status=403, description="Org of another token", body=crate::error::ErrorResponse), (status=404, description="Attachment or content not found", body=crate::error::ErrorResponse), (status=416, description="Range outside the stored length or invalid (`Content-Range: bytes */<size>`)", body=Vec<u8>, content_type="application/octet-stream")))]
 pub async fn attachment_content(
     State(state): State<ServerState>,
     ident: Identity,
     Path(c): Path<AttachmentPath>,
+    headers: HeaderMap,
 ) -> Result<axum::response::Response, ApiError> {
     let org = parse_path_id::<OrgId>(&c.org_id)?;
     ident.require_org(org)?;
@@ -412,18 +427,11 @@ pub async fn attachment_content(
         .into_iter()
         .find(|a| a.id == attachment)
         .ok_or_else(|| ApiError::not_found("attachment", &c.attachment_id))?;
-    let folder = state.config.blobs();
-    let sha256 = attachment.sha256.clone();
-    let bytes =
-        tokio::task::spawn_blocking(move || super::content::read_blob(&folder, org, &sha256))
-            .await
-            .map_err(|_| ApiError::internal())??;
-    Ok(super::content::response(
-        bytes,
-        &attachment.mime,
-        &attachment.name,
-        &attachment.sha256,
-    ))
+    let range = headers
+        .get(header::RANGE)
+        .and_then(|value| value.to_str().ok());
+    let served = super::content::serve_attachment(&state, org, &attachment, range).await?;
+    Ok(served.response)
 }
 
 #[utoipa::path(post, path="/admin/v1/orgs/{org_id}/agents/{agent_id}/test-chat/{conversation_id}/reopen", tag="test-chat", operation_id="test_chat_reopen", security(("bearer"=[])), params(("org_id"=String, Path), ("agent_id"=String, Path), ("conversation_id"=String, Path), ("If-Match"=String, Header)), responses((status=200, description="Conversation reopened", body=Value), (status=412, description="Outdated version", body=crate::error::ErrorResponse)))]
@@ -669,7 +677,10 @@ async fn receive_files(
     let processed = tokio::task::spawn_blocking(move || {
         file.into_iter()
             .map(|(name, bytes)| {
-                poph_files::receive(&config, org, &name, &bytes).map(|r| (r, name))
+                let stored =
+                    poph_files::store(&config, org, &name, std::io::Cursor::new(bytes.as_slice()))?;
+                let content = poph_files::read(&config, &stored)?;
+                Ok((stored, name, content))
             })
             .collect::<Vec<Result<_, FileError>>>()
     })
@@ -679,32 +690,31 @@ async fn receive_files(
     let mut attachments = Vec::with_capacity(processed.len());
     let mut summary = Vec::with_capacity(processed.len());
     for item in processed {
-        let (received, submitted_name) = item.map_err(file_error)?;
-        let metadata = received.metadata;
-        let blob_path = metadata
+        let (stored, submitted_name, content) = item.map_err(file_error)?;
+        let blob_path = stored
             .blob_path
             .strip_prefix(&folder_blobs)
             .map(|relative| relative.to_string_lossy().replace('\\', "/"))
             .map_err(|_| ApiError::internal())?;
-        let (extracted_text, extraction_status) = match received.content {
+        let (extracted_text, extraction_status) = match content {
             Content::Image { .. } => (None, "skipped"),
             Content::Text { envelopado, .. } => (Some(envelopado), "ok"),
             Content::NoText => (None, "failed"),
             Content::Skipped => (None, "skipped"),
         };
         summary.push(json!({
-            "name": metadata.original_name,
+            "name": stored.original_name,
             "sent_as": submitted_name,
-            "mime": metadata.mime_real,
-            "size_bytes": metadata.size_bytes,
-            "sha256": metadata.sha256,
+            "mime": stored.mime_real,
+            "size_bytes": stored.size_bytes,
+            "sha256": stored.sha256,
             "extraction_status": extraction_status,
         }));
         attachments.push(NewChannelAttachment {
-            name: metadata.original_name,
-            mime: metadata.mime_real,
-            size_bytes: metadata.size_bytes,
-            sha256: metadata.sha256,
+            name: stored.original_name,
+            mime: stored.mime_real,
+            size_bytes: stored.size_bytes,
+            sha256: stored.sha256,
             blob_path,
             extracted_text,
             extraction_status,
