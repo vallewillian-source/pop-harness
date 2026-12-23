@@ -7,6 +7,8 @@ import { InboxWorkspace, InboxWorkspaceEmpty } from "./InboxWorkspace";
 import { InternalInboxProvider } from "../../components/inbox/internalInbox";
 import { FakeServer } from "../../testing/server";
 import { setToken } from "../../api/client";
+import { clearAttachmentSources } from "../../hooks/useAttachmentSource";
+import { audioSession } from "../../media/audioSession";
 import type { InternalConversation, InternalMessage } from "../../api/internalChat";
 
 const sessionState = vi.hoisted(() => ({ canWrite: true }));
@@ -892,4 +894,178 @@ describe("internal chat files", () => {
         expect(attach).toBeDisabled();
         expect(document.querySelector('.poph-internal-conv input[type="file"]')).toBeNull();
     });
+});
+
+describe("internal chat audio updates", () => {
+    it("updates the audio message from message.updated while playing and keeps the scroll", async () => {
+        let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+        const stream = new ReadableStream<Uint8Array>({
+            start(inner) {
+                controller = inner;
+            },
+        });
+        const audioMessage = message({
+            id: "msg_audio",
+            conversation_id: "conv_d",
+            author_id: "user:leo",
+            author_name: "Leo Mendes",
+            text: "",
+            created_at: NOW + 1,
+            attachments: [
+                {
+                    id: "att_audio",
+                    name: "voice.ogg",
+                    mime: "audio/ogg",
+                    size_bytes: 2048,
+                    url: null,
+                    media_state: "ready",
+                    kind: "audio",
+                    duration_ms: 42000,
+                    transcription_status: "pending",
+                    transcription_text: null,
+                },
+            ],
+        });
+        const direct: InternalMessage[] = [audioMessage];
+        const fake = server({ stream, directMessages: direct });
+        fake.respond("GET", "/conversations/conv_d/attachments/att_audio", {
+            status: 200,
+            text: "audio-bytes",
+            headers: { "content-type": "audio/ogg" },
+        });
+        let objectUrlSequence = 0;
+        Object.defineProperty(URL, "createObjectURL", {
+            configurable: true,
+            writable: true,
+            value: vi.fn(() => `blob:internal-audio-${++objectUrlSequence}`),
+        });
+        Object.defineProperty(URL, "revokeObjectURL", {
+            configurable: true,
+            writable: true,
+            value: vi.fn(),
+        });
+        vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("maybe");
+        let playCalls = 0;
+        let pauseCalls = 0;
+        vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function play(
+            this: HTMLAudioElement,
+        ) {
+            playCalls += 1;
+            this.dispatchEvent(new Event("play"));
+            return Promise.resolve();
+        });
+        vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(function pause() {
+            pauseCalls += 1;
+        });
+        const user = userEvent.setup();
+        const view = build("/orgs/org_1/inbox/internal/conv_d");
+
+        await waitFor(() =>
+            expect(document.querySelector(".poph-internal-conv")).not.toBeNull(),
+        );
+        await user.click(await screen.findByRole("button", { name: "Play" }));
+        await waitFor(() => expect(screen.getByText("Playing")).toBeInTheDocument());
+        const audio = view.container.querySelector("audio");
+        expect(audio).not.toBeNull();
+        const scroller = view.container.querySelector(".poph-conv-scroll") as HTMLElement;
+        scroller.scrollTop = 42;
+
+        direct[0] = {
+            ...audioMessage,
+            attachments: [
+                {
+                    ...audioMessage.attachments![0]!,
+                    transcription_status: "ok",
+                    transcription_text: "Internal live transcription",
+                },
+            ],
+        };
+        await act(async () => {
+            controller?.enqueue(
+                encoder.encode(
+                    `id: 101\nevent: message.updated\ndata: ${JSON.stringify({
+                        conversation_id: "conv_d",
+                        message_id: "msg_audio",
+                    })}\n\n`,
+                ),
+            );
+        });
+
+        expect(await screen.findByText("Internal live transcription")).toBeInTheDocument();
+        expect(view.container.querySelector("audio")).toBe(audio);
+        expect(screen.getByText("Playing")).toBeInTheDocument();
+        expect(playCalls).toBe(1);
+        expect(pauseCalls).toBe(0);
+        expect(scroller.scrollTop).toBe(42);
+        expect(fake.callsFor("GET", "/attachments/att_audio")).toHaveLength(1);
+    }, 15_000);
+});
+
+describe("internal chat audio conversation switch", () => {
+    it("stops the audio when switching to another conversation", async () => {
+        setToken("poph_test_token");
+        const audioMessage = message({
+            id: "msg_audio_switch",
+            conversation_id: "conv_d",
+            author_id: "user:leo",
+            author_name: "Leo Mendes",
+            text: "",
+            created_at: NOW + 1,
+            attachments: [
+                {
+                    id: "att_audio_switch",
+                    name: "voice.ogg",
+                    mime: "audio/ogg",
+                    size_bytes: 2048,
+                    url: null,
+                    media_state: "ready",
+                    kind: "audio",
+                    duration_ms: 42000,
+                    transcription_status: "ok",
+                    transcription_text: "Switch test audio",
+                },
+            ],
+        });
+        const fake = server({ directMessages: [audioMessage] });
+        fake.respond("GET", "/conversations/conv_d/attachments/att_audio_switch", {
+            status: 200,
+            text: "audio-bytes",
+            headers: { "content-type": "audio/ogg" },
+        });
+        Object.defineProperty(URL, "createObjectURL", {
+            configurable: true,
+            writable: true,
+            value: vi.fn(() => "blob:internal-switch"),
+        });
+        Object.defineProperty(URL, "revokeObjectURL", {
+            configurable: true,
+            writable: true,
+            value: vi.fn(),
+        });
+        vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("maybe");
+        vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function play(
+            this: HTMLAudioElement,
+        ) {
+            this.dispatchEvent(new Event("play"));
+            return Promise.resolve();
+        });
+        let pauseCalls = 0;
+        vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(function pause() {
+            pauseCalls += 1;
+        });
+        const user = userEvent.setup();
+        build("/orgs/org_1/inbox/internal/conv_d");
+
+        await waitFor(() =>
+            expect(document.querySelector(".poph-internal-conv")).not.toBeNull(),
+        );
+        await user.click(await screen.findByRole("button", { name: "Play" }));
+        await waitFor(() => expect(screen.getByText("Playing")).toBeInTheDocument());
+        expect(audioSession.activeId()).not.toBeNull();
+
+        await user.click(within(rowOf("conv_g")).getByRole("link"));
+        await waitFor(() => expect(audioSession.activeId()).toBeNull());
+        expect(pauseCalls).toBeGreaterThan(0);
+        clearAttachmentSources();
+    }, 15_000);
 });

@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { clearAvatarCache } from "../../api/avatars";
 import { setToken } from "../../api/client";
 import { clearAttachmentSources } from "../../hooks/useAttachmentSource";
 import { clearPeopleCache } from "../../hooks/usePeople";
+import { audioSession } from "../../media/audioSession";
 import { ConversationView } from "./ConversationView";
 import { FakeServer, apiError } from "../../testing/server";
 
@@ -106,6 +108,7 @@ type InstallOptions = {
     eventsStatus?: number;
     turns?: Array<Record<string, unknown>>;
     events?: () => EventsResponse;
+    messages?: () => Array<Record<string, unknown>>;
 };
 
 function install(options: InstallOptions = {}) {
@@ -120,9 +123,14 @@ function install(options: InstallOptions = {}) {
             status: 200,
             body: { items: options.turns ?? [], next_cursor: null },
         })
-        .respond("GET", `/conversations/${CONVERSATION}/messages`, {
+        .respond("GET", `/conversations/${CONVERSATION}/messages`, () => ({
             status: 200,
-            body: { items: [message()], next_cursor: null },
+            body: { items: options.messages?.() ?? [message()], next_cursor: null },
+        }))
+        .respond("GET", `/conversations/${CONVERSATION}/attachments/`, {
+            status: 200,
+            text: "audio-bytes",
+            headers: { "content-type": "audio/ogg" },
         })
         .respond("POST", `/conversations/${CONVERSATION}/read`, {
             status: 200,
@@ -405,5 +413,190 @@ describe("conversation view events", () => {
 
         expect(await screen.findByText("Replying")).toBeInTheDocument();
         expect(turnsCalls(server)).toBeGreaterThan(0);
+    }, 15_000);
+});
+
+describe("conversation view message.updated", () => {
+    it("updates only the changed message while the audio plays and keeps the scroll", async () => {
+        let transcriptionStatus = "pending";
+        let transcriptionText = "";
+        const audioMessage = message({
+            id: "msg_audio",
+            text: "",
+            attachments: [
+                {
+                    id: "att_audio",
+                    name: "voice.ogg",
+                    mime: "audio/ogg",
+                    size_bytes: 2048,
+                    url: null,
+                    media_state: "ready",
+                    kind: "audio",
+                    duration_ms: 42000,
+                    transcription_status: "pending",
+                    transcription_text: null,
+                },
+            ],
+        });
+        const server = install({
+            messages: () => [
+                message(),
+                {
+                    ...audioMessage,
+                    attachments: [
+                        {
+                            id: "att_audio",
+                            name: "voice.ogg",
+                            mime: "audio/ogg",
+                            size_bytes: 2048,
+                            url: null,
+                            media_state: "ready",
+                            kind: "audio",
+                            duration_ms: 42000,
+                            transcription_status: transcriptionStatus,
+                            transcription_text: transcriptionText,
+                        },
+                    ],
+                },
+            ],
+        });
+        let objectUrlSequence = 0;
+        Object.defineProperty(URL, "createObjectURL", {
+            configurable: true,
+            writable: true,
+            value: vi.fn(() => `blob:audio-${++objectUrlSequence}`),
+        });
+        Object.defineProperty(URL, "revokeObjectURL", {
+            configurable: true,
+            writable: true,
+            value: vi.fn(),
+        });
+        vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("maybe");
+        let playCalls = 0;
+        let pauseCalls = 0;
+        vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function play(
+            this: HTMLAudioElement,
+        ) {
+            playCalls += 1;
+            this.dispatchEvent(new Event("play"));
+            return Promise.resolve();
+        });
+        vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(function pause() {
+            pauseCalls += 1;
+        });
+        const user = userEvent.setup();
+        const view = build();
+
+        expect(await screen.findByText("HUMAN MODE")).toBeInTheDocument();
+        await user.click(await screen.findByRole("button", { name: "Play" }));
+        await waitFor(() => expect(screen.getByText("Playing")).toBeInTheDocument());
+        expect(server.callsFor("GET", "/attachments/att_audio")).toHaveLength(1);
+        const audio = view.container.querySelector("audio");
+        expect(audio).not.toBeNull();
+        const scroller = view.container.querySelector(".poph-conv-scroll") as HTMLElement;
+        scroller.scrollTop = 42;
+        const initialMessageCalls = messageCalls(server);
+
+        transcriptionStatus = "ok";
+        transcriptionText = "Transcribed live while playing";
+        send(
+            `id: 70\nevent: message.updated\ndata: {"seq":70,"org_id":"org_1","conversation_id":"conv_1","kind":"message.updated","payload":{"conversation_id":"conv_1","message_id":"msg_audio"},"created_at":1760000000000}\n\n`,
+        );
+
+        expect(await screen.findByText("Transcribed live while playing")).toBeInTheDocument();
+        expect(messageCalls(server)).toBe(initialMessageCalls + 1);
+        expect(view.container.querySelector("audio")).toBe(audio);
+        expect(screen.getByText("Playing")).toBeInTheDocument();
+        expect(playCalls).toBe(1);
+        expect(pauseCalls).toBe(0);
+        expect(scroller.scrollTop).toBe(42);
+        expect(server.callsFor("GET", "/attachments/att_audio")).toHaveLength(1);
+    }, 15_000);
+});
+
+describe("conversation view conversation switch", () => {
+    it("stops the audio when the route switches to another conversation", async () => {
+        const audioMessage = message({
+            id: "msg_audio_switch",
+            text: "",
+            attachments: [
+                {
+                    id: "att_audio_switch",
+                    name: "voice.ogg",
+                    mime: "audio/ogg",
+                    size_bytes: 2048,
+                    url: null,
+                    media_state: "ready",
+                    kind: "audio",
+                    duration_ms: 42000,
+                    transcription_status: "ok",
+                    transcription_text: "Audio before switching",
+                },
+            ],
+        });
+        const server = install({ messages: () => [audioMessage] });
+        server
+            .respond("GET", "/conversations/conv_2", {
+                status: 200,
+                body: conversation({ id: "conv_2", client_name: "Bruno Lima" }),
+            })
+            .respond("GET", "/conversations/conv_2/messages", {
+                status: 200,
+                body: { items: [], next_cursor: null },
+            });
+        let objectUrlSequence = 0;
+        Object.defineProperty(URL, "createObjectURL", {
+            configurable: true,
+            writable: true,
+            value: vi.fn(() => `blob:switch-${++objectUrlSequence}`),
+        });
+        Object.defineProperty(URL, "revokeObjectURL", {
+            configurable: true,
+            writable: true,
+            value: vi.fn(),
+        });
+        vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("maybe");
+        vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function play(
+            this: HTMLAudioElement,
+        ) {
+            this.dispatchEvent(new Event("play"));
+            return Promise.resolve();
+        });
+        let pauseCalls = 0;
+        vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(function pause() {
+            pauseCalls += 1;
+        });
+        function Switch() {
+            const navigate = useNavigate();
+            return (
+                <>
+                    <button
+                        type="button"
+                        onClick={() => navigate(`/orgs/${ORG}/inbox/conv_2`)}
+                    >
+                        switch
+                    </button>
+                    <ConversationView />
+                </>
+            );
+        }
+        const user = userEvent.setup();
+        render(
+            <MemoryRouter initialEntries={[`/orgs/${ORG}/inbox/${CONVERSATION}`]}>
+                <Routes>
+                    <Route path="/orgs/:orgId/inbox/:conversationId" element={<Switch />} />
+                    <Route path="/orgs/:orgId/inbox" element={<p>inbox</p>} />
+                </Routes>
+            </MemoryRouter>,
+        );
+
+        await user.click(await screen.findByRole("button", { name: "Play" }));
+        await waitFor(() => expect(screen.getByText("Playing")).toBeInTheDocument());
+        expect(audioSession.activeId()).not.toBeNull();
+
+        await user.click(screen.getByRole("button", { name: "switch" }));
+        await waitFor(() => expect(audioSession.activeId()).toBeNull());
+        expect(pauseCalls).toBeGreaterThan(0);
+        expect(await screen.findByRole("heading", { level: 1, name: "Bruno Lima" })).toBeInTheDocument();
     }, 15_000);
 });

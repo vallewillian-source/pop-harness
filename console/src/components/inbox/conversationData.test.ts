@@ -436,3 +436,69 @@ describe("reaction helpers", () => {
         );
     });
 });
+
+describe("attachment media contract fields", () => {
+    it("keeps the new media, extraction and transcription fields", () => {
+        const parsed = parseAttachments([
+            {
+                id: "att_media",
+                name: "voice.ogg",
+                mime: "audio/ogg",
+                size_bytes: 1234,
+                url: null,
+                media_state: "ready",
+                media_reason: "download_failed",
+                kind: "audio",
+                voice: true,
+                forwarded: false,
+                dangerous: false,
+                duration_ms: 42000,
+                extraction_status: "skipped",
+                extraction_reason: "unsupported",
+                extraction_truncated: true,
+                transcription_status: "ok",
+                transcription_text: "Spoken words",
+                transcription_language: "pt",
+                transcription_model: "whisper",
+                transcription_cost_micros: 10,
+            },
+        ]);
+        expect(parsed[0]).toMatchObject({
+            id: "att_media",
+            mediaState: "ready",
+            mediaReason: "download_failed",
+            kind: "audio",
+            voice: true,
+            forwarded: false,
+            dangerous: false,
+            durationMs: 42000,
+            extractionStatus: "skipped",
+            extractionReason: "unsupported",
+            extractionTruncated: true,
+            transcriptionStatus: "ok",
+            transcriptionText: "Spoken words",
+            transcriptionLanguage: "pt",
+            transcriptionModel: "whisper",
+            transcriptionCostMicros: 10,
+        });
+    });
+
+    it("reads camelCase fields from in-memory objects too", () => {
+        const parsed = parseAttachments([
+            {
+                id: "att_camel",
+                name: "note.ogg",
+                mediaState: "pending",
+                kind: "audio",
+                durationMs: 1000,
+                transcriptionStatus: "pending",
+            },
+        ]);
+        expect(parsed[0]).toMatchObject({
+            mediaState: "pending",
+            kind: "audio",
+            durationMs: 1000,
+            transcriptionStatus: "pending",
+        });
+    });
+});

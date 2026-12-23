@@ -13,7 +13,9 @@ import {
     ORG_EVENT_ASSIGNMENT_CHANGED,
     ORG_EVENT_CONVERSATION_UPDATED,
     ORG_EVENT_MESSAGE_CREATED,
+    ORG_EVENT_MESSAGE_UPDATED,
     ORG_EVENT_READ_UPDATED,
+    parseMessageUpdatedEvent,
     type OrgEvent,
 } from "../../api/events";
 import {
@@ -73,6 +75,7 @@ const MAX_QUEUED_EVENTS = 200;
 
 const PERSONAL_EVENT_KINDS = new Set<string>([
     ORG_EVENT_MESSAGE_CREATED,
+    ORG_EVENT_MESSAGE_UPDATED,
     ORG_EVENT_CONVERSATION_UPDATED,
     ORG_EVENT_READ_UPDATED,
     ORG_EVENT_ASSIGNMENT_CHANGED,
@@ -548,6 +551,14 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
             return;
         }
 
+        if (event.kind === ORG_EVENT_MESSAGE_UPDATED) {
+            if (selectedIdRef.current === id) {
+                void loadMessages(id, true);
+            }
+            scheduleListRefresh();
+            return;
+        }
+
         if (event.kind === ORG_EVENT_CONVERSATION_UPDATED) {
             const previous = conversationsRef.current.find((conversation) => conversation.id === id);
             if (previous !== undefined) {
@@ -562,6 +573,25 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
     applyEventRef.current = applyInternalEvent;
 
     const handleEvent = (event: OrgEvent) => {
+        const messageUpdated = parseMessageUpdatedEvent(event);
+        if (messageUpdated !== null) {
+            const id = messageUpdated.conversationId;
+            const internal =
+                isInternalEvent(event) ||
+                conversationsRef.current.some((conversation) => conversation.id === id);
+            if (internal) {
+                if (!baselineReadyRef.current) {
+                    if (queuedEventsRef.current.length < MAX_QUEUED_EVENTS) {
+                        queuedEventsRef.current.push(event);
+                    }
+                    return;
+                }
+                applyEventRef.current(event);
+                return;
+            }
+            if (personalIdsRef.current.has(id)) schedulePersonalRefresh();
+            return;
+        }
         if (isInternalEvent(event)) {
             if (!baselineReadyRef.current) {
                 if (queuedEventsRef.current.length < MAX_QUEUED_EVENTS) {

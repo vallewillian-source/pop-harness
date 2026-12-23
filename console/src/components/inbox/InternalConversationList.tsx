@@ -12,6 +12,8 @@ import type { InboxConversation } from "../../api/inbox";
 import type { InternalConversation } from "../../api/internalChat";
 import { formatPhone } from "../../i18n/format";
 import { useI18n } from "../../i18n";
+import type { Locale } from "../../i18n/types";
+import { messagePreviewText } from "../../media/mediaText";
 import {
     InboxDenied,
     InboxError,
@@ -74,12 +76,12 @@ function InternalRow({
     now,
     meta,
 }: InternalRowProps) {
-    const { translate: t } = useI18n();
+    const { translate: t, locale } = useI18n();
     const group = isGroup(conversation);
     const details = group
         ? t("internal.groupMembers", { count: conversation.participants.length })
         : [t("internal.directWith"), meta].filter((value) => value !== "").join(" · ");
-    const previewParts = previewOf(preview, group, names, pending, details, t);
+    const previewParts = previewOf(preview, group, names, pending, details, t, locale);
     const at = lastActivityAt(conversation);
     const to = `/orgs/${encodeURIComponent(conversation.org_id)}/inbox/internal/${encodeURIComponent(
         conversation.id,
@@ -205,6 +207,7 @@ function previewOf(
     pending: boolean,
     fallback: string,
     t: Translate,
+    locale: Locale,
 ): { author: string | null; text: string; fallback?: boolean } {
     if (preview !== null) {
         const author = preview.author ?? null;
@@ -217,7 +220,7 @@ function previewOf(
                   : "";
         return {
             author: group && author !== null ? label : null,
-            text: preview.text?.trim() ?? "",
+            text: messagePreviewText({ text: preview.text, media: preview.media ?? null }, locale),
         };
     }
     if (pending) return { author: null, text: t("internal.newMessagePreview") };

@@ -11,6 +11,8 @@ import {
 import { setToken } from "../../api/client";
 import type { ConversationMessage as Message } from "../../api/conversation";
 import { clearAttachmentSources } from "../../hooks/useAttachmentSource";
+import { forceLocale } from "../../i18n";
+import { UNSUPPORTED_HISTORY_TEXTS, catalogText } from "../../media/mediaText";
 import { FakeServer } from "../../testing/server";
 import { ConversationMessage, StreamingMessage, SystemEvent } from "./ConversationMessage";
 
@@ -1104,5 +1106,203 @@ describe("agent avatar conversation patching", () => {
 
         expect(cleared.agent_avatar_version).toBeNull();
         expect(cleared.agent_avatar_border_color).toBe("amber");
+    });
+});
+
+describe("conversation message media states", () => {
+    function mediaServer(contentType = "application/octet-stream") {
+        return new FakeServer()
+            .respond("GET", "/conversations/conv_1/attachments/", {
+                status: 200,
+                text: "media-bytes",
+                headers: { "content-type": contentType },
+            })
+            .install();
+    }
+
+    it("translates the legacy unsupported text sentences for the reader", () => {
+        forceLocale("pt-BR");
+        build({ text: UNSUPPORTED_HISTORY_TEXTS.audio });
+        expect(
+            screen.getByText(catalogText("pt-BR", "conversation.media.unsupported.audio")),
+        ).toBeInTheDocument();
+        forceLocale("en-US");
+    });
+
+    it("renders a pending download card without a download button", () => {
+        build({
+            attachments: [
+                {
+                    id: "att_pending",
+                    name: "large.pdf",
+                    mime: "application/pdf",
+                    size_bytes: 0,
+                    url: null,
+                    media_state: "pending",
+                    kind: "document",
+                },
+            ],
+        });
+        expect(screen.getByRole("group", { name: "Downloading file…" })).toHaveAttribute(
+            "aria-busy",
+            "true",
+        );
+        expect(screen.getByText("large.pdf")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
+        expect(document.querySelector(".poph-attachment-card--pending")).not.toBeNull();
+    });
+
+    it("renders a failed download card with the reason", () => {
+        build({
+            attachments: [
+                {
+                    id: "att_failed",
+                    name: "clip.mp4",
+                    mime: "video/mp4",
+                    size_bytes: 2048,
+                    url: null,
+                    media_state: "failed",
+                    media_reason: "too_large",
+                    kind: "video",
+                },
+            ],
+        });
+        expect(screen.getByText("Could not download the file")).toBeInTheDocument();
+        expect(screen.getByText("The file is over the 100 MB limit")).toBeInTheDocument();
+        expect(document.querySelector(".poph-attachment-card--failed")).not.toBeNull();
+        expect(screen.queryByRole("button")).toBeNull();
+    });
+
+    it("renders a dangerous file card with only the download action", () => {
+        build({
+            attachments: [
+                {
+                    id: "att_dangerous",
+                    name: "setup.exe",
+                    mime: "application/octet-stream",
+                    size_bytes: 4096,
+                    url: null,
+                    media_state: "ready",
+                    kind: "document",
+                    dangerous: true,
+                },
+            ],
+        });
+        expect(screen.getByText("This file type can be dangerous")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Download" })).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: /Open image/ })).toBeNull();
+        expect(screen.queryByRole("img")).toBeNull();
+        expect(document.querySelector(".poph-attachment-card--dangerous")).not.toBeNull();
+    });
+
+    it("does not play a dangerous audio attachment", () => {
+        build({
+            attachments: [
+                {
+                    id: "att_dangerous_audio",
+                    name: "call.mp3",
+                    mime: "audio/mpeg",
+                    size_bytes: 2048,
+                    url: null,
+                    media_state: "ready",
+                    kind: "audio",
+                    dangerous: true,
+                },
+            ],
+        });
+        expect(screen.getByText("This file type can be dangerous")).toBeInTheDocument();
+        expect(screen.queryByRole("slider")).toBeNull();
+        expect(document.querySelector("audio")).toBeNull();
+    });
+
+    it("shows a sticker as a small image", async () => {
+        mediaServer("image/webp");
+        build({
+            attachments: [
+                {
+                    id: "att_sticker",
+                    name: "sticker.webp",
+                    mime: "image/webp",
+                    size_bytes: 1024,
+                    url: null,
+                    media_state: "ready",
+                    kind: "sticker",
+                },
+            ],
+        });
+        const trigger = await screen.findByRole("button", {
+            name: "Open image sticker.webp at full size",
+        });
+        const image = within(trigger).getByRole("img", { name: "sticker.webp" });
+        expect(image.className).toBe("poph-conv-msg__sticker-image");
+        expect(image.getAttribute("src")).toMatch(/^blob:/);
+        expect(document.querySelector(".poph-conv-msg__file--sticker")).not.toBeNull();
+        expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
+    });
+
+    it("renders an audio attachment with the custom player", () => {
+        mediaServer("audio/ogg");
+        vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("maybe");
+        vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+        vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+        build({
+            attachments: [
+                {
+                    id: "att_voice",
+                    name: "voice.ogg",
+                    mime: "audio/ogg",
+                    size_bytes: 2048,
+                    url: null,
+                    media_state: "ready",
+                    kind: "audio",
+                    voice: true,
+                    duration_ms: 42000,
+                    transcription_status: "ok",
+                    transcription_text: "A short voice note",
+                },
+            ],
+        });
+        expect(screen.getByRole("group", { name: "Voice message" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
+        expect(screen.getByRole("slider", { name: "Audio progress" })).toBeInTheDocument();
+        expect(screen.getByText("A short voice note")).toBeInTheDocument();
+        expect(screen.getByText("0:00 of 0:42")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
+    });
+
+    it("renders a pending audio inside the player with the downloading state", () => {
+        build({
+            attachments: [
+                {
+                    id: "att_pending_audio",
+                    name: "voice.ogg",
+                    mime: "audio/ogg",
+                    size_bytes: 0,
+                    url: null,
+                    media_state: "pending",
+                    kind: "audio",
+                },
+            ],
+        });
+        expect(screen.getByText("Downloading")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Downloading" })).toBeDisabled();
+        expect(document.querySelector(".poph-attachment-card--pending")).toBeNull();
+    });
+
+    it("keeps legacy attachments without the new contract fields working", () => {
+        mediaServer("image/png");
+        build({
+            attachments: [
+                {
+                    id: "att_legacy",
+                    name: "old.png",
+                    mime: "image/png",
+                    size_bytes: 2048,
+                    url: null,
+                },
+            ],
+        });
+        expect(screen.getByText("old.png")).toBeInTheDocument();
+        expect(screen.getByText("2 KB")).toBeInTheDocument();
     });
 });

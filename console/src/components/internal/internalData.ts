@@ -4,6 +4,7 @@ import {
 } from "../../api/events";
 import type {
     InternalConversation,
+    InternalLastMessage,
     InternalMemberGroup,
     InternalMessage,
     InternalParticipant,
@@ -17,6 +18,7 @@ export type InternalPreview = {
     author: string | null;
     authorName?: string | null;
     text: string | null;
+    media?: InternalLastMessage["media"];
     createdAt?: number;
 };
 
@@ -204,6 +206,7 @@ export function previewsFromConversations(
             author: last.author_id,
             authorName: last.author_name,
             text: last.text,
+            ...(last.media === null || last.media === undefined ? {} : { media: last.media }),
             createdAt: last.created_at,
         };
     }

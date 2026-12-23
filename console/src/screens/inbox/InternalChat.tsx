@@ -14,6 +14,7 @@ import { uploadInternalConversationFile } from "../../api/conversationFiles";
 import type { InternalMessage } from "../../api/internalChat";
 import { useI18n } from "../../i18n";
 import { formatTime } from "../../i18n/format";
+import { audioSession } from "../../media/audioSession";
 import type { AttachmentUploadHandler } from "../../components/inbox/AttachmentQueue";
 import { ConversationComposer } from "../../components/inbox/ConversationComposer";
 import { ConversationMessage } from "../../components/inbox/ConversationMessage";
@@ -29,6 +30,7 @@ import {
     type InternalSystemEvent,
 } from "../../components/internal/internalData";
 import { InternalUnavailable } from "../../components/internal/InternalChatStates";
+import "../../styles/audio-attachment.css";
 import "../../styles/internal.css";
 
 type Entry =
@@ -126,6 +128,12 @@ export function InternalChat() {
 
     useEffect(() => {
         setUploaded([]);
+    }, [selectedId]);
+
+    useEffect(() => {
+        return () => {
+            audioSession.stopAll();
+        };
     }, [selectedId]);
 
     const allMessages = useMemo(() => {

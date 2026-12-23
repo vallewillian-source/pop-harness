@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { BinaryProgressHandler } from "../api/client";
 import { fetchAttachment } from "../api/conversationFiles";
 
 export const ATTACHMENT_MAX_IN_FLIGHT = 3;
@@ -7,19 +8,27 @@ export const ATTACHMENT_NEAR_MARGIN = "200px";
 
 export type AttachmentSourceStatus = "idle" | "loading" | "ready" | "error";
 
+export type AttachmentProgress = {
+    loaded: number;
+    total: number | null;
+};
+
 export type UseAttachmentSourceOptions = {
     orgId: string;
     conversationId: string;
     attachmentId: string;
     enabled?: boolean;
+    manual?: boolean;
 };
 
 export type AttachmentSourceState = {
     status: AttachmentSourceStatus;
     url: string | null;
     blob: Blob | null;
+    progress: AttachmentProgress | null;
     targetRef: (node: HTMLElement | null) => void;
     retry: () => void;
+    load: () => void;
     ensure: () => Promise<Blob>;
 };
 
@@ -36,6 +45,7 @@ type QueueTask = {
 
 const cache = new Map<string, CacheEntry>();
 const inflight = new Map<string, Promise<Blob>>();
+const progressListeners = new Map<string, Set<BinaryProgressHandler>>();
 const queue: QueueTask[] = [];
 const clearListeners = new Set<() => void>();
 let cacheBytes = 0;
@@ -131,6 +141,7 @@ export function clearAttachmentSources(): void {
     cache.clear();
     cacheBytes = 0;
     inflight.clear();
+    progressListeners.clear();
     activeOrg = null;
     const dropped = queue.splice(0);
     for (const item of dropped) item.cancel();
@@ -153,22 +164,54 @@ export function subscribeAttachmentClear(listener: () => void): () => void {
     };
 }
 
+function addProgressListener(key: string, handler: BinaryProgressHandler): void {
+    const existing = progressListeners.get(key);
+    if (existing !== undefined) {
+        existing.add(handler);
+        return;
+    }
+    progressListeners.set(key, new Set([handler]));
+}
+
+function reportProgress(key: string, loaded: number, total: number | null): void {
+    const listeners = progressListeners.get(key);
+    if (listeners === undefined) return;
+    for (const listener of [...listeners]) {
+        try {
+            listener(loaded, total);
+        } catch {
+            continue;
+        }
+    }
+}
+
 export async function requestAttachmentBlob(
     orgId: string,
     conversationId: string,
     attachmentId: string,
+    onProgress?: BinaryProgressHandler,
 ): Promise<Blob> {
     const key = attachmentKey(orgId, conversationId, attachmentId);
     const cached = cache.get(key);
     if (cached !== undefined) {
         cached.lastUsed = Date.now();
+        if (onProgress !== undefined) {
+            const size = typeof cached.blob.size === "number" ? cached.blob.size : 0;
+            onProgress(size, size);
+        }
         return cached.blob;
     }
     const pending = inflight.get(key);
-    if (pending !== undefined) return pending;
+    if (pending !== undefined) {
+        if (onProgress !== undefined) addProgressListener(key, onProgress);
+        return pending;
+    }
+    if (onProgress !== undefined) addProgressListener(key, onProgress);
     const expected = generation;
     const promise = enqueue(async () => {
-        const response = await fetchAttachment(orgId, conversationId, attachmentId);
+        const response = await fetchAttachment(orgId, conversationId, attachmentId, {
+            onProgress: (loaded, total) => reportProgress(key, loaded, total),
+        });
         if (response.status !== 200) {
             throw new Error(`attachment request answered ${response.status}`);
         }
@@ -180,7 +223,10 @@ export async function requestAttachmentBlob(
             return blob;
         })
         .finally(() => {
-            if (inflight.get(key) === promise) inflight.delete(key);
+            if (inflight.get(key) === promise) {
+                inflight.delete(key);
+                progressListeners.delete(key);
+            }
         });
     inflight.set(key, promise);
     return promise;
@@ -200,10 +246,12 @@ export function useAttachmentSource({
     conversationId,
     attachmentId,
     enabled = true,
+    manual = false,
 }: UseAttachmentSourceOptions): AttachmentSourceState {
     const [status, setStatus] = useState<AttachmentSourceStatus>(enabled ? "idle" : "error");
     const [url, setUrl] = useState<string | null>(null);
     const [blob, setBlob] = useState<Blob | null>(null);
+    const [progress, setProgress] = useState<AttachmentProgress | null>(null);
     const blobRef = useRef<Blob | null>(null);
     blobRef.current = blob;
     const urlRef = useRef<string | null>(null);
@@ -232,6 +280,7 @@ export function useAttachmentSource({
             setUrl(null);
             setBlob(null);
             blobRef.current = null;
+            setProgress(null);
             setStatus(enabled ? "idle" : "error");
         };
         return subscribeAttachmentClear(listener);
@@ -245,11 +294,12 @@ export function useAttachmentSource({
         setStatus(enabled ? "idle" : "error");
         setBlob(null);
         blobRef.current = null;
+        setProgress(null);
         dropUrl();
     }, [enabled, key, dropUrl]);
 
     useEffect(() => {
-        if (!enabled || visible || target === null) return;
+        if (!enabled || visible || target === null || manual) return;
         if (typeof IntersectionObserver === "undefined") {
             setVisibleKey(key);
             return;
@@ -262,13 +312,16 @@ export function useAttachmentSource({
         );
         observer.observe(target);
         return () => observer.disconnect();
-    }, [enabled, visible, target, key]);
+    }, [enabled, visible, target, key, manual]);
 
     useEffect(() => {
         if (!enabled || !visible) return;
         let active = true;
         setStatus("loading");
-        requestAttachmentBlob(orgId, conversationId, attachmentId)
+        setProgress(null);
+        requestAttachmentBlob(orgId, conversationId, attachmentId, (loaded, total) => {
+            if (active) setProgress({ loaded, total });
+        })
             .then((loaded) => {
                 if (!active) return;
                 let objectUrl: string | null = null;
@@ -287,6 +340,7 @@ export function useAttachmentSource({
                 blobRef.current = loaded;
                 setBlob(loaded);
                 setUrl(objectUrl);
+                setProgress(null);
                 setStatus("ready");
             })
             .catch((error: unknown) => {
@@ -298,6 +352,7 @@ export function useAttachmentSource({
                 ) {
                     return;
                 }
+                setProgress(null);
                 setStatus("error");
             });
         return () => {
@@ -317,10 +372,23 @@ export function useAttachmentSource({
         setUrl(null);
         setBlob(null);
         blobRef.current = null;
+        setProgress(null);
         setStatus("loading");
         setVisibleKey(key);
         setAttempt((value) => value + 1);
     }, [enabled, key]);
+
+    const load = useCallback(() => {
+        if (!enabled) return;
+        if (visibleKey === key) {
+            if (status === "loading" || status === "ready") return;
+            retry();
+            return;
+        }
+        setStatus("loading");
+        setVisibleKey(key);
+        setAttempt((value) => value + 1);
+    }, [enabled, key, retry, status, visibleKey]);
 
     const ensure = useCallback((): Promise<Blob> => {
         if (blobRef.current !== null) return Promise.resolve(blobRef.current);
@@ -328,5 +396,5 @@ export function useAttachmentSource({
         return requestAttachmentBlob(orgId, conversationId, attachmentId);
     }, [enabled, orgId, conversationId, attachmentId]);
 
-    return { status, url, blob, targetRef: setTargetRef, retry, ensure };
+    return { status, url, blob, progress, targetRef: setTargetRef, retry, load, ensure };
 }

@@ -712,3 +712,26 @@ describe("InternalConversationList", () => {
         expect(within(row("conv_wa")).getByText("Via device:")).toBeInTheDocument();
     });
 });
+
+describe("InternalConversationList media preview", () => {
+    it("describes the media in the last message preview", async () => {
+        const mediaConversation: InternalConversation = {
+            ...PREVIEWED,
+            id: "conv_audio",
+            title: "Audio thread",
+            last_message: {
+                id: "msg_audio",
+                author_id: "user:leo",
+                author_name: "Leo Mendes",
+                text: "",
+                created_at: NOW + 5,
+                media: { kind: "audio", duration_ms: 42_000, name: "voice.ogg", transcription: null },
+            },
+        };
+        install({ items: [mediaConversation], next_cursor: null });
+        build();
+
+        expect(await screen.findByText("Audio 0:42")).toBeInTheDocument();
+        expect(within(row("conv_audio")).getByText("Leo Mendes:")).toBeInTheDocument();
+    });
+});

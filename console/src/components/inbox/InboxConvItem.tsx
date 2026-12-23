@@ -15,6 +15,8 @@ import type { InboxConversation } from "../../api/inbox";
 import { conversationContactAvatarVersion } from "../../api/avatars";
 import { useAvatarSource } from "../../hooks/useAvatarSource";
 import { useI18n } from "../../i18n";
+import type { Locale } from "../../i18n/types";
+import { messagePreviewText } from "../../media/mediaText";
 import { agentRingAccent } from "../agents/agentAvatarColors";
 import {
     channelKey,
@@ -78,9 +80,13 @@ function previewAuthor(
     actorName: string,
     t: Translate,
     noAssistantLabel: string,
+    locale: Locale,
 ): { author: string | null; text: string } {
     const last = conversation.last_message;
-    const text = last?.text?.trim() ?? "";
+    const text = messagePreviewText(
+        { text: last?.text ?? "", media: last?.media ?? null },
+        locale,
+    );
     if (text === "") {
         const summary = conversation.summary?.trim() ?? "";
         return { author: null, text: summary === "" ? t("inbox.noPreview") : summary };
@@ -126,7 +132,7 @@ export function InboxConvItem({
     to: linkTo,
     memberLabel: memberLabelOverride,
 }: InboxConvItemProps) {
-    const { translate: t } = useI18n();
+    const { translate: t, locale } = useI18n();
     const memberOwner = useMemberLineOwner(conversation);
     const memberLabel =
         memberLabelOverride ??
@@ -149,7 +155,7 @@ export function InboxConvItem({
             : t("inbox.viaNumber", { phone: viaNumber });
     const noAssistant = conversation.agent_id === null;
     const noAssistantLabel = memberLabel ?? t("inbox.noAssistant");
-    const preview = previewAuthor(conversation, actorName, t, noAssistantLabel);
+    const preview = previewAuthor(conversation, actorName, t, noAssistantLabel, locale);
     const agentName = noAssistant
         ? noAssistantLabel
         : conversation.agent?.name?.trim() ||

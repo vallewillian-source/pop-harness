@@ -26,6 +26,7 @@ import {
     ORG_EVENT_ASSIGNMENT_CHANGED,
     ORG_EVENT_CONVERSATION_UPDATED,
     ORG_EVENT_MESSAGE_CREATED,
+    ORG_EVENT_MESSAGE_UPDATED,
     ORG_EVENT_READ_UPDATED,
     ORG_EVENT_TURN_FINISHED,
     ORG_EVENT_TURN_STARTED,
@@ -209,6 +210,7 @@ function ExternalInboxList() {
         const relevant = fresh.some(
             (event) =>
                 event.kind === ORG_EVENT_MESSAGE_CREATED ||
+                event.kind === ORG_EVENT_MESSAGE_UPDATED ||
                 event.kind === ORG_EVENT_READ_UPDATED ||
                 event.kind === ORG_EVENT_ASSIGNMENT_CHANGED ||
                 event.kind === ORG_EVENT_CONVERSATION_UPDATED,

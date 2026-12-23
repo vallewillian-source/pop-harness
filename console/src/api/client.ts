@@ -229,8 +229,11 @@ export type BinaryResponse = {
     status: number;
 };
 
+export type BinaryProgressHandler = (loaded: number, total: number | null) => void;
+
 export type BinaryRequestOptions = RequestOptions & {
     headers?: HeadersInit;
+    onProgress?: BinaryProgressHandler;
 };
 
 function normalizeMimeType(value: string | null): string {
@@ -238,21 +241,64 @@ function normalizeMimeType(value: string | null): string {
     return value.split(";")[0]?.trim().toLowerCase() ?? "";
 }
 
-async function readResponseBytes(response: Response): Promise<Uint8Array> {
+function contentLength(headers: Headers): number | null {
+    const raw = headers.get("content-length");
+    if (raw === null) return null;
+    const trimmed = raw.trim();
+    if (!/^\d+$/.test(trimmed)) return null;
+    const value = Number(trimmed);
+    return Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+async function readResponseBytes(
+    response: Response,
+    onProgress?: BinaryProgressHandler,
+): Promise<Uint8Array> {
+    const total = contentLength(response.headers);
+    const body = response.body;
+    if (onProgress !== undefined && body !== null && body !== undefined) {
+        if (typeof body.getReader === "function") {
+            onProgress(0, total);
+            const reader = body.getReader();
+            const chunks: Uint8Array[] = [];
+            let loaded = 0;
+            for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                if (value === undefined) continue;
+                chunks.push(value);
+                loaded += value.byteLength;
+                onProgress(loaded, total);
+            }
+            const bytes = new Uint8Array(loaded);
+            let offset = 0;
+            for (const chunk of chunks) {
+                bytes.set(chunk, offset);
+                offset += chunk.byteLength;
+            }
+            return bytes;
+        }
+    }
     if (typeof response.arrayBuffer === "function") {
-        return new Uint8Array(await response.arrayBuffer());
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        onProgress?.(bytes.byteLength, total ?? bytes.byteLength);
+        return bytes;
     }
     const blob = await response.blob();
     if (typeof blob.arrayBuffer === "function") {
-        return new Uint8Array(await blob.arrayBuffer());
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        onProgress?.(bytes.byteLength, total ?? bytes.byteLength);
+        return bytes;
     }
     if (typeof FileReader === "function") {
-        return await new Promise<Uint8Array>((resolve, reject) => {
+        const bytes = await new Promise<Uint8Array>((resolve, reject) => {
             const reader = new FileReader();
             reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
             reader.onerror = () => reject(reader.error ?? new Error("binary response unavailable"));
             reader.readAsArrayBuffer(blob);
         });
+        onProgress?.(bytes.byteLength, total ?? bytes.byteLength);
+        return bytes;
     }
     throw new Error("binary response unavailable");
 }
@@ -313,7 +359,7 @@ export async function requestBytes(
     if (response.status === 304) {
         return binaryResponse(response, new Uint8Array(0));
     }
-    return binaryResponse(response, await readResponseBytes(response));
+    return binaryResponse(response, await readResponseBytes(response, options.onProgress));
 }
 
 export type Health = {
