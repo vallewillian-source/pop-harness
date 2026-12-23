@@ -9,11 +9,16 @@ jest.mock("@console/components/emoji/emojiData", () => {
         loadEmojiData: jest.fn(),
     };
 });
+jest.mock("expo-document-picker", () => ({
+    getDocumentAsync: jest.fn(),
+}));
 
 import "../../../ui/testMocks";
 import { useState } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import * as DocumentPicker from "expo-document-picker";
 import { platform } from "@console/platform";
+import type { AttachmentUploadHandler } from "../../messaging/AttachmentTray";
 import {
     loadEmojiData,
     type Emoji,
@@ -51,18 +56,26 @@ const FIXTURE: EmojiDataset = {
     byHexcode: new Map([[THUMBS.hexcode, THUMBS]]),
 };
 
+const getDocumentAsync = DocumentPicker.getDocumentAsync as jest.Mock;
+
 function Harness({
     initial = "",
     sending = false,
     readOnly = false,
     error = null,
     onSend,
+    orgId,
+    conversationId,
+    onUploadFile,
 }: {
     initial?: string;
     sending?: boolean;
     readOnly?: boolean;
     error?: string | null;
     onSend: (text: string) => void;
+    orgId?: string;
+    conversationId?: string;
+    onUploadFile?: AttachmentUploadHandler;
 }) {
     const [value, setValue] = useState(initial);
     return (
@@ -79,6 +92,9 @@ function Harness({
                     readOnly={readOnly}
                     placeholder="Internal message to Leo…"
                     error={error}
+                    orgId={orgId}
+                    conversationId={conversationId}
+                    onUploadFile={onUploadFile}
                 />
             </I18nProvider>
         </ThemeProvider>
@@ -90,6 +106,7 @@ beforeEach(() => {
     platform().storage.removeItem(RECENTS_STORAGE_KEY);
     (loadEmojiData as jest.Mock).mockReset();
     (loadEmojiData as jest.Mock).mockResolvedValue(FIXTURE);
+    getDocumentAsync.mockReset();
 });
 
 afterEach(() => {
@@ -185,5 +202,75 @@ describe("InternalComposer", () => {
         expect(screen.getByTestId("internal-composer-input").props.value).toBe("he👍llo");
         await fireEvent.press(screen.getByTestId("emoji-sheet-close"));
         await waitFor(() => expect(screen.queryByTestId("emoji-sheet")).toBeNull());
+    });
+
+    it("enables the clip only when the conversation accepts files", async () => {
+        const view = await render(
+            <Harness
+                onSend={jest.fn()}
+                orgId="org_1"
+                conversationId="conv_d"
+                onUploadFile={jest.fn(async () => undefined)}
+            />,
+        );
+        const attach = screen.getByTestId("internal-composer-attach");
+        expect(attach.props.accessibilityLabel).toBe("Attach file");
+        expect(attach.props.accessibilityState).toEqual({ disabled: false, busy: false });
+        expect(flattenedStyle(attach.props.style).width).toBe(44);
+        expect(flattenedStyle(attach.props.style).height).toBe(44);
+        expect(
+            flattenedStyle(screen.getByTestId("internal-composer").props.style).minHeight,
+        ).toBe(MESSAGE_BAR_RESTING_HEIGHT);
+        await view.unmount();
+
+        await render(<Harness onSend={jest.fn()} />);
+        const blocked = screen.getByTestId("internal-composer-attach");
+        expect(blocked.props.accessibilityLabel).toBe("Attachments cannot be sent yet");
+        expect(blocked.props.accessibilityState).toEqual({ disabled: true, busy: false });
+        await fireEvent.press(blocked);
+        expect(getDocumentAsync).not.toHaveBeenCalled();
+
+        await render(<Harness onSend={jest.fn()} readOnly />);
+        expect(screen.queryByTestId("internal-composer-attach")).toBeNull();
+    });
+
+    it("picks a file and sends the internal text as its caption", async () => {
+        getDocumentAsync.mockResolvedValue({
+            canceled: false,
+            assets: [
+                {
+                    name: "notes.pdf",
+                    size: 1024,
+                    mimeType: "application/pdf",
+                    uri: "content://documents/notes.pdf",
+                    lastModified: 1,
+                },
+            ],
+        });
+        const onUploadFile = jest.fn(async () => undefined);
+        const onSend = jest.fn();
+        await render(
+            <Harness
+                onSend={onSend}
+                orgId="org_1"
+                conversationId="conv_d"
+                onUploadFile={onUploadFile}
+            />,
+        );
+        await fireEvent.changeText(screen.getByTestId("internal-composer-input"), "Internal caption");
+        await fireEvent.press(screen.getByTestId("internal-composer-attach"));
+        await waitFor(() => expect(screen.getByText("notes.pdf")).toBeTruthy());
+        await fireEvent.press(screen.getByTestId("internal-send"));
+        await waitFor(() => expect(onUploadFile).toHaveBeenCalledTimes(1));
+        expect(onUploadFile).toHaveBeenCalledWith(
+            expect.objectContaining({
+                file: expect.objectContaining({ name: "notes.pdf" }),
+                clientMessageId: expect.stringMatching(/^cmsg_/),
+                caption: "Internal caption",
+            }),
+        );
+        expect(onSend).not.toHaveBeenCalled();
+        await waitFor(() => expect(screen.queryByText("notes.pdf")).toBeNull());
+        expect(screen.getByTestId("internal-composer-input").props.value).toBe("");
     });
 });

@@ -2,6 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, View, type ScrollViewInstance } from "react-native";
 import { SafeAreaInsetsContext, type EdgeInsets } from "react-native-safe-area-context";
 import { ApiError } from "@console/api/client";
+import { ConversationFileError } from "@console/api/conversationFiles";
 import type { InternalMessage } from "@console/api/internalChat";
 import {
     actorLabel,
@@ -28,6 +29,8 @@ import {
     Tag,
 } from "../../../ui";
 import { ConversationTopBar } from "../../thread/ConversationTopBar";
+import type { AttachmentUploadHandler } from "../../messaging/AttachmentTray";
+import { uploadInternalAttachment } from "../../messaging/attachmentUpload";
 import { InternalComposer } from "../composer/InternalComposer";
 import {
     useInternalInbox,
@@ -267,6 +270,7 @@ export function InternalThreadScreen() {
     const inbox = useInternalInbox();
     const insets = useContext(SafeAreaInsetsContext) ?? ZERO_INSETS;
     const [draft, setDraft] = useState("");
+    const [uploaded, setUploaded] = useState<InternalMessage[]>([]);
     const scroller = useRef<ScrollViewInstance | null>(null);
     const nearBottom = useRef(true);
     const selected = inbox.selected;
@@ -275,6 +279,7 @@ export function InternalThreadScreen() {
 
     useEffect(() => {
         setDraft("");
+        setUploaded([]);
     }, [selectedId]);
 
     useEffect(() => {
@@ -290,10 +295,13 @@ export function InternalThreadScreen() {
     const systemEvents =
         selectedConversation === null ? [] : (inbox.systemEvents[selectedConversation.id] ?? []);
     const outgoing = inbox.outgoing;
-    const entries = useMemo(
-        () => entriesOf(messages, systemEvents, outgoing),
-        [messages, systemEvents, outgoing],
-    );
+    const entries = useMemo(() => {
+        const seen = new Set(messages.map((message) => message.id));
+        const extra = uploaded.filter(
+            (message) => message.conversation_id === selectedId && !seen.has(message.id),
+        );
+        return entriesOf(extra.length === 0 ? messages : [...messages, ...extra], systemEvents, outgoing);
+    }, [messages, uploaded, selectedId, systemEvents, outgoing]);
     const unreadForOpen =
         selectedConversation === null ? 0 : (inbox.unreadOnOpen[selectedConversation.id] ?? 0);
     const liveUnread =
@@ -530,6 +538,25 @@ export function InternalThreadScreen() {
         void inbox.send(clean);
     };
 
+    const uploadFile: AttachmentUploadHandler = async (request) => {
+        if (selected === null) {
+            throw new ConversationFileError(0, "invalid", "file upload is unavailable");
+        }
+        const message = await uploadInternalAttachment({
+            orgId: inbox.orgId,
+            conversationId: selected.id,
+            file: request.file,
+            clientMessageId: request.clientMessageId,
+            caption: request.caption,
+            onProgress: request.onProgress,
+            signal: request.signal,
+        });
+        setUploaded((previous) =>
+            previous.some((item) => item.id === message.id) ? previous : [...previous, message],
+        );
+        return message;
+    };
+
     let previousDay = "";
 
     const timeline =
@@ -673,6 +700,9 @@ export function InternalThreadScreen() {
                 readOnly={!inbox.canWrite}
                 placeholder={translate("internal.composerPlaceholder", { name: title })}
                 error={inbox.sendError}
+                orgId={inbox.orgId}
+                conversationId={selected.id}
+                onUploadFile={uploadFile}
             />
             <InternalParticipantsSheet />
         </View>
