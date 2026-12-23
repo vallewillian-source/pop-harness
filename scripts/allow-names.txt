@@ -474,6 +474,7 @@ name	current_revision	published column: current_revision
 name	current_step_key	published json field: current_step_key
 name	cursor	published cli flag: cursor
 name	cutoff_at	published column: cutoff_at
+name	dangerous	published column: dangerous
 name	data	published json field: data
 name	Data	published openapi schema: Data
 name	data_json	published column: data_json
@@ -538,10 +539,13 @@ name	dispatch_interval_ms	published toml key: dispatch_interval_ms
 name	display_name	published column: display_name
 name	doctor	published cli command: doctor
 name	document	published json field: document
+name	download_attempts	published column: download_attempts
 name	download_hosts	published toml key: download_hosts
+name	download_next_attempt_at	published column: download_next_attempt_at
+name	download_origin	published column: download_origin
 name	draft_source	published column: draft_source
 name	dry	published cli flag: dry
-name	duration_ms	published json field: duration_ms
+name	duration_ms	published column: duration_ms
 name	eco	published binary: eco
 name	edit	published json field: edit
 name	edits	published json field: edits
@@ -591,7 +595,9 @@ name	external_peer	published column: external_peer
 name	external_ref	published column: external_ref
 name	external_tenant_id	published column: external_tenant_id
 name	extracted_text	published column: extracted_text
+name	extraction_reason	published column: extraction_reason
 name	extraction_status	published column: extraction_status
+name	extraction_truncated	published column: extraction_truncated
 name	extractor	published binary: extractor
 name	failure	published json field: failure
 name	failures	published column: failures
@@ -680,6 +686,7 @@ name	force	published cli flag: force
 name	format	published route: format
 name	format_version	published backup: format_version
 name	forward	flow language word, frozen by P6
+name	forwarded	published column: forwarded
 name	from	published cli flag: from
 name	from_me	published column: from_me
 name	function	flow language word, frozen by P6
@@ -797,6 +804,8 @@ name	ix_agents_status	published index: ix_agents_status
 name	ix_assistant_threads_owner	published index: ix_assistant_threads_owner
 name	ix_assistant_tray_items_owner	published index: ix_assistant_tray_items_owner
 name	ix_assistant_tray_items_thread	published index: ix_assistant_tray_items_thread
+name	ix_attachments_lease_until	published index: ix_attachments_lease_until
+name	ix_attachments_media_state	published index: ix_attachments_media_state
 name	ix_attachments_message	published index: ix_attachments_message
 name	ix_attachments_unstored	published index: ix_attachments_unstored
 name	ix_audit_log_org	published index: ix_audit_log_org
@@ -884,6 +893,8 @@ name	last_message_at	published column: last_message_at
 name	last_read_message_id	published column: last_read_message_id
 name	last_seq	published column: last_seq
 name	last_status	published column: last_status
+name	lease_kind	published column: lease_kind
+name	lease_owner	published column: lease_owner
 name	lease_until	published column: lease_until
 name	leave	published route: leave
 name	len	flow language word, frozen by P6
@@ -972,6 +983,8 @@ name	McpSettingsJson	published openapi schema: McpSettingsJson
 name	McpToolsetInput	published openapi schema: McpToolsetInput
 name	McpToolsetJson	published openapi schema: McpToolsetJson
 name	media	published toml key: media
+name	media_reason	published column: media_reason
+name	media_state	published column: media_state
 name	members	published route: members
 name	members_list	published operation id: members_list
 name	memberships_removed	published column: memberships_removed
@@ -1515,6 +1528,11 @@ name	total_input_tokens	published json field: total_input_tokens
 name	total_output_tokens	published json field: total_output_tokens
 name	tr_flow_revisions_without_delete	published trigger: tr_flow_revisions_without_delete
 name	tr_flow_revisions_without_update	published trigger: tr_flow_revisions_without_update
+name	transcription_cost_micros	published column: transcription_cost_micros
+name	transcription_language	published column: transcription_language
+name	transcription_model	published column: transcription_model
+name	transcription_status	published column: transcription_status
+name	transcription_text	published column: transcription_text
 name	transfer	published route: transfer
 name	TransferBody	published openapi schema: TransferBody
 name	transferred	published json field: transferred
@@ -1605,6 +1623,7 @@ name	verify	published cli flag: verify
 name	version	published column: version
 name	via	published column: via
 name	visited	published json field: visited
+name	voice	published column: voice
 name	waiting	published json field: waiting
 name	whatsapp	published route: whatsapp
 name	whatsapp_disconnect	published operation id: whatsapp_disconnect
