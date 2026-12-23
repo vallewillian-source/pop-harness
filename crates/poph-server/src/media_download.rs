@@ -11,18 +11,18 @@ use poph_store::{AttachmentRecord, DownloadedMedia, MediaLease, MediaWorkKind, P
 use poph_types::metrics::{MediaOutcome, MediaUploadSource};
 use poph_types::{IntegrationId, OrgId};
 use serde_json::{Value, json};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 use tokio::task::JoinSet;
 
 use crate::state::ServerState;
 
-pub const DOWNLOAD_LEASE_SECONDS: i64 = 30 * 60;
-pub const RETRY_WINDOW_SECONDS: i64 = 24 * 60 * 60;
-pub const RETRY_BASE_SECONDS: i64 = 60;
-pub const RETRY_CAP_SECONDS: i64 = 6 * 60 * 60;
+pub const DOWNLOAD_LEASE_MS: i64 = 30 * 60 * 1000;
+pub const RETRY_WINDOW_MS: i64 = 24 * 60 * 60 * 1000;
+pub const RETRY_BASE_MS: i64 = 60 * 1000;
+pub const RETRY_CAP_MS: i64 = 6 * 60 * 60 * 1000;
+pub const MAX_IDLE_RESCAN_MS: i64 = 60 * 1000;
 pub const LARGE_DOWNLOAD_BYTES: u64 = 20 * 1024 * 1024;
 pub const MIN_FREE_DISK_BYTES: u64 = 10 * 1024 * 1024 * 1024;
-pub const MAX_IDLE_RESCAN_SECONDS: u64 = 60;
 pub const PENDING_SCAN_LIMIT: u32 = 100;
 pub const ORG_PAGE_LIMIT: u32 = 200;
 pub const MAX_CONCURRENT_DOWNLOADS: usize = 4;
@@ -30,6 +30,20 @@ pub const MAX_CONCURRENT_DOWNLOADS: usize = 4;
 const MEDIA_KINDS: [&str; 5] = ["image", "audio", "video", "sticker", "document"];
 
 static WORKER_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+pub struct MediaDownload {
+    stop: Option<oneshot::Sender<()>>,
+    join: tokio::task::JoinHandle<()>,
+}
+
+impl MediaDownload {
+    pub async fn stop(mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        let _ = self.join.await;
+    }
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DownloadPassReport {
@@ -66,20 +80,6 @@ struct MediaDescriptor {
     from_me: Option<bool>,
 }
 
-impl MediaDescriptor {
-    fn for_device(is_device: bool) -> Self {
-        Self {
-            kind: None,
-            declared_size: None,
-            duration_ms: None,
-            voice: None,
-            forwarded: None,
-            remote_jid: None,
-            from_me: is_device.then_some(true),
-        }
-    }
-}
-
 pub fn available_disk_bytes(path: &Path) -> Option<u64> {
     let target = existing_ancestor(path)?;
     let output = std::process::Command::new("df")
@@ -107,17 +107,17 @@ fn existing_ancestor(path: &Path) -> Option<std::path::PathBuf> {
     Some(std::path::PathBuf::from("."))
 }
 
-pub fn retry_delay_seconds(attempts: u32) -> i64 {
-    let mut delay = RETRY_BASE_SECONDS;
+pub fn retry_delay_ms(attempts: u32) -> i64 {
+    let mut delay = RETRY_BASE_MS;
     for _ in 0..attempts.min(30) {
-        delay = delay.saturating_mul(2).min(RETRY_CAP_SECONDS);
+        delay = delay.saturating_mul(2).min(RETRY_CAP_MS);
     }
     delay
 }
 
 pub fn next_retry_at(created_at: i64, attempts: u32, now: i64) -> Option<i64> {
-    let next = now.saturating_add(retry_delay_seconds(attempts));
-    let deadline = created_at.saturating_add(RETRY_WINDOW_SECONDS);
+    let next = now.saturating_add(retry_delay_ms(attempts));
+    let deadline = created_at.saturating_add(RETRY_WINDOW_MS);
     (next < deadline).then_some(next)
 }
 
@@ -130,35 +130,44 @@ fn worker_name() -> String {
     format!("media-download-{}-{}-{counter}", std::process::id(), nanos)
 }
 
-pub fn start(state: &ServerState) -> Option<tokio::task::JoinHandle<()>> {
-    let scan_now = reclaim_stale_leases(state);
+pub fn start(state: &ServerState) -> Option<MediaDownload> {
+    let scan_now = reclaim_expired_and_find_pending(state);
     log_disk_space(state);
     let state = state.clone();
-    Some(tokio::spawn(async move {
+    let owner = worker_name();
+    let (stop_tx, mut stop_rx) = oneshot::channel();
+    let join = tokio::spawn(async move {
         let wake = state.media_download_wake();
         let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_DOWNLOADS));
         let mut jobs: JoinSet<DownloadOutcome> = JoinSet::new();
         let mut next_due: Option<i64> = None;
-        let mut first = true;
+        let mut scan_now = scan_now;
         loop {
-            if !first || scan_now {
-                let worker = worker_name();
-                let (_, due) = reserve_and_spawn(&state, &mut jobs, &semaphore, &worker);
+            if scan_now {
+                let (_, due) = reserve_and_spawn(&state, &mut jobs, &semaphore, &owner);
                 next_due = due;
             }
-            first = false;
+            scan_now = true;
             let timer = async {
                 match next_due {
                     Some(at) => {
                         let now = state.store.now();
-                        let wait = u64::try_from((at - now).max(100)).unwrap_or(u64::MAX);
-                        let capped = wait.min(MAX_IDLE_RESCAN_SECONDS.saturating_mul(1_000));
-                        tokio::time::sleep(Duration::from_millis(capped)).await;
+                        let wait = (at - now).clamp(100, MAX_IDLE_RESCAN_MS);
+                        tokio::time::sleep(Duration::from_millis(
+                            u64::try_from(wait).unwrap_or(u64::MAX),
+                        ))
+                        .await;
                     }
                     None => std::future::pending::<()>().await,
                 }
             };
             tokio::select! {
+                _ = &mut stop_rx => {
+                    jobs.abort_all();
+                    while jobs.join_next().await.is_some() {}
+                    release_worker_leases(&state, &owner);
+                    break;
+                }
                 _ = timer => {}
                 _ = wake.notified() => {}
                 Some(joined) = jobs.join_next(), if !jobs.is_empty() => {
@@ -172,7 +181,11 @@ pub fn start(state: &ServerState) -> Option<tokio::task::JoinHandle<()>> {
                 }
             }
         }
-    }))
+    });
+    Some(MediaDownload {
+        stop: Some(stop_tx),
+        join,
+    })
 }
 
 pub async fn run_pass(state: &ServerState) -> DownloadPassReport {
@@ -206,8 +219,9 @@ pub async fn run_pass(state: &ServerState) -> DownloadPassReport {
     report
 }
 
-fn reclaim_stale_leases(state: &ServerState) -> bool {
+fn reclaim_expired_and_find_pending(state: &ServerState) -> bool {
     let store = &state.store;
+    let now = store.now();
     let mut has_pending = false;
     let mut after = None;
     loop {
@@ -220,7 +234,7 @@ fn reclaim_stale_leases(state: &ServerState) -> bool {
                 tracing::warn!(
                     target: "poph_server::media_download",
                     reason = %error,
-                    "could not list organizations to reclaim stale media leases"
+                    "could not list organizations to reclaim expired media leases"
                 );
                 return has_pending;
             }
@@ -231,13 +245,13 @@ fn reclaim_stale_leases(state: &ServerState) -> bool {
         let count = page.len();
         after = page.last().map(|org| org.id.as_uuid());
         for org in page {
-            match store.media().reclaim_expired(org.id, i64::MAX) {
+            match store.media().reclaim_expired(org.id, now) {
                 Ok(reclaimed) if reclaimed > 0 => {
                     tracing::warn!(
                         target: "poph_server::media_download",
                         org = %org.id,
                         leases = reclaimed,
-                        "stale media leases reclaimed at startup"
+                        "expired media leases reclaimed at startup"
                     );
                 }
                 Ok(_) => {}
@@ -246,7 +260,7 @@ fn reclaim_stale_leases(state: &ServerState) -> bool {
                         target: "poph_server::media_download",
                         org = %org.id,
                         reason = %error,
-                        "could not reclaim stale media leases at startup"
+                        "could not reclaim expired media leases at startup"
                     );
                 }
             }
@@ -261,6 +275,52 @@ fn reclaim_stale_leases(state: &ServerState) -> bool {
         }
     }
     has_pending
+}
+
+fn release_worker_leases(state: &ServerState, owner: &str) {
+    let store = &state.store;
+    let mut after = None;
+    loop {
+        let page = match store.orgs().list(Page {
+            after,
+            limit: ORG_PAGE_LIMIT,
+        }) {
+            Ok(page) => page,
+            Err(error) => {
+                tracing::warn!(
+                    target: "poph_server::media_download",
+                    reason = %error,
+                    "could not list organizations to release media leases"
+                );
+                return;
+            }
+        };
+        if page.is_empty() {
+            break;
+        }
+        let count = page.len();
+        after = page.last().map(|org| org.id.as_uuid());
+        for org in page {
+            match store.media().release_leases_owned(org.id, owner) {
+                Ok(released) if released > 0 => tracing::info!(
+                    target: "poph_server::media_download",
+                    org = %org.id,
+                    leases = released,
+                    "media leases released at shutdown"
+                ),
+                Ok(_) => {}
+                Err(error) => tracing::warn!(
+                    target: "poph_server::media_download",
+                    org = %org.id,
+                    reason = %error,
+                    "could not release media leases at shutdown"
+                ),
+            }
+        }
+        if count < ORG_PAGE_LIMIT as usize {
+            break;
+        }
+    }
 }
 
 fn log_disk_space(state: &ServerState) {
@@ -321,22 +381,21 @@ fn reserve_and_spawn(
                     "expired media leases reclaimed"
                 );
             }
-            let pending =
-                match store
-                    .media()
-                    .pending_downloads(org.id, PENDING_SCAN_LIMIT, i64::MAX)
-                {
-                    Ok(pending) => pending,
-                    Err(error) => {
-                        tracing::warn!(
-                            target: "poph_server::media_download",
-                            org = %org.id,
-                            reason = %error,
-                            "could not list pending media downloads"
-                        );
-                        continue;
-                    }
-                };
+            let pending = match store
+                .media()
+                .pending_downloads(org.id, PENDING_SCAN_LIMIT, now)
+            {
+                Ok(pending) => pending,
+                Err(error) => {
+                    tracing::warn!(
+                        target: "poph_server::media_download",
+                        org = %org.id,
+                        reason = %error,
+                        "could not list pending media downloads"
+                    );
+                    continue;
+                }
+            };
             for attachment_id in pending {
                 if semaphore.available_permits() == 0 {
                     return (spawned, next_due);
@@ -349,17 +408,11 @@ fn reserve_and_spawn(
                     attachment_id,
                     MediaWorkKind::Download,
                     worker,
-                    now.saturating_add(DOWNLOAD_LEASE_SECONDS),
+                    now.saturating_add(DOWNLOAD_LEASE_MS),
                 ) {
                     Ok(Some(lease)) => lease,
                     Ok(None) => {
                         drop(permit);
-                        if let Ok(Some(record)) = store.media().attachment(org.id, attachment_id)
-                            && record.lease_kind.is_none()
-                            && let Some(at) = record.download_next_attempt_at
-                        {
-                            next_due = Some(next_due.map_or(at, |current| current.min(at)));
-                        }
                         continue;
                     }
                     Err(error) => {
@@ -377,6 +430,9 @@ fn reserve_and_spawn(
                 let task_state = state.clone();
                 jobs.spawn(async move { download_one(task_state, lease, permit).await });
                 spawned += 1;
+            }
+            if let Ok(Some(at)) = store.media().next_download_deadline(org.id, now) {
+                next_due = Some(next_due.map_or(at, |current| current.min(at)));
             }
         }
         if count < ORG_PAGE_LIMIT as usize {
@@ -450,7 +506,15 @@ async fn download_one(
         return fail_permanent(&state, &lease, "download_failed", "missing_origin");
     };
     let device_origin = context.message_origin == "device";
-    let mut descriptor = MediaDescriptor::for_device(device_origin);
+    let mut descriptor = MediaDescriptor {
+        kind: valid_media_kind(&attachment.kind).then(|| attachment.kind.clone()),
+        declared_size: attachment.declared_size,
+        duration_ms: attachment.duration_ms,
+        voice: Some(attachment.voice),
+        forwarded: Some(attachment.forwarded),
+        remote_jid: None,
+        from_me: device_origin.then_some(true),
+    };
     if let (Some(integration), Some(external_id)) = (
         context.integration_id,
         context.message_external_id.as_deref(),
@@ -984,20 +1048,38 @@ mod tests {
     }
 
     #[test]
+    fn media_download_time_constants_are_milliseconds() {
+        assert_eq!(DOWNLOAD_LEASE_MS, 1_800_000);
+        assert_eq!(RETRY_BASE_MS, 60_000);
+        assert_eq!(RETRY_CAP_MS, 21_600_000);
+        assert_eq!(RETRY_WINDOW_MS, 86_400_000);
+        assert_eq!(MAX_IDLE_RESCAN_MS, 60_000);
+    }
+
+    #[test]
     fn retry_delay_grows_and_caps() {
-        assert_eq!(retry_delay_seconds(0), 60);
-        assert_eq!(retry_delay_seconds(1), 120);
-        assert_eq!(retry_delay_seconds(2), 240);
-        assert_eq!(retry_delay_seconds(20), RETRY_CAP_SECONDS);
+        assert_eq!(retry_delay_ms(0), 60_000);
+        assert_eq!(retry_delay_ms(1), 120_000);
+        assert_eq!(retry_delay_ms(2), 240_000);
+        assert_eq!(retry_delay_ms(20), RETRY_CAP_MS);
     }
 
     #[test]
     fn retry_window_is_twenty_four_hours_from_arrival() {
-        assert_eq!(next_retry_at(1_000, 0, 1_000), Some(1_060));
-        assert_eq!(next_retry_at(1_000, 0, 1_000 + RETRY_WINDOW_SECONDS), None);
+        let created = 1_700_000_000_000;
+        assert_eq!(next_retry_at(created, 0, created), Some(created + 60_000));
         assert_eq!(
-            next_retry_at(1_000, 0, 1_000 + RETRY_WINDOW_SECONDS - RETRY_BASE_SECONDS),
+            next_retry_at(created, 0, created + RETRY_BASE_MS - 1),
+            Some(created + RETRY_BASE_MS - 1 + RETRY_BASE_MS)
+        );
+        assert_eq!(
+            next_retry_at(created, 0, created + RETRY_WINDOW_MS - RETRY_BASE_MS),
             None
+        );
+        assert_eq!(next_retry_at(created, 0, created + RETRY_WINDOW_MS), None);
+        assert_eq!(
+            next_retry_at(created, 0, created + RETRY_WINDOW_MS - RETRY_BASE_MS - 1),
+            Some(created + RETRY_WINDOW_MS - 1)
         );
     }
 }

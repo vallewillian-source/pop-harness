@@ -937,6 +937,7 @@ async fn receive_inbound(
     if let Some(media) = media.as_ref() {
         event.metadata["media"] = media_metadata(media);
     }
+    let pending_metadata = media.as_ref().map(pending_media_metadata);
     let pending: Vec<NewChannelAttachment> = attachments
         .iter()
         .map(|attachment| NewChannelAttachment {
@@ -970,12 +971,9 @@ async fn receive_inbound(
     let received = state
         .store
         .inbox()
-        .receive_from_channel(channel.org, new)
+        .receive_from_channel_with_media(channel.org, new, pending_metadata)
         .map_err(|error| store_failure("mensagem", &error))?;
-    if matches!(received.situation, Received::New)
-        && let Some(media) = media.as_ref()
-    {
-        annotate_pending(state, channel.org, &received.message, media);
+    if matches!(received.situation, Received::New) && media.is_some() {
         state.wake_media_download();
     }
     let _ = state.avatar_sync.request(
@@ -1037,6 +1035,7 @@ async fn receive_from_device(
         media,
     } = inbound;
     let media_descriptor = media.clone();
+    let pending_metadata = media_descriptor.as_ref().map(pending_media_metadata);
     let peer_for_avatar = event.peer.clone();
 
     webhook_integration(state, channel)?;
@@ -1061,7 +1060,7 @@ async fn receive_from_device(
         let received = state
             .store
             .inbox()
-            .receive_from_device(channel.org, fresh.clone())
+            .receive_from_device_with_media(channel.org, fresh.clone(), pending_metadata.clone())
             .map_err(|error| store_failure("device message", &error))?;
         if !received.deferred {
             break received;
@@ -1088,10 +1087,7 @@ async fn receive_from_device(
     if received.echo {
         return Ok(Json(json!({"received": true, "effect": "echo"})));
     }
-    if matches!(received.situation, Received::New)
-        && let Some(media) = media_descriptor.as_ref()
-    {
-        annotate_pending(state, channel.org, &received.message, media);
+    if matches!(received.situation, Received::New) && media_descriptor.is_some() {
         state.wake_media_download();
     }
     let _ = state.avatar_sync.request(
@@ -1154,34 +1150,15 @@ fn media_metadata(media: &ReceivedMedia) -> Value {
     })
 }
 
-fn annotate_pending(
-    state: &ServerState,
-    org: OrgId,
-    message: &poph_store::Message,
-    media: &ReceivedMedia,
-) {
-    let ids: Vec<String> = serde_json::from_str(&message.attachments_json).unwrap_or_default();
-    for text in ids {
-        let Ok(id) = text.parse::<poph_types::AttachmentId>() else {
-            continue;
-        };
-        let metadata = PendingMediaMetadata {
-            kind: media.kind.label().to_owned(),
-            voice: media.voice,
-            forwarded: media.forwarded,
-            duration_ms: media
-                .duration_ms
-                .and_then(|value| i64::try_from(value).ok()),
-        };
-        if let Err(error) = state.store.media().annotate_pending(org, id, metadata) {
-            tracing::warn!(
-                target: "poph_server::evolution",
-                org = %org,
-                attachment_id = %id,
-                reason = %error,
-                "could not store the pending media metadata"
-            );
-        }
+fn pending_media_metadata(media: &ReceivedMedia) -> PendingMediaMetadata {
+    PendingMediaMetadata {
+        kind: media.kind.label().to_owned(),
+        voice: media.voice,
+        forwarded: media.forwarded,
+        duration_ms: media
+            .duration_ms
+            .and_then(|value| i64::try_from(value).ok()),
+        declared_size: media.declared_size,
     }
 }
 

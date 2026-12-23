@@ -8,7 +8,8 @@ use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{
     AttachmentRecord, ChannelIntegration, DeviceMedia, Direction, InboxItem, Message,
     NewChannelInboxItem, NewDeviceMessage, NewInboxItem, NewInboxItemWithMessage, NewOutboxItem,
-    Origin, OutboxItem, OutboxState, Received, ReceivedFromDevice, ReceivedWithMessage, Role,
+    Origin, OutboxItem, OutboxState, PendingMediaMetadata, Received, ReceivedFromDevice,
+    ReceivedWithMessage, Role,
 };
 use crate::repos::conversations::{
     AUTO_REOPEN_CHANNELS, ReopenOutcome, ReopenSource, reopen_conversation_conn, write_name_client,
@@ -991,6 +992,18 @@ impl Inbox<'_> {
         org: OrgId,
         fresh: NewChannelInboxItem,
     ) -> TransitionOutcome<ReceivedWithMessage> {
+        self.receive_from_channel_with_media(org, fresh, None)
+    }
+
+    pub fn receive_from_channel_with_media(
+        &self,
+        org: OrgId,
+        fresh: NewChannelInboxItem,
+        media_metadata: Option<PendingMediaMetadata>,
+    ) -> TransitionOutcome<ReceivedWithMessage> {
+        if let Some(metadata) = media_metadata.as_ref() {
+            validate_pending_metadata(metadata)?;
+        }
         let id_entry = InboxId::generate();
         let now = self.0.now();
         let text_org = org.to_string();
@@ -1098,13 +1111,19 @@ impl Inbox<'_> {
             .map_err(StoreError::from)?;
 
             let mut attachment_ids: Vec<String> = Vec::with_capacity(attachments.len());
-            for attachment in &attachments {
+            for (index, attachment) in attachments.iter().enumerate() {
+                let metadata = if index == 0 {
+                    media_metadata.as_ref()
+                } else {
+                    None
+                };
                 let attachment_id = crate::repos::messages::insert_channel_attachment(
                     conn,
                     &text_org,
                     &message_id,
                     attachment,
                     Some(&external_id),
+                    metadata,
                     now,
                 )?;
                 attachment_ids.push(attachment_id);
@@ -1191,6 +1210,18 @@ impl Inbox<'_> {
         org: OrgId,
         fresh: NewDeviceMessage,
     ) -> TransitionOutcome<ReceivedFromDevice> {
+        self.receive_from_device_with_media(org, fresh, None)
+    }
+
+    pub fn receive_from_device_with_media(
+        &self,
+        org: OrgId,
+        fresh: NewDeviceMessage,
+        media_metadata: Option<PendingMediaMetadata>,
+    ) -> TransitionOutcome<ReceivedFromDevice> {
+        if let Some(metadata) = media_metadata.as_ref() {
+            validate_pending_metadata(metadata)?;
+        }
         let now = self.0.now();
         let NewDeviceMessage {
             integration_id,
@@ -1363,6 +1394,7 @@ impl Inbox<'_> {
                     &external_id,
                     &text,
                     media.as_ref(),
+                    media_metadata.as_ref(),
                     now,
                 )?;
                 if channel == "whatsapp" {
@@ -1478,6 +1510,7 @@ impl Inbox<'_> {
                     &external_id,
                     &text,
                     media.as_ref(),
+                    media_metadata.as_ref(),
                     now,
                 )?;
                 if channel == "whatsapp" {
@@ -1573,6 +1606,7 @@ impl Inbox<'_> {
                             &external_id,
                             &text,
                             media.as_ref(),
+                            media_metadata.as_ref(),
                             now,
                         )?;
                         if channel == "whatsapp" {
@@ -1609,6 +1643,7 @@ impl Inbox<'_> {
                             &external_id,
                             &text,
                             media.as_ref(),
+                            media_metadata.as_ref(),
                             now,
                         )?
                     }
@@ -1627,6 +1662,7 @@ impl Inbox<'_> {
                     &external_id,
                     &text,
                     media.as_ref(),
+                    media_metadata.as_ref(),
                     now,
                 )?
             };
@@ -2046,6 +2082,7 @@ fn create_device_conversation(
     external_id: &str,
     text: &str,
     media: Option<&DeviceMedia>,
+    media_metadata: Option<&PendingMediaMetadata>,
     now: i64,
 ) -> TransitionOutcome<String> {
     let id = ConversationId::generate().to_string();
@@ -2082,7 +2119,17 @@ fn create_device_conversation(
     )
     .map_err(StoreError::from)?;
     super::cases::create_case_for_conversation(conn, org, &id, agent, channel, Some(peer), now)?;
-    insert_device_message_row(conn, org, &id, message_id, external_id, text, media, now)?;
+    insert_device_message_row(
+        conn,
+        org,
+        &id,
+        message_id,
+        external_id,
+        text,
+        media,
+        media_metadata,
+        now,
+    )?;
     if channel == "whatsapp" {
         write_device_channel_ref(
             conn,
@@ -2107,6 +2154,7 @@ fn insert_device_message_row(
     external_id: &str,
     text: &str,
     media: Option<&DeviceMedia>,
+    media_metadata: Option<&PendingMediaMetadata>,
     now: i64,
 ) -> TransitionOutcome<()> {
     conn.execute(
@@ -2134,6 +2182,14 @@ fn insert_device_message_row(
             .filter(|name| !name.is_empty())
             .map(str::to_owned)
             .unwrap_or_else(|| default_media_name(&media.mime));
+        let implicit = PendingMediaMetadata {
+            kind: crate::model::media_kind_from_mime(&media.mime).to_owned(),
+            voice: false,
+            forwarded: false,
+            duration_ms: None,
+            declared_size: media.declared_size,
+        };
+        let metadata = media_metadata.unwrap_or(&implicit);
         let attachment_id = crate::repos::messages::insert_pending_attachment(
             conn,
             org,
@@ -2141,6 +2197,7 @@ fn insert_device_message_row(
             &name,
             &media.mime,
             Some(external_id),
+            Some(metadata),
             now,
         )?;
         let attachments_json = serde_json::json!([attachment_id]).to_string();
@@ -2149,6 +2206,25 @@ fn insert_device_message_row(
             params![message_id, attachments_json],
         )
         .map_err(StoreError::from)?;
+    }
+    Ok(())
+}
+
+fn validate_pending_metadata(metadata: &PendingMediaMetadata) -> TransitionOutcome<()> {
+    if !matches!(
+        metadata.kind.as_str(),
+        "image" | "audio" | "video" | "sticker" | "document"
+    ) {
+        return Err(StoreError::Domain(poph_types::DomainError::Validation {
+            field: "kind",
+            reason: "value outside the allowed media kinds list".to_owned(),
+        }));
+    }
+    if metadata.duration_ms.is_some_and(|duration| duration < 0) {
+        return Err(StoreError::Domain(poph_types::DomainError::Validation {
+            field: "duration_ms",
+            reason: "the duration cannot be negative".to_owned(),
+        }));
     }
     Ok(())
 }

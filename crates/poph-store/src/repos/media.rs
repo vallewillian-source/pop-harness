@@ -5,7 +5,7 @@ use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{
     AttachmentContext, AttachmentRecord, DownloadedMedia, MediaLease, MediaWorkKind,
-    PendingMediaMetadata, ReadingOutcome, TranscriptionOutcome,
+    ReadingOutcome, TranscriptionOutcome,
 };
 use crate::repos::messages::{ATTACHMENT_COLUMNS, attachment_row, publishes_org_events};
 use crate::repos::org_events::publish_message_updated;
@@ -144,39 +144,46 @@ impl Media<'_> {
         })
     }
 
-    pub fn annotate_pending(
-        &self,
-        org: OrgId,
-        id: AttachmentId,
-        metadata: PendingMediaMetadata,
-    ) -> TransitionOutcome<()> {
-        if !MEDIA_KINDS.contains(&metadata.kind.as_str()) {
-            return Err(validation(
-                "kind",
-                "value outside the allowed media kinds list",
-            ));
-        }
-        if metadata.duration_ms.is_some_and(|duration| duration < 0) {
-            return Err(validation("duration_ms", "the duration cannot be negative"));
-        }
+    pub fn release_leases_owned(&self, org: OrgId, owner: &str) -> TransitionOutcome<u64> {
         let text_org = org.to_string();
-        let text_id = id.to_string();
+        let owner = owner.to_owned();
         self.0.write(move |conn| {
-            conn.execute(
-                "UPDATE attachments
-                    SET kind = ?3, voice = ?4, forwarded = ?5, duration_ms = ?6
-                  WHERE org_id = ?1 AND id = ?2",
-                params![
-                    &text_org,
-                    &text_id,
-                    &metadata.kind,
-                    metadata.voice,
-                    metadata.forwarded,
-                    metadata.duration_ms
-                ],
+            let changed = conn
+                .execute(
+                    "UPDATE attachments
+                        SET lease_kind = NULL, lease_owner = NULL, lease_until = NULL
+                      WHERE org_id = ?1 AND lease_owner = ?2 AND lease_kind IS NOT NULL",
+                    params![&text_org, &owner],
+                )
+                .map_err(StoreError::from)?;
+            Ok(changed as u64)
+        })
+    }
+
+    pub fn next_download_deadline(&self, org: OrgId, now: i64) -> TransitionOutcome<Option<i64>> {
+        let text_org = org.to_string();
+        self.0.read(move |conn| {
+            conn.query_row(
+                "SELECT MIN(deadline) FROM (
+                    SELECT download_next_attempt_at AS deadline
+                      FROM attachments
+                     WHERE org_id = ?1
+                       AND media_state = 'pending'
+                       AND download_next_attempt_at IS NOT NULL
+                       AND download_next_attempt_at > ?2
+                    UNION ALL
+                    SELECT lease_until AS deadline
+                      FROM attachments
+                     WHERE org_id = ?1
+                       AND media_state = 'pending'
+                       AND lease_kind IS NOT NULL
+                       AND lease_until IS NOT NULL
+                       AND lease_until > ?2
+                 )",
+                params![&text_org, now],
+                |row| row.get(0),
             )
-            .map_err(StoreError::from)?;
-            Ok(())
+            .map_err(StoreError::from)
         })
     }
 

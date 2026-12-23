@@ -404,14 +404,16 @@ fn migration_42_to_43_preserves_rows_and_marks_old_attachments_ready() {
         .expect("reads old attachment");
 
     let upgrade =
-        migrate(&old, "harness.db", &old_path, HARNESS_MIGRATIONS, 2).expect("migrates to 43");
+        migrate(&old, "harness.db", &old_path, HARNESS_MIGRATIONS, 2).expect("migrates to 44");
     assert_eq!(upgrade.version_before, 42);
-    assert_eq!(upgrade.version_after, 43);
-    assert_eq!(harness_target_version(), 43);
-    assert_eq!(upgrade.applied.len(), 1);
+    assert_eq!(upgrade.version_after, 44);
+    assert_eq!(harness_target_version(), 44);
+    assert_eq!(upgrade.applied.len(), 2);
     assert_eq!(upgrade.applied[0].version, 43);
     assert_eq!(upgrade.applied[0].name, "0043_media_processing");
-    assert_eq!(file_version(&old_path).expect("version"), Some(43));
+    assert_eq!(upgrade.applied[1].version, 44);
+    assert_eq!(upgrade.applied[1].name, "0044_attachment_declared_size");
+    assert_eq!(file_version(&old_path).expect("version"), Some(44));
 
     let after_messages: i64 = old
         .query_row("SELECT COUNT(*) FROM messages", [], |row| row.get(0))
@@ -1461,6 +1463,7 @@ fn backup_and_import_carry_the_new_columns_and_skip_pending_attachments() {
             "lease_kind",
             "lease_owner",
             "lease_until",
+            "declared_size",
         ] {
             object.remove(column);
         }

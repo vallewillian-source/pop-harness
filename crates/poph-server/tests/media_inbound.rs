@@ -25,11 +25,12 @@ use poph_files::FileConfig;
 use poph_media::{MediaStore, S3Client};
 use poph_server::ServerState;
 use poph_server::evolution::EvolutionChannel;
+use poph_server::media_download;
 use poph_server::media_sync::{self, MediaSyncReport, PENDING_BATCH};
 use poph_server::whatsapp_output::{WhatsAppOutput, WhatsAppOutputOptions};
 use poph_store::{
-    NewAgent, NewAttachmentFile, NewConversation, NewInternalConversation, NewOrg, NewOutboxItem,
-    OutboxItem, OutboxState, Page, Store,
+    NewAgent, NewAttachmentFile, NewChannelAttachment, NewChannelInboxItem, NewConversation,
+    NewInternalConversation, NewOrg, NewOutboxItem, OutboxItem, OutboxState, Page, Store,
 };
 use poph_types::config::{
     EvolutionConfig, EvolutionInstanceConfig, GlobalTokenConfig, MediaBackend, MediaS3Config,
@@ -934,12 +935,20 @@ impl Scenario {
     }
 
     async fn restart_server(&mut self) {
+        self.stop_server().await;
+        self.start_server().await;
+    }
+
+    async fn stop_server(&mut self) {
         if let Some(disable) = self.disable.take() {
             let _ = disable.send(());
         }
         if let Some(task) = self.serve_task.take() {
             let _ = task.await;
         }
+    }
+
+    async fn start_server(&mut self) {
         let state = ServerState::new(Arc::clone(&self.store), self.config.clone())
             .expect("server state")
             .with_evolution_channels(self.channels.clone())
@@ -976,6 +985,40 @@ impl Scenario {
                 rusqlite::params![self.org.to_string(), message.to_string()],
             )
             .expect("forces the retry time");
+    }
+
+    fn seed_pending_attachments(&self, external_id: &str, prefix: &str, count: usize) -> MessageId {
+        let integration = self.channels[0].integration;
+        let attachments = (0..count)
+            .map(|index| NewChannelAttachment {
+                name: format!("{prefix}-{index}.jpg"),
+                mime: "image/jpeg".to_owned(),
+                size_bytes: 0,
+                sha256: String::new(),
+                blob_path: String::new(),
+                extracted_text: None,
+                extraction_status: "pending",
+                stored_at: None,
+            })
+            .collect();
+        let received = self
+            .store
+            .inbox()
+            .receive_from_channel(
+                self.org,
+                NewChannelInboxItem {
+                    integration_id: integration,
+                    channel: "whatsapp".to_owned(),
+                    external_id: external_id.to_owned(),
+                    peer: PHONE.to_owned(),
+                    event_json: "{}".to_owned(),
+                    text: "seeded".to_owned(),
+                    attachments,
+                    customer_name: None,
+                },
+            )
+            .expect("seeds the pending attachments");
+        received.message.id
     }
 
     async fn wait_until_up(&self) {
@@ -1226,6 +1269,32 @@ fn evolution_media_failure(message: &str) -> (u16, Value) {
             "response": {"message": [message]},
         }),
     )
+}
+
+fn device_media_event(id: &str, key: &str, mime: &str, extra: Value) -> Value {
+    let mut content = json!({"mimetype": mime});
+    if let Some(object) = content.as_object_mut()
+        && let Some(extra) = extra.as_object()
+    {
+        for (name, value) in extra {
+            object.insert(name.clone(), value.clone());
+        }
+    }
+    json!({
+        "event": "messages.upsert",
+        "instance": "loja",
+        "apikey": EVOLUTION_KEY,
+        "data": {
+            "key": {
+                "id": id,
+                "remoteJid": format!("{PHONE}@s.whatsapp.net"),
+                "fromMe": true
+            },
+            "messageType": key,
+            "message": {key: content},
+            "messageTimestamp": 1795177000
+        }
+    })
 }
 
 fn media_message_event(id: &str, key: &str, mime: &str, extra: Value) -> Value {
@@ -1545,8 +1614,42 @@ async fn download_failure_schedules_retry_and_recovers() {
         .await;
     assert_eq!(pending[0].media_state, "pending");
     assert_eq!(pending[0].media_reason, None);
-    assert!(pending[0].download_next_attempt_at.is_some());
+    let first_next = pending[0]
+        .download_next_attempt_at
+        .expect("first retry is scheduled");
+    assert!(
+        first_next - pending[0].created_at >= media_download::RETRY_BASE_MS,
+        "first retry must be at least 60 s in the future, got {} ms",
+        first_next - pending[0].created_at
+    );
+    assert!(
+        first_next - pending[0].created_at < media_download::RETRY_BASE_MS + 30_000,
+        "first retry must be about 60 s, got {} ms",
+        first_next - pending[0].created_at
+    );
     assert_eq!(scenario.message_text(message_id), "could not download");
+
+    let before_second = scenario.store.now();
+    scenario.force_retry_now(message_id);
+    scenario.state.wake_media_download();
+    let pending = scenario
+        .wait_attachments(message_id, |items| {
+            items.len() == 1 && items[0].download_attempts >= 2
+        })
+        .await;
+    let second_next = pending[0]
+        .download_next_attempt_at
+        .expect("second retry is scheduled");
+    assert!(
+        second_next - before_second >= media_download::RETRY_BASE_MS * 2,
+        "second retry must double to at least 120 s, got {} ms",
+        second_next - before_second
+    );
+    assert!(
+        second_next - before_second < media_download::RETRY_BASE_MS * 2 + 30_000,
+        "second retry must be about 120 s, got {} ms",
+        second_next - before_second
+    );
 
     scenario.fake.respond(
         "MSG-FAIL-1",
@@ -1644,7 +1747,19 @@ async fn evolution_media_fetch_failure_exhaustion_schedules_retry_then_fails_aft
         .await;
     assert_eq!(pending[0].media_state, "pending");
     assert_eq!(pending[0].media_reason, None);
-    assert!(pending[0].download_next_attempt_at.is_some());
+    let next = pending[0]
+        .download_next_attempt_at
+        .expect("retry is scheduled");
+    assert!(
+        next - pending[0].created_at >= media_download::RETRY_BASE_MS,
+        "retry delay is milliseconds, got {} ms",
+        next - pending[0].created_at
+    );
+    assert!(
+        next - pending[0].created_at < media_download::RETRY_BASE_MS + 30_000,
+        "retry delay is about 60 s, got {} ms",
+        next - pending[0].created_at
+    );
     assert_eq!(scenario.message_text(message_id), "could not fetch");
     let logs = log_text();
     assert!(
@@ -1661,11 +1776,16 @@ async fn evolution_media_fetch_failure_exhaustion_schedules_retry_then_fails_aft
         rusqlite::Connection::open(scenario.store.harness_path()).expect("opens database");
     connection
         .execute(
-            "UPDATE attachments SET created_at = created_at - 90000, download_next_attempt_at = 0
+            "UPDATE attachments
+                SET created_at = created_at - ?3, download_next_attempt_at = 0
               WHERE org_id = ?1 AND message_id = ?2",
-            rusqlite::params![scenario.org.to_string(), message_id.to_string()],
+            rusqlite::params![
+                scenario.org.to_string(),
+                message_id.to_string(),
+                media_download::RETRY_WINDOW_MS,
+            ],
         )
-        .expect("ages the pending download");
+        .expect("ages the pending download by the 24 h window");
     drop(connection);
     scenario.state.wake_media_download();
     let failed = scenario.wait_failed(message_id, "download_failed").await;
@@ -1985,7 +2105,14 @@ async fn restart_during_download_finishes_storing_the_file() {
     assert_eq!(pending[0].media_state, "pending");
     assert_eq!(pending[0].lease_kind.as_deref(), Some("download"));
 
-    scenario.restart_server().await;
+    scenario.stop_server().await;
+    let stopped = scenario.attachments(message_id);
+    assert_eq!(stopped[0].media_state, "pending");
+    assert_eq!(
+        stopped[0].lease_kind, None,
+        "graceful shutdown releases only this worker's lease"
+    );
+    scenario.start_server().await;
     release.notify_one();
     let ready = scenario.wait_ready(message_id).await;
     assert_eq!(ready.media_state, "ready");
@@ -2294,6 +2421,292 @@ async fn stored_event_messages_and_api_output_hide_whatsapp_media_fields() {
     assert_eq!(stored_text, "private caption");
     assert_eq!(scenario.attachments(message_id).len(), 1);
     assert!(scenario.attachments(message_id)[0].stored_at.is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn retry_backlog_serves_due_row_before_future_rows() {
+    let scenario = Scenario::disk("retry-backlog", 4_096).await;
+    let old_message = scenario.seed_pending_attachments("MSG-BACKLOG-OLD", "old", 100);
+    let future = scenario.store.now() + 3_600_000;
+    let connection =
+        rusqlite::Connection::open(scenario.store.harness_path()).expect("opens database");
+    connection
+        .execute(
+            "UPDATE attachments SET download_next_attempt_at = ?3
+              WHERE org_id = ?1 AND message_id = ?2",
+            rusqlite::params![scenario.org.to_string(), old_message.to_string(), future,],
+        )
+        .expect("sets the future retry backlog");
+    drop(connection);
+    scenario.fake.respond(
+        "MSG-BACKLOG-NEW",
+        201,
+        json!({"base64": PNG_BASE64, "mimetype": "image/png"}),
+    );
+    let response = scenario
+        .deliver(image_event("MSG-BACKLOG-NEW", "new due media"))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    let due_id = response_message(&response);
+    let ready = scenario.wait_ready(due_id).await;
+    assert!(ready.stored_at.is_some());
+    assert_eq!(scenario.fake.download_calls(), 1);
+    let connection =
+        rusqlite::Connection::open(scenario.store.harness_path()).expect("opens database");
+    let untouched: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM attachments
+              WHERE org_id = ?1 AND message_id = ?2
+                AND media_state = 'pending' AND download_attempts = 0",
+            rusqlite::params![scenario.org.to_string(), old_message.to_string()],
+            |row| row.get(0),
+        )
+        .expect("counts the future backlog");
+    assert_eq!(untouched, 100);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unexpired_lease_survives_startup_and_resumes_at_expiry() {
+    let mut scenario = Scenario::disk("foreign-lease", 4_096).await;
+    let message_id = scenario.seed_pending_attachments("MSG-FOREIGN-LEASE", "foreign", 1);
+    let until = scenario.store.now() + 4_000;
+    let connection =
+        rusqlite::Connection::open(scenario.store.harness_path()).expect("opens database");
+    connection
+        .execute(
+            "UPDATE attachments
+                SET lease_kind = 'download', lease_owner = 'previous-process', lease_until = ?3
+              WHERE org_id = ?1 AND message_id = ?2",
+            rusqlite::params![scenario.org.to_string(), message_id.to_string(), until,],
+        )
+        .expect("sets the foreign lease");
+    drop(connection);
+    scenario.fake.respond(
+        "MSG-FOREIGN-LEASE",
+        201,
+        json!({"base64": PNG_BASE64, "mimetype": "image/png"}),
+    );
+    scenario.restart_server().await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let waiting = scenario.attachments(message_id);
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].media_state, "pending");
+    assert_eq!(waiting[0].lease_owner.as_deref(), Some("previous-process"));
+    assert_eq!(waiting[0].lease_until, Some(until));
+    assert_eq!(scenario.fake.download_calls(), 0);
+    let ready = scenario.wait_ready(message_id).await;
+    assert!(ready.stored_at.is_some());
+    assert_eq!(scenario.fake.download_calls(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lease_expiry_wake_resumes_without_new_traffic() {
+    let scenario = Scenario::disk("lease-expiry-wake", 4_096).await;
+    let message_id = scenario.seed_pending_attachments("MSG-LEASE-EXPIRY", "lease", 1);
+    let until = scenario.store.now() + 4_000;
+    let connection =
+        rusqlite::Connection::open(scenario.store.harness_path()).expect("opens database");
+    connection
+        .execute(
+            "UPDATE attachments
+                SET lease_kind = 'download', lease_owner = 'crashed-worker', lease_until = ?3
+              WHERE org_id = ?1 AND message_id = ?2",
+            rusqlite::params![scenario.org.to_string(), message_id.to_string(), until,],
+        )
+        .expect("sets the crashed lease");
+    drop(connection);
+    scenario.fake.respond(
+        "MSG-LEASE-EXPIRY",
+        201,
+        json!({"base64": PNG_BASE64, "mimetype": "image/png"}),
+    );
+    scenario.state.wake_media_download();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let waiting = scenario.attachments(message_id);
+    assert_eq!(waiting[0].lease_owner.as_deref(), Some("crashed-worker"));
+    assert_eq!(waiting[0].media_state, "pending");
+    assert_eq!(scenario.fake.download_calls(), 0);
+    let ready = scenario.wait_ready(message_id).await;
+    assert!(ready.stored_at.is_some());
+    assert_eq!(scenario.fake.download_calls(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn device_declared_size_is_used_for_limit_and_disk_checks() {
+    let scenario = Scenario::disk("device-declared", 1_048_576).await;
+    scenario
+        .state
+        .set_available_disk_bytes(9 * 1024 * 1024 * 1024);
+    let response = scenario
+        .deliver(device_media_event(
+            "MSG-DEV-BIG",
+            "imageMessage",
+            "image/png",
+            json!({"fileLength": 1_048_577u64, "caption": "big phone"}),
+        ))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["effect"], "device", "{}", response.raw);
+    let big_id = response_message(&response);
+    let failed = scenario.wait_failed(big_id, "too_large").await;
+    assert_eq!(failed.declared_size, Some(1_048_577));
+    assert_eq!(failed.kind, "image");
+    assert_eq!(scenario.fake.download_calls(), 0);
+    assert_eq!(scenario.message_text(big_id), "big phone");
+
+    scenario.fake.respond(
+        "MSG-DEV-SMALL",
+        201,
+        json!({"base64": PNG_BASE64, "mimetype": "image/png"}),
+    );
+    let response = scenario
+        .deliver(device_media_event(
+            "MSG-DEV-SMALL",
+            "imageMessage",
+            "image/png",
+            json!({"fileLength": 1_024u64, "caption": "small phone"}),
+        ))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["effect"], "device", "{}", response.raw);
+    let small_id = response_message(&response);
+    let ready = scenario.wait_ready(small_id).await;
+    assert_eq!(ready.declared_size, Some(1_024));
+    assert_eq!(ready.kind, "image");
+    assert_eq!(ready.name, "media.png");
+    assert!(ready.stored_at.is_some());
+    assert_eq!(scenario.fake.download_calls(), 1);
+    assert_eq!(scenario.message_text(small_id), "small phone");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn device_sticker_descriptor_survives_restart_mid_download() {
+    let mut scenario = Scenario::disk("device-sticker", 4_096).await;
+    scenario.fake.respond(
+        "MSG-DEV-STICKER",
+        201,
+        json!({"base64": PNG_BASE64, "mimetype": "image/webp"}),
+    );
+    let (entered, release) = scenario.fake.hold_download("MSG-DEV-STICKER");
+    let response = scenario
+        .deliver(device_media_event(
+            "MSG-DEV-STICKER",
+            "stickerMessage",
+            "image/webp",
+            json!({"fileLength": 321u64, "contextInfo": {"isForwarded": true}}),
+        ))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["effect"], "device", "{}", response.raw);
+    let message_id = response_message(&response);
+    entered.notified().await;
+    let pending = scenario.attachments(message_id);
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].kind, "sticker");
+    assert!(pending[0].forwarded);
+    assert_eq!(pending[0].declared_size, Some(321));
+    assert_eq!(pending[0].media_state, "pending");
+    scenario.stop_server().await;
+    scenario.start_server().await;
+    release.notify_one();
+    let ready = scenario.wait_ready(message_id).await;
+    assert_eq!(ready.kind, "sticker");
+    assert!(ready.forwarded);
+    assert_eq!(ready.declared_size, Some(321));
+    assert_eq!(ready.name, "media.webp");
+    assert_eq!(
+        scenario.fake.download_calls(),
+        2,
+        "one aborted attempt and one resumed attempt"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn device_voice_descriptor_survives_restart_mid_download() {
+    let mut scenario = Scenario::disk("device-voice", 1_048_576).await;
+    scenario.fake.respond(
+        "MSG-DEV-VOICE",
+        201,
+        json!({"base64": base64_of(&audio_bytes()), "mimetype": "audio/ogg"}),
+    );
+    let (entered, release) = scenario.fake.hold_download("MSG-DEV-VOICE");
+    let response = scenario
+        .deliver(device_media_event(
+            "MSG-DEV-VOICE",
+            "audioMessage",
+            "audio/ogg",
+            json!({
+                "ptt": true,
+                "seconds": 7,
+                "fileLength": 999u64,
+                "contextInfo": {"isForwarded": true}
+            }),
+        ))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["effect"], "device", "{}", response.raw);
+    let message_id = response_message(&response);
+    entered.notified().await;
+    let pending = scenario.attachments(message_id);
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].kind, "audio");
+    assert!(pending[0].voice);
+    assert!(pending[0].forwarded);
+    assert_eq!(pending[0].duration_ms, Some(7_000));
+    assert_eq!(pending[0].declared_size, Some(999));
+    assert_eq!(pending[0].media_state, "pending");
+    scenario.stop_server().await;
+    scenario.start_server().await;
+    release.notify_one();
+    let ready = scenario.wait_ready(message_id).await;
+    assert_eq!(ready.kind, "audio");
+    assert!(ready.voice);
+    assert!(ready.forwarded);
+    assert_eq!(ready.duration_ms, Some(7_000));
+    assert_eq!(ready.declared_size, Some(999));
+    assert_eq!(ready.name, "media.ogg");
+    assert_eq!(ready.transcription_status, "pending");
+    assert_eq!(
+        scenario.fake.download_calls(),
+        2,
+        "one aborted attempt and one resumed attempt"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sixty_second_download_hold_with_concurrent_wakes_finishes_once() {
+    let scenario = Scenario::disk("hold-60", 4_096).await;
+    scenario.fake.respond(
+        "MSG-HOLD-60",
+        201,
+        json!({"base64": PNG_BASE64, "mimetype": "image/png"}),
+    );
+    let (entered, release) = scenario.fake.hold_download("MSG-HOLD-60");
+    let response = scenario
+        .deliver(image_event("MSG-HOLD-60", "held for a minute"))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    let message_id = response_message(&response);
+    entered.notified().await;
+    let wake_state = scenario.state.clone();
+    let waker = tokio::spawn(async move {
+        for _ in 0..240 {
+            wake_state.wake_media_download();
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    });
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    let pending = scenario.attachments(message_id);
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].media_state, "pending");
+    assert_eq!(pending[0].lease_kind.as_deref(), Some("download"));
+    assert_eq!(scenario.fake.download_calls(), 1);
+    release.notify_one();
+    let ready = scenario.wait_ready(message_id).await;
+    waker.abort();
+    assert!(ready.stored_at.is_some());
+    assert_eq!(scenario.fake.download_calls(), 1);
+    assert_eq!(scenario.message_text(message_id), "held for a minute");
 }
 
 struct Outbound {
@@ -2908,4 +3321,8 @@ fn media_constants_and_limits_match_the_contract() {
     assert_eq!(limit, 104_857_600);
     assert!(media_sync::SYNC_INTERVAL >= Duration::from_secs(300));
     assert!(media_sync::SWEEP_INTERVAL >= Duration::from_secs(3600));
+    assert_eq!(media_download::DOWNLOAD_LEASE_MS, 1_800_000);
+    assert_eq!(media_download::RETRY_BASE_MS, 60_000);
+    assert_eq!(media_download::RETRY_CAP_MS, 21_600_000);
+    assert_eq!(media_download::RETRY_WINDOW_MS, 86_400_000);
 }

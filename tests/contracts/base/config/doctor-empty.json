@@ -28,6 +28,11 @@
       "detail": "<data_dir>/data does not exist yet; it will be created (the folder above accepts writes)"
     },
     {
+      "name": "media disk",
+      "level": "ok",
+      "detail": "at least 10 GiB available at <data_dir>/data/blobs"
+    },
+    {
       "name": "database harness.db",
       "level": "warning",
       "detail": "data/harness.db does not exist yet; create it with `poph migrate`"

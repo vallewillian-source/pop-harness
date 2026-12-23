@@ -328,19 +328,14 @@ fn media_disk_check_with(blobs: &Path, available: Option<u64>) -> Check {
             name: "media disk".to_owned(),
             level: Level::Warning,
             detail: format!(
-                "{:.1} GiB available at {}; media files above 20 MiB wait for space",
-                bytes as f64 / (1024.0 * 1024.0 * 1024.0),
+                "below 10 GiB available at {}; media files above 20 MiB wait for space",
                 path.display()
             ),
         },
-        Some(bytes) => Check {
+        Some(_) => Check {
             name: "media disk".to_owned(),
             level: Level::Ok,
-            detail: format!(
-                "{:.1} GiB available at {}",
-                bytes as f64 / (1024.0 * 1024.0 * 1024.0),
-                path.display()
-            ),
+            detail: format!("at least 10 GiB available at {}", path.display()),
         },
         None => Check {
             name: "media disk".to_owned(),
@@ -1293,11 +1288,15 @@ mod tests {
         let low = media_disk_check_with(blobs, Some(9 * 1024 * 1024 * 1024));
         assert_eq!(low.name, "media disk");
         assert_eq!(low.level, Level::Warning);
-        assert!(low.detail.contains("9.0 GiB"), "{}", low.detail);
+        assert!(low.detail.contains("below 10 GiB"), "{}", low.detail);
         assert!(low.detail.contains("wait for space"), "{}", low.detail);
         let enough = media_disk_check_with(blobs, Some(11 * 1024 * 1024 * 1024));
         assert_eq!(enough.level, Level::Ok);
-        assert!(enough.detail.contains("11.0 GiB"), "{}", enough.detail);
+        assert!(
+            enough.detail.contains("at least 10 GiB"),
+            "{}",
+            enough.detail
+        );
         let unknown = media_disk_check_with(blobs, None);
         assert_eq!(unknown.level, Level::Ok);
         assert!(unknown.detail.contains("unknown"), "{}", unknown.detail);

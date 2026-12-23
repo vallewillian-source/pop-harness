@@ -1727,6 +1727,7 @@ pub struct PendingMediaMetadata {
     pub voice: bool,
     pub forwarded: bool,
     pub duration_ms: Option<i64>,
+    pub declared_size: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1836,6 +1837,7 @@ pub struct AttachmentRecord {
     pub lease_owner: Option<String>,
     pub lease_until: Option<i64>,
     pub created_at: i64,
+    pub declared_size: Option<u64>,
 }
 
 pub const LIMIT_ACTOR_ID: usize = 200;

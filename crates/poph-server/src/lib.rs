@@ -148,7 +148,7 @@ where
         media.abort();
     }
     if let Some(media_download) = media_download {
-        media_download.abort();
+        media_download.stop().await;
     }
     if let Some(auto_close) = auto_close {
         auto_close.abort();
