@@ -36,6 +36,7 @@ export {
     doubleTapTransform,
     dragOffset,
     fitImageSize,
+    hasMultipleTouches,
     maxTranslation,
     pinchStepTransform,
     pinchTransform,
@@ -49,6 +50,7 @@ export {
     type Point,
     type RotationResult,
     type Size,
+    type TouchCountState,
     type ViewerTransform,
     type ZoomAtInput,
 } from "./viewerMath";

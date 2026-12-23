@@ -51,6 +51,7 @@ import {
     doubleTapTransform,
     dragOffset,
     fitImageSize,
+    hasMultipleTouches,
     pinchStepTransform,
     rotationTransform,
     shouldCloseFromDrag,
@@ -485,7 +486,7 @@ function ViewerWindow({
     });
 
     const noteTapTouch = (event: GestureTouchEvent) => {
-        if (event.numberOfTouches > 1 || event.allTouches.length > 1) {
+        if (hasMultipleTouches(event)) {
             multiTouch.current = true;
         }
     };

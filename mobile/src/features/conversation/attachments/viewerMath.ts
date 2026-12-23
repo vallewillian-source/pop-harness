@@ -141,6 +141,15 @@ export function pinchTransform(input: PinchTransformInput): ViewerTransform {
     };
 }
 
+export type TouchCountState = {
+    numberOfTouches: number;
+    allTouches: readonly unknown[];
+};
+
+export function hasMultipleTouches(touches: TouchCountState): boolean {
+    return touches.numberOfTouches > 1 || touches.allTouches.length > 1;
+}
+
 export type PinchStepInput = {
     scale: number;
     translation: Point;

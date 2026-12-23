@@ -9,6 +9,7 @@ import {
     doubleTapTransform,
     dragOffset,
     fitImageSize,
+    hasMultipleTouches,
     maxTranslation,
     pinchStepTransform,
     pinchTransform,
@@ -264,6 +265,13 @@ describe("viewerMath", () => {
                 translation: { x: 10, y: 0 },
             });
         }
+    });
+
+    it("detects multi-touch taps from pointer counts and pointer lists", () => {
+        expect(hasMultipleTouches({ numberOfTouches: 1, allTouches: [{}] })).toBe(false);
+        expect(hasMultipleTouches({ numberOfTouches: 2, allTouches: [{}] })).toBe(true);
+        expect(hasMultipleTouches({ numberOfTouches: 1, allTouches: [{}, {}] })).toBe(true);
+        expect(hasMultipleTouches({ numberOfTouches: 0, allTouches: [] })).toBe(false);
     });
 
     it("toggles double tap between 1x and 2.5x at the tapped point", () => {
