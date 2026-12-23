@@ -13,6 +13,7 @@ import { IconEmoji, IconPause, IconSend } from "../../icons";
 import { controlBackground, radii, spacing, usePlane, useTheme } from "../../theme";
 import { AppText, IconButton, type AppTextTone } from "../../ui";
 import { focusRing, useFocusRing } from "../../ui/focus";
+import { PaperclipIcon } from "./AttachmentTray";
 import { EmojiSheet } from "./emoji/EmojiSheet";
 import {
     MESSAGE_BAR_RESTING_HEIGHT,
@@ -50,6 +51,10 @@ export type MessageBarProps = {
     label?: string;
     sending?: boolean;
     canSend?: boolean;
+    hasAttachments?: boolean;
+    onAttach?: () => void;
+    attachLabel?: string;
+    attachDisabled?: boolean;
     submitOnEnter?: boolean;
     stopLabel?: string;
     onStop?: () => void;
@@ -57,6 +62,7 @@ export type MessageBarProps = {
     readOnlyNotice?: string;
     testID?: string;
     inputTestID?: string;
+    attachTestID?: string;
     emojiTestID?: string;
     sendTestID?: string;
     stopTestID?: string;
@@ -89,6 +95,10 @@ export function MessageBar({
     label,
     sending = false,
     canSend = true,
+    hasAttachments = false,
+    onAttach,
+    attachLabel,
+    attachDisabled = false,
     submitOnEnter = false,
     stopLabel,
     onStop,
@@ -96,6 +106,7 @@ export function MessageBar({
     readOnlyNotice,
     testID = "message-bar",
     inputTestID,
+    attachTestID,
     emojiTestID,
     sendTestID,
     stopTestID,
@@ -114,12 +125,17 @@ export function MessageBar({
     const [emojiOpen, setEmojiOpen] = useState(false);
     const restoreAfterEmojiRef = useRef(false);
     const resolvedInputTestID = inputTestID ?? `${testID}-input`;
+    const resolvedAttachTestID = attachTestID ?? `${testID}-attach`;
     const resolvedEmojiTestID = emojiTestID ?? `${testID}-emoji`;
     const resolvedSendTestID = sendTestID ?? `${testID}-send`;
     const resolvedStopTestID = stopTestID ?? `${testID}-stop`;
     const hasText = value.trim() !== "";
-    const sendAvailable = hasText && canSend;
+    const hasContent = hasText || hasAttachments;
+    const sendAvailable = hasContent && canSend;
     const sendEnabled = sendAvailable && !sending;
+    const attachVisible = onAttach !== undefined || attachLabel !== undefined;
+    const attachBlocked = attachDisabled || onAttach === undefined;
+    const resolvedAttachLabel = attachLabel ?? translate("conversation.attachFile");
     const showStop = stopLabel !== undefined && onStop !== undefined;
     const contextVisible =
         bar.focused &&
@@ -284,6 +300,18 @@ export function MessageBar({
                     gap: spacing.xs,
                 }}
             >
+                {attachVisible ? (
+                    <IconButton
+                        testID={resolvedAttachTestID}
+                        label={resolvedAttachLabel}
+                        variant="ghost"
+                        disabled={attachBlocked}
+                        onPress={onAttach}
+                        style={{ borderRadius: radii.full }}
+                    >
+                        <PaperclipIcon size={20} />
+                    </IconButton>
+                ) : null}
                 <IconButton
                     testID={resolvedEmojiTestID}
                     label={translate("conversation.emojiButton")}

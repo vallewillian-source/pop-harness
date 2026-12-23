@@ -23,6 +23,14 @@ jest.mock("@console/api/internalChat", () => ({
 jest.mock("@console/api/structure", () => ({
     listStructure: jest.fn(),
 }));
+jest.mock("expo-document-picker", () => ({
+    getDocumentAsync: jest.fn(),
+}));
+const mockUploadInternalAttachment = jest.fn();
+jest.mock("../../messaging/attachmentUpload", () => ({
+    uploadInternalAttachment: (...args: unknown[]) => mockUploadInternalAttachment(...args),
+    uploadConversationAttachment: jest.fn(),
+}));
 jest.mock("expo-router", () => ({
     useRouter: () => ({ push: mockPush, replace: mockReplace }),
 }));
@@ -70,6 +78,7 @@ jest.mock("../../../shell", () => ({
 import "../../../ui/testMocks";
 import type { ReactElement } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import * as DocumentPicker from "expo-document-picker";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { ApiError } from "@console/api/client";
 import type { OrgEvent } from "@console/api/events";
@@ -94,6 +103,7 @@ const markReadMock = markInternalRead as jest.Mock;
 const sendMock = sendInternalMessage as jest.Mock;
 const membersMock = listOrganizationMembers as jest.Mock;
 const structureMock = listStructure as jest.Mock;
+const getDocumentAsync = DocumentPicker.getDocumentAsync as jest.Mock;
 
 const DIRECT = conversation({
     id: "conv_d",
@@ -175,6 +185,8 @@ beforeEach(() => {
         updated_at: NOW,
     });
     sendMock.mockReset();
+    getDocumentAsync.mockReset();
+    mockUploadInternalAttachment.mockReset();
     membersMock.mockReset();
     membersMock.mockResolvedValue(MEMBERS);
     structureMock.mockReset();
@@ -418,6 +430,53 @@ describe("InternalThreadScreen", () => {
         expect(screen.getByTestId("internal-composer-readonly")).toBeTruthy();
         expect(screen.queryByTestId("internal-composer-input")).toBeNull();
         expect(screen.queryByTestId("internal-send")).toBeNull();
+    });
+
+    it("picks and uploads a file to the internal conversation", async () => {
+        getDocumentAsync.mockResolvedValue({
+            canceled: false,
+            assets: [
+                {
+                    name: "note.pdf",
+                    size: 1024,
+                    mimeType: "application/pdf",
+                    uri: "content://documents/note.pdf",
+                    lastModified: 1,
+                },
+            ],
+        });
+        mockUploadInternalAttachment.mockResolvedValue(
+            message({
+                id: "int_file",
+                author_id: "user:me",
+                author_name: "Marina Souza",
+                text: "File caption",
+                created_at: NOW + 10,
+            }),
+        );
+        await build("conv_d");
+        await waitFor(() => expect(screen.getByTestId("internal-composer-input")).toBeTruthy());
+        expect(screen.getByTestId("internal-composer-attach").props.accessibilityLabel).toBe(
+            "Attach file",
+        );
+        await fireEvent.changeText(screen.getByTestId("internal-composer-input"), "File caption");
+        await fireEvent.press(screen.getByTestId("internal-composer-attach"));
+        await waitFor(() => expect(screen.getByText("note.pdf")).toBeTruthy());
+        await fireEvent.press(screen.getByTestId("internal-send"));
+        await waitFor(() => expect(mockUploadInternalAttachment).toHaveBeenCalledTimes(1));
+        expect(mockUploadInternalAttachment).toHaveBeenCalledWith(
+            expect.objectContaining({
+                orgId: "org_1",
+                conversationId: "conv_d",
+                file: expect.objectContaining({ name: "note.pdf" }),
+                clientMessageId: expect.stringMatching(/^cmsg_/),
+                caption: "File caption",
+            }),
+        );
+        await waitFor(() => expect(screen.getByTestId("internal-message-int_file")).toBeTruthy());
+        expect(sendMock).not.toHaveBeenCalled();
+        await waitFor(() => expect(screen.queryByText("note.pdf")).toBeNull());
+        expect(screen.getByTestId("internal-composer-input").props.value).toBe("");
     });
 
     it("pads the bottom with the route safe area inset", async () => {

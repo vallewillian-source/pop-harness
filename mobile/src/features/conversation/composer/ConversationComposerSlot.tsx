@@ -37,6 +37,9 @@ export function ConversationComposerSlot({ control }: ConversationComposerSlotPr
                 channel={control.channel}
                 onSend={control.send}
                 reopened={control.reopened}
+                orgId={control.orgId}
+                conversationId={control.conversationId}
+                onUploadFile={control.uploadFile}
             />
         </View>
     );

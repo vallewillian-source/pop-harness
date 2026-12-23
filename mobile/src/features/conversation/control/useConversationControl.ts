@@ -20,6 +20,8 @@ import {
 import { useDraft } from "@console/components/inbox/useDrafts";
 import { useI18n } from "../../../i18n";
 import { memberLineOwner, memberLineOwnerId, useOrgPeople } from "../../inbox";
+import type { AttachmentUploadRequest } from "../../messaging/AttachmentTray";
+import { uploadConversationAttachment } from "../../messaging/attachmentUpload";
 
 export type ConversationOwner = "human" | "ai" | "queue" | "closed";
 
@@ -69,6 +71,7 @@ export type ConversationControl = {
     reopened: boolean;
     optimistic: OptimisticMessage[];
     send: (text: string) => void;
+    uploadFile: (request: AttachmentUploadRequest) => Promise<void>;
     retry: (id: string) => void;
     reloadAfterConflict: () => void;
     canReply: boolean;
@@ -265,6 +268,38 @@ export function useConversationControl({
         [deliver, optimistic],
     );
 
+    const uploadFile = useCallback(
+        async (request: AttachmentUploadRequest): Promise<void> => {
+            setSendError(null);
+            setConflict(false);
+            setReopened(false);
+            try {
+                const sent = await uploadConversationAttachment({
+                    orgId,
+                    conversationId,
+                    file: request.file,
+                    clientMessageId: request.clientMessageId,
+                    caption: request.caption,
+                    ifMatch: versionRef.current,
+                    onProgress: request.onProgress,
+                    signal: request.signal,
+                });
+                if (!mountedRef.current) return;
+                versionRef.current = sent.conversation.version;
+                setReopened(sent.reopened === true);
+                onMessageSent(sent.message);
+                onConversationChange(sent.conversation);
+                onRefresh();
+            } catch (failure) {
+                if (mountedRef.current && isVersionConflict(failure)) {
+                    setConflict(true);
+                }
+                throw failure;
+            }
+        },
+        [conversationId, onConversationChange, onMessageSent, onRefresh, orgId],
+    );
+
     const reloadAfterConflict = useCallback((): void => {
         setConflict(false);
         setSendError(null);
@@ -380,6 +415,7 @@ export function useConversationControl({
         reopened,
         optimistic,
         send,
+        uploadFile,
         retry,
         reloadAfterConflict,
         canReply: abilities.canReply,

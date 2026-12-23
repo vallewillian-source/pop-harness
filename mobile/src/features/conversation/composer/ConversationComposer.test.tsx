@@ -1,14 +1,94 @@
 jest.mock("@console/platform", () =>
     jest.requireActual("../../../platform/testPlatform").createMockPlatformModule(),
 );
+jest.mock("expo-document-picker", () => ({
+    getDocumentAsync: jest.fn(),
+}));
 
 import "../../../ui/testMocks";
 import type { ReactElement } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react-native";
-import { I18nProvider, setLocale } from "../../../i18n";
+import { useState } from "react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
+import * as DocumentPicker from "expo-document-picker";
+import { ConversationFileError } from "@console/api/conversationFiles";
+import { DEFAULT_UI_CONFIG } from "@console/ui/config";
+import { UiConfigProvider } from "../../../core/uiConfig";
+import { I18nProvider, setLocale, translate } from "../../../i18n";
 import { darkTokens, ThemeProvider } from "../../../theme";
+import { installKeyboardMock } from "../../../ui/testMocks";
 import { flattenedStyle, positiveBorderWidths } from "../../../ui/testStyles";
+import type {
+    AttachmentUploadHandler,
+    PickedAttachment,
+} from "../../messaging/AttachmentTray";
 import { ConversationComposer, type ConversationComposerProps } from "./ConversationComposer";
+
+const getDocumentAsync = DocumentPicker.getDocumentAsync as jest.Mock;
+let mockMaxFileBytes = 104_857_600;
+
+async function uiConfigFetcher(): Promise<Response> {
+    return {
+        ok: true,
+        json: async () => ({ max_file_bytes: mockMaxFileBytes }),
+    } as Response;
+}
+
+function picked(overrides: Partial<PickedAttachment> = {}): PickedAttachment {
+    return {
+        name: "exam.pdf",
+        size: 1024,
+        mime: "application/pdf",
+        uri: "content://documents/exam.pdf",
+        ...overrides,
+    };
+}
+
+type StatefulProps = Omit<Partial<ConversationComposerProps>, "draft" | "onDraftChange" | "onSend"> & {
+    initialDraft?: string;
+    onSend?: (text: string) => void;
+    onUploadFile?: AttachmentUploadHandler;
+    maxFileBytes?: number;
+};
+
+function StatefulComposer({
+    initialDraft = "",
+    onSend = jest.fn(),
+    maxFileBytes,
+    ...overrides
+}: StatefulProps) {
+    const [draft, setDraft] = useState(initialDraft);
+    const config = {
+        ...DEFAULT_UI_CONFIG,
+        max_file_bytes: maxFileBytes ?? mockMaxFileBytes,
+    };
+    return (
+        <UiConfigProvider initialConfig={config} fetcher={uiConfigFetcher as unknown as typeof fetch}>
+            <ThemeProvider>
+                <I18nProvider>
+                    <ConversationComposer
+                        draft={draft}
+                        onDraftChange={setDraft}
+                        canReply
+                        closed={false}
+                        reopenOnSend={false}
+                        aiActive={false}
+                        actorName="B Operator"
+                        sending={false}
+                        error={null}
+                        conflict={false}
+                        onReload={jest.fn()}
+                        channel="whatsapp"
+                        onSend={onSend}
+                        reopened={false}
+                        orgId="org_1"
+                        conversationId="conv_1"
+                        {...overrides}
+                    />
+                </I18nProvider>
+            </ThemeProvider>
+        </UiConfigProvider>
+    );
+}
 
 function renderComposer(
     overrides: Partial<ConversationComposerProps> = {},
@@ -41,6 +121,8 @@ function renderComposer(
 
 beforeEach(() => {
     setLocale("en-US");
+    mockMaxFileBytes = 104_857_600;
+    getDocumentAsync.mockReset();
 });
 
 describe("ConversationComposer", () => {
@@ -261,5 +343,306 @@ describe("ConversationComposer", () => {
                 screen.getByTestId("conversation-composer-whatsapp-warning").props.style,
             ),
         ).toEqual([]);
+    });
+
+    it("adds the clip without raising the resting bar and disables it outside WhatsApp", async () => {
+        const view = await render(<StatefulComposer />);
+        const attach = screen.getByTestId("conversation-composer-attach");
+        expect(attach.props.accessibilityLabel).toBe("Attach file");
+        expect(attach.props.accessibilityState).toEqual({ disabled: false, busy: false });
+        expect(flattenedStyle(attach.props.style).width).toBe(44);
+        expect(flattenedStyle(attach.props.style).height).toBe(44);
+        expect(flattenedStyle(screen.getByTestId("conversation-composer").props.style).minHeight).toBe(
+            56,
+        );
+        await view.unmount();
+
+        await render(<StatefulComposer channel="site" />);
+        const blocked = screen.getByTestId("conversation-composer-attach");
+        expect(blocked.props.accessibilityLabel).toBe("Attachments cannot be sent yet");
+        expect(blocked.props.accessibilityState).toEqual({ disabled: true, busy: false });
+        await fireEvent.press(blocked);
+        expect(getDocumentAsync).not.toHaveBeenCalled();
+    });
+
+    it("opens the system picker and keeps the composer unchanged when cancelled", async () => {
+        getDocumentAsync.mockResolvedValue({ canceled: true, assets: null });
+        await render(<StatefulComposer initialDraft="Keep this draft" />);
+        const attach = screen.getByTestId("conversation-composer-attach");
+        await fireEvent.press(attach);
+        await waitFor(() => expect(getDocumentAsync).toHaveBeenCalledTimes(1));
+        expect(screen.getByTestId("conversation-composer-input").props.value).toBe(
+            "Keep this draft",
+        );
+        expect(screen.queryByTestId("conversation-composer-tray")).toBeNull();
+        expect(screen.queryByText("File type not accepted.")).toBeNull();
+    });
+
+    it("queues a picked file and enables send without text", async () => {
+        getDocumentAsync.mockResolvedValue({
+            canceled: false,
+            assets: [
+                {
+                    name: "exam.pdf",
+                    size: 2048,
+                    mimeType: "application/pdf",
+                    uri: "content://documents/exam.pdf",
+                    lastModified: 1,
+                },
+            ],
+        });
+        const onUploadFile = jest.fn(async () => undefined);
+        await render(<StatefulComposer onUploadFile={onUploadFile} />);
+        await fireEvent.press(screen.getByTestId("conversation-composer-attach"));
+        await waitFor(() => expect(screen.getByText("exam.pdf")).toBeTruthy());
+        expect(screen.getByTestId("conversation-composer-tray")).toBeTruthy();
+        expect(screen.getByTestId("conversation-composer-send").props.accessibilityState).toEqual({
+            disabled: false,
+            busy: false,
+        });
+        const item = screen.getByTestId(/^conversation-composer-tray-item-/);
+        expect(flattenedStyle(item.props.style).backgroundColor).toBe(darkTokens.popSurfaceCard);
+        expect(positiveBorderWidths(item.props.style)).toEqual([]);
+    });
+
+    it("rejects files by type and by size above the 100 MiB limit in the current language", async () => {
+        getDocumentAsync.mockResolvedValue({
+            canceled: false,
+            assets: [
+                {
+                    name: "run.sh",
+                    size: 10,
+                    mimeType: "text/x-shellscript",
+                    uri: "content://documents/run.sh",
+                    lastModified: 1,
+                },
+                {
+                    name: "huge.pdf",
+                    size: 104_857_601,
+                    mimeType: "application/pdf",
+                    uri: "content://documents/huge.pdf",
+                    lastModified: 1,
+                },
+            ],
+        });
+        const view = await render(<StatefulComposer />);
+        await fireEvent.press(screen.getByTestId("conversation-composer-attach"));
+        await waitFor(() => expect(screen.getByText("huge.pdf")).toBeTruthy());
+        expect(screen.getByText("File type not accepted.")).toBeTruthy();
+        expect(screen.getByText("The file is over the 100 MB limit.")).toBeTruthy();
+        expect(screen.queryByTestId(/^conversation-composer-tray-retry-/)).toBeNull();
+        expect(screen.getByTestId("conversation-composer-send").props.accessibilityState).toEqual({
+            disabled: true,
+            busy: false,
+        });
+        await view.unmount();
+
+        setLocale("pt-BR");
+        await render(<StatefulComposer />);
+        await fireEvent.press(screen.getByTestId("conversation-composer-attach"));
+        await waitFor(() => expect(screen.getByText("huge.pdf")).toBeTruthy());
+        expect(
+            screen.getByText(translate("conversation.files.tooLarge", { limit: "100 MB" })),
+        ).toBeTruthy();
+        expect(screen.getByText(translate("conversation.files.typeNotAccepted"))).toBeTruthy();
+    });
+
+    it("uses the file limit from the server configuration", async () => {
+        mockMaxFileBytes = 20_971_520;
+        getDocumentAsync.mockResolvedValue({
+            canceled: false,
+            assets: [
+                {
+                    name: "server-limit.pdf",
+                    size: 20_971_521,
+                    mimeType: "application/pdf",
+                    uri: "content://documents/server-limit.pdf",
+                    lastModified: 1,
+                },
+            ],
+        });
+        await render(<StatefulComposer maxFileBytes={20_971_520} />);
+        await fireEvent.press(screen.getByTestId("conversation-composer-attach"));
+        await waitFor(() => expect(screen.getByText("server-limit.pdf")).toBeTruthy());
+        expect(screen.getByText("The file is over the 20 MB limit.")).toBeTruthy();
+        expect(screen.getByText("Up to 10 files · 20 MB per file")).toBeTruthy();
+    });
+
+    it("sends text with the first attachment and retries with the same identifier after a network drop", async () => {
+        getDocumentAsync.mockResolvedValue({
+            canceled: false,
+            assets: [
+                {
+                    name: "exam.pdf",
+                    size: 2048,
+                    mimeType: "application/pdf",
+                    uri: "content://documents/exam.pdf",
+                    lastModified: 1,
+                },
+            ],
+        });
+        const calls: Array<{
+            clientMessageId: string;
+            caption: string;
+            name: string;
+        }> = [];
+        let attempts = 0;
+        const onUploadFile: AttachmentUploadHandler = async (request) => {
+            calls.push({
+                clientMessageId: request.clientMessageId,
+                caption: request.caption,
+                name: request.file.name,
+            });
+            attempts += 1;
+            if (attempts === 1) {
+                throw new ConversationFileError(0, "network", "offline");
+            }
+        };
+        const onSend = jest.fn();
+        await render(
+            <StatefulComposer
+                initialDraft="  Here is the exam  "
+                onSend={onSend}
+                onUploadFile={onUploadFile}
+            />,
+        );
+        await fireEvent.press(screen.getByTestId("conversation-composer-attach"));
+        await waitFor(() => expect(screen.getByText("exam.pdf")).toBeTruthy());
+        await fireEvent.press(screen.getByTestId("conversation-composer-send"));
+        await waitFor(() => expect(calls).toHaveLength(1));
+        expect(calls[0]).toMatchObject({
+            caption: "Here is the exam",
+            name: "exam.pdf",
+        });
+        expect(calls[0]?.clientMessageId).toMatch(/^cmsg_/);
+        expect(onSend).not.toHaveBeenCalled();
+        await waitFor(() =>
+            expect(screen.getByText("Could not send exam.pdf.")).toBeTruthy(),
+        );
+        expect(screen.getByTestId("conversation-composer-input").props.value).toBe(
+            "  Here is the exam  ",
+        );
+        const retry = screen.getByTestId(/^conversation-composer-tray-retry-/);
+        await fireEvent.press(retry);
+        await waitFor(() => expect(calls).toHaveLength(2));
+        expect(calls[1]?.clientMessageId).toBe(calls[0]?.clientMessageId);
+        expect(calls[1]?.caption).toBe("Here is the exam");
+        expect(onSend).not.toHaveBeenCalled();
+        await waitFor(() => expect(screen.queryByText("exam.pdf")).toBeNull());
+        expect(screen.queryByTestId("conversation-composer-tray")).toBeNull();
+        expect(screen.getByTestId("conversation-composer-input").props.value).toBe("");
+    });
+
+    it("uploads several attachments in order with the caption on the first one", async () => {
+        getDocumentAsync.mockResolvedValue({
+            canceled: false,
+            assets: [
+                {
+                    name: "first.pdf",
+                    size: 10,
+                    mimeType: "application/pdf",
+                    uri: "content://documents/first.pdf",
+                    lastModified: 1,
+                },
+                {
+                    name: "second.png",
+                    size: 20,
+                    mimeType: "image/png",
+                    uri: "content://documents/second.png",
+                    lastModified: 1,
+                },
+            ],
+        });
+        const calls: Array<{ name: string; caption: string }> = [];
+        const onUploadFile: AttachmentUploadHandler = async (request) => {
+            calls.push({ name: request.file.name, caption: request.caption });
+        };
+        await render(
+            <StatefulComposer initialDraft="Both files" onUploadFile={onUploadFile} />,
+        );
+        await fireEvent.press(screen.getByTestId("conversation-composer-attach"));
+        await waitFor(() => expect(screen.getByText("second.png")).toBeTruthy());
+        await fireEvent.press(screen.getByTestId("conversation-composer-send"));
+        await waitFor(() => expect(calls).toHaveLength(2));
+        expect(calls).toEqual([
+            { name: "first.pdf", caption: "Both files" },
+            { name: "second.png", caption: "" },
+        ]);
+        await waitFor(() => expect(screen.queryByText("first.pdf")).toBeNull());
+        expect(screen.getByTestId("conversation-composer-input").props.value).toBe("");
+    });
+
+    it("cancels an in-flight attachment upload from the tray and keeps the draft", async () => {
+        getDocumentAsync.mockResolvedValue({
+            canceled: false,
+            assets: [
+                {
+                    name: "slow.pdf",
+                    size: 10,
+                    mimeType: "application/pdf",
+                    uri: "content://documents/slow.pdf",
+                    lastModified: 1,
+                },
+            ],
+        });
+        let capturedSignal: AbortSignal | null = null;
+        const onUploadFile: AttachmentUploadHandler = (request) => {
+            capturedSignal = request.signal;
+            return new Promise((_resolve, reject) => {
+                request.signal.addEventListener("abort", () => {
+                    reject(new ConversationFileError(0, "aborted", "upload aborted"));
+                });
+            });
+        };
+        await render(
+            <StatefulComposer initialDraft="Still here" onUploadFile={onUploadFile} />,
+        );
+        await fireEvent.press(screen.getByTestId("conversation-composer-attach"));
+        await waitFor(() => expect(screen.getByText("slow.pdf")).toBeTruthy());
+        await fireEvent.press(screen.getByTestId("conversation-composer-send"));
+        await waitFor(() => expect(screen.getByTestId(/^conversation-composer-tray-percent-/)).toBeTruthy());
+        const cancel = screen.getByTestId(/^conversation-composer-tray-remove-/);
+        expect(cancel.props.accessibilityLabel).toBe("Cancel upload of slow.pdf");
+        await fireEvent.press(cancel);
+        await waitFor(() => expect(screen.queryByText("slow.pdf")).toBeNull());
+        expect((capturedSignal as AbortSignal | null)?.aborted).toBe(true);
+        expect(screen.getByTestId("conversation-composer-input").props.value).toBe("Still here");
+    });
+
+    it("keeps the draft and attachments while the keyboard is open", async () => {
+        const keyboard = installKeyboardMock();
+        try {
+            getDocumentAsync.mockResolvedValue({
+                canceled: false,
+                assets: [
+                    {
+                        name: "keyboard.pdf",
+                        size: 10,
+                        mimeType: "application/pdf",
+                        uri: "content://documents/keyboard.pdf",
+                        lastModified: 1,
+                    },
+                ],
+            });
+            await render(<StatefulComposer />);
+            const input = screen.getByTestId("conversation-composer-input");
+            await fireEvent.changeText(input, "Typing with the keyboard open");
+            await fireEvent(input, "focus");
+            await fireEvent.press(screen.getByTestId("conversation-composer-attach"));
+            await waitFor(() => expect(screen.getByText("keyboard.pdf")).toBeTruthy());
+            await act(async () => {
+                keyboard.emit("keyboardWillShow", 300);
+                keyboard.emit("keyboardDidShow", 300);
+            });
+            expect(screen.getByTestId("conversation-composer-input").props.value).toBe(
+                "Typing with the keyboard open",
+            );
+            expect(screen.getByText("keyboard.pdf")).toBeTruthy();
+            expect(
+                flattenedStyle(screen.getByTestId("conversation-composer").props.style).minHeight,
+            ).toBe(56);
+        } finally {
+            keyboard.restore();
+        }
     });
 });

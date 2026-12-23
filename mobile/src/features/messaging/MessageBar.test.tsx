@@ -428,4 +428,71 @@ describe("MessageBar", () => {
         expect(onChangeText).toHaveBeenCalledWith("hi");
         expect(screen.getByTestId("emoji-sheet")).toBeTruthy();
     });
+
+    it("adds the clip button at the resting height and sends with attachments alone", async () => {
+        const onAttach = jest.fn();
+        const onSend = jest.fn();
+        const view = await render(
+            wrap(
+                <MessageBar
+                    {...baseProps({
+                        onAttach,
+                        attachLabel: "Attach file",
+                        attachTestID: "bar-attach",
+                    })}
+                />,
+            ),
+        );
+        expect(flattenedStyle(screen.getByTestId("message-bar").props.style).minHeight).toBe(
+            MESSAGE_BAR_RESTING_HEIGHT,
+        );
+        const attach = screen.getByTestId("bar-attach");
+        expect(attach.props.accessibilityLabel).toBe("Attach file");
+        expect(attach.props.accessibilityState).toEqual({ disabled: false, busy: false });
+        expect(flattenedStyle(attach.props.style).width).toBe(44);
+        expect(flattenedStyle(attach.props.style).height).toBe(44);
+        expect(positiveBorderWidths(attach.props.style)).toEqual([]);
+        await fireEvent.press(attach);
+        expect(onAttach).toHaveBeenCalledTimes(1);
+
+        await view.rerender(
+            wrap(
+                <MessageBar
+                    {...baseProps({
+                        value: "",
+                        canSend: true,
+                        hasAttachments: true,
+                        onSend,
+                    })}
+                />,
+            ),
+        );
+        const send = screen.getByTestId("message-bar-send");
+        expect(send.props.accessibilityState).toEqual({ disabled: false, busy: false });
+        expect(flattenedStyle(send.props.style).backgroundColor).toBe("#f5a623");
+        await fireEvent.press(send);
+        expect(onSend).toHaveBeenCalledTimes(1);
+
+        await view.rerender(
+            wrap(<MessageBar {...baseProps({ value: "", hasAttachments: false })} />),
+        );
+        expect(screen.getByTestId("message-bar-send").props.accessibilityState).toEqual({
+            disabled: true,
+            busy: false,
+        });
+
+        await view.rerender(
+            wrap(
+                <MessageBar
+                    {...baseProps({
+                        attachLabel: "Attachments cannot be sent yet",
+                        attachDisabled: true,
+                    })}
+                />,
+            ),
+        );
+        const blocked = screen.getByTestId("message-bar-attach");
+        expect(blocked.props.accessibilityLabel).toBe("Attachments cannot be sent yet");
+        expect(blocked.props.accessibilityState).toEqual({ disabled: true, busy: false });
+    });
 });

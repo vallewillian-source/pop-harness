@@ -1,6 +1,15 @@
 jest.mock("@console/platform", () =>
     jest.requireActual("../../../platform/testPlatform").createMockPlatformModule(),
 );
+jest.mock("expo-document-picker", () => ({
+    getDocumentAsync: jest.fn(),
+}));
+const mockUploadConversationAttachment = jest.fn();
+jest.mock("../../messaging/attachmentUpload", () => ({
+    uploadConversationAttachment: (...args: unknown[]) =>
+        mockUploadConversationAttachment(...args),
+    uploadInternalAttachment: jest.fn(),
+}));
 jest.mock(
     "vitest",
     () => {
@@ -37,12 +46,15 @@ import "../../../markdown/testEsm";
 import "../../../ui/testMocks";
 import { useState } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
+import * as DocumentPicker from "expo-document-picker";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { clearAgentAvatarCache } from "@console/api/agentAvatars";
 import { clearAvatarCache } from "@console/api/avatars";
 import { setToken } from "@console/api/client";
+import { ConversationFileError } from "@console/api/conversationFiles";
 import type { ConversationMessage, SentMessage } from "@console/api/conversation";
 import type { InboxConversation } from "@console/api/inbox";
+import { configurePlatform, platform } from "@console/platform";
 import {
     conversationAbilities,
     type ConversationAbilities,
@@ -191,6 +203,7 @@ function Harness({
 const createObjectURL = jest.fn();
 const revokeObjectURL = jest.fn();
 let objectUrlSequence = 0;
+const mockGetDocumentAsync = DocumentPicker.getDocumentAsync as jest.Mock;
 
 function baseServer(): FakeServer {
     return new FakeServer().respond("GET", "/admin/v1/orgs/org_1/departments", {
@@ -219,6 +232,8 @@ beforeEach(() => {
     clearAvatarCache();
     clearAgentAvatarCache();
     setToken("poph_test_token");
+    mockGetDocumentAsync.mockReset();
+    mockUploadConversationAttachment.mockReset();
 });
 
 afterEach(() => {
@@ -974,5 +989,143 @@ describe("ConversationComposerSlot", () => {
         const slot = screen.getByTestId("conversation-composer-slot");
         expect(flattenedStyle(slot.props.style).paddingBottom).toBe(24);
         expect(flattenedStyle(slot.props.style).backgroundColor).toBe("#151719");
+    });
+
+    it("uploads through the control, applies the server result and keeps the draft in background", async () => {
+        const defaults = platform();
+        const listeners = new Set<() => void>();
+        configurePlatform({
+            appFocus: {
+                subscribe: (listener) => {
+                    listeners.add(listener);
+                    return () => {
+                        listeners.delete(listener);
+                    };
+                },
+                isVisible: () => true,
+            },
+        });
+        try {
+            baseServer().install();
+            mockGetDocumentAsync.mockResolvedValue({
+                canceled: false,
+                assets: [
+                    {
+                        name: "bg.pdf",
+                        size: 2048,
+                        mimeType: "application/pdf",
+                        uri: "content://documents/bg.pdf",
+                        lastModified: 1,
+                    },
+                ],
+            });
+            mockUploadConversationAttachment.mockResolvedValue(
+                sentPayload("", { assignee_id: "user:usr_b", version: 4 }),
+            );
+            const onConversationChange = jest.fn();
+            const onMessageSent = jest.fn();
+            const onRefresh = jest.fn();
+            await render(
+                <Harness
+                    initial={conversation({ version: 3 })}
+                    onConversationChange={onConversationChange}
+                    onMessageSent={onMessageSent}
+                    onRefresh={onRefresh}
+                />,
+            );
+            await waitFor(() =>
+                expect(screen.getByTestId("conversation-control-title")).toBeTruthy(),
+            );
+            await fireEvent.changeText(
+                screen.getByTestId("conversation-composer-input"),
+                "Survives background",
+            );
+            await fireEvent.press(screen.getByTestId("conversation-composer-attach"));
+            await waitFor(() => expect(screen.getByText("bg.pdf")).toBeTruthy());
+            await act(async () => {
+                for (const listener of listeners) listener();
+            });
+            expect(screen.getByTestId("conversation-composer-input").props.value).toBe(
+                "Survives background",
+            );
+            expect(screen.getByText("bg.pdf")).toBeTruthy();
+
+            await fireEvent.press(screen.getByTestId("conversation-composer-send"));
+            await waitFor(() => expect(mockUploadConversationAttachment).toHaveBeenCalledTimes(1));
+            expect(mockUploadConversationAttachment).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    orgId: "org_1",
+                    conversationId: "conv_1",
+                    file: expect.objectContaining({ name: "bg.pdf" }),
+                    clientMessageId: expect.stringMatching(/^cmsg_/),
+                    caption: "Survives background",
+                    ifMatch: 3,
+                }),
+            );
+            await waitFor(() => expect(onMessageSent).toHaveBeenCalledTimes(1));
+            expect(onConversationChange).toHaveBeenCalledWith(
+                expect.objectContaining({ version: 4, assignee_id: "user:usr_b" }),
+            );
+            expect(onRefresh).toHaveBeenCalled();
+            await waitFor(() => expect(screen.queryByText("bg.pdf")).toBeNull());
+            expect(screen.getByTestId("conversation-composer-input").props.value).toBe("");
+        } finally {
+            configurePlatform(defaults);
+        }
+    });
+
+    it("retries a failed upload with the same client message id without duplicating", async () => {
+        baseServer().install();
+        mockGetDocumentAsync.mockResolvedValue({
+            canceled: false,
+            assets: [
+                {
+                    name: "retry.pdf",
+                    size: 1024,
+                    mimeType: "application/pdf",
+                    uri: "content://documents/retry.pdf",
+                    lastModified: 1,
+                },
+            ],
+        });
+        let attempts = 0;
+        mockUploadConversationAttachment.mockImplementation(async () => {
+            attempts += 1;
+            if (attempts === 1) {
+                throw new ConversationFileError(0, "network", "offline");
+            }
+            return sentPayload("", { version: 2 });
+        });
+        const onMessageSent = jest.fn();
+        await render(
+            <Harness initial={conversation({ version: 1 })} onMessageSent={onMessageSent} />,
+        );
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-control-title")).toBeTruthy(),
+        );
+        await fireEvent.changeText(
+            screen.getByTestId("conversation-composer-input"),
+            "Retry caption",
+        );
+        await fireEvent.press(screen.getByTestId("conversation-composer-attach"));
+        await waitFor(() => expect(screen.getByText("retry.pdf")).toBeTruthy());
+        await fireEvent.press(screen.getByTestId("conversation-composer-send"));
+        await waitFor(() => expect(mockUploadConversationAttachment).toHaveBeenCalledTimes(1));
+        expect(await screen.findByText("Could not send retry.pdf.")).toBeTruthy();
+        const firstCall = mockUploadConversationAttachment.mock.calls[0]?.[0] as {
+            clientMessageId: string;
+        };
+        expect(screen.getByTestId("conversation-composer-input").props.value).toBe(
+            "Retry caption",
+        );
+        await fireEvent.press(screen.getByTestId(/^conversation-composer-tray-retry-/));
+        await waitFor(() => expect(mockUploadConversationAttachment).toHaveBeenCalledTimes(2));
+        const secondCall = mockUploadConversationAttachment.mock.calls[1]?.[0] as {
+            clientMessageId: string;
+        };
+        expect(secondCall.clientMessageId).toBe(firstCall.clientMessageId);
+        await waitFor(() => expect(onMessageSent).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(screen.queryByText("retry.pdf")).toBeNull());
+        expect(screen.getByTestId("conversation-composer-input").props.value).toBe("");
     });
 });

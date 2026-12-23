@@ -5,6 +5,31 @@ export type {
     MessageBarProps,
 } from "./MessageBar";
 export {
+    AttachmentTray,
+    PaperclipIcon,
+    attachmentReasonText,
+    pickAttachments,
+    useAttachmentQueue,
+} from "./AttachmentTray";
+export type {
+    AttachmentQueueItem,
+    AttachmentQueueReason,
+    AttachmentQueueState,
+    AttachmentQueueStatus,
+    AttachmentTrayProps,
+    AttachmentUploadHandler,
+    AttachmentUploadRequest,
+    ConversationUploadInput,
+    InternalUploadInput,
+    PickAttachmentsOptions,
+    PickedAttachment,
+    UseAttachmentQueueOptions,
+} from "./AttachmentTray";
+export {
+    uploadConversationAttachment,
+    uploadInternalAttachment,
+} from "./attachmentUpload";
+export {
     DEFAULT_MESSAGE_FIELD_WIDTH,
     MESSAGE_BAR_RESTING_HEIGHT,
     MESSAGE_FIELD_HORIZONTAL_PADDING,
