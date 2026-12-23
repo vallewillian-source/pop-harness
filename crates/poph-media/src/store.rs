@@ -1,15 +1,24 @@
 use std::fmt;
-use std::fs;
-use std::io::Write;
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+use futures::Stream;
 
 use poph_types::config::{MediaBackend, MediaConfig, MediaS3Config};
 use poph_types::metrics::{MediaMetrics, MediaOutcome, MediaStoreOperation};
 use poph_types::{OrgId, Secret};
 
 use crate::s3::{ListPage, MediaError, ObjectSummary, S3Client, map_configuration_error};
+
+const STREAM_CHUNK: usize = 64 * 1024;
+
+pub struct MediaStream {
+    pub stream: Pin<Box<dyn Stream<Item = Result<Vec<u8>, MediaError>> + Send>>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredObject {
@@ -206,6 +215,100 @@ impl MediaStore {
             MediaStoreInner::S3 { client, prefix, .. } => {
                 client
                     .get_object(&object_key(prefix, org, sha), limit)
+                    .await
+            }
+        }
+    }
+
+    pub async fn size(&self, org: OrgId, sha: &str) -> Result<u64, MediaError> {
+        let result = self.size_inner(org, sha).await;
+        self.finish(MediaStoreOperation::HeadObject, &result);
+        result
+    }
+
+    async fn size_inner(&self, org: OrgId, sha: &str) -> Result<u64, MediaError> {
+        validate_sha(sha)?;
+        match &self.inner {
+            MediaStoreInner::Disk { blob_folder, .. } => {
+                let path = local_path(blob_folder, org, sha);
+                let metadata = fs::metadata(&path).map_err(|_| MediaError::NotFound)?;
+                if !metadata.is_file() {
+                    return Err(MediaError::NotFound);
+                }
+                Ok(metadata.len())
+            }
+            MediaStoreInner::S3 { client, prefix, .. } => {
+                let info = client.head_object(&object_key(prefix, org, sha)).await?;
+                Ok(info.size)
+            }
+        }
+    }
+
+    pub async fn open_stream(
+        &self,
+        org: OrgId,
+        sha: &str,
+        range: Option<(u64, u64)>,
+    ) -> Result<MediaStream, MediaError> {
+        let result = self.open_stream_inner(org, sha, range).await;
+        self.finish(MediaStoreOperation::Get, &result);
+        result
+    }
+
+    async fn open_stream_inner(
+        &self,
+        org: OrgId,
+        sha: &str,
+        range: Option<(u64, u64)>,
+    ) -> Result<MediaStream, MediaError> {
+        validate_sha(sha)?;
+        match &self.inner {
+            MediaStoreInner::Disk { blob_folder, .. } => {
+                open_local_stream(blob_folder, org, sha, range)
+            }
+            MediaStoreInner::S3 { client, prefix, .. } => {
+                let object = client
+                    .get_object_stream(&object_key(prefix, org, sha), range)
+                    .await?;
+                Ok(MediaStream {
+                    stream: object.stream,
+                })
+            }
+        }
+    }
+
+    pub async fn put_file(
+        &self,
+        org: OrgId,
+        sha: &str,
+        mime: &str,
+        path: &Path,
+        size: u64,
+    ) -> Result<(), MediaError> {
+        let result = self.put_file_inner(org, sha, mime, path, size).await;
+        self.finish(MediaStoreOperation::Put, &result);
+        result
+    }
+
+    async fn put_file_inner(
+        &self,
+        org: OrgId,
+        sha: &str,
+        mime: &str,
+        path: &Path,
+        size: u64,
+    ) -> Result<(), MediaError> {
+        validate_sha(sha)?;
+        match &self.inner {
+            MediaStoreInner::Disk { .. } => Ok(()),
+            MediaStoreInner::S3 { client, prefix, .. } => {
+                let content_type = if mime.trim().is_empty() {
+                    "application/octet-stream"
+                } else {
+                    mime
+                };
+                client
+                    .put_object_file(&object_key(prefix, org, sha), path, size, content_type)
                     .await
             }
         }
@@ -491,6 +594,57 @@ fn validate_sha(sha: &str) -> Result<(), MediaError> {
 
 fn local_path(blob_folder: &Path, org: OrgId, sha: &str) -> PathBuf {
     blob_folder.join(org.to_string()).join(sha)
+}
+
+fn open_local_stream(
+    blob_folder: &Path,
+    org: OrgId,
+    sha: &str,
+    range: Option<(u64, u64)>,
+) -> Result<MediaStream, MediaError> {
+    let path = local_path(blob_folder, org, sha);
+    let metadata = fs::metadata(&path).map_err(|_| MediaError::NotFound)?;
+    if !metadata.is_file() {
+        return Err(MediaError::NotFound);
+    }
+    let total = metadata.len();
+    let (start, length) = match range {
+        None => (0u64, total),
+        Some((start, end)) => {
+            if total == 0 || start > end || end >= total {
+                return Err(MediaError::Protocol {
+                    code: "invalid_range",
+                });
+            }
+            (start, end - start + 1)
+        }
+    };
+    let mut file = File::open(&path).map_err(|_| MediaError::Unavailable { code: "local_open" })?;
+    if start > 0 {
+        file.seek(SeekFrom::Start(start))
+            .map_err(|_| MediaError::Unavailable { code: "local_seek" })?;
+    }
+    let stream = futures::stream::unfold((file, length), |(mut file, remaining)| async move {
+        if remaining == 0 {
+            return None;
+        }
+        let want = remaining.min(STREAM_CHUNK as u64) as usize;
+        let mut buffer = vec![0u8; want];
+        match file.read(&mut buffer) {
+            Ok(0) => None,
+            Ok(read) => {
+                buffer.truncate(read);
+                Some((Ok(buffer), (file, remaining - read as u64)))
+            }
+            Err(_) => Some((
+                Err(MediaError::Unavailable { code: "local_read" }),
+                (file, 0),
+            )),
+        }
+    });
+    Ok(MediaStream {
+        stream: Box::pin(stream),
+    })
 }
 
 fn read_local(

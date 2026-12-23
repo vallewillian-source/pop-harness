@@ -274,6 +274,51 @@ impl Scenario {
             .expect("attachment id")
     }
 
+    fn seed_file(
+        &self,
+        org: OrgId,
+        conversation: ConversationId,
+        name: &str,
+        mime: &str,
+        bytes: &[u8],
+    ) -> AttachmentId {
+        let written = blob::write(&self.blobs, org, bytes).expect("write blob");
+        let message = self
+            .store
+            .messages()
+            .write_with_attachments(
+                org,
+                NewMessage {
+                    conversation_id: conversation,
+                    direction: Direction::Inbound,
+                    role: Role::User,
+                    text: "sent a file".to_owned(),
+                    attachments_json: "[]".to_owned(),
+                    external_id: None,
+                    turn_id: None,
+                    origin: poph_store::Origin::Agent,
+                    author_name: None,
+                },
+                &[NewChannelAttachment {
+                    name: name.to_owned(),
+                    mime: mime.to_owned(),
+                    size_bytes: bytes.len() as u64,
+                    sha256: written.sha256.clone(),
+                    blob_path: format!("{org}/{}", written.sha256),
+                    extracted_text: None,
+                    extraction_status: "skipped",
+                    stored_at: None,
+                }],
+            )
+            .expect("message with attachment");
+        serde_json::from_str::<Vec<String>>(&message.attachments_json)
+            .expect("attachment ids")
+            .first()
+            .expect("attachment id")
+            .parse()
+            .expect("attachment id")
+    }
+
     async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
         self.ask_with_token(method, path, TOKEN_GLOBAL, body).await
     }
@@ -585,4 +630,201 @@ async fn attachment_of_another_organization_answers_404() {
         .to_owned();
     let (status, body) = c.ask_with_token(Method::GET, &path, &c.token_b, None).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "foreign token: {body}");
+}
+
+#[tokio::test]
+async fn messages_publish_the_media_contract_fields_and_last_message_media() {
+    let c = Scenario::new("contract-fields").await;
+    let first = c.first_attachment().await;
+    let attachment_id: AttachmentId = first["id"].as_str().expect("id").parse().expect("id");
+    let connection = rusqlite::Connection::open(c.store.harness_path()).expect("sqlite");
+    connection
+        .execute(
+            "UPDATE attachments
+                SET name = 'voice-message.ogg', mime = 'audio/ogg', media_state = 'ready',
+                    media_reason = NULL, kind = 'audio', voice = 1, forwarded = 1,
+                    dangerous = 0, duration_ms = 42000, extraction_status = 'ok',
+                    extraction_reason = NULL, extraction_truncated = 1,
+                    transcription_status = 'ok', transcription_text = 'hello there',
+                    transcription_language = 'en',
+                    transcription_model = 'whisper-large-v3-turbo',
+                    transcription_cost_micros = 1250
+              WHERE id = ?1",
+            [attachment_id.to_string()],
+        )
+        .expect("updates the attachment");
+    let route = format!(
+        "/admin/v1/orgs/{}/conversations/{}/messages",
+        c.org_a, c.conversation_a
+    );
+    let (status, body) = c
+        .ask_with_token(Method::GET, &route, &c.token_a, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let attachment = body["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .filter_map(|item| item["attachments"].as_array())
+        .flatten()
+        .find(|attachment| attachment["id"] == attachment_id.to_string())
+        .expect("attachment in the listing");
+    assert_eq!(attachment["name"], "voice-message.ogg");
+    assert_eq!(attachment["mime"], "audio/ogg");
+    assert_eq!(attachment["size_bytes"], PNG.len());
+    assert!(attachment["url"].is_string());
+    assert_eq!(attachment["media_state"], "ready");
+    assert_eq!(attachment["media_reason"], Value::Null);
+    assert_eq!(attachment["kind"], "audio");
+    assert_eq!(attachment["voice"], true);
+    assert_eq!(attachment["forwarded"], true);
+    assert_eq!(attachment["dangerous"], false);
+    assert_eq!(attachment["duration_ms"], 42000);
+    assert_eq!(attachment["extraction_status"], "ok");
+    assert_eq!(attachment["extraction_reason"], Value::Null);
+    assert_eq!(attachment["extraction_truncated"], true);
+    assert_eq!(attachment["transcription_status"], "ok");
+    assert_eq!(attachment["transcription_text"], "hello there");
+    assert_eq!(attachment["transcription_language"], "en");
+    assert_eq!(attachment["transcription_model"], "whisper-large-v3-turbo");
+    assert_eq!(attachment["transcription_cost_micros"], 1250);
+
+    let empty_conversation = c
+        .store
+        .conversations()
+        .create(
+            c.org_a,
+            NewConversation {
+                agent_id: c.agent_a,
+                integration_id: None,
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511000009999".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("conversation without attachment")
+        .id;
+    c.store
+        .messages()
+        .write(
+            c.org_a,
+            NewMessage {
+                conversation_id: empty_conversation,
+                direction: Direction::Outbound,
+                role: Role::Assistant,
+                origin: poph_store::Origin::Agent,
+                author_name: None,
+                text: "plain text message".to_owned(),
+                attachments_json: "[]".to_owned(),
+                external_id: None,
+                turn_id: None,
+            },
+        )
+        .expect("message without attachment");
+
+    let list_route = format!("/admin/v1/orgs/{}/conversations?limit=200", c.org_a);
+    let (status, list) = c
+        .ask_with_token(Method::GET, &list_route, &c.token_a, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let items = list["items"].as_array().expect("items");
+    let with_media = items
+        .iter()
+        .find(|item| item["id"] == c.conversation_a.to_string())
+        .expect("conversation with media");
+    assert_eq!(
+        with_media["last_message"]["media"],
+        json!({
+            "kind": "audio",
+            "duration_ms": 42000,
+            "name": "voice-message.ogg",
+            "transcription": "hello there",
+        })
+    );
+    let without_media = items
+        .iter()
+        .find(|item| item["id"] == empty_conversation.to_string())
+        .expect("conversation without media");
+    assert_eq!(without_media["last_message"]["media"], Value::Null);
+    assert_eq!(without_media["last_message"]["text"], "plain text message");
+}
+
+#[tokio::test]
+async fn active_types_are_never_served_as_displayable() {
+    let c = Scenario::new("safe-mime").await;
+    let cases: [(&str, &str, &[u8]); 4] = [
+        ("page.html", "text/html", b"<html><body>hello</body></html>"),
+        (
+            "drawing.svg",
+            "image/svg+xml",
+            b"<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>",
+        ),
+        ("program.exe", "application/x-msdownload", b"MZ\x90\x00fake"),
+        ("notes.txt", "text/plain", b"plain notes"),
+    ];
+    for (name, mime, bytes) in cases {
+        let id = c.seed_file(c.org_a, c.conversation_a, name, mime, bytes);
+        let route = format!(
+            "/admin/v1/orgs/{}/conversations/{}/attachments/{id}",
+            c.org_a, c.conversation_a
+        );
+        let (status, headers, body) = c.download(&route, &c.token_a).await;
+        assert_eq!(status, StatusCode::OK, "{name}");
+        assert_eq!(body, bytes, "{name}");
+        assert_eq!(
+            headers["content-type"], "application/octet-stream",
+            "{name}"
+        );
+        let disposition = headers["content-disposition"]
+            .to_str()
+            .expect("disposition");
+        assert!(
+            disposition.starts_with("attachment;"),
+            "{name}: {disposition}"
+        );
+        assert_eq!(headers["x-content-type-options"], "nosniff", "{name}");
+        assert_eq!(
+            headers["content-security-policy"], "default-src 'none'; sandbox",
+            "{name}"
+        );
+        assert_eq!(headers["accept-ranges"], "bytes", "{name}");
+    }
+
+    let audio_id = c.seed_file(
+        c.org_a,
+        c.conversation_a,
+        "voice.ogg",
+        "audio/ogg",
+        b"OggSfake-audio",
+    );
+    let audio_route = format!(
+        "/admin/v1/orgs/{}/conversations/{}/attachments/{audio_id}",
+        c.org_a, c.conversation_a
+    );
+    let (status, headers, _) = c.download(&audio_route, &c.token_a).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["content-type"], "audio/ogg");
+    let disposition = headers["content-disposition"]
+        .to_str()
+        .expect("disposition");
+    assert!(disposition.starts_with("inline;"), "{disposition}");
+
+    let pdf_id = c.seed_file(
+        c.org_a,
+        c.conversation_a,
+        "report.pdf",
+        "application/pdf",
+        b"%PDF-1.4\n%fake\n",
+    );
+    let pdf_route = format!(
+        "/admin/v1/orgs/{}/conversations/{}/attachments/{pdf_id}",
+        c.org_a, c.conversation_a
+    );
+    let (status, headers, _) = c.download(&pdf_route, &c.token_a).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["content-type"], "application/pdf");
+    let disposition = headers["content-disposition"]
+        .to_str()
+        .expect("disposition");
+    assert!(disposition.starts_with("inline;"), "{disposition}");
 }

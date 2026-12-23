@@ -604,7 +604,7 @@
             "type": "string"
           },
           "file": {
-            "description": "The file (JPEG, PNG, WebP, GIF, PDF, DOCX, XLSX, PPTX or XLS). Exactly one `file` field.",
+            "description": "The file (image, PDF, Office, OpenDocument, text, audio or video; executables, scripts, SVG and archives are refused). Exactly one `file` field.",
             "format": "binary",
             "type": "string"
           }
@@ -9099,6 +9099,17 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Range",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
           }
         ],
         "responses": {
@@ -9115,7 +9126,22 @@
                 }
               }
             },
-            "description": "Attachment content (bytes with the stored MIME and the sha256 in the `x-content-sha256` header)"
+            "description": "Attachment content (bytes with the served MIME, the sha256 in the `x-content-sha256` header; displayable types inline, others as application/octet-stream attachment)"
+          },
+          "206": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "items": {
+                    "format": "int32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Partial attachment content for one `Range` request, with `Content-Range` and `Content-Length`"
           },
           "403": {
             "content": {
@@ -9136,6 +9162,21 @@
               }
             },
             "description": "Attachment or content not found"
+          },
+          "416": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "items": {
+                    "format": "int32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Range outside the stored length or invalid (`Content-Range: bytes */<size>`)"
           }
         },
         "security": [
@@ -11913,6 +11954,17 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "Range",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
           }
         ],
         "responses": {
@@ -11929,7 +11981,22 @@
                 }
               }
             },
-            "description": "Attachment content (bytes with the stored MIME)"
+            "description": "Attachment content (bytes with the served MIME; displayable types inline, others as application/octet-stream attachment)"
+          },
+          "206": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "items": {
+                    "format": "int32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Partial attachment content for one `Range` request, with `Content-Range` and `Content-Length`"
           },
           "403": {
             "content": {
@@ -11950,6 +12017,21 @@
               }
             },
             "description": "Attachment or content not found in the org and conversation"
+          },
+          "416": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "items": {
+                    "format": "int32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Range outside the stored length or invalid (`Content-Range: bytes */<size>`)"
           }
         },
         "security": [
@@ -12191,7 +12273,7 @@
                     "type": "string"
                   },
                   "file": {
-                    "description": "The file (JPEG, PNG, WebP, GIF, PDF, DOCX, XLSX, PPTX or XLS). Exactly one `file` field.",
+                    "description": "The file (image, PDF, Office, OpenDocument, text, audio or video; executables, scripts, SVG and archives are refused). Exactly one `file` field.",
                     "format": "binary",
                     "type": "string"
                   }
@@ -16531,7 +16613,7 @@
                     "type": "string"
                   },
                   "file": {
-                    "description": "The file (JPEG, PNG, WebP, GIF, PDF, DOCX, XLSX, PPTX or XLS). Exactly one `file` field.",
+                    "description": "The file (image, PDF, Office, OpenDocument, text, audio or video; executables, scripts, SVG and archives are refused). Exactly one `file` field.",
                     "format": "binary",
                     "type": "string"
                   }

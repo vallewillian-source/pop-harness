@@ -164,11 +164,15 @@
       {
         "nome": "0042_mcp_access",
         "versao": 42
+      },
+      {
+        "nome": "0043_media_processing",
+        "versao": 43
       }
     ],
     "banco": "harness.db",
     "caminho": "data/harness.db",
-    "version_after": 42,
+    "version_after": 43,
     "version_before": 0
   },
   "ja_estava_em_dia": false,

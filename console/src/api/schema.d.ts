@@ -2630,7 +2630,7 @@ export interface components {
             client_message_id: string;
             /**
              * Format: binary
-             * @description The file (JPEG, PNG, WebP, GIF, PDF, DOCX, XLSX, PPTX or XLS). Exactly one `file` field.
+             * @description The file (image, PDF, Office, OpenDocument, text, audio or video; executables, scripts, SVG and archives are refused). Exactly one `file` field.
              */
             file: string;
         };
@@ -6455,7 +6455,9 @@ export interface operations {
     test_chat_attachment_content: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                Range?: string | null;
+            };
             path: {
                 org_id: string;
                 agent_id: string;
@@ -6467,8 +6469,17 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Attachment content (bytes with the stored MIME and the sha256 in the `x-content-sha256` header) */
+            /** @description Attachment content (bytes with the served MIME, the sha256 in the `x-content-sha256` header; displayable types inline, others as application/octet-stream attachment) */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": number[];
+                };
+            };
+            /** @description Partial attachment content for one `Range` request, with `Content-Range` and `Content-Length` */
+            206: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6492,6 +6503,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Range outside the stored length or invalid (`Content-Range: bytes *\/<size>`) */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": number[];
                 };
             };
         };
@@ -8134,7 +8154,9 @@ export interface operations {
                 exp?: string;
                 sig?: string;
             };
-            header?: never;
+            header?: {
+                Range?: string | null;
+            };
             path: {
                 org_id: string;
                 conversation_id: string;
@@ -8144,8 +8166,17 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Attachment content (bytes with the stored MIME) */
+            /** @description Attachment content (bytes with the served MIME; displayable types inline, others as application/octet-stream attachment) */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": number[];
+                };
+            };
+            /** @description Partial attachment content for one `Range` request, with `Content-Range` and `Content-Length` */
+            206: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8169,6 +8200,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Range outside the stored length or invalid (`Content-Range: bytes *\/<size>`) */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": number[];
                 };
             };
         };
@@ -8306,7 +8346,7 @@ export interface operations {
                     client_message_id: string;
                     /**
                      * Format: binary
-                     * @description The file (JPEG, PNG, WebP, GIF, PDF, DOCX, XLSX, PPTX or XLS). Exactly one `file` field.
+                     * @description The file (image, PDF, Office, OpenDocument, text, audio or video; executables, scripts, SVG and archives are refused). Exactly one `file` field.
                      */
                     file: string;
                 };
@@ -11073,7 +11113,7 @@ export interface operations {
                     client_message_id: string;
                     /**
                      * Format: binary
-                     * @description The file (JPEG, PNG, WebP, GIF, PDF, DOCX, XLSX, PPTX or XLS). Exactly one `file` field.
+                     * @description The file (image, PDF, Office, OpenDocument, text, audio or video; executables, scripts, SVG and archives are refused). Exactly one `file` field.
                      */
                     file: string;
                 };

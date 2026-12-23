@@ -507,6 +507,39 @@ async fn test_conversation_gets_sse_in_order_and_attachment_text_in_prompt() {
     assert_eq!(messages[0]["direction"], "in");
     assert_eq!(messages[0]["attachments"][0]["name"], "procedure.docx");
     assert_eq!(messages[0]["attachments"][0]["has_text"], true);
+    assert_eq!(messages[0]["attachments"][0]["media_state"], "ready");
+    assert_eq!(messages[0]["attachments"][0]["media_reason"], Value::Null);
+    assert_eq!(messages[0]["attachments"][0]["kind"], "document");
+    assert_eq!(messages[0]["attachments"][0]["voice"], false);
+    assert_eq!(messages[0]["attachments"][0]["forwarded"], false);
+    assert_eq!(messages[0]["attachments"][0]["dangerous"], false);
+    assert_eq!(messages[0]["attachments"][0]["duration_ms"], Value::Null);
+    assert_eq!(messages[0]["attachments"][0]["extraction_status"], "ok");
+    assert_eq!(
+        messages[0]["attachments"][0]["extraction_reason"],
+        Value::Null
+    );
+    assert_eq!(messages[0]["attachments"][0]["extraction_truncated"], false);
+    assert_eq!(
+        messages[0]["attachments"][0]["transcription_status"],
+        "none"
+    );
+    assert_eq!(
+        messages[0]["attachments"][0]["transcription_text"],
+        Value::Null
+    );
+    assert_eq!(
+        messages[0]["attachments"][0]["transcription_language"],
+        Value::Null
+    );
+    assert_eq!(
+        messages[0]["attachments"][0]["transcription_model"],
+        Value::Null
+    );
+    assert_eq!(
+        messages[0]["attachments"][0]["transcription_cost_micros"],
+        Value::Null
+    );
     assert_eq!(messages[1]["direction"], "out");
     assert_eq!(messages[1]["text"], RESPONSE_TEXT);
     let turns = history["turns"].as_array().expect("turnos");
@@ -847,8 +880,8 @@ async fn refused_file_returns_in_file_field_and_writes_no_message() {
     let response = c
         .send(
             &conversation,
-            Some("segue a nota"),
-            &[("nota.txt", b"hi, how are you?")],
+            Some("empty attachment"),
+            &[("empty.bin", b"")],
         )
         .await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);

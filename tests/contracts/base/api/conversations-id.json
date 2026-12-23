@@ -19,7 +19,8 @@
       "text": "Hello, how can I help?",
       "at": 1700000000000,
       "origin": "agent",
-      "author_name": "Ana"
+      "author_name": "Ana",
+      "media": null
     },
     "unread": 1,
     "last_read_message_id": null,

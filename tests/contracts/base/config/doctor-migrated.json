@@ -30,7 +30,7 @@
     {
       "name": "database harness.db",
       "level": "ok",
-      "detail": "SQLite format, schema version 42"
+      "detail": "SQLite format, schema version 43"
     },
     {
       "name": "database rag.db",
@@ -51,6 +51,11 @@
       "name": "mcp",
       "level": "ok",
       "detail": "enabled: POST /mcp is mounted and requires authentication (per-org settings apply)"
+    },
+    {
+      "name": "transcription",
+      "level": "warning",
+      "detail": "off: no [transcription] section"
     },
     {
       "name": "variable POPH_CIPHER_KEY",

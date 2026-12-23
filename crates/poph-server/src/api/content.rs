@@ -1,11 +1,16 @@
 use std::path::Path;
 
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::body::Body;
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use futures::StreamExt;
 use poph_files::FileConfig;
+use poph_media::{MediaStore, MediaStream};
+use poph_store::AttachmentRecord;
 use poph_types::OrgId;
 
 use crate::error::ApiError;
+use crate::state::ServerState;
 
 pub const HEADER_SHA: &str = "x-content-sha256";
 const LIMIT_NAME: usize = 200;
@@ -26,50 +31,278 @@ pub fn read_blob_with_limit(
 ) -> Result<Vec<u8>, ApiError> {
     poph_files::blob::read(folder_blobs, org, sha256, limit).map_err(|error| {
         tracing::warn!(org = %org, reason = %error, "file content unavailable");
-        ApiError::new(
-            StatusCode::NOT_FOUND,
-            "not_found",
-            "the content of this file is not available",
-        )
+        unavailable()
     })
 }
 
-pub fn response(bytes: Vec<u8>, mime: &str, name: &str, sha256: &str) -> Response {
-    let disposition = disposition(mime, name);
-    let size = bytes.len();
-    let mut response = (StatusCode::OK, bytes).into_response();
-    let header = response.headers_mut();
+fn unavailable() -> ApiError {
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        "not_found",
+        "the content of this file is not available",
+    )
+}
 
-    let mime = HeaderValue::from_str(mime)
-        .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
-    header.insert(header::CONTENT_TYPE, mime);
-    header.insert(header::CONTENT_DISPOSITION, disposition);
-    if let Ok(value) = HeaderValue::from_str(&size.to_string()) {
-        header.insert(header::CONTENT_LENGTH, value);
+pub fn is_displayable_mime(mime: &str) -> bool {
+    let base = mime
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    matches!(
+        base.as_str(),
+        "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "application/pdf"
+    ) || base.starts_with("audio/")
+}
+
+pub fn served_media(mime: &str, dangerous: bool) -> (&str, bool) {
+    if dangerous || !is_displayable_mime(mime) {
+        ("application/octet-stream", false)
+    } else {
+        (mime, true)
     }
-    header.insert(
+}
+
+pub fn parse_range(value: &str, size: u64) -> Option<(u64, u64)> {
+    let spec = value.trim().strip_prefix("bytes=")?.trim();
+    if spec.contains(',') || size == 0 {
+        return None;
+    }
+    let (start_text, end_text) = spec.split_once('-')?;
+    let start_text = start_text.trim();
+    let end_text = end_text.trim();
+    if start_text.is_empty() {
+        let suffix: u64 = end_text.parse().ok()?;
+        if suffix == 0 {
+            return None;
+        }
+        let start = size.saturating_sub(suffix);
+        return Some((start, size - 1));
+    }
+    let start: u64 = start_text.parse().ok()?;
+    if start >= size {
+        return None;
+    }
+    if end_text.is_empty() {
+        return Some((start, size - 1));
+    }
+    let end: u64 = end_text.parse().ok()?;
+    if start > end {
+        return None;
+    }
+    Some((start, end.min(size - 1)))
+}
+
+fn apply_file_headers(
+    response: &mut Response,
+    mime: &str,
+    dangerous: bool,
+    name: &str,
+    sha256: &str,
+) {
+    let (served, inline) = served_media(mime, dangerous);
+    let headers = response.headers_mut();
+    let mime_value = HeaderValue::from_str(served)
+        .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
+    headers.insert(header::CONTENT_TYPE, mime_value);
+    headers.insert(header::CONTENT_DISPOSITION, disposition(inline, name));
+    headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
-    header.insert(
+    headers.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static("default-src 'none'; sandbox"),
     );
-    header.insert(
+    headers.insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("private, max-age=0"),
     );
     if let Ok(value) = HeaderValue::from_str(&format!("\"{sha256}\"")) {
-        header.insert(header::ETAG, value);
+        headers.insert(header::ETAG, value);
     }
     if let Ok(value) = HeaderValue::from_str(sha256) {
-        header.insert(HEADER_SHA, value);
+        headers.insert(HEADER_SHA, value);
+    }
+}
+
+pub fn response(bytes: Vec<u8>, mime: &str, name: &str, sha256: &str) -> Response {
+    let size = bytes.len();
+    let mut response = (StatusCode::OK, bytes).into_response();
+    apply_file_headers(&mut response, mime, false, name, sha256);
+    if let Ok(value) = HeaderValue::from_str(&size.to_string()) {
+        response.headers_mut().insert(header::CONTENT_LENGTH, value);
     }
     response
 }
 
-fn disposition(mime: &str, name: &str) -> HeaderValue {
-    let inline = mime.starts_with("image/") || mime == "application/pdf";
+fn stream_content_headers(
+    headers: &mut HeaderMap,
+    length: u64,
+    range: Option<(u64, u64)>,
+    total_size: u64,
+    sha256: &str,
+) {
+    headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    if let Ok(value) = HeaderValue::from_str(&length.to_string()) {
+        headers.insert(header::CONTENT_LENGTH, value);
+    }
+    if let Some((start, end)) = range
+        && let Ok(value) = HeaderValue::from_str(&format!("bytes {start}-{end}/{total_size}"))
+    {
+        headers.insert(header::CONTENT_RANGE, value);
+    }
+    if let Ok(value) = HeaderValue::from_str(&format!("\"{sha256}\"")) {
+        headers.insert(header::ETAG, value);
+    }
+    if let Ok(value) = HeaderValue::from_str(sha256) {
+        headers.insert(HEADER_SHA, value);
+    }
+}
+
+pub fn stream_response(
+    stream: MediaStream,
+    mime: &str,
+    dangerous: bool,
+    name: &str,
+    sha256: &str,
+    range: Option<(u64, u64)>,
+    total_size: u64,
+) -> Response {
+    let length = match range {
+        Some((start, end)) => end - start + 1,
+        None => total_size,
+    };
+    let body = Body::from_stream(
+        stream
+            .stream
+            .map(|item| item.map_err(std::io::Error::other)),
+    );
+    let mut response = Response::new(body);
+    *response.status_mut() = if range.is_some() {
+        StatusCode::PARTIAL_CONTENT
+    } else {
+        StatusCode::OK
+    };
+    stream_content_headers(response.headers_mut(), length, range, total_size, sha256);
+    apply_file_headers(&mut response, mime, dangerous, name, sha256);
+    response
+}
+
+pub fn range_not_satisfiable(total_size: u64, sha256: &str) -> Response {
+    let mut response = Response::new(Body::empty());
+    *response.status_mut() = StatusCode::RANGE_NOT_SATISFIABLE;
+    {
+        let headers = response.headers_mut();
+        headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+        if let Ok(value) = HeaderValue::from_str(&format!("bytes */{total_size}")) {
+            headers.insert(header::CONTENT_RANGE, value);
+        }
+        headers.insert(header::CONTENT_LENGTH, HeaderValue::from_static("0"));
+        headers.insert(
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        );
+        headers.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static("default-src 'none'; sandbox"),
+        );
+        headers.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, max-age=0"),
+        );
+    }
+    stream_content_headers(response.headers_mut(), 0, None, total_size, sha256);
+    response
+}
+
+pub struct ServedAttachment {
+    pub response: Response,
+    pub size_bytes: u64,
+    pub partial: bool,
+}
+
+async fn usable_size(store: &MediaStore, org: OrgId, sha: &str, limit: u64) -> Option<u64> {
+    match store.size(org, sha).await {
+        Ok(size) if size <= limit => Some(size),
+        _ => None,
+    }
+}
+
+pub async fn serve_attachment(
+    state: &ServerState,
+    org: OrgId,
+    attachment: &AttachmentRecord,
+    range_header: Option<&str>,
+) -> Result<ServedAttachment, ApiError> {
+    let limit = state.media_limit();
+    let store = state.media();
+    let local = MediaStore::disk(state.config.blobs());
+    let (primary, secondary) = if attachment.stored_at.is_some() {
+        (store, local)
+    } else {
+        (local, store)
+    };
+    let (source, total_size) = match usable_size(&primary, org, &attachment.sha256, limit).await {
+        Some(size) => (primary, size),
+        None => match usable_size(&secondary, org, &attachment.sha256, limit).await {
+            Some(size) => (secondary, size),
+            None => {
+                tracing::warn!(
+                    target: "poph_server::files",
+                    org = %org,
+                    attachment = %attachment.id,
+                    outcome = "unavailable",
+                    "attachment content is unavailable in the media store and in the local copy"
+                );
+                return Err(unavailable());
+            }
+        },
+    };
+    let range = match range_header {
+        None => None,
+        Some(value) => match parse_range(value, total_size) {
+            Some(range) => Some(range),
+            None => {
+                return Ok(ServedAttachment {
+                    response: range_not_satisfiable(total_size, &attachment.sha256),
+                    size_bytes: total_size,
+                    partial: false,
+                });
+            }
+        },
+    };
+    let stream = match source.open_stream(org, &attachment.sha256, range).await {
+        Ok(stream) => stream,
+        Err(error) => {
+            tracing::warn!(
+                target: "poph_server::files",
+                org = %org,
+                attachment = %attachment.id,
+                outcome = "unavailable",
+                error = %error,
+                "attachment content could not be opened"
+            );
+            return Err(unavailable());
+        }
+    };
+    Ok(ServedAttachment {
+        response: stream_response(
+            stream,
+            &attachment.mime,
+            attachment.dangerous,
+            &attachment.name,
+            &attachment.sha256,
+            range,
+            total_size,
+        ),
+        size_bytes: total_size,
+        partial: range.is_some(),
+    })
+}
+
+fn disposition(inline: bool, name: &str) -> HeaderValue {
     let disposition_type = if inline { "inline" } else { "attachment" };
     let (ascii, utf8) = header_name(name);
     HeaderValue::from_str(&format!(
@@ -159,19 +392,73 @@ mod tests {
     }
 
     #[test]
-    fn image_and_pdf_open_in_place_rest_downloads() {
+    fn image_pdf_and_audio_open_in_place_rest_downloads() {
         for (mime, expected) in [
             ("image/png", "inline"),
             ("application/pdf", "inline"),
+            ("audio/ogg", "inline"),
             (
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 "attachment",
             ),
             ("application/octet-stream", "attachment"),
         ] {
-            let value = disposition(mime, "file");
+            let value = disposition(
+                mime.starts_with("image/")
+                    || mime == "application/pdf"
+                    || mime.starts_with("audio/"),
+                "file",
+            );
             let text = value.to_str().unwrap();
             assert!(text.starts_with(expected), "{mime}: {text}");
         }
+    }
+
+    #[test]
+    fn active_types_are_never_displayable() {
+        for (mime, dangerous) in [
+            ("text/html", false),
+            ("image/svg+xml", false),
+            ("application/x-msdownload", false),
+            ("application/octet-stream", false),
+            (
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                false,
+            ),
+            ("image/png", true),
+        ] {
+            let (served, inline) = served_media(mime, dangerous);
+            assert_eq!(served, "application/octet-stream", "{mime}");
+            assert!(!inline, "{mime}");
+        }
+        for mime in [
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+            "image/gif",
+            "application/pdf",
+            "audio/mpeg",
+            "audio/ogg",
+        ] {
+            let (served, inline) = served_media(mime, false);
+            assert_eq!(served, mime);
+            assert!(inline, "{mime}");
+        }
+    }
+
+    #[test]
+    fn range_parsing_covers_partial_open_suffix_and_invalid() {
+        assert_eq!(parse_range("bytes=0-0", 10), Some((0, 0)));
+        assert_eq!(parse_range("bytes=2-5", 10), Some((2, 5)));
+        assert_eq!(parse_range("bytes=2-", 10), Some((2, 9)));
+        assert_eq!(parse_range("bytes=-3", 10), Some((7, 9)));
+        assert_eq!(parse_range("bytes=-20", 10), Some((0, 9)));
+        assert_eq!(parse_range("bytes=5-50", 10), Some((5, 9)));
+        assert_eq!(parse_range("bytes=10-", 10), None);
+        assert_eq!(parse_range("bytes=5-2", 10), None);
+        assert_eq!(parse_range("bytes=0-1,3-4", 10), None);
+        assert_eq!(parse_range("items=0-1", 10), None);
+        assert_eq!(parse_range("bytes=-0", 10), None);
+        assert_eq!(parse_range("bytes=0-0", 0), None);
     }
 }

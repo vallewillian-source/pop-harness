@@ -17,6 +17,6 @@
     "pop_auth": false,
     "pop_flow": false,
     "default_locale": "",
-    "max_file_bytes": 20971520
+    "max_file_bytes": 104857600
   }
 }

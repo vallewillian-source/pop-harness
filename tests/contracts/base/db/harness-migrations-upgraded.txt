@@ -39,3 +39,4 @@
 40|0040_agent_avatars
 41|0041_integration_owner
 42|0042_mcp_access
+43|0043_media_processing

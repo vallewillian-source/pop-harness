@@ -248,7 +248,8 @@ async fn security_headers_accompany_page() {
     assert_eq!(
         csp,
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
-         img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; \
+         img-src 'self' data: blob: https:; media-src 'self' blob:; \
+         font-src 'self' data:; connect-src 'self'; \
          worker-src 'self'; manifest-src 'self'; \
          frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
         "CSP changed outside the expected policy"

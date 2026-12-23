@@ -314,7 +314,11 @@ async fn attachment_inline_cap_and_over_cap_metadata() {
     )
     .await;
     let contents = &result(&body)["contents"][0];
-    assert_eq!(contents["text"].as_str(), Some("small-attachment-bytes"));
+    assert_eq!(
+        contents["blob"].as_str(),
+        Some(STANDARD.encode(b"small-attachment-bytes").as_str())
+    );
+    assert_eq!(contents["mimeType"], "application/octet-stream");
 
     let big_bytes = vec![b'x'; 1024 * 1024 + 1];
     let big = write_message(
@@ -606,8 +610,12 @@ async fn contact_avatar_and_test_chat_attachment_read() {
         json!({ "uri": uri }),
     )
     .await;
-    let text = first_text(&body);
-    assert!(text.contains("test-chat-sentinel-bytes"), "{text}");
+    let contents = &result(&body)["contents"][0];
+    assert_eq!(
+        contents["blob"].as_str(),
+        Some(STANDARD.encode(b"test-chat-sentinel-bytes").as_str())
+    );
+    assert_eq!(contents["mimeType"], "application/octet-stream");
 }
 
 #[tokio::test]

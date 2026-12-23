@@ -28,6 +28,7 @@ retries = 2
 simultaneous = 32
 temperature = 0.0
 max_output_tokens = 4096
+vision = "auto"
 
 [jev]
 active = false
@@ -98,7 +99,7 @@ per_integration_per_minute = 20
 per_integration_per_day = 500
 
 [media]
-max_file_bytes = 20971520
+max_file_bytes = 104857600
 backend = "disk"
 
 [auto_close]

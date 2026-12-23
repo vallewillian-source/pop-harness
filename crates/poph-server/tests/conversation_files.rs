@@ -1,16 +1,21 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::Uri;
+use axum::response::{IntoResponse, Response};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use futures::StreamExt as _;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_server::ServerState;
-use poph_store::{NewAgent, NewConversation, NewDepartment, NewOrg, Store};
+use poph_store::{IntegrationOwner, NewAgent, NewConversation, NewDepartment, NewOrg, Store};
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig, MediaBackend, MediaS3Config};
 use poph_types::{
     AgentId, AttachmentId, ConversationId, DepartmentId, HarnessConfig, IntegrationId, OrgId,
@@ -422,6 +427,15 @@ impl Env {
         self.config.blobs()
     }
 
+    fn leftover_uploads(&self) -> Vec<String> {
+        fs::read_dir(&self.config.data.directory)
+            .expect("data directory")
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with(".upload-"))
+            .collect()
+    }
+
     fn sql<T: rusqlite::types::FromSql>(&self, sql: &str, params: impl rusqlite::Params) -> T {
         let connection = rusqlite::Connection::open(self.store.harness_path()).expect("sqlite");
         connection
@@ -646,9 +660,30 @@ async fn upload(
 }
 
 async fn download(server: &Server, path: &str, token: &str) -> (StatusCode, HeaderMap, Vec<u8>) {
+    download_request(server, path, token, None).await
+}
+
+async fn download_with_range(
+    server: &Server,
+    path: &str,
+    token: &str,
+    range: &str,
+) -> (StatusCode, HeaderMap, Vec<u8>) {
+    download_request(server, path, token, Some(range)).await
+}
+
+async fn download_request(
+    server: &Server,
+    path: &str,
+    token: &str,
+    range: Option<&str>,
+) -> (StatusCode, HeaderMap, Vec<u8>) {
     let mut request = server.client.get(server.path(path));
     if !token.is_empty() {
         request = request.bearer_auth(token);
+    }
+    if let Some(range) = range {
+        request = request.header("range", range);
     }
     let response = request.send().await.expect("HTTP request");
     let status = response.status();
@@ -1015,9 +1050,8 @@ async fn unaccepted_types_answer_415() {
     let server = Server::start(env.state()).await;
     let alice = env.alice();
     let path = env.conversations_path(env.whatsapp, env.org);
-    let cases: [(&str, &str, &[u8]); 5] = [
+    let cases: [(&str, &str, &[u8]); 4] = [
         ("program.exe", "application/octet-stream", PNG),
-        ("page.html", "text/html", b"<html><body>hello</body></html>"),
         (
             "drawing.svg",
             "image/svg+xml",
@@ -1059,6 +1093,11 @@ async fn unaccepted_types_answer_415() {
     assert_eq!(env.messages(env.whatsapp), 0);
     assert_eq!(env.outbox(env.whatsapp), 0);
     assert_eq!(env.attachments(env.org), 0);
+    assert!(
+        env.leftover_uploads().is_empty(),
+        "refused uploads leave no temporary file: {:?}",
+        env.leftover_uploads()
+    );
 }
 
 #[tokio::test]
@@ -2085,4 +2124,633 @@ async fn limit_plus_one_is_refused_with_a_lying_request_content_length() {
     assert_eq!(env.messages(env.whatsapp), 0);
     assert_eq!(env.outbox(env.whatsapp), 0);
     assert_eq!(env.attachments(env.org), 0);
+}
+
+#[derive(Clone)]
+struct FakeS3 {
+    bucket: String,
+    objects: Arc<Mutex<HashMap<String, Vec<u8>>>>,
+}
+
+impl FakeS3 {
+    fn stored(&self) -> usize {
+        self.objects.lock().expect("fake s3 lock").len()
+    }
+}
+
+fn parse_s3_range(value: &str, len: u64) -> Option<(u64, u64)> {
+    let spec = value.strip_prefix("bytes=")?;
+    let (start, end) = spec.split_once('-')?;
+    let start: u64 = start.parse().ok()?;
+    let last = len.checked_sub(1)?;
+    let end: u64 = if end.is_empty() {
+        last
+    } else {
+        end.parse::<u64>().ok()?.min(last)
+    };
+    if start > end || start >= len {
+        return None;
+    }
+    Some((start, end))
+}
+
+async fn fake_s3_handler(
+    State(fake): State<FakeS3>,
+    method: axum::http::Method,
+    uri: Uri,
+    headers: axum::http::HeaderMap,
+    body: Bytes,
+) -> Response {
+    let path = uri.path().trim_start_matches('/');
+    let prefix = format!("{}/", fake.bucket);
+    let key = path.strip_prefix(&prefix).unwrap_or("");
+    match method {
+        axum::http::Method::HEAD => {
+            if key.is_empty() {
+                return axum::http::StatusCode::OK.into_response();
+            }
+            let objects = fake.objects.lock().expect("fake s3 lock");
+            let Some(bytes) = objects.get(key) else {
+                return axum::http::StatusCode::NOT_FOUND.into_response();
+            };
+            let mut response = axum::http::StatusCode::OK.into_response();
+            if let Ok(value) = axum::http::HeaderValue::from_str(&bytes.len().to_string()) {
+                response
+                    .headers_mut()
+                    .insert(axum::http::header::CONTENT_LENGTH, value);
+            }
+            response
+        }
+        axum::http::Method::PUT => {
+            if key.is_empty() {
+                return axum::http::StatusCode::BAD_REQUEST.into_response();
+            }
+            fake.objects
+                .lock()
+                .expect("fake s3 lock")
+                .insert(key.to_owned(), body.to_vec());
+            axum::http::StatusCode::OK.into_response()
+        }
+        axum::http::Method::GET => {
+            if key.is_empty() {
+                return axum::http::StatusCode::OK.into_response();
+            }
+            let objects = fake.objects.lock().expect("fake s3 lock");
+            let Some(bytes) = objects.get(key) else {
+                return axum::http::StatusCode::NOT_FOUND.into_response();
+            };
+            if let Some(range) = headers
+                .get(axum::http::header::RANGE)
+                .and_then(|value| value.to_str().ok())
+            {
+                let Some((start, end)) = parse_s3_range(range, bytes.len() as u64) else {
+                    let mut response =
+                        axum::http::StatusCode::RANGE_NOT_SATISFIABLE.into_response();
+                    if let Ok(value) =
+                        axum::http::HeaderValue::from_str(&format!("bytes */{}", bytes.len()))
+                    {
+                        response
+                            .headers_mut()
+                            .insert(axum::http::header::CONTENT_RANGE, value);
+                    }
+                    return response;
+                };
+                let slice = bytes[start as usize..=end as usize].to_vec();
+                let mut response = (axum::http::StatusCode::PARTIAL_CONTENT, slice).into_response();
+                if let Ok(value) = axum::http::HeaderValue::from_str(&format!(
+                    "bytes {start}-{end}/{}",
+                    bytes.len()
+                )) {
+                    response
+                        .headers_mut()
+                        .insert(axum::http::header::CONTENT_RANGE, value);
+                }
+                if let Ok(value) = axum::http::HeaderValue::from_str(&(end - start + 1).to_string())
+                {
+                    response
+                        .headers_mut()
+                        .insert(axum::http::header::CONTENT_LENGTH, value);
+                }
+                return response;
+            }
+            let length = bytes.len();
+            let mut response = (axum::http::StatusCode::OK, bytes.clone()).into_response();
+            if let Ok(value) = axum::http::HeaderValue::from_str(&length.to_string()) {
+                response
+                    .headers_mut()
+                    .insert(axum::http::header::CONTENT_LENGTH, value);
+            }
+            response
+        }
+        _ => axum::http::StatusCode::METHOD_NOT_ALLOWED.into_response(),
+    }
+}
+
+async fn start_fake_s3(bucket: &str) -> (String, FakeS3) {
+    let fake = FakeS3 {
+        bucket: bucket.to_owned(),
+        objects: Arc::new(Mutex::new(HashMap::new())),
+    };
+    let app = axum::Router::new()
+        .fallback(fake_s3_handler)
+        .with_state(fake.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("fake s3 port");
+    let address = listener.local_addr().expect("fake s3 address");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    (format!("http://{address}"), fake)
+}
+
+fn ogg_opus() -> Vec<u8> {
+    let mut bytes = b"OggS".to_vec();
+    bytes.extend_from_slice(&[0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+    bytes.extend_from_slice(&[0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00]);
+    bytes.extend_from_slice(b"OpusHead");
+    bytes.extend_from_slice(&[0x01, 0x02, 0x38, 0x01, 0x80, 0xbb, 0x00, 0x00]);
+    bytes
+}
+
+fn peak_rss_bytes() -> Option<u64> {
+    let status = fs::read_to_string("/proc/self/status").ok()?;
+    for line in status.lines() {
+        if let Some(value) = line.strip_prefix("VmHWM:") {
+            let kb: u64 = value.split_whitespace().next()?.parse().ok()?;
+            return Some(kb * 1024);
+        }
+    }
+    None
+}
+
+#[tokio::test]
+async fn html_upload_is_accepted_and_served_as_octet_stream_attachment() {
+    let env = Env::new("html-safe");
+    let server = Server::start(env.state()).await;
+    let alice = env.alice();
+    let path = env.conversations_path(env.whatsapp, env.org);
+    let html = b"<html><body>hello</body></html>";
+    let (status, body) = upload(&server, &path, &alice, "html-key", None, "page.html", html).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let attachment = attachment_id_of(&body);
+    assert_eq!(body["message"]["attachments"][0]["mime"], "text/html");
+    let (status, headers, bytes) = download(
+        &server,
+        &env.attachment_path(env.org, env.whatsapp, attachment),
+        &alice,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, html);
+    assert_eq!(headers["content-type"], "application/octet-stream");
+    let disposition = headers["content-disposition"]
+        .to_str()
+        .expect("disposition");
+    assert!(disposition.starts_with("attachment;"), "{disposition}");
+    assert_eq!(headers["x-content-type-options"], "nosniff");
+    assert_eq!(
+        headers["content-security-policy"],
+        "default-src 'none'; sandbox"
+    );
+    assert_eq!(headers["accept-ranges"], "bytes");
+}
+
+#[tokio::test]
+async fn audio_upload_is_accepted_and_served_inline() {
+    let env = Env::new("audio-upload");
+    let server = Server::start(env.state()).await;
+    let alice = env.alice();
+    let path = env.conversations_path(env.whatsapp, env.org);
+    let audio = ogg_opus();
+    let (status, body) = upload(
+        &server,
+        &path,
+        &alice,
+        "audio-key",
+        None,
+        "voice-message.ogg",
+        &audio,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let attachment = attachment_id_of(&body);
+    assert_eq!(body["message"]["attachments"][0]["mime"], "audio/ogg");
+    let (status, headers, bytes) = download(
+        &server,
+        &env.attachment_path(env.org, env.whatsapp, attachment),
+        &alice,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, audio);
+    assert_eq!(headers["content-type"], "audio/ogg");
+    let disposition = headers["content-disposition"]
+        .to_str()
+        .expect("disposition");
+    assert!(disposition.starts_with("inline;"), "{disposition}");
+}
+
+#[tokio::test]
+async fn attachment_range_serves_local_bytes_and_rejects_invalid_ranges() {
+    let env = Env::new("range-local");
+    let server = Server::start(env.state()).await;
+    let alice = env.alice();
+    let path = env.conversations_path(env.whatsapp, env.org);
+    let file = png_of_len(1024);
+    let (status, body) = upload(
+        &server,
+        &path,
+        &alice,
+        "range-local-key",
+        None,
+        "photo.png",
+        &file,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let attachment = attachment_id_of(&body);
+    let route = env.attachment_path(env.org, env.whatsapp, attachment);
+
+    let (status, headers, bytes) = download(&server, &route, &alice).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, file);
+    assert_eq!(headers["accept-ranges"], "bytes");
+    assert_eq!(headers["content-length"], file.len().to_string());
+    assert_eq!(headers["content-type"], "image/png");
+
+    let (status, headers, bytes) = download_with_range(&server, &route, &alice, "bytes=0-0").await;
+    assert_eq!(status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(bytes, vec![file[0]]);
+    assert_eq!(
+        headers["content-range"],
+        format!("bytes 0-0/{}", file.len())
+    );
+    assert_eq!(headers["content-length"], "1");
+    assert_eq!(headers["accept-ranges"], "bytes");
+    assert_eq!(headers["content-type"], "image/png");
+
+    let (status, headers, bytes) =
+        download_with_range(&server, &route, &alice, "bytes=100-199").await;
+    assert_eq!(status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(bytes, file[100..=199].to_vec());
+    assert_eq!(
+        headers["content-range"],
+        format!("bytes 100-199/{}", file.len())
+    );
+    assert_eq!(headers["content-length"], "100");
+
+    let (status, headers, bytes) =
+        download_with_range(&server, &route, &alice, "bytes=1000-").await;
+    assert_eq!(status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(bytes, file[1000..].to_vec());
+    assert_eq!(
+        headers["content-range"],
+        format!("bytes 1000-1023/{}", file.len())
+    );
+
+    let (status, headers, bytes) = download_with_range(&server, &route, &alice, "bytes=-16").await;
+    assert_eq!(status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(bytes, file[1008..].to_vec());
+    assert_eq!(
+        headers["content-range"],
+        format!("bytes 1008-1023/{}", file.len())
+    );
+
+    let (status, headers, bytes) =
+        download_with_range(&server, &route, &alice, "bytes=0-99999").await;
+    assert_eq!(status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(bytes, file);
+    assert_eq!(
+        headers["content-range"],
+        format!("bytes 0-1023/{}", file.len())
+    );
+
+    for invalid in ["bytes=1024-", "bytes=10-5", "bytes=abc", "bytes=0-1,4-5"] {
+        let (status, headers, bytes) = download_with_range(&server, &route, &alice, invalid).await;
+        assert_eq!(status, StatusCode::RANGE_NOT_SATISFIABLE, "{invalid}");
+        assert_eq!(
+            headers["content-range"],
+            format!("bytes */{}", file.len()),
+            "{invalid}"
+        );
+        assert!(bytes.is_empty(), "{invalid}");
+    }
+}
+
+#[tokio::test]
+async fn range_reads_keep_org_and_personal_line_access_checks() {
+    let env = Env::new("range-access");
+    let server = Server::start(env.state()).await;
+    let alice = env.alice();
+    let bob = env.bob();
+    let bia = env.bia();
+    let file = png_of_len(64);
+    let company_path = env.conversations_path(env.whatsapp, env.org);
+    let (status, body) = upload(
+        &server,
+        &company_path,
+        &alice,
+        "range-company",
+        None,
+        "photo.png",
+        &file,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let company_attachment = attachment_id_of(&body);
+    let company_route = env.attachment_path(env.org, env.whatsapp, company_attachment);
+
+    let (status, headers, bytes) =
+        download_with_range(&server, &company_route, &bob, "bytes=0-0").await;
+    assert_eq!(status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(bytes, vec![file[0]]);
+    assert_eq!(
+        headers["content-range"],
+        format!("bytes 0-0/{}", file.len())
+    );
+
+    let (status, headers, bytes) =
+        download_with_range(&server, &company_route, &bia, "bytes=0-0").await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(headers.get("content-range").is_none());
+    let json = parse_body(&String::from_utf8_lossy(&bytes));
+    assert_eq!(code(&json), "forbidden");
+
+    let integration = env
+        .store
+        .create_org_integration(
+            env.org,
+            IntegrationOwner::Member("user:alice".to_owned()),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({}),
+            None,
+        )
+        .expect("member line integration");
+    let personal_agent = integration.agent_id;
+    let personal_integration: IntegrationId = integration.id.parse().expect("integration id");
+    env.store
+        .set_integration_connection_state(env.org, personal_integration, "connected")
+        .expect("connects the member line");
+    let personal = create_conversation(
+        &env.store,
+        env.org,
+        personal_agent,
+        Some(personal_integration),
+        "whatsapp",
+        Some("5511000000777"),
+        None,
+    );
+    let personal_path = env.conversations_path(personal, env.org);
+    let (status, body) = upload(
+        &server,
+        &personal_path,
+        &alice,
+        "range-personal",
+        None,
+        "photo.png",
+        &file,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let personal_attachment = attachment_id_of(&body);
+    let personal_route = env.attachment_path(env.org, personal, personal_attachment);
+
+    let (status, headers, bytes) =
+        download_with_range(&server, &personal_route, &alice, "bytes=0-0").await;
+    assert_eq!(status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(bytes, vec![file[0]]);
+    assert_eq!(
+        headers["content-range"],
+        format!("bytes 0-0/{}", file.len())
+    );
+
+    for range in ["bytes=0-0", "bytes=99999-"] {
+        let (status, headers, bytes) =
+            download_with_range(&server, &personal_route, &bob, range).await;
+        assert_eq!(
+            status,
+            StatusCode::NOT_FOUND,
+            "{range}: {}",
+            String::from_utf8_lossy(&bytes)
+        );
+        let json = parse_body(&String::from_utf8_lossy(&bytes));
+        assert_eq!(code(&json), "not_found", "{range}");
+        assert!(headers.get("content-range").is_none(), "{range}");
+    }
+
+    let (status, headers, _) =
+        download_with_range(&server, &personal_route, &bia, "bytes=0-0").await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(headers.get("content-range").is_none());
+}
+
+#[tokio::test]
+async fn s3_range_reads_stream_from_the_media_store() {
+    if !child_runs(
+        "s3_range_reads_stream_from_the_media_store",
+        &[
+            ("POPH_ARQ09_S3_ACCESS", "fake-s3-access"),
+            ("POPH_ARQ09_S3_SECRET", "fake-s3-secret"),
+        ],
+    ) {
+        return;
+    }
+    let (endpoint, fake) = start_fake_s3("pop-harness-media-test").await;
+    let env = Env::with("s3-range", move |config| {
+        config.media.backend = MediaBackend::S3;
+        config.media.s3 = Some(MediaS3Config {
+            endpoint,
+            region: "us-east-1".to_owned(),
+            bucket: "pop-harness-media-test".to_owned(),
+            prefix: "range-prefix/".to_owned(),
+            path_style: true,
+            access_key_env: "POPH_ARQ09_S3_ACCESS".to_owned(),
+            secret_key_env: "POPH_ARQ09_S3_SECRET".to_owned(),
+        });
+    });
+    let state = env.state();
+    let media = state.media();
+    assert!(media.is_s3());
+    let server = Server::start(state).await;
+    let alice = env.alice();
+    let file = png_of_len(512);
+    let sha = sha256_of(&file);
+    let path = env.conversations_path(env.whatsapp, env.org);
+    let (status, body) = upload(
+        &server,
+        &path,
+        &alice,
+        "s3-range-key",
+        None,
+        "photo.png",
+        &file,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let attachment = attachment_id_of(&body);
+    assert!(media.exists(env.org, &sha).await.expect("head object"));
+    assert_eq!(fake.stored(), 1);
+    let local = env.blobs().join(env.org.to_string()).join(&sha);
+    fs::remove_file(&local).expect("removes the local copy");
+    let route = env.attachment_path(env.org, env.whatsapp, attachment);
+
+    let (status, headers, bytes) = download(&server, &route, &alice).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, file);
+    assert_eq!(headers["accept-ranges"], "bytes");
+    assert_eq!(headers["content-length"], file.len().to_string());
+    assert_eq!(headers["content-type"], "image/png");
+
+    let (status, headers, bytes) = download_with_range(&server, &route, &alice, "bytes=0-0").await;
+    assert_eq!(status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(bytes, vec![file[0]]);
+    assert_eq!(
+        headers["content-range"],
+        format!("bytes 0-0/{}", file.len())
+    );
+    assert_eq!(headers["content-length"], "1");
+
+    let (status, headers, bytes) =
+        download_with_range(&server, &route, &alice, "bytes=100-199").await;
+    assert_eq!(status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(bytes, file[100..=199].to_vec());
+    assert_eq!(
+        headers["content-range"],
+        format!("bytes 100-199/{}", file.len())
+    );
+
+    let (status, headers, bytes) = download_with_range(&server, &route, &alice, "bytes=-16").await;
+    assert_eq!(status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(bytes, file[496..].to_vec());
+    assert_eq!(
+        headers["content-range"],
+        format!("bytes 496-511/{}", file.len())
+    );
+
+    for invalid in ["bytes=512-", "bytes=10-5"] {
+        let (status, headers, bytes) = download_with_range(&server, &route, &alice, invalid).await;
+        assert_eq!(status, StatusCode::RANGE_NOT_SATISFIABLE, "{invalid}");
+        assert_eq!(
+            headers["content-range"],
+            format!("bytes */{}", file.len()),
+            "{invalid}"
+        );
+        assert!(bytes.is_empty(), "{invalid}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hundred_megabyte_upload_streams_to_disk_within_memory_budget() {
+    const TEST_NAME: &str = "hundred_megabyte_upload_streams_to_disk_within_memory_budget";
+    const MARKER: &str = "POPH_ARQ09_MEMORY_CHILD";
+    if std::env::var(MARKER).as_deref() != Ok(TEST_NAME) {
+        let output =
+            std::process::Command::new(std::env::current_exe().expect("current test executable"))
+                .args(["--exact", TEST_NAME, "--nocapture"])
+                .env(MARKER, TEST_NAME)
+                .output()
+                .expect("child test process");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let combined = format!("{stdout}\n{stderr}");
+        if let Some(line) = combined.lines().find(|line| line.contains("peak RSS")) {
+            eprintln!("{line}");
+        }
+        assert!(
+            output.status.success(),
+            "child `{TEST_NAME}` failed:\n{combined}"
+        );
+        return;
+    }
+    const SIZE: u64 = 104_857_600;
+    const CHUNK: usize = 64 * 1024;
+    let env = Env::with("hundred-megabytes", |config| {
+        config.media.max_file_bytes = SIZE;
+    });
+    let server = Server::start(env.state()).await;
+    let alice = env.alice();
+    let path = env.conversations_path(env.whatsapp, env.org);
+    let boundary = "arq09-hundred-boundary";
+    let prefix = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"client_message_id\"\r\n\r\nhundred-megabytes\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"large.png\"\r\nContent-Type: image/png\r\n\r\n"
+    )
+    .into_bytes();
+    let suffix = format!("\r\n--{boundary}--\r\n").into_bytes();
+    let mut first = PNG.to_vec();
+    first.resize(CHUNK, 0);
+    let remaining = SIZE;
+    let prefix_stream = futures::stream::once(async move { Ok::<Vec<u8>, std::io::Error>(prefix) });
+    let data_stream = futures::stream::unfold(
+        (Some(first), remaining),
+        |(first, remaining_pending)| async move {
+            let remaining_now = remaining_pending;
+            if remaining_now == 0 {
+                return None;
+            }
+            let chunk = match first {
+                Some(bytes) => bytes,
+                None => {
+                    let take = remaining_now.min(CHUNK as u64) as usize;
+                    vec![0u8; take]
+                }
+            };
+            let consumed = chunk.len() as u64;
+            Some((
+                Ok::<Vec<u8>, std::io::Error>(chunk),
+                (None, remaining_now.saturating_sub(consumed)),
+            ))
+        },
+    );
+    let suffix_stream = futures::stream::once(async move { Ok::<Vec<u8>, std::io::Error>(suffix) });
+    let body_stream = prefix_stream.chain(data_stream).chain(suffix_stream);
+    let response = server
+        .client
+        .post(server.path(&path))
+        .bearer_auth(&alice)
+        .header(
+            CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(reqwest::Body::wrap_stream(body_stream))
+        .send()
+        .await
+        .expect("upload request");
+    let status = response.status();
+    let text = response.text().await.unwrap_or_default();
+    let body = parse_body(&text);
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let attachment = attachment_id_of(&body);
+    assert!(
+        env.leftover_uploads().is_empty(),
+        "the upload temporary file is removed: {:?}",
+        env.leftover_uploads()
+    );
+    let stored_size: i64 = env.sql(
+        "SELECT size_bytes FROM attachments WHERE id = ?1",
+        [attachment.to_string()],
+    );
+    assert_eq!(stored_size, SIZE as i64);
+    let sha: String = env.sql(
+        "SELECT sha256 FROM attachments WHERE id = ?1",
+        [attachment.to_string()],
+    );
+    let blob = env.blobs().join(env.org.to_string()).join(&sha);
+    assert_eq!(
+        fs::metadata(&blob).expect("stored blob").len(),
+        SIZE,
+        "the whole file reached the blob"
+    );
+    if let Some(peak) = peak_rss_bytes() {
+        eprintln!(
+            "100 MiB upload peak RSS: {peak} bytes ({} MiB) measured from /proc/self/status VmHWM",
+            peak / (1024 * 1024)
+        );
+        assert!(
+            peak < 150 * 1024 * 1024,
+            "peak RSS {} bytes exceeded the 150 MB budget",
+            peak
+        );
+    }
 }

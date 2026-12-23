@@ -1,3 +1,5 @@
+use std::io::Read as _;
+use std::path::{Path as FsPath, PathBuf};
 use std::time::Instant;
 
 use axum::Json;
@@ -7,7 +9,6 @@ use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
-use poph_files::file_type::classify;
 use poph_store::{HumanMessage, HumanMessageOutcome, NewAttachmentFile, NewHumanFile};
 use poph_types::metrics::{MediaOutcome, MediaUploadSource};
 use poph_types::{ConversationId, OrgId};
@@ -25,6 +26,7 @@ pub const MULTIPART_OVERHEAD_BYTES: u64 = 1024 * 1024;
 const LIMIT_CLIENT_MESSAGE_ID: usize = 128;
 const LIMIT_CAPTION_CHARS: usize = 1024;
 const LIMIT_FORM_FIELD_BYTES: usize = 16 * 1024;
+const CLASSIFY_PREFIX_BYTES: usize = 1024 * 1024;
 const EXTRACTION_STATUS: &str = "skipped";
 const LOG_TARGET: &str = "poph_server::files";
 
@@ -58,7 +60,7 @@ pub struct FilesPath {
 #[derive(Debug, ToSchema)]
 #[schema(as = ConversationFileData)]
 pub struct FileUploadData {
-    #[doc = " The file (JPEG, PNG, WebP, GIF, PDF, DOCX, XLSX, PPTX or XLS). Exactly one `file` field."]
+    #[doc = " The file (image, PDF, Office, OpenDocument, text, audio or video; executables, scripts, SVG and archives are refused). Exactly one `file` field."]
     #[schema(value_type = String, format = Binary)]
     pub file: Option<String>,
     #[doc = " Idempotency key of the message, 1 to 128 characters."]
@@ -72,9 +74,18 @@ pub struct FileUploadData {
 pub struct UploadedFile {
     display_name: String,
     mime: &'static str,
-    bytes: Vec<u8>,
+    size_bytes: u64,
+    path: TempPath,
     client_message_id: String,
     caption: String,
+}
+
+struct TempPath(PathBuf);
+
+impl Drop for TempPath {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 struct StoredUpload {
@@ -129,9 +140,10 @@ async fn read_form_text(mut field: Field<'_>, limit: u64) -> Result<Option<Strin
 pub async fn read_upload(
     multipart: Result<Multipart, MultipartRejection>,
     limit: u64,
+    temp_folder: &FsPath,
 ) -> Result<UploadedFile, ApiError> {
     let mut multipart = multipart.map_err(|_| not_multipart())?;
-    let mut file: Option<(String, Vec<u8>)> = None;
+    let mut file: Option<(String, TempPath, u64)> = None;
     let mut client_field: Option<Option<String>> = None;
     let mut caption_field: Option<Option<String>> = None;
     while let Some(mut field) = multipart
@@ -148,20 +160,10 @@ pub async fn read_upload(
                         "send exactly one `file` field",
                     ));
                 }
-                let raw_name = field.file_name().unwrap_or("file");
-                let display_name = poph_files::receiving::display_name(raw_name);
-                let mut bytes: Vec<u8> = Vec::new();
-                while let Some(chunk) = field
-                    .chunk()
-                    .await
-                    .map_err(|error| invalid_multipart(error, limit))?
-                {
-                    if (bytes.len() as u64).saturating_add(chunk.len() as u64) > limit {
-                        return Err(too_large(limit));
-                    }
-                    bytes.extend_from_slice(&chunk);
-                }
-                file = Some((display_name, bytes));
+                let raw_name = field.file_name().unwrap_or("file").to_owned();
+                let display_name = poph_files::receiving::display_name(&raw_name);
+                let (temp, size) = stream_to_temp(&mut field, limit, temp_folder).await?;
+                file = Some((display_name, temp, size));
             }
             Some("client_message_id") => {
                 client_field = Some(read_form_text(field, limit).await?);
@@ -172,13 +174,13 @@ pub async fn read_upload(
             _ => {}
         }
     }
-    let Some((display_name, bytes)) = file else {
+    let Some((display_name, temp, size_bytes)) = file else {
         return Err(ApiError::validation("file", "send one `file` field"));
     };
-    if bytes.is_empty() {
+    if size_bytes == 0 {
         return Err(ApiError::validation("file", "the file is empty"));
     }
-    let kind = classify(&bytes, &display_name).map_err(|error| {
+    let mime = classify_upload(&temp.0, &display_name).map_err(|error| {
         ApiError::new(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             "file_type_not_accepted",
@@ -216,11 +218,60 @@ pub async fn read_upload(
     };
     Ok(UploadedFile {
         display_name,
-        mime: kind.mime(),
-        bytes,
+        mime,
+        size_bytes,
+        path: temp,
         client_message_id,
         caption,
     })
+}
+
+async fn stream_to_temp(
+    field: &mut Field<'_>,
+    limit: u64,
+    temp_folder: &FsPath,
+) -> Result<(TempPath, u64), ApiError> {
+    std::fs::create_dir_all(temp_folder).map_err(|_| ApiError::internal())?;
+    let path = temp_folder.join(format!(".upload-{}.tmp", uuid::Uuid::now_v7().simple()));
+    let temp = TempPath(path.clone());
+    let mut file = std::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&path)
+        .map_err(|_| ApiError::internal())?;
+    let mut total = 0u64;
+    while let Some(chunk) = field
+        .chunk()
+        .await
+        .map_err(|error| invalid_multipart(error, limit))?
+    {
+        total = total.saturating_add(chunk.len() as u64);
+        if total > limit {
+            return Err(too_large(limit));
+        }
+        std::io::Write::write_all(&mut file, &chunk).map_err(|_| ApiError::internal())?;
+    }
+    file.sync_all().map_err(|_| ApiError::internal())?;
+    drop(file);
+    Ok((temp, total))
+}
+
+fn classify_upload(path: &FsPath, name: &str) -> Result<&'static str, poph_files::FileError> {
+    let mut file = std::fs::File::open(path).map_err(|_| poph_files::FileError::Empty)?;
+    let mut prefix = vec![0u8; CLASSIFY_PREFIX_BYTES];
+    let mut read = 0usize;
+    while read < prefix.len() {
+        let count = file.read(&mut prefix[read..]).map_err(|_| {
+            poph_files::FileError::Reading("could not read the uploaded file".to_owned())
+        })?;
+        if count == 0 {
+            break;
+        }
+        read += count;
+    }
+    prefix.truncate(read);
+    let kind = poph_files::outbound::classify(&prefix, name)?;
+    Ok(kind.mime())
 }
 
 fn elapsed_ms(started: Instant) -> u128 {
@@ -241,36 +292,46 @@ async fn write_and_put(
     upload: UploadedFile,
 ) -> Result<StoredUpload, ApiError> {
     let started = Instant::now();
-    let folder = state.config.blobs();
-    let bytes = upload.bytes;
-    let size_bytes = bytes.len() as u64;
-    let written = tokio::task::spawn_blocking(move || {
-        let written = poph_files::blob::write(&folder, org, &bytes);
-        (written, bytes)
+    let UploadedFile {
+        display_name,
+        mime,
+        size_bytes,
+        path,
+        client_message_id,
+        caption,
+    } = upload;
+    let mut config = (*state.files).clone();
+    config.byte_limit = state.media_limit();
+    let name_for_store = display_name.clone();
+    let temp_path = path.0.clone();
+    let stored = tokio::task::spawn_blocking(move || {
+        poph_files::store_path(&config, org, &name_for_store, &temp_path)
     })
     .await
     .map_err(|_| ApiError::internal())?;
-    let (written, bytes) = written;
-    let written = match written {
-        Ok(written) => written,
+    let stored = match stored {
+        Ok(stored) => stored,
         Err(error) => {
             tracing::warn!(
                 target: LOG_TARGET,
                 org = %org,
                 conversation = %conversation,
                 size_bytes,
-                mime = upload.mime,
+                mime,
                 outcome = "write_failed",
                 reason = %error,
                 latency_ms = elapsed_ms(started),
                 "conversation file was not written to the local copy"
             );
-            return Err(ApiError::internal());
+            return Err(match error {
+                poph_files::FileError::Large { .. } => too_large(state.media_limit()),
+                _ => ApiError::internal(),
+            });
         }
     };
     if let Err(error) = state
         .media()
-        .put(org, &written.sha256, upload.mime, &bytes)
+        .put_file(org, &stored.sha256, mime, &stored.blob_path, size_bytes)
         .await
     {
         state
@@ -282,7 +343,7 @@ async fn write_and_put(
             org = %org,
             conversation = %conversation,
             size_bytes,
-            mime = upload.mime,
+            mime,
             outcome = "storage_unavailable",
             error = %error,
             latency_ms = elapsed_ms(started),
@@ -298,16 +359,17 @@ async fn write_and_put(
         .metrics
         .media
         .upload(MediaUploadSource::Console, MediaOutcome::Ok);
-    let sha256 = written.sha256;
+    let sha256 = stored.sha256;
     let blob_path = format!("{org}/{sha256}");
+    drop(path);
     Ok(StoredUpload {
-        display_name: upload.display_name,
-        mime: upload.mime,
+        display_name,
+        mime,
         size_bytes,
         sha256,
         blob_path,
-        client_message_id: upload.client_message_id,
-        caption: upload.caption,
+        client_message_id,
+        caption,
     })
 }
 
@@ -332,7 +394,7 @@ pub async fn upload_conversation_file(
             "files are accepted only in WhatsApp conversations",
         ));
     }
-    let upload = read_upload(multipart, e.media_limit()).await?;
+    let upload = read_upload(multipart, e.media_limit(), &e.config.data.directory).await?;
     let stored = write_and_put(&e, org, id, upload).await?;
     let size_bytes = stored.size_bytes;
     let author_id = ident.actor_id();
@@ -409,7 +471,7 @@ pub async fn upload_internal_file(
     e.store
         .internal_chat()
         .conversation_for(org, conversation_id, &actor_id)?;
-    let upload = read_upload(multipart, e.media_limit()).await?;
+    let upload = read_upload(multipart, e.media_limit(), &e.config.data.directory).await?;
     super::internal_chat::remember_own_name(&e, org, &ident)?;
     let author_name = super::internal_chat::author_name(&e, org, &ident)?;
     let stored = write_and_put(&e, org, conversation_id, upload).await?;
