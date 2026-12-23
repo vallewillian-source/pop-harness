@@ -39,6 +39,7 @@ jest.mock(
 );
 
 import { FakeServer } from "@console/testing/server";
+import { catalogText } from "@console/media/mediaText";
 import {
     EMPTY_INBOX_FILTERS,
     INBOX_PAGE_LIMIT,
@@ -417,6 +418,67 @@ describe("timestamps and labels", () => {
                 "No assistant",
             ),
         ).toEqual({ author: null, text: "inbox.noPreview" });
+    });
+
+    it("builds media previews from caption, transcription and kind in both locales", () => {
+        const preview = (
+            text: string,
+            media: NonNullable<InboxConversation["last_message"]>["media"],
+        ) =>
+            previewAuthor(
+                conversation({
+                    id: "c_media",
+                    last_message: {
+                        text,
+                        at: NOW,
+                        origin: "client",
+                        author_name: null,
+                        media,
+                    },
+                }),
+                "Marina Souza",
+                translate,
+                "No assistant",
+                "en-US",
+            );
+        expect(preview("", { kind: "image" })).toEqual({ author: null, text: "Photo" });
+        expect(
+            previewAuthor(
+                conversation({
+                    id: "c_media_pt",
+                    last_message: {
+                        text: "",
+                        at: NOW,
+                        origin: "client",
+                        author_name: null,
+                        media: { kind: "audio", duration_ms: 42_000 },
+                    },
+                }),
+                "Marina Souza",
+                translate,
+                "No assistant",
+                "pt-BR",
+            ),
+        ).toEqual({
+            author: null,
+            text: catalogText("pt-BR", "inbox.previewAudioDuration", { duration: "0:42" }),
+        });
+        expect(
+            preview("Look at this", { kind: "audio", duration_ms: 42_000, transcription: "spoken" }),
+        ).toEqual({ author: null, text: "Look at this" });
+        expect(
+            preview("", { kind: "audio", duration_ms: 42_000, transcription: "spoken text" }),
+        ).toEqual({ author: null, text: "spoken text" });
+        expect(preview("", { kind: "document", name: "report.pdf" })).toEqual({
+            author: null,
+            text: "Document: report.pdf",
+        });
+        expect(
+            preview(
+                "[The customer sent an audio message, which the system cannot open]",
+                null,
+            ),
+        ).toEqual({ author: null, text: "Audio" });
     });
 
     it("writes owner lines for each owner kind", () => {

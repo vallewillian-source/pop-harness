@@ -8,7 +8,7 @@ describe("icons", () => {
     });
 
     it("exposes the full SofaUI glyph set", () => {
-        expect(Object.keys(ALL_ICONS)).toHaveLength(60);
+        expect(Object.keys(ALL_ICONS)).toHaveLength(62);
     });
 
     it("exposes the emoji glyph in the shared stroke style", async () => {

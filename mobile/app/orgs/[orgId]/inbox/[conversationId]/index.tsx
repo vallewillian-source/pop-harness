@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
-import { useLocalSearchParams, usePathname, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, usePathname, useRouter } from "expo-router";
+import { audioSession } from "@console/media/audioSession";
 import { isGroupPeer, normalizeAvatarVersion } from "@console/api/avatars";
 import {
     ORG_EVENT_AGENT_AVATAR,
@@ -8,13 +9,16 @@ import {
     ORG_EVENT_CONVERSATION_AVATAR,
     ORG_EVENT_CONVERSATION_UPDATED,
     ORG_EVENT_MESSAGE_REACTIONS,
+    ORG_EVENT_MESSAGE_UPDATED,
     ORG_EVENT_READ_UPDATED,
     ORG_EVENT_TURN_FINISHED,
     ORG_EVENT_TURN_STARTED,
     parseAgentAvatarEvent,
     parseAvatarEvent,
+    parseMessageUpdatedEvent,
     type OrgEvent,
 } from "@console/api/events";
+import { loadMessages } from "@console/api/conversation";
 import {
     patchConversationAgentAvatar,
     patchConversationAvatar,
@@ -81,6 +85,14 @@ export default function ConversationScreen() {
     const { session, canWrite } = useSession();
     const actorId = session?.user?.id ?? null;
     const actorName = session?.user?.display_name ?? "";
+
+    useFocusEffect(
+        useCallback(() => {
+            return () => {
+                audioSession.stopAll();
+            };
+        }, []),
+    );
 
     const detail = useConversationDetail(orgId, conversationId);
     const conversation = detail.conversation;
@@ -198,6 +210,31 @@ export default function ConversationScreen() {
     const applyConversation = detail.apply;
     const refreshMessages = messageState.refresh;
     const refreshReactions = messageState.refreshReactions;
+    const appendMessage = messageState.append;
+    const mounted = useRef(true);
+    useEffect(() => {
+        mounted.current = true;
+        return () => {
+            mounted.current = false;
+        };
+    }, []);
+    const loadUpdatedMessage = useCallback(
+        async (messageId: string) => {
+            let cursor: string | null = null;
+            for (let page = 0; page < 10; page += 1) {
+                const result = await loadMessages(orgId, conversationId, cursor);
+                if (!mounted.current) return;
+                const updated = result.items.find((item) => item.id === messageId);
+                if (updated !== undefined) {
+                    appendMessage(updated);
+                    return;
+                }
+                if (result.next_cursor === null) return;
+                cursor = result.next_cursor;
+            }
+        },
+        [orgId, conversationId, appendMessage],
+    );
     useEffect(() => {
         const fresh = events.filter((event) => event.id > processedEventId.current);
         if (fresh.length === 0) return;
@@ -224,6 +261,11 @@ export default function ConversationScreen() {
             }
             if (event.conversationId !== conversationId) continue;
             if (event.kind === ORG_EVENT_READ_UPDATED) continue;
+            if (event.kind === ORG_EVENT_MESSAGE_UPDATED) {
+                const updated = parseMessageUpdatedEvent(event);
+                if (updated !== null) void loadUpdatedMessage(updated.messageId);
+                continue;
+            }
             if (event.kind === ORG_EVENT_TURN_STARTED) {
                 setEventTurn({ active: true, turnId: turnIdOf(event) });
                 continue;
@@ -269,6 +311,7 @@ export default function ConversationScreen() {
         refreshMessages,
         refreshReactions,
         scheduleDetailReload,
+        loadUpdatedMessage,
     ]);
 
     const handledOpen = useRef(openGeneration);

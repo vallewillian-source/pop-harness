@@ -1,6 +1,26 @@
 jest.mock("@console/platform", () =>
     jest.requireActual("../../../platform/testPlatform").createMockPlatformModule(),
 );
+
+jest.mock("../attachments/audioPlayer", () => {
+    const React = jest.requireActual<typeof import("react")>("react");
+    return {
+        useAudioEngine: () => {
+            const [status, setStatus] = React.useState<"ready" | "playing" | "paused">("ready");
+            return {
+                status,
+                positionMs: status === "ready" ? 0 : 12_000,
+                durationMs: 42_000,
+                play: () => setStatus("playing"),
+                pause: () => setStatus("paused"),
+                toggle: () =>
+                    setStatus((current) => (current === "playing" ? "paused" : "playing")),
+                retry: () => undefined,
+                seek: () => undefined,
+            };
+        },
+    };
+});
 jest.mock(
     "vitest",
     () => {
@@ -89,6 +109,10 @@ jest.mock("expo-router", () => ({
         replace: mockReplace,
         canGoBack: () => mockCanGoBack.current,
     }),
+    useFocusEffect: (effect: () => void | (() => void)) => {
+        const React = jest.requireActual<typeof import("react")>("react");
+        React.useEffect(effect, [effect]);
+    },
 }));
 
 jest.mock("../../../shell", () => ({
@@ -729,6 +753,87 @@ describe("ConversationScreen", () => {
                 });
             });
         }
+    });
+
+    it("refreshes one message from message.updated through the protected route without stopping audio", async () => {
+        const pendingMessage = message({
+            id: "msg_audio",
+            text: null,
+            created_at: Date.now() - 5000,
+            attachments: [
+                {
+                    id: "att_audio",
+                    name: "voice.ogg",
+                    mime: "audio/ogg",
+                    size_bytes: 1200,
+                    url: null,
+                    kind: "audio",
+                    media_state: "ready",
+                    voice: true,
+                    duration_ms: 42_000,
+                    transcription_status: "pending",
+                },
+            ],
+        });
+        currentMessages = [
+            pendingMessage,
+            message({
+                id: "msg_2",
+                text: "Second customer message",
+                created_at: Date.now() - 1000,
+            }),
+        ];
+        const server = installServer();
+        const view = await render(element());
+        await waitFor(() => expect(screen.getByTestId("audio-toggle-att_audio")).toBeTruthy());
+        await fireEvent.press(screen.getByTestId("audio-toggle-att_audio"));
+        expect(screen.getByTestId("audio-state-att_audio").props.children).toBe("Playing");
+        const messageCallsBefore = server.callsFor("GET", "/conversations/conv_1/messages").length;
+
+        currentMessages = [
+            message({
+                id: "msg_audio",
+                text: null,
+                created_at: pendingMessage.created_at,
+                attachments: [
+                    {
+                        id: "att_audio",
+                        name: "voice.ogg",
+                        mime: "audio/ogg",
+                        size_bytes: 1200,
+                        url: null,
+                        kind: "audio",
+                        media_state: "ready",
+                        voice: true,
+                        duration_ms: 42_000,
+                        transcription_status: "ok",
+                        transcription_text: "Hi, how are you?",
+                    },
+                ],
+            }),
+            currentMessages[1]!,
+        ];
+        mockEvents.current = [
+            {
+                id: 9,
+                kind: "message.updated",
+                conversationId: "conv_1",
+                data: { conversation_id: "conv_1", message_id: "msg_audio" },
+            },
+        ];
+        await view.rerender(element());
+        await waitFor(() =>
+            expect(screen.getByTestId("audio-transcript-text-att_audio").props.children).toBe(
+                "Hi, how are you?",
+            ),
+        );
+        expect(screen.getByTestId("audio-state-att_audio").props.children).toBe("Playing");
+        expect(screen.getByTestId("audio-toggle-att_audio").props.accessibilityLabel).toBe("Pause");
+        expect(screen.getByText("Second customer message")).toBeTruthy();
+        expect(
+            server.callsFor("GET", "/conversations/conv_1/messages").length,
+        ).toBeGreaterThan(messageCallsBefore);
+        await view.unmount();
     });
 
     it("applies the conversation route bottom safe area below the message bar", async () => {

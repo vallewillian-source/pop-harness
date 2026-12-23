@@ -4,22 +4,25 @@ import type { ConversationMessage as Message } from "@console/api/conversation";
 import { useAgentAvatarSource } from "@console/api/agentAvatars";
 import type { AvatarKind, MessageAvatarVersions } from "@console/api/avatars";
 import { normalizeAvatarVersion } from "@console/api/avatars";
-import { isImageAttachment } from "@console/api/conversationFiles";
 import {
     authorName,
     authorTagKey,
     messageReactions,
     messageSide,
-    parseAttachments,
     type MessageSide,
 } from "@console/components/inbox/conversationData";
 import { useAvatarSource } from "@console/hooks/useAvatarSource";
+import { translateUnsupportedText } from "@console/media/mediaText";
 import { useI18n } from "../../../i18n";
 import { MessageText } from "../../../markdown/MessageText";
 import { fontFamilies, radii, spacing, useTheme } from "../../../theme";
 import { agentRingColor } from "../../../theme/agentRing";
 import { AppText, Avatar, Tag } from "../../../ui";
-import { AttachmentList } from "../attachments";
+import {
+    AttachmentList,
+    isDisplayableImageAttachment,
+    parseMessageAttachments,
+} from "../attachments";
 import { ReactionPill } from "../reactions";
 import { formatTimelineTime } from "./timelineRows";
 
@@ -70,10 +73,18 @@ export function ConversationMessageItem({
                 ? ""
                 : actorName;
     const name = authorName(message, fallback);
-    const attachments = parseAttachments(message.attachments);
-    const text = message.text?.trim() ?? "";
+    const attachments = parseMessageAttachments(message.attachments);
+    const rawText = message.text?.trim() ?? "";
+    const localeValue = locale === "pt-BR" ? "pt-BR" : "en-US";
+    const text =
+        rawText === ""
+            ? ""
+            : (translateUnsupportedText(rawText, localeValue) ?? rawText);
     const dialect = channel === "whatsapp" && message.direction === "in" ? "whatsapp" : "markdown";
-    const hasImages = attachments.some((attachment) => isImageAttachment(attachment));
+    const hasImages = attachments.some((attachment) =>
+        isDisplayableImageAttachment(attachment),
+    );
+    const hasAttachments = attachments.length > 0;
     const [bubbleWidth, setBubbleWidth] = useState<number | null>(null);
     const fallbackColumnWidth = Math.max(0, windowDimensions.width - 2 * spacing.xl);
     const fallbackBubbleWidth =
@@ -147,7 +158,7 @@ export function ConversationMessageItem({
                 <View
                     testID={`conversation-message-bubble-${message.id}`}
                     onLayout={
-                        hasImages
+                        hasAttachments
                             ? (event) => {
                                   const width = event.nativeEvent.layout.width;
                                   if (width > 0 && (bubbleWidth === null || Math.abs(width - bubbleWidth) > 0.5)) {

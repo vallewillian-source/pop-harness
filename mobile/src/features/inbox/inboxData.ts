@@ -20,6 +20,8 @@ import {
 } from "@console/api/inbox";
 import { listStructure, type Department } from "@console/api/structure";
 import { formatPhone } from "@console/i18n/format";
+import { messagePreviewText } from "@console/media/mediaText";
+import { getLocale, type Locale } from "../../i18n";
 
 export const INBOX_PAGE_LIMIT = 40;
 
@@ -675,10 +677,14 @@ export function previewAuthor(
     actorName: string,
     translate: Translate,
     noAssistantLabel: string,
+    locale: Locale = getLocale(),
 ): PreviewContent {
     const last = conversation.last_message;
-    const text = last?.text?.trim() ?? "";
-    if (text === "") {
+    const text = messagePreviewText(
+        { text: last?.text, media: last?.media ?? null },
+        locale,
+    );
+    if (text.trim() === "") {
         const summary = conversation.summary?.trim() ?? "";
         return { author: null, text: summary === "" ? translate("inbox.noPreview") : summary };
     }
