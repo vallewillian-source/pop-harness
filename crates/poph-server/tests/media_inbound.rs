@@ -1413,10 +1413,10 @@ async fn inbound_file_of_exactly_limit_is_stored() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn inbound_document_at_limit_is_stored_and_declared_oversize_fails() {
-    let limit = 20_971_520u64;
-    let scenario = Scenario::disk("real-extractor-default", limit).await;
+    let limit = 1_048_576u64;
+    let scenario = Scenario::disk("limit-exact", limit).await;
     let pdf = exact_pdf(limit as usize);
-    assert_eq!(pdf.len(), 20_971_520);
+    assert_eq!(pdf.len(), 1_048_576);
     scenario.fake.respond(
         "MSG-BIG-PDF-1",
         201,
