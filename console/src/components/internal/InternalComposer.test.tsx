@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AttachmentUploadRequest } from "../inbox/AttachmentQueue";
 import { InternalComposer } from "./InternalComposer";
@@ -103,6 +103,69 @@ describe("InternalComposer", () => {
                 "Your profile reads the internal conversations, without sending messages.",
             ),
         ).toBeInTheDocument();
+    });
+
+    it("enrolls audio dropped on the composer and sends it", async () => {
+        const calls: AttachmentUploadRequest[] = [];
+        const upload = vi.fn(async (request: AttachmentUploadRequest) => {
+            calls.push(request);
+            return undefined;
+        });
+        setup({ orgId: "org_1", conversationId: "conv_d", onUploadFile: upload });
+        const field = screen.getByRole("textbox", { name: "Internal message" });
+        const form = field.closest("form");
+        if (form === null) throw new Error("internal composer form not rendered");
+        fireEvent.drop(form, {
+            dataTransfer: {
+                files: [new File(["content"], "voice.m4a", { type: "audio/m4a" })],
+                types: ["Files"],
+            },
+        });
+
+        expect(screen.getByText("voice.m4a")).toBeInTheDocument();
+        await userEvent.setup().click(screen.getByRole("button", { name: "Send" }));
+        await waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
+        expect(calls[0]?.file.name).toBe("voice.m4a");
+    });
+
+    it("enrolls audio pasted into the composer", async () => {
+        const calls: AttachmentUploadRequest[] = [];
+        const upload = vi.fn(async (request: AttachmentUploadRequest) => {
+            calls.push(request);
+            return undefined;
+        });
+        setup({ orgId: "org_1", conversationId: "conv_d", onUploadFile: upload });
+        const field = screen.getByRole("textbox", { name: "Internal message" });
+        fireEvent.paste(field, {
+            clipboardData: {
+                files: [new File(["content"], "pasted.mp3", { type: "audio/mpeg" })],
+                types: ["Files"],
+                items: [],
+            },
+        });
+
+        expect(screen.getByText("pasted.mp3")).toBeInTheDocument();
+        await userEvent.setup().click(screen.getByRole("button", { name: "Send" }));
+        await waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
+        expect(calls[0]?.file.name).toBe("pasted.mp3");
+    });
+
+    it("rejects a refused type dropped on the composer", () => {
+        const upload = vi.fn(async () => undefined);
+        setup({ orgId: "org_1", conversationId: "conv_d", onUploadFile: upload });
+        const field = screen.getByRole("textbox", { name: "Internal message" });
+        const form = field.closest("form");
+        if (form === null) throw new Error("internal composer form not rendered");
+        fireEvent.drop(form, {
+            dataTransfer: {
+                files: [new File(["content"], "setup.exe", { type: "application/x-msdownload" })],
+                types: ["Files"],
+            },
+        });
+
+        expect(upload).not.toHaveBeenCalled();
+        expect(screen.getByText("File type not accepted.")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
     });
 
     it("shows the send failure next to the composer", () => {

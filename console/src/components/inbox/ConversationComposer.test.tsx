@@ -766,6 +766,124 @@ describe("conversation composer files", () => {
         expect(field).toHaveValue("draft stays");
         await waitFor(() => expect(view.getByRole("button", { name: "Send" })).toBeEnabled());
     });
+
+    it("accepts playable audio from the clip and uploads it as a file message", async () => {
+        const user = userEvent.setup({ applyAccept: false });
+        const { view, upload, input } = buildWithFiles();
+        await chooseFiles(input, [
+            makeFile("voice.mp3", "audio/mpeg", 100),
+            makeFile("note.m4a", "audio/m4a", 200),
+            makeFile("sound.ogg", "audio/ogg", 300),
+            makeFile("scan.wav", "audio/x-wav", 400),
+        ]);
+
+        for (const name of ["voice.mp3", "note.m4a", "sound.ogg", "scan.wav"]) {
+            expect(view.getByText(name)).toBeInTheDocument();
+        }
+        expect(view.queryByRole("alert")).toBeNull();
+
+        await user.click(view.getByRole("button", { name: "Send" }));
+        await waitFor(() => expect(upload).toHaveBeenCalledTimes(4));
+        expect(upload.mock.calls.map((call) => call[0].file.name)).toEqual([
+            "voice.mp3",
+            "note.m4a",
+            "sound.ogg",
+            "scan.wav",
+        ]);
+    });
+
+    it("enrolls audio dropped on the composer", async () => {
+        const { view, upload } = buildWithFiles();
+        const form = view.getByRole("textbox", { name: "Message to the customer" }).closest("form");
+        if (form === null) throw new Error("composer form not rendered");
+        fireEvent.drop(form, {
+            dataTransfer: {
+                files: [makeFile("dropped.mp3", "audio/mpeg", 100)],
+                types: ["Files"],
+            },
+        });
+
+        expect(view.getByText("dropped.mp3")).toBeInTheDocument();
+        expect(view.queryByRole("alert")).toBeNull();
+        await userEvent.setup().click(view.getByRole("button", { name: "Send" }));
+        await waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
+        expect(upload.mock.calls[0]?.[0].file.name).toBe("dropped.mp3");
+    });
+
+    it("rejects refused types dropped on the composer", () => {
+        const { view, upload } = buildWithFiles();
+        const form = view.getByRole("textbox", { name: "Message to the customer" }).closest("form");
+        if (form === null) throw new Error("composer form not rendered");
+        fireEvent.drop(form, {
+            dataTransfer: {
+                files: [
+                    makeFile("icon.svg", "image/svg+xml", 100),
+                    makeFile("setup.exe", "application/x-msdownload", 100),
+                    makeFile("run.js", "text/javascript", 100),
+                ],
+                types: ["Files"],
+            },
+        });
+
+        expect(upload).not.toHaveBeenCalled();
+        expect(view.getAllByText("File type not accepted.")).toHaveLength(3);
+        expect(view.getByRole("button", { name: "Send" })).toBeDisabled();
+    });
+
+    it("enrolls audio pasted into the composer", async () => {
+        const { view, upload } = buildWithFiles();
+        const field = view.getByRole("textbox", { name: "Message to the customer" });
+        fireEvent.paste(field, {
+            clipboardData: {
+                files: [makeFile("pasted.ogg", "audio/ogg", 100)],
+                types: ["Files"],
+                items: [],
+            },
+        });
+
+        expect(view.getByText("pasted.ogg")).toBeInTheDocument();
+        await userEvent.setup().click(view.getByRole("button", { name: "Send" }));
+        await waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
+        expect(upload.mock.calls[0]?.[0].file.name).toBe("pasted.ogg");
+    });
+
+    it("does not enroll dropped files for a viewer", () => {
+        const { view } = buildWithFiles({ canReply: false, draftKey: "conv_viewer_drop" });
+        const form = view.getByRole("textbox", { name: "Message to the customer" }).closest("form");
+        if (form === null) throw new Error("composer form not rendered");
+        fireEvent.drop(form, {
+            dataTransfer: {
+                files: [makeFile("dropped.mp3", "audio/mpeg", 100)],
+                types: ["Files"],
+            },
+        });
+
+        expect(view.queryByText("dropped.mp3")).toBeNull();
+    });
+
+    it("shows Send not confirmed and resends manually with the same client id", async () => {
+        const user = userEvent.setup();
+        const attempts: AttachmentUploadRequest[] = [];
+        const upload = vi.fn(async (request: AttachmentUploadRequest) => {
+            attempts.push(request);
+            if (attempts.length === 1) {
+                throw new ConversationFileError(0, "send_not_confirmed", "send not confirmed");
+            }
+            return undefined;
+        });
+        const { view, input } = buildWithFiles({ onUploadFile: upload });
+        await chooseFiles(input, [makeFile("voice.mp3", "audio/mpeg", 100)]);
+        await user.click(view.getByRole("button", { name: "Send" }));
+
+        expect(await view.findByText("Send not confirmed")).toBeInTheDocument();
+        expect(view.getByText("voice.mp3")).toBeInTheDocument();
+        expect(attempts).toHaveLength(1);
+
+        await user.click(view.getByRole("button", { name: "Try again" }));
+        await waitFor(() => expect(attempts).toHaveLength(2));
+        expect(attempts[1]?.clientMessageId).toBe(attempts[0]?.clientMessageId);
+        await waitFor(() => expect(view.queryByText("voice.mp3")).toBeNull());
+    });
 });
 
 

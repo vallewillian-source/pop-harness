@@ -258,6 +258,20 @@ describe("conversation file uploads", () => {
         });
     });
 
+    it("maps a request timeout to send_not_confirmed", async () => {
+        const pending = uploadConversationFile({
+            orgId: "org_1",
+            conversationId: "conv_1",
+            file: uploadFile(),
+            clientMessageId: "cmsg_timeout",
+        });
+        FakeXHR.instances[0]?.ontimeout?.();
+        await expect(pending).rejects.toMatchObject({
+            code: "send_not_confirmed",
+            status: 0,
+        });
+    });
+
     it("aborts the XHR when the signal aborts and rejects when already aborted", async () => {
         const controller = new AbortController();
         const pending = uploadConversationFile({
