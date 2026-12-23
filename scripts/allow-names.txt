@@ -486,6 +486,7 @@ name	days	published toml key: days
 name	DayUsageJson	published openapi schema: DayUsageJson
 name	decision	flow language word, frozen by P6
 name	decisions	published json field: decisions
+name	declared_size	published column: declared_size
 name	decline	published route: decline
 name	default_department_id	published column: default_department_id
 name	default_locale	published json field: default_locale
