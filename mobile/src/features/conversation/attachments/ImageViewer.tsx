@@ -18,6 +18,7 @@ import {
     usePinchGesture,
     useSimultaneousGestures,
     useTapGesture,
+    type GestureTouchEvent,
 } from "react-native-gesture-handler";
 import Animated, {
     cancelAnimation,
@@ -50,7 +51,8 @@ import {
     doubleTapTransform,
     dragOffset,
     fitImageSize,
-    pinchTransform,
+    hasMultipleTouches,
+    pinchStepTransform,
     rotationTransform,
     shouldCloseFromDrag,
     zoomAt,
@@ -417,27 +419,21 @@ function ViewerWindow({
         ],
     }));
 
-    const pinchStart = useRef({ scale: 1, x: 0, y: 0 });
     const panStart = useRef({ scale: 1, x: 0, y: 0 });
     const dragging = useRef(false);
+    const multiTouch = useRef(false);
 
     const pinchGesture = usePinchGesture({
         runOnJS: true,
         onBegin: () => {
             cancelAnimations();
-            const current = readTransform();
-            pinchStart.current = {
-                scale: current.scale,
-                x: current.translation.x,
-                y: current.translation.y,
-            };
         },
         onUpdate: (event) => {
-            const start = pinchStart.current;
-            const next = pinchTransform({
-                startScale: start.scale,
-                startTranslation: { x: start.x, y: start.y },
-                eventScale: event.scale,
+            const current = readTransform();
+            const next = pinchStepTransform({
+                scale: current.scale,
+                translation: current.translation,
+                scaleChange: event.scaleChange,
                 focal: { x: event.focalX, y: event.focalY },
                 viewport: viewportRef.current,
                 content: fittedRef.current,
@@ -489,11 +485,23 @@ function ViewerWindow({
         },
     });
 
+    const noteTapTouch = (event: GestureTouchEvent) => {
+        if (hasMultipleTouches(event)) {
+            multiTouch.current = true;
+        }
+    };
+
     const doubleTapGesture = useTapGesture({
         runOnJS: true,
         numberOfTaps: 2,
         maxDelay: 250,
+        maxDistance: 10,
+        onBegin: () => {
+            multiTouch.current = false;
+        },
+        onTouchesDown: noteTapTouch,
         onDeactivate: (event) => {
+            if (multiTouch.current) return;
             const current = readTransform();
             const next = doubleTapTransform({
                 scale: current.scale,
@@ -510,7 +518,13 @@ function ViewerWindow({
         runOnJS: true,
         numberOfTaps: 1,
         maxDelay: 250,
+        maxDistance: 10,
+        onBegin: () => {
+            multiTouch.current = false;
+        },
+        onTouchesDown: noteTapTouch,
         onDeactivate: () => {
+            if (multiTouch.current) return;
             setControlsVisible((visible) => !visible);
         },
     });
