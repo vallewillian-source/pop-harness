@@ -4,6 +4,8 @@ import {
     useMemo,
     useRef,
     useState,
+    type ClipboardEvent,
+    type DragEvent,
     type FormEvent,
     type KeyboardEvent,
 } from "react";
@@ -274,6 +276,27 @@ export function ConversationComposer({
         void submit();
     };
 
+    const enrollFiles = (files: FileList | File[] | null) => {
+        if (!attachEnabled || files === null || files.length === 0) return;
+        queue.addFiles(Array.from(files));
+    };
+
+    const dragOver = (event: DragEvent<HTMLFormElement>) => {
+        if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+    };
+
+    const dropped = (event: DragEvent<HTMLFormElement>) => {
+        if (event.dataTransfer.files.length === 0) return;
+        event.preventDefault();
+        enrollFiles(event.dataTransfer.files);
+    };
+
+    const pasted = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+        if (event.clipboardData.files.length === 0 || !attachEnabled) return;
+        event.preventDefault();
+        enrollFiles(event.clipboardData.files);
+    };
+
     const insertEmoji = (emoji: string) => {
         const element = field.current;
         const start = element?.selectionStart ?? draft.length;
@@ -322,6 +345,8 @@ export function ConversationComposer({
             className="poph-conv-composer"
             aria-label={composerLabel}
             onSubmit={submitForm}
+            onDragOver={dragOver}
+            onDrop={dropped}
         >
             {conflict && (
                 <div className="poph-conv-composer__conflict" role="alert">
@@ -363,6 +388,7 @@ export function ConversationComposer({
                     }
                     onChange={(event) => setDraft(event.target.value)}
                     onKeyDown={keyDown}
+                    onPaste={pasted}
                 />
                 <div className="poph-conv-composer__actions">
                     <span className="poph-conv-composer__attach-wrap">

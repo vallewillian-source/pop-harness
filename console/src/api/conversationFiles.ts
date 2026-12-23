@@ -169,6 +169,7 @@ export type ConversationFileErrorCode =
     | "not_found"
     | "unauthorized"
     | "network"
+    | "send_not_confirmed"
     | "invalid"
     | "aborted"
     | "unknown";
@@ -328,6 +329,7 @@ function errorCode(status: number, body: ErrorBody | null): ConversationFileErro
         return "file_type_not_accepted";
     }
     if (serverCode === "storage_unavailable" || status === 503) return "storage_unavailable";
+    if (serverCode === "send_not_confirmed") return "send_not_confirmed";
     if (serverCode === "idempotency_conflict") return "idempotency_conflict";
     if (serverCode === "conversation_closed") return "conversation_closed";
     if (serverCode === "files_not_supported") return "files_not_supported";
@@ -420,7 +422,7 @@ function uploadMultipart<T>(
         };
         xhr.ontimeout = () => {
             cleanup();
-            reject(new ConversationFileError(0, "network", "request timed out"));
+            reject(new ConversationFileError(0, "send_not_confirmed", "send not confirmed"));
         };
         if (input.signal !== undefined) {
             input.signal.addEventListener("abort", onAbort, { once: true });
