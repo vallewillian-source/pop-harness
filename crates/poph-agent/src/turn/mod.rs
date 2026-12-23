@@ -948,7 +948,12 @@ impl TurnEngine {
             }
         };
 
-        let (image_mode, image_retry_allowed) = self.vision_render_mode(&hot_agent).await;
+        let (image_mode, image_retry_allowed) =
+            if message_content::has_image_candidates(&self.store, org, &recent_messages) {
+                self.vision_render_mode(&hot_agent).await
+            } else {
+                (ImageMode::Send, false)
+            };
         let render_options =
             RenderOptions::prompt(hot_agent.locale, self.files.as_ref(), image_mode);
         let rendered =

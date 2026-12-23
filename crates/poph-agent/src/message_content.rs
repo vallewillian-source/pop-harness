@@ -168,6 +168,17 @@ pub fn image_tokens_estimate(rendered: &[RenderedMessage]) -> u64 {
         .sum()
 }
 
+pub fn has_image_candidates(store: &Store, org: OrgId, messages: &[StoredMessage]) -> bool {
+    messages.iter().any(|message| {
+        if message.origin == Origin::Device {
+            return false;
+        }
+        load_attachments(store, org, message)
+            .iter()
+            .any(is_image_candidate)
+    })
+}
+
 pub fn audio_time(duration_ms: Option<i64>) -> String {
     let millis = duration_ms.unwrap_or(0).max(0) as u64;
     let seconds = millis.saturating_add(500) / 1_000;
@@ -435,27 +446,31 @@ fn prepare_image(
         }
     };
     match prepare_with_extractor(files, &bytes) {
-        Some(result) => result,
-        None => match vision_image::prepare(&bytes) {
-            Ok(prepared) => Ok(Part::Image {
-                mime: prepared.mime_type.to_owned(),
-                bytes: prepared.bytes,
-            }),
-            Err(error) => {
-                tracing::warn!(
-                    attachment_id = %record.id,
-                    "could not prepare the attachment image: {}",
-                    error
-                );
-                Err(match error {
-                    VisionImageError::TooManyPixels { .. } => "too_large",
-                    VisionImageError::Unsupported(_) => "unsupported",
-                    VisionImageError::Damaged(_) => "damaged",
-                    VisionImageError::Empty => "unavailable",
-                    _ => "unavailable",
-                })
-            }
-        },
+        Some(Ok(part)) => return Ok(part),
+        Some(Err(reason)) if reason == "too_large" || reason == "unsupported" => {
+            return Err(reason);
+        }
+        _ => {}
+    }
+    match vision_image::prepare(&bytes) {
+        Ok(prepared) => Ok(Part::Image {
+            mime: prepared.mime_type.to_owned(),
+            bytes: prepared.bytes,
+        }),
+        Err(error) => {
+            tracing::warn!(
+                attachment_id = %record.id,
+                "could not prepare the attachment image: {}",
+                error
+            );
+            Err(match error {
+                VisionImageError::TooManyPixels { .. } => "too_large",
+                VisionImageError::Unsupported(_) => "unsupported",
+                VisionImageError::Damaged(_) => "damaged",
+                VisionImageError::Empty => "unavailable",
+                _ => "unavailable",
+            })
+        }
     }
 }
 
