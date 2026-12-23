@@ -37,7 +37,7 @@ struct SendGate {
 async fn send_media(
     State(gate): State<SendGate>,
     Path(_instance): Path<String>,
-    Json(_body): Json<Value>,
+    _body: axum::body::Bytes,
 ) -> Json<Value> {
     gate.entered.notify_one();
     gate.release.notified().await;

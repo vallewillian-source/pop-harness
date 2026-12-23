@@ -1,3 +1,6 @@
+#[path = "support/evolution_multipart.rs"]
+mod evolution_multipart;
+
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -10,10 +13,11 @@ use argon2::password_hash::{PasswordHasher, SaltString};
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{Path as AxumPath, State};
-use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use base64::Engine as _;
+use evolution_multipart::evolution_body;
 use poph_agent::Backoff;
 use poph_evolution::client::MEDIA_DOWNLOAD_TIMEOUT;
 use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient, SECRET_HEADER};
@@ -284,9 +288,13 @@ async fn evolution_download(
 async fn evolution_send_media(
     State(fake): State<FakeEvolution>,
     AxumPath(_instance): AxumPath<String>,
-    axum::Json(body): axum::Json<Value>,
+    headers: HeaderMap,
+    body: Bytes,
 ) -> (StatusCode, axum::Json<Value>) {
-    fake.sent_media.lock().unwrap().push(body);
+    fake.sent_media
+        .lock()
+        .unwrap()
+        .push(evolution_body(&headers, &body));
     (
         StatusCode::CREATED,
         axum::Json(json!({"key": {"id": "MSG-OUT-1"}})),

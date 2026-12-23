@@ -1,3 +1,6 @@
+#[path = "support/evolution_multipart.rs"]
+mod evolution_multipart;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
@@ -9,11 +12,13 @@ use argon2::password_hash::{PasswordHasher, SaltString};
 use argon2::{Algorithm, Argon2, Params, Version as ArgonVersion};
 use axum::Json;
 use axum::Router;
+use axum::body::Bytes;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use evolution_multipart::evolution_body;
 use jsonwebtoken::{Algorithm as JwtAlgorithm, EncodingKey, Header, encode};
 use poph_agent::Backoff;
 use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient};
@@ -185,9 +190,10 @@ async fn evolution_text(
 async fn evolution_media(
     State(fake): State<FakeEvolution>,
     Path(_instance): Path<String>,
-    Json(body): Json<Value>,
+    headers: HeaderMap,
+    body: Bytes,
 ) -> (StatusCode, Json<Value>) {
-    record_evolution(&fake, "sendMedia", body)
+    record_evolution(&fake, "sendMedia", evolution_body(&headers, &body))
 }
 
 async fn evolution_reaction(

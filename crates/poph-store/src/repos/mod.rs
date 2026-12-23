@@ -70,7 +70,10 @@ pub use avatars::{
     AvatarLimits, AvatarLookup, AvatarSource, AvatarStoredHash, AvatarSweepCounts, AvatarUsage,
     AvatarVersions, Avatars,
 };
-pub use boxes::{Inbox, Outbox};
+pub use boxes::{
+    AWAITING_CONFIRMATION_PREFIX, Inbox, Outbox, OutboxLane, awaiting_confirmation_deadline,
+    awaiting_confirmation_marker, awaits_confirmation,
+};
 pub use cart::{CartItem, CartSummary, Carts, LIMIT_QUANTITY};
 pub use cases::{Cases, REASON_ABANDONMENT_SERVICE};
 pub use categories::Categories;

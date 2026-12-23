@@ -1,3 +1,6 @@
+#[path = "support/evolution_multipart.rs"]
+mod evolution_multipart;
+
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
@@ -5,11 +8,13 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use evolution_multipart::evolution_body;
 use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient};
 use poph_matrix::{ClientConfig, GhostIds, MatrixClient};
 use poph_server::evolution::EvolutionChannel;
@@ -242,8 +247,10 @@ struct FakeEvolution {
 async fn send_via_whatsapp(
     State(fake): State<FakeEvolution>,
     Path((route, _instance)): Path<(String, String)>,
-    Json(body): Json<Value>,
+    headers: HeaderMap,
+    body: Bytes,
 ) -> (StatusCode, Json<Value>) {
+    let body = evolution_body(&headers, &body);
     let mut sends = fake.sends.lock().unwrap();
     sends.push(Send { route, body });
     let position = sends.len();
@@ -1236,7 +1243,7 @@ async fn attendant_audio_and_video_reach_whatsapp_without_notice() {
         .collect();
     let (audio, video) = (media_items[0], media_items[1]);
 
-    assert_eq!(audio.body["mediatype"], json!("document"));
+    assert_eq!(audio.body["mediatype"], json!("audio"));
     assert_eq!(audio.body["mimetype"], json!("audio/ogg"));
     assert_eq!(audio.body["fileName"], json!("voice-message.ogg"));
     assert_eq!(audio.body["number"], json!(PHONE));
