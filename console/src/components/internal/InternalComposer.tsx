@@ -1,4 +1,4 @@
-import { useId, useRef, type KeyboardEvent } from "react";
+import { useId, useRef, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
 import {
     IconSend,
     SofaButton,
@@ -118,6 +118,27 @@ export function InternalComposer({
         onSend();
     };
 
+    const enrollFiles = (files: FileList | File[] | null) => {
+        if (!attachEnabled || files === null || files.length === 0) return;
+        queue.addFiles(Array.from(files));
+    };
+
+    const dragOver = (event: DragEvent<HTMLFormElement>) => {
+        if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+    };
+
+    const dropped = (event: DragEvent<HTMLFormElement>) => {
+        if (event.dataTransfer.files.length === 0) return;
+        event.preventDefault();
+        enrollFiles(event.dataTransfer.files);
+    };
+
+    const pasted = (event: ClipboardEvent<HTMLFormElement>) => {
+        if (event.clipboardData.files.length === 0 || !attachEnabled) return;
+        event.preventDefault();
+        enrollFiles(event.clipboardData.files);
+    };
+
     const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
         if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
@@ -133,6 +154,9 @@ export function InternalComposer({
                 event.preventDefault();
                 submit();
             }}
+            onDragOver={dragOver}
+            onDrop={dropped}
+            onPaste={pasted}
         >
             <AttachmentQueue
                 items={queue.items}

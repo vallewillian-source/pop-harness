@@ -17,7 +17,8 @@ export type AttachmentQueueReason =
     | { kind: "type_not_accepted" }
     | { kind: "storage_unavailable" }
     | { kind: "upload_failed" }
-    | { kind: "queue_full" };
+    | { kind: "queue_full" }
+    | { kind: "not_confirmed" };
 
 export type AttachmentQueueStatus = "queued" | "rejected" | "uploading" | "failed";
 
@@ -84,6 +85,7 @@ function failureReason(error: unknown, fallbackLimit: number): AttachmentQueueRe
     }
     if (code === "file_type_not_accepted") return { kind: "type_not_accepted" };
     if (code === "storage_unavailable") return { kind: "storage_unavailable" };
+    if (code === "send_not_confirmed") return { kind: "not_confirmed" };
     return { kind: "upload_failed" };
 }
 
@@ -103,6 +105,8 @@ function reasonText(
             return t("conversation.files.uploadFailed", { name });
         case "queue_full":
             return t("conversation.files.queueFull");
+        case "not_confirmed":
+            return t("conversation.media.send.unconfirmed");
     }
 }
 
