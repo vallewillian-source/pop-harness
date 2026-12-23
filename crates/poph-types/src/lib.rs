@@ -17,7 +17,7 @@ pub use config::{
     AVATAR_MAX_AGE_DAYS_CAP, AutoCloseConfig, AvatarsConfig, ClusterConfig, ClusterInstance,
     DataConfig, EvolutionConfig, FlowsConfig, Format, HandoffConfig, HarnessConfig, JevConfig,
     JevGates, LimitsConfig, LlmConfig, LogConfig, MatrixConfig, McpConfig, ProviderConfig,
-    RetentionConfig, ServerConfig, llm_provider_accepted,
+    RetentionConfig, ServerConfig, TranscriptionConfig, VisionMode, llm_provider_accepted,
 };
 pub use error::{DomainError, DomainResult};
 pub use flows::{

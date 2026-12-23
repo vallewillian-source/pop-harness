@@ -577,6 +577,7 @@ mod tests {
             concurrent_calls: 4,
             temperature: 0.0,
             max_output_tokens: 512,
+            vision: poph_types::VisionMode::Auto,
         };
         OpenAiCompatibleConfig::from_config(&llm, Secret::new(key.to_owned()))
     }
@@ -601,6 +602,7 @@ mod tests {
             concurrent_calls: 1,
             temperature: 0.0,
             max_output_tokens: 1,
+            vision: poph_types::VisionMode::Auto,
         };
         let error = OpenAiCompatibleConfig::from_config(&llm, Secret::new("k".into()))
             .expect_err("unknown provider refused")

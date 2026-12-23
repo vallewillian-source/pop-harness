@@ -1,4 +1,5 @@
 pub mod llm;
+pub mod transcription;
 
 pub use poph_types as types;
 

@@ -5,6 +5,7 @@ use std::process::{Command, Output};
 const CIPHER_SENTINEL: &str = "SENTINELA-CIFRA-7f3a";
 const LLM_SENTINEL: &str = "SENTINELA-LLM-91bc";
 const JEV_SENTINEL: &str = "SENTINELA-JEV-204d";
+const TRANSCRIPTION_SENTINEL: &str = "SENTINELA-TRANSCRICAO-55e1";
 
 fn test_dir(label: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("poph-cli-{label}-{}", std::process::id()));
@@ -174,6 +175,71 @@ fn file_and_environment_precedence_shows_in_doctor() {
     assert!(
         !data_dir.contains("do-arquivo"),
         "file won over the environment: {data_dir}"
+    );
+}
+
+#[test]
+fn doctor_reports_transcription_off_missing_key_and_configured_without_leaking_the_key() {
+    let dir = test_dir("transcription-doctor");
+    let off_environment = full_environment(&dir);
+    let off = poph(&dir, &["doctor"], &as_refs(&off_environment));
+    let off_output = text(&off.stdout);
+    assert_eq!(off.status.code(), Some(0), "output: {off_output}");
+    assert!(
+        off_output.contains("transcription: off"),
+        "output: {off_output}"
+    );
+    assert!(
+        off_output.contains("Environment ready"),
+        "output: {off_output}"
+    );
+
+    let file = dir.join("poph.toml");
+    fs::write(
+        &file,
+        "[transcription]\nurl_base = \"https://openrouter.ai/api/v1\"\nkey_env = \"OPENROUTER_API_KEY\"\nmodel = \"openai/whisper-large-v3-turbo\"\nzero_data_retention = true\n",
+    )
+    .expect("writes");
+    let path = file.display().to_string();
+    let args = ["--config", path.as_str(), "doctor"];
+
+    let missing_environment = full_environment(&dir);
+    let missing = poph(&dir, &args, &as_refs(&missing_environment));
+    let missing_output = text(&missing.stdout);
+    assert_eq!(missing.status.code(), Some(0), "output: {missing_output}");
+    assert!(
+        missing_output.contains("transcription: key OPENROUTER_API_KEY missing"),
+        "output: {missing_output}"
+    );
+    assert!(
+        missing_output.contains("Environment ready"),
+        "output: {missing_output}"
+    );
+
+    let mut configured_environment = full_environment(&dir);
+    configured_environment.push(("OPENROUTER_API_KEY", TRANSCRIPTION_SENTINEL.to_owned()));
+    let configured = poph(&dir, &args, &as_refs(&configured_environment));
+    let configured_output = text(&configured.stdout);
+    assert_eq!(
+        configured.status.code(),
+        Some(0),
+        "output: {configured_output}"
+    );
+    assert!(
+        configured_output.contains("transcription: configured"),
+        "output: {configured_output}"
+    );
+    assert!(
+        configured_output.contains("openai/whisper-large-v3-turbo"),
+        "output: {configured_output}"
+    );
+    assert!(
+        !configured_output.contains(TRANSCRIPTION_SENTINEL),
+        "key leaked in stdout: {configured_output}"
+    );
+    assert!(
+        !text(&configured.stderr).contains(TRANSCRIPTION_SENTINEL),
+        "key leaked in stderr"
     );
 }
 

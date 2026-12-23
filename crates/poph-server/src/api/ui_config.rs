@@ -217,7 +217,7 @@ mod tests {
                 "pop_auth": false,
                 "pop_flow": false,
                 "default_locale": "",
-                "max_file_bytes": 20_971_520
+                "max_file_bytes": 104_857_600
             })
         );
     }
@@ -225,7 +225,7 @@ mod tests {
     #[test]
     fn the_file_limit_follows_the_configuration_value() {
         let base = UiConfigJson::from(&UiConfig::default());
-        assert_eq!(base.max_file_bytes, 20_971_520);
+        assert_eq!(base.max_file_bytes, 104_857_600);
         assert_eq!(base.with_max_file_bytes(4096).max_file_bytes, 4096);
     }
 
