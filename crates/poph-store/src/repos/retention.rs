@@ -60,7 +60,11 @@ fn scan_in_transaction(
     {
         let mut statement = conn.prepare(
             "SELECT DISTINCT conversation_id FROM messages
-             WHERE org_id = ?1 AND created_at < ?2",
+             WHERE org_id = ?1 AND created_at < ?2
+               AND NOT EXISTS (SELECT 1 FROM attachments a
+                                WHERE a.org_id = messages.org_id
+                                  AND a.message_id = messages.id
+                                  AND a.media_state = 'pending')",
         )?;
         let rows = statement.query_map(params![org, cutoff], |row| row.get::<_, String>(0))?;
         for row in rows {
@@ -71,11 +75,20 @@ fn scan_in_transaction(
     scan.attachments = conn.execute(
         "DELETE FROM attachments
           WHERE org_id = ?1
-            AND message_id IN (SELECT id FROM messages WHERE org_id = ?1 AND created_at < ?2)",
+            AND message_id IN (
+                SELECT m.id FROM messages m
+                 WHERE m.org_id = ?1 AND m.created_at < ?2
+                   AND NOT EXISTS (SELECT 1 FROM attachments a
+                                    WHERE a.org_id = m.org_id AND a.message_id = m.id
+                                      AND a.media_state = 'pending'))",
         params![org, cutoff],
     )? as u64;
     scan.messages = conn.execute(
-        "DELETE FROM messages WHERE org_id = ?1 AND created_at < ?2",
+        "DELETE FROM messages
+          WHERE org_id = ?1 AND created_at < ?2
+            AND NOT EXISTS (SELECT 1 FROM attachments a
+                             WHERE a.org_id = messages.org_id AND a.message_id = messages.id
+                               AND a.media_state = 'pending')",
         params![org, cutoff],
     )? as u64;
 
@@ -167,9 +180,9 @@ fn scan_in_transaction(
 
     {
         let mut statement = conn.prepare(
-            "SELECT sha256 FROM attachments WHERE org_id = ?1
+            "SELECT sha256 FROM attachments WHERE org_id = ?1 AND sha256 <> ''
              UNION
-             SELECT sha256 FROM file_library WHERE org_id = ?1
+             SELECT sha256 FROM file_library WHERE org_id = ?1 AND sha256 <> ''
              ORDER BY 1",
         )?;
         let rows = statement.query_map(params![org], |row| row.get::<_, String>(0))?;

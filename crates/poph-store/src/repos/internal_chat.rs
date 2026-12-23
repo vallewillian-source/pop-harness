@@ -483,6 +483,26 @@ impl InternalChat<'_> {
             extraction_status: file.extraction_status.to_owned(),
             extracted_text: file.extracted_text.map(str::to_owned),
             stored_at,
+            media_state: "ready".to_owned(),
+            media_reason: None,
+            kind: crate::model::media_kind_from_mime(file.mime).to_owned(),
+            voice: false,
+            forwarded: false,
+            dangerous: false,
+            duration_ms: None,
+            extraction_reason: None,
+            extraction_truncated: false,
+            transcription_status: "none".to_owned(),
+            transcription_text: None,
+            transcription_language: None,
+            transcription_model: None,
+            transcription_cost_micros: None,
+            download_origin: None,
+            download_attempts: 0,
+            download_next_attempt_at: None,
+            lease_kind: None,
+            lease_owner: None,
+            lease_until: None,
         };
         let attachments_json = serde_json::json!([attachment_id.to_string()]).to_string();
         let stored = InternalMessage {
@@ -517,8 +537,8 @@ impl InternalChat<'_> {
             conn.execute(
                 "INSERT INTO attachments
                     (id, org_id, message_id, name, mime, size_bytes, sha256, blob_path,
-                     extracted_text, extraction_status, created_at, stored_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                     extracted_text, extraction_status, created_at, stored_at, kind)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                 params![
                     attachment.id.to_string(),
                     &text_org,
@@ -531,7 +551,8 @@ impl InternalChat<'_> {
                     attachment.extracted_text.as_deref(),
                     &attachment.extraction_status,
                     now,
-                    attachment.stored_at
+                    attachment.stored_at,
+                    &attachment.kind
                 ],
             )
             .map_err(StoreError::from)?;
@@ -1015,29 +1036,18 @@ fn attachments_for_messages_in(
     let list = serde_json::to_string(message_ids).map_err(|error| {
         StoreError::Internal(format!("message list does not serialize: {error}"))
     })?;
-    let mut statement = conn.prepare(
-        "SELECT id, message_id, name, mime, size_bytes, sha256, blob_path,
-                extraction_status, extracted_text, stored_at
+    let mut statement = conn.prepare(&format!(
+        "SELECT {columns}
            FROM attachments
           WHERE org_id = ?1
             AND message_id IN (SELECT value FROM json_each(?2))
           ORDER BY created_at, id",
-    )?;
+        columns = crate::repos::messages::ATTACHMENT_COLUMNS
+    ))?;
     let rows = statement.query_map(params![org, list], |row| {
         Ok((
             row.get::<_, String>(1)?,
-            AttachmentRecord {
-                id: column_id(row, 0)?,
-                message_id: column_id(row, 1)?,
-                name: row.get(2)?,
-                mime: row.get(3)?,
-                size_bytes: row.get::<_, i64>(4)?.max(0) as u64,
-                sha256: row.get(5)?,
-                blob_path: row.get(6)?,
-                extraction_status: row.get(7)?,
-                extracted_text: row.get(8)?,
-                stored_at: row.get(9)?,
-            },
+            crate::repos::messages::attachment_row(row)?,
         ))
     })?;
     let mut grouped: HashMap<String, Vec<AttachmentRecord>> = HashMap::new();

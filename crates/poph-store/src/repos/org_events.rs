@@ -13,6 +13,7 @@ use crate::model::{NewOrgEvent, OrgEvent};
 use crate::repos::{column_id, id_optional};
 
 pub const EVENT_MESSAGE_CREATED: &str = "message.created";
+pub const EVENT_MESSAGE_UPDATED: &str = "message.updated";
 pub const EVENT_CONVERSATION_UPDATED: &str = "conversation.updated";
 pub const EVENT_ASSIGNMENT_CHANGED: &str = "assignment.changed";
 pub const EVENT_READ_UPDATED: &str = "read.updated";
@@ -188,6 +189,25 @@ pub(crate) fn publish_message(
         org,
         Some(event.conversation),
         EVENT_MESSAGE_CREATED,
+        &payload.to_string(),
+        now,
+    )
+    .map(|_| ())
+}
+
+pub(crate) fn publish_message_updated(
+    conn: &rusqlite::Connection,
+    org: &str,
+    conversation: &str,
+    message: &str,
+    now: i64,
+) -> TransitionOutcome<()> {
+    let payload = serde_json::json!({ "message_id": message });
+    write(
+        conn,
+        org,
+        Some(conversation),
+        EVENT_MESSAGE_UPDATED,
         &payload.to_string(),
         now,
     )

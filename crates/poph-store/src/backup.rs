@@ -405,6 +405,10 @@ fn read_table(conn: &Connection, table: &str, org: OrgId) -> TransitionOutcome<V
         "SELECT *, secrets_enc IS NOT NULL AS has_secret FROM integrations \
          WHERE org_id = ?1 ORDER BY rowid"
             .to_owned()
+    } else if table == "attachments" {
+        "SELECT * FROM attachments \
+         WHERE org_id = ?1 AND media_state <> 'pending' ORDER BY rowid"
+            .to_owned()
     } else {
         format!("SELECT * FROM {table} WHERE org_id = ?1 ORDER BY rowid")
     };
@@ -415,7 +419,42 @@ fn read_table(conn: &Connection, table: &str, org: OrgId) -> TransitionOutcome<V
     while let Some(row) = rows.next()? {
         values.push(row_json(table, &columns, row)?);
     }
+    if table == "messages" {
+        let pending: std::collections::HashSet<String> = {
+            let mut statement = conn.prepare(
+                "SELECT id FROM attachments
+                  WHERE org_id = ?1 AND media_state = 'pending'",
+            )?;
+            let rows = statement.query_map([org.to_string()], |row| row.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        if !pending.is_empty() {
+            for row in &mut values {
+                prune_pending_attachment_ids(row, &pending);
+            }
+        }
+    }
     Ok(values)
+}
+
+fn prune_pending_attachment_ids(row: &mut Value, pending: &std::collections::HashSet<String>) {
+    let Some(object) = row.as_object_mut() else {
+        return;
+    };
+    let Some(Value::String(text)) = object.get("attachments_json") else {
+        return;
+    };
+    let Ok(ids) = serde_json::from_str::<Vec<String>>(text) else {
+        return;
+    };
+    let total = ids.len();
+    let kept: Vec<String> = ids.into_iter().filter(|id| !pending.contains(id)).collect();
+    if kept.len() == total {
+        return;
+    }
+    if let Ok(serialized) = serde_json::to_string(&kept) {
+        object.insert("attachments_json".to_owned(), Value::String(serialized));
+    }
 }
 
 fn read_encrypted_secrets(
@@ -453,6 +492,15 @@ fn row_json(table: &str, columns: &[String], row: &rusqlite::Row<'_>) -> Transit
     }
     if table == "file_library" || table == "attachments" {
         object.remove("blob_path");
+    }
+    if table == "attachments" {
+        let blobless = object
+            .get("sha256")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty);
+        if blobless {
+            object.remove("sha256");
+        }
     }
     if table == "integrations"
         && let Some(value) = object.get_mut("has_secret")
@@ -850,19 +898,33 @@ fn write_row(
     }
     object.insert("org_id".to_owned(), Value::String(org_id.to_string()));
     if table.name == "file_library" || table.name == "attachments" {
+        let state = object
+            .get("media_state")
+            .and_then(Value::as_str)
+            .unwrap_or("ready");
+        let blobless = table.name == "attachments" && matches!(state, "pending" | "failed");
         let sha = object
             .get("sha256")
             .and_then(Value::as_str)
-            .ok_or_else(|| {
-                StoreError::Domain(DomainError::Validation {
+            .unwrap_or("")
+            .to_owned();
+        if sha.is_empty() {
+            if blobless {
+                object.insert("sha256".to_owned(), Value::String(String::new()));
+                object.insert("blob_path".to_owned(), Value::String(String::new()));
+            } else {
+                return Err(StoreError::Domain(DomainError::Validation {
                     field: "backup",
                     reason: format!("row of `{}` without sha256", table.name),
-                })
-            })?;
-        object.insert(
-            "blob_path".to_owned(),
-            Value::String(format!("{org_id}/{sha}")),
-        );
+                }));
+            }
+        } else {
+            object.insert("sha256".to_owned(), Value::String(sha.clone()));
+            object.insert(
+                "blob_path".to_owned(),
+                Value::String(format!("{org_id}/{sha}")),
+            );
+        }
     }
     if table.name == "cases"
         && let Some(conversation) = object.get("conversation_id").and_then(Value::as_str)

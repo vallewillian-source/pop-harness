@@ -953,28 +953,14 @@ impl Inbox<'_> {
 
             let mut attachment_ids: Vec<String> = Vec::with_capacity(attachments.len());
             for attachment in &attachments {
-                let attachment_id = poph_types::AttachmentId::generate().to_string();
-                conn.execute(
-                    "INSERT INTO attachments
-                        (id, org_id, message_id, name, mime, size_bytes, sha256, blob_path,
-                         extracted_text, extraction_status, created_at, stored_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
-                    params![
-                        &attachment_id,
-                        &text_org,
-                        &message_id,
-                        &attachment.name,
-                        &attachment.mime,
-                        attachment.size_bytes as i64,
-                        &attachment.sha256,
-                        &attachment.blob_path,
-                        &attachment.extracted_text,
-                        attachment.extraction_status,
-                        now,
-                        attachment.stored_at
-                    ],
-                )
-                .map_err(StoreError::from)?;
+                let attachment_id = crate::repos::messages::insert_channel_attachment(
+                    conn,
+                    &text_org,
+                    &message_id,
+                    attachment,
+                    Some(&external_id),
+                    now,
+                )?;
                 attachment_ids.push(attachment_id);
             }
             let attachments_json = serde_json::to_string(&attachment_ids).map_err(|error| {
@@ -1218,6 +1204,7 @@ impl Inbox<'_> {
                     &message_id,
                     &external_id,
                     &text,
+                    media.as_ref(),
                     now,
                 )?;
                 if channel == "whatsapp" {
@@ -1332,6 +1319,7 @@ impl Inbox<'_> {
                     &message_id,
                     &external_id,
                     &text,
+                    media.as_ref(),
                     now,
                 )?;
                 if channel == "whatsapp" {
@@ -1426,6 +1414,7 @@ impl Inbox<'_> {
                             &message_id,
                             &external_id,
                             &text,
+                            media.as_ref(),
                             now,
                         )?;
                         if channel == "whatsapp" {
@@ -1461,6 +1450,7 @@ impl Inbox<'_> {
                             &message_id,
                             &external_id,
                             &text,
+                            media.as_ref(),
                             now,
                         )?
                     }
@@ -1478,6 +1468,7 @@ impl Inbox<'_> {
                     &message_id,
                     &external_id,
                     &text,
+                    media.as_ref(),
                     now,
                 )?
             };
@@ -1893,6 +1884,7 @@ fn create_device_conversation(
     message_id: &str,
     external_id: &str,
     text: &str,
+    media: Option<&DeviceMedia>,
     now: i64,
 ) -> TransitionOutcome<String> {
     let id = ConversationId::generate().to_string();
@@ -1929,7 +1921,7 @@ fn create_device_conversation(
     )
     .map_err(StoreError::from)?;
     super::cases::create_case_for_conversation(conn, org, &id, agent, channel, Some(peer), now)?;
-    insert_device_message_row(conn, org, &id, message_id, external_id, text, now)?;
+    insert_device_message_row(conn, org, &id, message_id, external_id, text, media, now)?;
     if channel == "whatsapp" {
         write_device_channel_ref(
             conn,
@@ -1945,6 +1937,7 @@ fn create_device_conversation(
     Ok(id)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn insert_device_message_row(
     conn: &rusqlite::Connection,
     org: &str,
@@ -1952,6 +1945,7 @@ fn insert_device_message_row(
     message_id: &str,
     external_id: &str,
     text: &str,
+    media: Option<&DeviceMedia>,
     now: i64,
 ) -> TransitionOutcome<()> {
     conn.execute(
@@ -1971,7 +1965,61 @@ fn insert_device_message_row(
         ],
     )
     .map_err(StoreError::from)?;
+    if let Some(media) = media {
+        let name = media
+            .name
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| default_media_name(&media.mime));
+        let attachment_id = crate::repos::messages::insert_pending_attachment(
+            conn,
+            org,
+            message_id,
+            &name,
+            &media.mime,
+            Some(external_id),
+            now,
+        )?;
+        let attachments_json = serde_json::json!([attachment_id]).to_string();
+        conn.execute(
+            "UPDATE messages SET attachments_json = ?2 WHERE id = ?1",
+            params![message_id, attachments_json],
+        )
+        .map_err(StoreError::from)?;
+    }
     Ok(())
+}
+
+fn default_media_name(mime: &str) -> String {
+    let base = mime
+        .split(';')
+        .next()
+        .unwrap_or(mime)
+        .trim()
+        .to_ascii_lowercase();
+    let extension = match base.as_str() {
+        "image/jpeg" => "jpg",
+        "image/png" => "png",
+        "image/webp" => "webp",
+        "image/gif" => "gif",
+        "audio/ogg" => "ogg",
+        "audio/mpeg" => "mp3",
+        "audio/mp4" => "m4a",
+        "audio/aac" => "aac",
+        "audio/wav" | "audio/x-wav" => "wav",
+        "audio/flac" => "flac",
+        "audio/webm" => "webm",
+        "video/mp4" => "mp4",
+        "video/webm" => "webm",
+        "application/pdf" => "pdf",
+        _ => {
+            let family = base.split('/').next().unwrap_or("file");
+            return format!("{family}.bin");
+        }
+    };
+    format!("media.{extension}")
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2594,26 +2642,15 @@ impl Messages<'_> {
         let text_org = org.to_string();
         let text_message = message.to_string();
         self.0.read(move |conn| {
-            let mut statement = conn.prepare(
-                "SELECT id, message_id, name, mime, size_bytes, sha256, blob_path,
-                        extraction_status, extracted_text, stored_at
+            let mut statement = conn.prepare(&format!(
+                "SELECT {columns}
                    FROM attachments
                   WHERE org_id = ?1 AND message_id = ?2
                   ORDER BY created_at, id",
-            )?;
+                columns = crate::repos::messages::ATTACHMENT_COLUMNS
+            ))?;
             let rows = statement.query_map(params![text_org, text_message], |row| {
-                Ok(AttachmentRecord {
-                    id: column_id(row, 0)?,
-                    message_id: column_id(row, 1)?,
-                    name: row.get(2)?,
-                    mime: row.get(3)?,
-                    size_bytes: row.get::<_, i64>(4)?.max(0) as u64,
-                    sha256: row.get(5)?,
-                    blob_path: row.get(6)?,
-                    extraction_status: row.get(7)?,
-                    extracted_text: row.get(8)?,
-                    stored_at: row.get(9)?,
-                })
+                crate::repos::messages::attachment_row(row)
             })?;
             let mut attachments = Vec::new();
             for row in rows {

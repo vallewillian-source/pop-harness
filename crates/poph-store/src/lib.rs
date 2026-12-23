@@ -346,6 +346,10 @@ impl Store {
         Messages(self)
     }
 
+    pub fn media(&self) -> Media<'_> {
+        Media(self)
+    }
+
     pub fn inbox(&self) -> Inbox<'_> {
         Inbox(self)
     }

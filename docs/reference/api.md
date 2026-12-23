@@ -1091,8 +1091,10 @@ and no cursor the stream starts at the current head and delivers only new events
 head when `from=head` starts without a cursor, or the greater of `after` and `Last-Event-ID`), so a client
 that receives no event before a drop reconnects with `Last-Event-ID` set to that value and replays everything
 written after it. The kinds are
-`message.created`, `conversation.updated`, `assignment.changed`, `read.updated`, `message.reactions` and
-`conversation.avatar`; the data is `{seq, org_id, conversation_id, kind, payload, created_at}`. The feed applies the visibility of the actor (an org token and a manager identity — `admin`/`platform` level or a `write` role with the `manager` role — see every event; any other operator keeps the restricted feed), sends a
+`message.created`, `message.updated`, `conversation.updated`, `assignment.changed`, `read.updated`,
+`message.reactions` and `conversation.avatar`; the data is `{seq, org_id, conversation_id, kind, payload, created_at}`.
+`message.updated` carries only `{"message_id": "..."}` in the payload and is written in the same transaction
+that changes a visible attachment state. The feed applies the visibility of the actor (an org token and a manager identity — `admin`/`platform` level or a `write` role with the `manager` role — see every event; any other operator keeps the restricted feed), sends a
 keep-alive every 15 seconds and answers `422` for an invalid cursor. An open stream also ends when the external
 actor that opened it was offboarded: every poll tick reads that actor's cutoff once, and when the token's `iat` is
 older than the stored cutoff the server closes the connection before delivering an event appended after the cut;
