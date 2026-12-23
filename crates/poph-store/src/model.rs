@@ -1774,6 +1774,16 @@ pub fn media_kind_from_mime(mime: &str) -> &'static str {
     }
 }
 
+pub fn effective_media_kind(stored: &str, mime: &str) -> String {
+    if stored == MEDIA_KIND_DOCUMENT {
+        let derived = media_kind_from_mime(mime);
+        if derived != MEDIA_KIND_DOCUMENT {
+            return derived.to_owned();
+        }
+    }
+    stored.to_owned()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttachmentRecord {
     pub id: poph_types::AttachmentId,

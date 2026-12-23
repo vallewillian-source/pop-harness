@@ -970,8 +970,8 @@ impl Messages<'_> {
                 conn.execute(
                     "INSERT INTO attachments
                         (id, org_id, message_id, name, mime, size_bytes, sha256, blob_path,
-                         extracted_text, extraction_status, created_at, stored_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                         extracted_text, extraction_status, created_at, stored_at, kind)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                     params![
                         attachment_id.to_string(),
                         &text_org,
@@ -984,7 +984,8 @@ impl Messages<'_> {
                         attachment.extracted_text.as_deref(),
                         attachment.extraction_status,
                         now,
-                        attachment.stored_at
+                        attachment.stored_at,
+                        crate::model::media_kind_from_mime(&attachment.mime)
                     ],
                 )
                 .map_err(StoreError::from)?;
@@ -1580,7 +1581,7 @@ pub(crate) fn last_by_conversation_in(
             StoreError::Internal(format!("message list does not serialize: {error}"))
         })?;
         let mut statement = conn.prepare(
-            "SELECT a.message_id, a.kind, a.duration_ms, a.name, a.transcription_text
+            "SELECT a.message_id, a.kind, a.duration_ms, a.name, a.transcription_text, a.mime
                FROM attachments a
               WHERE a.org_id = ?1
                 AND a.message_id IN (SELECT value FROM json_each(?2))
@@ -1589,10 +1590,12 @@ pub(crate) fn last_by_conversation_in(
                              ORDER BY b.created_at, b.id LIMIT 1)",
         )?;
         let rows = statement.query_map(params![&text_org, &list], |row| {
+            let stored: String = row.get(1)?;
+            let mime: String = row.get(5)?;
             Ok((
                 row.get::<_, String>(0)?,
                 ConversationLastMedia {
-                    kind: row.get(1)?,
+                    kind: crate::model::effective_media_kind(&stored, &mime),
                     duration_ms: row.get(2)?,
                     name: row.get(3)?,
                     transcription: row.get(4)?,
@@ -1650,11 +1653,14 @@ pub(crate) fn row(row: &Row<'_>) -> rusqlite::Result<Message> {
 }
 
 pub(crate) fn attachment_row(row: &Row<'_>) -> rusqlite::Result<AttachmentRecord> {
+    let mime: String = row.get(3)?;
+    let stored_kind: String = row.get(12)?;
+    let kind = crate::model::effective_media_kind(&stored_kind, &mime);
     Ok(AttachmentRecord {
         id: column_id(row, 0)?,
         message_id: column_id(row, 1)?,
         name: row.get(2)?,
-        mime: row.get(3)?,
+        mime,
         size_bytes: row.get::<_, i64>(4)?.max(0) as u64,
         sha256: row.get(5)?,
         blob_path: row.get(6)?,
@@ -1663,7 +1669,7 @@ pub(crate) fn attachment_row(row: &Row<'_>) -> rusqlite::Result<AttachmentRecord
         stored_at: row.get(9)?,
         media_state: row.get(10)?,
         media_reason: row.get(11)?,
-        kind: row.get(12)?,
+        kind,
         voice: row.get(13)?,
         forwarded: row.get(14)?,
         dangerous: row.get(15)?,
@@ -1708,18 +1714,13 @@ pub(crate) fn insert_channel_attachment(
                 stored_at: None,
                 media_state: "pending",
                 kind: crate::model::media_kind_from_mime(&attachment.mime),
-                transcription_status: if crate::model::media_kind_from_mime(&attachment.mime)
-                    == crate::model::MEDIA_KIND_AUDIO
-                {
-                    crate::model::TRANSCRIPTION_STATUS_PENDING
-                } else {
-                    crate::model::TRANSCRIPTION_STATUS_NONE
-                },
+                transcription_status: crate::model::TRANSCRIPTION_STATUS_NONE,
                 download_origin,
                 now,
             },
         )
     } else {
+        let kind = crate::model::media_kind_from_mime(&attachment.mime);
         insert_attachment_row(
             conn,
             AttachmentInsert {
@@ -1734,8 +1735,12 @@ pub(crate) fn insert_channel_attachment(
                 extraction_status: attachment.extraction_status,
                 stored_at: attachment.stored_at,
                 media_state: "ready",
-                kind: crate::model::media_kind_from_mime(&attachment.mime),
-                transcription_status: crate::model::TRANSCRIPTION_STATUS_NONE,
+                kind,
+                transcription_status: if kind == crate::model::MEDIA_KIND_AUDIO {
+                    crate::model::TRANSCRIPTION_STATUS_PENDING
+                } else {
+                    crate::model::TRANSCRIPTION_STATUS_NONE
+                },
                 download_origin: None,
                 now,
             },
@@ -1768,11 +1773,7 @@ pub(crate) fn insert_pending_attachment(
             stored_at: None,
             media_state: "pending",
             kind,
-            transcription_status: if kind == crate::model::MEDIA_KIND_AUDIO {
-                crate::model::TRANSCRIPTION_STATUS_PENDING
-            } else {
-                crate::model::TRANSCRIPTION_STATUS_NONE
-            },
+            transcription_status: crate::model::TRANSCRIPTION_STATUS_NONE,
             download_origin,
             now,
         },
@@ -1973,8 +1974,8 @@ fn link_outbox_file_attachments(
         conn.execute(
             "INSERT INTO attachments
                 (id, org_id, message_id, name, mime, size_bytes, sha256, blob_path,
-                 extracted_text, extraction_status, created_at, stored_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, 'skipped', ?9, NULL)",
+                 extracted_text, extraction_status, created_at, stored_at, kind)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, 'skipped', ?9, NULL, ?10)",
             params![
                 &attachment_id,
                 org,
@@ -1984,7 +1985,8 @@ fn link_outbox_file_attachments(
                 i64::try_from(size_bytes).unwrap_or(i64::MAX),
                 sha256,
                 blob_path,
-                now
+                now,
+                crate::model::media_kind_from_mime(mime)
             ],
         )
         .map_err(StoreError::from)?;

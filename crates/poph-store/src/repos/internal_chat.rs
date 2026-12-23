@@ -537,8 +537,8 @@ impl InternalChat<'_> {
             conn.execute(
                 "INSERT INTO attachments
                     (id, org_id, message_id, name, mime, size_bytes, sha256, blob_path,
-                     extracted_text, extraction_status, created_at, stored_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                     extracted_text, extraction_status, created_at, stored_at, kind)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                 params![
                     attachment.id.to_string(),
                     &text_org,
@@ -551,7 +551,8 @@ impl InternalChat<'_> {
                     attachment.extracted_text.as_deref(),
                     &attachment.extraction_status,
                     now,
-                    attachment.stored_at
+                    attachment.stored_at,
+                    &attachment.kind
                 ],
             )
             .map_err(StoreError::from)?;

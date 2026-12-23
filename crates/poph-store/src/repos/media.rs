@@ -60,13 +60,7 @@ impl Media<'_> {
         if worker.trim().is_empty() {
             return Err(validation("worker", "the worker name cannot be empty"));
         }
-        let now = self.0.now();
-        if lease_until <= now {
-            return Err(validation(
-                "lease_until",
-                "the lease must end after the current time",
-            ));
-        }
+        let clock = std::sync::Arc::clone(&self.0.clock);
         let text_org = org.to_string();
         let text_id = id.to_string();
         let worker = worker.to_owned();
@@ -87,6 +81,13 @@ impl Media<'_> {
                 AND {eligibility}"
         );
         self.0.write(move |conn| {
+            let now = clock();
+            if lease_until <= now {
+                return Err(validation(
+                    "lease_until",
+                    "the lease must end after the current time",
+                ));
+            }
             let changed = conn
                 .execute(
                     &sql,
@@ -216,8 +217,9 @@ impl Media<'_> {
         let text_id = lease.attachment_id.to_string();
         let worker = lease.worker.clone();
         let until = lease.until;
-        let now = self.0.now();
+        let clock = std::sync::Arc::clone(&self.0.clock);
         self.0.write(move |conn| {
+            let now = clock();
             let changed = conn
                 .execute(
                     "UPDATE attachments
@@ -239,6 +241,9 @@ impl Media<'_> {
                                 WHEN ?9 = 'audio'
                                  AND transcription_status IN ('none', 'pending')
                                 THEN 'pending'
+                                WHEN ?9 <> 'audio'
+                                 AND transcription_status = 'pending'
+                                THEN 'none'
                                 ELSE transcription_status
                             END,
                             lease_kind = NULL,
@@ -247,7 +252,8 @@ impl Media<'_> {
                       WHERE org_id = ?1 AND id = ?2
                         AND lease_kind = 'download'
                         AND lease_owner = ?14
-                        AND lease_until = ?15",
+                        AND lease_until = ?15
+                        AND lease_until > ?16",
                     params![
                         &text_org,
                         &text_id,
@@ -263,7 +269,8 @@ impl Media<'_> {
                         media.dangerous,
                         media.duration_ms,
                         &worker,
-                        until
+                        until,
+                        now
                     ],
                 )
                 .map_err(StoreError::from)?;
@@ -296,8 +303,9 @@ impl Media<'_> {
         let worker = lease.worker.clone();
         let until = lease.until;
         let reason = reason.to_owned();
-        let now = self.0.now();
+        let clock = std::sync::Arc::clone(&self.0.clock);
         self.0.write(move |conn| {
+            let now = clock();
             let changed = match retry_at {
                 Some(next) => conn
                     .execute(
@@ -310,8 +318,9 @@ impl Media<'_> {
                           WHERE org_id = ?1 AND id = ?2
                             AND lease_kind = 'download'
                             AND lease_owner = ?4
-                            AND lease_until = ?5",
-                        params![&text_org, &text_id, next, &worker, until],
+                            AND lease_until = ?5
+                            AND lease_until > ?6",
+                        params![&text_org, &text_id, next, &worker, until, now],
                     )
                     .map_err(StoreError::from)?,
                 None => conn
@@ -321,14 +330,19 @@ impl Media<'_> {
                                 media_state = 'failed',
                                 media_reason = ?3,
                                 download_next_attempt_at = NULL,
+                                transcription_status = CASE
+                                    WHEN transcription_status = 'pending' THEN 'none'
+                                    ELSE transcription_status
+                                END,
                                 lease_kind = NULL,
                                 lease_owner = NULL,
                                 lease_until = NULL
                           WHERE org_id = ?1 AND id = ?2
                             AND lease_kind = 'download'
                             AND lease_owner = ?4
-                            AND lease_until = ?5",
-                        params![&text_org, &text_id, &reason, &worker, until],
+                            AND lease_until = ?5
+                            AND lease_until > ?6",
+                        params![&text_org, &text_id, &reason, &worker, until, now],
                     )
                     .map_err(StoreError::from)?,
             };
@@ -385,7 +399,8 @@ impl Media<'_> {
               WHERE org_id = ?1 AND id = ?2
                 AND lease_kind = 'reading'
                 AND lease_owner = ?7
-                AND lease_until = ?8",
+                AND lease_until = ?8
+                AND lease_until > ?9",
             parameters,
         )
     }
@@ -453,7 +468,8 @@ impl Media<'_> {
               WHERE org_id = ?1 AND id = ?2
                 AND lease_kind = 'transcription'
                 AND lease_owner = ?8
-                AND lease_until = ?9",
+                AND lease_until = ?9
+                AND lease_until > ?10",
             parameters,
         )
     }
@@ -485,8 +501,11 @@ impl Media<'_> {
     ) -> TransitionOutcome<()> {
         let text_org = lease.org_id.to_string();
         let text_id = lease.attachment_id.to_string();
-        let now = self.0.now();
+        let clock = std::sync::Arc::clone(&self.0.clock);
         self.0.write(move |conn| {
+            let now = clock();
+            let mut parameters = parameters;
+            parameters.push(rusqlite::types::Value::Integer(now));
             let changed = conn
                 .execute(sql, rusqlite::params_from_iter(parameters.iter()))
                 .map_err(StoreError::from)?;
