@@ -1,10 +1,14 @@
-use std::io::{Cursor, Write};
+use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use poph_files::envelope::{UNTRUSTED_CLOSE, UNTRUSTED_NOTICE, UNTRUSTED_OPEN};
-use poph_files::{Content, FileConfig, FileError, FilePart, Kind, receive};
+use poph_files::{
+    Content, FileConfig, FileError, FilePart, Kind, MediaKind, blob, classify_inbound, read,
+    receive, store, store_path,
+};
 use poph_types::OrgId;
+use sha2::Digest;
 use tempfile::TempDir;
 
 struct Environment {
@@ -295,33 +299,43 @@ fn empty_file_is_refused() {
 }
 
 #[test]
-fn zip_bomb_is_refused_fast_and_writes_nothing() {
+fn zip_bomb_is_refused_fast_and_stays_stored() {
     let amb = environment();
     let org = OrgId::generate();
+    let bytes = fixture("pump.docx");
     let started = Instant::now();
-    let error = receive(&amb.config, org, "pump.docx", &fixture("pump.docx")).unwrap_err();
+    let error = receive(&amb.config, org, "pump.docx", &bytes).unwrap_err();
     let elapsed = started.elapsed();
     assert!(
         matches!(&error, FileError::Reading(m) if m.contains("32 MB")),
         "{error:?}"
     );
     assert!(elapsed < Duration::from_secs(3), "it took {elapsed:?}");
-    assert!(!amb.blobs.exists(), "nothing may have been written");
+    let stored = amb
+        .blobs
+        .join(org.to_string())
+        .join(blob::sha256_hex(&bytes));
+    assert_eq!(std::fs::read(&stored).expect("stored zip bomb"), bytes);
 }
 
 #[test]
 fn malicious_pdf_does_not_crash_process_and_respects_limit() {
     let amb = environment();
     let org = OrgId::generate();
+    let bytes = fixture("pump.pdf");
     let started = Instant::now();
-    let error = receive(&amb.config, org, "pump.pdf", &fixture("pump.pdf")).unwrap_err();
+    let error = receive(&amb.config, org, "pump.pdf", &bytes).unwrap_err();
     let elapsed = started.elapsed();
     assert!(
         matches!(error, FileError::Reading(_) | FileError::Time { .. }),
         "{error:?}"
     );
     assert!(elapsed < Duration::from_secs(12), "it took {elapsed:?}");
-    assert!(!amb.blobs.exists(), "nothing may have been written");
+    let stored = amb
+        .blobs
+        .join(org.to_string())
+        .join(blob::sha256_hex(&bytes));
+    assert_eq!(std::fs::read(&stored).expect("stored malicious pdf"), bytes);
 }
 
 #[test]
@@ -548,9 +562,14 @@ fn missing_reader_returns_clear_error() {
     let mut amb = environment();
     amb.config.extractor_path = Some(amb.blobs.join("does-not-exist"));
     let org = OrgId::generate();
-    let error = receive(&amb.config, org, "a.pdf", &fixture("text.pdf")).unwrap_err();
+    let bytes = fixture("text.pdf");
+    let error = receive(&amb.config, org, "a.pdf", &bytes).unwrap_err();
     assert!(matches!(error, FileError::Extractor(_)), "{error:?}");
-    assert!(!amb.blobs.exists());
+    let stored = amb
+        .blobs
+        .join(org.to_string())
+        .join(blob::sha256_hex(&bytes));
+    assert_eq!(std::fs::read(&stored).expect("stored file"), bytes);
 }
 
 #[test]
@@ -559,4 +578,245 @@ fn real_type_is_what_the_content_says() {
         poph_files::classify(&fixture("text.pdf"), "any.bin").unwrap(),
         Kind::Pdf
     );
+}
+
+fn encrypted_pdf() -> Vec<u8> {
+    b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R >>\nendobj\n4 0 obj\n<< /Length 8 >>\nstream\nBT (Hi) Tj ET\nendstream\nendobj\n5 0 obj\n<< /Filter /Standard /V 1 /R 2 /O (0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef) /U (0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef) /P -4 >>\nendobj\nxref\n0 6\n0000000000 65535 f \ntrailer\n<< /Size 6 /Root 1 0 R /Encrypt 5 0 R >>\nstartxref\n0\n%%EOF\n"
+        .to_vec()
+}
+
+fn is_displayable(mime: &str) -> bool {
+    matches!(
+        mime,
+        "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "application/pdf"
+    ) || mime.starts_with("audio/")
+}
+
+#[test]
+fn password_pdf_and_damaged_pdf_are_stored_with_the_right_hash() {
+    let amb = environment();
+    let org = OrgId::generate();
+    let encrypted = encrypted_pdf();
+    let damaged = fixture("broken.pdf");
+    for (name, bytes) in [
+        ("locked.pdf", encrypted.as_slice()),
+        ("broken.pdf", damaged.as_slice()),
+    ] {
+        let stored = store(&amb.config, org, name, Cursor::new(bytes))
+            .unwrap_or_else(|error| panic!("{name} should be stored: {error}"));
+        assert_eq!(stored.sha256, blob::sha256_hex(bytes), "{name}");
+        assert_eq!(stored.size_bytes, bytes.len() as u64, "{name}");
+        assert_eq!(stored.mime_real, "application/pdf", "{name}");
+        assert_eq!(stored.kind, MediaKind::Document, "{name}");
+        assert!(!stored.dangerous, "{name}");
+        assert_eq!(std::fs::read(&stored.blob_path).unwrap(), bytes, "{name}");
+        let error = read(&amb.config, &stored).unwrap_err();
+        assert!(
+            matches!(error, FileError::Reading(_) | FileError::Time { .. }),
+            "{name}: {error:?}"
+        );
+        assert_eq!(
+            std::fs::read(&stored.blob_path).unwrap(),
+            bytes,
+            "{name}: read failure must not discard the file"
+        );
+        assert!(stored.blob_path.is_file(), "{name}");
+    }
+}
+
+#[test]
+fn active_types_and_misleading_extensions_never_get_displayable_mime() {
+    let amb = environment();
+    let org = OrgId::generate();
+    let png = fixture("avatar-clean.png");
+    let pdf = fixture("text.pdf");
+    let mut elf = b"\x7fELF\x02\x01\x01\x00".to_vec();
+    elf.extend_from_slice(&[0u8; 64]);
+    let zip = b"PK\x03\x04\x14\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00".to_vec();
+    let html = b"<html><body>hello</body></html>".to_vec();
+    let svg = b"<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>".to_vec();
+    let cases: Vec<(&str, Vec<u8>, bool, Option<MediaKind>)> = vec![
+        ("install.exe", elf, true, Some(MediaKind::Document)),
+        (
+            "script.exe",
+            b"any content".to_vec(),
+            true,
+            Some(MediaKind::Document),
+        ),
+        ("page.html", html, false, Some(MediaKind::Document)),
+        ("drawing.svg", svg, false, Some(MediaKind::Document)),
+        ("package.zip", zip, false, Some(MediaKind::Document)),
+        ("report.pdf", png.clone(), true, Some(MediaKind::Image)),
+        (
+            "contract.docx",
+            pdf.clone(),
+            true,
+            Some(MediaKind::Document),
+        ),
+        (
+            "fake.pdf",
+            b"plain text pretending to be pdf".to_vec(),
+            true,
+            Some(MediaKind::Document),
+        ),
+    ];
+    for (name, bytes, expected_dangerous, expected_kind) in cases {
+        let stored = store(&amb.config, org, name, Cursor::new(&bytes))
+            .unwrap_or_else(|error| panic!("{name} should be stored: {error}"));
+        assert_eq!(stored.sha256, blob::sha256_hex(&bytes), "{name}");
+        assert_eq!(stored.size_bytes, bytes.len() as u64, "{name}");
+        assert_eq!(stored.dangerous, expected_dangerous, "{name}");
+        if let Some(kind) = expected_kind {
+            assert_eq!(stored.kind, kind, "{name}");
+        }
+        assert!(
+            !is_displayable(&stored.mime_real),
+            "{name}: displayable MIME {}",
+            stored.mime_real
+        );
+        assert_eq!(
+            std::fs::read(&stored.blob_path).unwrap(),
+            bytes,
+            "{name}: blob content"
+        );
+        if stored.dangerous {
+            assert_eq!(
+                read(&amb.config, &stored).unwrap(),
+                Content::NoText,
+                "{name}: the AI receives no content"
+            );
+        }
+    }
+    let html = classify_inbound(b"<html><body>text</body></html>", "page.html");
+    assert_eq!(html.mime_real, "text/html");
+    assert_eq!(html.kind, MediaKind::Document);
+    assert!(!html.dangerous);
+}
+
+#[test]
+fn hundred_megabyte_limit_accepts_exact_size_and_refuses_one_byte_over() {
+    let limit = 104_857_600u64;
+    let folder = tempfile::tempdir().expect("temporary folder");
+    let mut config = FileConfig::default(folder.path().join("blobs"));
+    config.byte_limit = limit;
+    let org = OrgId::generate();
+    let stored = store(&config, org, "large.bin", std::io::repeat(b'a').take(limit))
+        .expect("exactly 104857600 bytes is accepted");
+    assert_eq!(stored.size_bytes, limit);
+    assert_eq!(std::fs::metadata(&stored.blob_path).unwrap().len(), limit);
+    let mut hasher = sha2::Sha256::new();
+    let chunk = vec![b'a'; 1024 * 1024];
+    for _ in 0..100 {
+        hasher.update(&chunk);
+    }
+    let expected: String = hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!(stored.sha256, expected);
+
+    let over_folder = tempfile::tempdir().expect("temporary folder");
+    let mut over_config = FileConfig::default(over_folder.path().join("blobs"));
+    over_config.byte_limit = limit;
+    let error = store(
+        &over_config,
+        org,
+        "large.bin",
+        std::io::repeat(b'a').take(limit + 1),
+    )
+    .expect_err("one byte over the limit is refused");
+    assert!(matches!(error, FileError::Large { .. }), "{error:?}");
+    assert!(
+        !over_config.blob_folder.exists(),
+        "no temporary file or partial blob remains"
+    );
+}
+
+#[test]
+fn store_path_streams_from_a_file_and_cleans_up_when_over_limit() {
+    let folder = tempfile::tempdir().expect("temporary folder");
+    let source = folder.path().join("source.bin");
+    std::fs::write(&source, b"0123456789").unwrap();
+    let mut config = FileConfig::default(folder.path().join("blobs"));
+    config.byte_limit = 10;
+    let org = OrgId::generate();
+    let stored = store_path(&config, org, "source.bin", &source).expect("exact limit from path");
+    assert_eq!(stored.size_bytes, 10);
+    assert_eq!(std::fs::read(&stored.blob_path).unwrap(), b"0123456789");
+
+    let over_source = folder.path().join("over.bin");
+    std::fs::write(&over_source, b"0123456789a").unwrap();
+    let second = FileConfig::default(folder.path().join("blobs-over"));
+    let mut second = second;
+    second.byte_limit = 10;
+    let error = store_path(&second, org, "over.bin", &over_source).unwrap_err();
+    assert!(matches!(error, FileError::Large { .. }), "{error:?}");
+    assert!(!second.blob_folder.exists(), "no temporary file remains");
+}
+
+#[test]
+fn file_config_default_limit_stays_unchanged() {
+    let folder = tempfile::tempdir().expect("temporary folder");
+    let config = FileConfig::default(folder.path().join("blobs"));
+    assert_eq!(config.byte_limit, 16 * 1024 * 1024);
+}
+
+fn odf_package(mime: &str) -> Vec<u8> {
+    let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    writer.start_file("mimetype", options).unwrap();
+    writer.write_all(mime.as_bytes()).unwrap();
+    writer.start_file("content.xml", options).unwrap();
+    writer.write_all(b"<office:document-content/>").unwrap();
+    writer.finish().unwrap().into_inner()
+}
+
+#[test]
+fn outbound_accepts_audio_text_doc_ppt_and_odf_and_refuses_programs_and_svg() {
+    use poph_files::OutboundFamily;
+    use poph_files::outbound::classify as outbound_classify;
+
+    let doc = fixture("injection.doc");
+    let ppt = fixture("presentation.ppt");
+    let cases: Vec<(&str, Vec<u8>, OutboundFamily)> = vec![
+        ("notes.doc", doc, OutboundFamily::Document),
+        ("slides.ppt", ppt, OutboundFamily::Document),
+        (
+            "page.html",
+            b"<html><body>hello</body></html>".to_vec(),
+            OutboundFamily::Document,
+        ),
+        (
+            "notes.txt",
+            b"plain text".to_vec(),
+            OutboundFamily::Document,
+        ),
+        (
+            "letter.odt",
+            odf_package("application/vnd.oasis.opendocument.text"),
+            OutboundFamily::Document,
+        ),
+        (
+            "sheet.ods",
+            odf_package("application/vnd.oasis.opendocument.spreadsheet"),
+            OutboundFamily::Document,
+        ),
+        (
+            "deck.odp",
+            odf_package("application/vnd.oasis.opendocument.presentation"),
+            OutboundFamily::Document,
+        ),
+    ];
+    for (name, bytes, family) in cases {
+        let kind = outbound_classify(&bytes, name)
+            .unwrap_or_else(|error| panic!("{name} should be accepted: {error}"));
+        assert_eq!(kind.family(), family, "{name}");
+    }
+    let mut elf = b"\x7fELF\x02\x01\x01\x00".to_vec();
+    elf.extend_from_slice(&[0u8; 64]);
+    assert!(outbound_classify(&elf, "program").is_err());
+    assert!(outbound_classify(b"#!/bin/sh\n", "notes.txt").is_err());
+    assert!(outbound_classify(b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>", "x.svg").is_err());
 }

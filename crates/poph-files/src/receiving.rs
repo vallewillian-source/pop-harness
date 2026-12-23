@@ -1,4 +1,6 @@
-use std::path::PathBuf;
+use std::fs;
+use std::io::{Cursor, Read};
+use std::path::{Path, PathBuf};
 
 use poph_types::OrgId;
 
@@ -7,7 +9,7 @@ use crate::config::FileConfig;
 use crate::envelope::{UNTRUSTED_NOTICE, envelopar};
 use crate::error::FileError;
 use crate::extraction;
-use crate::file_type::{Kind, classify};
+use crate::file_type::{Kind, MediaKind, classify, classify_inbound_prefix};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileMetadata {
@@ -75,6 +77,153 @@ impl ReceivedFile {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredFile {
+    pub original_name: String,
+    pub size_bytes: u64,
+    pub sha256: String,
+    pub mime_real: String,
+    pub kind: MediaKind,
+    pub dangerous: bool,
+    pub blob_path: PathBuf,
+    pub blob_already_existed: bool,
+}
+
+pub fn store<R: Read>(
+    config: &FileConfig,
+    org: OrgId,
+    name: &str,
+    source: R,
+) -> Result<StoredFile, FileError> {
+    store_with_kind(config, org, name, None, source)
+}
+
+pub fn store_with_kind<R: Read>(
+    config: &FileConfig,
+    org: OrgId,
+    name: &str,
+    kind_hint: Option<MediaKind>,
+    source: R,
+) -> Result<StoredFile, FileError> {
+    config.validate()?;
+    let staged = blob::stage_reader(&config.blob_folder, org, config.byte_limit, source)?;
+    let mut inbound = classify_inbound_prefix(&staged.prefix, name);
+    if let Some(kind) = kind_hint {
+        inbound.kind = kind;
+    }
+    let original_name = display_name(name);
+    let size_bytes = staged.size_bytes;
+    let sha256 = staged.sha256.clone();
+    let written = staged.commit()?;
+    Ok(StoredFile {
+        original_name,
+        size_bytes,
+        sha256,
+        mime_real: inbound.mime_real,
+        kind: inbound.kind,
+        dangerous: inbound.dangerous,
+        blob_path: written.path,
+        blob_already_existed: written.already_existed,
+    })
+}
+
+pub fn store_path(
+    config: &FileConfig,
+    org: OrgId,
+    name: &str,
+    path: &Path,
+) -> Result<StoredFile, FileError> {
+    store_path_with_kind(config, org, name, None, path)
+}
+
+pub fn store_path_with_kind(
+    config: &FileConfig,
+    org: OrgId,
+    name: &str,
+    kind_hint: Option<MediaKind>,
+    path: &Path,
+) -> Result<StoredFile, FileError> {
+    config.validate()?;
+    let metadata = fs::metadata(path).map_err(|error| {
+        FileError::Reading(format!(
+            "could not open the file to store ({})",
+            error.kind()
+        ))
+    })?;
+    if !metadata.is_file() {
+        return Err(FileError::Reading(
+            "the source path is not a file".to_owned(),
+        ));
+    }
+    if metadata.len() > config.byte_limit {
+        return Err(FileError::Large {
+            size_mb: mb(metadata.len()),
+            limit_mb: mb(config.byte_limit),
+        });
+    }
+    let source = fs::File::open(path).map_err(|error| {
+        FileError::Reading(format!(
+            "could not open the file to store ({})",
+            error.kind()
+        ))
+    })?;
+    store_with_kind(config, org, name, kind_hint, source)
+}
+
+pub fn read(config: &FileConfig, stored: &StoredFile) -> Result<Content, FileError> {
+    config.validate()?;
+    if stored.dangerous {
+        return Ok(Content::NoText);
+    }
+    match stored.kind {
+        MediaKind::Image | MediaKind::Sticker => {
+            let bytes = fs::read(&stored.blob_path).map_err(|error| {
+                FileError::Reading(format!("could not read the stored file ({})", error.kind()))
+            })?;
+            Ok(Content::Image {
+                mime: stored.mime_real.clone(),
+                bytes,
+            })
+        }
+        MediaKind::Audio | MediaKind::Video => Ok(Content::NoText),
+        MediaKind::Document => {
+            if stored.size_bytes > extraction::MAX_EXTRACTION_INPUT_BYTES {
+                return Ok(Content::Skipped);
+            }
+            let Some(format) = reader_format(&stored.mime_real) else {
+                return Ok(Content::NoText);
+            };
+            let bytes = fs::read(&stored.blob_path).map_err(|error| {
+                FileError::Reading(format!("could not read the stored file ({})", error.kind()))
+            })?;
+            if bytes.len() as u64 > extraction::MAX_EXTRACTION_INPUT_BYTES {
+                return Ok(Content::Skipped);
+            }
+            let extracted = extraction::extrair(config, format, &bytes)?;
+            if extracted.characters == 0 {
+                Ok(Content::NoText)
+            } else {
+                Ok(Content::Text {
+                    envelopado: envelopar(&extracted.text),
+                    original_characters: extracted.characters,
+                    truncated: extracted.characters > config.character_limit,
+                })
+            }
+        }
+    }
+}
+
+fn reader_format(mime_real: &str) -> Option<&'static str> {
+    match mime_real {
+        "application/pdf" => Some("pdf"),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => Some("docx"),
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => Some("xlsx"),
+        "application/vnd.ms-excel" => Some("xls"),
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation" => Some("pptx"),
+        _ => None,
+    }
+}
+
 pub fn receive(
     config: &FileConfig,
     org: OrgId,
@@ -95,39 +244,17 @@ pub fn receive(
     }
 
     let kind = classify(bytes, name)?;
-    let content = if kind.is_image() {
-        Content::Image {
-            mime: kind.mime().to_owned(),
-            bytes: bytes.to_vec(),
-        }
-    } else if size > extraction::MAX_EXTRACTION_INPUT_BYTES {
-        Content::Skipped
-    } else {
-        let format = kind
-            .reader_format()
-            .ok_or_else(|| FileError::Reading("format without a reader".to_owned()))?;
-        let extracted = extraction::extrair(config, format, bytes)?;
-        if extracted.characters == 0 {
-            Content::NoText
-        } else {
-            Content::Text {
-                envelopado: envelopar(&extracted.text),
-                original_characters: extracted.characters,
-                truncated: extracted.characters > config.character_limit,
-            }
-        }
-    };
-
-    let stored = blob::write(&config.blob_folder, org, bytes)?;
+    let stored = store(config, org, name, Cursor::new(bytes))?;
+    let content = read(config, &stored)?;
     Ok(ReceivedFile {
         metadata: FileMetadata {
-            original_name: display_name(name),
-            size_bytes: size,
+            original_name: stored.original_name,
+            size_bytes: stored.size_bytes,
             sha256: stored.sha256,
             mime_real: kind.mime().to_owned(),
             kind,
-            blob_path: stored.path,
-            blob_already_existed: stored.already_existed,
+            blob_path: stored.blob_path,
+            blob_already_existed: stored.blob_already_existed,
         },
         content,
     })

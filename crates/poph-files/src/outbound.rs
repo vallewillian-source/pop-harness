@@ -1,5 +1,8 @@
 use crate::error::FileError;
-use crate::file_type::{BLOCKED_EXTENSIONS, lowercase_extension, office_by_package};
+use crate::file_type::{
+    BLOCKED_EXTENSIONS, SNIFF_BYTES, looks_like_script, looks_like_svg, looks_like_text,
+    lowercase_extension, package_mime, text_mime_for_extension,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutboundFamily {
@@ -72,15 +75,41 @@ const ACCEPTED_MIMES: &[(&str, OutboundFamily)] = &[
         OutboundFamily::Document,
     ),
     ("application/vnd.ms-excel", OutboundFamily::Document),
+    ("application/msword", OutboundFamily::Document),
+    ("application/vnd.ms-powerpoint", OutboundFamily::Document),
+    (
+        "application/vnd.oasis.opendocument.text",
+        OutboundFamily::Document,
+    ),
+    (
+        "application/vnd.oasis.opendocument.spreadsheet",
+        OutboundFamily::Document,
+    ),
+    (
+        "application/vnd.oasis.opendocument.presentation",
+        OutboundFamily::Document,
+    ),
+    ("text/plain", OutboundFamily::Document),
+    ("text/markdown", OutboundFamily::Document),
+    ("text/csv", OutboundFamily::Document),
+    ("text/tab-separated-values", OutboundFamily::Document),
+    ("application/json", OutboundFamily::Document),
+    ("text/xml", OutboundFamily::Document),
+    ("application/xml", OutboundFamily::Document),
+    ("application/yaml", OutboundFamily::Document),
+    ("text/calendar", OutboundFamily::Document),
+    ("text/vcard", OutboundFamily::Document),
+    ("text/html", OutboundFamily::Document),
+    ("application/rtf", OutboundFamily::Document),
     ("audio/mpeg", OutboundFamily::Audio),
     ("audio/m4a", OutboundFamily::Audio),
     ("audio/ogg", OutboundFamily::Audio),
     ("audio/opus", OutboundFamily::Audio),
-    ("audio/x-wav", OutboundFamily::Audio),
+    ("audio/x-wav", OutboundFamily::Document),
     ("audio/amr", OutboundFamily::Audio),
     ("audio/aac", OutboundFamily::Audio),
-    ("audio/x-flac", OutboundFamily::Audio),
-    ("audio/x-aiff", OutboundFamily::Audio),
+    ("audio/x-flac", OutboundFamily::Document),
+    ("audio/x-aiff", OutboundFamily::Document),
     ("video/mp4", OutboundFamily::Video),
     ("video/x-m4v", OutboundFamily::Video),
     ("video/quicktime", OutboundFamily::Video),
@@ -103,7 +132,17 @@ pub fn classify(bytes: &[u8], name: &str) -> Result<OutboundType, FileError> {
         )));
     }
 
-    let real = detectar(bytes)?;
+    let prefix = &bytes[..bytes.len().min(SNIFF_BYTES)];
+    if looks_like_svg(prefix) {
+        return Err(FileError::UnsupportedType(
+            "the content is an SVG image, which is not accepted for sending".to_owned(),
+        ));
+    }
+
+    let real = match detectar(bytes)? {
+        Some(kind) => kind,
+        None => return classify_text(bytes, extension.as_deref()),
+    };
     if let Some(ext) = extension.as_deref()
         && let Some(group) = group_of_extension(ext)
         && !same_group(group, group_of_type(real))
@@ -116,24 +155,73 @@ pub fn classify(bytes: &[u8], name: &str) -> Result<OutboundType, FileError> {
     Ok(real)
 }
 
-fn detectar(bytes: &[u8]) -> Result<OutboundType, FileError> {
+fn detectar(bytes: &[u8]) -> Result<Option<OutboundType>, FileError> {
     let Some(inferido) = infer::get(bytes) else {
-        return Err(FileError::UnsupportedType(
-            "the content is not one of the types the customer receives (image, PDF, Office, audio or video)"
-                .to_owned(),
-        ));
+        return Ok(None);
     };
-    let mut mime = inferido.mime_type();
-
+    let mime = inferido.mime_type();
+    if mime == "text/x-shellscript"
+        || (looks_like_script(bytes) && mime.starts_with("text/"))
+        || (looks_like_script(bytes) && mime == "application/rtf")
+    {
+        return Err(FileError::UnsupportedType(
+            "the content is a script, which is not accepted for sending".to_owned(),
+        ));
+    }
     if mime == "application/zip" {
-        let Some(office) = office_by_package(bytes) else {
+        let Some(package) = package_mime(bytes) else {
             return Err(FileError::UnsupportedType(
                 "the content is a compressed file, which does not go to the customer".to_owned(),
             ));
         };
-        mime = office.mime();
+        let Some(kind) = from_mime(package) else {
+            return Err(FileError::UnsupportedType(format!(
+                "the content is {package}, which is not one of the types the customer receives"
+            )));
+        };
+        return Ok(Some(kind));
     }
+    let prefix = &bytes[..bytes.len().min(SNIFF_BYTES)];
+    if matches!(mime, "text/html" | "text/xml") && looks_like_svg(prefix) {
+        return Err(FileError::UnsupportedType(
+            "the content is an SVG image, which is not accepted for sending".to_owned(),
+        ));
+    }
+    match from_mime(mime) {
+        Some(kind) => Ok(Some(kind)),
+        None => Err(FileError::UnsupportedType(format!(
+            "the content is {mime}, which is not one of the types the customer receives"
+        ))),
+    }
+}
 
+fn classify_text(bytes: &[u8], extension: Option<&str>) -> Result<OutboundType, FileError> {
+    if looks_like_script(bytes) {
+        return Err(FileError::UnsupportedType(
+            "the content is a script, which is not accepted for sending".to_owned(),
+        ));
+    }
+    let Some(ext) = extension else {
+        return Err(FileError::UnsupportedType(
+            "the content is not one of the types the customer receives (image, PDF, Office, audio, video or a supported text format)"
+                .to_owned(),
+        ));
+    };
+    let Some(mime) = text_mime_for_extension(ext) else {
+        return Err(FileError::UnsupportedType(format!(
+            "the content is not one of the types the customer receives (the name ends in .{ext})"
+        )));
+    };
+    if !looks_like_text(bytes) {
+        return Err(FileError::UnsupportedType(format!(
+            "the content of the .{ext} file is not text"
+        )));
+    }
+    if ext == "rtf" && !bytes.trim_ascii_start().starts_with(b"{\\rtf") {
+        return Err(FileError::UnsupportedType(
+            "the content of the .rtf file is not RTF".to_owned(),
+        ));
+    }
     from_mime(mime).ok_or_else(|| {
         FileError::UnsupportedType(format!(
             "the content is {mime}, which is not one of the types the customer receives"
@@ -156,10 +244,16 @@ enum Group {
     Image,
     Pdf,
     Docx,
+    Doc,
     Planilha,
+    Ods,
     Pptx,
+    Ppt,
+    Odp,
+    Odt,
     Audio,
     Video,
+    Text,
 }
 
 fn group_of_type(kind: OutboundType) -> Group {
@@ -168,13 +262,22 @@ fn group_of_type(kind: OutboundType) -> Group {
         OutboundFamily::Audio => Group::Audio,
         OutboundFamily::Video => Group::Video,
         OutboundFamily::Document => match kind.mime() {
+            "audio/x-wav" | "audio/x-flac" | "audio/x-aiff" => Group::Audio,
             "application/pdf" => Group::Pdf,
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => {
                 Group::Docx
             }
+            "application/msword" => Group::Doc,
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             | "application/vnd.ms-excel" => Group::Planilha,
-            _ => Group::Pptx,
+            "application/vnd.oasis.opendocument.spreadsheet" => Group::Ods,
+            "application/vnd.oasis.opendocument.text" => Group::Odt,
+            "application/vnd.ms-powerpoint" => Group::Ppt,
+            "application/vnd.oasis.opendocument.presentation" => Group::Odp,
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation" => {
+                Group::Pptx
+            }
+            _ => Group::Text,
         },
     }
 }
@@ -184,11 +287,17 @@ fn group_of_extension(ext: &str) -> Option<Group> {
         "jpg" | "jpeg" | "png" | "webp" | "gif" => Some(Group::Image),
         "pdf" => Some(Group::Pdf),
         "docx" => Some(Group::Docx),
+        "doc" => Some(Group::Doc),
         "xlsx" | "xls" => Some(Group::Planilha),
+        "ods" => Some(Group::Ods),
         "pptx" => Some(Group::Pptx),
-        "mp3" | "m4a" | "ogg" | "oga" | "opus" | "wav" | "amr" | "aac" | "flac" | "aiff" => {
-            Some(Group::Audio)
-        }
+        "ppt" => Some(Group::Ppt),
+        "odp" => Some(Group::Odp),
+        "odt" => Some(Group::Odt),
+        "txt" | "md" | "csv" | "tsv" | "json" | "xml" | "yaml" | "yml" | "log" | "ics" | "vcf"
+        | "html" | "htm" | "rtf" => Some(Group::Text),
+        "mp3" | "m4a" | "ogg" | "oga" | "opus" | "wav" | "amr" | "aac" | "flac" | "aiff"
+        | "aif" => Some(Group::Audio),
         "mp4" | "m4v" | "mov" | "webm" | "mkv" | "avi" | "mpg" | "mpeg" | "wmv" | "flv" | "3gp" => {
             Some(Group::Video)
         }
@@ -287,13 +396,104 @@ mod tests {
             Err(FileError::UnsupportedType(_))
         ));
         assert!(matches!(
-            classify(b"just some text\n", "notes.txt"),
-            Err(FileError::UnsupportedType(_))
-        ));
-        assert!(matches!(
             classify(PNG, "open.sh"),
             Err(FileError::UnsupportedType(_))
         ));
+        assert!(matches!(
+            classify(b"#!/bin/sh\necho hi\n", "notes.txt"),
+            Err(FileError::UnsupportedType(_))
+        ));
+        assert!(matches!(
+            classify(b"<?php echo 1; ?>", "page.html"),
+            Err(FileError::UnsupportedType(_))
+        ));
+        assert!(matches!(
+            classify(
+                b"<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>",
+                "drawing.svg"
+            ),
+            Err(FileError::UnsupportedType(_))
+        ));
+        let mut elf = b"\x7fELF\x02\x01\x01\x00".to_vec();
+        elf.extend_from_slice(&[0u8; 64]);
+        assert!(matches!(
+            classify(&elf, "program"),
+            Err(FileError::UnsupportedType(_))
+        ));
+    }
+
+    #[test]
+    fn text_formats_are_accepted_as_documents() {
+        let cases: &[(&str, &[u8], &str)] = &[
+            ("notes.txt", b"hello\n", "text/plain"),
+            ("readme.md", b"# Title\n", "text/markdown"),
+            ("table.csv", b"a,b\n1,2\n", "text/csv"),
+            ("table.tsv", b"a\tb\n1\t2\n", "text/tab-separated-values"),
+            ("data.json", b"{\"a\":1}\n", "application/json"),
+            ("feed.xml", b"<?xml version=\"1.0\"?><root/>", "text/xml"),
+            ("config.yaml", b"key: value\n", "application/yaml"),
+            ("app.log", b"line\n", "text/plain"),
+            ("event.ics", b"BEGIN:VCALENDAR\n", "text/calendar"),
+            ("contact.vcf", b"BEGIN:VCARD\n", "text/vcard"),
+            ("page.html", b"<html><body>hi</body></html>", "text/html"),
+            ("doc.rtf", b"{\\rtf1 hello}", "application/rtf"),
+        ];
+        for (name, bytes, expected_mime) in cases {
+            let kind = classify(bytes, name).unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(kind.mime(), *expected_mime, "{name}");
+            assert_eq!(kind.family(), OutboundFamily::Document, "{name}");
+        }
+    }
+
+    #[test]
+    fn audio_signatures_are_accepted_as_audio() {
+        let cases: Vec<(&str, Vec<u8>, &str)> = vec![
+            (
+                "a.mp3",
+                b"ID3\x04\x00\x00\x00\x00\x00\x00".to_vec(),
+                "audio/mpeg",
+            ),
+            (
+                "a.m4a",
+                b"\x00\x00\x00\x1cftypM4A \x00\x00\x02\x00".to_vec(),
+                "audio/m4a",
+            ),
+            (
+                "a.aac",
+                vec![0xFF, 0xF1, 0x50, 0x80, 0x00, 0x00],
+                "audio/aac",
+            ),
+            (
+                "a.amr",
+                b"#!AMR\n\x00\x00\x00\x00\x00\x00".to_vec(),
+                "audio/amr",
+            ),
+            ("a.ogg", ogg_opus(), "audio/ogg"),
+            (
+                "a.wav",
+                b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00".to_vec(),
+                "audio/x-wav",
+            ),
+            ("a.flac", b"fLaC\x00\x00\x00\x22".to_vec(), "audio/x-flac"),
+            (
+                "a.aiff",
+                b"FORM\x00\x00\x00\x24AIFFCOMM".to_vec(),
+                "audio/x-aiff",
+            ),
+        ];
+        for (name, bytes, expected_mime) in cases {
+            let kind = classify(&bytes, name).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let expected_family = if matches!(
+                expected_mime,
+                "audio/x-wav" | "audio/x-flac" | "audio/x-aiff"
+            ) {
+                OutboundFamily::Document
+            } else {
+                OutboundFamily::Audio
+            };
+            assert_eq!(kind.family(), expected_family, "{name}");
+            assert_eq!(kind.mime(), expected_mime, "{name}");
+        }
     }
 
     #[test]
