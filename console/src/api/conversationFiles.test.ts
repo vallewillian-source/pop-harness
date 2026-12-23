@@ -343,7 +343,7 @@ describe("conversation file helpers", () => {
         expect(resolveMaxFileBytes(undefined)).toBe(104857600);
         expect(resolveMaxFileBytes(0)).toBe(104857600);
         expect(resolveMaxFileBytes(-5)).toBe(104857600);
-        expect(resolveMaxFileBytes(Number.NaN)).toBe(104857600);
+        expect(resolveMaxFileBytes(0 / 0)).toBe(104857600);
     });
 
     it("classifies outbound families and playable audio", () => {
