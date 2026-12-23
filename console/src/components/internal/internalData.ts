@@ -206,7 +206,7 @@ export function previewsFromConversations(
             author: last.author_id,
             authorName: last.author_name,
             text: last.text,
-            media: last.media ?? null,
+            ...(last.media === null || last.media === undefined ? {} : { media: last.media }),
             createdAt: last.created_at,
         };
     }
