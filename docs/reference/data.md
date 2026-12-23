@@ -114,8 +114,9 @@ Its own runner (decision: ~60 lines, without `rusqlite_migration`), because PRD 
   `0034_actor_offboarding` adds the offboarding state and receipts (§4); `0035_pop_flow_publications`, `0036_pop_flow_run_index`,
   `0037_message_reactions`, `0038_contact_avatars` and `0039_attachment_storage` follow in order; `0040_agent_avatars` adds the
   agent avatar columns, `0041_integration_owner` adds the integration owner column and its partial index, and
-  `0042_mcp_access` adds the token access level and audience columns and the `org_mcp_settings` table; the next free
-  number is `0043`.
+  `0042_mcp_access` adds the token access level and audience columns and the `org_mcp_settings` table,
+  `0043_media_processing` adds the attachment media, extraction, transcription, download and work-lease columns
+  and their indexes; the next free number is `0044`.
 
 `poph doctor` reads the version **without opening the database for writing**: `file_version` opens in read-only
 mode and queries `schema_migrations` (before, it read the `user_version` header, which does not follow the
@@ -206,7 +207,7 @@ rises once; an already transferred conversation does not rise) and the `human_ta
 `Stored`, `Duplicate` (same event id in the conversation: nothing is written again), `ConversationClosed` or
 `ConversationMissing` (including when the conversation belongs to another org). If the audit fails, the message,
 the output item and the transition are not written either.
-| `attachments` | `message_id`, `name`, `mime`, `size_bytes`, `sha256`, `blob_path`, `extracted_text`, `extraction_status` (`pending`/`ok`/`failed`/`skipped`) |
+| `attachments` | `message_id`, `name`, `mime`, `size_bytes`, `sha256`, `blob_path`, `extracted_text`, `extraction_status` (`pending`/`ok`/`failed`/`skipped`), `stored_at`; migration `0043`: `media_state` (`pending`/`ready`/`failed`, old rows enter as `ready`), `media_reason` (`expired`/`too_large`/`download_failed`/`storage_low`), `kind` (`image`/`audio`/`video`/`sticker`/`document`), `voice`, `forwarded`, `dangerous`, `duration_ms`, `extraction_reason` (`password`/`damaged`/`timeout`/`too_large`/`no_text`/`unsupported`/`dangerous`), `extraction_truncated`, `transcription_status` (`none`/`pending`/`ok`/`failed`/`too_long`/`unsupported`/`disabled`/`empty`), `transcription_text`, `transcription_language`, `transcription_model`, `transcription_cost_micros`, `download_origin`, `download_attempts`, `download_next_attempt_at`, `lease_kind` (`download`/`reading`/`transcription`), `lease_owner`, `lease_until`. A `pending` attachment has empty `sha256` and `blob_path` and size `0`; the upload reconciler, the orphan sweep, retention and backup ignore its empty hash |
 
 **Human answer with a file (MX-44).** `Messages::register_response_human_with_file` is the same operation as
 MX-04 (same idempotency by the event id, same transition to `transferred`, same `human_takeover` audit), with
@@ -834,6 +835,7 @@ ones:
 | `instructions()` | `get`, `version`, `save` (`expected = 0` creates), `list`, `delete` |
 | `conversations()` | `create`, `get`, `list`, `list_filter`, `list_recents`, `list_by_agent_channel`, `change_status` (reopen/transfer/close), `touch`, `define_summary`, `agent`, `changed_since`, `set_customer_name`, `reopen_audited`, `close_audited`, `close_by_agent`, `transfer`, `transfer_audited`, `assignments`, `assign_audited`, `takeover_audited`, `handback_audited`, `mark_read`, `identifier_client`, `normalise_name_client`, `listing_plan` |
 | `auto_close()` | `candidates` (eligible by cutoff, channels and limit, oldest customer message first), `close_inactive` (re-evaluates the predicate in the write; `closed_by = 'system'`) |
+| `media()` | `reserve` (atomic work lease for `download`, `reading` or `transcription`), `reclaim_expired`, `pending_downloads`, `pending_readings`, `pending_transcriptions`, `complete_download`, `fail_download` (retry with `next_attempt_at` or permanent `media_reason`), `complete_reading`, `fail_reading`, `complete_transcription`, `fail_transcription`, `attachment`; visible changes publish `message.updated` with `{"message_id": "..."}` in the same transaction |
 | `messages()` | `write` (idempotent by the external id), `write_with_attachments`, `write_with_output`, `list`, `last_set`, `get`, `had_messages_before`, `last_rowid`, `count_rows`, `since`, `authors`, `register_response_human` (MX-04: message, output, transition and audit in a single write), `register_response_human_message` (the Inbox human message, idempotent by `client_message_id`), `attachment_of_conversation`. It does not move the conversation marker. On the `test` channel, `write`, `write_with_attachments` and `write_with_output` also publish `message.created` and `conversation.updated` in the same transaction, with the same payloads the WhatsApp inbound path publishes; other channels are unchanged |
 | `org_events()` | `record`, `list_since`, `list_visible_since` (cursor by `seq`, filtered by the actor visibility) |
 | `internal_chat()` | `create`, `get`, `list_for`, `conversation_for`, `messages`, `post`, `add_participants`, `leave`, `remove_participant` |

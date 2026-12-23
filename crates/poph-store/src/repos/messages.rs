@@ -4,10 +4,10 @@ use rusqlite::{OptionalExtension, Row, params};
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{
-    AttachmentRecord, ConversationLastMessage, ConversationStatus, Direction, HumanMessage,
-    HumanMessageOutcome, HumanRecording, HumanResponse, HumanResponseWithFile, Message,
-    NewChannelAttachment, NewHumanFile, NewHumanMessage, NewHumanResponse, NewMessage,
-    NewOutboxItem, Origin, OutboxItem, Page, Role,
+    AttachmentRecord, ConversationLastMedia, ConversationLastMessage, ConversationStatus,
+    Direction, HumanMessage, HumanMessageOutcome, HumanRecording, HumanResponse,
+    HumanResponseWithFile, Message, NewChannelAttachment, NewHumanFile, NewHumanMessage,
+    NewHumanResponse, NewMessage, NewOutboxItem, Origin, OutboxItem, Page, Role,
 };
 use crate::repos::boxes::{COLUMNS_OUTPUT, new_output_item, output_row};
 use crate::repos::conversations::{ReopenOutcome, ReopenSource, reopen_conversation_conn};
@@ -22,6 +22,13 @@ use crate::repos::{column_id, id_optional};
 
 const COLUMNS: &str = "id, org_id, conversation_id, direction, role, text, attachments_json,
     external_id, turn_id, created_at, origin, author_name";
+
+pub(crate) const ATTACHMENT_COLUMNS: &str = "id, message_id, name, mime, size_bytes, sha256, \
+    blob_path, extraction_status, extracted_text, stored_at, media_state, media_reason, kind, \
+    voice, forwarded, dangerous, duration_ms, extraction_reason, extraction_truncated, \
+    transcription_status, transcription_text, transcription_language, transcription_model, \
+    transcription_cost_micros, download_origin, download_attempts, download_next_attempt_at, \
+    lease_kind, lease_owner, lease_until";
 
 pub struct Messages<'a>(pub(crate) &'a Store);
 
@@ -54,7 +61,7 @@ struct HumanWriteRequest<'a> {
 
 const CHANNELS_WITHOUT_ORG_EVENTS: [&str; 3] = ["internal", "assistant", "cli"];
 
-fn publishes_org_events(
+pub(crate) fn publishes_org_events(
     conn: &rusqlite::Connection,
     org: &str,
     conversation: &str,
@@ -270,28 +277,14 @@ impl Messages<'_> {
 
             let mut ids: Vec<String> = Vec::with_capacity(attachments.len());
             for attachment in &attachments {
-                let attachment_id = AttachmentId::generate().to_string();
-                conn.execute(
-                    "INSERT INTO attachments
-                        (id, org_id, message_id, name, mime, size_bytes, sha256, blob_path,
-                         extracted_text, extraction_status, created_at, stored_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
-                    params![
-                        &attachment_id,
-                        &text_org,
-                        id.to_string(),
-                        &attachment.name,
-                        &attachment.mime,
-                        attachment.size_bytes as i64,
-                        &attachment.sha256,
-                        &attachment.blob_path,
-                        &attachment.extracted_text,
-                        attachment.extraction_status,
-                        now,
-                        attachment.stored_at
-                    ],
-                )
-                .map_err(StoreError::from)?;
+                let attachment_id = insert_channel_attachment(
+                    conn,
+                    &text_org,
+                    &id.to_string(),
+                    attachment,
+                    external_id.as_deref(),
+                    now,
+                )?;
                 ids.push(attachment_id);
             }
             let attachments_json = if ids.is_empty() {
@@ -1227,12 +1220,13 @@ impl Messages<'_> {
         let text_attachment = attachment.to_string();
         self.0.read(move |conn| {
             conn.query_row(
-                "SELECT a.id, a.message_id, a.name, a.mime, a.size_bytes, a.sha256, a.blob_path,
-                        a.extraction_status, a.extracted_text, a.stored_at
-                   FROM attachments a
-                   JOIN messages m ON m.id = a.message_id
-                  WHERE a.org_id = ?1 AND m.org_id = ?1
-                    AND m.conversation_id = ?2 AND a.id = ?3",
+                &format!(
+                    "SELECT {ATTACHMENT_COLUMNS}
+                       FROM attachments
+                      WHERE org_id = ?1 AND id = ?3
+                        AND message_id IN (SELECT id FROM messages
+                                            WHERE org_id = ?1 AND conversation_id = ?2)"
+                ),
                 params![text_org, text_conversation, text_attachment],
                 attachment_row,
             )
@@ -1391,6 +1385,9 @@ impl Messages<'_> {
                 "SELECT org_id, id, sha256, mime, blob_path
                    FROM attachments
                   WHERE stored_at IS NULL
+                    AND media_state = 'ready'
+                    AND sha256 <> ''
+                    AND blob_path <> ''
                   ORDER BY created_at, id
                   LIMIT ?1",
             )?;
@@ -1417,8 +1414,10 @@ impl Messages<'_> {
     ) -> TransitionOutcome<std::collections::HashSet<String>> {
         let text_org = org.to_string();
         self.0.read(move |conn| {
-            let mut statement =
-                conn.prepare("SELECT DISTINCT sha256 FROM attachments WHERE org_id = ?1")?;
+            let mut statement = conn.prepare(
+                "SELECT DISTINCT sha256 FROM attachments
+                  WHERE org_id = ?1 AND sha256 <> ''",
+            )?;
             let rows = statement.query_map(params![text_org], |row| row.get::<_, String>(0))?;
             let mut hashes = std::collections::HashSet::new();
             for row in rows {
@@ -1510,7 +1509,7 @@ pub(crate) fn last_by_conversation_in(
         .join(", ");
     let sql = format!(
         "SELECT m.conversation_id, m.text, m.created_at, m.direction, m.role, m.origin,
-                m.author_name, m.author_id
+                m.author_name, m.author_id, m.id
            FROM messages m
            JOIN (
                 SELECT conversation_id, MAX(id) AS newest
@@ -1520,7 +1519,8 @@ pub(crate) fn last_by_conversation_in(
            ) last ON last.conversation_id = m.conversation_id AND last.newest = m.id
           WHERE m.org_id = ?1"
     );
-    let mut parameters: Vec<rusqlite::types::Value> = vec![rusqlite::types::Value::Text(text_org)];
+    let mut parameters: Vec<rusqlite::types::Value> =
+        vec![rusqlite::types::Value::Text(text_org.clone())];
     parameters.extend(values.into_iter().map(rusqlite::types::Value::Text));
     let mut statement = conn.prepare(&sql)?;
     let rows = statement.query_map(rusqlite::params_from_iter(parameters.iter()), |row| {
@@ -1549,21 +1549,68 @@ pub(crate) fn last_by_conversation_in(
                 Box::new(error),
             )
         })?;
-        Ok(ConversationLastMessage {
-            conversation_id: column_id(row, 0)?,
-            text: row.get(1)?,
-            created_at: row.get(2)?,
-            direction,
-            role,
-            origin,
-            author_name: row.get(6)?,
-            author_id: row.get(7)?,
-        })
+        Ok((
+            row.get::<_, String>(8)?,
+            ConversationLastMessage {
+                conversation_id: column_id(row, 0)?,
+                text: row.get(1)?,
+                created_at: row.get(2)?,
+                direction,
+                role,
+                origin,
+                author_name: row.get(6)?,
+                author_id: row.get(7)?,
+                media: None,
+            },
+        ))
     })?;
     let mut latest = std::collections::HashMap::new();
+    let mut message_conversations = Vec::new();
     for row in rows {
-        let message = row?;
+        let (message_id, message) = row?;
+        message_conversations.push((message_id, message.conversation_id));
         latest.insert(message.conversation_id, message);
+    }
+    let message_ids: Vec<String> = message_conversations
+        .iter()
+        .map(|(message_id, _)| message_id.clone())
+        .collect();
+    if !message_ids.is_empty() {
+        let list = serde_json::to_string(&message_ids).map_err(|error| {
+            StoreError::Internal(format!("message list does not serialize: {error}"))
+        })?;
+        let mut statement = conn.prepare(
+            "SELECT a.message_id, a.kind, a.duration_ms, a.name, a.transcription_text
+               FROM attachments a
+              WHERE a.org_id = ?1
+                AND a.message_id IN (SELECT value FROM json_each(?2))
+                AND a.id = (SELECT b.id FROM attachments b
+                             WHERE b.org_id = a.org_id AND b.message_id = a.message_id
+                             ORDER BY b.created_at, b.id LIMIT 1)",
+        )?;
+        let rows = statement.query_map(params![&text_org, &list], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                ConversationLastMedia {
+                    kind: row.get(1)?,
+                    duration_ms: row.get(2)?,
+                    name: row.get(3)?,
+                    transcription: row.get(4)?,
+                },
+            ))
+        })?;
+        let mut media_by_message = std::collections::HashMap::new();
+        for row in rows {
+            let (message_id, media) = row?;
+            media_by_message.insert(message_id, media);
+        }
+        for (message_id, conversation_id) in message_conversations {
+            if let Some(media) = media_by_message.remove(&message_id)
+                && let Some(message) = latest.get_mut(&conversation_id)
+            {
+                message.media = Some(media);
+            }
+        }
     }
     Ok(latest)
 }
@@ -1602,7 +1649,7 @@ pub(crate) fn row(row: &Row<'_>) -> rusqlite::Result<Message> {
     })
 }
 
-fn attachment_row(row: &Row<'_>) -> rusqlite::Result<AttachmentRecord> {
+pub(crate) fn attachment_row(row: &Row<'_>) -> rusqlite::Result<AttachmentRecord> {
     Ok(AttachmentRecord {
         id: column_id(row, 0)?,
         message_id: column_id(row, 1)?,
@@ -1614,7 +1661,175 @@ fn attachment_row(row: &Row<'_>) -> rusqlite::Result<AttachmentRecord> {
         extraction_status: row.get(7)?,
         extracted_text: row.get(8)?,
         stored_at: row.get(9)?,
+        media_state: row.get(10)?,
+        media_reason: row.get(11)?,
+        kind: row.get(12)?,
+        voice: row.get(13)?,
+        forwarded: row.get(14)?,
+        dangerous: row.get(15)?,
+        duration_ms: row.get(16)?,
+        extraction_reason: row.get(17)?,
+        extraction_truncated: row.get(18)?,
+        transcription_status: row.get(19)?,
+        transcription_text: row.get(20)?,
+        transcription_language: row.get(21)?,
+        transcription_model: row.get(22)?,
+        transcription_cost_micros: row.get(23)?,
+        download_origin: row.get(24)?,
+        download_attempts: row.get(25)?,
+        download_next_attempt_at: row.get(26)?,
+        lease_kind: row.get(27)?,
+        lease_owner: row.get(28)?,
+        lease_until: row.get(29)?,
     })
+}
+
+pub(crate) fn insert_channel_attachment(
+    conn: &rusqlite::Connection,
+    org: &str,
+    message_id: &str,
+    attachment: &NewChannelAttachment,
+    download_origin: Option<&str>,
+    now: i64,
+) -> TransitionOutcome<String> {
+    if attachment.sha256.is_empty() && attachment.blob_path.is_empty() {
+        insert_attachment_row(
+            conn,
+            AttachmentInsert {
+                org,
+                message_id,
+                name: &attachment.name,
+                mime: &attachment.mime,
+                size_bytes: 0,
+                sha256: "",
+                blob_path: "",
+                extracted_text: None,
+                extraction_status: attachment.extraction_status,
+                stored_at: None,
+                media_state: "pending",
+                kind: crate::model::media_kind_from_mime(&attachment.mime),
+                transcription_status: if crate::model::media_kind_from_mime(&attachment.mime)
+                    == crate::model::MEDIA_KIND_AUDIO
+                {
+                    crate::model::TRANSCRIPTION_STATUS_PENDING
+                } else {
+                    crate::model::TRANSCRIPTION_STATUS_NONE
+                },
+                download_origin,
+                now,
+            },
+        )
+    } else {
+        insert_attachment_row(
+            conn,
+            AttachmentInsert {
+                org,
+                message_id,
+                name: &attachment.name,
+                mime: &attachment.mime,
+                size_bytes: attachment.size_bytes,
+                sha256: &attachment.sha256,
+                blob_path: &attachment.blob_path,
+                extracted_text: attachment.extracted_text.as_deref(),
+                extraction_status: attachment.extraction_status,
+                stored_at: attachment.stored_at,
+                media_state: "ready",
+                kind: crate::model::media_kind_from_mime(&attachment.mime),
+                transcription_status: crate::model::TRANSCRIPTION_STATUS_NONE,
+                download_origin: None,
+                now,
+            },
+        )
+    }
+}
+
+pub(crate) fn insert_pending_attachment(
+    conn: &rusqlite::Connection,
+    org: &str,
+    message_id: &str,
+    name: &str,
+    mime: &str,
+    download_origin: Option<&str>,
+    now: i64,
+) -> TransitionOutcome<String> {
+    let kind = crate::model::media_kind_from_mime(mime);
+    insert_attachment_row(
+        conn,
+        AttachmentInsert {
+            org,
+            message_id,
+            name,
+            mime,
+            size_bytes: 0,
+            sha256: "",
+            blob_path: "",
+            extracted_text: None,
+            extraction_status: "pending",
+            stored_at: None,
+            media_state: "pending",
+            kind,
+            transcription_status: if kind == crate::model::MEDIA_KIND_AUDIO {
+                crate::model::TRANSCRIPTION_STATUS_PENDING
+            } else {
+                crate::model::TRANSCRIPTION_STATUS_NONE
+            },
+            download_origin,
+            now,
+        },
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+struct AttachmentInsert<'a> {
+    org: &'a str,
+    message_id: &'a str,
+    name: &'a str,
+    mime: &'a str,
+    size_bytes: u64,
+    sha256: &'a str,
+    blob_path: &'a str,
+    extracted_text: Option<&'a str>,
+    extraction_status: &'a str,
+    stored_at: Option<i64>,
+    media_state: &'a str,
+    kind: &'a str,
+    transcription_status: &'a str,
+    download_origin: Option<&'a str>,
+    now: i64,
+}
+
+fn insert_attachment_row(
+    conn: &rusqlite::Connection,
+    insert: AttachmentInsert<'_>,
+) -> TransitionOutcome<String> {
+    let attachment_id = AttachmentId::generate().to_string();
+    conn.execute(
+        "INSERT INTO attachments
+            (id, org_id, message_id, name, mime, size_bytes, sha256, blob_path,
+             extracted_text, extraction_status, created_at, stored_at,
+             media_state, kind, transcription_status, download_origin)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+        params![
+            &attachment_id,
+            insert.org,
+            insert.message_id,
+            insert.name,
+            insert.mime,
+            i64::try_from(insert.size_bytes).unwrap_or(i64::MAX),
+            insert.sha256,
+            insert.blob_path,
+            insert.extracted_text,
+            insert.extraction_status,
+            insert.now,
+            insert.stored_at,
+            insert.media_state,
+            insert.kind,
+            insert.transcription_status,
+            insert.download_origin
+        ],
+    )
+    .map_err(StoreError::from)?;
+    Ok(attachment_id)
 }
 
 pub(crate) struct ReopenWrite<'a> {

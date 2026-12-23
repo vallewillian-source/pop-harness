@@ -405,6 +405,10 @@ fn read_table(conn: &Connection, table: &str, org: OrgId) -> TransitionOutcome<V
         "SELECT *, secrets_enc IS NOT NULL AS has_secret FROM integrations \
          WHERE org_id = ?1 ORDER BY rowid"
             .to_owned()
+    } else if table == "attachments" {
+        "SELECT * FROM attachments \
+         WHERE org_id = ?1 AND media_state <> 'pending' ORDER BY rowid"
+            .to_owned()
     } else {
         format!("SELECT * FROM {table} WHERE org_id = ?1 ORDER BY rowid")
     };
@@ -850,19 +854,27 @@ fn write_row(
     }
     object.insert("org_id".to_owned(), Value::String(org_id.to_string()));
     if table.name == "file_library" || table.name == "attachments" {
-        let sha = object
-            .get("sha256")
-            .and_then(Value::as_str)
-            .ok_or_else(|| {
-                StoreError::Domain(DomainError::Validation {
+        let sha = object.get("sha256").and_then(Value::as_str).unwrap_or("");
+        let pending = table.name == "attachments"
+            && (object
+                .get("media_state")
+                .and_then(Value::as_str)
+                .is_some_and(|state| state == "pending")
+                || (sha.is_empty() && object.get("sha256").is_none_or(Value::is_null)));
+        if pending {
+            object.insert("blob_path".to_owned(), Value::String(String::new()));
+        } else {
+            if sha.is_empty() {
+                return Err(StoreError::Domain(DomainError::Validation {
                     field: "backup",
                     reason: format!("row of `{}` without sha256", table.name),
-                })
-            })?;
-        object.insert(
-            "blob_path".to_owned(),
-            Value::String(format!("{org_id}/{sha}")),
-        );
+                }));
+            }
+            object.insert(
+                "blob_path".to_owned(),
+                Value::String(format!("{org_id}/{sha}")),
+            );
+        }
     }
     if table.name == "cases"
         && let Some(conversation) = object.get("conversation_id").and_then(Value::as_str)

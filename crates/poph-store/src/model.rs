@@ -840,6 +840,14 @@ impl Origin {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConversationLastMedia {
+    pub kind: String,
+    pub duration_ms: Option<i64>,
+    pub name: String,
+    pub transcription: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConversationLastMessage {
     pub conversation_id: ConversationId,
     pub text: String,
@@ -849,6 +857,7 @@ pub struct ConversationLastMessage {
     pub origin: Origin,
     pub author_name: Option<String>,
     pub author_id: Option<String>,
+    pub media: Option<ConversationLastMedia>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1660,6 +1669,111 @@ pub struct ReceivedFromDevice {
     pub stale: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaWorkKind {
+    Download,
+    Reading,
+    Transcription,
+}
+
+impl MediaWorkKind {
+    pub fn as_text(self) -> &'static str {
+        match self {
+            MediaWorkKind::Download => "download",
+            MediaWorkKind::Reading => "reading",
+            MediaWorkKind::Transcription => "transcription",
+        }
+    }
+
+    pub fn from_text(value: &str) -> TransitionOutcome<Self> {
+        match value {
+            "download" => Ok(MediaWorkKind::Download),
+            "reading" => Ok(MediaWorkKind::Reading),
+            "transcription" => Ok(MediaWorkKind::Transcription),
+            other => Err(StoreError::Internal(format!(
+                "unknown media work kind in the database: `{other}`"
+            ))),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MediaLease {
+    pub org_id: OrgId,
+    pub attachment_id: poph_types::AttachmentId,
+    pub kind: MediaWorkKind,
+    pub worker: String,
+    pub until: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DownloadedMedia {
+    pub name: Option<String>,
+    pub mime: String,
+    pub size_bytes: u64,
+    pub sha256: String,
+    pub blob_path: String,
+    pub kind: String,
+    pub voice: bool,
+    pub forwarded: bool,
+    pub dangerous: bool,
+    pub duration_ms: Option<i64>,
+    pub stored_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadingOutcome {
+    pub status: String,
+    pub reason: Option<String>,
+    pub truncated: bool,
+    pub text: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TranscriptionOutcome {
+    pub status: String,
+    pub text: Option<String>,
+    pub language: Option<String>,
+    pub model: Option<String>,
+    pub cost_micros: Option<i64>,
+}
+
+pub const MEDIA_STATE_PENDING: &str = "pending";
+pub const MEDIA_STATE_READY: &str = "ready";
+pub const MEDIA_STATE_FAILED: &str = "failed";
+
+pub const MEDIA_REASON_EXPIRED: &str = "expired";
+pub const MEDIA_REASON_TOO_LARGE: &str = "too_large";
+pub const MEDIA_REASON_DOWNLOAD_FAILED: &str = "download_failed";
+pub const MEDIA_REASON_STORAGE_LOW: &str = "storage_low";
+
+pub const MEDIA_KIND_IMAGE: &str = "image";
+pub const MEDIA_KIND_AUDIO: &str = "audio";
+pub const MEDIA_KIND_VIDEO: &str = "video";
+pub const MEDIA_KIND_STICKER: &str = "sticker";
+pub const MEDIA_KIND_DOCUMENT: &str = "document";
+
+pub const TRANSCRIPTION_STATUS_NONE: &str = "none";
+pub const TRANSCRIPTION_STATUS_PENDING: &str = "pending";
+
+pub fn media_kind_from_mime(mime: &str) -> &'static str {
+    let base = mime
+        .split(';')
+        .next()
+        .unwrap_or(mime)
+        .trim()
+        .to_ascii_lowercase();
+    if base.starts_with("image/") {
+        MEDIA_KIND_IMAGE
+    } else if base.starts_with("audio/") {
+        MEDIA_KIND_AUDIO
+    } else if base.starts_with("video/") {
+        MEDIA_KIND_VIDEO
+    } else {
+        MEDIA_KIND_DOCUMENT
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttachmentRecord {
     pub id: poph_types::AttachmentId,
@@ -1672,6 +1786,26 @@ pub struct AttachmentRecord {
     pub extraction_status: String,
     pub extracted_text: Option<String>,
     pub stored_at: Option<i64>,
+    pub media_state: String,
+    pub media_reason: Option<String>,
+    pub kind: String,
+    pub voice: bool,
+    pub forwarded: bool,
+    pub dangerous: bool,
+    pub duration_ms: Option<i64>,
+    pub extraction_reason: Option<String>,
+    pub extraction_truncated: bool,
+    pub transcription_status: String,
+    pub transcription_text: Option<String>,
+    pub transcription_language: Option<String>,
+    pub transcription_model: Option<String>,
+    pub transcription_cost_micros: Option<i64>,
+    pub download_origin: Option<String>,
+    pub download_attempts: i64,
+    pub download_next_attempt_at: Option<i64>,
+    pub lease_kind: Option<String>,
+    pub lease_owner: Option<String>,
+    pub lease_until: Option<i64>,
 }
 
 pub const LIMIT_ACTOR_ID: usize = 200;

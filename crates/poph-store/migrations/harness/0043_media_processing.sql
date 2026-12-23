@@ -1,0 +1,23 @@
+ALTER TABLE attachments ADD COLUMN media_state TEXT NOT NULL DEFAULT 'ready' CHECK (media_state IN ('pending','ready','failed'));
+ALTER TABLE attachments ADD COLUMN media_reason TEXT CHECK (media_reason IS NULL OR media_reason IN ('expired','too_large','download_failed','storage_low'));
+ALTER TABLE attachments ADD COLUMN kind TEXT NOT NULL DEFAULT 'document' CHECK (kind IN ('image','audio','video','sticker','document'));
+ALTER TABLE attachments ADD COLUMN voice INTEGER NOT NULL DEFAULT 0 CHECK (voice IN (0,1));
+ALTER TABLE attachments ADD COLUMN forwarded INTEGER NOT NULL DEFAULT 0 CHECK (forwarded IN (0,1));
+ALTER TABLE attachments ADD COLUMN dangerous INTEGER NOT NULL DEFAULT 0 CHECK (dangerous IN (0,1));
+ALTER TABLE attachments ADD COLUMN duration_ms INTEGER CHECK (duration_ms IS NULL OR duration_ms >= 0);
+ALTER TABLE attachments ADD COLUMN extraction_reason TEXT CHECK (extraction_reason IS NULL OR extraction_reason IN ('password','damaged','timeout','too_large','no_text','unsupported','dangerous'));
+ALTER TABLE attachments ADD COLUMN extraction_truncated INTEGER NOT NULL DEFAULT 0 CHECK (extraction_truncated IN (0,1));
+ALTER TABLE attachments ADD COLUMN transcription_status TEXT NOT NULL DEFAULT 'none' CHECK (transcription_status IN ('none','pending','ok','failed','too_long','unsupported','disabled','empty'));
+ALTER TABLE attachments ADD COLUMN transcription_text TEXT;
+ALTER TABLE attachments ADD COLUMN transcription_language TEXT;
+ALTER TABLE attachments ADD COLUMN transcription_model TEXT;
+ALTER TABLE attachments ADD COLUMN transcription_cost_micros INTEGER CHECK (transcription_cost_micros IS NULL OR transcription_cost_micros >= 0);
+ALTER TABLE attachments ADD COLUMN download_origin TEXT;
+ALTER TABLE attachments ADD COLUMN download_attempts INTEGER NOT NULL DEFAULT 0 CHECK (download_attempts >= 0);
+ALTER TABLE attachments ADD COLUMN download_next_attempt_at INTEGER;
+ALTER TABLE attachments ADD COLUMN lease_kind TEXT CHECK (lease_kind IS NULL OR lease_kind IN ('download','reading','transcription'));
+ALTER TABLE attachments ADD COLUMN lease_owner TEXT;
+ALTER TABLE attachments ADD COLUMN lease_until INTEGER;
+
+CREATE INDEX ix_attachments_media_state ON attachments (org_id, media_state);
+CREATE INDEX ix_attachments_lease_until ON attachments (lease_until) WHERE lease_kind IS NOT NULL;

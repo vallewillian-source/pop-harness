@@ -167,9 +167,9 @@ fn scan_in_transaction(
 
     {
         let mut statement = conn.prepare(
-            "SELECT sha256 FROM attachments WHERE org_id = ?1
+            "SELECT sha256 FROM attachments WHERE org_id = ?1 AND sha256 <> ''
              UNION
-             SELECT sha256 FROM file_library WHERE org_id = ?1
+             SELECT sha256 FROM file_library WHERE org_id = ?1 AND sha256 <> ''
              ORDER BY 1",
         )?;
         let rows = statement.query_map(params![org], |row| row.get::<_, String>(0))?;

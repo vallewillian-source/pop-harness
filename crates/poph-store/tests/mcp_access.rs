@@ -76,18 +76,18 @@ fn migration_41_to_42_adds_mcp_access_and_matches_the_fresh_schema() {
     let fresh_report =
         migrate(&fresh, "harness.db", &fresh_path, HARNESS_MIGRATIONS, 1).expect("fresh migrate");
     assert_eq!(fresh_report.version_before, 0);
-    assert_eq!(fresh_report.version_after, 42);
-    assert_eq!(harness_target_version(), 42);
+    assert_eq!(fresh_report.version_after, 43);
+    assert_eq!(harness_target_version(), 43);
     assert_eq!(
         HARNESS_MIGRATIONS.last().map(|m| (m.version, m.name)),
-        Some((42, "0042_mcp_access"))
+        Some((43, "0043_media_processing"))
     );
     assert_eq!(
         fresh_report
             .applied
             .last()
             .map(|m| (m.version, m.name.as_str())),
-        Some((42, "0042_mcp_access"))
+        Some((43, "0043_media_processing"))
     );
     let fresh_schema = schema(&fresh);
     assert!(
@@ -121,12 +121,14 @@ fn migration_41_to_42_adds_mcp_access_and_matches_the_fresh_schema() {
     .expect("old token");
 
     let upgrade =
-        migrate(&old, "harness.db", &old_path, HARNESS_MIGRATIONS, 2).expect("migrates to 42");
+        migrate(&old, "harness.db", &old_path, HARNESS_MIGRATIONS, 2).expect("migrates to 43");
     assert_eq!(upgrade.version_before, 41);
-    assert_eq!(upgrade.version_after, 42);
-    assert_eq!(upgrade.applied.len(), 1);
+    assert_eq!(upgrade.version_after, 43);
+    assert_eq!(upgrade.applied.len(), 2);
     assert_eq!(upgrade.applied[0].version, 42);
     assert_eq!(upgrade.applied[0].name, "0042_mcp_access");
+    assert_eq!(upgrade.applied[1].version, 43);
+    assert_eq!(upgrade.applied[1].name, "0043_media_processing");
 
     let row: (Option<String>, String) = old
         .query_row(

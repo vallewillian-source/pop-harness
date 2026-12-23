@@ -184,7 +184,6 @@ fn migration_adds_stored_at_and_partial_index_and_keeps_rows() {
     let scenario = Scenario::new("migration");
     let store = scenario.store();
     let columns = store.columns("attachments").expect("attachment columns");
-    assert_eq!(columns.last().map(String::as_str), Some("stored_at"));
     assert_eq!(
         columns
             .iter()
@@ -194,13 +193,13 @@ fn migration_adds_stored_at_and_partial_index_and_keeps_rows() {
     );
 
     let last = HARNESS_MIGRATIONS.last().expect("last migration");
-    assert_eq!(last.name, "0042_mcp_access");
-    assert_eq!(last.version, 42);
+    assert_eq!(last.name, "0043_media_processing");
+    assert_eq!(last.version, 43);
     assert_eq!(
         file_version(store.harness_path()).expect("version"),
         Some(harness_target_version())
     );
-    assert_eq!(harness_target_version(), 42);
+    assert_eq!(harness_target_version(), 43);
 
     let conn = connection(store);
     let index_sql: String = conn

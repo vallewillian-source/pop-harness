@@ -32,6 +32,7 @@ mod library;
 mod matrix;
 mod matrix_asset;
 mod mcp_settings;
+mod media;
 mod messages;
 mod org_events;
 mod orgs;
@@ -102,12 +103,14 @@ pub use matrix_asset::{
     CategoryAsset, LIMIT_ERROR_ASSET, LIMIT_PENDING, MatrixAsset, NewAsset, RoomAsset,
 };
 pub use mcp_settings::McpSettings;
+pub use media::Media;
 pub use messages::{LIMIT_SINCE, MessageSince, Messages, PendingAttachmentUpload};
 pub(crate) use org_events::write as write_org_event;
 pub use org_events::{
     EVENT_AGENT_AVATAR, EVENT_ASSIGNMENT_CHANGED, EVENT_CONVERSATION_AVATAR,
-    EVENT_CONVERSATION_UPDATED, EVENT_MESSAGE_CREATED, EVENT_MESSAGE_REACTIONS, EVENT_READ_UPDATED,
-    EVENT_TURN_FINISHED, EVENT_TURN_STARTED, LIMIT_EVENTS, OrgEvents,
+    EVENT_CONVERSATION_UPDATED, EVENT_MESSAGE_CREATED, EVENT_MESSAGE_REACTIONS,
+    EVENT_MESSAGE_UPDATED, EVENT_READ_UPDATED, EVENT_TURN_FINISHED, EVENT_TURN_STARTED,
+    LIMIT_EVENTS, OrgEvents,
 };
 pub use orgs::Orgs;
 pub use products::{ProductReferences, Products};
