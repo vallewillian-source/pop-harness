@@ -501,13 +501,14 @@ fn name_with_folder_does_not_escape_org_directory() {
 #[test]
 fn document_above_extractor_input_limit_is_stored_with_text_extraction_skipped() {
     let mut amb = environment();
-    amb.config.byte_limit = 20_971_520;
+    let limit = poph_files::extraction::MAX_EXTRACTION_INPUT_BYTES;
+    amb.config.byte_limit = limit + 1;
     let org = OrgId::generate();
-    let pdf = exact_pdf(20_971_520);
-    assert_eq!(pdf.len(), 20_971_520);
+    let pdf = exact_pdf((limit + 1) as usize);
+    assert_eq!(pdf.len() as u64, limit + 1);
     let received = receive(&amb.config, org, "large.pdf", &pdf)
         .expect("an accepted document above the extractor input limit is stored");
-    assert_eq!(received.metadata.size_bytes, 20_971_520);
+    assert_eq!(received.metadata.size_bytes, limit + 1);
     assert_eq!(received.metadata.mime_real, "application/pdf");
     assert_eq!(received.content, Content::Skipped);
     assert!(received.metadata.blob_path.is_file());
@@ -523,7 +524,7 @@ fn document_above_extractor_input_limit_is_stored_with_text_extraction_skipped()
         "there cannot be an invented content block"
     );
 
-    let over = exact_pdf(20_971_521);
+    let over = exact_pdf((limit + 2) as usize);
     let error = receive(&amb.config, org, "over.pdf", &over)
         .expect_err("above the configured limit is refused before extraction");
     assert!(matches!(error, FileError::Large { .. }), "{error:?}");
