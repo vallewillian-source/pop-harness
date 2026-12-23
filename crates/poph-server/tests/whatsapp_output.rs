@@ -1,3 +1,6 @@
+#[path = "support/evolution_multipart.rs"]
+mod evolution_multipart;
+
 use std::collections::VecDeque;
 use std::fs;
 use std::path::PathBuf;
@@ -7,9 +10,11 @@ use std::time::{Duration, SystemTime};
 
 use axum::Json;
 use axum::Router;
+use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
+use evolution_multipart::evolution_body;
 use poph_agent::Backoff;
 use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient};
 use poph_server::evolution::{EvolutionChannel, EvolutionRuntime, WhatsAppResolver};
@@ -77,8 +82,9 @@ async fn send_fake(
     State(evo): State<FakeEvolution>,
     Path(instance): Path<String>,
     headers: HeaderMap,
-    Json(body): Json<Value>,
+    body: Bytes,
 ) -> (StatusCode, Json<Value>) {
+    let body = evolution_body(&headers, &body);
     evo.calls.fetch_add(1, Ordering::SeqCst);
     let apikey = headers
         .get("apikey")

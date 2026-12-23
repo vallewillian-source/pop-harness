@@ -28,6 +28,28 @@ pub(crate) const COLUMNS_OUTPUT: &str =
     "id, org_id, conversation_id, turn_id, seq, kind, payload_json, state, attempts, last_error,
      created_at, sent_at";
 
+pub const AWAITING_CONFIRMATION_PREFIX: &str = "awaiting WhatsApp confirmation until ";
+
+pub fn awaiting_confirmation_marker(deadline_ms: i64) -> String {
+    format!("{AWAITING_CONFIRMATION_PREFIX}{deadline_ms}")
+}
+
+pub fn awaiting_confirmation_deadline(last_error: Option<&str>) -> Option<i64> {
+    last_error
+        .and_then(|text| text.strip_prefix(AWAITING_CONFIRMATION_PREFIX))
+        .and_then(|value| value.trim().parse::<i64>().ok())
+}
+
+pub fn awaits_confirmation(last_error: Option<&str>) -> bool {
+    last_error.is_some_and(|text| text.starts_with(AWAITING_CONFIRMATION_PREFIX))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutboxLane {
+    Text,
+    Media,
+}
+
 pub(crate) fn new_output_item(
     id: OutboxId,
     org: OrgId,
@@ -551,67 +573,7 @@ impl Outbox<'_> {
                 params![&text_org, &text_id, now, external_id.as_deref()],
             )
             .map_err(StoreError::from)?;
-            let Some(external_id) = external_id else {
-                return Ok(());
-            };
-            let stored = conn
-                .query_row(
-                    "SELECT message_id, conversation_id, seq, turn_id FROM outbox
-                      WHERE org_id = ?1 AND id = ?2",
-                    params![&text_org, &text_id],
-                    |row| {
-                        Ok((
-                            row.get::<_, Option<String>>(0)?,
-                            row.get::<_, String>(1)?,
-                            row.get::<_, i64>(2)?,
-                            row.get::<_, String>(3)?,
-                        ))
-                    },
-                )
-                .optional()
-                .map_err(StoreError::from)?;
-            let Some((stored_message, conversation, seq, turn)) = stored else {
-                return Ok(());
-            };
-            let needs_link = stored_message.is_none();
-            let message = match stored_message {
-                Some(message) => Some(message),
-                None => message_of_turn(conn, &text_org, &conversation, &turn)?,
-            };
-            let Some(message) = message else {
-                return Ok(());
-            };
-            if needs_link {
-                conn.execute(
-                    "UPDATE outbox SET message_id = ?3
-                      WHERE org_id = ?1 AND id = ?2 AND message_id IS NULL",
-                    params![&text_org, &text_id, &message],
-                )
-                .map_err(StoreError::from)?;
-            }
-            let Some(chat) = conversation_chat(conn, &text_org, &conversation)? else {
-                return Ok(());
-            };
-            let (alias, remote) =
-                latest_chat_jid(conn, &text_org, &chat.integration_id, &chat.chat_key)?;
-            write_channel_ref(
-                conn,
-                NewChannelRef {
-                    org: &text_org,
-                    integration_id: &chat.integration_id,
-                    chat_key: &chat.chat_key,
-                    chat_alias: alias.as_deref(),
-                    external_id: &external_id,
-                    conversation_id: &conversation,
-                    message_id: &message,
-                    remote_jid: remote.as_deref(),
-                    from_me: true,
-                    participant: None,
-                    part_seq: u32::try_from(seq.max(0)).unwrap_or(0),
-                    now,
-                },
-            )?;
-            Ok(())
+            link_confirmed_outbox(conn, &text_org, &text_id, external_id.as_deref(), now)
         })
     }
 
@@ -654,13 +616,37 @@ impl Outbox<'_> {
     }
 
     pub fn list_pending(&self, org: OrgId, limit: u32) -> TransitionOutcome<Vec<OutboxItem>> {
+        self.list_pending_matching(org, "kind IN ('text', 'file', 'presence')", limit)
+    }
+
+    pub fn list_pending_lane(
+        &self,
+        org: OrgId,
+        lane: OutboxLane,
+        limit: u32,
+    ) -> TransitionOutcome<Vec<OutboxItem>> {
+        match lane {
+            OutboxLane::Text => {
+                self.list_pending_matching(org, "kind IN ('text', 'presence')", limit)
+            }
+            OutboxLane::Media => self.list_pending_matching(org, "kind = 'file'", limit),
+        }
+    }
+
+    fn list_pending_matching(
+        &self,
+        org: OrgId,
+        kind_filter: &'static str,
+        limit: u32,
+    ) -> TransitionOutcome<Vec<OutboxItem>> {
         let text_org = org.to_string();
         let limit = i64::from(limit.clamp(1, 1000));
         self.0.read(move |conn| {
             let mut statement = conn.prepare(&format!(
                 "SELECT {COLUMNS_OUTPUT} FROM outbox
                   WHERE org_id = ?1 AND state IN ('pending', 'sending')
-                  ORDER BY created_at, id LIMIT ?2"
+                    AND {kind_filter}
+                  ORDER BY created_at, rowid LIMIT ?2"
             ))?;
             let rows = statement.query_map(params![text_org, limit], output_row)?;
             let mut items = Vec::new();
@@ -668,6 +654,69 @@ impl Outbox<'_> {
                 items.push(row?);
             }
             Ok(items)
+        })
+    }
+
+    pub fn blocked_by_earlier(&self, org: OrgId, id: OutboxId) -> TransitionOutcome<bool> {
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        self.0.read(move |conn| {
+            conn.query_row(
+                "SELECT EXISTS(
+                    SELECT 1 FROM outbox e, outbox o
+                     WHERE o.org_id = ?1 AND o.id = ?2
+                       AND e.org_id = o.org_id
+                       AND e.conversation_id = o.conversation_id
+                       AND e.id <> o.id
+                       AND e.state IN ('pending', 'sending')
+                       AND (e.created_at < o.created_at
+                            OR (e.created_at = o.created_at AND e.rowid < o.rowid))
+                 )",
+                params![text_org, text_id],
+                |row| row.get::<_, bool>(0),
+            )
+            .map_err(StoreError::from)
+        })
+    }
+
+    pub fn mark_awaiting_confirmation(
+        &self,
+        org: OrgId,
+        id: OutboxId,
+        deadline_ms: i64,
+    ) -> TransitionOutcome<()> {
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        let marker = awaiting_confirmation_marker(deadline_ms);
+        self.0.write(move |conn| {
+            conn.execute(
+                "UPDATE outbox SET last_error = ?3
+                  WHERE org_id = ?1 AND id = ?2 AND state = 'sending'",
+                params![text_org, text_id, marker],
+            )
+            .map(|_| ())
+            .map_err(StoreError::from)
+        })
+    }
+
+    pub fn fail_unconfirmed(
+        &self,
+        org: OrgId,
+        id: OutboxId,
+        reason: &str,
+    ) -> TransitionOutcome<bool> {
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        let reason = reason.to_owned();
+        let marker_filter = format!("{AWAITING_CONFIRMATION_PREFIX}%");
+        self.0.write(move |conn| {
+            conn.execute(
+                "UPDATE outbox SET state = 'failed', last_error = ?3
+                  WHERE org_id = ?1 AND id = ?2 AND state = 'sending' AND last_error LIKE ?4",
+                params![text_org, text_id, reason, marker_filter],
+            )
+            .map(|changed| changed > 0)
+            .map_err(StoreError::from)
         })
     }
 
@@ -752,6 +801,103 @@ impl Outbox<'_> {
         })?;
         super::require(located, "outbox item", &id.to_string())
     }
+}
+
+fn link_confirmed_outbox(
+    conn: &rusqlite::Connection,
+    org: &str,
+    id: &str,
+    external_id: Option<&str>,
+    now: i64,
+) -> TransitionOutcome<()> {
+    let Some(external_id) = external_id else {
+        return Ok(());
+    };
+    let stored = conn
+        .query_row(
+            "SELECT message_id, conversation_id, seq, turn_id FROM outbox
+              WHERE org_id = ?1 AND id = ?2",
+            params![org, id],
+            |row| {
+                Ok((
+                    row.get::<_, Option<String>>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    let Some((stored_message, conversation, seq, turn)) = stored else {
+        return Ok(());
+    };
+    let needs_link = stored_message.is_none();
+    let message = match stored_message {
+        Some(message) => Some(message),
+        None => message_of_turn(conn, org, &conversation, &turn)?,
+    };
+    let Some(message) = message else {
+        return Ok(());
+    };
+    if needs_link {
+        conn.execute(
+            "UPDATE outbox SET message_id = ?3
+              WHERE org_id = ?1 AND id = ?2 AND message_id IS NULL",
+            params![org, id, &message],
+        )
+        .map_err(StoreError::from)?;
+    }
+    let Some(chat) = conversation_chat(conn, org, &conversation)? else {
+        return Ok(());
+    };
+    let (alias, remote) = latest_chat_jid(conn, org, &chat.integration_id, &chat.chat_key)?;
+    write_channel_ref(
+        conn,
+        NewChannelRef {
+            org,
+            integration_id: &chat.integration_id,
+            chat_key: &chat.chat_key,
+            chat_alias: alias.as_deref(),
+            external_id,
+            conversation_id: &conversation,
+            message_id: &message,
+            remote_jid: remote.as_deref(),
+            from_me: true,
+            participant: None,
+            part_seq: u32::try_from(seq.max(0)).unwrap_or(0),
+            now,
+        },
+    )?;
+    Ok(())
+}
+
+fn confirm_awaiting_outbox_in(
+    conn: &rusqlite::Connection,
+    org: &str,
+    id: &str,
+    external_id: &str,
+    now: i64,
+) -> TransitionOutcome<bool> {
+    let external_id = external_id.trim();
+    if external_id.is_empty() {
+        return Ok(false);
+    }
+    let marker_filter = format!("{AWAITING_CONFIRMATION_PREFIX}%");
+    let changed = conn
+        .execute(
+            "UPDATE outbox
+                SET state = 'sent', sent_at = ?3, last_error = NULL,
+                    external_message_id = COALESCE(?4, external_message_id)
+              WHERE org_id = ?1 AND id = ?2 AND state = 'sending' AND last_error LIKE ?5",
+            params![org, id, now, external_id, marker_filter],
+        )
+        .map_err(StoreError::from)?;
+    if changed == 0 {
+        return Ok(false);
+    }
+    link_confirmed_outbox(conn, org, id, Some(external_id), now)?;
+    Ok(true)
 }
 
 fn entry_row(row: &Row<'_>) -> rusqlite::Result<InboxItem> {
@@ -1125,7 +1271,19 @@ impl Inbox<'_> {
                 occurred_at,
             )? {
                 PendingGuard::None => {}
-                PendingGuard::Echo(conversation) => {
+                PendingGuard::Echo {
+                    conversation,
+                    confirmed,
+                } => {
+                    if let Some(outbox_id) = confirmed.as_deref() {
+                        confirm_awaiting_outbox_in(
+                            conn,
+                            &text_org,
+                            outbox_id,
+                            external_id.trim(),
+                            now,
+                        )?;
+                    }
                     tracing::debug!(
                         target: "poph_store",
                         org = %text_org,
@@ -1767,7 +1925,10 @@ fn confirmed_outbox_conversation(
 
 enum PendingGuard {
     None,
-    Echo(String),
+    Echo {
+        conversation: String,
+        confirmed: Option<String>,
+    },
     Deferred(String),
 }
 
@@ -2206,7 +2367,21 @@ fn unresolved_send_guard(
     if let Some(closed_id) = closed.as_deref()
         && has_pending_or_sending_outbox(conn, org, closed_id)?
     {
-        return Ok(PendingGuard::Echo(closed_id.to_owned()));
+        let confirmed = scan_outbox_for_echo(
+            conn,
+            org,
+            integration,
+            Some(closed_id),
+            text,
+            media,
+            occurred_at,
+        )?
+        .0
+        .and_then(|matched| matched.confirmed);
+        return Ok(PendingGuard::Echo {
+            conversation: closed_id.to_owned(),
+            confirmed,
+        });
     }
     let scope: Option<Option<&str>> = if peer.ends_with("@lid") {
         Some(None)
@@ -2226,19 +2401,30 @@ fn unresolved_send_guard(
             occurred_at,
         )?;
         if let Some(echo) = echo {
-            return Ok(PendingGuard::Echo(echo));
+            return Ok(PendingGuard::Echo {
+                conversation: echo.conversation,
+                confirmed: echo.confirmed,
+            });
         }
         deferred = maybe_deferred;
     }
     if media.is_none()
         && let Some(conversation) = notify_whatsapp_echo(conn, org, integration, text, occurred_at)?
     {
-        return Ok(PendingGuard::Echo(conversation));
+        return Ok(PendingGuard::Echo {
+            conversation,
+            confirmed: None,
+        });
     }
     Ok(match deferred {
         Some(conversation) => PendingGuard::Deferred(conversation),
         None => PendingGuard::None,
     })
+}
+
+struct EchoMatch {
+    conversation: String,
+    confirmed: Option<String>,
 }
 
 fn scan_outbox_for_echo(
@@ -2249,11 +2435,11 @@ fn scan_outbox_for_echo(
     text: &str,
     media: Option<&DeviceMedia>,
     occurred_at: i64,
-) -> TransitionOutcome<(Option<String>, Option<String>)> {
+) -> TransitionOutcome<(Option<EchoMatch>, Option<String>)> {
     let mut statement = conn
         .prepare(
             "SELECT o.conversation_id, o.kind, o.payload_json, o.state, o.attempts,
-                    o.created_at, o.sent_at, o.external_message_id
+                    o.created_at, o.sent_at, o.external_message_id, o.id, o.last_error
                FROM outbox o
                JOIN conversations c ON c.org_id = o.org_id AND c.id = o.conversation_id
               WHERE o.org_id = ?1 AND c.integration_id = ?2
@@ -2271,14 +2457,26 @@ fn scan_outbox_for_echo(
                 row.get::<_, i64>(5)?,
                 row.get::<_, Option<i64>>(6)?,
                 row.get::<_, Option<String>>(7)?,
+                row.get::<_, String>(8)?,
+                row.get::<_, Option<String>>(9)?,
             ))
         })
         .map_err(StoreError::from)?;
     let target = text.trim();
     let mut deferred: Option<String> = None;
     for row in rows {
-        let (row_conversation, kind, payload, state, attempts, created_at, sent_at, external_id) =
-            row.map_err(StoreError::from)?;
+        let (
+            row_conversation,
+            kind,
+            payload,
+            state,
+            attempts,
+            created_at,
+            sent_at,
+            external_id,
+            row_id,
+            last_error,
+        ) = row.map_err(StoreError::from)?;
         if !outbox_in_guard_scope(
             &state,
             attempts,
@@ -2289,6 +2487,7 @@ fn scan_outbox_for_echo(
         ) {
             continue;
         }
+        let awaiting = awaits_confirmation(last_error.as_deref());
         match kind.as_str() {
             "text" if media.is_none() && !target.is_empty() => {
                 let sent = serde_json::from_str::<serde_json::Value>(&payload)
@@ -2303,7 +2502,13 @@ fn scan_outbox_for_echo(
                     && !sent.trim().is_empty()
                     && poph_types::to_whatsapp(&sent).trim() == target
                 {
-                    return Ok((Some(row_conversation), None));
+                    return Ok((
+                        Some(EchoMatch {
+                            conversation: row_conversation,
+                            confirmed: awaiting.then_some(row_id),
+                        }),
+                        None,
+                    ));
                 }
             }
             "file" => {
@@ -2314,14 +2519,37 @@ fn scan_outbox_for_echo(
                     continue;
                 };
                 match media_guard(&outgoing, media) {
-                    MediaMatch::Echo => return Ok((Some(row_conversation), None)),
+                    MediaMatch::Echo => {
+                        return Ok((
+                            Some(EchoMatch {
+                                conversation: row_conversation,
+                                confirmed: awaiting.then_some(row_id),
+                            }),
+                            None,
+                        ));
+                    }
                     MediaMatch::Deferred => {
+                        if awaiting {
+                            return Ok((
+                                Some(EchoMatch {
+                                    conversation: row_conversation,
+                                    confirmed: Some(row_id),
+                                }),
+                                None,
+                            ));
+                        }
                         if matches!(state.as_str(), "pending" | "sending") {
                             if deferred.is_none() {
                                 deferred = Some(row_conversation);
                             }
                         } else {
-                            return Ok((Some(row_conversation), None));
+                            return Ok((
+                                Some(EchoMatch {
+                                    conversation: row_conversation,
+                                    confirmed: None,
+                                }),
+                                None,
+                            ));
                         }
                     }
                     MediaMatch::None => {}

@@ -1604,6 +1604,10 @@ async fn duplicate_event_over_websocket_and_webhook_records_one_inbox_row() {
     let event = message_event("store-dup", "MSG-DUP-1", "hello duplicate");
     scenario.evo.emit("messages.upsert", event.clone());
     wait_for("websocket inbox row", || scenario.inbox_rows() == 1).await;
+    wait_for("websocket new log", || {
+        recorded_log(&scenario, "store-dup", "websocket", "new").is_some()
+    })
+    .await;
     assert_eq!(scenario.pending(member.org), 1);
 
     let (status, body) = scenario.webhook(&member, &event).await;
