@@ -141,6 +141,36 @@ export function pinchTransform(input: PinchTransformInput): ViewerTransform {
     };
 }
 
+export type PinchStepInput = {
+    scale: number;
+    translation: Point;
+    scaleChange: number;
+    focal: Point;
+    viewport: Size;
+    content: Size;
+};
+
+export function pinchStepTransform(input: PinchStepInput): ViewerTransform {
+    const scale = clampScale(input.scale);
+    const translation = clampTranslation(
+        input.translation,
+        scale,
+        input.viewport,
+        input.content,
+    );
+    if (!Number.isFinite(input.scaleChange) || input.scaleChange <= 0) {
+        return { scale, translation };
+    }
+    return zoomAt({
+        scale,
+        translation,
+        nextScale: scale * input.scaleChange,
+        focal: input.focal,
+        viewport: input.viewport,
+        content: input.content,
+    });
+}
+
 export type DoubleTapInput = {
     scale: number;
     translation: Point;

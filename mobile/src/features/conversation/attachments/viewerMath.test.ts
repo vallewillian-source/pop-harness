@@ -10,6 +10,7 @@ import {
     dragOffset,
     fitImageSize,
     maxTranslation,
+    pinchStepTransform,
     pinchTransform,
     rotationTransform,
     shouldCloseFromDrag,
@@ -168,6 +169,101 @@ describe("viewerMath", () => {
             content: fitted,
         });
         expect(continued.scale).toBe(5);
+    });
+
+    it("accumulates incremental pinch scaleChanges around the current focal point", () => {
+        const fitted = fitImageSize(SQUARE, VIEWPORT);
+        const first = pinchStepTransform({
+            scale: 1,
+            translation: { x: 0, y: 0 },
+            scaleChange: 1.5,
+            focal: { x: 295, y: 422 },
+            viewport: VIEWPORT,
+            content: fitted,
+        });
+        expect(first.scale).toBe(1.5);
+        expect(first.translation.x).toBeCloseTo(-50, 6);
+        const second = pinchStepTransform({
+            scale: first.scale,
+            translation: first.translation,
+            scaleChange: 2,
+            focal: { x: 295, y: 422 },
+            viewport: VIEWPORT,
+            content: fitted,
+        });
+        expect(second.scale).toBe(3);
+        const direct = pinchTransform({
+            startScale: 1,
+            startTranslation: { x: 0, y: 0 },
+            eventScale: 3,
+            focal: { x: 295, y: 422 },
+            viewport: VIEWPORT,
+            content: fitted,
+        });
+        expect(second.scale).toBe(direct.scale);
+        expect(second.translation.x).toBeCloseTo(direct.translation.x, 6);
+        expect(second.translation.y).toBeCloseTo(direct.translation.y, 6);
+    });
+
+    it("keeps the transform still when a pointer lifts with an unchanged scale", () => {
+        const fitted = fitImageSize(SQUARE, VIEWPORT);
+        const zoomed = pinchTransform({
+            startScale: 1,
+            startTranslation: { x: 0, y: 0 },
+            eventScale: 2,
+            focal: { x: 295, y: 422 },
+            viewport: VIEWPORT,
+            content: fitted,
+        });
+        const lifted = pinchStepTransform({
+            scale: zoomed.scale,
+            translation: zoomed.translation,
+            scaleChange: 1,
+            focal: { x: 380, y: 800 },
+            viewport: VIEWPORT,
+            content: fitted,
+        });
+        expect(lifted).toEqual(zoomed);
+    });
+
+    it("clamps incremental pinch at 5x without drifting the translation", () => {
+        const fitted = fitImageSize(SQUARE, VIEWPORT);
+        const clamped = pinchStepTransform({
+            scale: 4,
+            translation: { x: 0, y: 0 },
+            scaleChange: 3,
+            focal: { x: 295, y: 422 },
+            viewport: VIEWPORT,
+            content: fitted,
+        });
+        expect(clamped.scale).toBe(MAX_SCALE);
+        const extra = pinchStepTransform({
+            scale: clamped.scale,
+            translation: clamped.translation,
+            scaleChange: 2,
+            focal: { x: 30, y: 30 },
+            viewport: VIEWPORT,
+            content: fitted,
+        });
+        expect(extra).toEqual(clamped);
+    });
+
+    it("ignores invalid incremental scale changes", () => {
+        const fitted = fitImageSize(SQUARE, VIEWPORT);
+        const base = {
+            scale: 2,
+            translation: { x: 10, y: 0 },
+            focal: { x: 300, y: 422 },
+            viewport: VIEWPORT,
+            content: fitted,
+        };
+        const invalid = [{ scaleChange: 0 }, { scaleChange: NOT_A_NUMBER }, { scaleChange: -1 }];
+        for (const change of invalid) {
+            expect(pinchStepTransform({ ...base, ...change })).toEqual({
+                scale: 2,
+                translation: { x: 10, y: 0 },
+            });
+        }
     });
 
     it("toggles double tap between 1x and 2.5x at the tapped point", () => {
