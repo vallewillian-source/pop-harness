@@ -10,6 +10,7 @@ pub mod flows_transition;
 pub mod library;
 pub mod limits;
 pub mod locales;
+pub mod message_content;
 pub mod metrics;
 pub mod products;
 pub mod providers;

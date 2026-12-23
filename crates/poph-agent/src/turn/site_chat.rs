@@ -94,12 +94,24 @@ impl TurnEngine {
             matches!(message.role, Role::User | Role::Assistant)
                 && message.origin == poph_store::Origin::Agent
         });
-        let trigger = recent
+        let trigger_index = recent
             .iter()
-            .find(|message| message.id == job.message)
+            .position(|message| message.id == job.message)
             .ok_or(SiteTurnError::Failed)?;
+        let rendered = message_content::render_messages(
+            &self.store,
+            org,
+            &recent,
+            &RenderOptions::text_only(hot.locale),
+        );
+        let texts: Vec<String> = rendered.iter().map(|item| item.text.clone()).collect();
+        let extras: Vec<u64> = rendered
+            .iter()
+            .map(|item| item.image_count as u64 * message_content::IMAGE_TOKENS_ESTIMATE)
+            .collect();
+        let trigger_text = texts.get(trigger_index).cloned().unwrap_or_default();
         let passages = if hot.tool_enabled("consultar_base") {
-            match self.start_search(org, job.agent, std::slice::from_ref(trigger), &hot) {
+            match self.start_search(org, job.agent, trigger_text.clone(), &hot) {
                 Some(search) => search.await.unwrap_or_default(),
                 None => Vec::new(),
             }
@@ -107,8 +119,10 @@ impl TurnEngine {
             Vec::new()
         };
         let summary = summary::Summary::decode(conversation.summary.as_deref());
-        let context = summary::build(
+        let context = summary::build_with_content(
             &recent,
+            &texts,
+            &extras,
             &summary,
             u64::from(hot.agent.max_context_tokens),
             hot.agent
@@ -133,12 +147,22 @@ impl TurnEngine {
             u64::from(hot.agent.max_context_tokens).saturating_sub(context.tokens_estimate);
         let mut rebuilt = tool_history::plan(&turns, &context.messages, available);
         let mut history: Vec<Message> = Vec::new();
-        for message in &context.messages {
+        for (position, message) in context.messages.iter().enumerate() {
             if let Some(exchange) = rebuilt.before(message) {
                 history.extend(exchange);
             }
-            if let Some(item) = prompt::of_message_stored(message) {
-                history.push(item);
+            let text = context
+                .texts
+                .get(position)
+                .cloned()
+                .unwrap_or_else(|| message.text.clone());
+            match message.role {
+                Role::User => history.push(Message::User(vec![Part::Text(text)])),
+                Role::Assistant => history.push(Message::Assistant {
+                    text,
+                    calls: Vec::new(),
+                }),
+                Role::Tool | Role::System => {}
             }
         }
         let messages = Prompt::new(hot.markdown.clone())
@@ -173,8 +197,9 @@ impl TurnEngine {
                 started,
                 &mut GuardTrace::default(),
                 None,
-                &trigger.text,
+                &trigger_text,
                 &[],
+                false,
             )
             .await
             .map_err(|_| SiteTurnError::Failed)?;

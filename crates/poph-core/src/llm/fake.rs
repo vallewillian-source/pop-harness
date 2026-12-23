@@ -9,6 +9,7 @@ use futures::stream;
 use super::error::LlmError;
 use super::provider::{LlmProvider, LlmStream, validate_request};
 use super::types::{LlmEvent, Request};
+use super::vision::VisionSupport;
 
 #[derive(Debug, Clone)]
 pub enum Script {
@@ -25,6 +26,7 @@ pub enum Script {
 pub struct FakeProvider {
     scripts: Mutex<VecDeque<Script>>,
     received: Mutex<Vec<Request>>,
+    vision: VisionSupport,
 }
 
 impl FakeProvider {
@@ -32,7 +34,13 @@ impl FakeProvider {
         Self {
             scripts: Mutex::new(scripts.into()),
             received: Mutex::new(Vec::new()),
+            vision: VisionSupport::Unknown,
         }
+    }
+
+    pub fn with_vision_support(mut self, vision: VisionSupport) -> Self {
+        self.vision = vision;
+        self
     }
 
     pub fn received(&self) -> Vec<Request> {
@@ -51,6 +59,11 @@ impl FakeProvider {
 }
 
 impl LlmProvider for FakeProvider {
+    fn vision_support<'a>(&'a self, _model: &'a str) -> BoxFuture<'a, VisionSupport> {
+        let vision = self.vision;
+        Box::pin(async move { vision })
+    }
+
     fn stream<'a>(&'a self, request: Request) -> BoxFuture<'a, Result<LlmStream, LlmError>> {
         Box::pin(async move {
             validate_request(&request, true)?;

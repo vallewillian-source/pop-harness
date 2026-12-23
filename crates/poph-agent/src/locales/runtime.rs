@@ -49,6 +49,50 @@ pub struct RuntimeText {
     pub query_only_in_assistant_conversation_template: &'static str,
     pub tool_not_enabled_template: &'static str,
     pub tool_not_available_template: &'static str,
+    pub audio_prefix_sent: &'static str,
+    pub audio_prefix_forwarded: &'static str,
+    pub audio_prefix_team: &'static str,
+    pub audio_transcribed_suffix: &'static str,
+    pub audio_too_long_suffix: &'static str,
+    pub audio_failed_suffix: &'static str,
+    pub audio_empty_suffix: &'static str,
+    pub audio_unsupported_suffix: &'static str,
+    pub audio_disabled_suffix: &'static str,
+    pub audio_pending_suffix: &'static str,
+    pub audio_unavailable_suffix: &'static str,
+    pub vision_image_unavailable: &'static str,
+    pub media_image_key: &'static str,
+    pub media_video_notice: &'static str,
+    pub media_sticker_notice: &'static str,
+    pub media_download_pending_template: &'static str,
+    pub media_download_failed_template: &'static str,
+    pub media_unavailable: &'static str,
+    pub image_limit_notice: &'static str,
+    pub dangerous_file: &'static str,
+    pub download_reason_expired: &'static str,
+    pub download_reason_too_large: &'static str,
+    pub download_reason_download_failed: &'static str,
+    pub download_reason_storage_low: &'static str,
+    pub kind_image: &'static str,
+    pub kind_audio: &'static str,
+    pub kind_video: &'static str,
+    pub kind_sticker: &'static str,
+    pub kind_document: &'static str,
+    pub extraction_password: &'static str,
+    pub extraction_damaged: &'static str,
+    pub extraction_timeout: &'static str,
+    pub extraction_too_large: &'static str,
+    pub extraction_no_text: &'static str,
+    pub extraction_unsupported: &'static str,
+    pub extraction_pending: &'static str,
+    pub extraction_skipped: &'static str,
+    pub extraction_truncated_warning: &'static str,
+    pub document_omitted_limit: &'static str,
+    pub team_image: &'static str,
+    pub team_video: &'static str,
+    pub team_sticker: &'static str,
+    pub team_document_template: &'static str,
+    pub team_media: &'static str,
 }
 
 pub(crate) const ENGLISH: RuntimeText = RuntimeText {
@@ -96,6 +140,50 @@ pub(crate) const ENGLISH: RuntimeText = RuntimeText {
     query_only_in_assistant_conversation_template: "the `query` tool is only available in an assistant conversation",
     tool_not_enabled_template: "the `{}` tool is not enabled for this agent",
     tool_not_available_template: "the `{}` tool is not available in this engine",
+    audio_prefix_sent: "The customer sent an audio of {}.",
+    audio_prefix_forwarded: "The customer forwarded an audio of {}.",
+    audio_prefix_team: "The team sent an audio of {} from their phone.",
+    audio_transcribed_suffix: " Automatic transcription, it may contain errors:]",
+    audio_too_long_suffix: " Audios longer than 2 minutes are not transcribed. You do not know the content.]",
+    audio_failed_suffix: " The transcription failed. You do not know the content.]",
+    audio_empty_suffix: " No speech was identified in the audio. You do not know the content.]",
+    audio_unsupported_suffix: " This audio format is not supported for transcription. You do not know the content.]",
+    audio_disabled_suffix: " Audio transcription is turned off in this installation. You do not know the content.]",
+    audio_pending_suffix: " The transcription of this audio is not available yet. You do not know the content.]",
+    audio_unavailable_suffix: " There is no transcription available for this audio. You do not know the content.]",
+    vision_image_unavailable: "The customer sent an image, but this model cannot see it. Do not invent the content.",
+    media_image_key: "The customer sent an image.",
+    media_video_notice: "The customer sent a video. You do not know the content; do not invent it.",
+    media_sticker_notice: "The customer sent a sticker. You do not know the content; do not invent it.",
+    media_download_pending_template: "The media sent by the customer ({}) is still being downloaded. The content is not available; do not invent it.",
+    media_download_failed_template: "The media sent by the customer could not be downloaded ({}): {}. You do not know the content; do not invent it.",
+    media_unavailable: "The media sent by the customer could not be read. The content is not available; do not invent it.",
+    image_limit_notice: "An image was omitted because the limit of 8 images in this response was reached. You do not know its content; do not invent it.",
+    dangerous_file: "This kind of file can be dangerous. The content was not sent. You do not know the content; do not invent it.",
+    download_reason_expired: "the media expired before download",
+    download_reason_too_large: "the file is over the 100 MB limit",
+    download_reason_download_failed: "the file could not be downloaded",
+    download_reason_storage_low: "the server has no space to store the file",
+    kind_image: "image",
+    kind_audio: "audio",
+    kind_video: "video",
+    kind_sticker: "sticker",
+    kind_document: "document",
+    extraction_password: "The file is password-protected and its content could not be read. You do not know the content; do not invent it.",
+    extraction_damaged: "The file is damaged and its content could not be read. You do not know the content; do not invent it.",
+    extraction_timeout: "Reading the file took too long and was interrupted. You do not know the content; do not invent it.",
+    extraction_too_large: "The file is too large to read and its content was not extracted. You do not know the content; do not invent it.",
+    extraction_no_text: "The file has no readable text (for example, a scanned PDF). You do not know the content; do not invent it.",
+    extraction_unsupported: "This kind of file is not read by the system. You do not know the content; do not invent it.",
+    extraction_pending: "Reading the file has not finished yet. You do not know the content; do not invent it.",
+    extraction_skipped: "The content of this file was not extracted. You do not know the content; do not invent it.",
+    extraction_truncated_warning: "The file text was cut at the reading limit; part of the content is not visible. Do not invent what is missing.",
+    document_omitted_limit: "The text of this document was omitted because the limit of 120,000 characters of documents in this response was reached. You do not know the content; do not invent it.",
+    team_image: "The team sent an image from their phone.",
+    team_video: "The team sent a video from their phone.",
+    team_sticker: "The team sent a sticker from their phone.",
+    team_document_template: "The team sent a document from their phone: {}.",
+    team_media: "The team sent media from their phone.",
 };
 
 const PORTUGUESE: RuntimeText = RuntimeText {
@@ -143,6 +231,50 @@ const PORTUGUESE: RuntimeText = RuntimeText {
     query_only_in_assistant_conversation_template: "a ferramenta `query` só está disponível em uma conversa de assistente",
     tool_not_enabled_template: "a ferramenta `{}` não está habilitada para este agente",
     tool_not_available_template: "a ferramenta `{}` não está disponível neste motor",
+    audio_prefix_sent: "O cliente enviou um áudio de {}.",
+    audio_prefix_forwarded: "O cliente encaminhou um áudio de {}.",
+    audio_prefix_team: "A equipe enviou pelo celular um áudio de {}.",
+    audio_transcribed_suffix: " Transcrição automática, pode conter erros:]",
+    audio_too_long_suffix: " Áudios com mais de 2 minutos não são transcritos. Você não sabe o conteúdo.]",
+    audio_failed_suffix: " A transcrição falhou. Você não sabe o conteúdo.]",
+    audio_empty_suffix: " Nenhuma fala foi identificada no áudio. Você não sabe o conteúdo.]",
+    audio_unsupported_suffix: " Este formato de áudio não é suportado para transcrição. Você não sabe o conteúdo.]",
+    audio_disabled_suffix: " A transcrição de áudios está desligada nesta instalação. Você não sabe o conteúdo.]",
+    audio_pending_suffix: " A transcrição deste áudio ainda não está disponível. Você não sabe o conteúdo.]",
+    audio_unavailable_suffix: " Não há transcrição disponível para este áudio. Você não sabe o conteúdo.]",
+    vision_image_unavailable: "O cliente enviou uma imagem, mas este modelo não consegue vê-la. Não invente o conteúdo.",
+    media_image_key: "O cliente enviou uma imagem.",
+    media_video_notice: "O cliente enviou um vídeo. Você não sabe o conteúdo; não invente.",
+    media_sticker_notice: "O cliente enviou uma figurinha. Você não sabe o conteúdo; não invente.",
+    media_download_pending_template: "A mídia enviada pelo cliente ({}) ainda está sendo baixada. O conteúdo não está disponível; não invente.",
+    media_download_failed_template: "Não foi possível baixar a mídia enviada pelo cliente ({}): {}. Você não sabe o conteúdo; não invente.",
+    media_unavailable: "Não foi possível ler a mídia enviada pelo cliente. O conteúdo não está disponível; não invente.",
+    image_limit_notice: "Uma imagem foi omitida porque o limite de 8 imagens desta resposta foi atingido. Você não sabe o conteúdo dela; não invente.",
+    dangerous_file: "Este tipo de arquivo pode ser perigoso. O conteúdo não foi enviado. Você não sabe o conteúdo; não invente.",
+    download_reason_expired: "a mídia expirou antes do download",
+    download_reason_too_large: "o arquivo passa do limite de 100 MB",
+    download_reason_download_failed: "não foi possível baixar o arquivo",
+    download_reason_storage_low: "o servidor está sem espaço para guardar o arquivo",
+    kind_image: "imagem",
+    kind_audio: "áudio",
+    kind_video: "vídeo",
+    kind_sticker: "figurinha",
+    kind_document: "documento",
+    extraction_password: "O arquivo está protegido por senha e não foi possível ler o conteúdo. Você não sabe o conteúdo; não invente.",
+    extraction_damaged: "O arquivo está danificado e não foi possível ler o conteúdo. Você não sabe o conteúdo; não invente.",
+    extraction_timeout: "A leitura do arquivo demorou demais e foi interrompida. Você não sabe o conteúdo; não invente.",
+    extraction_too_large: "O arquivo é grande demais para leitura e o conteúdo não foi extraído. Você não sabe o conteúdo; não invente.",
+    extraction_no_text: "O arquivo não tem texto que possa ser lido (por exemplo, um PDF escaneado). Você não sabe o conteúdo; não invente.",
+    extraction_unsupported: "Este tipo de arquivo não é lido pelo sistema. Você não sabe o conteúdo; não invente.",
+    extraction_pending: "A leitura do arquivo ainda não foi concluída. Você não sabe o conteúdo; não invente.",
+    extraction_skipped: "O conteúdo deste arquivo não foi extraído. Você não sabe o conteúdo; não invente.",
+    extraction_truncated_warning: "O texto do arquivo foi cortado no limite de leitura; parte do conteúdo não está visível. Não invente o que falta.",
+    document_omitted_limit: "O texto deste documento foi omitido porque o limite de 120.000 caracteres de documentos desta resposta foi atingido. Você não sabe o conteúdo; não invente.",
+    team_image: "A equipe enviou uma imagem pelo celular.",
+    team_video: "A equipe enviou um vídeo pelo celular.",
+    team_sticker: "A equipe enviou uma figurinha pelo celular.",
+    team_document_template: "A equipe enviou um documento pelo celular: {}.",
+    team_media: "A equipe enviou uma mídia pelo celular.",
 };
 
 const SPANISH: RuntimeText = RuntimeText {
@@ -190,6 +322,50 @@ const SPANISH: RuntimeText = RuntimeText {
     query_only_in_assistant_conversation_template: "la herramienta `query` solo está disponible en una conversación de asistente",
     tool_not_enabled_template: "la herramienta `{}` no está habilitada para este agente",
     tool_not_available_template: "la herramienta `{}` no está disponible en este motor",
+    audio_prefix_sent: "El cliente envió un audio de {}.",
+    audio_prefix_forwarded: "El cliente reenvió un audio de {}.",
+    audio_prefix_team: "El equipo envió un audio de {} desde su celular.",
+    audio_transcribed_suffix: " Transcripción automática, puede contener errores:]",
+    audio_too_long_suffix: " Los audios de más de 2 minutos no se transcriben. No conoces el contenido.]",
+    audio_failed_suffix: " La transcripción falló. No conoces el contenido.]",
+    audio_empty_suffix: " No se identificó voz en el audio. No conoces el contenido.]",
+    audio_unsupported_suffix: " El formato de este audio no es compatible con la transcripción. No conoces el contenido.]",
+    audio_disabled_suffix: " La transcripción de audios está desactivada en esta instalación. No conoces el contenido.]",
+    audio_pending_suffix: " La transcripción de este audio todavía no está disponible. No conoces el contenido.]",
+    audio_unavailable_suffix: " No hay transcripción disponible para este audio. No conoces el contenido.]",
+    vision_image_unavailable: "El cliente envió una imagen, pero este modelo no puede verla. No inventes el contenido.",
+    media_image_key: "El cliente envió una imagen.",
+    media_video_notice: "El cliente envió un vídeo. No conoces el contenido; no lo inventes.",
+    media_sticker_notice: "El cliente envió un sticker. No conoces el contenido; no lo inventes.",
+    media_download_pending_template: "El contenido multimedia enviado por el cliente ({}) todavía se está descargando. El contenido no está disponible; no lo inventes.",
+    media_download_failed_template: "No se pudo descargar el contenido multimedia enviado por el cliente ({}): {}. No conoces el contenido; no lo inventes.",
+    media_unavailable: "No se pudo leer el contenido multimedia enviado por el cliente. El contenido no está disponible; no lo inventes.",
+    image_limit_notice: "Se omitió una imagen porque se alcanzó el límite de 8 imágenes en esta respuesta. No conoces su contenido; no lo inventes.",
+    dangerous_file: "Este tipo de archivo puede ser peligroso. No se envió el contenido. No conoces el contenido; no lo inventes.",
+    download_reason_expired: "el contenido multimedia expiró antes de la descarga",
+    download_reason_too_large: "el archivo supera el límite de 100 MB",
+    download_reason_download_failed: "no se pudo descargar el archivo",
+    download_reason_storage_low: "el servidor no tiene espacio para guardar el archivo",
+    kind_image: "imagen",
+    kind_audio: "audio",
+    kind_video: "vídeo",
+    kind_sticker: "sticker",
+    kind_document: "documento",
+    extraction_password: "El archivo está protegido con contraseña y no se pudo leer su contenido. No conoces el contenido; no lo inventes.",
+    extraction_damaged: "El archivo está dañado y no se pudo leer su contenido. No conoces el contenido; no lo inventes.",
+    extraction_timeout: "La lectura del archivo tardó demasiado y se interrumpió. No conoces el contenido; no lo inventes.",
+    extraction_too_large: "El archivo es demasiado grande para leerlo y no se extrajo su contenido. No conoces el contenido; no lo inventes.",
+    extraction_no_text: "El archivo no tiene texto que se pueda leer (por ejemplo, un PDF escaneado). No conoces el contenido; no lo inventes.",
+    extraction_unsupported: "Este tipo de archivo no lo lee el sistema. No conoces el contenido; no lo inventes.",
+    extraction_pending: "La lectura del archivo todavía no ha terminado. No conoces el contenido; no lo inventes.",
+    extraction_skipped: "No se extrajo el contenido de este archivo. No conoces el contenido; no lo inventes.",
+    extraction_truncated_warning: "El texto del archivo se cortó en el límite de lectura; parte del contenido no es visible. No inventes lo que falta.",
+    document_omitted_limit: "El texto de este documento se omitió porque se alcanzó el límite de 120.000 caracteres de documentos en esta respuesta. No conoces el contenido; no lo inventes.",
+    team_image: "El equipo envió una imagen desde su celular.",
+    team_video: "El equipo envió un vídeo desde su celular.",
+    team_sticker: "El equipo envió un sticker desde su celular.",
+    team_document_template: "El equipo envió un documento desde su celular: {}.",
+    team_media: "El equipo envió contenido multimedia desde su celular.",
 };
 
 impl RuntimeText {
@@ -207,6 +383,15 @@ impl RuntimeText {
             PromptLocale::PtBr => "português do Brasil",
             PromptLocale::Es => "español",
         }
+    }
+
+    pub fn audio_prefix(&self, sender: crate::message_content::AudioSender, time: &str) -> String {
+        let template = match sender {
+            crate::message_content::AudioSender::Customer => self.audio_prefix_sent,
+            crate::message_content::AudioSender::Forwarded => self.audio_prefix_forwarded,
+            crate::message_content::AudioSender::Team => self.audio_prefix_team,
+        };
+        template.replace("{}", time)
     }
 
     pub fn g6_guidance(&self, choice: &str) -> &'static str {
@@ -277,5 +462,161 @@ impl RuntimeText {
 
     pub fn tool_not_available(&self, tool: &str) -> String {
         self.tool_not_available_template.replace("{}", tool)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::message_content::AudioSender;
+
+    #[test]
+    fn portuguese_audio_headers_match_the_required_text() {
+        let text = RuntimeText::of(PromptLocale::PtBr);
+        let sent = text.audio_prefix(AudioSender::Customer, "0:42");
+        assert_eq!(
+            format!(
+                "[{sent}{}\nOi, entregam amanhã?",
+                text.audio_transcribed_suffix
+            ),
+            "[O cliente enviou um áudio de 0:42. Transcrição automática, pode conter erros:]\nOi, entregam amanhã?"
+        );
+        let forwarded = text.audio_prefix(AudioSender::Forwarded, "0:42");
+        assert_eq!(
+            format!("[{forwarded}{}", text.audio_too_long_suffix),
+            "[O cliente encaminhou um áudio de 0:42. Áudios com mais de 2 minutos não são transcritos. Você não sabe o conteúdo.]"
+        );
+        let team = text.audio_prefix(AudioSender::Team, "3:10");
+        assert_eq!(
+            format!("[{team}{}", text.audio_failed_suffix),
+            "[A equipe enviou pelo celular um áudio de 3:10. A transcrição falhou. Você não sabe o conteúdo.]"
+        );
+        assert_eq!(
+            format!(
+                "[{}{}",
+                text.audio_prefix(AudioSender::Customer, "3:10"),
+                text.audio_too_long_suffix
+            ),
+            "[O cliente enviou um áudio de 3:10. Áudios com mais de 2 minutos não são transcritos. Você não sabe o conteúdo.]"
+        );
+        assert_eq!(
+            format!(
+                "[{}{}",
+                text.audio_prefix(AudioSender::Customer, "0:42"),
+                text.audio_failed_suffix
+            ),
+            "[O cliente enviou um áudio de 0:42. A transcrição falhou. Você não sabe o conteúdo.]"
+        );
+        assert_eq!(
+            format!(
+                "[{}{}",
+                text.audio_prefix(AudioSender::Customer, "0:42"),
+                text.audio_empty_suffix
+            ),
+            "[O cliente enviou um áudio de 0:42. Nenhuma fala foi identificada no áudio. Você não sabe o conteúdo.]"
+        );
+        assert_eq!(
+            text.vision_image_unavailable,
+            "O cliente enviou uma imagem, mas este modelo não consegue vê-la. Não invente o conteúdo."
+        );
+        assert_eq!(
+            text.dangerous_file,
+            "Este tipo de arquivo pode ser perigoso. O conteúdo não foi enviado. Você não sabe o conteúdo; não invente."
+        );
+    }
+
+    #[test]
+    fn english_audio_headers_match_the_required_text() {
+        let text = RuntimeText::of(PromptLocale::En);
+        let sent = text.audio_prefix(AudioSender::Customer, "0:42");
+        assert_eq!(
+            format!("[{sent}{}", text.audio_transcribed_suffix),
+            "[The customer sent an audio of 0:42. Automatic transcription, it may contain errors:]"
+        );
+        let forwarded = text.audio_prefix(AudioSender::Forwarded, "0:42");
+        assert_eq!(
+            format!("[{forwarded}{}", text.audio_transcribed_suffix),
+            "[The customer forwarded an audio of 0:42. Automatic transcription, it may contain errors:]"
+        );
+        let team = text.audio_prefix(AudioSender::Team, "0:42");
+        assert_eq!(
+            format!("[{team}{}", text.audio_transcribed_suffix),
+            "[The team sent an audio of 0:42 from their phone. Automatic transcription, it may contain errors:]"
+        );
+        assert_eq!(
+            format!(
+                "[{}{}",
+                text.audio_prefix(AudioSender::Customer, "3:10"),
+                text.audio_too_long_suffix
+            ),
+            "[The customer sent an audio of 3:10. Audios longer than 2 minutes are not transcribed. You do not know the content.]"
+        );
+        assert_eq!(
+            format!(
+                "[{}{}",
+                text.audio_prefix(AudioSender::Customer, "0:42"),
+                text.audio_failed_suffix
+            ),
+            "[The customer sent an audio of 0:42. The transcription failed. You do not know the content.]"
+        );
+        assert_eq!(
+            format!(
+                "[{}{}",
+                text.audio_prefix(AudioSender::Customer, "0:42"),
+                text.audio_empty_suffix
+            ),
+            "[The customer sent an audio of 0:42. No speech was identified in the audio. You do not know the content.]"
+        );
+        assert_eq!(
+            text.vision_image_unavailable,
+            "The customer sent an image, but this model cannot see it. Do not invent the content."
+        );
+    }
+
+    #[test]
+    fn spanish_audio_headers_match_the_required_text() {
+        let text = RuntimeText::of(PromptLocale::Es);
+        let sent = text.audio_prefix(AudioSender::Customer, "0:42");
+        assert_eq!(
+            format!("[{sent}{}", text.audio_transcribed_suffix),
+            "[El cliente envió un audio de 0:42. Transcripción automática, puede contener errores:]"
+        );
+        let forwarded = text.audio_prefix(AudioSender::Forwarded, "0:42");
+        assert_eq!(
+            format!("[{forwarded}{}", text.audio_transcribed_suffix),
+            "[El cliente reenvió un audio de 0:42. Transcripción automática, puede contener errores:]"
+        );
+        let team = text.audio_prefix(AudioSender::Team, "0:42");
+        assert_eq!(
+            format!("[{team}{}", text.audio_transcribed_suffix),
+            "[El equipo envió un audio de 0:42 desde su celular. Transcripción automática, puede contener errores:]"
+        );
+        assert_eq!(
+            format!(
+                "[{}{}",
+                text.audio_prefix(AudioSender::Customer, "3:10"),
+                text.audio_too_long_suffix
+            ),
+            "[El cliente envió un audio de 3:10. Los audios de más de 2 minutos no se transcriben. No conoces el contenido.]"
+        );
+        assert_eq!(
+            format!(
+                "[{}{}",
+                text.audio_prefix(AudioSender::Customer, "0:42"),
+                text.audio_failed_suffix
+            ),
+            "[El cliente envió un audio de 0:42. La transcripción falló. No conoces el contenido.]"
+        );
+        assert_eq!(
+            format!(
+                "[{}{}",
+                text.audio_prefix(AudioSender::Customer, "0:42"),
+                text.audio_empty_suffix
+            ),
+            "[El cliente envió un audio de 0:42. No se identificó voz en el audio. No conoces el contenido.]"
+        );
+        assert_eq!(
+            text.vision_image_unavailable,
+            "El cliente envió una imagen, pero este modelo no puede verla. No inventes el contenido."
+        );
     }
 }

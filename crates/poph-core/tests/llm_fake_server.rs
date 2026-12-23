@@ -7,6 +7,7 @@ use futures::StreamExt;
 use poph_core::llm::base64::encode;
 use poph_core::llm::{
     FinishReason, LlmError, LlmEvent, LlmProvider, Message, Part, Request, Tool, ToolCall, Usage,
+    VisionSupport,
 };
 use poph_types::OrgId;
 use serde_json::json;
@@ -359,5 +360,34 @@ async fn request_ending_in_model_turn_does_not_leave_process() {
     assert!(
         server.requests().is_empty(),
         "nothing can be sent to the gateway"
+    );
+}
+#[tokio::test]
+async fn model_list_reports_vision_support_and_is_cached() {
+    let models = json!({
+        "data": [
+            {"id": "gemini-3.8-flash-tiered", "architecture": {"input_modalities": ["text", "image"]}},
+            {"id": "text-only", "architecture": {"input_modalities": ["text"]}},
+        ]
+    })
+    .to_string();
+    let server = Server::start(vec![Reply::ok(models)]).await;
+    let m = assemble(&server.url_base, 0, Duration::from_secs(5));
+    assert_eq!(
+        m.client.vision_support("gemini-3.8-flash-tiered").await,
+        VisionSupport::Supported
+    );
+    assert_eq!(
+        m.client.vision_support("gemini-3.8-flash-tiered").await,
+        VisionSupport::Supported
+    );
+    assert_eq!(server.requests().len(), 1);
+    assert_eq!(
+        m.client.vision_support("text-only").await,
+        VisionSupport::Unsupported
+    );
+    assert_eq!(
+        m.client.vision_support("missing").await,
+        VisionSupport::Unknown
     );
 }

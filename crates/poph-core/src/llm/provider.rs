@@ -5,11 +5,17 @@ use futures::stream::BoxStream;
 
 use super::error::LlmError;
 use super::types::{LlmEvent, Message, Part, Request};
+use super::vision::VisionSupport;
 
 pub type LlmStream = BoxStream<'static, Result<LlmEvent, LlmError>>;
 
 pub trait LlmProvider: Send + Sync {
     fn stream<'a>(&'a self, request: Request) -> BoxFuture<'a, Result<LlmStream, LlmError>>;
+
+    fn vision_support<'a>(&'a self, model: &'a str) -> BoxFuture<'a, VisionSupport> {
+        let _ = model;
+        Box::pin(async { VisionSupport::Unknown })
+    }
 }
 
 pub const IMAGE_MIMES: [&str; 4] = ["image/jpeg", "image/png", "image/gif", "image/webp"];

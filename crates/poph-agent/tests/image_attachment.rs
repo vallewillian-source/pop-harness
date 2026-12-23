@@ -1,5 +1,9 @@
+#[allow(dead_code)]
+mod support;
+
 use std::path::PathBuf;
 use std::sync::Arc;
+use support::tiny_png;
 
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::limits::{LimitOptions, Limiter};
@@ -288,7 +292,8 @@ fn text_request(request: &poph_core::llm::Request) -> String {
 
 async fn image_arrives_provider() {
     let scenario = Scenario::new("so-imagem");
-    let bytes = b"bytes-of-a-test-png".to_vec();
+    let bytes = tiny_png(1);
+    let prepared = poph_files::vision_image::prepare(&bytes).expect("prepares the image");
     let trigger = scenario.speak_with_files("", vec![Attachment::image("foto.png", &bytes)]);
     let (engine, fake) = scenario.engine(true);
 
@@ -298,10 +303,10 @@ async fn image_arrives_provider() {
     let request = &fake.received()[0];
     let found = images(request);
     assert_eq!(found.len(), 1, "the image must go to the model");
-    assert_eq!(found[0].0, "image/png");
+    assert_eq!(found[0].0, prepared.mime_type);
     assert_eq!(
-        found[0].1, bytes,
-        "the bytes come from the blob, with no re-extraction"
+        found[0].1, prepared.bytes,
+        "the prepared image comes from the blob"
     );
     let empty = request
         .messages
@@ -329,7 +334,8 @@ async fn image_arrives_provider_as_part_multimodal() {
 #[tokio::test]
 async fn image_document_go_together_with_notice_content_not_reliable() {
     let scenario = Scenario::new("imagem-e-pdf");
-    let bytes = b"bytes-of-a-jpeg".to_vec();
+    let bytes = tiny_png(2);
+    let prepared = poph_files::vision_image::prepare(&bytes).expect("prepares the image");
     let trigger = scenario.speak_with_files(
         "segue a foto e o contrato",
         vec![
@@ -348,7 +354,7 @@ async fn image_document_go_together_with_notice_content_not_reliable() {
     let request = &fake.received()[0];
     let found = images(request);
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].1, bytes);
+    assert_eq!(found[0].1, prepared.bytes);
     let text = text_request(request);
     assert!(
         text.contains(poph_files::envelope::UNTRUSTED_NOTICE),
@@ -378,16 +384,14 @@ async fn blob_missing_not_crashes_turn() {
 #[tokio::test]
 async fn image_above_cap_omitted_turn_follows() {
     let scenario = Scenario::new("teto");
-    let mut attachments = Vec::new();
-    for index in 0..(MAX_IMAGES_PER_TURN + 1) {
-        attachments.push(Attachment::image(
-            &format!("foto-{index}.png"),
-            format!("conteudo-{index}").as_bytes(),
-        ));
-    }
-    let mut large = Attachment::image("foto-grande.png", b"x");
-    large.size_declared = Some(poph_agent::turn::MAX_BYTES_PER_IMAGE + 1);
-    attachments.push(large);
+    let sources: Vec<Vec<u8>> = (0..MAX_IMAGES_PER_TURN + 2)
+        .map(|index| tiny_png(index as u8 + 10))
+        .collect();
+    let attachments: Vec<Attachment> = sources
+        .iter()
+        .enumerate()
+        .map(|(index, bytes)| Attachment::image(&format!("foto-{index}.png"), bytes))
+        .collect();
     let trigger = scenario.speak_with_files("varias fotos", attachments);
     let (engine, fake) = scenario.engine(true);
 
@@ -398,12 +402,21 @@ async fn image_above_cap_omitted_turn_follows() {
     assert_eq!(
         found.len(),
         MAX_IMAGES_PER_TURN,
-        "only the turn image cap goes to the model"
+        "only the newest images within the cap go to the model"
     );
-    assert!(
-        !found.iter().any(|(_, bytes)| bytes == b"x"),
-        "the image above the byte cap does not enter"
-    );
+    let expected: Vec<Vec<u8>> = sources
+        .iter()
+        .rev()
+        .take(MAX_IMAGES_PER_TURN)
+        .rev()
+        .map(|bytes| {
+            poph_files::vision_image::prepare(bytes)
+                .expect("prepares the image")
+                .bytes
+        })
+        .collect();
+    let actual: Vec<Vec<u8>> = found.into_iter().map(|(_, bytes)| bytes).collect();
+    assert_eq!(actual, expected, "the newest images have priority");
 }
 
 #[tokio::test]
