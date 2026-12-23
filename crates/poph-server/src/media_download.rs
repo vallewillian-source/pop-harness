@@ -22,7 +22,7 @@ pub const RETRY_BASE_SECONDS: i64 = 60;
 pub const RETRY_CAP_SECONDS: i64 = 6 * 60 * 60;
 pub const LARGE_DOWNLOAD_BYTES: u64 = 20 * 1024 * 1024;
 pub const MIN_FREE_DISK_BYTES: u64 = 10 * 1024 * 1024 * 1024;
-pub const SCAN_INTERVAL: Duration = Duration::from_millis(500);
+pub const MAX_IDLE_RESCAN_SECONDS: u64 = 60;
 pub const PENDING_SCAN_LIMIT: u32 = 100;
 pub const ORG_PAGE_LIMIT: u32 = 200;
 pub const MAX_CONCURRENT_DOWNLOADS: usize = 4;
@@ -131,18 +131,35 @@ fn worker_name() -> String {
 }
 
 pub fn start(state: &ServerState) -> Option<tokio::task::JoinHandle<()>> {
-    reclaim_stale_leases(state);
+    let scan_now = reclaim_stale_leases(state);
     log_disk_space(state);
     let state = state.clone();
     Some(tokio::spawn(async move {
         let wake = state.media_download_wake();
         let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_DOWNLOADS));
         let mut jobs: JoinSet<DownloadOutcome> = JoinSet::new();
+        let mut next_due: Option<i64> = None;
+        let mut first = true;
         loop {
-            let worker = worker_name();
-            reserve_and_spawn(&state, &mut jobs, &semaphore, &worker);
+            if !first || scan_now {
+                let worker = worker_name();
+                let (_, due) = reserve_and_spawn(&state, &mut jobs, &semaphore, &worker);
+                next_due = due;
+            }
+            first = false;
+            let timer = async {
+                match next_due {
+                    Some(at) => {
+                        let now = state.store.now();
+                        let wait = u64::try_from((at - now).max(100)).unwrap_or(u64::MAX);
+                        let capped = wait.min(MAX_IDLE_RESCAN_SECONDS.saturating_mul(1_000));
+                        tokio::time::sleep(Duration::from_millis(capped)).await;
+                    }
+                    None => std::future::pending::<()>().await,
+                }
+            };
             tokio::select! {
-                _ = tokio::time::sleep(SCAN_INTERVAL) => {}
+                _ = timer => {}
                 _ = wake.notified() => {}
                 Some(joined) = jobs.join_next(), if !jobs.is_empty() => {
                     if let Err(error) = joined {
@@ -164,7 +181,7 @@ pub async fn run_pass(state: &ServerState) -> DownloadPassReport {
     let mut report = DownloadPassReport::default();
     loop {
         let worker = worker_name();
-        let spawned = reserve_and_spawn(state, &mut jobs, &semaphore, &worker);
+        let (spawned, _) = reserve_and_spawn(state, &mut jobs, &semaphore, &worker);
         report.reserved += spawned;
         if spawned == 0 && jobs.is_empty() {
             break;
@@ -189,8 +206,9 @@ pub async fn run_pass(state: &ServerState) -> DownloadPassReport {
     report
 }
 
-fn reclaim_stale_leases(state: &ServerState) {
+fn reclaim_stale_leases(state: &ServerState) -> bool {
     let store = &state.store;
+    let mut has_pending = false;
     let mut after = None;
     loop {
         let page = match store.orgs().list(Page {
@@ -204,7 +222,7 @@ fn reclaim_stale_leases(state: &ServerState) {
                     reason = %error,
                     "could not list organizations to reclaim stale media leases"
                 );
-                return;
+                return has_pending;
             }
         };
         if page.is_empty() {
@@ -232,11 +250,17 @@ fn reclaim_stale_leases(state: &ServerState) {
                     );
                 }
             }
+            if let Ok(pending) = store.media().pending_downloads(org.id, 1, i64::MAX)
+                && !pending.is_empty()
+            {
+                has_pending = true;
+            }
         }
         if count < ORG_PAGE_LIMIT as usize {
             break;
         }
     }
+    has_pending
 }
 
 fn log_disk_space(state: &ServerState) {
@@ -257,8 +281,9 @@ fn reserve_and_spawn(
     jobs: &mut JoinSet<DownloadOutcome>,
     semaphore: &Arc<Semaphore>,
     worker: &str,
-) -> usize {
+) -> (usize, Option<i64>) {
     let mut spawned = 0;
+    let mut next_due: Option<i64> = None;
     let store = Arc::clone(&state.store);
     let now = store.now();
     let mut after = None;
@@ -274,7 +299,7 @@ fn reserve_and_spawn(
                     reason = %error,
                     "could not list organizations for media download"
                 );
-                return spawned;
+                return (spawned, next_due);
             }
         };
         if page.is_empty() {
@@ -284,7 +309,7 @@ fn reserve_and_spawn(
         after = page.last().map(|org| org.id.as_uuid());
         for org in page {
             if semaphore.available_permits() == 0 {
-                return spawned;
+                return (spawned, next_due);
             }
             if let Ok(reclaimed) = store.media().reclaim_expired(org.id, now)
                 && reclaimed > 0
@@ -296,27 +321,28 @@ fn reserve_and_spawn(
                     "expired media leases reclaimed"
                 );
             }
-            let pending = match store
-                .media()
-                .pending_downloads(org.id, PENDING_SCAN_LIMIT, now)
-            {
-                Ok(pending) => pending,
-                Err(error) => {
-                    tracing::warn!(
-                        target: "poph_server::media_download",
-                        org = %org.id,
-                        reason = %error,
-                        "could not list pending media downloads"
-                    );
-                    continue;
-                }
-            };
+            let pending =
+                match store
+                    .media()
+                    .pending_downloads(org.id, PENDING_SCAN_LIMIT, i64::MAX)
+                {
+                    Ok(pending) => pending,
+                    Err(error) => {
+                        tracing::warn!(
+                            target: "poph_server::media_download",
+                            org = %org.id,
+                            reason = %error,
+                            "could not list pending media downloads"
+                        );
+                        continue;
+                    }
+                };
             for attachment_id in pending {
                 if semaphore.available_permits() == 0 {
-                    return spawned;
+                    return (spawned, next_due);
                 }
                 let Ok(permit) = Arc::clone(semaphore).try_acquire_owned() else {
-                    return spawned;
+                    return (spawned, next_due);
                 };
                 let lease = match store.media().reserve(
                     org.id,
@@ -328,6 +354,12 @@ fn reserve_and_spawn(
                     Ok(Some(lease)) => lease,
                     Ok(None) => {
                         drop(permit);
+                        if let Ok(Some(record)) = store.media().attachment(org.id, attachment_id)
+                            && record.lease_kind.is_none()
+                            && let Some(at) = record.download_next_attempt_at
+                        {
+                            next_due = Some(next_due.map_or(at, |current| current.min(at)));
+                        }
                         continue;
                     }
                     Err(error) => {
@@ -351,7 +383,7 @@ fn reserve_and_spawn(
             break;
         }
     }
-    spawned
+    (spawned, next_due)
 }
 
 async fn download_one(
