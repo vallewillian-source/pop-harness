@@ -84,6 +84,28 @@ It comes from the same crate (`src/bin/poph-extractor.rs`). It must be **next to
 `cargo build --workspace --release` builds both. If it is missing, PDF and Office receipt is refused with a clear
 message ("file reading program unavailable"); images do not depend on it.
 
+The same program also prepares images for the model (module `vision_image` in this crate), so the decode runs
+under the same memory ceiling as document reading:
+
+- `poph-extractor prepare-image <vision|white> <memory cap> <input path> <output path>` reads the image from the
+  input path, writes the prepared image to the output path and prints one JSON line with `ok`, `mode`,
+  `mime_type`, `width`, `height`, `input_bytes`, `output_bytes`, `elapsed_ms` and `peak_memory_kb`. On error it
+  prints `ok: false` with `error` and `extraction_reason` (`damaged`, `too_large` or `unsupported`), the same
+  shape as the reading operation. The input file is capped at the same 50 MB intake limit as reading.
+- `vision` reduces the image to at most 2048 px on the longest side (smaller images are not upscaled), applying
+  the JPEG EXIF orientation first; a GIF contributes its first frame. Images with alpha stay PNG; the others
+  come out as JPEG. `white` does the same reduction and additionally composites the image over white and encodes
+  JPEG, which is what sending a transparent PNG or WebP needs (WhatsApp shows transparency over black).
+- An image whose header declares more than 50 megapixels is refused before it is decoded (the PNG dimensions are
+  read from the IHDR chunk and the other formats from their headers, on top of the decoder limits), so a
+  decompression bomb does not exhaust memory. The original file is never modified: preparation works on bytes
+  and writes a new file.
+
+Measured on the release build (MID-10): the extractor grew from 3,069,368 to 4,167,392 bytes (+1.05 MiB) with
+the `image` crate (jpeg, png, gif and webp features only, no C code). Preparing an 11.6 MB, 4000x3000 noise
+JPEG took 630 ms with a peak memory of 158,976 KB under a 512 MB cap, and produced a 2048x1536 JPEG of
+2,661,619 bytes.
+
 ### Errors (what the customer sees, in summary)
 
 | Situation | Error | Message |
@@ -103,7 +125,7 @@ The messages above are the ones the code emits, word for word.
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
 cd apps/pop-harness
-cargo test -p poph-files                                  # 13 unit + 26 end-to-end
+cargo test -p poph-files                                  # 29 unit + 57 end-to-end (incl. tests/vision_image.rs)
 cargo clippy -p poph-files --all-targets -- -D warnings
 cargo test --release -p poph-files --test receiving       # optional
 ```

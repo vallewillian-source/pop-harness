@@ -10,6 +10,7 @@ pub mod isolation;
 pub mod outbound;
 pub mod readers;
 pub mod receiving;
+pub mod vision_image;
 
 pub use config::FileConfig;
 pub use error::FileError;
