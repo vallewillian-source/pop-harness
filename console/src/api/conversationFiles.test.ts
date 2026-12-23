@@ -8,7 +8,11 @@ import {
     formatFileLimit,
     formatFileSize,
     isAcceptedFileType,
+    isBlockedFileExtension,
     isImageAttachment,
+    isPlayableAudioFile,
+    outboundFamilyOf,
+    resolveMaxFileBytes,
     triggerBlobDownload,
     uploadConversationFile,
     uploadInternalConversationFile,
@@ -297,7 +301,11 @@ describe("conversation file helpers", () => {
         expect(ACCEPTED_FILE_ACCEPT).toContain("application/pdf");
         expect(ACCEPTED_FILE_ACCEPT).toContain(".docx");
         expect(ACCEPTED_FILE_ACCEPT).not.toContain(".exe");
-        expect(ACCEPTED_FILE_ACCEPT).not.toContain("text/plain");
+        expect(ACCEPTED_FILE_ACCEPT).toContain("text/plain");
+        expect(ACCEPTED_FILE_ACCEPT).toContain("audio/mpeg");
+        expect(ACCEPTED_FILE_ACCEPT).toContain(".mp3");
+        expect(ACCEPTED_FILE_ACCEPT).toContain(".doc");
+        expect(ACCEPTED_FILE_ACCEPT).toContain(".ppt");
         expect(isAcceptedFileType({ name: "exam.pdf", type: "application/pdf" })).toBe(true);
         expect(isAcceptedFileType({ name: "photo.JPG", type: "image/jpeg" })).toBe(true);
         expect(isAcceptedFileType({ name: "sheet.xlsx", type: "" })).toBe(true);
@@ -307,19 +315,50 @@ describe("conversation file helpers", () => {
                 type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             }),
         ).toBe(true);
-        expect(isAcceptedFileType({ name: "notes.txt", type: "text/plain" })).toBe(false);
+        expect(isAcceptedFileType({ name: "notes.txt", type: "text/plain" })).toBe(true);
+        expect(isAcceptedFileType({ name: "voice.mp3", type: "audio/mpeg" })).toBe(true);
+        expect(isAcceptedFileType({ name: "voice.ogg", type: "audio/ogg" })).toBe(true);
+        expect(isAcceptedFileType({ name: "call.wav", type: "audio/x-wav" })).toBe(true);
+        expect(isAcceptedFileType({ name: "legacy.doc", type: "application/msword" })).toBe(true);
+        expect(isAcceptedFileType({ name: "slides.ppt", type: "application/vnd.ms-powerpoint" })).toBe(true);
+        expect(isAcceptedFileType({ name: "script.sh", type: "text/plain" })).toBe(false);
+        expect(isAcceptedFileType({ name: "photo.png", type: "text/x-shellscript" })).toBe(false);
         expect(isAcceptedFileType({ name: "archive.zip", type: "application/zip" })).toBe(false);
         expect(isAcceptedFileType({ name: "program.exe", type: "application/x-msdownload" })).toBe(
             false,
         );
         expect(isAcceptedFileType({ name: "exam.pdf", type: "text/plain" })).toBe(false);
-        expect(isAcceptedFileType({ name: "legacy.doc", type: "application/msword" })).toBe(false);
         expect(isImageAttachment({ mime: "image/png", name: "a.png" })).toBe(true);
         expect(isImageAttachment({ mime: "image/webp", name: "a.webp" })).toBe(true);
         expect(isImageAttachment({ mime: "image/gif", name: "a.gif" })).toBe(true);
         expect(isImageAttachment({ mime: "image/jpeg", name: "a.jpg" })).toBe(true);
         expect(isImageAttachment({ mime: "application/pdf", name: "a.pdf" })).toBe(false);
         expect(isImageAttachment({ mime: null, name: "a.png" })).toBe(true);
+    });
+
+    it("resolves the file limit from the server value or the 100 MB default", () => {
+        expect(resolveMaxFileBytes(20971520)).toBe(20971520);
+        expect(resolveMaxFileBytes(104857600.9)).toBe(104857600);
+        expect(resolveMaxFileBytes(null)).toBe(104857600);
+        expect(resolveMaxFileBytes(undefined)).toBe(104857600);
+        expect(resolveMaxFileBytes(0)).toBe(104857600);
+        expect(resolveMaxFileBytes(-5)).toBe(104857600);
+        expect(resolveMaxFileBytes(0 / 0)).toBe(104857600);
+    });
+
+    it("classifies outbound families and playable audio", () => {
+        expect(outboundFamilyOf({ name: "voice.mp3", type: "audio/mpeg" })).toBe("audio");
+        expect(outboundFamilyOf({ name: "call.wav", type: "audio/x-wav" })).toBe("document");
+        expect(outboundFamilyOf({ name: "clip.mp4", type: "video/mp4" })).toBe("video");
+        expect(outboundFamilyOf({ name: "photo.png", type: "image/png" })).toBe("image");
+        expect(outboundFamilyOf({ name: "notes.md", type: "" })).toBe("document");
+        expect(outboundFamilyOf({ name: "archive.zip", type: "application/zip" })).toBeNull();
+        expect(isPlayableAudioFile({ name: "voice.ogg", type: "audio/ogg" })).toBe(true);
+        expect(isPlayableAudioFile({ name: "voice.opus", type: "" })).toBe(true);
+        expect(isPlayableAudioFile({ name: "call.wav", type: "audio/x-wav" })).toBe(false);
+        expect(isBlockedFileExtension("exe")).toBe(true);
+        expect(isBlockedFileExtension(".SH")).toBe(true);
+        expect(isBlockedFileExtension("pdf")).toBe(false);
     });
 
     it("fetches attachment bytes with the bearer token", async () => {

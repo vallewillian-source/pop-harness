@@ -1,4 +1,5 @@
 import { request } from "./client";
+import type { MediaKind } from "./conversation";
 
 export const LIMIT_UNREAD = 200;
 
@@ -9,11 +10,19 @@ export type InboxPerson = {
     name: string;
 };
 
+export type InboxLastMessageMedia = {
+    kind?: MediaKind | null;
+    duration_ms?: number | null;
+    name?: string | null;
+    transcription?: string | null;
+};
+
 export type InboxLastMessage = {
     text: string;
     at: number;
     origin: string;
     author_name: string | null;
+    media?: InboxLastMessageMedia | null;
 };
 
 export type InboxCounts = {

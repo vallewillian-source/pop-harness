@@ -111,6 +111,15 @@ const config: ExpoConfig = {
         "expo-font",
         "expo-image",
         "expo-status-bar",
+        [
+            "expo-audio",
+            {
+                recordAudioAndroid: false,
+                enableBackgroundPlayback: false,
+                microphonePermission: false,
+            },
+        ],
+        "expo-document-picker",
         "./plugins/withBlobProvider",
     ],
 };

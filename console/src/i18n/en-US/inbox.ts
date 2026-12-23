@@ -140,4 +140,13 @@ export const inbox: Record<keyof typeof ptBRInbox, string> = {
     workspacePanelRegion: "Conversation details",
     openDetailsPanel: "Open details panel",
     closeDetailsPanel: "Close details panel",
+    previewImage: "Photo",
+    previewAudio: "Audio",
+    previewAudioDuration: "Audio {duration}",
+    previewVideo: "Video",
+    previewVideoDuration: "Video {duration}",
+    previewSticker: "Sticker",
+    previewDocument: "Document: {name}",
+    previewDocumentGeneric: "Document",
+    previewFile: "File",
 };

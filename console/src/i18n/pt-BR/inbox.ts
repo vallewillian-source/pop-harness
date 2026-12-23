@@ -139,4 +139,13 @@ export const inbox = {
     workspacePanelRegion: "Detalhes da conversa",
     openDetailsPanel: "Abrir painel de detalhes",
     closeDetailsPanel: "Fechar painel de detalhes",
+    previewImage: "Foto",
+    previewAudio: "Áudio",
+    previewAudioDuration: "Áudio {duration}",
+    previewVideo: "Vídeo",
+    previewVideoDuration: "Vídeo {duration}",
+    previewSticker: "Figurinha",
+    previewDocument: "Documento: {name}",
+    previewDocumentGeneric: "Documento",
+    previewFile: "Arquivo",
 } as const satisfies Record<string, string>;

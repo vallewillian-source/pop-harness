@@ -6,10 +6,12 @@ import {
     ORG_EVENT_AGENT_AVATAR,
     ORG_EVENT_CONVERSATION_AVATAR,
     ORG_EVENT_MESSAGE_REACTIONS,
+    ORG_EVENT_MESSAGE_UPDATED,
     backoffDelay,
     eventsPath,
     parseAgentAvatarEvent,
     parseAvatarEvent,
+    parseMessageUpdatedEvent,
     parseOrgEventFrame,
     parseReactionEvent,
     readOrgEvents,
@@ -820,6 +822,54 @@ describe("shared org event stream", () => {
         expect(server.callsFor("GET", "/events")).toHaveLength(1);
         leaveFirst();
         leaveSecond();
+    });
+});
+
+describe("parseMessageUpdatedEvent", () => {
+    const updated: OrgEvent = {
+        id: 7,
+        kind: ORG_EVENT_MESSAGE_UPDATED,
+        conversationId: "conv_1",
+        data: { conversation_id: "conv_1", message_id: "msg_1" },
+    };
+
+    it("reads the conversation and message identifiers", () => {
+        expect(ORG_EVENT_MESSAGE_UPDATED).toBe("message.updated");
+        expect(parseMessageUpdatedEvent(updated)).toEqual({
+            conversationId: "conv_1",
+            messageId: "msg_1",
+        });
+    });
+
+    it("rejects other kinds, missing identifiers and conversation mismatches", () => {
+        expect(parseMessageUpdatedEvent({ ...updated, kind: "message.created" })).toBeNull();
+        expect(parseMessageUpdatedEvent({ ...updated, conversationId: null })).toBeNull();
+        expect(parseMessageUpdatedEvent({ ...updated, conversationId: "" })).toBeNull();
+        expect(parseMessageUpdatedEvent({ ...updated, data: { conversation_id: "conv_1" } })).toBeNull();
+        expect(
+            parseMessageUpdatedEvent({
+                ...updated,
+                data: { conversation_id: "conv_2", message_id: "msg_1" },
+            }),
+        ).toBeNull();
+        expect(
+            parseMessageUpdatedEvent({ ...updated, data: { conversation_id: "conv_1", message_id: 42 } }),
+        ).toBeNull();
+    });
+
+    it("parses a real message.updated frame through the payload merge", () => {
+        const event = parseOrgEventFrame(
+            [
+                "id: 9",
+                "event: message.updated",
+                'data: {"seq":9,"org_id":"org_1","conversation_id":"conv_9","kind":"message.updated","payload":{"message_id":"msg_9"},"created_at":1760000000000}',
+            ].join("\n"),
+        );
+        expect(event).not.toBeNull();
+        expect(parseMessageUpdatedEvent(event as OrgEvent)).toEqual({
+            conversationId: "conv_9",
+            messageId: "msg_9",
+        });
     });
 });
 

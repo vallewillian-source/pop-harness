@@ -1,6 +1,7 @@
 import { ApiError, requestFlow } from "./client";
 
 export const ORG_EVENT_MESSAGE_CREATED = "message.created";
+export const ORG_EVENT_MESSAGE_UPDATED = "message.updated";
 export const ORG_EVENT_CONVERSATION_UPDATED = "conversation.updated";
 export const ORG_EVENT_ASSIGNMENT_CHANGED = "assignment.changed";
 export const ORG_EVENT_READ_UPDATED = "read.updated";
@@ -69,6 +70,22 @@ export function parseAgentAvatarEvent(event: OrgEvent): AgentAvatarEventRef | nu
         return null;
     }
     return { agentId, avatarVersion, avatarBorderColor };
+}
+
+export type MessageUpdatedEventRef = {
+    conversationId: string;
+    messageId: string;
+};
+
+export function parseMessageUpdatedEvent(event: OrgEvent): MessageUpdatedEventRef | null {
+    if (event.kind !== ORG_EVENT_MESSAGE_UPDATED) return null;
+    const conversationId = event.conversationId;
+    if (typeof conversationId !== "string" || conversationId === "") return null;
+    const payload = event.data["conversation_id"];
+    if (payload !== undefined && payload !== conversationId) return null;
+    const messageId = event.data["message_id"];
+    if (typeof messageId !== "string" || messageId === "") return null;
+    return { conversationId, messageId };
 }
 
 export function parseReactionEvent(event: OrgEvent): ReactionEventRef | null {

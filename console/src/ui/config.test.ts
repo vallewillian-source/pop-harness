@@ -170,11 +170,11 @@ describe("parseUiConfig", () => {
 
     it("reads max_file_bytes and falls back to the default for invalid values", () => {
         expect(parseUiConfig({ max_file_bytes: 104_857_600 }).max_file_bytes).toBe(104_857_600);
-        expect(parseUiConfig({}).max_file_bytes).toBe(20_971_520);
-        expect(parseUiConfig({ max_file_bytes: 0 }).max_file_bytes).toBe(20_971_520);
-        expect(parseUiConfig({ max_file_bytes: -5 }).max_file_bytes).toBe(20_971_520);
-        expect(parseUiConfig({ max_file_bytes: 1.5 }).max_file_bytes).toBe(20_971_520);
-        expect(parseUiConfig({ max_file_bytes: "100" }).max_file_bytes).toBe(20_971_520);
+        expect(parseUiConfig({}).max_file_bytes).toBe(104_857_600);
+        expect(parseUiConfig({ max_file_bytes: 0 }).max_file_bytes).toBe(104_857_600);
+        expect(parseUiConfig({ max_file_bytes: -5 }).max_file_bytes).toBe(104_857_600);
+        expect(parseUiConfig({ max_file_bytes: 1.5 }).max_file_bytes).toBe(104_857_600);
+        expect(parseUiConfig({ max_file_bytes: "100" }).max_file_bytes).toBe(104_857_600);
     });
 
     it("ignores wrongly typed fields and keeps valid ones", () => {
