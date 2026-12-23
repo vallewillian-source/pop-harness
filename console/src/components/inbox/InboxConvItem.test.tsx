@@ -674,3 +674,85 @@ describe("InboxConvItem via number", () => {
         );
     });
 });
+
+describe("InboxConvItem media preview", () => {
+    it("describes audio media with its duration when there is no text", () => {
+        renderItem(
+            conversation({
+                last_message: {
+                    text: "",
+                    at: NOW - 30_000,
+                    origin: "client",
+                    author_name: null,
+                    media: { kind: "audio", duration_ms: 42_000, name: "voice.ogg", transcription: null },
+                },
+            }),
+        );
+        expect(screen.getByText("Audio 0:42")).toBeInTheDocument();
+    });
+
+    it("shows the transcription preview when the caption is empty", () => {
+        renderItem(
+            conversation({
+                last_message: {
+                    text: "",
+                    at: NOW - 30_000,
+                    origin: "client",
+                    author_name: null,
+                    media: {
+                        kind: "audio",
+                        duration_ms: 42_000,
+                        name: "voice.ogg",
+                        transcription: "I need a receipt",
+                    },
+                },
+            }),
+        );
+        expect(screen.getByText("I need a receipt")).toBeInTheDocument();
+    });
+
+    it("describes image, sticker and document media", () => {
+        const { unmount } = renderItem(
+            conversation({
+                last_message: {
+                    text: "",
+                    at: NOW - 30_000,
+                    origin: "client",
+                    author_name: null,
+                    media: { kind: "image" },
+                },
+            }),
+        );
+        expect(screen.getByText("Photo")).toBeInTheDocument();
+        unmount();
+
+        renderItem(
+            conversation({
+                last_message: {
+                    text: "",
+                    at: NOW - 30_000,
+                    origin: "client",
+                    author_name: null,
+                    media: { kind: "document", name: "report.pdf" },
+                },
+            }),
+        );
+        expect(screen.getByText("Document: report.pdf")).toBeInTheDocument();
+    });
+
+    it("keeps the summary fallback when there is neither text nor media", () => {
+        renderItem(
+            conversation({
+                summary: "Check-up values",
+                last_message: {
+                    text: "",
+                    at: NOW - 30_000,
+                    origin: "client",
+                    author_name: null,
+                    media: null,
+                },
+            }),
+        );
+        expect(screen.getByText("Check-up values")).toBeInTheDocument();
+    });
+});

@@ -13,8 +13,14 @@ import { useAttachmentSource } from "../../hooks/useAttachmentSource";
 import { useAvatarSource } from "../../hooks/useAvatarSource";
 import { formatTime } from "../../i18n/format";
 import { useI18n } from "../../i18n";
+import {
+    mediaKindLabel,
+    translateUnsupportedText,
+} from "../../media/mediaText";
 import { AgentAvatar } from "../agents/AgentAvatar";
 import { EmojiPicker } from "../emoji/EmojiPicker";
+import { AttachmentStateCard } from "./AttachmentStateCard";
+import { AudioAttachment, isPlayableAudioAttachment } from "./AudioAttachment";
 import { closeActiveImagePreview, ImagePreviewDialog } from "./ImagePreviewDialog";
 import {
     authorName,
@@ -57,7 +63,154 @@ function IconPaperclip({ size = 13 }: { size?: number }) {
     );
 }
 
+function StickerAttachment({
+    attachment,
+    orgId,
+    conversationId,
+}: {
+    attachment: ConversationAttachment;
+    orgId: string;
+    conversationId: string;
+}) {
+    const { translate: t, locale } = useI18n();
+    const validId = attachment.id !== "" && !attachment.id.startsWith("attachment-");
+    const source = useAttachmentSource({
+        orgId,
+        conversationId,
+        attachmentId: attachment.id,
+        enabled: validId,
+    });
+    const [previewOpen, setPreviewOpen] = useState(false);
+    const previewTriggerRef = useRef<HTMLButtonElement | null>(null);
+    const name = attachment.name ?? mediaKindLabel("sticker", locale);
+    const failed = !validId || source.status === "error";
+    const loading = !failed && source.status !== "ready";
+
+    useEffect(() => {
+        setPreviewOpen(false);
+    }, [orgId, conversationId, attachment.id]);
+
+    useEffect(() => {
+        if (failed || loading || source.url === null) setPreviewOpen(false);
+    }, [failed, loading, source.url]);
+
+    return (
+        <li className="poph-conv-msg__file poph-conv-msg__file--sticker" ref={source.targetRef}>
+            {failed ? (
+                <div className="poph-conv-msg__preview poph-conv-msg__preview--error" role="alert">
+                    <span className="poph-conv-msg__preview-error-text">
+                        {t("conversation.files.fileUnavailable")}
+                    </span>
+                    <SofaButton
+                        variant="subtle"
+                        size="sm"
+                        onClick={() => {
+                            if (validId) source.retry();
+                        }}
+                    >
+                        {t("conversation.files.retry")}
+                    </SofaButton>
+                </div>
+            ) : loading || source.url === null ? (
+                <div className="poph-conv-msg__preview poph-conv-msg__preview--loading" aria-busy="true">
+                    <SofaSkeleton width="100%" height="100%" radius="8px" />
+                    <span className="poph-visually-hidden">{mediaKindLabel("sticker", locale)}</span>
+                </div>
+            ) : (
+                <button
+                    ref={previewTriggerRef}
+                    type="button"
+                    className="poph-conv-msg__sticker"
+                    aria-label={t("conversation.files.imagePreviewLabel", { name })}
+                    aria-haspopup="dialog"
+                    onClick={() => {
+                        closeActiveImagePreview();
+                        setPreviewOpen(true);
+                    }}
+                >
+                    <img className="poph-conv-msg__sticker-image" src={source.url} alt={name} />
+                </button>
+            )}
+            {previewOpen && source.url !== null && (
+                <ImagePreviewDialog
+                    open
+                    src={source.url}
+                    alt={name}
+                    name={name}
+                    triggerRef={previewTriggerRef}
+                    onClose={() => setPreviewOpen(false)}
+                />
+            )}
+        </li>
+    );
+}
+
 function AttachmentItem({
+    attachment,
+    orgId,
+    conversationId,
+}: {
+    attachment: ConversationAttachment;
+    orgId: string;
+    conversationId: string;
+}) {
+    if (attachment.mediaState === "pending") {
+        if (isPlayableAudioAttachment(attachment)) {
+            return (
+                <AudioAttachment
+                    attachment={attachment}
+                    orgId={orgId}
+                    conversationId={conversationId}
+                />
+            );
+        }
+        return (
+            <AttachmentStateCard
+                kind="pending"
+                attachment={attachment}
+                orgId={orgId}
+                conversationId={conversationId}
+            />
+        );
+    }
+    if (attachment.mediaState === "failed") {
+        return (
+            <AttachmentStateCard
+                kind="failed"
+                attachment={attachment}
+                orgId={orgId}
+                conversationId={conversationId}
+            />
+        );
+    }
+    if (attachment.dangerous === true) {
+        return (
+            <AttachmentStateCard
+                kind="dangerous"
+                attachment={attachment}
+                orgId={orgId}
+                conversationId={conversationId}
+            />
+        );
+    }
+    if (isPlayableAudioAttachment(attachment)) {
+        return (
+            <AudioAttachment attachment={attachment} orgId={orgId} conversationId={conversationId} />
+        );
+    }
+    if (attachment.kind === "sticker") {
+        return (
+            <StickerAttachment
+                attachment={attachment}
+                orgId={orgId}
+                conversationId={conversationId}
+            />
+        );
+    }
+    return <FileAttachmentItem attachment={attachment} orgId={orgId} conversationId={conversationId} />;
+}
+
+function FileAttachmentItem({
     attachment,
     orgId,
     conversationId,
@@ -348,7 +501,7 @@ export function ConversationMessage({
     agentAvatarBorderColor,
     reactions,
 }: ConversationMessageProps) {
-    const { translate: t } = useI18n();
+    const { translate: t, locale } = useI18n();
     const [layer, setLayer] = useState<"none" | "quick" | "picker">("none");
     const [sheetOpen, setSheetOpen] = useState(false);
     const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -370,7 +523,8 @@ export function ConversationMessage({
             ? t("conversation.authorDevice")
             : authorName(message, fallback);
     const attachments = parseAttachments(message.attachments);
-    const text = message.text?.trim() ?? "";
+    const rawText = message.text?.trim() ?? "";
+    const text = translateUnsupportedText(rawText, locale) ?? rawText;
     const dialect = channel === "whatsapp" && message.direction === "in" ? "whatsapp" : "markdown";
     let headPhoto: MessageHeadPhoto | null = null;
     if (channel === "whatsapp" && side !== "system" && side !== "agent") {

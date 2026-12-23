@@ -295,6 +295,34 @@ function attachmentSize(record: Record<string, unknown>): number | null {
     return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+function attachmentBoolean(record: Record<string, unknown>, keys: string[]): boolean | undefined {
+    for (const key of keys) {
+        const value = record[key];
+        if (typeof value === "boolean") return value;
+    }
+    return undefined;
+}
+
+function attachmentNumber(record: Record<string, unknown>, keys: string[]): number | null | undefined {
+    for (const key of keys) {
+        const value = record[key];
+        if (value === null) return null;
+        if (typeof value === "number" && Number.isFinite(value)) return value;
+    }
+    return undefined;
+}
+
+function withDefined(
+    base: ConversationAttachment,
+    extra: Record<string, unknown>,
+): ConversationAttachment {
+    const result: Record<string, unknown> = { ...base };
+    for (const [key, value] of Object.entries(extra)) {
+        if (value !== undefined && value !== null) result[key] = value;
+    }
+    return result as ConversationAttachment;
+}
+
 function attachmentOf(value: unknown, index: number): ConversationAttachment | null {
     if (typeof value === "string") {
         const id = value.trim();
@@ -308,7 +336,36 @@ function attachmentOf(value: unknown, index: number): ConversationAttachment | n
     const url = attachmentText(record, ["url", "href", "signed_url", "signedUrl", "content_url"]);
     const name = attachmentText(record, ["name", "filename", "file_name"]);
     const mime = attachmentText(record, ["mime", "mime_type", "content_type"]);
-    return { id, name, url, mime, sizeBytes: attachmentSize(record) };
+    const base: ConversationAttachment = { id, name, url, mime, sizeBytes: attachmentSize(record) };
+    return withDefined(base, {
+        mediaState: attachmentText(record, ["media_state", "mediaState"]),
+        mediaReason: attachmentText(record, ["media_reason", "mediaReason"]),
+        kind: attachmentText(record, ["kind"]),
+        voice: attachmentBoolean(record, ["voice"]),
+        forwarded: attachmentBoolean(record, ["forwarded"]),
+        dangerous: attachmentBoolean(record, ["dangerous"]),
+        durationMs: attachmentNumber(record, ["duration_ms", "durationMs"]),
+        extractionStatus: attachmentText(record, ["extraction_status", "extractionStatus"]),
+        extractionReason: attachmentText(record, ["extraction_reason", "extractionReason"]),
+        extractionTruncated: attachmentBoolean(record, ["extraction_truncated", "extractionTruncated"]),
+        transcriptionStatus: attachmentText(record, [
+            "transcription_status",
+            "transcriptionStatus",
+        ]),
+        transcriptionText: attachmentText(record, ["transcription_text", "transcriptionText"]),
+        transcriptionLanguage: attachmentText(record, [
+            "transcription_language",
+            "transcriptionLanguage",
+        ]),
+        transcriptionModel: attachmentText(record, [
+            "transcription_model",
+            "transcriptionModel",
+        ]),
+        transcriptionCostMicros: attachmentNumber(record, [
+            "transcription_cost_micros",
+            "transcriptionCostMicros",
+        ]),
+    });
 }
 
 export function parseAttachments(value: unknown): ConversationAttachment[] {

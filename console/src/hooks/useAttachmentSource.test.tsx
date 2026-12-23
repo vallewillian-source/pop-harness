@@ -276,3 +276,106 @@ describe("useAttachmentSource", () => {
         expect(attachmentCacheBytes()).toBe(40 * 1024 * 1024);
     });
 });
+
+function ManualProbe({
+    orgId = "org_1",
+    conversationId = "conv_1",
+    attachmentId = "att_1",
+}: {
+    orgId?: string;
+    conversationId?: string;
+    attachmentId?: string;
+}) {
+    const source = useAttachmentSource({
+        orgId,
+        conversationId,
+        attachmentId,
+        manual: true,
+    });
+    return (
+        <div>
+            <span data-testid="manual-status">{source.status}</span>
+            <span data-testid="manual-progress">
+                {source.progress === null
+                    ? ""
+                    : `${source.progress.loaded}/${source.progress.total ?? "?"}`}
+            </span>
+            <span data-testid="manual-url">{source.url ?? ""}</span>
+            <button type="button" onClick={source.load}>
+                load
+            </button>
+        </div>
+    );
+}
+
+describe("useAttachmentSource manual mode", () => {
+    it("does not fetch until load is called and exposes progress", async () => {
+        const total = 6_000_000;
+        const first = new Uint8Array(2_520_000);
+        const rest = new Uint8Array(total - first.length);
+        const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+                controller.enqueue(first);
+                controller.enqueue(rest);
+                controller.close();
+            },
+        });
+        const server = new FakeServer()
+            .respond("GET", "/conversations/conv_1/attachments/att_1", {
+                status: 200,
+                stream,
+                headers: {
+                    "content-type": "audio/ogg",
+                    "content-length": String(total),
+                },
+            })
+            .install();
+        const user = userEvent.setup();
+        render(<ManualProbe />);
+
+        expect(screen.getByTestId("manual-status")).toHaveTextContent("idle");
+        expect(server.callsFor("GET", "/attachments/att_1")).toHaveLength(0);
+        await user.click(screen.getByRole("button", { name: "load" }));
+        await waitFor(() => expect(screen.getByTestId("manual-status")).toHaveTextContent("ready"));
+        expect(server.callsFor("GET", "/attachments/att_1")).toHaveLength(1);
+        expect(screen.getByTestId("manual-url").textContent).toMatch(/^blob:attachment-/);
+        expect(screen.getByTestId("manual-progress").textContent).toBe("");
+    });
+
+    it("reports loaded bytes while the response is streaming", async () => {
+        const total = 6_000_000;
+        let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+        const stream = new ReadableStream<Uint8Array>({
+            start(inner) {
+                controller = inner;
+            },
+        });
+        new FakeServer()
+            .respond("GET", "/attachments/att_1", {
+                status: 200,
+                stream,
+                headers: {
+                    "content-type": "audio/ogg",
+                    "content-length": String(total),
+                },
+            })
+            .install();
+        const user = userEvent.setup();
+        render(<ManualProbe />);
+        await user.click(screen.getByRole("button", { name: "load" }));
+        await waitFor(() => expect(screen.getByTestId("manual-status")).toHaveTextContent("loading"));
+        await act(async () => {
+            controller?.enqueue(new Uint8Array(2_520_000));
+        });
+        await waitFor(() =>
+            expect(screen.getByTestId("manual-progress").textContent).toBe(
+                `2520000/${total}`,
+            ),
+        );
+        await act(async () => {
+            controller?.enqueue(new Uint8Array(total - 2_520_000));
+            controller?.close();
+        });
+        await waitFor(() => expect(screen.getByTestId("manual-status")).toHaveTextContent("ready"));
+    });
+});

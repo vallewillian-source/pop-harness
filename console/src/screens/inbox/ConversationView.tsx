@@ -6,6 +6,7 @@ import {
     assignConversation,
     closeConversation,
     handbackConversation,
+    loadMessages,
     reopenConversation,
     sendHumanMessage,
     takeoverConversation,
@@ -22,6 +23,7 @@ import {
     ORG_EVENT_TURN_STARTED,
     parseAgentAvatarEvent,
     parseAvatarEvent,
+    parseMessageUpdatedEvent,
     parseReactionEvent,
     type OrgEvent,
 } from "../../api/events";
@@ -36,6 +38,7 @@ import {
 } from "../../api/inbox";
 import { useOrgEvents } from "../../hooks/useOrgEvents";
 import { useI18n } from "../../i18n";
+import { audioSession } from "../../media/audioSession";
 import { useSession } from "../../session/Session";
 import { ConversationAssignDialog } from "../../components/inbox/ConversationAssignDialog";
 import type { AttachmentUploadHandler } from "../../components/inbox/AttachmentQueue";
@@ -82,6 +85,7 @@ import {
     InboxPanelToggle,
     useInboxPanelOptional,
 } from "./InboxWorkspace";
+import "../../styles/audio-attachment.css";
 import "../../styles/inbox.css";
 import "../../styles/inbox-conversation.css";
 import "../../styles/inbox-reactions.css";
@@ -142,7 +146,43 @@ export function ConversationView() {
 
     const messages = useConversationMessages(orgId, conversationId);
     const refresh = useCallback(() => messages.refresh(), [messages.refresh]);
+    const appendMessage = messages.append;
     const refreshReactions = messages.refreshReactions;
+    const activeConversation = useRef(conversationId);
+    activeConversation.current = conversationId;
+    const pendingUpdated = useRef<Set<string>>(new Set());
+    const refreshUpdatedMessage = useCallback(
+        async (messageId: string) => {
+            if (pendingUpdated.current.has(messageId)) return;
+            pendingUpdated.current.add(messageId);
+            const targetOrg = orgId;
+            const targetConversation = conversationId;
+            try {
+                let cursor: string | null = null;
+                for (let page = 0; page < 200; page += 1) {
+                    const loaded = await loadMessages(targetOrg, targetConversation, cursor);
+                    if (activeConversation.current !== targetConversation) return;
+                    const found = loaded.items.find((item) => item.id === messageId);
+                    if (found !== undefined) {
+                        appendMessage(found);
+                        return;
+                    }
+                    if (loaded.next_cursor === null) return;
+                    cursor = loaded.next_cursor;
+                }
+            } catch {
+                return;
+            } finally {
+                pendingUpdated.current.delete(messageId);
+            }
+        },
+        [appendMessage, conversationId, orgId],
+    );
+    useEffect(() => {
+        return () => {
+            audioSession.stopAll();
+        };
+    }, [conversationId]);
     const syncedStatus = useRef<{ conversationId: string; status: string } | null>(null);
     const conversationStatus = conversation?.status ?? null;
     const conversationKey = conversation?.id ?? conversationId;
@@ -355,6 +395,11 @@ export function ConversationView() {
                 event.kind === ORG_EVENT_ASSIGNMENT_CHANGED
             ) {
                 scheduleDetailReload();
+            }
+            const updated = parseMessageUpdatedEvent(event);
+            if (updated !== null) {
+                void refreshUpdatedMessage(updated.messageId);
+                return;
             }
             const reactionRef = parseReactionEvent(event);
             if (reactionRef !== null) {
