@@ -108,3 +108,61 @@ impl EvolutionError {
         }
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum TransferError {
+    #[error(transparent)]
+    Evolution(#[from] EvolutionError),
+
+    #[error("the {operation} started and timed out after {timeout_ms} ms; the outcome is unknown")]
+    UnknownOutcome { operation: String, timeout_ms: u64 },
+
+    #[error("could not complete the {operation}: {reason}")]
+    Io { operation: String, reason: String },
+}
+
+impl TransferError {
+    pub fn is_unknown_outcome(&self) -> bool {
+        matches!(self, TransferError::UnknownOutcome { .. })
+    }
+
+    pub fn is_transient(&self) -> bool {
+        match self {
+            TransferError::Evolution(error) => error.is_transient(),
+            TransferError::UnknownOutcome { .. } | TransferError::Io { .. } => false,
+        }
+    }
+
+    pub fn to_integration(&self, operation: &str) -> IntegrationError {
+        match self {
+            TransferError::Evolution(error) => error.to_integration(operation),
+            TransferError::UnknownOutcome {
+                operation: started,
+                timeout_ms,
+            } => IntegrationError::Refused {
+                operation: operation.to_owned(),
+                code: "unknown_outcome".to_owned(),
+                message: format!(
+                    "the {started} started and timed out after {timeout_ms} ms; the outcome is unknown"
+                ),
+                transient: false,
+            },
+            TransferError::Io {
+                operation: context,
+                reason,
+            } => IntegrationError::Refused {
+                operation: operation.to_owned(),
+                code: "attachment_io".to_owned(),
+                message: format!("{context}: {reason}"),
+                transient: false,
+            },
+        }
+    }
+
+    pub fn unknown_outcome(operation: &str, timeout: std::time::Duration) -> Self {
+        TransferError::UnknownOutcome {
+            operation: operation.to_owned(),
+            timeout_ms: u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX),
+        }
+    }
+}

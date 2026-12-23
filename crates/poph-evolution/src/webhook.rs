@@ -83,12 +83,37 @@ pub struct AttachmentToDownload {
     pub data: Value,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaKind {
+    Image,
+    Audio,
+    Video,
+    Sticker,
+    Document,
+}
+
+impl MediaKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            MediaKind::Image => "image",
+            MediaKind::Audio => "audio",
+            MediaKind::Video => "video",
+            MediaKind::Sticker => "sticker",
+            MediaKind::Document => "document",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReceivedMedia {
+    pub kind: MediaKind,
     pub mime: String,
     pub caption: Option<String>,
     pub name: Option<String>,
     pub declared_size: Option<u64>,
+    pub duration_ms: Option<u64>,
+    pub voice: bool,
+    pub forwarded: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -155,6 +180,19 @@ fn constant_time_equal(a: &[u8], b: &[u8]) -> bool {
 }
 
 pub fn interpret(integration: IntegrationId, body: &Value, policy: &Policy) -> Decision {
+    interpret_mode(integration, body, policy, false)
+}
+
+pub fn interpret_media(integration: IntegrationId, body: &Value, policy: &Policy) -> Decision {
+    interpret_mode(integration, body, policy, true)
+}
+
+fn interpret_mode(
+    integration: IntegrationId,
+    body: &Value,
+    policy: &Policy,
+    decode_all_media: bool,
+) -> Decision {
     let event = body
         .get("event")
         .and_then(Value::as_str)
@@ -185,7 +223,12 @@ pub fn interpret(integration: IntegrationId, body: &Value, policy: &Policy) -> D
         return Decision::Ignored(IgnoreReason::NewsletterSender);
     }
 
-    let content = unwrap_message(data.get("message").cloned().unwrap_or(Value::Null));
+    let raw_message = data.get("message").cloned().unwrap_or(Value::Null);
+    let content = if decode_all_media {
+        unwrap_media_message(raw_message)
+    } else {
+        unwrap_message(raw_message)
+    };
     if let Some(reaction) = content.get("reactionMessage") {
         return match reaction_details(&data, &key, reaction) {
             Ok(details) => Decision::Reaction(details.into_event(integration)),
@@ -214,30 +257,13 @@ pub fn interpret(integration: IntegrationId, body: &Value, policy: &Policy) -> D
     let mut attachments: Vec<AttachmentToDownload> = Vec::new();
     let mut media: Option<ReceivedMedia> = None;
 
-    if let Some(image) = content.get("imageMessage") {
-        let mime = text_in(image, "mimetype").unwrap_or_else(|| "image/jpeg".to_owned());
-        if text.is_none() {
-            text = text_in(image, "caption");
-        }
-        media = Some(received_media(image, &mime));
-        if from_me && text.is_none() {
-            text = Some(UnsupportedContent::File.history_text().to_owned());
-        }
-        attachments.push(AttachmentToDownload {
-            name: attachment_name(image, &id, &mime, "image"),
-            mime,
-            message_id: id.clone(),
-            declared_size: declared_size(image),
-            data: data.clone(),
-        });
-    } else if let Some(document) = content.get("documentMessage") {
-        let mime =
-            text_in(document, "mimetype").unwrap_or_else(|| "application/octet-stream".to_owned());
-        if text.is_none() {
-            text = text_in(document, "caption");
-        }
-        media = Some(received_media(document, &mime));
-        if !supported_mime(&mime) {
+    if let Some((kind, value)) = media_content(&content)
+        && (decode_all_media || matches!(kind, MediaKind::Image | MediaKind::Document))
+    {
+        let descriptor = received_media(kind, value);
+        let legacy_document_refused =
+            !decode_all_media && kind == MediaKind::Document && !supported_mime(&descriptor.mime);
+        if legacy_document_refused {
             let history = UnsupportedContent::File.history_text();
             text = Some(match text.take() {
                 Some(caption) if !caption.trim().is_empty() => {
@@ -245,21 +271,33 @@ pub fn interpret(integration: IntegrationId, body: &Value, policy: &Policy) -> D
                 }
                 _ => history.to_owned(),
             });
+            media = Some(descriptor);
         } else {
-            if from_me && text.is_none() {
+            if text.is_none() {
+                text = descriptor.caption.clone();
+            }
+            if !decode_all_media && from_me && text.is_none() {
                 text = Some(UnsupportedContent::File.history_text().to_owned());
             }
             attachments.push(AttachmentToDownload {
-                name: attachment_name(document, &id, &mime, "document"),
-                mime,
+                name: attachment_name(kind, value, &id, &descriptor.mime),
+                mime: descriptor.mime.clone(),
                 message_id: id.clone(),
-                declared_size: declared_size(document),
+                declared_size: descriptor.declared_size,
                 data: data.clone(),
             });
+            media = Some(descriptor);
         }
     } else if let Some((kind, value)) = unsupported_attachment(&content) {
-        media = Some(received_media(value, ""));
-        text = Some(kind.history_text().to_owned());
+        if decode_all_media {
+            text = Some(kind.history_text().to_owned());
+        } else {
+            let media_kind = unsupported_media_kind(kind);
+            if let Some(media_kind) = media_kind {
+                media = Some(legacy_unsupported_media(media_kind, value));
+            }
+            text = Some(kind.history_text().to_owned());
+        }
     }
 
     if text.is_none() && attachments.is_empty() {
@@ -298,14 +336,105 @@ pub fn interpret(integration: IntegrationId, body: &Value, policy: &Policy) -> D
     })
 }
 
-fn received_media(content: &Value, fallback_mime: &str) -> ReceivedMedia {
-    let mime = text_in(content, "mimetype").unwrap_or_else(|| fallback_mime.to_owned());
+fn media_content(content: &Value) -> Option<(MediaKind, &Value)> {
+    const KEYS: [(&str, MediaKind); 6] = [
+        ("imageMessage", MediaKind::Image),
+        ("audioMessage", MediaKind::Audio),
+        ("videoMessage", MediaKind::Video),
+        ("ptvMessage", MediaKind::Video),
+        ("stickerMessage", MediaKind::Sticker),
+        ("documentMessage", MediaKind::Document),
+    ];
+    KEYS.iter()
+        .find_map(|(key, kind)| content.get(*key).map(|value| (*kind, value)))
+}
+
+fn unsupported_media_kind(kind: UnsupportedContent) -> Option<MediaKind> {
+    match kind {
+        UnsupportedContent::Audio => Some(MediaKind::Audio),
+        UnsupportedContent::Video => Some(MediaKind::Video),
+        UnsupportedContent::Sticker => Some(MediaKind::Sticker),
+        _ => None,
+    }
+}
+
+fn legacy_unsupported_media(kind: MediaKind, content: &Value) -> ReceivedMedia {
+    let mime = text_in(content, "mimetype").unwrap_or_default();
+    let mut media = received_media(kind, content);
+    media.mime = mime;
+    media
+}
+
+fn default_mime(kind: MediaKind) -> &'static str {
+    match kind {
+        MediaKind::Image => "image/jpeg",
+        MediaKind::Audio => "audio/ogg",
+        MediaKind::Video => "video/mp4",
+        MediaKind::Sticker => "image/webp",
+        MediaKind::Document => "application/octet-stream",
+    }
+}
+
+fn received_media(kind: MediaKind, content: &Value) -> ReceivedMedia {
+    let mime = text_in(content, "mimetype").unwrap_or_else(|| default_mime(kind).to_owned());
     ReceivedMedia {
+        kind,
         mime,
         caption: text_in(content, "caption"),
         name: text_in(content, "fileName"),
         declared_size: declared_size(content),
+        duration_ms: declared_duration_ms(content),
+        voice: kind == MediaKind::Audio
+            && (truthy(content.get("ptt")) || truthy(content.get("voice"))),
+        forwarded: is_forwarded(content),
     }
+}
+
+fn declared_duration_ms(content: &Value) -> Option<u64> {
+    let raw = content.get("seconds").or_else(|| content.get("duration"))?;
+    let seconds = if let Some(number) = raw.as_u64() {
+        number as f64
+    } else if let Some(number) = raw.as_i64() {
+        if number < 0 {
+            return None;
+        }
+        number as f64
+    } else if let Some(number) = raw.as_f64() {
+        number
+    } else {
+        raw.as_str()?.trim().parse::<f64>().ok()?
+    };
+    if !seconds.is_finite() || seconds < 0.0 {
+        return None;
+    }
+    Some((seconds * 1000.0).round() as u64)
+}
+
+fn truthy(value: Option<&Value>) -> bool {
+    match value {
+        Some(Value::Bool(flag)) => *flag,
+        Some(Value::Number(number)) => number.as_f64().is_some_and(|value| value != 0.0),
+        Some(Value::String(text)) => {
+            let lowered = text.trim().to_ascii_lowercase();
+            lowered == "true" || lowered == "1"
+        }
+        _ => false,
+    }
+}
+
+fn is_forwarded(content: &Value) -> bool {
+    let context = content.get("contextInfo");
+    let flagged = context
+        .and_then(|value| value.get("isForwarded"))
+        .is_some_and(|value| truthy(Some(value)));
+    let score = context
+        .and_then(|value| value.get("forwardingScore"))
+        .is_some_and(|value| match value {
+            Value::Number(number) => number.as_f64().is_some_and(|value| value > 0.0),
+            Value::String(text) => text.trim().parse::<f64>().is_ok_and(|value| value > 0.0),
+            _ => false,
+        });
+    flagged || score || truthy(content.get("isForwarded"))
 }
 
 pub fn reaction_record(record: &Value) -> Option<ReactionRecord> {
@@ -646,6 +775,25 @@ fn unwrap_message(message: Value) -> Value {
     current
 }
 
+fn unwrap_media_message(message: Value) -> Value {
+    let mut current = message;
+    for _ in 0..8 {
+        let next = current
+            .get("ephemeralMessage")
+            .or_else(|| current.get("viewOnceMessage"))
+            .or_else(|| current.get("viewOnceMessageV2"))
+            .or_else(|| current.get("viewOnceMessageV2Extension"))
+            .or_else(|| current.get("documentWithCaptionMessage"))
+            .and_then(|wrapper| wrapper.get("message"))
+            .cloned();
+        match next {
+            Some(next) => current = next,
+            None => break,
+        }
+    }
+    current
+}
+
 fn extract_text(content: &Value) -> Option<String> {
     let candidates = [
         content
@@ -713,22 +861,46 @@ fn supported_mime(mime: &str) -> bool {
     lowercase.starts_with("image/") || ACCEPTED.contains(&lowercase.as_str())
 }
 
-fn attachment_name(content: &Value, id: &str, mime: &str, prefix: &str) -> String {
+fn attachment_name(kind: MediaKind, content: &Value, id: &str, mime: &str) -> String {
     if let Some(name) = text_in(content, "fileName") {
         return name;
     }
+    let prefix = kind.label();
     let lowercase = mime.trim().to_ascii_lowercase();
-    let extension = match lowercase.as_str() {
-        "image/jpeg" => "jpg",
+    let base = lowercase.split(';').next().unwrap_or_default().trim();
+    let extension = match base {
+        "image/jpeg" | "image/jpg" => "jpg",
         "image/png" => "png",
         "image/webp" => "webp",
+        "image/gif" => "gif",
         "application/pdf" => "pdf",
+        "application/zip" => "zip",
+        "text/plain" => "txt",
+        "audio/ogg" => "ogg",
+        "audio/mpeg" | "audio/mp3" => "mp3",
+        "audio/mp4" | "audio/x-m4a" | "audio/m4a" => "m4a",
+        "audio/aac" | "audio/x-aac" => "aac",
+        "audio/amr" | "audio/amr-wb" => "amr",
+        "audio/wav" | "audio/x-wav" | "audio/wave" => "wav",
+        "audio/flac" | "audio/x-flac" => "flac",
+        "audio/aiff" | "audio/x-aiff" => "aiff",
+        "video/mp4" => "mp4",
+        "video/3gpp" => "3gp",
+        "video/quicktime" => "mov",
         other => other.rsplit('/').next().unwrap_or("bin"),
+    };
+    let extension = if extension
+        .chars()
+        .all(|character| character.is_ascii_alphanumeric())
+    {
+        extension
+    } else {
+        "bin"
     };
     format!("{prefix}-{id}.{extension}")
 }
 
-fn declared_size(content: &Value) -> Option<u64> {
+pub(crate) fn declared_size(content: &Value) -> Option<u64> {
     let value = content.get("fileLength")?;
     if let Some(number) = value.as_u64() {
         return Some(number);

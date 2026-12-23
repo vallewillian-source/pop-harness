@@ -3,6 +3,7 @@ pub mod client;
 pub mod error;
 pub mod integration;
 pub mod socket;
+pub mod transfer;
 pub mod webhook;
 
 pub use avatar::{
@@ -14,14 +15,20 @@ pub use client::{
     MESSAGE_PAGE_SIZE, MessagePage, Pairing, REACTION_PAGE_SIZE, ReactionKey, ReactionPage,
     ReactionSent,
 };
-pub use error::EvolutionError;
+pub use error::{EvolutionError, TransferError};
 pub use integration::{AttachmentSource, ChannelConfig, DiskBlobs, WhatsAppEvolution};
 pub use poph_types::{TEXT_LIMIT, to_whatsapp, truncate};
 pub use socket::{
     DisconnectReason, EventSocket, MAX_FRAME_BYTES, SocketError, SocketEvent, SocketOptions,
 };
+pub use transfer::{
+    ATTACHMENT_TIMEOUT_BASE_SECS, ATTACHMENT_TIMEOUT_CAP, ATTACHMENT_TIMEOUT_CAP_SECS,
+    ATTACHMENT_TIMEOUT_STEP_BYTES, DownloadedMediaFile, LARGE_TRANSFER_BYTES,
+    MAX_LARGE_TRANSFERS_PER_SERVER, MAX_SMALL_TRANSFERS_PER_SERVER, OutboundMediaType,
+    TEXT_TIMEOUT, TransferPermit, attachment_timeout, outbound_media_type,
+};
 pub use webhook::{
-    AttachmentToDownload, Decision, IgnoreReason, Policy, ReactionEvent, ReactionRecord,
+    AttachmentToDownload, Decision, IgnoreReason, MediaKind, Policy, ReactionEvent, ReactionRecord,
     ReactorKind, ReceivedEntry, ReceivedMedia, SECRET_HEADER, TimestampPrecision, WebhookError,
-    check_secret, embedded_attachment, interpret, reaction_record,
+    check_secret, embedded_attachment, interpret, interpret_media, reaction_record,
 };

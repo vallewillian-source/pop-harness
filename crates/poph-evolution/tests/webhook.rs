@@ -694,3 +694,414 @@ fn refused_connection_state_is_disconnected() {
         Decision::State(StateEvent::Disconnected { .. })
     ));
 }
+
+fn media_fixtures() -> Value {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/media/webhooks.json");
+    serde_json::from_str(&std::fs::read_to_string(path).expect("media fixtures"))
+        .expect("media fixtures are JSON")
+}
+
+struct MediaExpectation {
+    fixture: &'static str,
+    kind: poph_evolution::MediaKind,
+    mime: &'static str,
+    caption: Option<&'static str>,
+    name: Option<&'static str>,
+    attachment_name: &'static str,
+    declared_size: u64,
+    duration_ms: Option<u64>,
+    voice: bool,
+    forwarded: bool,
+    text: &'static str,
+    device: bool,
+}
+
+fn media_expectations() -> Vec<MediaExpectation> {
+    use poph_evolution::MediaKind::{Audio, Document, Image, Sticker, Video};
+    vec![
+        MediaExpectation {
+            fixture: "image_plain",
+            kind: Image,
+            mime: "image/jpeg",
+            caption: None,
+            name: None,
+            attachment_name: "image-FIXTURE-IMG-1.jpg",
+            declared_size: 204_800,
+            duration_ms: None,
+            voice: false,
+            forwarded: false,
+            text: "",
+            device: false,
+        },
+        MediaExpectation {
+            fixture: "image_with_caption",
+            kind: Image,
+            mime: "image/png",
+            caption: Some("The product label"),
+            name: Some("label.png"),
+            attachment_name: "label.png",
+            declared_size: 512_000,
+            duration_ms: None,
+            voice: false,
+            forwarded: false,
+            text: "The product label",
+            device: false,
+        },
+        MediaExpectation {
+            fixture: "audio_plain",
+            kind: Audio,
+            mime: "audio/ogg; codecs=opus",
+            caption: None,
+            name: None,
+            attachment_name: "audio-FIXTURE-AUD-1.ogg",
+            declared_size: 48_213,
+            duration_ms: Some(42_000),
+            voice: false,
+            forwarded: false,
+            text: "",
+            device: false,
+        },
+        MediaExpectation {
+            fixture: "voice_note",
+            kind: Audio,
+            mime: "audio/ogg; codecs=opus",
+            caption: None,
+            name: None,
+            attachment_name: "audio-FIXTURE-PTT-1.ogg",
+            declared_size: 19_340,
+            duration_ms: Some(17_000),
+            voice: true,
+            forwarded: false,
+            text: "",
+            device: false,
+        },
+        MediaExpectation {
+            fixture: "video_with_caption",
+            kind: Video,
+            mime: "video/mp4",
+            caption: Some("Look at the yard"),
+            name: Some("yard.mp4"),
+            attachment_name: "yard.mp4",
+            declared_size: 7_864_320,
+            duration_ms: Some(31_000),
+            voice: false,
+            forwarded: false,
+            text: "Look at the yard",
+            device: false,
+        },
+        MediaExpectation {
+            fixture: "video_plain",
+            kind: Video,
+            mime: "video/mp4",
+            caption: None,
+            name: None,
+            attachment_name: "video-FIXTURE-VID-2.mp4",
+            declared_size: 1_048_576,
+            duration_ms: Some(8_000),
+            voice: false,
+            forwarded: false,
+            text: "",
+            device: false,
+        },
+        MediaExpectation {
+            fixture: "round_video",
+            kind: Video,
+            mime: "video/mp4",
+            caption: None,
+            name: None,
+            attachment_name: "video-FIXTURE-PTV-1.mp4",
+            declared_size: 524_288,
+            duration_ms: Some(6_000),
+            voice: false,
+            forwarded: false,
+            text: "",
+            device: false,
+        },
+        MediaExpectation {
+            fixture: "sticker",
+            kind: Sticker,
+            mime: "image/webp",
+            caption: None,
+            name: None,
+            attachment_name: "sticker-FIXTURE-STK-1.webp",
+            declared_size: 24_576,
+            duration_ms: None,
+            voice: false,
+            forwarded: false,
+            text: "",
+            device: false,
+        },
+        MediaExpectation {
+            fixture: "document_pdf_caption",
+            kind: Document,
+            mime: "application/pdf",
+            caption: Some("The signed quote"),
+            name: Some("quote.pdf"),
+            attachment_name: "quote.pdf",
+            declared_size: 524_288,
+            duration_ms: None,
+            voice: false,
+            forwarded: false,
+            text: "The signed quote",
+            device: false,
+        },
+        MediaExpectation {
+            fixture: "document_zip_plain",
+            kind: Document,
+            mime: "application/zip",
+            caption: None,
+            name: Some("package.zip"),
+            attachment_name: "package.zip",
+            declared_size: 1_048_576,
+            duration_ms: None,
+            voice: false,
+            forwarded: false,
+            text: "",
+            device: false,
+        },
+        MediaExpectation {
+            fixture: "document_wrapped",
+            kind: Document,
+            mime: "text/csv",
+            caption: Some("December prices"),
+            name: Some("prices.csv"),
+            attachment_name: "prices.csv",
+            declared_size: 2_048,
+            duration_ms: None,
+            voice: false,
+            forwarded: false,
+            text: "December prices",
+            device: false,
+        },
+        MediaExpectation {
+            fixture: "forwarded_audio",
+            kind: Audio,
+            mime: "audio/ogg; codecs=opus",
+            caption: None,
+            name: None,
+            attachment_name: "audio-FIXTURE-FWD-1.ogg",
+            declared_size: 32_000,
+            duration_ms: Some(9_000),
+            voice: true,
+            forwarded: true,
+            text: "",
+            device: false,
+        },
+        MediaExpectation {
+            fixture: "forwarded_image",
+            kind: Image,
+            mime: "image/jpeg",
+            caption: None,
+            name: None,
+            attachment_name: "image-FIXTURE-FWD-2.jpg",
+            declared_size: 40_960,
+            duration_ms: None,
+            voice: false,
+            forwarded: true,
+            text: "",
+            device: false,
+        },
+        MediaExpectation {
+            fixture: "view_once_image",
+            kind: Image,
+            mime: "image/jpeg",
+            caption: None,
+            name: None,
+            attachment_name: "image-FIXTURE-VO-1.jpg",
+            declared_size: 65_000,
+            duration_ms: None,
+            voice: false,
+            forwarded: false,
+            text: "",
+            device: false,
+        },
+        MediaExpectation {
+            fixture: "view_once_video",
+            kind: Video,
+            mime: "video/mp4",
+            caption: None,
+            name: None,
+            attachment_name: "video-FIXTURE-VO-2.mp4",
+            declared_size: 150_000,
+            duration_ms: Some(4_000),
+            voice: false,
+            forwarded: false,
+            text: "",
+            device: false,
+        },
+        MediaExpectation {
+            fixture: "device_image",
+            kind: Image,
+            mime: "image/jpeg",
+            caption: None,
+            name: None,
+            attachment_name: "image-FIXTURE-DEV-1.jpg",
+            declared_size: 70_000,
+            duration_ms: None,
+            voice: false,
+            forwarded: false,
+            text: "",
+            device: true,
+        },
+        MediaExpectation {
+            fixture: "device_voice",
+            kind: Audio,
+            mime: "audio/ogg; codecs=opus",
+            caption: None,
+            name: None,
+            attachment_name: "audio-FIXTURE-DEV-2.ogg",
+            declared_size: 18_000,
+            duration_ms: Some(12_000),
+            voice: true,
+            forwarded: false,
+            text: "",
+            device: true,
+        },
+        MediaExpectation {
+            fixture: "device_document",
+            kind: Document,
+            mime: "application/pdf",
+            caption: None,
+            name: Some("device.pdf"),
+            attachment_name: "device.pdf",
+            declared_size: 90_000,
+            duration_ms: None,
+            voice: false,
+            forwarded: false,
+            text: "",
+            device: true,
+        },
+    ]
+}
+
+#[test]
+fn anonymized_webhooks_interpret_every_media_type_with_metadata() {
+    use poph_evolution::interpret_media;
+    let fixtures = media_fixtures();
+    let expectations = media_expectations();
+    let mut checked = 0usize;
+    for expected in &expectations {
+        let body = fixtures
+            .get(expected.fixture)
+            .unwrap_or_else(|| panic!("fixture {} missing", expected.fixture));
+        let policy = if expected.device {
+            Policy {
+                accept_from_me: true,
+            }
+        } else {
+            Policy::default()
+        };
+        let Decision::Inbound(inbound) = interpret_media(integration(), body, &policy) else {
+            panic!("expected an inbound for {}", expected.fixture);
+        };
+        let media = inbound
+            .media
+            .as_ref()
+            .unwrap_or_else(|| panic!("expected a media descriptor for {}", expected.fixture));
+        assert_eq!(media.kind, expected.kind, "{}", expected.fixture);
+        assert_eq!(media.mime, expected.mime, "{}", expected.fixture);
+        assert_eq!(
+            media.caption.as_deref(),
+            expected.caption,
+            "{}",
+            expected.fixture
+        );
+        assert_eq!(media.name.as_deref(), expected.name, "{}", expected.fixture);
+        assert_eq!(
+            media.declared_size,
+            Some(expected.declared_size),
+            "{}",
+            expected.fixture
+        );
+        assert_eq!(
+            media.duration_ms, expected.duration_ms,
+            "{}",
+            expected.fixture
+        );
+        assert_eq!(media.voice, expected.voice, "{}", expected.fixture);
+        assert_eq!(media.forwarded, expected.forwarded, "{}", expected.fixture);
+        assert_eq!(inbound.event.text, expected.text, "{}", expected.fixture);
+        assert_eq!(inbound.attachments.len(), 1, "{}", expected.fixture);
+        let attachment = &inbound.attachments[0];
+        assert_eq!(
+            attachment.name, expected.attachment_name,
+            "{}",
+            expected.fixture
+        );
+        assert_eq!(attachment.mime, expected.mime, "{}", expected.fixture);
+        assert_eq!(
+            attachment.declared_size,
+            Some(expected.declared_size),
+            "{}",
+            expected.fixture
+        );
+        assert_eq!(
+            inbound.event.metadata.get("from_me"),
+            Some(&json!(expected.device)),
+            "{}",
+            expected.fixture
+        );
+        assert_eq!(
+            attachment.data["key"]["id"], inbound.event.external_id,
+            "{}",
+            expected.fixture
+        );
+        assert_eq!(attachment.message_id, inbound.event.external_id);
+        checked += 1;
+    }
+    assert_eq!(checked, 18);
+    assert_eq!(expectations.len(), 18);
+}
+
+#[test]
+fn contact_location_and_poll_fixtures_stay_as_text_under_media_interpretation() {
+    use poph_evolution::interpret_media;
+    let fixtures = media_fixtures();
+    let cases = [
+        (
+            "contact_text",
+            poph_types::UnsupportedContent::Contact.history_text(),
+        ),
+        (
+            "location_text",
+            poph_types::UnsupportedContent::Location.history_text(),
+        ),
+        (
+            "poll_text",
+            poph_types::UnsupportedContent::Poll.history_text(),
+        ),
+    ];
+    for (name, history) in cases {
+        let body = fixtures.get(name).expect("fixture");
+        let Decision::Inbound(inbound) = interpret_media(integration(), body, &Policy::default())
+        else {
+            panic!("expected an inbound for {name}");
+        };
+        assert_eq!(inbound.event.text, history, "{name}");
+        assert!(inbound.media.is_none(), "{name}");
+        assert!(inbound.attachments.is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn legacy_interpret_keeps_audio_as_history_until_the_receiving_path_switches() {
+    let fixtures = media_fixtures();
+    let body = fixtures.get("audio_plain").expect("fixture");
+    let Decision::Inbound(inbound) = interpret(integration(), body, &Policy::default()) else {
+        panic!("expected an inbound");
+    };
+    assert_eq!(
+        inbound.event.text,
+        poph_types::UnsupportedContent::Audio.history_text()
+    );
+    assert!(inbound.attachments.is_empty());
+    assert_eq!(
+        inbound.media.as_ref().map(|media| media.kind),
+        Some(poph_evolution::MediaKind::Audio)
+    );
+    assert_eq!(
+        inbound.media.and_then(|media| media.duration_ms),
+        Some(42_000)
+    );
+}

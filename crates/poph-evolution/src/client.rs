@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -39,12 +40,11 @@ const PROVIDER_MESSAGE_SIZE: usize = 120;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RetryPolicy {
     Allowed,
-    MediaDownload,
     Never,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Operation {
+pub(crate) enum Operation {
     CreateInstance,
     CreateInstanceWithNumber,
     ApplyInstanceSettings,
@@ -68,7 +68,7 @@ enum Operation {
 }
 
 impl Operation {
-    fn counter(self, metrics: &EvolutionOperationMetrics) -> &Counter {
+    pub(crate) fn counter(self, metrics: &EvolutionOperationMetrics) -> &Counter {
         match self {
             Operation::CreateInstance => &metrics.create_instance,
             Operation::CreateInstanceWithNumber => &metrics.create_instance_with_number,
@@ -99,9 +99,11 @@ pub struct ConfigEvolution {
     pub url_base: String,
     pub instance: String,
     pub timeout: Duration,
+    pub attachment_timeout: Option<Duration>,
     pub download_timeout: Duration,
     pub download_budget: Duration,
     pub attachment_cap: u64,
+    pub temp_dir: Option<PathBuf>,
     pub retries: u32,
     pub retry_delay: Duration,
     pub origin: Option<String>,
@@ -135,10 +137,12 @@ impl ConfigEvolution {
         Ok(Self {
             url_base,
             instance,
-            timeout: Duration::from_secs(20),
+            timeout: crate::transfer::TEXT_TIMEOUT,
+            attachment_timeout: None,
             download_timeout: MEDIA_DOWNLOAD_TIMEOUT,
             download_budget: MEDIA_DOWNLOAD_BUDGET,
             attachment_cap: ATTACHMENT_CAP,
+            temp_dir: None,
             retries: 1,
             retry_delay: RETRY_DELAY,
             origin: None,
@@ -150,6 +154,20 @@ impl ConfigEvolution {
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
+    }
+
+    pub fn with_attachment_timeout(mut self, timeout: Duration) -> Self {
+        self.attachment_timeout = Some(timeout);
+        self
+    }
+
+    pub fn with_temp_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.temp_dir = Some(dir.into());
+        self
+    }
+
+    pub(crate) fn api_key(&self) -> &str {
+        self.key.expose()
     }
 
     pub fn with_download_timeout(mut self, timeout: Duration) -> Self {
@@ -211,13 +229,13 @@ pub struct MessagePage {
     pub has_more: bool,
 }
 
-struct Inner {
-    http: reqwest::Client,
-    config: ConfigEvolution,
+pub(crate) struct Inner {
+    pub(crate) http: reqwest::Client,
+    pub(crate) config: ConfigEvolution,
 }
 
 #[derive(Clone)]
-pub struct EvolutionClient(Arc<Inner>);
+pub struct EvolutionClient(pub(crate) Arc<Inner>);
 
 impl EvolutionClient {
     pub fn new(config: ConfigEvolution) -> Result<Self, EvolutionError> {
@@ -241,6 +259,55 @@ impl EvolutionClient {
             http: self.0.http.clone(),
             config,
         }))
+    }
+
+    pub(crate) fn base_headers(
+        &self,
+        content_type: HeaderValue,
+    ) -> Result<HeaderMap, EvolutionError> {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "apikey",
+            HeaderValue::from_str(self.0.config.key.expose().trim()).map_err(|_| {
+                EvolutionError::InvalidConfiguration(
+                    "the Evolution key has a character that does not fit in an HTTP header"
+                        .to_owned(),
+                )
+            })?,
+        );
+        if let Some(origin) = self.0.config.origin.as_deref()
+            && let Ok(value) = HeaderValue::from_str(origin)
+        {
+            headers.insert("Origin", value);
+        }
+        headers.insert(CONTENT_TYPE, content_type);
+        Ok(headers)
+    }
+
+    pub(crate) fn count_attempt(&self, operation: Operation) {
+        if let Some(metrics) = &self.0.config.metrics {
+            metrics.evolution_calls.increment(1);
+            operation
+                .counter(&metrics.evolution_operations)
+                .increment(1);
+        }
+    }
+
+    pub(crate) fn count_failure(&self) {
+        if let Some(metrics) = &self.0.config.metrics {
+            metrics.evolution_errors.increment(1);
+        }
+    }
+
+    pub(crate) fn attachment_transfer_timeout(&self, size_bytes: u64) -> Duration {
+        let mut timeout = crate::transfer::attachment_timeout(size_bytes);
+        if self.0.config.timeout < crate::transfer::TEXT_TIMEOUT {
+            timeout = timeout.min(self.0.config.timeout);
+        }
+        if let Some(override_timeout) = self.0.config.attachment_timeout {
+            timeout = timeout.min(override_timeout);
+        }
+        timeout
     }
 
     pub async fn create_instance(&self) -> Result<Value, EvolutionError> {
@@ -776,14 +843,18 @@ impl EvolutionClient {
             body["caption"] = Value::String(truncate_caption(caption));
         }
         let path = format!("/message/sendMedia/{}", self.0.config.instance);
+        let _permit =
+            crate::transfer::TransferPermit::acquire(&self.0.config.url_base, Some(size)).await;
+        let timeout = self.attachment_transfer_timeout(size);
         let response = self
-            .request(
+            .request_with_timeout(
                 reqwest::Method::POST,
                 &path,
                 Some(body),
                 RetryPolicy::Never,
                 DEFAULT_BODY_CAP,
                 Operation::SendAttachment,
+                Some(timeout),
             )
             .await?;
         Ok(sent_message_id(&response))
@@ -814,80 +885,27 @@ impl EvolutionClient {
         data: &Value,
         cap: u64,
     ) -> Result<DownloadedAttachment, EvolutionError> {
-        let id_in_key = data
-            .get("key")
-            .and_then(|key| key.get("id"))
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        if id_in_key != message_id {
-            return Err(EvolutionError::InvalidResponse(
-                "the requested id is not the one of the message sent in `data`".to_owned(),
-            ));
-        }
-        let path = format!("/chat/getBase64FromMediaMessage/{}", self.0.config.instance);
-        let response = match self
-            .request(
-                reqwest::Method::POST,
-                &path,
-                Some(json!({"message": data})),
-                RetryPolicy::MediaDownload,
-                attachment_body_cap(cap),
-                Operation::DownloadAttachment,
-            )
+        let downloaded = self
+            .download_message_file(message_id, data, None, cap)
             .await
-        {
-            Ok(response) => response,
-            Err(EvolutionError::Response { status, message })
-                if is_expired_attachment(status, &message) =>
-            {
-                return Err(EvolutionError::AttachmentExpired(message));
-            }
-            Err(error) => return Err(error),
-        };
-
-        let body = response.get("data").unwrap_or(&response);
-        let Some(encoded) = body.get("base64").and_then(Value::as_str) else {
-            return Err(EvolutionError::InvalidResponse(
-                "the response does not carry the media in `base64`".to_owned(),
-            ));
-        };
-        let without_spaces: String = encoded.chars().filter(|c| !c.is_whitespace()).collect();
-        let image_body = without_spaces
-            .split_once(',')
-            .filter(|(prefix, _)| prefix.starts_with("data:"))
-            .map(|(_, rest)| rest.to_owned())
-            .unwrap_or(without_spaces);
-        let trimmed = image_body.trim_end_matches('=');
-        let estimated = (trimmed.len() as u64).saturating_mul(3) / 4;
-        if estimated > cap {
-            return Err(EvolutionError::AttachmentTooLarge {
-                bytes: estimated,
-                cap,
-            });
-        }
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(image_body.as_bytes())
-            .map_err(|error| {
-                EvolutionError::InvalidResponse(format!("invalid media base64: {error}"))
+            .map_err(|error| match error {
+                crate::error::TransferError::Evolution(error) => error,
+                crate::error::TransferError::UnknownOutcome { .. } => {
+                    EvolutionError::Network("timed out".to_owned())
+                }
+                crate::error::TransferError::Io { reason, .. } => {
+                    EvolutionError::InvalidResponse(format!("temporary media file: {reason}"))
+                }
             })?;
-        if bytes.len() as u64 > cap {
-            return Err(EvolutionError::AttachmentTooLarge {
-                bytes: bytes.len() as u64,
-                cap,
-            });
-        }
-        Ok(DownloadedAttachment {
-            bytes,
-            mime: body
-                .get("mimetype")
-                .and_then(Value::as_str)
-                .unwrap_or("application/octet-stream")
-                .to_owned(),
-            name: body
-                .get("fileName")
-                .and_then(Value::as_str)
-                .map(str::to_owned),
-        })
+        let mime = downloaded.mime.clone();
+        let name = downloaded.name.clone();
+        let path = downloaded.into_path();
+        let bytes = tokio::fs::read(&path).await.map_err(|error| {
+            let _ = std::fs::remove_file(&path);
+            EvolutionError::InvalidResponse(format!("could not read the downloaded media: {error}"))
+        })?;
+        let _ = std::fs::remove_file(&path);
+        Ok(DownloadedAttachment { bytes, mime, name })
     }
 
     async fn request(
@@ -899,16 +917,30 @@ impl EvolutionClient {
         body_cap: u64,
         operation: Operation,
     ) -> Result<Value, EvolutionError> {
+        self.request_with_timeout(method, path, body, retry, body_cap, operation, None)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn request_with_timeout(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+        retry: RetryPolicy,
+        body_cap: u64,
+        operation: Operation,
+        timeout_override: Option<Duration>,
+    ) -> Result<Value, EvolutionError> {
         let url = format!("{}{}", self.0.config.url_base, path);
-        let timeout = match operation {
+        let timeout = timeout_override.unwrap_or_else(|| match operation {
             Operation::DownloadAttachment => self.0.config.download_timeout,
             _ => self.0.config.timeout,
-        };
+        });
         let deadline = (operation == Operation::DownloadAttachment)
             .then(|| tokio::time::Instant::now() + self.0.config.download_budget);
         let retries = match retry {
             RetryPolicy::Allowed => self.0.config.retries,
-            RetryPolicy::MediaDownload => MEDIA_DOWNLOAD_RETRIES,
             RetryPolicy::Never => 0,
         };
         let mut last: Option<EvolutionError> = None;
@@ -946,10 +978,7 @@ impl EvolutionClient {
             {
                 Ok(value) => return Ok(value),
                 Err(error) => {
-                    let repeat = match retry {
-                        RetryPolicy::MediaDownload => is_transient_download_error(&error),
-                        _ => error.is_transient(),
-                    };
+                    let repeat = error.is_transient();
                     last = Some(error);
                     if !repeat {
                         break;
@@ -991,23 +1020,7 @@ impl EvolutionClient {
         body_cap: u64,
         timeout: Duration,
     ) -> Result<Value, EvolutionError> {
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            "apikey",
-            HeaderValue::from_str(self.0.config.key.expose().trim()).map_err(|_| {
-                EvolutionError::InvalidConfiguration(
-                    "the Evolution key has a character that does not fit in an HTTP header"
-                        .to_owned(),
-                )
-            })?,
-        );
-        if let Some(origin) = self.0.config.origin.as_deref()
-            && let Ok(value) = HeaderValue::from_str(origin)
-        {
-            headers.insert("Origin", value);
-        }
-        headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-
+        let headers = self.base_headers(HeaderValue::from_static("application/json"))?;
         let mut builder = self
             .0
             .http
@@ -1172,7 +1185,7 @@ fn is_reason_phrase(text: &str, statuses: &[u16]) -> bool {
     .contains(&lowered.as_str())
 }
 
-fn provider_message(body: &Value, http_status: u16, key: &str) -> String {
+pub(crate) fn provider_message(body: &Value, http_status: u16, key: &str) -> String {
     let top = message_field(body);
     let nested = body.get("response").and_then(message_field);
     let mut statuses = vec![http_status];
@@ -1351,7 +1364,7 @@ fn owner_phone_in(body: &Value, instance: &str) -> Option<String> {
     None
 }
 
-fn is_expired_attachment(status: u16, message: &str) -> bool {
+pub(crate) fn is_expired_attachment(status: u16, message: &str) -> bool {
     if status != 400 && status != 404 {
         return false;
     }
@@ -1363,7 +1376,7 @@ fn is_expired_attachment(status: u16, message: &str) -> bool {
         || lowercase.contains("expired")
 }
 
-fn is_transient_download_error(error: &EvolutionError) -> bool {
+pub(crate) fn is_transient_download_error(error: &EvolutionError) -> bool {
     match error {
         EvolutionError::Response { status, message } if *status == 408 => true,
         EvolutionError::Response {
@@ -1402,7 +1415,7 @@ fn is_media_download_failure(message: &str) -> bool {
     HINTS.iter().any(|hint| lowercase.contains(hint))
 }
 
-fn retry_delay(base: Duration, attempt_number: u32) -> Duration {
+pub(crate) fn retry_delay(base: Duration, attempt_number: u32) -> Duration {
     let exponent = attempt_number.saturating_sub(1).min(16);
     base.saturating_mul(1u32 << exponent)
 }
@@ -1441,7 +1454,7 @@ fn extract_pairing(body: &Value) -> Pairing {
     }
 }
 
-fn sent_message_id(body: &Value) -> Option<String> {
+pub(crate) fn sent_message_id(body: &Value) -> Option<String> {
     [
         body.get("key").and_then(|key| key.get("id")),
         body.get("message")
@@ -1468,7 +1481,7 @@ fn integer_value(value: Option<&Value>) -> Option<i64> {
     })
 }
 
-fn normalized_mime(mime: &str) -> &str {
+pub(crate) fn normalized_mime(mime: &str) -> &str {
     let trimmed = mime.trim();
     if trimmed.is_empty() {
         "application/octet-stream"
@@ -1477,7 +1490,7 @@ fn normalized_mime(mime: &str) -> &str {
     }
 }
 
-fn normalized_name(name: &str, mime: &str) -> String {
+pub(crate) fn normalized_name(name: &str, mime: &str) -> String {
     let trimmed = name.trim();
     if !trimmed.is_empty() {
         return trimmed.to_owned();

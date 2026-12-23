@@ -1,0 +1,338 @@
+{
+  "image_plain": {
+    "event": "messages.upsert",
+    "instance": "fixture-instance",
+    "data": {
+      "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-IMG-1"},
+      "pushName": "Fixture Customer",
+      "message": {"imageMessage": {"mimetype": "image/jpeg", "fileLength": "204800", "width": 800, "height": 600}},
+      "messageType": "imageMessage",
+      "messageTimestamp": "1795177000",
+      "source": "android"
+    },
+    "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+    "date_time": "2026-12-23T12:00:00.000Z",
+    "server_url": "http://evolution.fixture.invalid:8080",
+    "apikey": "fixture-key-redacted"
+  },
+  "image_with_caption": {
+    "event": "messages.upsert",
+    "instance": "fixture-instance",
+    "data": {
+      "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-IMG-2"},
+      "pushName": "Fixture Customer",
+      "message": {"imageMessage": {"mimetype": "image/png", "caption": "The product label", "fileName": "label.png", "fileLength": 512000}},
+      "messageType": "imageMessage",
+      "messageTimestamp": "1795177001",
+      "source": "android"
+    },
+    "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+    "date_time": "2026-12-23T12:00:01.000Z",
+    "server_url": "http://evolution.fixture.invalid:8080",
+    "apikey": "fixture-key-redacted"
+  },
+  "audio_plain": {
+    "event": "messages.upsert",
+    "instance": "fixture-instance",
+    "data": {
+      "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-AUD-1"},
+      "pushName": "Fixture Customer",
+      "message": {"audioMessage": {"mimetype": "audio/ogg; codecs=opus", "fileLength": "48213", "seconds": 42, "ptt": false}},
+      "messageType": "audioMessage",
+      "messageTimestamp": "1795177002",
+      "source": "android"
+    },
+    "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+    "date_time": "2026-12-23T12:00:02.000Z",
+    "server_url": "http://evolution.fixture.invalid:8080",
+    "apikey": "fixture-key-redacted"
+  },
+  "voice_note": {
+    "event": "messages.upsert",
+    "instance": "fixture-instance",
+    "data": {
+      "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-PTT-1"},
+      "pushName": "Fixture Customer",
+      "message": {"audioMessage": {"mimetype": "audio/ogg; codecs=opus", "fileLength": "19340", "seconds": "17", "ptt": true}},
+      "messageType": "audioMessage",
+      "messageTimestamp": "1795177003",
+      "source": "android"
+    },
+    "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+    "date_time": "2026-12-23T12:00:03.000Z",
+    "server_url": "http://evolution.fixture.invalid:8080",
+    "apikey": "fixture-key-redacted"
+  },
+  "video_with_caption": {
+    "event": "messages.upsert",
+    "instance": "fixture-instance",
+    "data": {
+      "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-VID-1"},
+      "pushName": "Fixture Customer",
+      "message": {"videoMessage": {"mimetype": "video/mp4", "caption": "Look at the yard", "fileName": "yard.mp4", "fileLength": "7864320", "seconds": 31}},
+      "messageType": "videoMessage",
+      "messageTimestamp": "1795177004",
+      "source": "android"
+    },
+    "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+    "date_time": "2026-12-23T12:00:04.000Z",
+    "server_url": "http://evolution.fixture.invalid:8080",
+    "apikey": "fixture-key-redacted"
+  },
+  "video_plain": {
+    "event": "messages.upsert",
+    "instance": "fixture-instance",
+    "data": {
+      "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-VID-2"},
+      "pushName": "Fixture Customer",
+      "message": {"videoMessage": {"mimetype": "video/mp4", "fileLength": "1048576", "seconds": 8}},
+      "messageType": "videoMessage",
+      "messageTimestamp": "1795177005",
+      "source": "android"
+    },
+    "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+    "date_time": "2026-12-23T12:00:05.000Z",
+    "server_url": "http://evolution.fixture.invalid:8080",
+    "apikey": "fixture-key-redacted"
+  },
+  "round_video": {
+    "event": "messages.upsert",
+    "instance": "fixture-instance",
+    "data": {
+      "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-PTV-1"},
+      "pushName": "Fixture Customer",
+      "message": {"ptvMessage": {"mimetype": "video/mp4", "fileLength": "524288", "seconds": 6}},
+      "messageType": "ptvMessage",
+      "messageTimestamp": "1795177006",
+      "source": "android"
+    },
+    "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+    "date_time": "2026-12-23T12:00:06.000Z",
+    "server_url": "http://evolution.fixture.invalid:8080",
+    "apikey": "fixture-key-redacted"
+  },
+  "sticker": {
+    "event": "messages.upsert",
+    "instance": "fixture-instance",
+    "data": {
+      "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-STK-1"},
+      "pushName": "Fixture Customer",
+      "message": {"stickerMessage": {"mimetype": "image/webp", "fileLength": "24576", "isAnimated": false}},
+      "messageType": "stickerMessage",
+      "messageTimestamp": "1795177007",
+      "source": "android"
+    },
+    "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+    "date_time": "2026-12-23T12:00:07.000Z",
+    "server_url": "http://evolution.fixture.invalid:8080",
+    "apikey": "fixture-key-redacted"
+  },
+  "document_pdf_caption": {
+    "event": "messages.upsert",
+    "instance": "fixture-instance",
+    "data": {
+      "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-DOC-1"},
+      "pushName": "Fixture Customer",
+      "message": {"documentMessage": {"mimetype": "application/pdf", "fileName": "quote.pdf", "caption": "The signed quote", "fileLength": "524288"}},
+      "messageType": "documentMessage",
+      "messageTimestamp": "1795177008",
+      "source": "android"
+    },
+    "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+    "date_time": "2026-12-23T12:00:08.000Z",
+    "server_url": "http://evolution.fixture.invalid:8080",
+    "apikey": "fixture-key-redacted"
+  },
+  "document_zip_plain": {
+    "event": "messages.upsert",
+    "instance": "fixture-instance",
+    "data": {
+      "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-DOC-2"},
+      "pushName": "Fixture Customer",
+      "message": {"documentMessage": {"mimetype": "application/zip", "fileName": "package.zip", "fileLength": "1048576"}},
+      "messageType": "documentMessage",
+      "messageTimestamp": "1795177009",
+      "source": "android"
+    },
+    "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+    "date_time": "2026-12-23T12:00:09.000Z",
+    "server_url": "http://evolution.fixture.invalid:8080",
+    "apikey": "fixture-key-redacted"
+  },
+  "document_wrapped": {
+    "event": "messages.upsert",
+    "instance": "fixture-instance",
+    "data": {
+      "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-DOC-3"},
+      "pushName": "Fixture Customer",
+      "message": {"documentWithCaptionMessage": {"message": {"documentMessage": {"mimetype": "text/csv", "fileName": "prices.csv", "caption": "December prices", "fileLength": "2048"}}}},
+      "messageType": "documentWithCaptionMessage",
+      "messageTimestamp": "1795177010",
+      "source": "android"
+    },
+    "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+    "date_time": "2026-12-23T12:00:10.000Z",
+    "server_url": "http://evolution.fixture.invalid:8080",
+    "apikey": "fixture-key-redacted"
+  },
+  "forwarded_audio": {
+    "event": "messages.upsert",
+    "instance": "fixture-instance",
+    "data": {
+      "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-FWD-1"},
+      "pushName": "Fixture Customer",
+      "message": {"audioMessage": {"mimetype": "audio/ogg; codecs=opus", "fileLength": "32000", "seconds": 9, "ptt": true, "contextInfo": {"isForwarded": true, "forwardingScore": 2}}},
+      "messageType": "audioMessage",
+      "messageTimestamp": "1795177011",
+      "source": "android"
+    },
+    "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+    "date_time": "2026-12-23T12:00:11.000Z",
+    "server_url": "http://evolution.fixture.invalid:8080",
+    "apikey": "fixture-key-redacted"
+  },
+  "forwarded_image": {
+    "event": "messages.upsert",
+    "instance": "fixture-instance",
+    "data": {
+      "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-FWD-2"},
+      "pushName": "Fixture Customer",
+      "message": {"imageMessage": {"mimetype": "image/jpeg", "fileLength": "40960", "contextInfo": {"isForwarded": false, "forwardingScore": 1}}},
+      "messageType": "imageMessage",
+      "messageTimestamp": "1795177012",
+      "source": "android"
+    },
+    "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+    "date_time": "2026-12-23T12:00:12.000Z",
+    "server_url": "http://evolution.fixture.invalid:8080",
+    "apikey": "fixture-key-redacted"
+  },
+  "view_once_image": {
+    "event": "messages.upsert",
+    "instance": "fixture-instance",
+    "data": {
+      "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-VO-1"},
+      "pushName": "Fixture Customer",
+      "message": {"viewOnceMessage": {"message": {"imageMessage": {"mimetype": "image/jpeg", "fileLength": "65000", "viewOnce": true}}}},
+      "messageType": "viewOnceMessage",
+      "messageTimestamp": "1795177013",
+      "source": "android"
+    },
+    "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+    "date_time": "2026-12-23T12:00:13.000Z",
+    "server_url": "http://evolution.fixture.invalid:8080",
+    "apikey": "fixture-key-redacted"
+  },
+  "view_once_video": {
+    "event": "messages.upsert",
+    "instance": "fixture-instance",
+    "data": {
+      "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-VO-2"},
+      "pushName": "Fixture Customer",
+      "message": {"viewOnceMessageV2": {"message": {"videoMessage": {"mimetype": "video/mp4", "fileLength": "150000", "seconds": 4, "viewOnce": true}}}},
+      "messageType": "viewOnceMessageV2",
+      "messageTimestamp": "1795177014",
+      "source": "android"
+    },
+    "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+    "date_time": "2026-12-23T12:00:14.000Z",
+    "server_url": "http://evolution.fixture.invalid:8080",
+    "apikey": "fixture-key-redacted"
+  },
+  "device_image": {
+    "event": "messages.upsert",
+    "instance": "fixture-instance",
+    "data": {
+      "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": true, "id": "FIXTURE-DEV-1"},
+      "pushName": "Fixture Owner",
+      "message": {"imageMessage": {"mimetype": "image/jpeg", "fileLength": "70000"}},
+      "messageType": "imageMessage",
+      "messageTimestamp": "1795177015",
+      "source": "ios"
+    },
+    "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+    "date_time": "2026-12-23T12:00:15.000Z",
+    "server_url": "http://evolution.fixture.invalid:8080",
+    "apikey": "fixture-key-redacted"
+  },
+  "device_voice": {
+    "event": "messages.upsert",
+    "instance": "fixture-instance",
+    "data": {
+      "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": true, "id": "FIXTURE-DEV-2"},
+      "pushName": "Fixture Owner",
+      "message": {"audioMessage": {"mimetype": "audio/ogg; codecs=opus", "fileLength": "18000", "seconds": 12, "ptt": true}},
+      "messageType": "audioMessage",
+      "messageTimestamp": "1795177016",
+      "source": "ios"
+    },
+    "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+    "date_time": "2026-12-23T12:00:16.000Z",
+    "server_url": "http://evolution.fixture.invalid:8080",
+    "apikey": "fixture-key-redacted"
+  },
+  "device_document": {
+    "event": "messages.upsert",
+    "instance": "fixture-instance",
+    "data": {
+      "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": true, "id": "FIXTURE-DEV-3"},
+      "pushName": "Fixture Owner",
+      "message": {"documentMessage": {"mimetype": "application/pdf", "fileName": "device.pdf", "fileLength": "90000"}},
+      "messageType": "documentMessage",
+      "messageTimestamp": "1795177017",
+      "source": "ios"
+    },
+    "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+    "date_time": "2026-12-23T12:00:17.000Z",
+    "server_url": "http://evolution.fixture.invalid:8080",
+    "apikey": "fixture-key-redacted"
+  },
+  "contact_text": {
+    "event": "messages.upsert",
+    "instance": "fixture-instance",
+    "data": {
+      "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-CNT-1"},
+      "pushName": "Fixture Customer",
+      "message": {"contactMessage": {"displayName": "Fixture Contact"}},
+      "messageType": "contactMessage",
+      "messageTimestamp": "1795177018",
+      "source": "android"
+    },
+    "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+    "date_time": "2026-12-23T12:00:18.000Z",
+    "server_url": "http://evolution.fixture.invalid:8080",
+    "apikey": "fixture-key-redacted"
+  },
+  "location_text": {
+    "event": "messages.upsert",
+    "instance": "fixture-instance",
+    "data": {
+      "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-LOC-1"},
+      "pushName": "Fixture Customer",
+      "message": {"locationMessage": {"degreesLatitude": -22.9, "degreesLongitude": -43.2}},
+      "messageType": "locationMessage",
+      "messageTimestamp": "1795177019",
+      "source": "android"
+    },
+    "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+    "date_time": "2026-12-23T12:00:19.000Z",
+    "server_url": "http://evolution.fixture.invalid:8080",
+    "apikey": "fixture-key-redacted"
+  },
+  "poll_text": {
+    "event": "messages.upsert",
+    "instance": "fixture-instance",
+    "data": {
+      "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-POLL-1"},
+      "pushName": "Fixture Customer",
+      "message": {"pollCreationMessageV3": {"name": "Which day works?"}},
+      "messageType": "pollCreationMessageV3",
+      "messageTimestamp": "1795177020",
+      "source": "android"
+    },
+    "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+    "date_time": "2026-12-23T12:00:20.000Z",
+    "server_url": "http://evolution.fixture.invalid:8080",
+    "apikey": "fixture-key-redacted"
+  }
+}
