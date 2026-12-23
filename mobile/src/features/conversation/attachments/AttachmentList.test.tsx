@@ -3,8 +3,8 @@ jest.mock("@console/platform", () =>
 );
 
 import "../../../ui/testMocks";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { Platform } from "react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { Dimensions, Platform } from "react-native";
 import type { ConversationAttachment } from "@console/api/conversation";
 import { setToken } from "@console/api/client";
 import { configurePlatform } from "@console/platform";
@@ -12,7 +12,7 @@ import { I18nProvider, setLocale } from "../../../i18n";
 import { controlBackground, darkTokens, ThemeProvider } from "../../../theme";
 import { AppText } from "../../../ui";
 import { flattenedStyle, positiveBorderWidths } from "../../../ui/testStyles";
-import { AttachmentList, type AttachmentListProps } from "./AttachmentList";
+import { AttachmentList, STICKER_MAX_SIZE, type AttachmentListProps } from "./AttachmentList";
 import { clearImageSizeCache, IMAGE_GAP, IMAGE_MARGIN, IMAGE_RADIUS } from "./imageLayout";
 
 const originalOS = Platform.OS;
@@ -302,6 +302,202 @@ describe("AttachmentList", () => {
             expect(flattenedStyle(failedCard.props.style).backgroundColor).toBe(
                 darkTokens.popDangerSoft,
             );
+        }
+    });
+
+    it("renders ready audio cards with the player and transcript state", async () => {
+        await renderList(
+            [
+                attachment({
+                    id: "att_audio",
+                    name: "voice.ogg",
+                    mime: "audio/ogg",
+                    sizeBytes: 4096,
+                    kind: "audio",
+                    mediaState: "ready",
+                    voice: true,
+                    durationMs: 42_000,
+                    transcriptionStatus: "pending",
+                }),
+            ],
+            { innerWidth: 300 },
+        );
+        expect(screen.getByTestId("attachment-audio-att_audio")).toBeTruthy();
+        expect(screen.queryByTestId("attachment-file-att_audio")).toBeNull();
+        const section = screen.getByTestId("attachment-audio-section-att_audio");
+        expect(flattenedStyle(section.props.style).width).toBe(276);
+        expect(screen.getByTestId("audio-state-att_audio").props.children).toBe("Ready");
+        expect(screen.getByTestId("audio-time-att_audio").props.children).toBe("0:00 of 0:42");
+        expect(screen.getByTestId("audio-transcript-status-att_audio").props.children).toBe(
+            "Transcribing…",
+        );
+        for (const id of [
+            "attachment-audio-att_audio",
+            "audio-toggle-att_audio",
+            "audio-progress-att_audio",
+            "audio-progress-fill-att_audio",
+        ]) {
+            expect(positiveBorderWidths(screen.getByTestId(id).props.style)).toEqual([]);
+        }
+    });
+
+    it("renders pending, failed and dangerous cards instead of file rows", async () => {
+        await renderList([
+            attachment({
+                id: "att_pending",
+                name: "report.pdf",
+                mime: "application/pdf",
+                kind: "document",
+                mediaState: "pending",
+            }),
+            attachment({
+                id: "att_failed",
+                name: "expired.ogg",
+                mime: "audio/ogg",
+                kind: "audio",
+                mediaState: "failed",
+                mediaReason: "expired",
+            }),
+            attachment({
+                id: "att_danger",
+                name: "script.exe",
+                mime: "application/octet-stream",
+                kind: "document",
+                mediaState: "ready",
+                dangerous: true,
+            }),
+        ]);
+
+        const pending = screen.getByTestId("attachment-pending-att_pending");
+        expect(positiveBorderWidths(pending.props.style)).toEqual([]);
+        expect(screen.getByText("Downloading file…")).toBeTruthy();
+        expect(screen.queryByTestId("attachment-file-att_pending")).toBeNull();
+
+        const failed = screen.getByTestId("attachment-failed-att_failed");
+        expect(failed.props.role).toBe("alert");
+        expect(positiveBorderWidths(failed.props.style)).toEqual([]);
+        expect(screen.getByText("Could not download the file")).toBeTruthy();
+        expect(screen.getByText(/The file expired on WhatsApp/)).toBeTruthy();
+        expect(screen.queryByTestId("attachment-file-att_failed")).toBeNull();
+        expect(screen.queryByTestId("attachment-audio-att_failed")).toBeNull();
+
+        const dangerous = screen.getByTestId("attachment-dangerous-att_danger");
+        expect(positiveBorderWidths(dangerous.props.style)).toEqual([]);
+        expect(screen.getByText("This file type can be dangerous")).toBeTruthy();
+        expect(screen.queryByTestId("attachment-file-att_danger")).toBeNull();
+        await fireEvent.press(screen.getByTestId("attachment-download-att_danger"));
+        await waitFor(() => expect(mockDownload).toHaveBeenCalledWith(
+            "/admin/v1/orgs/org_1/conversations/conv_1/attachments/att_danger",
+            "script.exe",
+        ));
+    });
+
+    it("never renders dangerous or pending images as images", async () => {
+        await renderList([
+            attachment({
+                id: "att_danger_img",
+                name: "bad.png",
+                mime: "image/png",
+                kind: "image",
+                mediaState: "ready",
+                dangerous: true,
+            }),
+            attachment({
+                id: "att_pending_img",
+                name: "waiting.png",
+                mime: "image/png",
+                kind: "image",
+                mediaState: "pending",
+            }),
+        ]);
+        expect(screen.queryByTestId("attachment-image-card-att_danger_img")).toBeNull();
+        expect(screen.getByTestId("attachment-dangerous-att_danger_img")).toBeTruthy();
+        expect(screen.queryByTestId("attachment-image-card-att_pending_img")).toBeNull();
+        expect(screen.getByTestId("attachment-pending-att_pending_img")).toBeTruthy();
+    });
+
+    it("renders a sticker as a small image capped at 120 dp", async () => {
+        await renderList([
+            attachment({
+                id: "att_sticker",
+                name: "sticker.webp",
+                mime: "image/webp",
+                kind: "sticker",
+                mediaState: "ready",
+            }),
+        ]);
+        await loadImage("att_sticker", 400, 300);
+        const card = screen.getByTestId("attachment-image-card-att_sticker");
+        expect(flattenedStyle(card.props.style).width).toBe(STICKER_MAX_SIZE);
+        expect(
+            flattenedStyle(screen.getByTestId("attachment-image-button-att_sticker").props.style),
+        ).toMatchObject({ width: 120, height: 90 });
+        expect(
+            flattenedStyle(screen.getByTestId("attachment-image-att_sticker").props.style),
+        ).toMatchObject({ width: 120, height: 90 });
+        expect(positiveBorderWidths(card.props.style)).toEqual([]);
+    });
+
+    it("keeps legacy attachments without new fields as file rows", async () => {
+        await renderList([
+            attachment({
+                id: "att_legacy_audio",
+                name: "old-note.ogg",
+                mime: "audio/ogg",
+            }),
+            attachment({
+                id: "att_legacy_file",
+                name: "old.pdf",
+                mime: "application/pdf",
+            }),
+        ]);
+        expect(screen.getByTestId("attachment-file-att_legacy_audio")).toBeTruthy();
+        expect(screen.getByTestId("attachment-file-att_legacy_file")).toBeTruthy();
+        expect(screen.queryByTestId("attachment-audio-att_legacy_audio")).toBeNull();
+        expect(screen.queryByTestId("attachment-audio-att_legacy_file")).toBeNull();
+    });
+
+    it("sizes audio cards inside mixed bubbles and keeps them within 320 dp at 320 dp screens with large fonts", async () => {
+        const originalWindow = { ...Dimensions.get("window") };
+        const originalScreen = { ...Dimensions.get("screen") };
+        Dimensions.set({
+            window: { ...originalWindow, width: 320, height: 640, scale: 2, fontScale: 1.6 },
+            screen: { ...originalScreen, width: 320, height: 640, scale: 2, fontScale: 1.6 },
+        });
+        const view = await renderList(
+            [
+                attachment({ id: "att_mix_img", name: "photo.png", mime: "image/png" }),
+                    attachment({
+                        id: "att_mix_audio",
+                        name: "note.ogg",
+                        mime: "audio/ogg",
+                        kind: "audio",
+                        mediaState: "ready",
+                        durationMs: 90_000,
+                    }),
+                ],
+                { innerWidth: 242 },
+            );
+        try {
+            await loadImage("att_mix_img", 400, 300);
+            const audioSection = screen.getByTestId("attachment-audio-section-att_mix_audio");
+            expect(flattenedStyle(audioSection.props.style).width).toBe(234);
+            expect(
+                flattenedStyle(screen.getByTestId("attachment-audio-att_mix_audio").props.style)
+                    .width,
+            ).toBeLessThanOrEqual(320);
+            const toggle = screen.getByTestId("audio-toggle-att_mix_audio");
+            expect(flattenedStyle(toggle.props.style)).toMatchObject({
+                width: 44,
+                height: 44,
+            });
+            expect(positiveBorderWidths(toggle.props.style)).toEqual([]);
+            expect(positiveBorderWidths(audioSection.props.style)).toEqual([]);
+        } finally {
+            await view.unmount();
+            await act(async () => {
+                Dimensions.set({ window: originalWindow, screen: originalScreen });
+            });
         }
     });
 });

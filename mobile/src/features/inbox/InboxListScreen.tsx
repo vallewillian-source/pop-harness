@@ -6,6 +6,7 @@ import {
     ORG_EVENT_ASSIGNMENT_CHANGED,
     ORG_EVENT_CONVERSATION_UPDATED,
     ORG_EVENT_MESSAGE_CREATED,
+    ORG_EVENT_MESSAGE_UPDATED,
     ORG_EVENT_READ_UPDATED,
     parseAgentAvatarEvent,
     parseAvatarEvent,
@@ -218,6 +219,7 @@ export function InboxListScreen({ orgId }: InboxListScreenProps) {
         const relevant = fresh.some(
             (event: OrgEvent) =>
                 event.kind === ORG_EVENT_MESSAGE_CREATED ||
+                event.kind === ORG_EVENT_MESSAGE_UPDATED ||
                 event.kind === ORG_EVENT_READ_UPDATED ||
                 event.kind === ORG_EVENT_ASSIGNMENT_CHANGED ||
                 event.kind === ORG_EVENT_CONVERSATION_UPDATED,

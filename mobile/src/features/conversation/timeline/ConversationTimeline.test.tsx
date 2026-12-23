@@ -2,6 +2,26 @@ jest.mock("@console/platform", () =>
     jest.requireActual("../../../platform/testPlatform").createMockPlatformModule(),
 );
 
+jest.mock("../attachments/audioPlayer", () => {
+    const React = jest.requireActual<typeof import("react")>("react");
+    return {
+        useAudioEngine: () => {
+            const [status, setStatus] = React.useState<"ready" | "playing" | "paused">("ready");
+            return {
+                status,
+                positionMs: status === "ready" ? 0 : 12_000,
+                durationMs: 42_000,
+                play: () => setStatus("playing"),
+                pause: () => setStatus("paused"),
+                toggle: () =>
+                    setStatus((current) => (current === "playing" ? "paused" : "playing")),
+                retry: () => undefined,
+                seek: () => undefined,
+            };
+        },
+    };
+});
+
 import "../../../markdown/testEsm";
 import "../../../ui/testMocks";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
@@ -554,5 +574,65 @@ describe("assistant avatars in the timeline", () => {
         });
         expect(fetchStub.calls).toHaveLength(2);
         expect(fetchStub.calls[1]).toContain("v=ver_2");
+    });
+    it("updates a message in place on message.updated without stopping audio or changing rows", async () => {
+        const pending = message({
+            id: "msg_audio",
+            text: null,
+            attachments: [
+                {
+                    id: "att_audio",
+                    name: "voice.ogg",
+                    mime: "audio/ogg",
+                    size_bytes: 1200,
+                    url: null,
+                    kind: "audio",
+                    media_state: "ready",
+                    voice: true,
+                    duration_ms: 42_000,
+                    transcription_status: "pending",
+                },
+            ],
+        });
+        const view = await renderTimeline({ messages: [pending] });
+        await fireEvent.press(screen.getByTestId("audio-toggle-att_audio"));
+        expect(screen.getByTestId("audio-state-att_audio").props.children).toBe("Playing");
+        expect(screen.getByTestId("audio-toggle-att_audio").props.accessibilityLabel).toBe("Pause");
+        const keysBefore = screen
+            .getByTestId("conversation-timeline")
+            .props.data.map((row: { key: string }) => row.key);
+        expect(screen.getByTestId("conversation-timeline").props.inverted).toBe(true);
+
+        const updated = message({
+            id: "msg_audio",
+            text: null,
+            attachments: [
+                {
+                    id: "att_audio",
+                    name: "voice.ogg",
+                    mime: "audio/ogg",
+                    size_bytes: 1200,
+                    url: null,
+                    kind: "audio",
+                    media_state: "ready",
+                    voice: true,
+                    duration_ms: 42_000,
+                    transcription_status: "ok",
+                    transcription_text: "Hi, how are you?",
+                },
+            ],
+        });
+        await view.rerender(timelineElement({ messages: [updated] }));
+        expect(screen.getByTestId("audio-state-att_audio").props.children).toBe("Playing");
+        expect(screen.getByTestId("audio-toggle-att_audio").props.accessibilityLabel).toBe("Pause");
+        expect(screen.getByTestId("audio-transcript-text-att_audio").props.children).toBe(
+            "Hi, how are you?",
+        );
+        expect(
+            screen
+                .getByTestId("conversation-timeline")
+                .props.data.map((row: { key: string }) => row.key),
+        ).toEqual(keysBefore);
+        expect(screen.getByTestId("conversation-timeline").props.inverted).toBe(true);
     });
 });

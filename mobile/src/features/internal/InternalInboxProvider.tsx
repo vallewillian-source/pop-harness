@@ -12,6 +12,7 @@ import { useRouter } from "expo-router";
 import {
     ORG_EVENT_CONVERSATION_UPDATED,
     ORG_EVENT_MESSAGE_CREATED,
+    ORG_EVENT_MESSAGE_UPDATED,
     ORG_EVENT_READ_UPDATED,
     type OrgEvent,
 } from "@console/api/events";
@@ -30,6 +31,8 @@ import {
     type InternalMessage,
 } from "@console/api/internalChat";
 import { listStructure } from "@console/api/structure";
+import type { InboxLastMessageMedia } from "@console/api/inbox";
+import { messagePreviewText } from "@console/media/mediaText";
 import { useInternalReadMarker } from "@console/components/inbox/useReadMarker";
 import {
     actorIdForUserId,
@@ -58,6 +61,32 @@ import { useSession } from "../../session";
 import { useOrgEventsContext, type OrgEventsContextValue } from "../../shell";
 
 const MANAGER_ROLES = new Set(["manager", "admin", "owner"]);
+
+function internalMessageMedia(
+    message: InternalMessage,
+): InboxLastMessageMedia | null {
+    const attachment = message.attachments?.[0];
+    if (attachment === undefined) return null;
+    const kind = attachment.kind ?? null;
+    if (kind === null) return null;
+    return {
+        kind,
+        duration_ms: attachment.duration_ms ?? null,
+        name: attachment.name ?? null,
+        transcription: attachment.transcription_text ?? null,
+    };
+}
+
+function isInternalMessageUpdated(
+    event: OrgEvent,
+    selectedId: string | null,
+    conversations: readonly InternalConversation[],
+): boolean {
+    if (event.kind !== ORG_EVENT_MESSAGE_UPDATED) return false;
+    const id = event.conversationId;
+    if (id === null) return false;
+    return id === selectedId || conversations.some((conversation) => conversation.id === id);
+}
 
 export const INTERNAL_LIST_REFRESH_MS = 500;
 
@@ -180,7 +209,7 @@ export function InternalInboxProvider({
     children,
 }: InternalInboxProviderProps) {
     const router = useRouter();
-    const { translate: t } = useI18n();
+    const { translate: t, locale } = useI18n();
     const { session, canWrite } = useSession();
     const orgEvents = useOrgEventsContext();
     const selectedId = conversationId === null || conversationId === "" ? null : conversationId;
@@ -276,10 +305,26 @@ export function InternalInboxProvider({
         [messageNames, sessionNames, memberNames, conversationNames],
     );
 
-    const listPreviews = useMemo(
-        () => previewsFromConversations(conversations),
-        [conversations],
-    );
+    const listPreviews = useMemo(() => {
+        const base = previewsFromConversations(conversations);
+        const next: Record<string, InternalPreview> = {};
+        for (const conversation of conversations) {
+            const entry = base[conversation.id];
+            if (entry === undefined) continue;
+            const last = conversation.last_message;
+            next[conversation.id] = {
+                ...entry,
+                text:
+                    last === null || last === undefined
+                        ? entry.text
+                        : messagePreviewText(
+                              { text: last.text, media: last.media ?? null },
+                              locale,
+                          ),
+            };
+        }
+        return next;
+    }, [conversations, locale]);
     const previews = useMemo(
         () => mergePreviews(listPreviews, threadPreviews),
         [listPreviews, threadPreviews],
@@ -415,8 +460,21 @@ export function InternalInboxProvider({
                 setMessagesLoaded(true);
                 setMessageNames((previous) => namesFromMessages(previous, page.items));
                 const preview = previewFromMessages(page.items);
-                if (preview !== null) {
-                    setThreadPreviews((previous) => ({ ...previous, [id]: preview }));
+                const last = page.items[page.items.length - 1];
+                if (preview !== null && last !== undefined) {
+                    setThreadPreviews((previous) => ({
+                        ...previous,
+                        [id]: {
+                            ...preview,
+                            text: messagePreviewText(
+                                {
+                                    text: last.text,
+                                    media: internalMessageMedia(last),
+                                },
+                                locale,
+                            ),
+                        },
+                    }));
                 }
                 setPending((previous) => withoutKey(previous, id));
                 setMessagesFailed(false);
@@ -431,7 +489,7 @@ export function InternalInboxProvider({
                 if (!silent && selectedIdRef.current === id) setMessagesLoading(false);
             }
         },
-        [orgId],
+        [orgId, locale],
     );
 
     useEffect(() => {
@@ -494,6 +552,15 @@ export function InternalInboxProvider({
             return;
         }
 
+        if (event.kind === ORG_EVENT_MESSAGE_UPDATED) {
+            if (selectedIdRef.current === id) {
+                void loadMessages(id, true);
+            } else {
+                scheduleListRefresh();
+            }
+            return;
+        }
+
         if (event.kind === ORG_EVENT_MESSAGE_CREATED) {
             learnAuthorName(event);
             setUnread((previous) =>
@@ -538,7 +605,16 @@ export function InternalInboxProvider({
         let maxId = processedEventRef.current;
         for (const event of fresh) {
             if (event.id > maxId) maxId = event.id;
-            if (isInternalEvent(event)) applyEventRef.current(event);
+            if (
+                isInternalEvent(event) ||
+                isInternalMessageUpdated(
+                    event,
+                    selectedIdRef.current,
+                    conversationsRef.current,
+                )
+            ) {
+                applyEventRef.current(event);
+            }
         }
         processedEventRef.current = maxId;
     }, [orgEvents.events, baselineReady]);

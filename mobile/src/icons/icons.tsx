@@ -70,6 +70,7 @@ const glyphs = {
     IconAlertTriangle: [{ type: "path", d: "M10.3 3.9 2.6 17.2A2 2 0 0 0 4.3 20.2h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" }, { type: "path", d: "M12 9v4M12 17h.01" }],
     IconArrowLeft: [{ type: "path", d: "M19 12H5m0 0 6-6m-6 6 6 6" }],
     IconArrowRight: [{ type: "path", d: "M5 12h14m0 0-6-6m6 6-6 6" }],
+    IconAudio: [{ type: "path", d: "M4 10v4M8 6.5v11M12 4v16M16 6.5v11M20 10v4" }],
     IconBarChart: [{ type: "path", d: "M4 20V10M10 20V4M16 20v-7M22 20H2" }],
     IconBell: [{ type: "path", d: "M18 8a6 6 0 1 0-12 0c0 4-2 5-2 5h16s-2-1-2-5Z" }, { type: "path", d: "M13.7 19a2 2 0 0 1-3.4 0" }],
     IconBot: [{ type: "rect", x: 4, y: 8, width: 16, height: 12, rx: 3 }, { type: "path", d: "M12 4v4M9 14h.01M15 14h.01" }],
@@ -104,6 +105,7 @@ const glyphs = {
     IconMail: [{ type: "rect", x: 3, y: 5, width: 18, height: 14, rx: 2.5 }, { type: "path", d: "m4 7.5 8 5.5 8-5.5" }],
     IconMapPin: [{ type: "path", d: "M12 21s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11Z" }, { type: "circle", cx: 12, cy: 10, r: 2.5 }],
     IconMessage: [{ type: "path", d: "M20 12.5c0 3.9-3.6 7-8 7a9 9 0 0 1-2.6-.4L5 20.5l1.3-3.4A6.6 6.6 0 0 1 4 12.5c0-3.9 3.6-7 8-7s8 3.1 8 7Z" }],
+    IconMic: [{ type: "path", d: "M12 3.5a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0v-5a3 3 0 0 0-3-3Z" }, { type: "path", d: "M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7" }],
     IconMinus: [{ type: "path", d: "M5 12h14" }],
     IconMoreHorizontal: [{ type: "path", d: "M6 12h.01M12 12h.01M18 12h.01" }],
     IconPause: [{ type: "path", d: "M9 5v14M15 5v14" }],
@@ -132,6 +134,7 @@ export const IconAlertCircle = createIcon(glyphs.IconAlertCircle);
 export const IconAlertTriangle = createIcon(glyphs.IconAlertTriangle);
 export const IconArrowLeft = createIcon(glyphs.IconArrowLeft);
 export const IconArrowRight = createIcon(glyphs.IconArrowRight);
+export const IconAudio = createIcon(glyphs.IconAudio);
 export const IconBarChart = createIcon(glyphs.IconBarChart);
 export const IconBell = createIcon(glyphs.IconBell);
 export const IconBot = createIcon(glyphs.IconBot);
@@ -166,6 +169,7 @@ export const IconLogOut = createIcon(glyphs.IconLogOut);
 export const IconMail = createIcon(glyphs.IconMail);
 export const IconMapPin = createIcon(glyphs.IconMapPin);
 export const IconMessage = createIcon(glyphs.IconMessage);
+export const IconMic = createIcon(glyphs.IconMic);
 export const IconMinus = createIcon(glyphs.IconMinus);
 export const IconMoreHorizontal = createIcon(glyphs.IconMoreHorizontal);
 export const IconPause = createIcon(glyphs.IconPause);
@@ -194,6 +198,7 @@ export const ALL_ICONS: Record<string, IconComponent> = {
     IconAlertTriangle,
     IconArrowLeft,
     IconArrowRight,
+    IconAudio,
     IconBarChart,
     IconBell,
     IconBot,
@@ -228,6 +233,7 @@ export const ALL_ICONS: Record<string, IconComponent> = {
     IconMail,
     IconMapPin,
     IconMessage,
+    IconMic,
     IconMinus,
     IconMoreHorizontal,
     IconPause,

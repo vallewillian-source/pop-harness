@@ -427,6 +427,119 @@ describe("InternalInboxProvider", () => {
         );
     });
 
+    it("reloads the open internal thread when message.updated arrives", async () => {
+        const first = message({ id: "msg_1", text: "Original", created_at: NOW + 1 });
+        const updated = message({
+            id: "msg_1",
+            text: "",
+            created_at: NOW + 1,
+            attachments: [
+                {
+                    id: "att_1",
+                    name: "voice.ogg",
+                    mime: "audio/ogg",
+                    size_bytes: 100,
+                    url: null,
+                    kind: "audio",
+                    media_state: "ready",
+                    duration_ms: 42_000,
+                    transcription_status: "ok",
+                    transcription_text: "Transcribed",
+                },
+            ],
+        });
+        listConversationsMock.mockResolvedValue({
+            items: [{ ...DIRECT, event_seq: 5 }],
+            next_cursor: null,
+        });
+        listMessagesMock
+            .mockResolvedValueOnce({ items: [first], next_cursor: null })
+            .mockResolvedValue({ items: [updated], next_cursor: null });
+        const view = await build("conv_d");
+        await waitFor(() =>
+            expect(current?.messages.map((item) => item.id)).toEqual(["msg_1"]),
+        );
+        expect(current?.messages[0]?.text).toBe("Original");
+
+        mockEvents = [
+            {
+                id: 6,
+                kind: "message.updated",
+                conversationId: "conv_d",
+                data: { message_id: "msg_1" },
+            },
+        ];
+        await rerender(view, "conv_d");
+        await waitFor(() => expect(listMessagesMock).toHaveBeenCalledTimes(2));
+        await waitFor(() =>
+            expect(current?.messages[0]?.attachments?.[0]?.transcription_text).toBe(
+                "Transcribed",
+            ),
+        );
+    });
+
+    it("builds internal previews from media and refreshes them on message.updated", async () => {
+        listConversationsMock.mockResolvedValueOnce({
+            items: [
+                {
+                    ...DIRECT,
+                    event_seq: 5,
+                    last_message: {
+                        id: "msg_a",
+                        author_id: "user:leo",
+                        author_name: "Leo Mendes",
+                        text: "",
+                        created_at: NOW,
+                        media: {
+                            kind: "audio",
+                            duration_ms: 42_000,
+                            transcription: "Spoken preview",
+                        },
+                    },
+                },
+            ],
+            next_cursor: null,
+        });
+        const view = await build();
+        await waitFor(() => expect(current?.listLoading).toBe(false));
+        expect(current?.previews["conv_d"]?.text).toBe("Spoken preview");
+
+        listConversationsMock.mockResolvedValue({
+            items: [
+                {
+                    ...DIRECT,
+                    event_seq: 6,
+                    last_message: {
+                        id: "msg_a",
+                        author_id: "user:leo",
+                        author_name: "Leo Mendes",
+                        text: "",
+                        created_at: NOW,
+                        media: {
+                            kind: "audio",
+                            duration_ms: 42_000,
+                            transcription: null,
+                        },
+                    },
+                },
+            ],
+            next_cursor: null,
+        });
+        mockEvents = [
+            {
+                id: 6,
+                kind: "message.updated",
+                conversationId: "conv_d",
+                data: { message_id: "msg_a" },
+            },
+        ];
+        await rerender(view);
+        await waitFor(
+            () => expect(current?.previews["conv_d"]?.text).toBe("Audio 0:42"),
+            { timeout: 2000 },
+        );
+    });
+
     it("reuses an existing direct conversation and leaves a group back to the list", async () => {
         await build();
         await waitFor(() => expect(current?.listLoading).toBe(false));

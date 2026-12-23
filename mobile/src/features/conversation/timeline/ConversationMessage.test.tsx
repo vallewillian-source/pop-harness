@@ -11,6 +11,8 @@ import { I18nProvider, setLocale } from "../../../i18n";
 import { darkTokens, ThemeProvider } from "../../../theme";
 import { flattenedStyle } from "../../../ui/testStyles";
 import { clearImageSizeCache, IMAGE_GAP } from "../attachments/imageLayout";
+import { parseMessageAttachments } from "../attachments";
+import { UNSUPPORTED_HISTORY_TEXTS, catalogText } from "@console/media/mediaText";
 import { ConversationMessageItem, StreamingMessageRow } from "./ConversationMessage";
 
 function message(overrides: Partial<ConversationMessage> = {}): ConversationMessage {
@@ -220,5 +222,104 @@ describe("ConversationMessageItem", () => {
             maxWidth: "100%",
             minWidth: 0,
         });
+    });
+    it("parses media fields from the raw attachment json and renders audio, sticker and cards", async () => {
+        const parsed = parseMessageAttachments([
+            {
+                id: "att_raw",
+                name: "voice.ogg",
+                mime: "audio/ogg",
+                size_bytes: 1200,
+                url: null,
+                kind: "audio",
+                media_state: "ready",
+                voice: true,
+                forwarded: true,
+                duration_ms: 42000,
+                transcription_status: "ok",
+                transcription_text: "Hi, how are you?",
+            },
+        ]);
+        expect(parsed[0]).toMatchObject({
+            id: "att_raw",
+            kind: "audio",
+            mediaState: "ready",
+            voice: true,
+            forwarded: true,
+            durationMs: 42000,
+            transcriptionStatus: "ok",
+            transcriptionText: "Hi, how are you?",
+        });
+
+        await renderMessage(
+            message({
+                id: "msg_media",
+                text: null,
+                attachments: [
+                    {
+                        id: "att_audio",
+                        name: "voice.ogg",
+                        mime: "audio/ogg",
+                        size_bytes: 1200,
+                        url: null,
+                        kind: "audio",
+                        media_state: "ready",
+                        voice: true,
+                        duration_ms: 42000,
+                        transcription_status: "ok",
+                        transcription_text: "Hi, how are you?",
+                    },
+                    {
+                        id: "att_sticker",
+                        name: "sticker.webp",
+                        mime: "image/webp",
+                        size_bytes: 800,
+                        url: null,
+                        kind: "sticker",
+                        media_state: "ready",
+                    },
+                    {
+                        id: "att_pending",
+                        name: "doc.pdf",
+                        mime: "application/pdf",
+                        size_bytes: 900,
+                        url: null,
+                        kind: "document",
+                        media_state: "pending",
+                    },
+                    {
+                        id: "att_danger",
+                        name: "run.exe",
+                        mime: "application/octet-stream",
+                        size_bytes: 10,
+                        url: null,
+                        kind: "document",
+                        media_state: "ready",
+                        dangerous: true,
+                    },
+                ],
+            }),
+        );
+        expect(screen.getByTestId("attachment-audio-att_audio")).toBeTruthy();
+        expect(screen.getByTestId("audio-transcript-text-att_audio").props.children).toBe(
+            "Hi, how are you?",
+        );
+        expect(screen.getByTestId("attachment-image-card-att_sticker")).toBeTruthy();
+        expect(screen.getByTestId("attachment-pending-att_pending")).toBeTruthy();
+        expect(screen.getByTestId("attachment-dangerous-att_danger")).toBeTruthy();
+    });
+
+    it("translates the legacy fixed media sentences in the bubble", async () => {
+        setLocale("pt-BR");
+        await renderMessage(
+            message({
+                id: "msg_legacy",
+                text: UNSUPPORTED_HISTORY_TEXTS.audio,
+            }),
+            { locale: "pt-BR" },
+        );
+        expect(
+            screen.getByText(catalogText("pt-BR", "conversation.media.unsupported.audio")),
+        ).toBeTruthy();
     });
 });

@@ -1,4 +1,15 @@
-export { AttachmentList, type AttachmentListProps } from "./AttachmentList";
+export { AttachmentList, STICKER_MAX_SIZE, type AttachmentListProps } from "./AttachmentList";
+export {
+    AUDIO_PLAY_BUTTON_SIZE,
+    AUDIO_PLAYER_HEIGHT,
+    AUDIO_PLAYER_MAX_WIDTH,
+    AUDIO_PROGRESS_HEIGHT,
+    AUDIO_PROGRESS_TOUCH_HEIGHT,
+    AudioAttachment,
+    TRANSCRIPT_COLLAPSE_LINES,
+    transcriptVisualLineCount,
+    type AudioAttachmentProps,
+} from "./AudioAttachment";
 export { ImageViewer, type ImageViewerProps } from "./ImageViewer";
 export { downloadAttachmentSource, useAttachmentSource } from "./attachmentSource";
 export {
@@ -59,4 +70,18 @@ export type {
     AttachmentSourceOptions,
     AttachmentSourceState,
     AttachmentSourceStatus,
+    AudioEngine,
+    AudioEngineOptions,
+    AudioEngineStatus,
+} from "./types";
+export {
+    attachmentTranscriptState,
+    attachmentTranscriptText,
+    isDangerousAttachment,
+    isDisplayableImageAttachment,
+    isFailedAttachment,
+    isPendingAttachment,
+    isPlayableAudioAttachment,
+    isStickerAttachment,
+    parseMessageAttachments,
 } from "./types";
