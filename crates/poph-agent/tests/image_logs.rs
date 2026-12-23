@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use poph_agent::turn::MAX_BYTES_PER_IMAGE;
 use poph_core::llm::{Message, Part};
 use poph_store::TurnState;
-use support::{Attachment, Scenario};
+use support::{Attachment, Scenario, tiny_png};
 
 #[derive(Clone, Default)]
 struct Capture(Arc<Mutex<Vec<u8>>>);
@@ -44,12 +44,13 @@ async fn image_client_not_goes_for_log() {
     tracing::callsite::rebuild_interest_cache();
 
     let scenario = Scenario::new("logs");
-    let secret = b"BYTES-SECRETOS-DA-IMAGEM-DO-CLIENTE-4f1c9a".to_vec();
+    let secret = tiny_png(41);
     let secret_base64 = poph_core::llm::base64::encode(&secret);
+    let prepared = poph_files::vision_image::prepare(&secret).expect("prepares the image");
 
-    let mut missing = Attachment::image("foto-sumida.png", b"bytes-da-foto-sumida");
+    let mut missing = Attachment::image("foto-sumida.png", &tiny_png(42));
     missing.without_blob = true;
-    let mut large = Attachment::image("foto-grande.png", b"x");
+    let mut large = Attachment::image("foto-grande.png", &tiny_png(43));
     large.size_declared = Some(MAX_BYTES_PER_IMAGE + 1);
     let trigger = scenario.speak_with_files(
         "olha as fotos e o contrato",
@@ -82,8 +83,8 @@ async fn image_client_not_goes_for_log() {
         .collect();
     assert_eq!(
         found,
-        vec![&secret],
-        "only the good image goes to the model"
+        vec![&prepared.bytes],
+        "only the good, prepared image goes to the model"
     );
 
     let log = capture.text();
@@ -93,15 +94,11 @@ async fn image_client_not_goes_for_log() {
         "the degradation warnings must be in the log; got: {log}"
     );
     assert!(
-        !log.contains("BYTES-SECRETOS-DA-IMAGEM"),
-        "the image bytes cannot appear in the log"
-    );
-    assert!(
         !log.contains(&secret_base64),
         "the image base64 cannot appear in the log"
     );
     assert!(
-        !log.contains("bytes-da-foto-sumida"),
-        "nor the bytes of an image that was not read"
+        !log.contains("poph-vision-input"),
+        "the temporary image path cannot appear in the log"
     );
 }

@@ -493,41 +493,49 @@ directly on the `Engine`, with the same provider, Jev, base, products, and tools
 - **Without the model key** there is no engine in the state: the route responds `503 turn_unavailable` (turn unavailable) before
   recording the message.
 
-## 13. Customer image in the prompt
+## 13. Customer media in the prompt
 
-The turn reads the attachments of each customer message in the history. Until HR-22, only the extracted text
-(`attachments.extracted_text`) went into the prompt: an image was recorded, appeared in the history, and **did not** reach the
-model — a message with only an image produced a request with no content. Now:
+One function builds the effective content of every message (`crates/poph-agent/src/message_content.rs`), and the
+response prompt, the Jev classifier, the risk pre-filter and protections, the knowledge search and the rolling summary
+all read it. Nothing else reads only the stored `messages.text`.
 
-- **The image goes as a multimodal part.** An attachment whose real MIME type is `image/jpeg`, `image/png`, `image/gif`, or
-  `image/webp` becomes `Part::Image { mime, bytes }` in the same position where the file's text used to go: in a user message
-  **after** the customer message that brought the file. The bytes come from the blob (`data/blobs/<org>/<sha256>`) by the hash stored
-  in `attachments`; nothing is re-extracted.
-- **A document stays data, never instructions.** The extracted text of the PDF/Office file keeps the `NOTICE_NOT_RELIABLE` notice
-  (untrusted-content warning) and the marks of the untrusted block (HR-35). A message with an image and a document carries both:
-  the marked text and the image.
-- **File-only message.** If the message text is empty and there is an attachment, the blank text message does not go into the
-  request: the content is the file's part. Before, the request went with an empty text.
-- **Turn ceilings** (constants in `crates/poph-agent/src/turn/mod.rs`), counted over the whole context window, not per message:
-  - `MAX_IMAGES_BY_TURN` = **4** images;
-  - `MAX_BYTES_BY_IMAGE` = **5 MB** per image (intake accepts 16 MB; in the request the image becomes base64, ~4/3 of its size);
-  - `MAX_BYTES_OF_IMAGES_BY_TURN` = **8 MB** in total.
-  What goes over the ceiling is **omitted** with `tracing::warn!` (attachment id and size, never bytes or base64) and the turn continues.
-- **Degradation.** Without the file configuration in the engine (`Engine::with_files`), without a blob on disk, invalid hash, or a blob
-  above the read limit: the attachment is left out, with a log entry, and the turn **never** fails because of the image. The document
-  text, if any, still goes.
-- **Who turns the configuration on:** the composition root (`crates/poph/src/assembly.rs`) passes `FileConfig::default(configuration.blobs())`
-  to the engine. It is the same folder that intake and the test chat use to write the blob.
-- **Provider that does not accept images:** there is no per-provider capability declaration today — `validate_request` in `poph-core`
-  refuses MIME types outside the list and empty images before sending, and the configured providers (antigravity) accept images. If a
-  provider starts refusing them, the current path is a turn failure (the HR-26i retry), not a send without the part: degradation by
-  capability waits until that configuration exists.
-- **How to prove it:** `cargo test -p poph-agent --test image_attachment` (5 tests: image only, image + document, missing blob, ceiling,
-  and turn without file configuration).
-
-The turn tests capture logs to check that raw image data does not leak. The G7 file-injection tests seed
-customer attachments directly in the `attachments` table so they can exercise the turn independently
-of channel ingestion.
+- **What enters the effective content.** Typed text, audio transcription with its header (locale text), media notices
+  and warnings, prepared images and extracted document text. Document text stays inside the untrusted-content notice and
+  the `<<UNTRUSTED_FILE>>` … `<<END_UNTRUSTED_FILE>>` marks; `<<` inside document text or audio transcription is
+  neutralised (`‹‹`). A malicious instruction inside a document remains data, and a transcription runs through the same
+  input protections as typed text.
+- **Audio headers.** The header follows the assistant locale (pt-BR, en, es) and distinguishes sent audio, forwarded
+  audio and audio sent by the team from the phone (all wordings live in the locale catalogues under
+  `crates/poph-agent/src/locales/`). A transcription header says it is automatic and may contain errors; audio above
+  2 minutes, a failed transcription, no identified speech, an
+  unsupported format, disabled transcription, pending transcription and unavailable transcription each carry their own
+  notice saying the assistant does not know the content. The time format is `m:ss` rounded to the nearest second.
+- **Warnings.** Each `extraction_reason` (`password`, `damaged`, `timeout`, `too_large`, `no_text`, `unsupported`,
+  `dangerous`) has a localized warning; `extraction_truncated` adds a partial-read warning; `media_state = pending` and
+  `failed` with `media_reason` (`expired`, `too_large`, `download_failed`, `storage_low`) tell the assistant the file is
+  not available; video and sticker arrive as short notices; a dangerous file says it can be dangerous and its content
+  never enters. When the assistant cannot read a file, or reads only part of it, the prompt says so and tells it not to
+  invent the content.
+- **Images.** An image attachment is read from the blob and prepared before going to the model: at most 2048 px on the
+  longest side, EXIF orientation applied, at most 50 MP decoded, PNG/JPEG/GIF/WebP accepted. The preparation uses
+  `poph-files` (`vision_image`) and `poph-extractor prepare-image vision` when the extractor is available. The original
+  blob is never modified. At most **8 images per response** enter the prompt, counted over the conversation from the
+  newest to the oldest; older images leave a short notice. The total image cost is estimated at 1,500 tokens per image
+  and counts against `max_context_tokens`.
+- **Documents.** Extracted text is capped at **120,000 characters per response** from the newest to the oldest
+  document; the boundary document is cut with a truncation warning and older ones leave an omission notice. Document
+  text counts against `max_context_tokens` through the same token estimate as typed text.
+- **Team media.** A message sent from the connected phone (`origin = device`) with media is a short notice without the
+  file; team audio uses the team header and its transcription.
+- **Vision.** `llm.vision` is `auto`, `on` or `off` (provider overrides may set their own value). `off` replaces the
+  image with the localized notice that the customer sent an image but the model cannot see it. `on` always sends the
+  prepared image. `auto` asks the provider model list for input modalities when the list reports them: no image
+  modality replaces the image with the notice, unknown modalities send the image, and a refusal caused by the image
+  retries once without the image and with the notice. The same path serves the Console test chat.
+- **How to prove it.** `cargo test -p poph-agent --test message_content` covers the headers in pt-BR, en and es, every
+  warning, the image and document caps, context budget, prepared and extractor images, the vision modes and single
+  retry, untrusted markers, classifier/summary use of audio transcription and team media. `cargo test -p poph-agent
+  --test image_attachment` and `--test image_logs` keep the prepared-image and log-leak checks.
 
 ## 14. Crash and recovery
 

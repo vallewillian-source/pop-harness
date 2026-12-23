@@ -1,5 +1,4 @@
 use poph_core::llm::Message;
-use poph_store::Message as StoredMessage;
 use poph_types::PromptLocale;
 
 use crate::locales::ContextText;
@@ -218,20 +217,6 @@ fn fill(template: &str, args: &[&str]) -> String {
 fn without_escape(text: &str) -> String {
     text.replace(CLOSE_BASE, "‹/base_de_conhecimento›")
         .replace(OPEN_BASE, "‹base_de_conhecimento›")
-}
-
-pub fn of_message_stored(message: &StoredMessage) -> Option<Message> {
-    use poph_store::Role;
-    match message.role {
-        Role::User => Some(Message::User(vec![poph_core::llm::Part::Text(
-            message.text.clone(),
-        )])),
-        Role::Assistant => Some(Message::Assistant {
-            text: message.text.clone(),
-            calls: Vec::new(),
-        }),
-        Role::Tool | Role::System => None,
-    }
 }
 
 pub fn data_utc(ms: i64) -> String {

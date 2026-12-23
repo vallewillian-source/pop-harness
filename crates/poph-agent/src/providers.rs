@@ -2,12 +2,14 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use poph_core::llm::{LlmError, LlmProvider};
+use poph_types::VisionMode;
 
 #[derive(Clone)]
 pub struct ResolvedProvider {
     name: String,
     client: Arc<dyn LlmProvider>,
     model: String,
+    vision: VisionMode,
 }
 
 impl ResolvedProvider {
@@ -20,7 +22,17 @@ impl ResolvedProvider {
             name: name.into(),
             client,
             model: model.into(),
+            vision: VisionMode::Auto,
         }
+    }
+
+    pub fn with_vision(mut self, vision: VisionMode) -> Self {
+        self.vision = vision;
+        self
+    }
+
+    pub fn vision(&self) -> VisionMode {
+        self.vision
     }
 
     pub fn name(&self) -> &str {

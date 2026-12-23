@@ -38,7 +38,7 @@ use poph_store::{
 };
 use poph_types::{
     AgentId, ConversationId, DomainError, HandoffConfig, JevGates, LlmConfig, MessageId, OrgId,
-    PromptLocale, TurnId,
+    PromptLocale, TurnId, VisionMode,
 };
 use serde_json::json;
 
@@ -49,6 +49,7 @@ use crate::entry_output::{Flow, InputEvent};
 use crate::error::{AgentError, TransitionOutcome};
 use crate::limits::Limiter;
 use crate::locales::RuntimeText;
+use crate::message_content::{self, ImageMode, RenderOptions};
 use crate::metrics::{MetricsG9, MetricsTurn};
 use crate::products::{FoundProduct, ProductParameters, ProductSearcher};
 use crate::providers::{Providers, ResolvedProvider};
@@ -92,31 +93,9 @@ const MESSAGE_READ_LIMIT: u32 = 200;
 
 const COMPLETION_BATCH_SIZE: u32 = 500;
 
-pub const MAX_IMAGES_PER_TURN: usize = 4;
+pub const MAX_IMAGES_PER_TURN: usize = message_content::MAX_IMAGES_PER_RESPONSE;
 
-pub const MAX_BYTES_PER_IMAGE: u64 = 5 * 1024 * 1024;
-
-pub const MAX_IMAGE_BYTES_PER_TURN: u64 = 8 * 1024 * 1024;
-
-#[derive(Debug, Default)]
-struct ImageBudget {
-    count: usize,
-    bytes: u64,
-}
-
-impl ImageBudget {
-    fn fits(&self, size: u64) -> bool {
-        size > 0
-            && size <= MAX_BYTES_PER_IMAGE
-            && self.count < MAX_IMAGES_PER_TURN
-            && self.bytes.saturating_add(size) <= MAX_IMAGE_BYTES_PER_TURN
-    }
-
-    fn consume(&mut self, size: u64) {
-        self.count += 1;
-        self.bytes = self.bytes.saturating_add(size);
-    }
-}
+pub const MAX_BYTES_PER_IMAGE: u64 = message_content::MAX_IMAGE_INPUT_BYTES;
 
 #[derive(Debug, Clone)]
 pub struct TurnOptions {
@@ -289,7 +268,7 @@ struct G5Context<'a> {
     conversation: &'a poph_store::Conversation,
     hot_agent: &'a HotAgent,
     recent_messages: &'a [StoredMessage],
-    group: &'a [StoredMessage],
+    query: &'a str,
     g3_nothing: bool,
 }
 
@@ -609,6 +588,7 @@ pub struct TurnEngine {
     files: Option<poph_files::FileConfig>,
     flows: Option<AdjustmentsFlow>,
     g9_metrics: MetricsG9,
+    vision: VisionMode,
 }
 
 impl TurnEngine {
@@ -651,6 +631,7 @@ impl TurnEngine {
             files: None,
             flows: None,
             g9_metrics: MetricsG9::own(),
+            vision: VisionMode::Auto,
         }
     }
 
@@ -713,6 +694,11 @@ impl TurnEngine {
 
     pub fn with_files(mut self, files: poph_files::FileConfig) -> Self {
         self.files = Some(files);
+        self
+    }
+
+    pub fn with_vision(mut self, vision: VisionMode) -> Self {
+        self.vision = vision;
         self
     }
 
@@ -962,6 +948,24 @@ impl TurnEngine {
             }
         };
 
+        let (image_mode, image_retry_allowed) = self.vision_render_mode(&hot_agent).await;
+        let render_options =
+            RenderOptions::prompt(hot_agent.locale, self.files.as_ref(), image_mode);
+        let rendered =
+            message_content::render_messages(&self.store, org, &recent_messages, &render_options);
+        let rendered_index: HashMap<MessageId, usize> = recent_messages
+            .iter()
+            .enumerate()
+            .map(|(index, message)| (message.id, index))
+            .collect();
+        let effective_of = |message: &StoredMessage| -> String {
+            rendered_index
+                .get(&message.id)
+                .and_then(|&index| rendered.get(index))
+                .map(|item| item.text.clone())
+                .unwrap_or_else(|| message.text.clone())
+        };
+
         let guard_overrides = GuardOverrides::from_json(&hot_agent.agent.jev_json);
         let risky_only = guard_overrides
             .as_ref()
@@ -970,7 +974,7 @@ impl TurnEngine {
         let current_customer_message = group
             .iter()
             .filter(|message| message.role == Role::User)
-            .map(|message| message.text.as_str())
+            .map(effective_of)
             .collect::<Vec<_>>()
             .join("\n");
         let group_start = recent_messages.len().saturating_sub(group.len());
@@ -978,10 +982,10 @@ impl TurnEngine {
             .iter()
             .rev()
             .find(|message| message.role == Role::User && message.direction == Direction::Inbound)
-            .map(|message| message.text.as_str());
+            .map(effective_of);
         let risk = risk::classify_turn(
             &current_customer_message,
-            previous_customer_message,
+            previous_customer_message.as_deref(),
             &tool_history::tool_results(&turns),
         );
 
@@ -1005,41 +1009,66 @@ impl TurnEngine {
         let mut guard_trace = GuardTrace::default();
 
         let assembly_started_at = Instant::now();
-        let search_future = self.start_search(org, agent_id, &group, &hot_agent);
+        let group_texts: Vec<String> = group.iter().map(effective_of).collect();
+        let query = group_query(&group_texts);
+        let search_future = self.start_search(org, agent_id, query.clone(), &hot_agent);
         let jev_future = self.start_jev(org, &hot_agent, &recent_messages, &conversation, g9_flows);
         let limit = hot_agent
             .agent
             .max_context_messages
             .clamp(1, self.options.message_read_limit.max(1));
+        let texts: Vec<String> = rendered.iter().map(|item| item.text.clone()).collect();
+        let extras: Vec<u64> = rendered
+            .iter()
+            .map(|item| item.image_count as u64 * message_content::IMAGE_TOKENS_ESTIMATE)
+            .collect();
         let conversation_summary = summary::Summary::decode(conversation.summary.as_deref());
-        let history_assembly = summary::build(
+        let history_assembly = summary::build_with_content(
             &recent_messages,
+            &texts,
+            &extras,
             &conversation_summary,
             u64::from(hot_agent.agent.max_context_tokens),
             limit,
         );
         let mut history: Vec<Message> = Vec::new();
-        let mut images = ImageBudget::default();
         let available = u64::from(hot_agent.agent.max_context_tokens)
             .saturating_sub(history_assembly.tokens_estimate);
         let mut rebuilt = tool_history::plan(&turns, &history_assembly.messages, available);
-        for message in &history_assembly.messages {
+        for (position, message) in history_assembly.messages.iter().enumerate() {
             if let Some(exchange) = rebuilt.before(message) {
                 history.extend(exchange);
             }
-            let parts = if message.role == Role::User {
-                self.attachment_parts(org, message, &mut images, hot_agent.locale)
-            } else {
-                Vec::new()
+            let text = history_assembly
+                .texts
+                .get(position)
+                .cloned()
+                .unwrap_or_else(|| message.text.clone());
+            let images = rendered_index
+                .get(&message.id)
+                .and_then(|&index| rendered.get(index))
+                .map(|item| item.images.clone())
+                .unwrap_or_default();
+            let item = match message.role {
+                Role::User => {
+                    let mut parts: Vec<Part> = Vec::new();
+                    if !(text.trim().is_empty() && !images.is_empty()) {
+                        parts.push(Part::Text(text.clone()));
+                    }
+                    parts.extend(images);
+                    if parts.is_empty() {
+                        parts.push(Part::Text(text));
+                    }
+                    Some(Message::User(parts))
+                }
+                Role::Assistant => Some(Message::Assistant {
+                    text,
+                    calls: Vec::new(),
+                }),
+                Role::Tool | Role::System => None,
             };
-            let empty_text = message.role == Role::User && message.text.trim().is_empty();
-            if let Some(item) = prompt::of_message_stored(message)
-                && !(empty_text && !parts.is_empty())
-            {
+            if let Some(item) = item {
                 history.push(item);
-            }
-            if !parts.is_empty() {
-                history.push(Message::User(parts));
             }
         }
         let main_flow = async {
@@ -1269,7 +1298,7 @@ impl TurnEngine {
                     conversation: &conversation,
                     hot_agent: &hot_agent,
                     recent_messages: &recent_messages,
-                    group: &group,
+                    query: query.as_str(),
                     g3_nothing,
                 },
                 &mut jev,
@@ -1354,20 +1383,24 @@ impl TurnEngine {
             active_flow: turn_flow.in_progress,
             flow_fallback: turn_flow.reservation,
         };
-        let current_message = group
+        let current_message = group_texts
             .iter()
-            .filter(|message| message.role == Role::User)
-            .map(|message| message.text.trim())
+            .map(|text| text.trim())
             .filter(|text| !text.is_empty())
             .collect::<Vec<_>>()
             .join("\n");
         let history_start = recent_messages.len().saturating_sub(group.len());
+        let history_texts: Vec<String> = recent_messages[..history_start]
+            .iter()
+            .map(effective_of)
+            .collect();
         let history: Vec<HistoryMessage<'_>> = recent_messages[..history_start]
             .iter()
-            .map(|message| HistoryMessage {
+            .zip(history_texts.iter())
+            .map(|(message, text)| HistoryMessage {
                 from_customer: message.role == Role::User
                     && message.direction == Direction::Inbound,
-                text: &message.text,
+                text: text.as_str(),
             })
             .collect();
         let run_model_loop = self.run_model_loop(
@@ -1388,6 +1421,7 @@ impl TurnEngine {
             input.caller.as_ref(),
             &current_message,
             &history,
+            image_retry_allowed,
         );
         let (mut reply, final_conversation) =
             match tokio::time::timeout(self.options.turn_timeout, run_model_loop).await {
@@ -1470,7 +1504,7 @@ impl TurnEngine {
         let customer_messages: Vec<String> = group
             .iter()
             .filter(|message| message.role == Role::User)
-            .map(|message| message.text.clone())
+            .map(effective_of)
             .collect();
         let mut tool_outputs = tool_history::tool_results(&turns);
         tool_outputs.extend(calls.calls().into_iter().map(|call| call.result));
@@ -1590,6 +1624,7 @@ impl TurnEngine {
         caller: Option<&assistant_tools::Caller>,
         current_message: &str,
         history: &[HistoryMessage<'_>],
+        image_retry_allowed: bool,
     ) -> Result<(ModelReply, Vec<Message>), LlmError> {
         let max_rounds = hot_agent.agent.max_tool_rounds.max(1);
         let max_per_message = hot_agent.agent.max_tools_per_message.max(1);
@@ -1684,29 +1719,51 @@ impl TurnEngine {
         let mut credit_blocked = false;
         let mut closing = false;
         let mut transfer_handed_off = false;
+        let mut image_retry_used = false;
         for round in 0..=max_rounds {
             let list = if closing || round == max_rounds {
                 Vec::new()
             } else {
                 offered.clone()
             };
-            let mut request = Request::new(target.org, conversation.clone());
-            request.tools = list;
-            request.model = Some(model.clone());
-            request.cancellation = cancellation.clone();
-            request.temperature = hot_agent.agent.temperature.map(|value| value as f32);
-            request.max_tokens = hot_agent
-                .agent
-                .max_output_tokens
-                .and_then(|value| u32::try_from(value).ok());
-
             let provider_slot = self
                 .limiter
                 .acquire_provider(turn_provider.name(), self.options.slot_wait)
                 .await
                 .map_err(provider_slot_error)?;
 
-            let mut flow = turn_provider.client().stream(request).await?;
+            let mut flow = loop {
+                let mut request = Request::new(target.org, conversation.clone());
+                request.tools = list.clone();
+                request.model = Some(model.clone());
+                request.cancellation = cancellation.clone();
+                request.temperature = hot_agent.agent.temperature.map(|value| value as f32);
+                request.max_tokens = hot_agent
+                    .agent
+                    .max_output_tokens
+                    .and_then(|value| u32::try_from(value).ok());
+                match turn_provider.client().stream(request).await {
+                    Ok(flow) => break flow,
+                    Err(error) => {
+                        let retry = image_retry_allowed
+                            && !image_retry_used
+                            && poph_core::llm::is_image_refusal(&error)
+                            && poph_core::llm::replace_images_with_notice(
+                                &mut conversation,
+                                runtime.vision_image_unavailable,
+                            );
+                        if retry {
+                            image_retry_used = true;
+                            tracing::warn!(
+                                error = %error,
+                                "provider refused the image; retrying once without it"
+                            );
+                            continue;
+                        }
+                        return Err(error);
+                    }
+                }
+            };
             let mut round_text = String::new();
             let mut calls: Vec<ToolCall> = Vec::new();
             while let Some(event) = self.next_event(&mut flow, cancellation).await? {
@@ -1986,11 +2043,10 @@ impl TurnEngine {
         &'a self,
         org: OrgId,
         agent: AgentId,
-        group: &[StoredMessage],
+        query: String,
         hot_agent: &HotAgent,
     ) -> Option<crate::base_knowledge::SearchFuture<'a>> {
         let base = self.search.as_ref()?;
-        let query = group_query(group);
         if query.is_empty() {
             return None;
         }
@@ -2015,7 +2071,7 @@ impl TurnEngine {
             conversation,
             hot_agent,
             recent_messages,
-            group,
+            query,
             g3_nothing,
         } = context;
         let evaluator = Arc::clone(self.jev.as_ref()?);
@@ -2026,7 +2082,6 @@ impl TurnEngine {
             return None;
         }
         let products = self.products.as_ref()?;
-        let query = group_query(group);
         if query.is_empty() {
             return None;
         }
@@ -2035,7 +2090,7 @@ impl TurnEngine {
             cutoff: hot_agent.cutoff as f32,
         };
         let candidates = match products
-            .search(org, hot_agent.agent.id, query, None, parameters)
+            .search(org, hot_agent.agent.id, query.to_owned(), None, parameters)
             .await
         {
             Ok(candidates) => candidates,
@@ -2534,7 +2589,32 @@ impl TurnEngine {
         gates: JevGates,
         flows: Option<&[poph_jev::JevFlow]>,
     ) -> Option<JevState> {
-        let messages: Vec<JevMessage> = recent_messages.iter().filter_map(jev_message).collect();
+        let rendered = message_content::render_messages(
+            &self.store,
+            org,
+            recent_messages,
+            &RenderOptions::text_only(hot_agent.locale),
+        );
+        let mut messages: Vec<JevMessage> = Vec::with_capacity(recent_messages.len());
+        let mut file_texts: Vec<String> = Vec::new();
+        for (message, content) in recent_messages.iter().zip(rendered.iter()) {
+            if message.role == Role::Tool || message.role == Role::System {
+                continue;
+            }
+            let item = match message.direction {
+                Direction::Inbound => Some(JevMessage::from_customer(content.text.clone())),
+                Direction::Outbound => Some(JevMessage::from_agent(content.text.clone())),
+            };
+            if let Some(item) = item {
+                messages.push(item);
+            }
+            if message.role == Role::User
+                && let Some(document) = &content.document_text
+                && !document.trim().is_empty()
+            {
+                file_texts.push(document.clone());
+            }
+        }
         if messages.is_empty() {
             return None;
         }
@@ -2556,136 +2636,10 @@ impl TurnEngine {
         {
             state = state.with_released_flows(flows.iter().cloned());
         }
-        if let Some(text) = self.attachment_text(org, recent_messages) {
-            state = state.with_file_text(text);
+        if !file_texts.is_empty() {
+            state = state.with_file_text(file_texts.join("\n\n"));
         }
         Some(state)
-    }
-
-    fn attachment_parts(
-        &self,
-        org: OrgId,
-        message: &StoredMessage,
-        images: &mut ImageBudget,
-        locale: PromptLocale,
-    ) -> Vec<Part> {
-        let attachment_json = message.attachments_json.trim();
-        if attachment_json.is_empty() || attachment_json == "[]" {
-            return Vec::new();
-        }
-        let attachments = match self.store.messages().attachments(org, message.id) {
-            Ok(attachments) => attachments,
-            Err(error) => {
-                tracing::warn!(error = %error, "could not read the message attachments");
-                return Vec::new();
-            }
-        };
-        let mut parts: Vec<Part> = Vec::new();
-        let mut texts: Vec<String> = Vec::new();
-        for attachment in &attachments {
-            if poph_core::llm::IMAGE_MIMES.contains(&attachment.mime.as_str()) {
-                if let Some(part) = self.attachment_image(org, attachment, images) {
-                    parts.push(part);
-                }
-                continue;
-            }
-            if let Some(text) = &attachment.extracted_text {
-                let text = text.trim();
-                if !text.is_empty() {
-                    texts.push(text.to_owned());
-                }
-            }
-        }
-        if !texts.is_empty() {
-            parts.insert(
-                0,
-                Part::Text(RuntimeText::of(locale).untrusted_file_notice.to_owned()),
-            );
-            parts.insert(1, Part::Text(texts.join("\n\n")));
-        }
-        parts
-    }
-
-    fn attachment_image(
-        &self,
-        org: OrgId,
-        attachment: &poph_store::AttachmentRecord,
-        images: &mut ImageBudget,
-    ) -> Option<Part> {
-        let Some(files) = self.files.as_ref() else {
-            tracing::debug!(
-                attachment_id = %attachment.id,
-                "no file configuration in the turn: the attachment image does not go to the model"
-            );
-            return None;
-        };
-        if !images.fits(attachment.size_bytes) {
-            tracing::warn!(
-                attachment_id = %attachment.id,
-                size_bytes = attachment.size_bytes,
-                "image omitted from the turn: it goes over the images cap per turn"
-            );
-            return None;
-        }
-        match poph_files::blob::read(
-            &files.blob_folder,
-            org,
-            &attachment.sha256,
-            MAX_BYTES_PER_IMAGE,
-        ) {
-            Ok(bytes) if !bytes.is_empty() => {
-                images.consume(bytes.len() as u64);
-                Some(Part::Image {
-                    mime: attachment.mime.clone(),
-                    bytes,
-                })
-            }
-            Ok(_) => {
-                tracing::warn!(attachment_id = %attachment.id, "empty image in the blob; the turn continues without it");
-                None
-            }
-            Err(error) => {
-                tracing::warn!(
-                    attachment_id = %attachment.id,
-                    error = %error,
-                    "could not read the attachment image; the turn continues without it"
-                );
-                None
-            }
-        }
-    }
-
-    fn attachment_text(&self, org: OrgId, messages: &[StoredMessage]) -> Option<String> {
-        let mut texts: Vec<String> = Vec::new();
-        for message in messages {
-            if message.role != Role::User {
-                continue;
-            }
-            let attachments = message.attachments_json.trim();
-            if attachments.is_empty() || attachments == "[]" {
-                continue;
-            }
-            match self.store.messages().attachments(org, message.id) {
-                Ok(attachments) => {
-                    for attachment in attachments {
-                        if let Some(text) = attachment.extracted_text {
-                            let text = text.trim();
-                            if !text.is_empty() {
-                                texts.push(text.to_owned());
-                            }
-                        }
-                    }
-                }
-                Err(error) => {
-                    tracing::warn!(error = %error, "could not read the message attachments");
-                }
-            }
-        }
-        if texts.is_empty() {
-            None
-        } else {
-            Some(texts.join("\n\n"))
-        }
     }
 
     fn active_department_names(&self, org: OrgId) -> Vec<String> {
@@ -2979,13 +2933,35 @@ impl TurnEngine {
         }
     }
 
+    async fn vision_render_mode(&self, hot_agent: &HotAgent) -> (ImageMode, bool) {
+        let Ok(provider) = self.turn_provider(hot_agent) else {
+            return match self.vision {
+                VisionMode::Off => (ImageMode::Unavailable, false),
+                VisionMode::On => (ImageMode::Send, false),
+                VisionMode::Auto => (ImageMode::Send, true),
+            };
+        };
+        match provider.vision() {
+            VisionMode::Off => (ImageMode::Unavailable, false),
+            VisionMode::On => (ImageMode::Send, false),
+            VisionMode::Auto => {
+                let model = self.selected_model(hot_agent);
+                match provider.client().vision_support(&model).await {
+                    poph_core::llm::VisionSupport::Unsupported => (ImageMode::Unavailable, false),
+                    _ => (ImageMode::Send, true),
+                }
+            }
+        }
+    }
+
     fn turn_provider(&self, hot_agent: &HotAgent) -> Result<ResolvedProvider, LlmError> {
         let Some(providers) = &self.providers else {
             return Ok(ResolvedProvider::new(
                 hot_agent.agent.provider.clone(),
                 Arc::clone(&self.provider),
                 self.default_model.clone(),
-            ));
+            )
+            .with_vision(self.vision));
         };
         providers.resolver(&hot_agent.agent.provider)
     }
@@ -3547,14 +3523,6 @@ impl TurnEngine {
             jev: None,
         })
     }
-}
-
-fn jev_message(message: &StoredMessage) -> Option<JevMessage> {
-    match message.direction {
-        poph_store::Direction::Inbound => Some(JevMessage::from_customer(message.text.clone())),
-        poph_store::Direction::Outbound => Some(JevMessage::from_agent(message.text.clone())),
-    }
-    .filter(|_| message.role != Role::Tool && message.role != Role::System)
 }
 
 pub struct TurnProcessor {
@@ -4324,13 +4292,10 @@ fn g5_candidate(product: &FoundProduct) -> poph_jev::ProductCandidate {
     }
 }
 
-fn group_query(group: &[StoredMessage]) -> String {
+fn group_query(texts: &[String]) -> String {
     let mut text = String::new();
-    for message in group {
-        if message.role != Role::User {
-            continue;
-        }
-        let spoken_text = message.text.trim();
+    for spoken in texts {
+        let spoken_text = spoken.trim();
         if spoken_text.is_empty() {
             continue;
         }

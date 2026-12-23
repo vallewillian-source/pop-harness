@@ -224,6 +224,77 @@ fn fastrand() -> u64 {
         .unwrap_or(0)
 }
 
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for byte in bytes {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xEDB8_8320 & (0u32.wrapping_sub(crc & 1)));
+        }
+    }
+    crc ^ 0xFFFF_FFFF
+}
+
+fn adler32(bytes: &[u8]) -> u32 {
+    let mut a = 1u32;
+    let mut b = 0u32;
+    for byte in bytes {
+        a = (a + u32::from(*byte)) % 65_521;
+        b = (b + a) % 65_521;
+    }
+    (b << 16) | a
+}
+
+fn png_chunk(kind: &[u8], data: &[u8]) -> Vec<u8> {
+    let mut output = Vec::new();
+    output.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    output.extend_from_slice(kind);
+    output.extend_from_slice(data);
+    let mut crc_input = kind.to_vec();
+    crc_input.extend_from_slice(data);
+    output.extend_from_slice(&crc32(&crc_input).to_be_bytes());
+    output
+}
+
+pub fn tiny_png(seed: u8) -> Vec<u8> {
+    let width = 4u32;
+    let height = 4u32;
+    let mut raw = Vec::new();
+    for y in 0..height {
+        raw.push(0);
+        for x in 0..width {
+            raw.extend_from_slice(&[
+                seed.wrapping_add((x * 40) as u8),
+                seed.wrapping_add((y * 40) as u8),
+                seed.wrapping_mul(3),
+                255,
+            ]);
+        }
+    }
+    let mut zlib = vec![0x78, 0x01];
+    let mut offset = 0usize;
+    while offset < raw.len() {
+        let take = (raw.len() - offset).min(65_535);
+        let last = offset + take == raw.len();
+        zlib.push(if last { 1 } else { 0 });
+        let length = take as u16;
+        zlib.extend_from_slice(&length.to_le_bytes());
+        zlib.extend_from_slice(&(!length).to_le_bytes());
+        zlib.extend_from_slice(&raw[offset..offset + take]);
+        offset += take;
+    }
+    zlib.extend_from_slice(&adler32(&raw).to_be_bytes());
+    let mut header = Vec::new();
+    header.extend_from_slice(&width.to_be_bytes());
+    header.extend_from_slice(&height.to_be_bytes());
+    header.extend_from_slice(&[8, 6, 0, 0, 0]);
+    let mut output = vec![0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+    output.extend_from_slice(&png_chunk(b"IHDR", &header));
+    output.extend_from_slice(&png_chunk(b"IDAT", &zlib));
+    output.extend_from_slice(&png_chunk(b"IEND", &[]));
+    output
+}
+
 fn script_text(text: &str) -> Script {
     Script::Events(vec![
         LlmEvent::Text(text.to_owned()),

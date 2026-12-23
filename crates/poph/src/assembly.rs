@@ -151,7 +151,8 @@ fn provider_registry(
         configuration.llm.provider.as_str(),
         Arc::clone(default_provider),
         configuration.llm.model.clone(),
-    );
+    )
+    .with_vision(configuration.llm.vision);
     let mut named = BTreeMap::new();
     let mut caps = BTreeMap::new();
     for (name, override_config) in &configuration.providers {
@@ -167,7 +168,8 @@ fn provider_registry(
         caps.insert(name.clone(), effective.concurrent_calls);
         named.insert(
             name.clone(),
-            ResolvedProvider::new(name.as_str(), client, effective.model.clone()),
+            ResolvedProvider::new(name.as_str(), client, effective.model.clone())
+                .with_vision(effective.vision),
         );
     }
     Ok((Providers::new(default_provider, named), caps))
@@ -224,6 +226,7 @@ pub fn assemble(
     )
     .with_http_tools(http_tools)
     .with_default_model(configuration.llm.model.clone())
+    .with_vision(configuration.llm.vision)
     .with_providers(Arc::new(providers))
     .with_files(poph_files::FileConfig::default(configuration.blobs()))
     .with_handoff(poph_jev::HandoffGuidance::from_config(

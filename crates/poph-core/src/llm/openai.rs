@@ -1,5 +1,5 @@
-use std::collections::{BTreeMap, VecDeque};
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use futures::future::BoxFuture;
@@ -17,11 +17,14 @@ use super::tls;
 use super::types::{
     Cancellation, FinishReason, LlmEvent, Message, Part, Request, Tool, ToolCall, Usage,
 };
+use super::vision::{VisionSupport, parse_models_vision};
 
 pub const OPENAI_COMPATIBLE_PROVIDER: &str = "openai_compativel";
 pub const ANTIGRAVITY_PROVIDER: &str = "antigravity2api";
 
 const MAXIMUM_WAIT: Duration = Duration::from_secs(30);
+
+const VISION_CACHE_VALIDITY: Duration = Duration::from_secs(300);
 
 #[derive(Clone, Debug)]
 pub struct OpenAiCompatibleConfig {
@@ -75,6 +78,7 @@ struct Inner {
     config: OpenAiCompatibleConfig,
     limits: LlmLimiter,
     metrics: BaseMetrics,
+    vision_cache: Mutex<HashMap<String, (VisionSupport, Instant)>>,
 }
 
 #[derive(Clone)]
@@ -94,6 +98,7 @@ impl OpenAiCompatibleClient {
             config,
             limits,
             metrics,
+            vision_cache: Mutex::new(HashMap::new()),
         })))
     }
 
@@ -106,6 +111,7 @@ impl OpenAiCompatibleClient {
             config: self.0.config.clone(),
             limits: self.0.limits.clone(),
             metrics: self.0.metrics.clone(),
+            vision_cache: Mutex::new(HashMap::new()),
         })))
     }
 }
@@ -126,6 +132,56 @@ fn build_http(extra_root: Option<&[u8]>) -> Result<reqwest::Client, LlmError> {
 impl LlmProvider for OpenAiCompatibleClient {
     fn stream<'a>(&'a self, request: Request) -> BoxFuture<'a, Result<LlmStream, LlmError>> {
         Box::pin(open_stream(Arc::clone(&self.0), request))
+    }
+
+    fn vision_support<'a>(&'a self, model: &'a str) -> BoxFuture<'a, VisionSupport> {
+        Box::pin(query_vision_support(Arc::clone(&self.0), model))
+    }
+}
+
+async fn query_vision_support(inner: Arc<Inner>, model: &str) -> VisionSupport {
+    let model = model.trim();
+    if model.is_empty() {
+        return VisionSupport::Unknown;
+    }
+    if let Some(found) = cached_vision_support(&inner, model) {
+        return found;
+    }
+    let url = format!("{}/models", inner.config.url_base.trim_end_matches('/'));
+    let request = inner
+        .http
+        .get(&url)
+        .timeout(inner.config.timeout.min(Duration::from_secs(10)))
+        .header(
+            AUTHORIZATION,
+            format!("Bearer {}", inner.config.key.expose()),
+        );
+    let support = match request.send().await {
+        Ok(response) if response.status().is_success() => match response.text().await {
+            Ok(body) => parse_models_vision(&body, model),
+            Err(_) => VisionSupport::Unknown,
+        },
+        Ok(_) => VisionSupport::Unknown,
+        Err(_) => VisionSupport::Unknown,
+    };
+    if let Ok(mut cache) = inner.vision_cache.lock() {
+        cache.insert(model.to_owned(), (support, Instant::now()));
+    }
+    tracing::debug!(
+        model = %model,
+        vision = ?support,
+        "provider model vision support consulted"
+    );
+    support
+}
+
+fn cached_vision_support(inner: &Inner, model: &str) -> Option<VisionSupport> {
+    let cache = inner.vision_cache.lock().ok()?;
+    let (support, at) = cache.get(model)?;
+    if at.elapsed() < VISION_CACHE_VALIDITY {
+        Some(*support)
+    } else {
+        None
     }
 }
 

@@ -9,10 +9,11 @@ use poph_types::{ConversationId, MessageId, OrgId, PromptLocale};
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 
-use crate::context::{COST_BY_MESSAGE, build as build_window, estimate_tokens};
+use crate::context::{COST_BY_MESSAGE, estimate_tokens, select_window};
 use crate::error::{AgentError, TransitionOutcome};
 use crate::limits::Limiter;
 use crate::locales::RuntimeText;
+use crate::message_content::{self, IMAGE_TOKENS_ESTIMATE, RenderOptions};
 
 const FORMAT_VERSION: u64 = 1;
 
@@ -92,6 +93,7 @@ fn budget_of_window(budget: u64, cost_summary: u64) -> u64 {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Assembly {
     pub messages: Vec<StoredMessage>,
+    pub texts: Vec<String>,
     pub summary: Option<String>,
     pub pending: usize,
     pub discarded: usize,
@@ -104,45 +106,67 @@ pub fn build(
     budget: u64,
     max_messages: u32,
 ) -> Assembly {
+    let texts: Vec<String> = last.iter().map(|message| message.text.clone()).collect();
+    let extras = vec![0u64; texts.len()];
+    build_with_content(last, &texts, &extras, summary, budget, max_messages)
+}
+
+pub fn build_with_content(
+    last: &[StoredMessage],
+    texts: &[String],
+    extras: &[u64],
+    summary: &Summary,
+    budget: u64,
+    max_messages: u32,
+) -> Assembly {
     let total = last.len();
     let text = texts_summary(summary, budget);
     let cost_summary = cost_summary(&text);
-    let window = build_window(
-        last.to_vec(),
+    let window = select_window(
+        texts,
+        extras,
         budget_of_window(budget, cost_summary),
         max_messages,
     );
-    let towards_window = window.messages.len();
-    let cutoff = total - towards_window;
-
+    let towards_window = window.indexes.len();
+    let cutoff = total.saturating_sub(towards_window);
     let mut gasto = cost_summary + window.tokens_estimate;
-    let mut pending: Vec<StoredMessage> = Vec::new();
+    let mut pending_indexes: Vec<usize> = Vec::new();
+    let mut pending_texts: Vec<String> = Vec::new();
     if let (Some(until), false) = (summary.until, text.is_empty()) {
         let slots = if max_messages == 0 {
             usize::MAX
         } else {
             (max_messages as usize).saturating_sub(towards_window)
         };
-        for message in last[..cutoff].iter().rev() {
-            if message.id.as_uuid() <= until.as_uuid() || pending.len() >= slots {
+        for index in (0..cutoff).rev() {
+            let message = &last[index];
+            if message.id.as_uuid() <= until.as_uuid() || pending_indexes.len() >= slots {
                 break;
             }
-            let cost = estimate_tokens(&message.text) + COST_BY_MESSAGE;
+            let current = &texts[index];
+            let extra = extras.get(index).copied().unwrap_or(0);
+            let cost = estimate_tokens(current) + COST_BY_MESSAGE + extra;
             if gasto + cost > budget {
                 break;
             }
             gasto += cost;
-            pending.push(message.clone());
+            pending_indexes.push(index);
+            pending_texts.push(current.clone());
         }
-        pending.reverse();
+        pending_indexes.reverse();
+        pending_texts.reverse();
     }
-
-    let quantity_pending = pending.len();
-    let mut messages = pending;
-    messages.extend(window.messages);
-    let discarded = total - messages.len();
+    let quantity_pending = pending_indexes.len();
+    let mut indexes = pending_indexes;
+    indexes.extend(window.indexes);
+    let mut chosen_texts = pending_texts;
+    chosen_texts.extend(window.texts);
+    let messages: Vec<StoredMessage> = indexes.iter().map(|&index| last[index].clone()).collect();
+    let discarded = total.saturating_sub(messages.len());
     Assembly {
         messages,
+        texts: chosen_texts,
         summary: (!text.is_empty()).then_some(text),
         pending: quantity_pending,
         discarded,
@@ -156,14 +180,28 @@ pub fn cutoff_of_window(
     budget: u64,
     max_messages: u32,
 ) -> usize {
+    let texts: Vec<String> = last.iter().map(|message| message.text.clone()).collect();
+    let extras = vec![0u64; texts.len()];
+    cutoff_of_window_with_content(last, &texts, &extras, summary, budget, max_messages)
+}
+
+pub fn cutoff_of_window_with_content(
+    last: &[StoredMessage],
+    texts: &[String],
+    extras: &[u64],
+    summary: &Summary,
+    budget: u64,
+    max_messages: u32,
+) -> usize {
     let text = texts_summary(summary, budget);
     let cost_summary = cost_summary(&text);
-    let window = build_window(
-        last.to_vec(),
+    let window = select_window(
+        texts,
+        extras,
         budget_of_window(budget, cost_summary),
         max_messages,
     );
-    last.len() - window.messages.len()
+    last.len().saturating_sub(window.indexes.len())
 }
 
 fn texts_summary(summary: &Summary, budget: u64) -> String {
@@ -345,7 +383,25 @@ impl Resumidor {
 
         let budget = u64::from(agent.max_context_tokens);
         let limit = window_maximum(agent.max_context_messages);
-        let cutoff = cutoff_of_window(&last, &current, budget, limit);
+        let last_rendered = message_content::render_messages(
+            &self.store,
+            org,
+            &last,
+            &RenderOptions::text_only(locale),
+        );
+        let last_texts: Vec<String> = last_rendered.iter().map(|item| item.text.clone()).collect();
+        let last_extras: Vec<u64> = last_rendered
+            .iter()
+            .map(|item| item.image_count as u64 * IMAGE_TOKENS_ESTIMATE)
+            .collect();
+        let cutoff = cutoff_of_window_with_content(
+            &last,
+            &last_texts,
+            &last_extras,
+            &current,
+            budget,
+            limit,
+        );
         if cutoff == 0 {
             return Ok(Round::Nothing);
         }
@@ -356,10 +412,16 @@ impl Resumidor {
         }
 
         let candidate_total = candidate.len();
+        let candidate_rendered = message_content::render_messages(
+            &self.store,
+            org,
+            &candidate,
+            &RenderOptions::text_only(locale),
+        );
         let mut incluidas: Vec<(StoredMessage, String)> = Vec::new();
         let mut tokens = 0u64;
-        for message in candidate {
-            let text = cut_chars(&message.text, CHARS_BY_MESSAGE);
+        for (message, rendered) in candidate.into_iter().zip(candidate_rendered) {
+            let text = cut_chars(&rendered.text, CHARS_BY_MESSAGE);
             let cost = estimate_tokens(&text) + COST_BY_MESSAGE;
             if !incluidas.is_empty() && tokens + cost > LIMIT_TOKENS_ENTRY {
                 break;
