@@ -4,8 +4,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{
-    AttachmentRecord, DownloadedMedia, MediaLease, MediaWorkKind, ReadingOutcome,
-    TranscriptionOutcome,
+    AttachmentContext, AttachmentRecord, DownloadedMedia, MediaLease, MediaWorkKind,
+    PendingMediaMetadata, ReadingOutcome, TranscriptionOutcome,
 };
 use crate::repos::messages::{ATTACHMENT_COLUMNS, attachment_row, publishes_org_events};
 use crate::repos::org_events::publish_message_updated;
@@ -47,6 +47,39 @@ impl Media<'_> {
         let text_id = id.to_string();
         self.0
             .read(move |conn| attachment_by_id_in(conn, &text_org, &text_id))
+    }
+
+    pub fn attachment_context(
+        &self,
+        org: OrgId,
+        id: AttachmentId,
+    ) -> TransitionOutcome<Option<AttachmentContext>> {
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        self.0.read(move |conn| {
+            conn.query_row(
+                "SELECT a.message_id, m.conversation_id, c.integration_id, c.channel,
+                        c.external_peer, m.external_id, m.origin
+                   FROM attachments a
+                   JOIN messages m ON m.org_id = a.org_id AND m.id = a.message_id
+                   JOIN conversations c ON c.org_id = m.org_id AND c.id = m.conversation_id
+                  WHERE a.org_id = ?1 AND a.id = ?2",
+                params![&text_org, &text_id],
+                |row| {
+                    Ok(AttachmentContext {
+                        message_id: crate::repos::column_id(row, 0)?,
+                        conversation_id: crate::repos::column_id(row, 1)?,
+                        integration_id: crate::repos::id_optional(row, 2)?,
+                        channel: row.get(3)?,
+                        external_peer: row.get(4)?,
+                        message_external_id: row.get(5)?,
+                        message_origin: row.get(6)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(StoreError::from)
+        })
     }
 
     pub fn reserve(
@@ -108,6 +141,42 @@ impl Media<'_> {
                 worker: worker.clone(),
                 until: lease_until,
             }))
+        })
+    }
+
+    pub fn annotate_pending(
+        &self,
+        org: OrgId,
+        id: AttachmentId,
+        metadata: PendingMediaMetadata,
+    ) -> TransitionOutcome<()> {
+        if !MEDIA_KINDS.contains(&metadata.kind.as_str()) {
+            return Err(validation(
+                "kind",
+                "value outside the allowed media kinds list",
+            ));
+        }
+        if metadata.duration_ms.is_some_and(|duration| duration < 0) {
+            return Err(validation("duration_ms", "the duration cannot be negative"));
+        }
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        self.0.write(move |conn| {
+            conn.execute(
+                "UPDATE attachments
+                    SET kind = ?3, voice = ?4, forwarded = ?5, duration_ms = ?6
+                  WHERE org_id = ?1 AND id = ?2",
+                params![
+                    &text_org,
+                    &text_id,
+                    &metadata.kind,
+                    metadata.voice,
+                    metadata.forwarded,
+                    metadata.duration_ms
+                ],
+            )
+            .map_err(StoreError::from)?;
+            Ok(())
         })
     }
 

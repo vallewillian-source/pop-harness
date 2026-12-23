@@ -61,6 +61,14 @@ fn pdf_bytes() -> Vec<u8> {
     b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n".to_vec()
 }
 
+fn audio_bytes() -> Vec<u8> {
+    include_bytes!("../../poph-files/tests/fixtures/teste-AB-voz.ogg").to_vec()
+}
+
+fn video_bytes() -> Vec<u8> {
+    b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom".to_vec()
+}
+
 fn real_extractor_path() -> PathBuf {
     let mut candidates = Vec::new();
     if let Ok(target) = std::env::var("CARGO_TARGET_DIR") {
@@ -208,6 +216,8 @@ type FakeResponse = (u16, Value);
 
 type DownloadSequence = VecDeque<FakeResponse>;
 
+type DownloadHold = (String, Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
+
 #[derive(Clone)]
 struct FakeEvolution {
     responses: Arc<Mutex<HashMap<String, FakeResponse>>>,
@@ -215,6 +225,7 @@ struct FakeEvolution {
     download_ids: Arc<Mutex<Vec<String>>>,
     downloads: Arc<AtomicUsize>,
     sent_media: Arc<Mutex<Vec<Value>>>,
+    gate: Arc<Mutex<Option<DownloadHold>>>,
 }
 
 impl FakeEvolution {
@@ -225,6 +236,7 @@ impl FakeEvolution {
             download_ids: Arc::new(Mutex::new(Vec::new())),
             downloads: Arc::new(AtomicUsize::new(0)),
             sent_media: Arc::new(Mutex::new(Vec::new())),
+            gate: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -240,6 +252,14 @@ impl FakeEvolution {
             .lock()
             .unwrap()
             .insert(id.to_owned(), steps.into());
+    }
+
+    fn hold_download(&self, id: &str) -> (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>) {
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        *self.gate.lock().unwrap() =
+            Some((id.to_owned(), Arc::clone(&entered), Arc::clone(&release)));
+        (entered, release)
     }
 
     fn download_calls(&self) -> usize {
@@ -266,6 +286,19 @@ async fn evolution_download(
         .unwrap_or_default()
         .to_owned();
     fake.download_ids.lock().unwrap().push(id.clone());
+    let gate = {
+        let mut guard = fake.gate.lock().unwrap();
+        match guard.as_ref() {
+            Some((expected, _, _)) if expected == &id => {
+                guard.take().map(|(_, entered, release)| (entered, release))
+            }
+            _ => None,
+        }
+    };
+    if let Some((entered, release)) = gate {
+        entered.notify_one();
+        release.notified().await;
+    }
     let next = {
         let mut sequences = fake.sequences.lock().unwrap();
         sequences.get_mut(&id).and_then(VecDeque::pop_front)
@@ -676,12 +709,18 @@ struct Scenario {
     client: Client,
     folder: PathBuf,
     blobs: PathBuf,
+    config: HarnessConfig,
+    files: FileConfig,
+    channels: Vec<EvolutionChannel>,
     store: Arc<Store>,
     state: ServerState,
     org: OrgId,
     fake: FakeEvolution,
     disable: Option<oneshot::Sender<()>>,
+    serve_task: Option<tokio::task::JoinHandle<()>>,
     evo_task: Option<tokio::task::JoinHandle<()>>,
+    fake_s3: Option<FakeS3>,
+    fake_s3_task: Option<tokio::task::JoinHandle<()>>,
     proxy: Option<ToggleProxy>,
 }
 
@@ -694,11 +733,7 @@ struct WebhookResponse {
 
 impl Scenario {
     async fn disk(label: &str, limit: u64) -> Self {
-        Self::new_inner(label, limit, None, false).await
-    }
-
-    async fn disk_real_extractor(label: &str, limit: u64) -> Self {
-        Self::new_inner(label, limit, None, true).await
+        Self::new_inner(label, limit, None, false, None).await
     }
 
     async fn s3(label: &str, limit: u64, env: &S3TestEnv, prefix: &str, via_proxy: bool) -> Self {
@@ -709,8 +744,17 @@ impl Scenario {
             (env.endpoint.clone(), None)
         };
         let setup = Some((env, prefix, endpoint));
-        let mut scenario = Self::new_inner(label, limit, setup, false).await;
+        let mut scenario = Self::new_inner(label, limit, setup, false, None).await;
         scenario.proxy = proxy;
+        scenario
+    }
+
+    async fn fake_s3(label: &str, limit: u64) -> Self {
+        let (url, fake, task) = start_fake_s3("test-bucket").await;
+        let mut scenario =
+            Self::new_inner(label, limit, None, false, Some((url, fake.clone()))).await;
+        scenario.fake_s3 = Some(fake);
+        scenario.fake_s3_task = Some(task);
         scenario
     }
 
@@ -719,6 +763,7 @@ impl Scenario {
         limit: u64,
         s3_setup: Option<(&S3TestEnv, &str, String)>,
         real_extractor: bool,
+        fake_s3_setup: Option<(String, FakeS3)>,
     ) -> Self {
         captured_logs();
         let folder = std::env::temp_dir().join(format!(
@@ -820,11 +865,34 @@ impl Scenario {
         };
         let mut files = FileConfig::default(&blobs);
         files.extractor_path = Some(extractor);
+        let media_override = fake_s3_setup.as_ref().map(|(url, _)| {
+            MediaStore::s3(
+                &MediaS3Config {
+                    endpoint: url.clone(),
+                    region: "us-east-1".to_owned(),
+                    bucket: "test-bucket".to_owned(),
+                    prefix: String::new(),
+                    path_style: true,
+                    access_key_env: "UNUSED_ACCESS".to_owned(),
+                    secret_key_env: "UNUSED_SECRET".to_owned(),
+                },
+                "test-access",
+                Secret::new("test-secret".to_owned()),
+                None,
+            )
+            .expect("fake S3 media store")
+        });
 
-        let state = ServerState::new(Arc::clone(&store), config)
+        let saved_config = config.clone();
+        let saved_files = files.clone();
+        let saved_channels = channels.clone();
+        let mut state = ServerState::new(Arc::clone(&store), config)
             .expect("server state")
             .with_evolution_channels(channels)
             .with_files(files);
+        if let Some(media) = media_override {
+            state = state.with_media(media);
+        }
         let server_state = state.clone();
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -832,7 +900,7 @@ impl Scenario {
             .expect("ephemeral port");
         let address = listener.local_addr().expect("local address");
         let (disable, signal) = oneshot::channel();
-        tokio::spawn(async move {
+        let serve_task = tokio::spawn(async move {
             let _ = poph_server::serve_at(listener, server_state, async {
                 let _ = signal.await;
             })
@@ -847,16 +915,67 @@ impl Scenario {
                 .expect("HTTP client"),
             folder,
             blobs,
+            config: saved_config,
+            files: saved_files,
+            channels: saved_channels,
             store,
             state,
             org,
             fake,
             disable: Some(disable),
+            serve_task: Some(serve_task),
             evo_task: Some(evo_task),
+            fake_s3: None,
+            fake_s3_task: None,
             proxy: None,
         };
         scenario.wait_until_up().await;
         scenario
+    }
+
+    async fn restart_server(&mut self) {
+        if let Some(disable) = self.disable.take() {
+            let _ = disable.send(());
+        }
+        if let Some(task) = self.serve_task.take() {
+            let _ = task.await;
+        }
+        let state = ServerState::new(Arc::clone(&self.store), self.config.clone())
+            .expect("server state")
+            .with_evolution_channels(self.channels.clone())
+            .with_files(self.files.clone());
+        let server_state = state.clone();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("ephemeral port");
+        let address = listener.local_addr().expect("local address");
+        let (disable, signal) = oneshot::channel();
+        self.serve_task = Some(tokio::spawn(async move {
+            let _ = poph_server::serve_at(listener, server_state, async {
+                let _ = signal.await;
+            })
+            .await;
+        }));
+        self.disable = Some(disable);
+        self.base = format!("http://{address}");
+        self.client = Client::builder()
+            .timeout(Duration::from_secs(20))
+            .build()
+            .expect("HTTP client");
+        self.state = state;
+        self.wait_until_up().await;
+    }
+
+    fn force_retry_now(&self, message: MessageId) {
+        let connection =
+            rusqlite::Connection::open(self.store.harness_path()).expect("opens database");
+        connection
+            .execute(
+                "UPDATE attachments SET download_next_attempt_at = 0
+                  WHERE org_id = ?1 AND message_id = ?2",
+                rusqlite::params![self.org.to_string(), message.to_string()],
+            )
+            .expect("forces the retry time");
     }
 
     async fn wait_until_up(&self) {
@@ -912,6 +1031,57 @@ impl Scenario {
             .expect("lists attachments")
     }
 
+    async fn wait_attachments(
+        &self,
+        message: MessageId,
+        expected: impl Fn(&[poph_store::AttachmentRecord]) -> bool,
+    ) -> Vec<poph_store::AttachmentRecord> {
+        for _ in 0..3000 {
+            let attachments = self.attachments(message);
+            if expected(&attachments) {
+                return attachments;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!(
+            "attachments did not reach the expected state: {:?}",
+            self.attachments(message)
+        );
+    }
+
+    async fn wait_ready(&self, message: MessageId) -> poph_store::AttachmentRecord {
+        let attachments = self
+            .wait_attachments(message, |items| {
+                items.len() == 1 && items[0].media_state == "ready"
+            })
+            .await;
+        attachments[0].clone()
+    }
+
+    async fn wait_failed(&self, message: MessageId, reason: &str) -> poph_store::AttachmentRecord {
+        let attachments = self
+            .wait_attachments(message, |items| {
+                items.len() == 1
+                    && items[0].media_state == "failed"
+                    && items[0].media_reason.as_deref() == Some(reason)
+            })
+            .await;
+        attachments[0].clone()
+    }
+
+    async fn wait_downloads(&self, minimum: usize) {
+        for _ in 0..500 {
+            if self.fake.download_calls() >= minimum {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!(
+            "download calls stayed at {}; expected at least {minimum}",
+            self.fake.download_calls()
+        );
+    }
+
     fn message_text(&self, message: MessageId) -> String {
         self.store
             .messages()
@@ -949,7 +1119,13 @@ impl Drop for Scenario {
         if let Some(disable) = self.disable.take() {
             let _ = disable.send(());
         }
+        if let Some(task) = self.serve_task.take() {
+            task.abort();
+        }
         if let Some(task) = self.evo_task.take() {
+            task.abort();
+        }
+        if let Some(task) = self.fake_s3_task.take() {
             task.abort();
         }
         let _ = fs::remove_dir_all(&self.folder);
@@ -1052,6 +1228,33 @@ fn evolution_media_failure(message: &str) -> (u16, Value) {
     )
 }
 
+fn media_message_event(id: &str, key: &str, mime: &str, extra: Value) -> Value {
+    let mut content = json!({"mimetype": mime});
+    if let Some(object) = content.as_object_mut()
+        && let Some(extra) = extra.as_object()
+    {
+        for (name, value) in extra {
+            object.insert(name.clone(), value.clone());
+        }
+    }
+    json!({
+        "event": "messages.upsert",
+        "instance": "loja",
+        "apikey": EVOLUTION_KEY,
+        "data": {
+            "key": {
+                "id": id,
+                "remoteJid": format!("{PHONE}@s.whatsapp.net"),
+                "fromMe": false
+            },
+            "pushName": "Test Customer",
+            "messageType": key,
+            "message": {key: content},
+            "messageTimestamp": 1795177000
+        }
+    })
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn inbound_image_and_pdf_are_stored_with_stored_at_and_captions() {
     let scenario = Scenario::disk("image-pdf", 4_096).await;
@@ -1071,15 +1274,18 @@ async fn inbound_image_and_pdf_are_stored_with_stored_at_and_captions() {
         .deliver(image_event("MSG-IMG-1", "product photo"))
         .await;
     assert_eq!(image.status, StatusCode::OK, "{}", image.raw);
-    assert_eq!(scenario.fake.download_calls(), 1);
     let image_id = response_message(&image);
     let image_attachments = scenario.attachments(image_id);
     assert_eq!(image_attachments.len(), 1);
-    assert_eq!(image_attachments[0].mime, "image/png");
-    assert_eq!(image_attachments[0].extraction_status, "skipped");
-    assert!(image_attachments[0].stored_at.is_some());
+    assert_eq!(image_attachments[0].kind, "image");
+    assert_eq!(image_attachments[0].extraction_status, "pending");
     assert_eq!(scenario.message_text(image_id), "product photo");
-    let image_blob = scenario.blobs.join(&image_attachments[0].blob_path);
+    let image_ready = scenario.wait_ready(image_id).await;
+    assert_eq!(image_ready.mime, "image/png");
+    assert_eq!(image_ready.extraction_status, "pending");
+    assert!(image_ready.stored_at.is_some());
+    assert_eq!(scenario.fake.download_calls(), 1);
+    let image_blob = scenario.blobs.join(&image_ready.blob_path);
     assert!(image_blob.is_file());
     assert_eq!(fs::read(&image_blob).expect("image blob"), png_bytes());
 
@@ -1092,18 +1298,33 @@ async fn inbound_image_and_pdf_are_stored_with_stored_at_and_captions() {
         ))
         .await;
     assert_eq!(document.status, StatusCode::OK, "{}", document.raw);
-    assert_eq!(scenario.fake.download_calls(), 2);
     let document_id = response_message(&document);
-    let document_attachments = scenario.attachments(document_id);
-    assert_eq!(document_attachments.len(), 1);
-    assert_eq!(document_attachments[0].mime, "application/pdf");
-    assert_eq!(document_attachments[0].size_bytes, pdf.len() as u64);
-    assert!(document_attachments[0].stored_at.is_some());
+    let document_ready = scenario.wait_ready(document_id).await;
+    assert_eq!(document_ready.mime, "application/pdf");
+    assert_eq!(document_ready.size_bytes, pdf.len() as u64);
+    assert_eq!(document_ready.extraction_status, "pending");
+    assert!(document_ready.stored_at.is_some());
+    assert_eq!(scenario.fake.download_calls(), 2);
     assert_eq!(scenario.message_text(document_id), "invoice");
-    let document_blob = scenario.blobs.join(&document_attachments[0].blob_path);
+    let document_blob = scenario.blobs.join(&document_ready.blob_path);
     assert!(document_blob.is_file());
     assert_eq!(fs::read(&document_blob).expect("pdf blob"), pdf);
     assert_eq!(scenario.count("SELECT COUNT(*) FROM inbox"), 2);
+    let events = scenario
+        .store
+        .org_events()
+        .list_since(scenario.org, None, 100)
+        .expect("lists org events");
+    for message in [image_id, document_id] {
+        assert!(
+            events.iter().any(|event| {
+                event.kind == "message.updated"
+                    && serde_json::from_str::<Value>(&event.payload).ok()
+                        == Some(json!({"message_id": message.to_string()}))
+            }),
+            "message.updated for {message}"
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1130,13 +1351,12 @@ async fn inbound_image_and_pdf_are_stored_in_s3_when_configured() {
         .await;
     assert_eq!(image.status, StatusCode::OK, "{}", image.raw);
     let image_id = response_message(&image);
-    let image_attachments = scenario.attachments(image_id);
-    assert_eq!(image_attachments.len(), 1);
-    assert!(image_attachments[0].stored_at.is_some());
+    let image_ready = scenario.wait_ready(image_id).await;
+    assert!(image_ready.stored_at.is_some());
     let image_object = scenario
         .state
         .media()
-        .get(scenario.org, &image_attachments[0].sha256, 1_000_000)
+        .get(scenario.org, &image_ready.sha256, 1_000_000)
         .await
         .expect("image object in the store");
     assert_eq!(image_object, png_bytes());
@@ -1151,13 +1371,12 @@ async fn inbound_image_and_pdf_are_stored_in_s3_when_configured() {
         .await;
     assert_eq!(document.status, StatusCode::OK, "{}", document.raw);
     let document_id = response_message(&document);
-    let document_attachments = scenario.attachments(document_id);
-    assert_eq!(document_attachments.len(), 1);
-    assert!(document_attachments[0].stored_at.is_some());
+    let document_ready = scenario.wait_ready(document_id).await;
+    assert!(document_ready.stored_at.is_some());
     let document_object = scenario
         .state
         .media()
-        .get(scenario.org, &document_attachments[0].sha256, 1_000_000)
+        .get(scenario.org, &document_ready.sha256, 1_000_000)
         .await
         .expect("pdf object in the store");
     assert_eq!(document_object, pdf);
@@ -1184,20 +1403,18 @@ async fn inbound_file_of_exactly_limit_is_stored() {
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
     let message_id = response_message(&response);
-    let attachments = scenario.attachments(message_id);
-    assert_eq!(attachments.len(), 1);
-    assert_eq!(attachments[0].size_bytes, 4_096);
-    assert!(attachments[0].stored_at.is_some());
+    let ready = scenario.wait_ready(message_id).await;
+    assert_eq!(ready.size_bytes, 4_096);
+    assert!(ready.stored_at.is_some());
     assert_eq!(scenario.message_text(message_id), "exact size");
-    let blob = scenario.blobs.join(&attachments[0].blob_path);
+    let blob = scenario.blobs.join(&ready.blob_path);
     assert_eq!(fs::read(&blob).expect("exact blob"), pdf);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn inbound_document_at_default_limit_uses_real_extractor_and_is_stored() {
+async fn inbound_document_at_limit_is_stored_and_declared_oversize_fails() {
     let limit = 20_971_520u64;
-    assert!(real_extractor_path().is_file());
-    let scenario = Scenario::disk_real_extractor("real-extractor-default", limit).await;
+    let scenario = Scenario::disk("real-extractor-default", limit).await;
     let pdf = exact_pdf(limit as usize);
     assert_eq!(pdf.len(), 20_971_520);
     scenario.fake.respond(
@@ -1214,28 +1431,24 @@ async fn inbound_document_at_default_limit_uses_real_extractor_and_is_stored() {
         ))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    assert_eq!(scenario.fake.download_calls(), 1);
     let message_id = response_message(&response);
-    let attachments = scenario.attachments(message_id);
-    assert_eq!(
-        attachments.len(),
-        1,
-        "the accepted document is stored, not FileUnavailable"
-    );
-    assert_eq!(attachments[0].mime, "application/pdf");
-    assert_eq!(attachments[0].size_bytes, limit);
-    assert_eq!(attachments[0].extraction_status, "failed");
-    assert!(attachments[0].extracted_text.is_none());
-    assert!(attachments[0].stored_at.is_some());
+    let ready = scenario.wait_ready(message_id).await;
+    let calls_after_large = scenario.fake.download_calls();
+    assert!(calls_after_large >= 1);
+    assert_eq!(ready.mime, "application/pdf");
+    assert_eq!(ready.size_bytes, limit);
+    assert_eq!(ready.extraction_status, "pending");
+    assert!(ready.extracted_text.is_none());
+    assert!(ready.stored_at.is_some());
     assert_eq!(scenario.message_text(message_id), "large valid pdf");
-    let blob = scenario.blobs.join(&attachments[0].blob_path);
+    let blob = scenario.blobs.join(&ready.blob_path);
     assert_eq!(fs::metadata(&blob).expect("blob metadata").len(), limit);
     assert_eq!(fs::read(&blob).expect("blob bytes"), pdf);
     assert!(
         scenario
             .state
             .media()
-            .exists(scenario.org, &attachments[0].sha256)
+            .exists(scenario.org, &ready.sha256)
             .await
             .expect("media store lookup")
     );
@@ -1245,44 +1458,32 @@ async fn inbound_document_at_default_limit_uses_real_extractor_and_is_stored() {
     oversize["data"]["message"]["imageMessage"]["fileLength"] = json!(limit + 1);
     let second = scenario.deliver(oversize).await;
     assert_eq!(second.status, StatusCode::OK, "{}", second.raw);
-    assert_eq!(
-        scenario.fake.download_calls(),
-        1,
-        "above the configured limit it is not downloaded"
-    );
     let second_id = response_message(&second);
-    assert_eq!(
-        scenario.message_text(second_id),
-        format!(
-            "too big\n{}",
-            UnsupportedContent::FileTooLarge.history_text()
-        )
-    );
-    assert!(scenario.attachments(second_id).is_empty());
+    let failed = scenario.wait_failed(second_id, "too_large").await;
+    assert_eq!(failed.kind, "image");
+    assert_eq!(scenario.fake.download_calls(), calls_after_large);
+    assert_eq!(scenario.message_text(second_id), "too big");
+    assert_eq!(scenario.count("SELECT COUNT(*) FROM messages"), 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn declared_size_above_limit_skips_download_and_records_history() {
+async fn declared_size_above_limit_marks_failed_too_large_without_download() {
     let scenario = Scenario::disk("declared", 4_096).await;
     let mut event = image_event("MSG-BIG-1", "big declared file");
     event["data"]["message"]["imageMessage"]["fileLength"] = json!(4_097u64);
     let response = scenario.deliver(event).await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    assert_eq!(scenario.fake.download_calls(), 0);
     let message_id = response_message(&response);
-    assert_eq!(
-        scenario.message_text(message_id),
-        format!(
-            "big declared file\n{}",
-            UnsupportedContent::FileTooLarge.history_text()
-        )
-    );
-    assert!(scenario.attachments(message_id).is_empty());
+    let failed = scenario.wait_failed(message_id, "too_large").await;
+    assert_eq!(failed.kind, "image");
+    assert_eq!(scenario.fake.download_calls(), 0);
+    assert_eq!(scenario.message_text(message_id), "big declared file");
     assert_eq!(scenario.count("SELECT COUNT(*) FROM messages"), 1);
+    assert_eq!(scenario.count("SELECT COUNT(*) FROM attachments"), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn decoded_size_above_limit_records_history() {
+async fn decoded_size_above_limit_marks_failed_too_large() {
     let scenario = Scenario::disk("decoded", 4_096).await;
     let oversized = vec![b'x'; 4_097];
     scenario.fake.respond(
@@ -1294,21 +1495,17 @@ async fn decoded_size_above_limit_records_history() {
         .deliver(image_event("MSG-HUGE-1", "big decoded file"))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    assert_eq!(scenario.fake.download_calls(), 1);
     let message_id = response_message(&response);
-    assert_eq!(
-        scenario.message_text(message_id),
-        format!(
-            "big decoded file\n{}",
-            UnsupportedContent::FileTooLarge.history_text()
-        )
-    );
-    assert!(scenario.attachments(message_id).is_empty());
+    let failed = scenario.wait_failed(message_id, "too_large").await;
+    assert_eq!(failed.kind, "image");
+    assert_eq!(failed.size_bytes, 0);
+    assert_eq!(scenario.fake.download_calls(), 1);
+    assert_eq!(scenario.message_text(message_id), "big decoded file");
     assert_eq!(scenario.count("SELECT COUNT(*) FROM messages"), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn expired_media_records_file_unavailable() {
+async fn expired_media_marks_failed_expired_and_keeps_caption() {
     let scenario = Scenario::disk("expired", 4_096).await;
     scenario.fake.respond(
         "MSG-EXP-1",
@@ -1319,21 +1516,16 @@ async fn expired_media_records_file_unavailable() {
         .deliver(image_event("MSG-EXP-1", "gone already"))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    assert_eq!(scenario.fake.download_calls(), 1);
     let message_id = response_message(&response);
-    assert_eq!(
-        scenario.message_text(message_id),
-        format!(
-            "gone already\n{}",
-            UnsupportedContent::FileUnavailable.history_text()
-        )
-    );
-    assert!(scenario.attachments(message_id).is_empty());
+    let failed = scenario.wait_failed(message_id, "expired").await;
+    assert_eq!(failed.kind, "image");
+    assert_eq!(scenario.fake.download_calls(), 1);
+    assert_eq!(scenario.message_text(message_id), "gone already");
     assert_eq!(scenario.count("SELECT COUNT(*) FROM messages"), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn download_failure_records_file_unavailable() {
+async fn download_failure_schedules_retry_and_recovers() {
     let scenario = Scenario::disk("download-failure", 4_096).await;
     scenario
         .fake
@@ -1342,21 +1534,31 @@ async fn download_failure_records_file_unavailable() {
         .deliver(image_event("MSG-FAIL-1", "could not download"))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    assert_eq!(
-        scenario.fake.download_calls(),
-        3,
-        "the bounded retries on 500 are exhausted"
-    );
     let message_id = response_message(&response);
-    assert_eq!(
-        scenario.message_text(message_id),
-        format!(
-            "could not download\n{}",
-            UnsupportedContent::FileUnavailable.history_text()
-        )
+    scenario
+        .wait_downloads(poph_evolution::client::MEDIA_DOWNLOAD_RETRIES as usize + 1)
+        .await;
+    let pending = scenario
+        .wait_attachments(message_id, |items| {
+            items.len() == 1 && items[0].download_attempts >= 1
+        })
+        .await;
+    assert_eq!(pending[0].media_state, "pending");
+    assert_eq!(pending[0].media_reason, None);
+    assert!(pending[0].download_next_attempt_at.is_some());
+    assert_eq!(scenario.message_text(message_id), "could not download");
+
+    scenario.fake.respond(
+        "MSG-FAIL-1",
+        201,
+        json!({"base64": PNG_BASE64, "mimetype": "image/png"}),
     );
-    assert!(scenario.attachments(message_id).is_empty());
-    assert_eq!(scenario.count("SELECT COUNT(*) FROM messages"), 1);
+    scenario.force_retry_now(message_id);
+    scenario.state.wake_media_download();
+    let ready = scenario.wait_ready(message_id).await;
+    assert!(ready.stored_at.is_some());
+    assert_eq!(scenario.message_text(message_id), "could not download");
+    assert!(scenario.blobs.join(&ready.blob_path).is_file());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1386,6 +1588,8 @@ async fn evolution_media_fetch_failure_is_retried_and_pdf_is_stored() {
         ))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    let message_id = response_message(&response);
+    let ready = scenario.wait_ready(message_id).await;
     assert_eq!(
         scenario.fake.download_calls(),
         2,
@@ -1396,21 +1600,18 @@ async fn evolution_media_fetch_failure_is_retried_and_pdf_is_stored() {
         vec!["MSG-RETRY-PDF".to_owned(), "MSG-RETRY-PDF".to_owned()],
         "the same message is requested in order"
     );
-    let message_id = response_message(&response);
-    let attachments = scenario.attachments(message_id);
-    assert_eq!(attachments.len(), 1);
-    assert_eq!(attachments[0].mime, "application/pdf");
-    assert_eq!(attachments[0].size_bytes, pdf.len() as u64);
-    assert!(attachments[0].stored_at.is_some());
+    assert_eq!(ready.mime, "application/pdf");
+    assert_eq!(ready.size_bytes, pdf.len() as u64);
+    assert!(ready.stored_at.is_some());
     assert_eq!(scenario.message_text(message_id), "retried invoice");
-    let blob = scenario.blobs.join(&attachments[0].blob_path);
+    let blob = scenario.blobs.join(&ready.blob_path);
     assert!(blob.is_file());
     assert_eq!(fs::read(&blob).expect("pdf blob"), pdf);
     assert!(
         scenario
             .state
             .media()
-            .exists(scenario.org, &attachments[0].sha256)
+            .exists(scenario.org, &ready.sha256)
             .await
             .expect("media store lookup")
     );
@@ -1424,7 +1625,7 @@ async fn evolution_media_fetch_failure_is_retried_and_pdf_is_stored() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn evolution_media_fetch_failure_exhaustion_records_history_without_attachment() {
+async fn evolution_media_fetch_failure_exhaustion_schedules_retry_then_fails_after_window() {
     let scenario = Scenario::disk("media-fetch-exhausted", 4_096).await;
     let (status, body) = evolution_media_failure("TypeError: fetch failed");
     scenario.fake.respond("MSG-EXHAUST-1", status, body);
@@ -1432,39 +1633,49 @@ async fn evolution_media_fetch_failure_exhaustion_records_history_without_attach
         .deliver(image_event("MSG-EXHAUST-1", "could not fetch"))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    assert_eq!(
-        scenario.fake.download_calls(),
-        poph_evolution::client::MEDIA_DOWNLOAD_RETRIES as usize + 1,
-        "the retries are bounded"
-    );
     let message_id = response_message(&response);
-    assert_eq!(
-        scenario.message_text(message_id),
-        format!(
-            "could not fetch\n{}",
-            UnsupportedContent::FileUnavailable.history_text()
-        )
-    );
-    assert!(scenario.attachments(message_id).is_empty());
-    assert_eq!(scenario.count("SELECT COUNT(*) FROM messages"), 1);
+    scenario
+        .wait_downloads(poph_evolution::client::MEDIA_DOWNLOAD_RETRIES as usize + 1)
+        .await;
+    let pending = scenario
+        .wait_attachments(message_id, |items| {
+            items.len() == 1 && items[0].download_attempts >= 1
+        })
+        .await;
+    assert_eq!(pending[0].media_state, "pending");
+    assert_eq!(pending[0].media_reason, None);
+    assert!(pending[0].download_next_attempt_at.is_some());
+    assert_eq!(scenario.message_text(message_id), "could not fetch");
     let logs = log_text();
     assert!(
         logs.contains("outcome=\"response\""),
         "the media error category is logged: {logs}"
-    );
-    assert!(
-        logs.contains("WhatsApp media not downloaded; the message continues with a history text"),
-        "{logs}"
     );
     let metrics = scenario.state.registry.render();
     assert!(
         metrics.contains("poph_calls_evolution_download_attachment_total 3"),
         "{metrics}"
     );
+
+    let connection =
+        rusqlite::Connection::open(scenario.store.harness_path()).expect("opens database");
+    connection
+        .execute(
+            "UPDATE attachments SET created_at = created_at - 90000, download_next_attempt_at = 0
+              WHERE org_id = ?1 AND message_id = ?2",
+            rusqlite::params![scenario.org.to_string(), message_id.to_string()],
+        )
+        .expect("ages the pending download");
+    drop(connection);
+    scenario.state.wake_media_download();
+    let failed = scenario.wait_failed(message_id, "download_failed").await;
+    assert_eq!(failed.kind, "image");
+    assert_eq!(scenario.message_text(message_id), "could not fetch");
+    assert_eq!(scenario.count("SELECT COUNT(*) FROM messages"), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn permanent_media_failures_are_not_retried_and_keep_history() {
+async fn permanent_media_failures_are_not_retried_and_keep_message() {
     let scenario = Scenario::disk("media-permanent", 4_096).await;
     let (status, body) = evolution_media_failure("The message is not of the media type");
     scenario.fake.respond("MSG-PERM-400", status, body);
@@ -1485,52 +1696,44 @@ async fn permanent_media_failures_are_not_retried_and_keep_history() {
         .deliver(image_event("MSG-PERM-400", "not media"))
         .await;
     assert_eq!(permanent.status, StatusCode::OK, "{}", permanent.raw);
-    assert_eq!(scenario.fake.download_calls(), 1);
     let permanent_id = response_message(&permanent);
-    assert_eq!(
-        scenario.message_text(permanent_id),
-        format!(
-            "not media\n{}",
-            UnsupportedContent::FileUnavailable.history_text()
-        )
-    );
-    assert!(scenario.attachments(permanent_id).is_empty());
+    let failed = scenario.wait_failed(permanent_id, "download_failed").await;
+    assert_eq!(failed.download_attempts, 1);
+    assert_eq!(scenario.fake.download_calls(), 1);
+    assert_eq!(scenario.message_text(permanent_id), "not media");
 
     let invalid = scenario
         .deliver(image_event("MSG-PERM-INVALID", "invalid response"))
         .await;
     assert_eq!(invalid.status, StatusCode::OK, "{}", invalid.raw);
-    assert_eq!(scenario.fake.download_calls(), 2);
     let invalid_id = response_message(&invalid);
-    assert_eq!(
-        scenario.message_text(invalid_id),
-        format!(
-            "invalid response\n{}",
-            UnsupportedContent::FileUnavailable.history_text()
-        )
-    );
-    assert!(scenario.attachments(invalid_id).is_empty());
+    let failed = scenario.wait_failed(invalid_id, "download_failed").await;
+    assert_eq!(failed.download_attempts, 1);
+    assert_eq!(scenario.fake.download_calls(), 2);
+    assert_eq!(scenario.message_text(invalid_id), "invalid response");
 
     let expired = scenario
         .deliver(image_event("MSG-PERM-EXPIRED", "expired media"))
         .await;
     assert_eq!(expired.status, StatusCode::OK, "{}", expired.raw);
-    assert_eq!(scenario.fake.download_calls(), 3);
     let expired_id = response_message(&expired);
-    assert_eq!(
-        scenario.message_text(expired_id),
-        format!(
-            "expired media\n{}",
-            UnsupportedContent::FileUnavailable.history_text()
-        )
-    );
-    assert!(scenario.attachments(expired_id).is_empty());
+    let failed = scenario.wait_failed(expired_id, "expired").await;
+    assert_eq!(failed.download_attempts, 1);
+    assert_eq!(scenario.fake.download_calls(), 3);
+    assert_eq!(scenario.message_text(expired_id), "expired media");
     assert_eq!(scenario.count("SELECT COUNT(*) FROM messages"), 3);
+    assert_eq!(scenario.count("SELECT COUNT(*) FROM attachments"), 3);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn zip_document_records_file_and_message_exists() {
+async fn zip_document_is_stored_and_ready() {
     let scenario = Scenario::disk("zip", 4_096).await;
+    let zip_bytes = b"PK\x03\x04fake-zip-content".to_vec();
+    scenario.fake.respond(
+        "MSG-ZIP-1",
+        201,
+        json!({"base64": base64_of(&zip_bytes), "mimetype": "application/zip", "fileName": "package.zip"}),
+    );
     let response = scenario
         .deliver(document_event(
             "MSG-ZIP-1",
@@ -1540,25 +1743,26 @@ async fn zip_document_records_file_and_message_exists() {
         ))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    assert_eq!(scenario.fake.download_calls(), 0);
     let message_id = response_message(&response);
-    assert_eq!(
-        scenario.message_text(message_id),
-        format!("the archive\n{}", UnsupportedContent::File.history_text())
-    );
-    assert!(scenario.attachments(message_id).is_empty());
+    let ready = scenario.wait_ready(message_id).await;
+    assert_eq!(scenario.fake.download_calls(), 1);
+    assert_eq!(ready.kind, "document");
+    assert_eq!(ready.mime, "application/zip");
+    assert_eq!(ready.name, "package.zip");
+    assert!(!ready.dangerous);
+    assert_eq!(scenario.message_text(message_id), "the archive");
     assert_eq!(scenario.count("SELECT COUNT(*) FROM messages"), 1);
     assert_eq!(scenario.count("SELECT COUNT(*) FROM inbox"), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn disguised_zip_document_records_file_history() {
+async fn disguised_zip_document_is_stored_dangerous() {
     let scenario = Scenario::disk("zip-disguised", 4_096).await;
-    let zip_bytes = b"PK\x03\x04fake-zip-content";
+    let zip_bytes = b"PK\x03\x04fake-zip-content".to_vec();
     scenario.fake.respond(
         "MSG-ZIP-2",
         201,
-        json!({"base64": base64_of(zip_bytes), "mimetype": "application/pdf", "fileName": "package.pdf"}),
+        json!({"base64": base64_of(&zip_bytes), "mimetype": "application/pdf", "fileName": "package.pdf"}),
     );
     let response = scenario
         .deliver(document_event(
@@ -1569,16 +1773,13 @@ async fn disguised_zip_document_records_file_history() {
         ))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-    assert_eq!(scenario.fake.download_calls(), 1);
     let message_id = response_message(&response);
-    assert_eq!(
-        scenario.message_text(message_id),
-        format!(
-            "disguised archive\n{}",
-            UnsupportedContent::File.history_text()
-        )
-    );
-    assert!(scenario.attachments(message_id).is_empty());
+    let ready = scenario.wait_ready(message_id).await;
+    assert_eq!(scenario.fake.download_calls(), 1);
+    assert_eq!(ready.kind, "document");
+    assert!(ready.dangerous);
+    assert_ne!(ready.mime, "application/pdf");
+    assert_eq!(scenario.message_text(message_id), "disguised archive");
     assert_eq!(scenario.count("SELECT COUNT(*) FROM messages"), 1);
 }
 
@@ -1599,11 +1800,10 @@ async fn store_down_records_stored_at_null_and_reconciler_uploads_after_recovery
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
     let message_id = response_message(&response);
-    let attachments = scenario.attachments(message_id);
-    assert_eq!(attachments.len(), 1);
-    assert_eq!(attachments[0].stored_at, None);
+    let ready = scenario.wait_ready(message_id).await;
+    assert_eq!(ready.stored_at, None);
     assert_eq!(scenario.message_text(message_id), "stored after recovery");
-    let local_blob = scenario.blobs.join(&attachments[0].blob_path);
+    let local_blob = scenario.blobs.join(&ready.blob_path);
     assert!(local_blob.is_file());
     assert_eq!(fs::read(&local_blob).expect("local blob"), png_bytes());
     assert_eq!(scenario.count("SELECT COUNT(*) FROM messages"), 1);
@@ -1649,6 +1849,386 @@ async fn store_down_records_stored_at_null_and_reconciler_uploads_after_recovery
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn minio_down_keeps_local_copy_and_reconciler_uploads_after_recovery() {
+    let scenario = Scenario::fake_s3("minio-down", 4_096).await;
+    let fake_s3 = scenario.fake_s3.clone().expect("fake S3");
+    fake_s3.set_up(false);
+    scenario.fake.respond(
+        "MSG-MINIO-1",
+        201,
+        json!({"base64": PNG_BASE64, "mimetype": "image/png", "fileName": "photo.png"}),
+    );
+    let response = scenario
+        .deliver(image_event("MSG-MINIO-1", "stored after recovery"))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    let message_id = response_message(&response);
+    let ready = scenario.wait_ready(message_id).await;
+    assert_eq!(ready.stored_at, None);
+    assert_eq!(ready.media_state, "ready");
+    assert_eq!(ready.media_reason, None);
+    assert_eq!(scenario.message_text(message_id), "stored after recovery");
+    let local_blob = scenario.blobs.join(&ready.blob_path);
+    assert!(local_blob.is_file());
+    assert_eq!(fs::read(&local_blob).expect("local blob"), png_bytes());
+    let metrics = scenario.state.registry.render();
+    assert!(
+        metrics.contains("poph_media_uploads_total{source=\"whatsapp\",outcome=\"error\"} 1"),
+        "{metrics}"
+    );
+
+    fake_s3.set_up(true);
+    let report: MediaSyncReport = media_sync::upload_pass(&scenario.state).await;
+    assert_eq!(report.pending, 1, "{report:?}");
+    assert_eq!(report.uploaded, 1, "{report:?}");
+    assert_eq!(report.upload_failures, 0, "{report:?}");
+    let stored = scenario.attachments(message_id);
+    assert!(stored[0].stored_at.is_some());
+    let expected_key = format!("orgs/{}/attachments/{}", scenario.org, stored[0].sha256);
+    assert!(fake_s3.keys().contains(&expected_key));
+    assert!(
+        fake_s3
+            .puts()
+            .iter()
+            .any(|(key, bytes)| key == &expected_key && bytes == &png_bytes())
+    );
+    let metrics = scenario.state.registry.render();
+    assert!(
+        metrics.contains("poph_media_uploads_total{source=\"reconciler\",outcome=\"ok\"} 1"),
+        "{metrics}"
+    );
+    assert!(
+        metrics.contains("poph_media_pending_uploads 0"),
+        "{metrics}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn webhook_responds_within_one_second_while_evolution_holds_the_file() {
+    let scenario = Scenario::disk("slow-webhook", 4_096).await;
+    scenario.fake.respond(
+        "MSG-SLOW-1",
+        201,
+        json!({"base64": PNG_BASE64, "mimetype": "image/png"}),
+    );
+    let (entered, release) = scenario.fake.hold_download("MSG-SLOW-1");
+    let started = std::time::Instant::now();
+    let response = scenario
+        .deliver(image_event("MSG-SLOW-1", "slow media"))
+        .await;
+    let elapsed = started.elapsed();
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["situation"], "new", "{}", response.raw);
+    assert!(
+        elapsed < Duration::from_secs(1),
+        "webhook answered in {elapsed:?}"
+    );
+    let message_id = response_message(&response);
+    let attachments = scenario.attachments(message_id);
+    assert_eq!(attachments.len(), 1);
+    assert_eq!(attachments[0].media_state, "pending");
+    entered.notified().await;
+    release.notify_one();
+    let ready = scenario.wait_ready(message_id).await;
+    assert!(scenario.blobs.join(&ready.blob_path).is_file());
+    assert_eq!(scenario.message_text(message_id), "slow media");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn repeated_notice_creates_one_message_one_attachment_and_one_download() {
+    let scenario = Scenario::disk("repeated-notice", 4_096).await;
+    scenario.fake.respond(
+        "MSG-REPEAT-1",
+        201,
+        json!({"base64": PNG_BASE64, "mimetype": "image/png"}),
+    );
+    let mut message_id = None;
+    for _ in 0..10 {
+        let response = scenario
+            .deliver(image_event("MSG-REPEAT-1", "only once"))
+            .await;
+        assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+        if message_id.is_none() {
+            assert_eq!(response.body["situation"], "new", "{}", response.raw);
+            message_id = Some(response_message(&response));
+        } else {
+            assert_eq!(response.body["situation"], "duplicate", "{}", response.raw);
+        }
+    }
+    let message_id = message_id.expect("first message id");
+    let ready = scenario.wait_ready(message_id).await;
+    assert!(ready.stored_at.is_some());
+    assert_eq!(scenario.fake.download_calls(), 1);
+    assert_eq!(scenario.count("SELECT COUNT(*) FROM messages"), 1);
+    assert_eq!(scenario.count("SELECT COUNT(*) FROM attachments"), 1);
+    assert_eq!(scenario.count("SELECT COUNT(*) FROM inbox"), 1);
+    assert_eq!(scenario.message_text(message_id), "only once");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn restart_during_download_finishes_storing_the_file() {
+    let mut scenario = Scenario::disk("restart-mid-download", 4_096).await;
+    scenario.fake.respond(
+        "MSG-RESTART-1",
+        201,
+        json!({"base64": PNG_BASE64, "mimetype": "image/png"}),
+    );
+    let (entered, release) = scenario.fake.hold_download("MSG-RESTART-1");
+    let response = scenario
+        .deliver(image_event("MSG-RESTART-1", "restart me"))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    let message_id = response_message(&response);
+    entered.notified().await;
+    let pending = scenario.attachments(message_id);
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].media_state, "pending");
+    assert_eq!(pending[0].lease_kind.as_deref(), Some("download"));
+
+    scenario.restart_server().await;
+    release.notify_one();
+    let ready = scenario.wait_ready(message_id).await;
+    assert_eq!(ready.media_state, "ready");
+    assert!(ready.stored_at.is_some());
+    let blob = scenario.blobs.join(&ready.blob_path);
+    assert!(blob.is_file());
+    assert_eq!(fs::read(&blob).expect("restarted blob"), png_bytes());
+    assert_eq!(scenario.message_text(message_id), "restart me");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn disk_low_defers_large_media_and_allows_small_media() {
+    let scenario = Scenario::disk("disk-low", 100 * 1024 * 1024).await;
+    scenario
+        .state
+        .set_available_disk_bytes(9 * 1024 * 1024 * 1024);
+    scenario.fake.respond(
+        "MSG-LARGE-WAIT",
+        201,
+        json!({"base64": PNG_BASE64, "mimetype": "image/png"}),
+    );
+    let mut large = image_event("MSG-LARGE-WAIT", "waits for space");
+    large["data"]["message"]["imageMessage"]["fileLength"] = json!(25 * 1024 * 1024);
+    let response = scenario.deliver(large).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    let large_id = response_message(&response);
+    let waiting = scenario
+        .wait_attachments(large_id, |items| {
+            items.len() == 1 && items[0].download_attempts >= 1
+        })
+        .await;
+    assert_eq!(waiting[0].media_state, "pending");
+    assert_eq!(waiting[0].media_reason, None);
+    assert!(waiting[0].download_next_attempt_at.is_some());
+    assert_eq!(scenario.fake.download_calls(), 0);
+    assert_eq!(scenario.message_text(large_id), "waits for space");
+    let logs = log_text();
+    assert!(
+        logs.contains("outcome=\"storage_low\""),
+        "the disk space deferral is logged: {logs}"
+    );
+
+    scenario.fake.respond(
+        "MSG-SMALL-OK",
+        201,
+        json!({"base64": PNG_BASE64, "mimetype": "image/png"}),
+    );
+    let mut small = image_event("MSG-SMALL-OK", "small fits");
+    small["data"]["message"]["imageMessage"]["fileLength"] = json!(1_024u64);
+    let small_response = scenario.deliver(small).await;
+    assert_eq!(
+        small_response.status,
+        StatusCode::OK,
+        "{}",
+        small_response.raw
+    );
+    let small_id = response_message(&small_response);
+    let small_ready = scenario.wait_ready(small_id).await;
+    assert!(small_ready.stored_at.is_some());
+    assert_eq!(scenario.fake.download_calls(), 1);
+
+    scenario
+        .state
+        .set_available_disk_bytes(11 * 1024 * 1024 * 1024);
+    scenario.force_retry_now(large_id);
+    scenario.state.wake_media_download();
+    let large_ready = scenario.wait_ready(large_id).await;
+    assert!(large_ready.stored_at.is_some());
+    assert!(scenario.blobs.join(&large_ready.blob_path).is_file());
+    assert_eq!(scenario.fake.download_calls(), 2);
+    assert_eq!(scenario.message_text(large_id), "waits for space");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn all_media_kinds_become_ready_without_history_text() {
+    let scenario = Scenario::disk("all-kinds", 1_048_576).await;
+    let ogg = audio_bytes();
+    scenario.fake.respond(
+        "MSG-AUDIO-1",
+        201,
+        json!({"base64": base64_of(&ogg), "mimetype": "audio/ogg", "fileName": "voice.ogg"}),
+    );
+    scenario.fake.respond(
+        "MSG-VIDEO-1",
+        201,
+        json!({"base64": base64_of(&video_bytes()), "mimetype": "video/mp4"}),
+    );
+    scenario.fake.respond(
+        "MSG-PTV-1",
+        201,
+        json!({"base64": base64_of(&video_bytes()), "mimetype": "video/mp4"}),
+    );
+    scenario.fake.respond(
+        "MSG-STICKER-1",
+        201,
+        json!({"base64": PNG_BASE64, "mimetype": "image/webp"}),
+    );
+    scenario.fake.respond(
+        "MSG-DOC-1",
+        201,
+        json!({"base64": base64_of(b"plain notes"), "mimetype": "text/plain", "fileName": "notes.txt"}),
+    );
+
+    let audio = scenario
+        .deliver(media_message_event(
+            "MSG-AUDIO-1",
+            "audioMessage",
+            "audio/ogg",
+            json!({"ptt": true, "seconds": 12}),
+        ))
+        .await;
+    assert_eq!(audio.status, StatusCode::OK, "{}", audio.raw);
+    let audio_id = response_message(&audio);
+    let audio_ready = scenario.wait_ready(audio_id).await;
+    assert_eq!(audio_ready.kind, "audio");
+    assert!(audio_ready.voice);
+    assert_eq!(audio_ready.duration_ms, Some(12_000));
+    assert_eq!(audio_ready.transcription_status, "pending");
+    assert_eq!(scenario.message_text(audio_id), "");
+
+    let video = scenario
+        .deliver(media_message_event(
+            "MSG-VIDEO-1",
+            "videoMessage",
+            "video/mp4",
+            json!({"caption": "clip"}),
+        ))
+        .await;
+    assert_eq!(video.status, StatusCode::OK, "{}", video.raw);
+    let video_ready = scenario.wait_ready(response_message(&video)).await;
+    assert_eq!(video_ready.kind, "video");
+    assert_eq!(scenario.message_text(response_message(&video)), "clip");
+
+    let ptv = scenario
+        .deliver(media_message_event(
+            "MSG-PTV-1",
+            "ptvMessage",
+            "video/mp4",
+            json!({}),
+        ))
+        .await;
+    assert_eq!(ptv.status, StatusCode::OK, "{}", ptv.raw);
+    let ptv_ready = scenario.wait_ready(response_message(&ptv)).await;
+    assert_eq!(ptv_ready.kind, "video");
+
+    let sticker = scenario
+        .deliver(media_message_event(
+            "MSG-STICKER-1",
+            "stickerMessage",
+            "image/webp",
+            json!({}),
+        ))
+        .await;
+    assert_eq!(sticker.status, StatusCode::OK, "{}", sticker.raw);
+    let sticker_ready = scenario.wait_ready(response_message(&sticker)).await;
+    assert_eq!(sticker_ready.kind, "sticker");
+
+    let document = scenario
+        .deliver(media_message_event(
+            "MSG-DOC-1",
+            "documentMessage",
+            "text/plain",
+            json!({"fileName": "notes.txt"}),
+        ))
+        .await;
+    assert_eq!(document.status, StatusCode::OK, "{}", document.raw);
+    let document_ready = scenario.wait_ready(response_message(&document)).await;
+    assert_eq!(document_ready.kind, "document");
+    assert_eq!(document_ready.name, "notes.txt");
+
+    for id in [
+        audio_id,
+        response_message(&video),
+        response_message(&ptv),
+        response_message(&sticker),
+        response_message(&document),
+    ] {
+        let text = scenario.message_text(id);
+        for phrase in [
+            UnsupportedContent::Audio,
+            UnsupportedContent::Video,
+            UnsupportedContent::Sticker,
+            UnsupportedContent::File,
+            UnsupportedContent::FileTooLarge,
+            UnsupportedContent::FileUnavailable,
+        ] {
+            assert!(
+                !text.contains(phrase.history_text()),
+                "unexpected fixed text in {text}"
+            );
+        }
+    }
+    assert_eq!(scenario.fake.download_calls(), 5);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn contact_location_and_poll_remain_history_text() {
+    let scenario = Scenario::disk("non-media", 4_096).await;
+    let cases = [
+        (
+            "MSG-CONTACT-1",
+            "contactMessage",
+            UnsupportedContent::Contact,
+        ),
+        (
+            "MSG-LOCATION-1",
+            "locationMessage",
+            UnsupportedContent::Location,
+        ),
+        (
+            "MSG-POLL-1",
+            "pollCreationMessage",
+            UnsupportedContent::Poll,
+        ),
+    ];
+    for (id, key, expected) in cases {
+        let event = json!({
+            "event": "messages.upsert",
+            "instance": "loja",
+            "apikey": EVOLUTION_KEY,
+            "data": {
+                "key": {
+                    "id": id,
+                    "remoteJid": format!("{PHONE}@s.whatsapp.net"),
+                    "fromMe": false
+                },
+                "pushName": "Test Customer",
+                "messageType": key,
+                "message": {key: {"displayName": "Ana"}},
+                "messageTimestamp": 1795177000
+            }
+        });
+        let response = scenario.deliver(event).await;
+        assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+        let message_id = response_message(&response);
+        assert_eq!(scenario.message_text(message_id), expected.history_text());
+        assert!(scenario.attachments(message_id).is_empty());
+    }
+    assert_eq!(scenario.fake.download_calls(), 0);
+    assert_eq!(scenario.count("SELECT COUNT(*) FROM messages"), 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn stored_event_messages_and_api_output_hide_whatsapp_media_fields() {
     let scenario = Scenario::disk("secrets", 4_096).await;
     scenario.fake.respond(
@@ -1661,6 +2241,8 @@ async fn stored_event_messages_and_api_output_hide_whatsapp_media_fields() {
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
     let message_id = response_message(&response);
+    let ready = scenario.wait_ready(message_id).await;
+    assert!(ready.stored_at.is_some());
     let conversation = scenario.first_conversation();
     let (status, api_raw) = scenario.messages_api(conversation).await;
     assert_eq!(status, StatusCode::OK, "{}", api_raw);
@@ -1709,7 +2291,7 @@ async fn stored_event_messages_and_api_output_hide_whatsapp_media_fields() {
     assert!(!logs.contains(EVOLUTION_KEY));
     assert!(!response.raw.contains(WEBHOOK_SECRET));
     assert!(!logs.contains(WEBHOOK_SECRET));
-    assert_eq!(scenario.message_text(message_id), "private caption");
+    assert_eq!(stored_text, "private caption");
     assert_eq!(scenario.attachments(message_id).len(), 1);
     assert!(scenario.attachments(message_id)[0].stored_at.is_some());
 }

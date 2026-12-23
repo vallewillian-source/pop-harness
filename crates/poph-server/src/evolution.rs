@@ -8,22 +8,19 @@ use axum::extract::rejection::BytesRejection;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use poph_evolution::webhook::{
-    AttachmentToDownload, Decision, Policy, ReactionEvent, ReceivedEntry, SECRET_HEADER,
-    check_secret, interpret,
+    Decision, Policy, ReactionEvent, ReceivedEntry, SECRET_HEADER, check_secret, interpret_media,
 };
 use poph_evolution::{
-    ConfigEvolution, EventSocket, EvolutionClient, EvolutionError, SocketError, SocketOptions,
+    ConfigEvolution, EventSocket, EvolutionClient, EvolutionError, ReceivedMedia, SocketError,
+    SocketOptions,
 };
-use poph_files::{Content, FileError};
 use poph_store::{
-    NewChannelAttachment, NewChannelInboxItem, NewDeviceMessage, Received, ReceivedFromDevice,
-    ReceivedWithMessage, Store, TransitionOutcome, WhatsAppIntegration,
+    NewChannelAttachment, NewChannelInboxItem, NewDeviceMessage, PendingMediaMetadata, Received,
+    ReceivedFromDevice, ReceivedWithMessage, Store, TransitionOutcome, WhatsAppIntegration,
 };
 use poph_types::config::{EvolutionInbound, MEDIA_DEFAULT_MAX_FILE_BYTES};
-use poph_types::metrics::{MediaOutcome, MediaUploadSource};
 use poph_types::{
     BaseMetrics, HarnessConfig, InboundEvent, IntegrationId, OrgId, Secret, StateEvent,
-    UnsupportedContent,
 };
 use serde_json::{Value, json};
 
@@ -810,7 +807,7 @@ pub(crate) async fn process_event(
         .and_then(Value::as_str)
         .map(str::trim)
         .map(str::to_owned);
-    let decision = interpret(channel.integration, value, &policy);
+    let decision = interpret_media(channel.integration, value, &policy);
     match decision {
         Decision::Ignored(_) => Ok(json!({"received": true, "effect": "none"})),
         Decision::State(event) => {
@@ -932,10 +929,27 @@ async fn receive_inbound(
 
     webhook_integration(state, channel)?;
 
-    let (attachments, text) =
-        download_attachments(state, channel, &inbound.attachments, &inbound.event.text).await?;
-    let mut event = inbound.event;
-    event.text = text;
+    let ReceivedEntry {
+        mut event,
+        attachments,
+        media,
+    } = inbound;
+    if let Some(media) = media.as_ref() {
+        event.metadata["media"] = media_metadata(media);
+    }
+    let pending: Vec<NewChannelAttachment> = attachments
+        .iter()
+        .map(|attachment| NewChannelAttachment {
+            name: attachment.name.clone(),
+            mime: attachment.mime.clone(),
+            size_bytes: 0,
+            sha256: String::new(),
+            blob_path: String::new(),
+            extracted_text: None,
+            extraction_status: "pending",
+            stored_at: None,
+        })
+        .collect();
     let peer_for_avatar = event.peer.clone();
     let event_json = serde_json::to_string(&event).map_err(|_| ApiError::internal())?;
     let customer_name = event
@@ -950,7 +964,7 @@ async fn receive_inbound(
         peer: event.peer,
         event_json,
         text: event.text,
-        attachments,
+        attachments: pending,
         customer_name,
     };
     let received = state
@@ -958,6 +972,12 @@ async fn receive_inbound(
         .inbox()
         .receive_from_channel(channel.org, new)
         .map_err(|error| store_failure("mensagem", &error))?;
+    if matches!(received.situation, Received::New)
+        && let Some(media) = media.as_ref()
+    {
+        annotate_pending(state, channel.org, &received.message, media);
+        state.wake_media_download();
+    }
     let _ = state.avatar_sync.request(
         channel.org,
         channel.integration,
@@ -1013,20 +1033,13 @@ async fn receive_from_device(
 ) -> Result<Json<Value>, ApiError> {
     let ReceivedEntry {
         event,
-        attachments,
+        attachments: _,
         media,
     } = inbound;
+    let media_descriptor = media.clone();
     let peer_for_avatar = event.peer.clone();
 
     webhook_integration(state, channel)?;
-
-    if !attachments.is_empty() {
-        tracing::warn!(
-            target: "poph_server::evolution",
-            instance = %channel.instance,
-            "device message with media: only the text is written in this version"
-        );
-    }
 
     let media = media.map(|media| poph_store::DeviceMedia {
         mime: media.mime,
@@ -1074,6 +1087,12 @@ async fn receive_from_device(
     };
     if received.echo {
         return Ok(Json(json!({"received": true, "effect": "echo"})));
+    }
+    if matches!(received.situation, Received::New)
+        && let Some(media) = media_descriptor.as_ref()
+    {
+        annotate_pending(state, channel.org, &received.message, media);
+        state.wake_media_download();
     }
     let _ = state.avatar_sync.request(
         channel.org,
@@ -1125,209 +1144,44 @@ fn inbound_response(received: &ReceivedWithMessage) -> Value {
     })
 }
 
-async fn download_attachments(
+fn media_metadata(media: &ReceivedMedia) -> Value {
+    json!({
+        "kind": media.kind.label(),
+        "declared_size": media.declared_size,
+        "duration_ms": media.duration_ms,
+        "voice": media.voice,
+        "forwarded": media.forwarded,
+    })
+}
+
+fn annotate_pending(
     state: &ServerState,
-    channel: &EvolutionChannel,
-    pending: &[AttachmentToDownload],
-    caption: &str,
-) -> Result<(Vec<NewChannelAttachment>, String), ApiError> {
-    let limit = channel.attachment_limit;
-    let mut config = (*state.files).clone();
-    config.byte_limit = state.media_limit();
-    let mut attachments = Vec::new();
-    let mut history = Vec::new();
-    for attachment in pending {
-        let Some(client) = channel.client.as_ref() else {
-            tracing::warn!(
-                target: "poph_server::evolution",
-                org = %channel.org,
-                outcome = "no_client",
-                "WhatsApp media not downloaded; the message continues with a history text"
-            );
-            history.push(UnsupportedContent::FileUnavailable);
+    org: OrgId,
+    message: &poph_store::Message,
+    media: &ReceivedMedia,
+) {
+    let ids: Vec<String> = serde_json::from_str(&message.attachments_json).unwrap_or_default();
+    for text in ids {
+        let Ok(id) = text.parse::<poph_types::AttachmentId>() else {
             continue;
         };
-        if attachment
-            .declared_size
-            .is_some_and(|declared| declared > limit)
-        {
+        let metadata = PendingMediaMetadata {
+            kind: media.kind.label().to_owned(),
+            voice: media.voice,
+            forwarded: media.forwarded,
+            duration_ms: media
+                .duration_ms
+                .and_then(|value| i64::try_from(value).ok()),
+        };
+        if let Err(error) = state.store.media().annotate_pending(org, id, metadata) {
             tracing::warn!(
                 target: "poph_server::evolution",
-                org = %channel.org,
-                declared_bytes = attachment.declared_size.unwrap_or_default(),
-                limit_bytes = limit,
-                outcome = "above_limit",
-                "WhatsApp media above the limit; it was not downloaded"
+                org = %org,
+                attachment_id = %id,
+                reason = %error,
+                "could not store the pending media metadata"
             );
-            history.push(UnsupportedContent::FileTooLarge);
-            continue;
         }
-        let downloaded = match client
-            .download_attachment(&attachment.message_id, &attachment.data, limit)
-            .await
-        {
-            Ok(downloaded) => downloaded,
-            Err(error) => {
-                let kind = match &error {
-                    EvolutionError::AttachmentTooLarge { .. } => UnsupportedContent::FileTooLarge,
-                    _ => UnsupportedContent::FileUnavailable,
-                };
-                tracing::warn!(
-                    target: "poph_server::evolution",
-                    org = %channel.org,
-                    outcome = download_error_category(&error),
-                    "WhatsApp media not downloaded; the message continues with a history text"
-                );
-                history.push(kind);
-                continue;
-            }
-        };
-
-        let name = attachment.name.clone();
-        let org = channel.org;
-        let worker_config = config.clone();
-        let (stored, bytes) = tokio::task::spawn_blocking(move || {
-            let result = poph_files::receive(&worker_config, org, &name, &downloaded.bytes);
-            (result, downloaded.bytes)
-        })
-        .await
-        .map_err(|_| ApiError::internal())?;
-
-        let file = match stored {
-            Ok(file) => file,
-            Err(FileError::WriteOutcome(detail)) => {
-                tracing::error!(
-                    target: "poph_server::evolution",
-                    org = %org,
-                    reason = %detail,
-                    outcome = "blob_write",
-                    "media blob not written"
-                );
-                return Err(unavailable());
-            }
-            Err(error) => {
-                let kind = match &error {
-                    FileError::Large { .. } => UnsupportedContent::FileTooLarge,
-                    FileError::UnsupportedType(_)
-                    | FileError::MisleadingExtension { .. }
-                    | FileError::Empty => UnsupportedContent::File,
-                    _ => UnsupportedContent::FileUnavailable,
-                };
-                tracing::warn!(
-                    target: "poph_server::evolution",
-                    org = %org,
-                    outcome = file_error_category(&error),
-                    "received file refused or unreadable; the message continues with a history text"
-                );
-                history.push(kind);
-                continue;
-            }
-        };
-
-        let metadata = file.metadata;
-        let stored_at = match state
-            .media()
-            .put(org, &metadata.sha256, &metadata.mime_real, &bytes)
-            .await
-        {
-            Ok(()) => {
-                state
-                    .metrics
-                    .media
-                    .upload(MediaUploadSource::Inbound, MediaOutcome::Ok);
-                Some(state.store.now())
-            }
-            Err(error) => {
-                state
-                    .metrics
-                    .media
-                    .upload(MediaUploadSource::Inbound, MediaOutcome::Error);
-                tracing::warn!(
-                    target: "poph_server::evolution",
-                    org = %org,
-                    size_bytes = metadata.size_bytes,
-                    mime = %metadata.mime_real,
-                    outcome = media_error_category(&error),
-                    "media store upload failed; the attachment is kept for reconciliation"
-                );
-                None
-            }
-        };
-        let blob_path = metadata
-            .blob_path
-            .strip_prefix(&config.blob_folder)
-            .map(|relative| relative.to_string_lossy().replace('\\', "/"))
-            .map_err(|_| ApiError::internal())?;
-        let (extracted_text, extraction_status) = match file.content {
-            Content::Image { .. } => (None, "skipped"),
-            Content::Text { envelopado, .. } => (Some(envelopado), "ok"),
-            Content::NoText => (None, "failed"),
-            Content::Skipped => (None, "skipped"),
-        };
-        attachments.push(NewChannelAttachment {
-            name: metadata.original_name,
-            mime: metadata.mime_real,
-            size_bytes: metadata.size_bytes,
-            sha256: metadata.sha256,
-            blob_path,
-            extracted_text,
-            extraction_status,
-            stored_at,
-        });
-    }
-    let text = combined_text(caption, &history);
-    Ok((attachments, text))
-}
-
-fn combined_text(caption: &str, history: &[UnsupportedContent]) -> String {
-    let mut text = caption.trim().to_owned();
-    for kind in history {
-        if !text.is_empty() {
-            text.push('\n');
-        }
-        text.push_str(kind.history_text());
-    }
-    text
-}
-
-fn download_error_category(error: &EvolutionError) -> &'static str {
-    match error {
-        EvolutionError::AttachmentExpired(_) => "expired",
-        EvolutionError::AttachmentTooLarge { .. } => "too_large",
-        EvolutionError::Network(_) => "network",
-        EvolutionError::Response { .. } => "response",
-        EvolutionError::InvalidResponse(_) => "invalid_response",
-        EvolutionError::ResponseTooLarge { .. } => "response_too_large",
-        EvolutionError::InvalidConfiguration(_) => "configuration",
-        EvolutionError::BlobUnreadable { .. } => "blob_unreadable",
-    }
-}
-
-fn file_error_category(error: &FileError) -> &'static str {
-    match error {
-        FileError::Empty => "empty",
-        FileError::Large { .. } => "above_limit",
-        FileError::UnsupportedType(_) => "unsupported_type",
-        FileError::MisleadingExtension { .. } => "misleading_extension",
-        FileError::Reading(_) => "unreadable",
-        FileError::Time { .. } => "timeout",
-        FileError::Extractor(_) => "extractor",
-        FileError::WriteOutcome(_) => "blob_write",
-        FileError::Configuration(_) => "configuration",
-        _ => "file_error",
-    }
-}
-
-fn media_error_category(error: &poph_media::MediaError) -> &'static str {
-    match error {
-        poph_media::MediaError::Configuration { .. } => "configuration",
-        poph_media::MediaError::MissingEnvironment { .. } => "configuration",
-        poph_media::MediaError::InvalidKey => "invalid_key",
-        poph_media::MediaError::NotFound => "not_found",
-        poph_media::MediaError::TooLarge => "too_large",
-        poph_media::MediaError::Unavailable { .. } => "unavailable",
-        poph_media::MediaError::Remote { .. } => "remote",
-        poph_media::MediaError::Protocol { .. } => "protocol",
     }
 }
 

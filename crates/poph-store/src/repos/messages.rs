@@ -28,7 +28,7 @@ pub(crate) const ATTACHMENT_COLUMNS: &str = "id, message_id, name, mime, size_by
     voice, forwarded, dangerous, duration_ms, extraction_reason, extraction_truncated, \
     transcription_status, transcription_text, transcription_language, transcription_model, \
     transcription_cost_micros, download_origin, download_attempts, download_next_attempt_at, \
-    lease_kind, lease_owner, lease_until";
+    lease_kind, lease_owner, lease_until, created_at";
 
 pub struct Messages<'a>(pub(crate) &'a Store);
 
@@ -1687,6 +1687,7 @@ pub(crate) fn attachment_row(row: &Row<'_>) -> rusqlite::Result<AttachmentRecord
         lease_kind: row.get(27)?,
         lease_owner: row.get(28)?,
         lease_until: row.get(29)?,
+        created_at: row.get(30)?,
     })
 }
 
