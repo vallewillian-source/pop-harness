@@ -2735,7 +2735,7 @@ name = "poph-evolution"
 version = "0.1.0"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "futures",
  "imagesize",
  "infer",
@@ -2819,7 +2819,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "http",
  "poph-types",
  "rand_core 0.6.4",
@@ -2913,7 +2913,7 @@ dependencies = [
  "argon2",
  "async-trait",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "futures",
  "jsonwebtoken",
  "oas3",
