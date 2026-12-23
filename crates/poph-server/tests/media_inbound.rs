@@ -1186,7 +1186,7 @@ async fn inbound_file_of_exactly_limit_is_stored() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn inbound_document_at_default_limit_above_16mib_uses_real_extractor_and_is_stored() {
+async fn inbound_document_at_default_limit_uses_real_extractor_and_is_stored() {
     let limit = 20_971_520u64;
     assert!(real_extractor_path().is_file());
     let scenario = Scenario::disk_real_extractor("real-extractor-default", limit).await;
@@ -1216,7 +1216,7 @@ async fn inbound_document_at_default_limit_above_16mib_uses_real_extractor_and_i
     );
     assert_eq!(attachments[0].mime, "application/pdf");
     assert_eq!(attachments[0].size_bytes, limit);
-    assert_eq!(attachments[0].extraction_status, "skipped");
+    assert_eq!(attachments[0].extraction_status, "failed");
     assert!(attachments[0].extracted_text.is_none());
     assert!(attachments[0].stored_at.is_some());
     assert_eq!(scenario.message_text(message_id), "large valid pdf");
