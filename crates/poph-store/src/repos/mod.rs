@@ -106,7 +106,10 @@ pub use matrix_asset::{
     CategoryAsset, LIMIT_ERROR_ASSET, LIMIT_PENDING, MatrixAsset, NewAsset, RoomAsset,
 };
 pub use mcp_settings::McpSettings;
-pub use media::Media;
+pub use media::{
+    DOWNLOAD_MAX_ATTEMPTS, DOWNLOAD_RETRY_BASE_MS, DOWNLOAD_RETRY_CAP_MS, DOWNLOAD_RETRY_WINDOW_MS,
+    Media, download_retry_allowed, download_retry_delay_ms, next_download_retry_at,
+};
 pub use messages::{LIMIT_SINCE, MessageSince, Messages, PendingAttachmentUpload};
 pub(crate) use org_events::write as write_org_event;
 pub use org_events::{

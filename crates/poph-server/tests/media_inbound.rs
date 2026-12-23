@@ -30,7 +30,8 @@ use poph_server::media_sync::{self, MediaSyncReport, PENDING_BATCH};
 use poph_server::whatsapp_output::{WhatsAppOutput, WhatsAppOutputOptions};
 use poph_store::{
     NewAgent, NewAttachmentFile, NewChannelAttachment, NewChannelInboxItem, NewConversation,
-    NewInternalConversation, NewOrg, NewOutboxItem, OutboxItem, OutboxState, Page, Store,
+    NewInternalConversation, NewOrg, NewOutboxItem, OutboxItem, OutboxState, Page,
+    PendingMediaMetadata, Store,
 };
 use poph_types::config::{
     EvolutionConfig, EvolutionInstanceConfig, GlobalTokenConfig, MediaBackend, MediaS3Config,
@@ -714,6 +715,7 @@ struct Scenario {
     files: FileConfig,
     channels: Vec<EvolutionChannel>,
     store: Arc<Store>,
+    clock: Option<Arc<AtomicI64>>,
     state: ServerState,
     org: OrgId,
     fake: FakeEvolution,
@@ -734,7 +736,12 @@ struct WebhookResponse {
 
 impl Scenario {
     async fn disk(label: &str, limit: u64) -> Self {
-        Self::new_inner(label, limit, None, false, None).await
+        Self::new_inner(label, limit, None, false, None, None).await
+    }
+
+    async fn disk_with_clock(label: &str, limit: u64, start_ms: i64) -> Self {
+        let clock = Arc::new(AtomicI64::new(start_ms));
+        Self::new_inner(label, limit, None, false, None, Some(clock)).await
     }
 
     async fn s3(label: &str, limit: u64, env: &S3TestEnv, prefix: &str, via_proxy: bool) -> Self {
@@ -745,7 +752,7 @@ impl Scenario {
             (env.endpoint.clone(), None)
         };
         let setup = Some((env, prefix, endpoint));
-        let mut scenario = Self::new_inner(label, limit, setup, false, None).await;
+        let mut scenario = Self::new_inner(label, limit, setup, false, None, None).await;
         scenario.proxy = proxy;
         scenario
     }
@@ -753,7 +760,7 @@ impl Scenario {
     async fn fake_s3(label: &str, limit: u64) -> Self {
         let (url, fake, task) = start_fake_s3("test-bucket").await;
         let mut scenario =
-            Self::new_inner(label, limit, None, false, Some((url, fake.clone()))).await;
+            Self::new_inner(label, limit, None, false, Some((url, fake.clone())), None).await;
         scenario.fake_s3 = Some(fake);
         scenario.fake_s3_task = Some(task);
         scenario
@@ -765,6 +772,7 @@ impl Scenario {
         s3_setup: Option<(&S3TestEnv, &str, String)>,
         real_extractor: bool,
         fake_s3_setup: Option<(String, FakeS3)>,
+        clock: Option<Arc<AtomicI64>>,
     ) -> Self {
         captured_logs();
         let folder = std::env::temp_dir().join(format!(
@@ -798,7 +806,15 @@ impl Scenario {
         config.validate().expect("valid configuration");
         let blobs = config.blobs();
 
-        let store = Arc::new(Store::open(&config).expect("opens the database"));
+        let store = Store::open(&config).expect("opens the database");
+        let store = match clock.as_ref() {
+            Some(clock) => {
+                let clock = Arc::clone(clock);
+                store.with_clock(Arc::new(move || clock.load(Ordering::SeqCst)))
+            }
+            None => store,
+        };
+        let store = Arc::new(store);
         let org = store
             .orgs()
             .create(NewOrg {
@@ -920,6 +936,7 @@ impl Scenario {
             files: saved_files,
             channels: saved_channels,
             store,
+            clock,
             state,
             org,
             fake,
@@ -975,6 +992,12 @@ impl Scenario {
         self.wait_until_up().await;
     }
 
+    fn set_clock(&self, ms: i64) {
+        if let Some(clock) = self.clock.as_ref() {
+            clock.store(ms, Ordering::SeqCst);
+        }
+    }
+
     fn force_retry_now(&self, message: MessageId) {
         let connection =
             rusqlite::Connection::open(self.store.harness_path()).expect("opens database");
@@ -1018,6 +1041,44 @@ impl Scenario {
                 },
             )
             .expect("seeds the pending attachments");
+        received.message.id
+    }
+
+    fn seed_pending_media(
+        &self,
+        external_id: &str,
+        name: &str,
+        mime: &str,
+        metadata: PendingMediaMetadata,
+    ) -> MessageId {
+        let integration = self.channels[0].integration;
+        let received = self
+            .store
+            .inbox()
+            .receive_from_channel_with_media(
+                self.org,
+                NewChannelInboxItem {
+                    integration_id: integration,
+                    channel: "whatsapp".to_owned(),
+                    external_id: external_id.to_owned(),
+                    peer: PHONE.to_owned(),
+                    event_json: "{}".to_owned(),
+                    text: "seeded".to_owned(),
+                    attachments: vec![NewChannelAttachment {
+                        name: name.to_owned(),
+                        mime: mime.to_owned(),
+                        size_bytes: 0,
+                        sha256: String::new(),
+                        blob_path: String::new(),
+                        extracted_text: None,
+                        extraction_status: "pending",
+                        stored_at: None,
+                    }],
+                    customer_name: None,
+                },
+                Some(metadata),
+            )
+            .expect("seeds a pending media message");
         received.message.id
     }
 
@@ -2709,6 +2770,186 @@ async fn sixty_second_download_hold_with_concurrent_wakes_finishes_once() {
     assert_eq!(scenario.message_text(message_id), "held for a minute");
 }
 
+const CLOCK_T0: i64 = 1_800_000_000_000;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn seven_large_downloads_use_the_single_slot_without_spending_waiting_leases() {
+    let scenario = Scenario::disk_with_clock("large-slot-queue", 100 * 1024 * 1024, CLOCK_T0).await;
+    let mut message_ids = Vec::new();
+    let large_size = 25 * 1024 * 1024u64;
+    for index in 0..7 {
+        scenario.set_clock(CLOCK_T0 + (index as i64) * 1_000);
+        let external_id = format!("MSG-LARGE-{index}");
+        scenario.fake.respond(
+            &external_id,
+            201,
+            json!({"base64": PNG_BASE64, "mimetype": "image/png"}),
+        );
+        message_ids.push(scenario.seed_pending_media(
+            &external_id,
+            &format!("large-{index}.bin"),
+            "application/octet-stream",
+            PendingMediaMetadata {
+                kind: "document".to_owned(),
+                voice: false,
+                forwarded: false,
+                duration_ms: None,
+                declared_size: Some(large_size),
+            },
+        ));
+    }
+    scenario.set_clock(CLOCK_T0 + 60_000);
+    let mut gate = Some(scenario.fake.hold_download("MSG-LARGE-0"));
+    scenario.state.wake_media_download();
+    for index in 0..7 {
+        let (entered, release) = gate.take().expect("gate for the admitted large file");
+        tokio::time::timeout(Duration::from_secs(5), entered.notified())
+            .await
+            .expect("large transfer admitted");
+        let admitted_at = scenario.store.now();
+        let current = scenario.attachments(message_ids[index])[0].clone();
+        assert_eq!(current.media_state, "pending");
+        assert_eq!(current.lease_kind.as_deref(), Some("download"));
+        assert_eq!(
+            current.lease_until,
+            Some(admitted_at + media_download::DOWNLOAD_LEASE_MS)
+        );
+        for waiting in &message_ids[index + 1..] {
+            let record = scenario.attachments(*waiting)[0].clone();
+            assert_eq!(
+                record.lease_kind, None,
+                "large files waiting for the slot must not hold a lease"
+            );
+            assert_eq!(record.media_state, "pending");
+        }
+        scenario.set_clock(admitted_at + 20 * 60 * 1000);
+        if index + 1 < 7 {
+            gate = Some(
+                scenario
+                    .fake
+                    .hold_download(&format!("MSG-LARGE-{}", index + 1)),
+            );
+        }
+        release.notify_one();
+        let ready = scenario.wait_ready(message_ids[index]).await;
+        assert_eq!(ready.declared_size, Some(large_size));
+        assert!(ready.stored_at.is_some());
+    }
+    assert_eq!(scenario.fake.download_calls(), 7);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rejected_completion_advances_attempts_and_window_ends_pending() {
+    let scenario = Scenario::disk_with_clock("rejected-completion", 1_048_576, CLOCK_T0).await;
+    let message_id = scenario.seed_pending_media(
+        "MSG-REJECT-1",
+        "photo.png",
+        "image/png",
+        PendingMediaMetadata {
+            kind: "image".to_owned(),
+            voice: false,
+            forwarded: false,
+            duration_ms: None,
+            declared_size: Some(1_024),
+        },
+    );
+    scenario.fake.respond(
+        "MSG-REJECT-1",
+        201,
+        json!({"base64": PNG_BASE64, "mimetype": "image/png"}),
+    );
+    let (entered, release) = scenario.fake.hold_download("MSG-REJECT-1");
+    scenario.state.wake_media_download();
+    tokio::time::timeout(Duration::from_secs(5), entered.notified())
+        .await
+        .expect("download admitted");
+    let expired_at = CLOCK_T0 + media_download::DOWNLOAD_LEASE_MS + 1_000;
+    scenario.set_clock(expired_at);
+    release.notify_one();
+    let retried = scenario
+        .wait_attachments(message_id, |items| {
+            items.len() == 1 && items[0].download_attempts == 1 && items[0].lease_kind.is_none()
+        })
+        .await;
+    assert_eq!(retried[0].media_state, "pending");
+    assert_eq!(
+        retried[0].download_next_attempt_at,
+        Some(expired_at + media_download::RETRY_BASE_MS)
+    );
+    assert!(retried[0].stored_at.is_none());
+    assert_eq!(scenario.fake.download_calls(), 1);
+
+    scenario.force_retry_now(message_id);
+    let (entered, release) = scenario.fake.hold_download("MSG-REJECT-1");
+    scenario.state.wake_media_download();
+    tokio::time::timeout(Duration::from_secs(5), entered.notified())
+        .await
+        .expect("second download admitted");
+    scenario.set_clock(CLOCK_T0 + media_download::RETRY_WINDOW_MS + 1_000);
+    release.notify_one();
+    let failed = scenario.wait_failed(message_id, "download_failed").await;
+    assert_eq!(failed.download_attempts, 2);
+    assert_eq!(failed.download_next_attempt_at, None);
+    assert_eq!(failed.lease_kind, None);
+    assert!(failed.stored_at.is_none());
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(
+        scenario.fake.download_calls(),
+        2,
+        "a terminal failure must not re-enqueue the attachment"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rejected_completion_at_attempt_ceiling_fails_terminal() {
+    let scenario = Scenario::disk_with_clock("rejected-ceiling", 1_048_576, CLOCK_T0).await;
+    let message_id = scenario.seed_pending_media(
+        "MSG-CEILING-1",
+        "photo.png",
+        "image/png",
+        PendingMediaMetadata {
+            kind: "image".to_owned(),
+            voice: false,
+            forwarded: false,
+            duration_ms: None,
+            declared_size: Some(1_024),
+        },
+    );
+    let ceiling_attempts = media_download::MAX_DOWNLOAD_ATTEMPTS - 1;
+    let connection =
+        rusqlite::Connection::open(scenario.store.harness_path()).expect("opens database");
+    connection
+        .execute(
+            "UPDATE attachments SET download_attempts = ?3
+              WHERE org_id = ?1 AND message_id = ?2",
+            rusqlite::params![
+                scenario.org.to_string(),
+                message_id.to_string(),
+                ceiling_attempts,
+            ],
+        )
+        .expect("sets the attempt ceiling");
+    drop(connection);
+    scenario.fake.respond(
+        "MSG-CEILING-1",
+        201,
+        json!({"base64": PNG_BASE64, "mimetype": "image/png"}),
+    );
+    let (entered, release) = scenario.fake.hold_download("MSG-CEILING-1");
+    scenario.state.wake_media_download();
+    tokio::time::timeout(Duration::from_secs(5), entered.notified())
+        .await
+        .expect("download admitted");
+    scenario.set_clock(CLOCK_T0 + media_download::DOWNLOAD_LEASE_MS + 1_000);
+    release.notify_one();
+    let failed = scenario.wait_failed(message_id, "download_failed").await;
+    assert_eq!(failed.download_attempts, ceiling_attempts + 1);
+    assert_eq!(failed.download_next_attempt_at, None);
+    assert_eq!(failed.lease_kind, None);
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(scenario.fake.download_calls(), 1);
+}
+
 struct Outbound {
     folder: PathBuf,
     blobs: PathBuf,
@@ -3325,4 +3566,5 @@ fn media_constants_and_limits_match_the_contract() {
     assert_eq!(media_download::RETRY_BASE_MS, 60_000);
     assert_eq!(media_download::RETRY_CAP_MS, 21_600_000);
     assert_eq!(media_download::RETRY_WINDOW_MS, 86_400_000);
+    assert_eq!(media_download::MAX_DOWNLOAD_ATTEMPTS, 12);
 }

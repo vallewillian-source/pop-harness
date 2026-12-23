@@ -7,7 +7,10 @@ use poph_evolution::client::is_transient_download_error;
 use poph_evolution::webhook::AttachmentToDownload;
 use poph_evolution::{EvolutionError, TransferError};
 use poph_files::{FileError, MediaKind};
-use poph_store::{AttachmentRecord, DownloadedMedia, MediaLease, MediaWorkKind, Page, Store};
+use poph_store::{
+    AttachmentRecord, DownloadedMedia, MediaLease, MediaWorkKind, Page, Store,
+    download_retry_delay_ms, next_download_retry_at,
+};
 use poph_types::metrics::{MediaOutcome, MediaUploadSource};
 use poph_types::{IntegrationId, OrgId};
 use serde_json::{Value, json};
@@ -17,10 +20,12 @@ use tokio::task::JoinSet;
 use crate::state::ServerState;
 
 pub const DOWNLOAD_LEASE_MS: i64 = 30 * 60 * 1000;
-pub const RETRY_WINDOW_MS: i64 = 24 * 60 * 60 * 1000;
-pub const RETRY_BASE_MS: i64 = 60 * 1000;
-pub const RETRY_CAP_MS: i64 = 6 * 60 * 60 * 1000;
+pub use poph_store::{
+    DOWNLOAD_MAX_ATTEMPTS as MAX_DOWNLOAD_ATTEMPTS, DOWNLOAD_RETRY_BASE_MS as RETRY_BASE_MS,
+    DOWNLOAD_RETRY_CAP_MS as RETRY_CAP_MS, DOWNLOAD_RETRY_WINDOW_MS as RETRY_WINDOW_MS,
+};
 pub const MAX_IDLE_RESCAN_MS: i64 = 60 * 1000;
+pub const MAX_LARGE_TRANSFERS: usize = 1;
 pub const LARGE_DOWNLOAD_BYTES: u64 = 20 * 1024 * 1024;
 pub const MIN_FREE_DISK_BYTES: u64 = 10 * 1024 * 1024 * 1024;
 pub const PENDING_SCAN_LIMIT: u32 = 100;
@@ -107,18 +112,16 @@ fn existing_ancestor(path: &Path) -> Option<std::path::PathBuf> {
     Some(std::path::PathBuf::from("."))
 }
 
-pub fn retry_delay_ms(attempts: u32) -> i64 {
-    let mut delay = RETRY_BASE_MS;
-    for _ in 0..attempts.min(30) {
-        delay = delay.saturating_mul(2).min(RETRY_CAP_MS);
-    }
-    delay
+pub fn retry_delay_ms(attempts_before: u32) -> i64 {
+    download_retry_delay_ms(i64::from(attempts_before).saturating_add(1))
 }
 
-pub fn next_retry_at(created_at: i64, attempts: u32, now: i64) -> Option<i64> {
-    let next = now.saturating_add(retry_delay_ms(attempts));
-    let deadline = created_at.saturating_add(RETRY_WINDOW_MS);
-    (next < deadline).then_some(next)
+pub fn next_retry_at(created_at: i64, attempts_before: u32, now: i64) -> Option<i64> {
+    next_download_retry_at(
+        created_at,
+        i64::from(attempts_before).saturating_add(1),
+        now,
+    )
 }
 
 fn worker_name() -> String {
@@ -138,13 +141,15 @@ pub fn start(state: &ServerState) -> Option<MediaDownload> {
     let (stop_tx, mut stop_rx) = oneshot::channel();
     let join = tokio::spawn(async move {
         let wake = state.media_download_wake();
-        let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_DOWNLOADS));
+        let small_slots = Arc::new(Semaphore::new(MAX_CONCURRENT_DOWNLOADS));
+        let large_slots = Arc::new(Semaphore::new(MAX_LARGE_TRANSFERS));
         let mut jobs: JoinSet<DownloadOutcome> = JoinSet::new();
         let mut next_due: Option<i64> = None;
         let mut scan_now = scan_now;
         loop {
             if scan_now {
-                let (_, due) = reserve_and_spawn(&state, &mut jobs, &semaphore, &owner);
+                let (_, due) =
+                    reserve_and_spawn(&state, &mut jobs, &small_slots, &large_slots, &owner);
                 next_due = due;
             }
             scan_now = true;
@@ -189,12 +194,13 @@ pub fn start(state: &ServerState) -> Option<MediaDownload> {
 }
 
 pub async fn run_pass(state: &ServerState) -> DownloadPassReport {
-    let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_DOWNLOADS));
+    let small_slots = Arc::new(Semaphore::new(MAX_CONCURRENT_DOWNLOADS));
+    let large_slots = Arc::new(Semaphore::new(MAX_LARGE_TRANSFERS));
     let mut jobs: JoinSet<DownloadOutcome> = JoinSet::new();
     let mut report = DownloadPassReport::default();
     loop {
         let worker = worker_name();
-        let (spawned, _) = reserve_and_spawn(state, &mut jobs, &semaphore, &worker);
+        let (spawned, _) = reserve_and_spawn(state, &mut jobs, &small_slots, &large_slots, &worker);
         report.reserved += spawned;
         if spawned == 0 && jobs.is_empty() {
             break;
@@ -339,7 +345,8 @@ fn log_disk_space(state: &ServerState) {
 fn reserve_and_spawn(
     state: &ServerState,
     jobs: &mut JoinSet<DownloadOutcome>,
-    semaphore: &Arc<Semaphore>,
+    small_slots: &Arc<Semaphore>,
+    large_slots: &Arc<Semaphore>,
     worker: &str,
 ) -> (usize, Option<i64>) {
     let mut spawned = 0;
@@ -368,9 +375,6 @@ fn reserve_and_spawn(
         let count = page.len();
         after = page.last().map(|org| org.id.as_uuid());
         for org in page {
-            if semaphore.available_permits() == 0 {
-                return (spawned, next_due);
-            }
             if let Ok(reclaimed) = store.media().reclaim_expired(org.id, now)
                 && reclaimed > 0
             {
@@ -379,6 +383,16 @@ fn reserve_and_spawn(
                     org = %org.id,
                     leases = reclaimed,
                     "expired media leases reclaimed"
+                );
+            }
+            if let Ok(expired) = store.media().expire_exhausted_downloads(org.id, now)
+                && expired > 0
+            {
+                tracing::warn!(
+                    target: "poph_server::media_download",
+                    org = %org.id,
+                    attachments = expired,
+                    "exhausted media downloads failed"
                 );
             }
             let pending = match store
@@ -397,26 +411,41 @@ fn reserve_and_spawn(
                 }
             };
             for attachment_id in pending {
-                if semaphore.available_permits() == 0 {
-                    return (spawned, next_due);
-                }
-                let Ok(permit) = Arc::clone(semaphore).try_acquire_owned() else {
-                    return (spawned, next_due);
+                let Ok(Some(record)) = store.media().attachment(org.id, attachment_id) else {
+                    continue;
                 };
+                if record.media_state != "pending" {
+                    continue;
+                }
+                let large = record
+                    .declared_size
+                    .is_some_and(|size| size > LARGE_DOWNLOAD_BYTES);
+                let slot = if large {
+                    let Ok(slot) = Arc::clone(large_slots).try_acquire_owned() else {
+                        continue;
+                    };
+                    slot
+                } else {
+                    let Ok(slot) = Arc::clone(small_slots).try_acquire_owned() else {
+                        continue;
+                    };
+                    slot
+                };
+                let admitted_now = store.now();
                 let lease = match store.media().reserve(
                     org.id,
                     attachment_id,
                     MediaWorkKind::Download,
                     worker,
-                    now.saturating_add(DOWNLOAD_LEASE_MS),
+                    admitted_now.saturating_add(DOWNLOAD_LEASE_MS),
                 ) {
                     Ok(Some(lease)) => lease,
                     Ok(None) => {
-                        drop(permit);
+                        drop(slot);
                         continue;
                     }
                     Err(error) => {
-                        drop(permit);
+                        drop(slot);
                         tracing::warn!(
                             target: "poph_server::media_download",
                             org = %org.id,
@@ -428,7 +457,7 @@ fn reserve_and_spawn(
                     }
                 };
                 let task_state = state.clone();
-                jobs.spawn(async move { download_one(task_state, lease, permit).await });
+                jobs.spawn(async move { download_one(task_state, lease, slot).await });
                 spawned += 1;
             }
             if let Ok(Some(at)) = store.media().next_download_deadline(org.id, now) {
@@ -471,6 +500,7 @@ async fn download_one(
                 outcome = "read_attachment",
                 "could not read the reserved media attachment"
             );
+            let _ = record_rejected_download(&state, &lease, "download_failed");
             return DownloadOutcome::Failed;
         }
     };
@@ -729,13 +759,15 @@ async fn download_one(
             DownloadOutcome::Completed
         }
         Err(error) => {
+            let guard = record_rejected_download(&state, &lease, "download_failed");
             tracing::warn!(
                 target: "poph_server::media_download",
                 org = %org,
                 attachment_id = %attachment_id,
                 reason = %error,
-                outcome = "complete_failed",
-                "could not mark the media download as ready"
+                guard = ?guard,
+                outcome = "complete_rejected",
+                "could not mark the media download as ready; attempts advanced"
             );
             DownloadOutcome::Failed
         }
@@ -885,14 +917,18 @@ fn fail_permanent(
             reason = reason,
             "WhatsApp media permanently failed"
         ),
-        Err(error) => tracing::warn!(
-            target: "poph_server::media_download",
-            org = %lease.org_id,
-            attachment_id = %lease.attachment_id,
-            outcome = category,
-            reason = %error,
-            "could not mark the media download as failed"
-        ),
+        Err(error) => {
+            let guard = record_rejected_download(state, lease, reason);
+            tracing::warn!(
+                target: "poph_server::media_download",
+                org = %lease.org_id,
+                attachment_id = %lease.attachment_id,
+                outcome = category,
+                reason = %error,
+                guard = ?guard,
+                "could not mark the media download as failed; attempts advanced"
+            );
+        }
     }
     DownloadOutcome::Failed
 }
@@ -922,18 +958,24 @@ fn defer_or_fail(
                 DownloadOutcome::Deferred
             }
             Err(error) => {
+                let guard = record_rejected_download(state, lease, "download_failed");
                 tracing::warn!(
                     target: "poph_server::media_download",
                     org = %lease.org_id,
                     attachment_id = %lease.attachment_id,
                     outcome = category,
                     reason = %error,
-                    "could not schedule the media download retry"
+                    guard = ?guard,
+                    "could not schedule the media download retry; attempts advanced"
                 );
                 DownloadOutcome::Failed
             }
         },
-        None => match state.store.media().fail_download(lease, reason, None) {
+        None => match state
+            .store
+            .media()
+            .fail_download(lease, "download_failed", None)
+        {
             Ok(()) => {
                 tracing::warn!(
                     target: "poph_server::media_download",
@@ -947,18 +989,33 @@ fn defer_or_fail(
                 DownloadOutcome::Failed
             }
             Err(error) => {
+                let guard = record_rejected_download(state, lease, "download_failed");
                 tracing::warn!(
                     target: "poph_server::media_download",
                     org = %lease.org_id,
                     attachment_id = %lease.attachment_id,
                     outcome = category,
                     reason = %error,
-                    "could not mark the media download as failed"
+                    guard = ?guard,
+                    "could not mark the media download as failed; attempts advanced"
                 );
                 DownloadOutcome::Failed
             }
         },
     }
+}
+
+fn record_rejected_download(
+    state: &ServerState,
+    lease: &MediaLease,
+    reason: &str,
+) -> Result<(), poph_store::StoreError> {
+    state.store.media().record_rejected_download(
+        lease.org_id,
+        lease.attachment_id,
+        &lease.worker,
+        reason,
+    )
 }
 
 fn download_failure_class(error: &TransferError) -> (bool, &'static str) {
@@ -1080,6 +1137,17 @@ mod tests {
         assert_eq!(
             next_retry_at(created, 0, created + RETRY_WINDOW_MS - RETRY_BASE_MS - 1),
             Some(created + RETRY_WINDOW_MS - 1)
+        );
+    }
+
+    #[test]
+    fn retry_attempts_have_a_finite_ceiling() {
+        let created = 1_700_000_000_000;
+        let limit = u32::try_from(MAX_DOWNLOAD_ATTEMPTS).expect("limit fits");
+        assert_eq!(next_retry_at(created, limit - 1, created), None);
+        assert_eq!(
+            next_retry_at(created, limit - 2, created),
+            Some(created + RETRY_CAP_MS)
         );
     }
 }

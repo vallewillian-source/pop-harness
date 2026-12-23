@@ -35,6 +35,34 @@ const TRANSCRIPTION_STATUSES: [&str; 8] = [
 const TRANSCRIPTION_FAILURES: [&str; 5] =
     ["failed", "too_long", "unsupported", "disabled", "empty"];
 
+pub const DOWNLOAD_RETRY_WINDOW_MS: i64 = 24 * 60 * 60 * 1000;
+pub const DOWNLOAD_RETRY_BASE_MS: i64 = 60 * 1000;
+pub const DOWNLOAD_RETRY_CAP_MS: i64 = 6 * 60 * 60 * 1000;
+pub const DOWNLOAD_MAX_ATTEMPTS: i64 = 12;
+
+pub fn download_retry_delay_ms(attempts_after: i64) -> i64 {
+    let mut delay = DOWNLOAD_RETRY_BASE_MS;
+    for _ in 1..attempts_after.clamp(1, 30) {
+        delay = delay.saturating_mul(2).min(DOWNLOAD_RETRY_CAP_MS);
+    }
+    delay
+}
+
+pub fn next_download_retry_at(created_at: i64, attempts_after: i64, now: i64) -> Option<i64> {
+    if !(1..DOWNLOAD_MAX_ATTEMPTS).contains(&attempts_after) {
+        return None;
+    }
+    let next = now.saturating_add(download_retry_delay_ms(attempts_after));
+    let deadline = created_at.saturating_add(DOWNLOAD_RETRY_WINDOW_MS);
+    (next < deadline).then_some(next)
+}
+
+pub fn download_retry_allowed(created_at: i64, attempts_after: i64, now: i64, next: i64) -> bool {
+    (1..DOWNLOAD_MAX_ATTEMPTS).contains(&attempts_after)
+        && next > now
+        && next < created_at.saturating_add(DOWNLOAD_RETRY_WINDOW_MS)
+}
+
 pub struct Media<'a>(pub(crate) &'a Store);
 
 impl Media<'_> {
@@ -98,12 +126,18 @@ impl Media<'_> {
         let text_id = id.to_string();
         let worker = worker.to_owned();
         let eligibility = match kind {
-            MediaWorkKind::Download => {
-                "media_state = 'pending' AND (download_next_attempt_at IS NULL OR download_next_attempt_at <= ?6)"
+            MediaWorkKind::Download => format!(
+                "media_state = 'pending'
+                 AND (download_next_attempt_at IS NULL OR download_next_attempt_at <= ?6)
+                 AND download_attempts < {DOWNLOAD_MAX_ATTEMPTS}
+                 AND created_at + {DOWNLOAD_RETRY_WINDOW_MS} > ?6"
+            ),
+            MediaWorkKind::Reading => {
+                "media_state = 'ready' AND extraction_status = 'pending'".to_owned()
             }
-            MediaWorkKind::Reading => "media_state = 'ready' AND extraction_status = 'pending'",
             MediaWorkKind::Transcription => {
                 "media_state = 'ready' AND kind = 'audio' AND transcription_status = 'pending'"
+                    .to_owned()
             }
         };
         let sql = format!(
@@ -201,6 +235,56 @@ impl Media<'_> {
                 )
                 .map_err(StoreError::from)?;
             Ok(changed as u64)
+        })
+    }
+
+    pub fn expire_exhausted_downloads(&self, org: OrgId, now: i64) -> TransitionOutcome<u64> {
+        let text_org = org.to_string();
+        self.0.write(move |conn| {
+            let ids: Vec<String> = {
+                let mut statement = conn.prepare(
+                    "SELECT id FROM attachments
+                      WHERE org_id = ?1
+                        AND media_state = 'pending'
+                        AND (download_attempts >= ?3 OR created_at + ?4 <= ?2)
+                        AND (lease_kind IS NULL OR lease_until IS NULL OR lease_until <= ?2)",
+                )?;
+                let rows = statement.query_map(
+                    params![
+                        &text_org,
+                        now,
+                        DOWNLOAD_MAX_ATTEMPTS,
+                        DOWNLOAD_RETRY_WINDOW_MS
+                    ],
+                    |row| row.get(0),
+                )?;
+                rows.collect::<rusqlite::Result<Vec<String>>>()?
+            };
+            let mut changed = 0u64;
+            for id in ids {
+                let updated = conn
+                    .execute(
+                        "UPDATE attachments
+                            SET media_state = 'failed',
+                                media_reason = 'download_failed',
+                                download_next_attempt_at = NULL,
+                                transcription_status = CASE
+                                    WHEN transcription_status = 'pending' THEN 'none'
+                                    ELSE transcription_status
+                                END,
+                                lease_kind = NULL,
+                                lease_owner = NULL,
+                                lease_until = NULL
+                          WHERE org_id = ?1 AND id = ?2 AND media_state = 'pending'",
+                        params![&text_org, &id],
+                    )
+                    .map_err(StoreError::from)?;
+                if updated == 1 {
+                    publish_update(conn, &text_org, &id, now)?;
+                    changed += 1;
+                }
+            }
+            Ok(changed)
         })
     }
 
@@ -382,29 +466,58 @@ impl Media<'_> {
         let clock = std::sync::Arc::clone(&self.0.clock);
         self.0.write(move |conn| {
             let now = clock();
-            let changed = match retry_at {
+            let before: Option<(i64, i64)> = conn
+                .query_row(
+                    "SELECT created_at, download_attempts
+                       FROM attachments WHERE org_id = ?1 AND id = ?2",
+                    params![&text_org, &text_id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()
+                .map_err(StoreError::from)?;
+            let Some((created_at, attempts_before)) = before else {
+                return Err(missing_attachment(&text_id));
+            };
+            let attempts_after = attempts_before.saturating_add(1);
+            let effective_retry = retry_at
+                .filter(|next| download_retry_allowed(created_at, attempts_after, now, *next));
+            let terminal_reason = if retry_at.is_some() {
+                "download_failed".to_owned()
+            } else {
+                reason.clone()
+            };
+            let changed = match effective_retry {
                 Some(next) => conn
                     .execute(
                         "UPDATE attachments
-                            SET download_attempts = download_attempts + 1,
-                                download_next_attempt_at = ?3,
+                            SET download_attempts = ?3,
+                                download_next_attempt_at = ?4,
                                 lease_kind = NULL,
                                 lease_owner = NULL,
                                 lease_until = NULL
                           WHERE org_id = ?1 AND id = ?2
+                            AND media_state = 'pending'
                             AND lease_kind = 'download'
-                            AND lease_owner = ?4
-                            AND lease_until = ?5
-                            AND lease_until > ?6",
-                        params![&text_org, &text_id, next, &worker, until, now],
+                            AND lease_owner = ?5
+                            AND lease_until = ?6
+                            AND lease_until > ?7",
+                        params![
+                            &text_org,
+                            &text_id,
+                            attempts_after,
+                            next,
+                            &worker,
+                            until,
+                            now
+                        ],
                     )
                     .map_err(StoreError::from)?,
                 None => conn
                     .execute(
                         "UPDATE attachments
-                            SET download_attempts = download_attempts + 1,
+                            SET download_attempts = ?3,
                                 media_state = 'failed',
-                                media_reason = ?3,
+                                media_reason = ?4,
                                 download_next_attempt_at = NULL,
                                 transcription_status = CASE
                                     WHEN transcription_status = 'pending' THEN 'none'
@@ -414,19 +527,108 @@ impl Media<'_> {
                                 lease_owner = NULL,
                                 lease_until = NULL
                           WHERE org_id = ?1 AND id = ?2
+                            AND media_state = 'pending'
                             AND lease_kind = 'download'
-                            AND lease_owner = ?4
-                            AND lease_until = ?5
-                            AND lease_until > ?6",
-                        params![&text_org, &text_id, &reason, &worker, until, now],
+                            AND lease_owner = ?5
+                            AND lease_until = ?6
+                            AND lease_until > ?7",
+                        params![
+                            &text_org,
+                            &text_id,
+                            attempts_after,
+                            &terminal_reason,
+                            &worker,
+                            until,
+                            now
+                        ],
                     )
                     .map_err(StoreError::from)?,
             };
             if changed != 1 {
                 return Err(lease_lost(conn, &text_org, &text_id));
             }
-            if retry_at.is_none() {
+            if effective_retry.is_none() {
                 publish_update(conn, &text_org, &text_id, now)?;
+            }
+            Ok(())
+        })
+    }
+
+    pub fn record_rejected_download(
+        &self,
+        org: OrgId,
+        id: AttachmentId,
+        worker: &str,
+        reason: &str,
+    ) -> TransitionOutcome<()> {
+        if !MEDIA_REASONS.contains(&reason) {
+            return Err(validation(
+                "media_reason",
+                "value outside the allowed media reasons list",
+            ));
+        }
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        let worker = worker.to_owned();
+        let reason = reason.to_owned();
+        let clock = std::sync::Arc::clone(&self.0.clock);
+        self.0.write(move |conn| {
+            let now = clock();
+            let Some(record) = attachment_by_id_in(conn, &text_org, &text_id)? else {
+                return Ok(());
+            };
+            if record.media_state != "pending" {
+                return Ok(());
+            }
+            let other_active_lease = record.lease_kind.is_some()
+                && record.lease_owner.as_deref() != Some(worker.as_str())
+                && record.lease_until.is_some_and(|until| until > now);
+            if other_active_lease {
+                return Ok(());
+            }
+            let attempts_after = record.download_attempts.saturating_add(1);
+            match next_download_retry_at(record.created_at, attempts_after, now) {
+                Some(next) => {
+                    conn.execute(
+                        "UPDATE attachments
+                            SET download_attempts = ?3,
+                                download_next_attempt_at = ?4,
+                                lease_kind = NULL,
+                                lease_owner = NULL,
+                                lease_until = NULL
+                          WHERE org_id = ?1 AND id = ?2 AND media_state = 'pending'",
+                        params![&text_org, &text_id, attempts_after, next],
+                    )
+                    .map_err(StoreError::from)?;
+                }
+                None => {
+                    let terminal_reason = if reason == "expired" {
+                        "expired"
+                    } else {
+                        "download_failed"
+                    };
+                    let changed = conn
+                        .execute(
+                            "UPDATE attachments
+                                SET download_attempts = ?3,
+                                    media_state = 'failed',
+                                    media_reason = ?4,
+                                    download_next_attempt_at = NULL,
+                                    transcription_status = CASE
+                                        WHEN transcription_status = 'pending' THEN 'none'
+                                        ELSE transcription_status
+                                    END,
+                                    lease_kind = NULL,
+                                    lease_owner = NULL,
+                                    lease_until = NULL
+                              WHERE org_id = ?1 AND id = ?2 AND media_state = 'pending'",
+                            params![&text_org, &text_id, attempts_after, terminal_reason],
+                        )
+                        .map_err(StoreError::from)?;
+                    if changed == 1 {
+                        publish_update(conn, &text_org, &text_id, now)?;
+                    }
+                }
             }
             Ok(())
         })
