@@ -994,8 +994,8 @@ time-based expiry emit no event. The feed applies the visibility filter of
 [`inbox.md`](../concepts/inbox.md) §2, so an operator outside the department and not assigned receives neither the
 picture nor the event; another organization is `403` on the events route.
 
-The Console CSP is `img-src 'self' data: blob: https:` (only `blob:` added); the browser fetches the route with the
-bearer token and renders `blob:` URLs. Counters in `/metrics`: `poph_avatars_refresh_ready_total`,
+The Console CSP is `img-src 'self' data: blob: https:` and `media-src 'self' blob:` (only `blob:` added for each
+media kind); the browser fetches the route with the bearer token and renders `blob:` URLs. Counters in `/metrics`: `poph_avatars_refresh_ready_total`,
 `poph_avatars_refresh_same_total`, `poph_avatars_refresh_absent_total`, `poph_avatars_refresh_failed_total`,
 `poph_avatars_refresh_skipped_total`, `poph_avatars_cdn_downloads_total`, `poph_avatars_route_200_total`,
 `poph_avatars_route_304_total`, `poph_avatars_route_404_total`, `poph_avatars_route_other_total`,
