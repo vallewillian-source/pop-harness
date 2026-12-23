@@ -261,7 +261,7 @@ fn jpeg_orientation(bytes: &[u8]) -> u32 {
             break;
         }
         let marker = bytes[position + 1];
-        if marker == 0xDA || marker == 0xD9 {
+        if marker == 218 || marker == 217 {
             break;
         }
         if marker == 0x01 || (0xD0..=0xD8).contains(&marker) {
