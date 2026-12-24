@@ -6,7 +6,25 @@ below). No `unsafe` in this crate.
 
 ## Inbound files
 
-### What the crate does
+There are two intakes, with two different size limits — do not confuse them:
+
+- **Assistant file library** (`receive` below): uploads through the Console agent files tab, the CLI and the
+  MCP library tool. Limit: `FileConfig::byte_limit`, default **16 MB**. A refused file leaves nothing written.
+- **Conversation media** (WhatsApp inbound): the message and its `pending` attachment are recorded first and
+  the bytes are downloaded afterwards, so a reading failure never loses the file. Limit: `[media]
+  max_file_bytes`, default **104,857,600 bytes (100 MiB)** — see
+  [`configuration.md`](../reference/configuration.md#conversation-media-media-and-medias3) and
+  [`inbox.md`](inbox.md#6-attachments). Storing (`store`: type by content, hash, blob, classification into
+  `image`/`audio`/`video`/`sticker`/`document`, `dangerous` flag) never fails because reading fails; reading
+  (`read`, in the isolated extractor) runs afterwards and records `extraction_status`/`extraction_reason`
+  (`password`, `damaged`, `timeout`, `too_large`, `no_text`, `unsupported`, `dangerous`) plus a truncated flag.
+  Conversation reading accepts PDF, DOCX, XLSX, XLS, PPTX, ODT, ODS, ODP, RTF, TXT, MD, CSV, TSV, JSON, XML,
+  YAML, HTML (text only), LOG, ICS and VCF, in UTF-8, UTF-16 and Windows-1252; input is capped at 50 MiB and
+  text at 60,000 characters per file. Audio duration is measured in the reading process (measured wins over
+  the duration declared by WhatsApp). Images sent to the model are prepared separately (longest side at most
+  2048 px; the stored original is untouched) — see `inbox.md`.
+
+### What the crate does (library intake)
 
 1. **Size:** rejects anything above 16 MB (configurable, up to 256 MB) before anything else. Nothing is written.
    Exactly 16 MB passes this check; the type decides after it.

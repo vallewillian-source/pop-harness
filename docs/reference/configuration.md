@@ -104,7 +104,13 @@ Each error says where it came from (the file or the variable) and which key is i
 | `ui.links[].label` | — | non-empty, up to 80 characters; product text, not translated | HUI-01 |
 | `ui.links[].url` | — | absolute `http(s)` URL | HUI-01 |
 | `ui.default_locale` | empty | empty (unset), `pt-BR` or `en-US`; any other value fails validation | HUI-01 |
-| `media.max_file_bytes` | `20971520` | per-file limit of conversation media, in bytes; 1 to 104857600 | ARQ-02 |
+| `media.max_file_bytes` | `104857600` | per-file limit of conversation media, in bytes (100 MiB); 1 to 104857600 | ARQ-02 |
+| `transcription.url_base` | — (section absent = disabled) | base URL of the speech-to-text provider; the client posts to `<url_base>/audio/transcriptions` | MID-05 |
+| `transcription.key_env` | `OPENROUTER_API_KEY` | name of the environment variable holding the provider key (never the key itself) | MID-05 |
+| `transcription.model` | `openai/whisper-large-v3-turbo` | speech-to-text model name sent to the provider | MID-05 |
+| `transcription.max_seconds` | `120` | audio up to this many seconds (rounded: `round(duration_ms/1000) <= max_seconds`) is transcribed; longer audio is kept and played without a provider call; 1 to 600 | MID-05 |
+| `transcription.language` | empty | provider language hint; empty means automatic detection | MID-05 |
+| `transcription.zero_data_retention` | `true` | when true, only zero-data-retention providers are used; the request carries `provider.zdr = true` | MID-05 |
 | `media.backend` | `disk` | `disk` (the local copy is the store) or `s3`; with `s3` the `[media.s3]` section is required | ARQ-02 |
 | `media.s3.endpoint` | `http://127.0.0.1:9000` | `http(s)` base URL without path, query, fragment or user information | ARQ-02 |
 | `media.s3.region` | `us-east-1` | non-empty region used in the SigV4 signature | ARQ-02 |
@@ -361,7 +367,7 @@ S3/MinIO store. The defaults keep the local disk copy as the store:
 
 ```toml
 [media]
-max_file_bytes = 20971520          # per file; 1 ..= 104857600 (default 20 MiB)
+max_file_bytes = 104857600         # per file; 1 ..= 104857600 (default 100 MiB)
 backend = "disk"                   # "disk" (default) or "s3"
 
 [media.s3]                         # required when backend = "s3"
@@ -377,7 +383,19 @@ secret_key_env = "POPH_MEDIA_S3_SECRET_KEY"
 - Unknown keys are refused by the configuration loader (`deny_unknown_fields`). `max_file_bytes` is the
   single limit enforced on real bytes at every entry (Console pre-check, streamed multipart, inbound declared and
   decoded sizes and outbound `sendMedia`); exactly the limit passes and `limit + 1` fails everywhere. It is
-  published to the Console by `GET /admin/v1/ui-config` as `max_file_bytes`.
+  published to the Console by `GET /admin/v1/ui-config` as `max_file_bytes`. The default is 104,857,600 bytes
+  (100 MiB). This limit is only for conversation media: the assistant file library and knowledge uploads keep
+  their own 16 MB intake limit (`FileConfig::byte_limit`), and text extraction reads at most 50 MiB per file.
+  A file above the extraction input cap still arrives; the assistant is told it was not read.
+- Transfers above 20 MiB are serialized one at a time per Evolution server (inbound and outbound share the
+  slot); smaller files keep up to 4 parallel slots. Below 10 GiB of free disk, files above 20 MiB wait with
+  `storage_low` instead of downloading. Uploads stream to disk, downloads decode straight to a temporary
+  file, and outbound media uses multipart with a size-aware timeout (120 s to 10 min). A timed-out media send
+  is not retried automatically: the server waits for the WhatsApp confirmation, and after 5 min the operator
+  sees "Send not confirmed" with a resend action.
+- **Recommended memory with the 100 MiB limit:** `poph` 2,048 MB and the Evolution container 1,536 MB. A
+  100 MiB file in base64 JSON costs several hundred MB in the Evolution process; without the extra memory a
+  single large file can take WhatsApp down.
 - With `backend = "s3"`, `endpoint`, `bucket` and both environment variable names must be present. The key and
   secret are read only from the environment variables named by `access_key_env` and `secret_key_env` (defaults
   `POPH_MEDIA_S3_ACCESS_KEY` and `POPH_MEDIA_S3_SECRET_KEY`). A missing or empty variable refuses startup with
@@ -388,6 +406,10 @@ secret_key_env = "POPH_MEDIA_S3_SECRET_KEY"
   encryption). `prefix` cannot start with a slash; because keys are `<prefix>orgs/<org>/attachments/<sha256>`,
   the operational convention is to end the prefix with `/` (for example `sim-1/` or `tenant-a/`), otherwise the
   prefix is concatenated directly to `orgs/`.
+- **Rolling back the media limit or transcription.** Lowering `max_file_bytes` (or deleting the
+  `[transcription]` section) takes effect on the next restart and needs no data change. Note the reverse:
+  an older binary refuses configuration sections it does not know, so rolling the binary back requires
+  restoring the previous configuration file and database together with it.
 - At startup the server runs `HEAD bucket` asynchronously. A failure logs an error and marks the store
   unavailable: the server still starts, inbound messages keep being recorded on the local copy, Console uploads
   answer `503 storage_unavailable` and the store recovers automatically when a later operation succeeds.
@@ -412,6 +434,38 @@ secret_key_env = "POPH_MEDIA_S3_SECRET_KEY"
   bucket objects are kept; use a pre-upgrade database backup as the restore point for the previous binary. Full
   behavior, authorization, failure texts and privacy rules are in
   [`inbox.md`](../concepts/inbox.md#6-attachments) and the routes in [`api.md`](api.md#attachments).
+
+### Audio transcription (`[transcription]`)
+
+Inbound WhatsApp audio of up to 2 minutes is transcribed by an external speech-to-text provider and the text
+is shown under the player and given to the assistant. The section is optional: absent means disabled, and
+`poph doctor` warns when it is absent or its key variable is unset.
+
+```toml
+[transcription]
+url_base = "https://openrouter.ai/api/v1"
+key_env = "OPENROUTER_API_KEY"
+model = "openai/whisper-large-v3-turbo"
+max_seconds = 120
+language = ""
+zero_data_retention = true
+```
+
+- The client posts `POST <url_base>/audio/transcriptions` with the audio as base64 `input_audio`
+  (ogg, mp3, m4a, aac, wav, flac and webm are sent directly; other formats play but are not transcribed).
+  The key comes only from the environment variable named by `key_env`; it never goes into a file, log or
+  report. Calls time out at 60 s and retry up to 3 times on 429, 5xx and network errors; 400, 401 and 402
+  do not retry. Each attachment is claimed before the call, so a finished transcription is never redone.
+- "Up to 2 minutes" is `round(duration_ms / 1000) <= max_seconds`, using the measured file duration when
+  available (the declared WhatsApp duration is the fallback). Longer audio makes **no** provider call: it
+  arrives, plays, and both the screen and the assistant say it has no transcription
+  (`transcription_status = "too_long"`).
+- Privacy: with transcription on, the audio bytes leave the server to the provider — including personal-line
+  and no-assistant conversations. With `zero_data_retention = true` only providers OpenRouter lists as ZDR
+  are used. Turn the section off (delete it and restart) to stop all transcription calls; existing
+  transcriptions stay stored and are deleted with their message by retention.
+- The result (`transcription_text`, language, model and `transcription_cost_micros`) is stored on the
+  attachment. See [`inbox.md`](../concepts/inbox.md#6-attachments) for the states and the assistant wait.
 
 ### Automatic close (`[auto_close]`)
 

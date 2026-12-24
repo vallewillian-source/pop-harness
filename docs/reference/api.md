@@ -332,7 +332,7 @@ The Console reads it at load to dress itself. The keys, defaults and validation 
   "pop_auth": false,
   "pop_flow": false,
   "default_locale": "pt-BR",
-  "max_file_bytes": 20971520,
+  "max_file_bytes": 104857600,
   "modules": [
     {
       "id": "example-module",
@@ -362,12 +362,12 @@ The Console reads it at load to dress itself. The keys, defaults and validation 
 | `pop_auth` | boolean | `[auth].pop_auth` of the server: `true` when the external identity offers the account screens |
 | `pop_flow` | boolean | `[ui].pop_flow`: `true` when the Console mounts the opt-in POP Flow extension |
 | `default_locale` | string | `[ui].default_locale`: `pt-BR` or `en-US`; empty when unset |
-| `max_file_bytes` | number | `[media] max_file_bytes`: per-file limit of conversation media; default 20,971,520 |
+| `max_file_bytes` | number | `[media] max_file_bytes`: per-file limit of conversation media; default 104,857,600 |
 | `modules` | array | items of `[[ui.modules]]`, each with `id` (slug), `route` (one segment under `/orgs/:orgId/`), `label` (object by locale with `en-US` required), `icon` (SofaUI icon name in kebab case without the `Icon` prefix), `assets` (`/_<slug>/` prefix), `api` (`/v1/<slug>/` prefix) and `credential` (only `session`); the field is omitted when no module is configured |
 
 - Without `[ui]`, the response carries the defaults: `POP Harness`, empty `logo_url`, empty `login_url`,
   `return_to`, `token`, empty `help`, empty `theme`, empty `links`, `pop_flow` off, empty `default_locale`,
-  `max_file_bytes: 20971520` and no `modules` field. `max_file_bytes` follows `[media] max_file_bytes` of
+  `max_file_bytes: 104857600` and no `modules` field. `max_file_bytes` follows `[media] max_file_bytes` of
   the instance.
 - The values are product text: the route returns them verbatim and never translates them.
 - The values are resolved when the process starts; a change to `poph.toml` requires restarting `poph serve`.
