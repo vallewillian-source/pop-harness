@@ -156,6 +156,35 @@ impl Scenario {
             .operation(org.id, actor, visibility)
             .expect("reads the operation snapshot")
     }
+
+    fn insert_message(
+        &self,
+        org: &Org,
+        conversation: &Conversation,
+        direction: &str,
+        role: &str,
+        origin: &str,
+        at: i64,
+    ) {
+        let conn =
+            rusqlite::Connection::open(self.folder.join("harness.db")).expect("opens the database");
+        conn.execute(
+            "INSERT INTO messages (id, org_id, conversation_id, direction, role, text,
+                                   attachments_json, external_id, turn_id, created_at, origin,
+                                   author_name)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'hello', '[]', NULL, NULL, ?6, ?7, NULL)",
+            rusqlite::params![
+                uuid::Uuid::now_v7().to_string(),
+                org.id.to_string(),
+                conversation.id.to_string(),
+                direction,
+                role,
+                at,
+                origin,
+            ],
+        )
+        .expect("inserts the message");
+    }
 }
 
 impl Drop for Scenario {
@@ -549,4 +578,184 @@ fn turn_proofs_count_answered_turns_and_the_last_turn_state() {
         .proofs(org.id, &[])
         .expect("an empty ask answers empty");
     assert!(none.is_empty());
+}
+
+#[test]
+fn conversations_operation_excludes_closed_unassigned_from_ai_and_by_agent() {
+    let c = Scenario::new("closed-ai");
+    let org = c.org("a");
+    let bia = c.agent(&org, "bia", "Bia Attendant");
+    let caio = c.agent(&org, "caio", "Caio Attendant");
+
+    c.conversation(&org, &bia, "5511", "whatsapp", None);
+    c.conversation(&org, &caio, "5522", "whatsapp", None);
+    let bia_closed_agent = c.conversation(&org, &bia, "5533", "whatsapp", None);
+    let bia_closed_again = c.conversation(&org, &bia, "5544", "whatsapp", None);
+    let caio_closed_admin = c.conversation(&org, &caio, "5555", "whatsapp", None);
+    c.close(&org, &bia_closed_agent, &bia);
+    c.close(&org, &bia_closed_again, &bia);
+    c.store
+        .conversations()
+        .close_audited(
+            org.id,
+            caio_closed_admin.id,
+            caio_closed_admin.version,
+            "user:attendant".to_owned(),
+        )
+        .expect("closes the conversation as the attendant");
+
+    let snapshot = c.snapshot(&org, "user:attendant", None);
+    assert_eq!(
+        snapshot.ai.count, 2,
+        "only the two open conversations without assignee count as AI attending"
+    );
+    let mut by_agent: Vec<(String, u64)> = snapshot
+        .ai
+        .by_agent
+        .iter()
+        .map(|agent| (agent.name.clone(), agent.count))
+        .collect();
+    by_agent.sort();
+    assert_eq!(
+        by_agent,
+        vec![
+            ("Bia Attendant".to_owned(), 1),
+            ("Caio Attendant".to_owned(), 1),
+        ],
+        "closed conversations stay out of the per-agent AI split"
+    );
+    assert_eq!(snapshot.team.count, 0);
+    assert_eq!(snapshot.queue.count, 0);
+}
+
+#[test]
+fn conversations_operation_excludes_closed_waiting_from_queue() {
+    let c = Scenario::new("closed-queue");
+    let org = c.org("a");
+    let agent = c.agent(&org, "bia", "Bia Attendant");
+    let support = c.department(&org, "Support");
+    let sales = c.department(&org, "Sales");
+
+    let waiting = c.conversation(&org, &agent, "5511", "whatsapp", Some(support.id));
+    c.touch(&org, &waiting, 1_000);
+    c.transfer(&org, &waiting);
+
+    let closed_waiting = c.conversation(&org, &agent, "5522", "whatsapp", Some(sales.id));
+    c.touch(&org, &closed_waiting, 500);
+    c.transfer(&org, &closed_waiting);
+    let closed_waiting = c
+        .store
+        .conversations()
+        .get(org.id, closed_waiting.id)
+        .expect("reads the waiting conversation");
+    c.store
+        .conversations()
+        .close_audited(
+            org.id,
+            closed_waiting.id,
+            closed_waiting.version,
+            "user:manager".to_owned(),
+        )
+        .expect("closes the waiting conversation");
+
+    let snapshot = c.snapshot(&org, "user:manager", None);
+    assert_eq!(
+        snapshot.queue.count, 1,
+        "only the still waiting conversation counts in the queue"
+    );
+    assert_eq!(
+        snapshot.queue.oldest_waiting_at,
+        Some(1_000),
+        "the closed older conversation does not set the queue age"
+    );
+    assert_eq!(snapshot.queue.department_id, Some(support.id));
+    assert_eq!(
+        snapshot.queue.department_name.as_deref(),
+        Some("Support"),
+        "the closed conversation of Sales does not name the busiest department"
+    );
+    assert_eq!(snapshot.ai.count, 0);
+    assert_eq!(snapshot.team.count, 0);
+}
+
+#[test]
+fn conversations_operation_excludes_closed_assigned_from_team_for_every_close_mode() {
+    let c = Scenario::new("closed-team");
+    let org = c.org("a");
+    let agent = c.agent(&org, "bia", "Bia Attendant");
+    let support = c.department(&org, "Support");
+
+    let mine_open = c.conversation(&org, &agent, "5511", "whatsapp", Some(support.id));
+    c.transfer(&org, &mine_open);
+    c.assign(&org, &mine_open, "user:attendant");
+
+    let colleague_open = c.conversation(&org, &agent, "5522", "whatsapp", Some(support.id));
+    c.transfer(&org, &colleague_open);
+    c.assign(&org, &colleague_open, "user:colleague");
+
+    let closed_admin = c.conversation(&org, &agent, "5533", "whatsapp", Some(support.id));
+    c.transfer(&org, &closed_admin);
+    let closed_admin = c
+        .store
+        .conversations()
+        .assign_audited(
+            org.id,
+            closed_admin.id,
+            Some("user:attendant".to_owned()),
+            "user:manager".to_owned(),
+        )
+        .expect("assigns the conversation");
+    c.store
+        .conversations()
+        .close_audited(
+            org.id,
+            closed_admin.id,
+            closed_admin.version,
+            "user:attendant".to_owned(),
+        )
+        .expect("closes the conversation as the attendant");
+
+    let closed_agent = c.conversation(&org, &agent, "5544", "whatsapp", Some(support.id));
+    c.transfer(&org, &closed_agent);
+    c.assign(&org, &closed_agent, "user:colleague");
+    c.close(&org, &closed_agent, &agent);
+
+    let closed_inactive = c.conversation(&org, &agent, "5555", "whatsapp", Some(support.id));
+    c.transfer(&org, &closed_inactive);
+    c.assign(&org, &closed_inactive, "user:attendant");
+    c.insert_message(&org, &closed_inactive, "in", "user", "agent", 100);
+    c.insert_message(&org, &closed_inactive, "out", "assistant", "agent", 200);
+    let closed = c
+        .store
+        .auto_close()
+        .close_inactive(
+            org.id,
+            closed_inactive.id,
+            1_000_000,
+            &["whatsapp".to_owned()],
+            60,
+            2_000_000,
+        )
+        .expect("closes the inactive conversation");
+    assert!(closed, "the inactive conversation is closed by the sweep");
+
+    let internal_open = c.conversation(&org, &agent, "internal-1", "internal", None);
+    c.transfer(&org, &internal_open);
+    c.assign(&org, &internal_open, "user:attendant");
+    let internal_closed = c.conversation(&org, &agent, "internal-2", "internal", None);
+    c.transfer(&org, &internal_closed);
+    c.assign(&org, &internal_closed, "user:attendant");
+    c.close(&org, &internal_closed, &agent);
+
+    let snapshot = c.snapshot(&org, "user:attendant", None);
+    assert_eq!(
+        snapshot.team.count, 2,
+        "only the two open conversations with a human count with the team"
+    );
+    assert_eq!(
+        snapshot.team.mine, 1,
+        "closed conversations assigned to the actor stay out of mine in every close mode"
+    );
+    assert_eq!(snapshot.ai.count, 0);
+    assert_eq!(snapshot.queue.count, 0);
 }
