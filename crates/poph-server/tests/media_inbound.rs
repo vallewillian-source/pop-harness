@@ -1432,7 +1432,14 @@ async fn inbound_image_and_pdf_are_stored_with_stored_at_and_captions() {
     let document_ready = scenario.wait_ready(document_id).await;
     assert_eq!(document_ready.mime, "application/pdf");
     assert_eq!(document_ready.size_bytes, pdf.len() as u64);
-    assert_eq!(document_ready.extraction_status, "pending");
+    assert!(
+        matches!(
+            document_ready.extraction_status.as_str(),
+            "pending" | "failed" | "ok"
+        ),
+        "document extraction is pending or already processed: {}",
+        document_ready.extraction_status
+    );
     assert!(document_ready.stored_at.is_some());
     assert_eq!(scenario.fake.download_calls(), 2);
     assert_eq!(scenario.message_text(document_id), "invoice");
@@ -1567,7 +1574,14 @@ async fn inbound_document_at_limit_is_stored_and_declared_oversize_fails() {
     assert!(calls_after_large >= 1);
     assert_eq!(ready.mime, "application/pdf");
     assert_eq!(ready.size_bytes, limit);
-    assert_eq!(ready.extraction_status, "pending");
+    assert!(
+        matches!(
+            ready.extraction_status.as_str(),
+            "pending" | "failed" | "ok"
+        ),
+        "document extraction is pending or already processed: {}",
+        ready.extraction_status
+    );
     assert!(ready.extracted_text.is_none());
     assert!(ready.stored_at.is_some());
     assert_eq!(scenario.message_text(message_id), "large valid pdf");
@@ -2291,7 +2305,14 @@ async fn all_media_kinds_become_ready_without_history_text() {
     assert_eq!(audio_ready.kind, "audio");
     assert!(audio_ready.voice);
     assert_eq!(audio_ready.duration_ms, Some(12_000));
-    assert_eq!(audio_ready.transcription_status, "pending");
+    assert!(
+        matches!(
+            audio_ready.transcription_status.as_str(),
+            "pending" | "disabled"
+        ),
+        "transcription is pending or disabled without a transcription section: {}",
+        audio_ready.transcription_status
+    );
     assert_eq!(scenario.message_text(audio_id), "");
 
     let video = scenario
@@ -2726,7 +2747,11 @@ async fn device_voice_descriptor_survives_restart_mid_download() {
     assert_eq!(ready.duration_ms, Some(7_000));
     assert_eq!(ready.declared_size, Some(999));
     assert_eq!(ready.name, "media.ogg");
-    assert_eq!(ready.transcription_status, "pending");
+    assert!(
+        matches!(ready.transcription_status.as_str(), "pending" | "disabled"),
+        "transcription is pending or disabled without a transcription section: {}",
+        ready.transcription_status
+    );
     assert_eq!(
         scenario.fake.download_calls(),
         2,

@@ -374,11 +374,53 @@ impl MediaUploadSource {
     }
 }
 
+pub const MEDIA_READING_OUTCOMES: [&str; 2] = ["ok", "failed"];
+
+pub const MEDIA_READING_FAILURES: [&str; 7] = [
+    "password",
+    "damaged",
+    "timeout",
+    "too_large",
+    "no_text",
+    "unsupported",
+    "dangerous",
+];
+
+pub const MEDIA_TRANSCRIPTION_OUTCOMES: [&str; 7] = [
+    "ok",
+    "empty",
+    "failed",
+    "too_long",
+    "unsupported",
+    "disabled",
+    "none",
+];
+
+pub const MEDIA_TRANSCRIPTION_FAILURES: [&str; 9] = [
+    "rate_limited",
+    "server_error",
+    "rejected",
+    "timeout",
+    "network",
+    "invalid_response",
+    "configuration",
+    "blob",
+    "unsupported_format",
+];
+
 #[derive(Debug, Clone)]
 pub struct MediaMetrics {
     pub store_ops_total: LabeledCounter,
     pub uploads_total: LabeledCounter,
     pub pending_uploads: Gauge,
+    pub reading_total: LabeledCounter,
+    pub reading_failures_total: LabeledCounter,
+    pub reading_duration_seconds: Histogram,
+    pub transcription_total: LabeledCounter,
+    pub transcription_failures_total: LabeledCounter,
+    pub transcription_duration_seconds: Histogram,
+    pub transcription_audio_seconds_total: Counter,
+    pub transcription_cost_micros_total: Counter,
 }
 
 impl MediaMetrics {
@@ -397,10 +439,56 @@ impl MediaMetrics {
             "poph_media_pending_uploads",
             "Attachments waiting to be uploaded to the media store.",
         )?;
+        let reading_total = registration.labeled_counter(
+            "poph_media_reading_total",
+            "Document reading operations by outcome.",
+            &["outcome"],
+        )?;
+        let reading_failures_total = registration.labeled_counter(
+            "poph_media_reading_failures_total",
+            "Document reading failures by reason.",
+            &["reason"],
+        )?;
+        let reading_duration_seconds = registration.histogram(
+            "poph_media_reading_duration_seconds",
+            "Document reading duration, in seconds.",
+            &[0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0],
+        )?;
+        let transcription_total = registration.labeled_counter(
+            "poph_media_transcription_total",
+            "Audio transcription operations by outcome.",
+            &["outcome"],
+        )?;
+        let transcription_failures_total = registration.labeled_counter(
+            "poph_media_transcription_failures_total",
+            "Audio transcription failures by reason.",
+            &["reason"],
+        )?;
+        let transcription_duration_seconds = registration.histogram(
+            "poph_media_transcription_duration_seconds",
+            "Audio transcription duration, in seconds.",
+            &[0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0],
+        )?;
+        let transcription_audio_seconds_total = registration.counter(
+            "poph_media_transcription_audio_seconds_total",
+            "Seconds of audio sent for transcription.",
+        )?;
+        let transcription_cost_micros_total = registration.counter(
+            "poph_media_transcription_cost_micros_total",
+            "Reported transcription cost, in millionths of a dollar.",
+        )?;
         let metrics = Self {
             store_ops_total,
             uploads_total,
             pending_uploads,
+            reading_total,
+            reading_failures_total,
+            reading_duration_seconds,
+            transcription_total,
+            transcription_failures_total,
+            transcription_duration_seconds,
+            transcription_audio_seconds_total,
+            transcription_cost_micros_total,
         };
         for operation in MEDIA_STORE_OPERATIONS {
             for outcome in MEDIA_OUTCOMES {
@@ -411,6 +499,18 @@ impl MediaMetrics {
             for outcome in MEDIA_OUTCOMES {
                 metrics.uploads_total.declare(&[source, outcome]);
             }
+        }
+        for outcome in MEDIA_READING_OUTCOMES {
+            metrics.reading_total.declare(&[outcome]);
+        }
+        for reason in MEDIA_READING_FAILURES {
+            metrics.reading_failures_total.declare(&[reason]);
+        }
+        for outcome in MEDIA_TRANSCRIPTION_OUTCOMES {
+            metrics.transcription_total.declare(&[outcome]);
+        }
+        for reason in MEDIA_TRANSCRIPTION_FAILURES {
+            metrics.transcription_failures_total.declare(&[reason]);
         }
         Ok(metrics)
     }
@@ -427,6 +527,38 @@ impl MediaMetrics {
 
     pub fn set_pending_uploads(&self, count: i64) {
         self.pending_uploads.set(count);
+    }
+
+    pub fn reading(&self, outcome: &'static str) {
+        self.reading_total.increment(&[outcome]);
+    }
+
+    pub fn reading_failure(&self, reason: &'static str) {
+        self.reading_failures_total.increment(&[reason]);
+    }
+
+    pub fn reading_duration(&self, seconds: f64) {
+        self.reading_duration_seconds.observe(seconds);
+    }
+
+    pub fn transcription(&self, outcome: &'static str) {
+        self.transcription_total.increment(&[outcome]);
+    }
+
+    pub fn transcription_failure(&self, reason: &'static str) {
+        self.transcription_failures_total.increment(&[reason]);
+    }
+
+    pub fn transcription_duration(&self, seconds: f64) {
+        self.transcription_duration_seconds.observe(seconds);
+    }
+
+    pub fn transcription_audio_seconds(&self, seconds: u64) {
+        self.transcription_audio_seconds_total.increment(seconds);
+    }
+
+    pub fn transcription_cost_micros(&self, micros: u64) {
+        self.transcription_cost_micros_total.increment(micros);
     }
 }
 
@@ -883,6 +1015,39 @@ mod media_metrics_tests {
             text.contains("poph_media_uploads_total{source=\"reconciler\",outcome=\"ok\"} 1\n")
         );
         assert!(text.contains("poph_media_pending_uploads 7\n"));
+    }
+
+    #[test]
+    fn media_processing_metrics_render_quantity_duration_cost_and_failures() {
+        let registration = Registry::new();
+        let metrics = MediaMetrics::register(&registration).expect("registers");
+        let text = registration.render();
+        assert!(text.contains("poph_media_reading_total{outcome=\"ok\"} 0\n"));
+        assert!(text.contains("poph_media_reading_failures_total{reason=\"password\"} 0\n"));
+        assert!(text.contains("poph_media_transcription_total{outcome=\"disabled\"} 0\n"));
+        assert!(text.contains("poph_media_transcription_failures_total{reason=\"timeout\"} 0\n"));
+        assert!(text.contains("# TYPE poph_media_reading_duration_seconds histogram\n"));
+        assert!(text.contains("# TYPE poph_media_transcription_duration_seconds histogram\n"));
+
+        metrics.reading("ok");
+        metrics.reading_failure("password");
+        metrics.reading_duration(0.2);
+        metrics.transcription("ok");
+        metrics.transcription_failure("rate_limited");
+        metrics.transcription_duration(1.5);
+        metrics.transcription_audio_seconds(4);
+        metrics.transcription_cost_micros(42);
+        let text = registration.render();
+        assert!(text.contains("poph_media_reading_total{outcome=\"ok\"} 1\n"));
+        assert!(text.contains("poph_media_reading_failures_total{reason=\"password\"} 1\n"));
+        assert!(text.contains("poph_media_reading_duration_seconds_count 1\n"));
+        assert!(text.contains("poph_media_transcription_total{outcome=\"ok\"} 1\n"));
+        assert!(
+            text.contains("poph_media_transcription_failures_total{reason=\"rate_limited\"} 1\n")
+        );
+        assert!(text.contains("poph_media_transcription_duration_seconds_count 1\n"));
+        assert!(text.contains("poph_media_transcription_audio_seconds_total 4\n"));
+        assert!(text.contains("poph_media_transcription_cost_micros_total 42\n"));
     }
 
     #[test]

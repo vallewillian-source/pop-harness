@@ -178,6 +178,10 @@ impl TranscriptionClient {
         Self::new(client_config)
     }
 
+    pub fn model(&self) -> &str {
+        &self.0.model
+    }
+
     pub fn from_environment(config: &TranscriptionConfig) -> Result<Self, TranscriptionError> {
         let key = key_from_environment(config).ok_or_else(|| {
             TranscriptionError::Configuration(format!(

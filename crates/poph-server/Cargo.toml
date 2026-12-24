@@ -15,6 +15,7 @@ base64 = "0.22"
 jsonwebtoken = { version = "9.3", default-features = false }
 poph-store = { path = "../poph-store" }
 poph-agent = { path = "../poph-agent" }
+poph-core = { path = "../poph-core" }
 poph-files = { path = "../poph-files" }
 poph-evolution = { path = "../poph-evolution" }
 poph-plugins = { path = "../poph-plugins" }
@@ -46,7 +47,6 @@ uuid.workspace = true
 tokio = { version = "1.54", features = ["test-util"] }
 axum = { version = "0.8", features = ["ws"] }
 poph-jev = { path = "../poph-jev" }
-poph-core = { path = "../poph-core" }
 rmcp = { workspace = true, features = ["client", "reqwest", "transport-streamable-http-client-reqwest"] }
 rusqlite.workspace = true
 tracing-subscriber = { version = "0.3", features = ["fmt"] }

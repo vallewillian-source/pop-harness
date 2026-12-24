@@ -2100,7 +2100,11 @@ async fn device_audio_without_name_stores_the_file_without_placeholder() {
     assert_eq!(ready.name, "media.ogg");
     assert!(ready.voice);
     assert_eq!(ready.duration_ms, Some(5_000));
-    assert_eq!(ready.transcription_status, "pending");
+    assert!(
+        matches!(ready.transcription_status.as_str(), "pending" | "disabled"),
+        "transcription is pending or disabled without a transcription section: {}",
+        ready.transcription_status
+    );
     assert_eq!(c.downloads.load(Ordering::SeqCst), 1);
     assert_eq!(c.count("SELECT COUNT(*) FROM turns"), 0);
     assert_eq!(c.count("SELECT COUNT(*) FROM inbox"), 0);

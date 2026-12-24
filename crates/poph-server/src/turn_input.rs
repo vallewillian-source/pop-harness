@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use poph_agent::entry_output::{Flow, InputEvent};
 use poph_agent::turn::TransportConsole;
-use poph_store::{ConversationStatus, Store};
+use poph_store::{AttachmentRecord, ConversationStatus, InboxItem, Store};
 use poph_types::{ConversationId, InboxId, OrgId};
 use tokio::task::JoinHandle;
 
@@ -13,6 +13,10 @@ pub const INTERRUPTED_REASON: &str =
     "interrupted: the process crashed in the middle of the interaction; the message was kept";
 
 const INBOUND_QUIET_REASON: &str = "waiting for the inbound quiet window";
+
+const MEDIA_WAIT_REASON: &str = "waiting for the received media to be processed";
+
+pub const MEDIA_WAIT_MS: i64 = 90_000;
 
 const QUIET_SCAN_LIMIT: u32 = 1000;
 
@@ -136,57 +140,129 @@ fn known_orgs(state: &ServerState) -> Vec<poph_types::OrgId> {
     orgs
 }
 
+struct ConversationWait {
+    newest_received: i64,
+    latest_media_created: Option<i64>,
+    items: Vec<InboxItem>,
+}
+
+fn attachment_awaits_completion(attachment: &AttachmentRecord) -> bool {
+    if attachment.media_state == "pending" {
+        return true;
+    }
+    if attachment.media_state != "ready" {
+        return false;
+    }
+    match attachment.kind.as_str() {
+        "document" => attachment.extraction_status == "pending",
+        "audio" => attachment.transcription_status == "pending",
+        _ => false,
+    }
+}
+
+fn is_wait_reason(reason: Option<&str>) -> bool {
+    matches!(reason, Some(INBOUND_QUIET_REASON) | Some(MEDIA_WAIT_REASON))
+}
+
 pub fn defer_inbound_quiet(
     store: &Store,
     org: OrgId,
     quiet: Duration,
 ) -> poph_store::TransitionOutcome<u32> {
     let quiet_ms = i64::try_from(quiet.as_millis()).unwrap_or(i64::MAX);
-    if quiet_ms <= 0 {
-        return Ok(0);
-    }
     let now = store.now();
     let opens = store.inbox().list_opens(org, QUIET_SCAN_LIMIT)?;
+    if opens.is_empty() {
+        return Ok(0);
+    }
     let due: HashSet<InboxId> = store
         .inbox()
         .list_pending(org, QUIET_SCAN_LIMIT)?
         .iter()
         .map(|item| item.id)
         .collect();
-    let mut newest: HashMap<ConversationId, i64> = HashMap::new();
-    let mut pending_by_conversation: HashMap<ConversationId, Vec<InboxId>> = HashMap::new();
-    for item in &opens {
+    let mut waits: HashMap<ConversationId, ConversationWait> = HashMap::new();
+    for item in opens {
         let Ok(event) = InputEvent::of_json(&item.event_json) else {
             continue;
         };
-        let last = newest.entry(event.conversation).or_insert(item.received_at);
-        *last = (*last).max(item.received_at);
-        pending_by_conversation
+        let wait = waits
             .entry(event.conversation)
-            .or_default()
-            .push(item.id);
+            .or_insert_with(|| ConversationWait {
+                newest_received: item.received_at,
+                latest_media_created: None,
+                items: Vec::new(),
+            });
+        wait.newest_received = wait.newest_received.max(item.received_at);
+        if let Ok(attachments) = store.messages().attachments(org, event.message) {
+            for attachment in attachments {
+                if attachment_awaits_completion(&attachment) {
+                    wait.latest_media_created = Some(
+                        wait.latest_media_created
+                            .map_or(attachment.created_at, |current| {
+                                current.max(attachment.created_at)
+                            }),
+                    );
+                }
+            }
+        }
+        wait.items.push(item);
     }
     let mut deferred = 0u32;
-    for (conversation, ids) in pending_by_conversation {
-        let Some(last) = newest.get(&conversation).copied() else {
-            continue;
+    for (conversation, wait) in waits {
+        let quiet_until = if quiet_ms > 0 && now.saturating_sub(wait.newest_received) < quiet_ms {
+            wait.newest_received.saturating_add(quiet_ms)
+        } else {
+            0
         };
-        if now.saturating_sub(last) >= quiet_ms {
+        let media_until = wait
+            .latest_media_created
+            .filter(|created| now.saturating_sub(*created) < MEDIA_WAIT_MS)
+            .map(|created| created.saturating_add(MEDIA_WAIT_MS))
+            .unwrap_or(0);
+        let until = quiet_until.max(media_until);
+        if until <= now {
+            let release: Vec<InboxId> = wait
+                .items
+                .iter()
+                .filter(|item| {
+                    is_wait_reason(item.last_error.as_deref()) && !due.contains(&item.id)
+                })
+                .map(|item| item.id)
+                .collect();
+            if release.is_empty() {
+                continue;
+            }
+            match store.conversations().get(org, conversation) {
+                Ok(current) if current.status == ConversationStatus::Open => {}
+                _ => continue,
+            }
+            store
+                .inbox()
+                .postpone(org, &release, now, INBOUND_QUIET_REASON)?;
             continue;
         }
-        let due_ids: Vec<InboxId> = ids.into_iter().filter(|id| due.contains(id)).collect();
-        if due_ids.is_empty() {
+        let reason = if media_until >= quiet_until && media_until > now {
+            MEDIA_WAIT_REASON
+        } else {
+            INBOUND_QUIET_REASON
+        };
+        let to_wait: Vec<InboxItem> = wait
+            .items
+            .into_iter()
+            .filter(|item| due.contains(&item.id) || is_wait_reason(item.last_error.as_deref()))
+            .collect();
+        if to_wait.is_empty() {
             continue;
         }
         match store.conversations().get(org, conversation) {
             Ok(current) if current.status == ConversationStatus::Open => {}
             _ => continue,
         }
-        let until = last.saturating_add(quiet_ms);
-        store
-            .inbox()
-            .postpone(org, &due_ids, until, INBOUND_QUIET_REASON)?;
-        deferred = deferred.saturating_add(u32::try_from(due_ids.len()).unwrap_or(u32::MAX));
+        let count_due = to_wait.iter().filter(|item| due.contains(&item.id)).count();
+        let ids: Vec<InboxId> = to_wait.into_iter().map(|item| item.id).collect();
+        store.inbox().postpone(org, &ids, until, reason)?;
+        deferred = deferred.saturating_add(u32::try_from(count_due).unwrap_or(u32::MAX));
     }
     Ok(deferred)
 }
@@ -207,25 +283,23 @@ pub fn dispatch_once(state: &ServerState) {
         }
     };
     for org in orgs {
-        if !state.turn_inbound_quiet.is_zero() {
-            match defer_inbound_quiet(&state.store, org, state.turn_inbound_quiet) {
-                Ok(0) => {}
-                Ok(deferred) => tracing::debug!(
-                    target: "poph_server::turno",
-                    org = %org,
-                    deferred,
-                    quiet_ms = u64::try_from(state.turn_inbound_quiet.as_millis())
-                        .unwrap_or(u64::MAX),
-                    "inbound entries deferred by the quiet window"
-                ),
-                Err(error) => tracing::warn!(
-                    target: "poph_server::turno",
-                    org = %org,
-                    reason = %error,
-                    "could not defer the incoming messages by the quiet window; \
-                     they dispatch on this cycle"
-                ),
-            }
+        match defer_inbound_quiet(&state.store, org, state.turn_inbound_quiet) {
+            Ok(0) => {}
+            Ok(deferred) => tracing::debug!(
+                target: "poph_server::turno",
+                org = %org,
+                deferred,
+                quiet_ms = u64::try_from(state.turn_inbound_quiet.as_millis())
+                    .unwrap_or(u64::MAX),
+                "inbound entries deferred by the quiet or media window"
+            ),
+            Err(error) => tracing::warn!(
+                target: "poph_server::turno",
+                org = %org,
+                reason = %error,
+                "could not defer the incoming messages by the quiet or media window; \
+                 they dispatch on this cycle"
+            ),
         }
         if let Err(error) = flow.dispatch(org) {
             tracing::warn!(
