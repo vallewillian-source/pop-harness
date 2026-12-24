@@ -1,6 +1,7 @@
 
 import { ApiError, request } from "./client";
 import type { TranslationKey } from "../i18n/catalog";
+import type { Locale } from "../i18n/types";
 
 export type Principle = {
     rule: string;
@@ -131,6 +132,10 @@ export const TOOLS: { name: string; labelKey: TranslationKey; descriptionKey: Tr
 ];
 
 export const TOOL_NAMES = TOOLS.map((tool) => tool.name);
+
+export function languageForLocale(locale: Locale): "pt-BR" | "en" {
+    return locale === "pt-BR" ? "pt-BR" : "en";
+}
 
 function text(value: unknown, fallback = ""): string {
     return typeof value === "string" ? value : fallback;

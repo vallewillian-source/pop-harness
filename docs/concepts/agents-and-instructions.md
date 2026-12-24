@@ -241,8 +241,12 @@ key of the stored structured JSON:
 | any other value, for example `fr` | `En` | the value as written |
 | key absent, unparsable JSON, `{}`, or no instructions | `En` (legacy) | the stored text is kept as is |
 
-A new structured save serializes the default `pt-BR`, so a new agent has an explicit key. The locale
-never comes from the Console session language, from the channel or from the customer message.
+A new structured save serializes the default `pt-BR`, so a new agent has an explicit key. The one
+exception at creation time is the agent creation wizard: it starts from the Console screen language
+(`en-US` maps to `en`, `pt-BR` stays `pt-BR`), and the chosen value is saved as the explicit key. The
+server default itself is unchanged and still applies to agents already saved and to a missing key. The
+locale never comes from the Console session language at reply time, from the channel or from the
+customer message.
 
 ### Compose on read, no migration
 

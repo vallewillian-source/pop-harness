@@ -1,3 +1,6 @@
+import { languageForLocale } from "../../../api/instructions";
+import { getLocale } from "../../../i18n";
+
 export type WizardStep = 1 | 2 | 3 | 4;
 
 export type TemplateId = "clinic" | "store" | "services" | "blank";
@@ -31,7 +34,7 @@ export function emptyDraft(): WizardDraft {
         photo: null,
         template: null,
         tone: null,
-        language: "pt-BR",
+        language: languageForLocale(getLocale()),
         does: "",
         doesNot: "",
         groups: [],
