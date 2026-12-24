@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -340,8 +340,10 @@ function rgbaPng(width: number, height: number, noisy: boolean): Buffer {
     ]);
 }
 
-function bigFilePath(_name: string, size: number, fill: number): string {
-    const path = join(tmpdir(), "poph-media-e2e-bigfile");
+function bigFilePath(name: string, size: number, fill: number): string {
+    const dir = join(tmpdir(), "poph-media-e2e");
+    mkdirSync(dir, { recursive: true });
+    const path = join(dir, name);
     writeFileSync(path, Buffer.alloc(size, fill));
     return path;
 }
