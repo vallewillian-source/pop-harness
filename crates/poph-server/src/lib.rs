@@ -28,6 +28,7 @@ pub mod matrix_response;
 pub mod matrix_state;
 pub mod mcp;
 pub mod media_download;
+pub mod media_process;
 pub mod media_sync;
 pub(crate) mod notification_rules;
 pub mod push_service;
@@ -78,6 +79,7 @@ where
     site_chat::recover(&state).map_err(std::io::Error::other)?;
     adapter_chat::recover(&state).map_err(std::io::Error::other)?;
     let media_download = media_download::start(&state);
+    let media_process = media_process::start(&state);
     let output = whatsapp_output::start(&state);
     let effects = flow_effects::start(&state);
     let evolution_socket = evolution_socket::start(&state);
@@ -147,6 +149,7 @@ where
     if let Some(media) = media {
         media.abort();
     }
+    media_process.stop().await;
     if let Some(media_download) = media_download {
         media_download.stop().await;
     }

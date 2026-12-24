@@ -329,7 +329,7 @@ impl Media<'_> {
             org,
             limit,
             now,
-            "media_state = 'ready' AND extraction_status = 'pending'",
+            "media_state = 'ready' AND kind = 'document' AND extraction_status = 'pending'",
         )
     }
 
@@ -748,6 +748,76 @@ impl Media<'_> {
                 AND lease_owner = ?8
                 AND lease_until = ?9
                 AND lease_until > ?10",
+            parameters,
+        )
+    }
+
+    pub fn complete_audio_transcription(
+        &self,
+        lease: &MediaLease,
+        outcome: TranscriptionOutcome,
+        measured_duration_ms: Option<i64>,
+    ) -> TransitionOutcome<()> {
+        require_kind(lease, MediaWorkKind::Transcription)?;
+        if !TRANSCRIPTION_STATUSES.contains(&outcome.status.as_str()) {
+            return Err(validation(
+                "transcription_status",
+                "value outside the allowed transcription statuses list",
+            ));
+        }
+        if outcome.cost_micros.is_some_and(|cost| cost < 0) {
+            return Err(validation(
+                "transcription_cost_micros",
+                "the cost cannot be negative",
+            ));
+        }
+        if measured_duration_ms.is_some_and(|duration| duration < 0) {
+            return Err(validation(
+                "duration_ms",
+                "the measured duration cannot be negative",
+            ));
+        }
+        let parameters = vec![
+            value_text(&lease.org_id.to_string()),
+            value_text(&lease.attachment_id.to_string()),
+            value_text(&outcome.status),
+            value_option(outcome.text.as_deref()),
+            value_option(outcome.language.as_deref()),
+            value_option(outcome.model.as_deref()),
+            outcome.cost_micros.map_or(
+                rusqlite::types::Value::Null,
+                rusqlite::types::Value::Integer,
+            ),
+            measured_duration_ms.map_or(
+                rusqlite::types::Value::Null,
+                rusqlite::types::Value::Integer,
+            ),
+            value_text(&lease.worker),
+            rusqlite::types::Value::Integer(lease.until),
+        ];
+        self.finish_stage(
+            lease,
+            "UPDATE attachments
+                SET transcription_status = ?3,
+                    transcription_text = ?4,
+                    transcription_language = ?5,
+                    transcription_model = ?6,
+                    transcription_cost_micros = ?7,
+                    duration_ms = COALESCE(?8, duration_ms),
+                    extraction_status = CASE
+                        WHEN extraction_status = 'pending' THEN 'skipped'
+                        ELSE extraction_status
+                    END,
+                    lease_kind = NULL,
+                    lease_owner = NULL,
+                    lease_until = NULL
+              WHERE org_id = ?1 AND id = ?2
+                AND kind = 'audio'
+                AND media_state = 'ready'
+                AND lease_kind = 'transcription'
+                AND lease_owner = ?9
+                AND lease_until = ?10
+                AND lease_until > ?11",
             parameters,
         )
     }

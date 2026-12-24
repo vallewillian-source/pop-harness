@@ -745,6 +745,7 @@ async fn download_one(
     };
     match state.store.media().complete_download(&lease, media) {
         Ok(completed) => {
+            state.wake_media_process();
             tracing::info!(
                 target: "poph_server::media_download",
                 org = %org,

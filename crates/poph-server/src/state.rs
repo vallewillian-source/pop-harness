@@ -7,6 +7,7 @@ use std::time::{Duration, Instant, SystemTime};
 use argon2::password_hash::PasswordHash;
 use poph_agent::entry_output::Flow;
 use poph_agent::turn::TurnEngine;
+use poph_core::transcription::TranscriptionClient;
 use poph_evolution::EvolutionClient;
 use poph_files::FileConfig;
 use poph_flows::{Compiled, Ir, Limits, LoadFailure, RevisionCache, RevisionKey, compile};
@@ -108,7 +109,9 @@ pub struct ServerState {
     evolution_socket: Arc<crate::evolution_socket::SupervisorHandle>,
     inbound_reconciled: Arc<AtomicBool>,
     media_download_wake: Arc<tokio::sync::Notify>,
+    media_process_wake: Arc<tokio::sync::Notify>,
     disk_space_override: Arc<Mutex<Option<u64>>>,
+    transcription: Option<Arc<TranscriptionClient>>,
 }
 
 pub const RESERVATION_TTL: Duration = Duration::from_secs(30 * 60);
@@ -145,6 +148,35 @@ fn build_external_verifier(
         ))));
     }
     Err("[auth.external] requires jwks_url or jwks_file".to_owned())
+}
+
+fn build_transcription<F>(config: &HarnessConfig, lookup: &F) -> Option<Arc<TranscriptionClient>>
+where
+    F: Fn(&str) -> Option<String>,
+{
+    let section = config.transcription.as_ref()?;
+    let Some(key) = lookup(&section.key_env)
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+    else {
+        tracing::warn!(
+            target: "poph_server::state",
+            key_env = %section.key_env,
+            "transcription is configured but its provider key is not set; received audio is not transcribed"
+        );
+        return None;
+    };
+    match TranscriptionClient::from_config(section, Secret::new(key)) {
+        Ok(client) => Some(Arc::new(client)),
+        Err(error) => {
+            tracing::warn!(
+                target: "poph_server::state",
+                reason = %error,
+                "transcription is configured but its client could not be built; received audio is not transcribed"
+            );
+            None
+        }
+    }
 }
 
 fn build_media<F>(
@@ -235,6 +267,7 @@ impl ServerState {
         }
         let manifests = Arc::new(ManifestCatalog::new(&config.plugins));
         let files = Arc::new(FileConfig::default(config.blobs()));
+        let transcription = build_transcription(&config, &lookup);
         let registry = Arc::new(Registry::new());
         let metrics = BaseMetrics::register(&registry)
             .map_err(|error| format!("could not record the metrics: {error}"))?;
@@ -332,7 +365,9 @@ impl ServerState {
             evolution_socket: Arc::default(),
             inbound_reconciled: Arc::new(AtomicBool::new(false)),
             media_download_wake: Arc::new(tokio::sync::Notify::new()),
+            media_process_wake: Arc::new(tokio::sync::Notify::new()),
             disk_space_override: Arc::new(Mutex::new(None)),
+            transcription,
         };
         if media_check.is_s3() {
             spawn_media_check(media_check);
@@ -367,6 +402,23 @@ impl ServerState {
 
     pub(crate) fn media_download_wake(&self) -> Arc<tokio::sync::Notify> {
         Arc::clone(&self.media_download_wake)
+    }
+
+    pub fn wake_media_process(&self) {
+        self.media_process_wake.notify_one();
+    }
+
+    pub(crate) fn media_process_wake(&self) -> Arc<tokio::sync::Notify> {
+        Arc::clone(&self.media_process_wake)
+    }
+
+    pub fn transcription_client(&self) -> Option<Arc<TranscriptionClient>> {
+        self.transcription.clone()
+    }
+
+    pub fn with_transcription_client(mut self, client: Option<Arc<TranscriptionClient>>) -> Self {
+        self.transcription = client;
+        self
     }
 
     pub fn with_available_disk_bytes(mut self, bytes: u64) -> Self {
