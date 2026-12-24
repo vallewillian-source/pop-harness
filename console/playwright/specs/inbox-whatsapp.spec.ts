@@ -240,7 +240,7 @@ test("[INB-05b] customer text and image arrive live, operator takeover sends tex
     await conversation.sendButton().click();
     await expect(conversation.messageText("tiny.pdf")).toBeVisible({ timeout: 30_000 });
     await expect(conversation.queueGroup()).toBeHidden({ timeout: 15_000 });
-    await expectSinkMedia(sink, seeded.instance, "tiny.png", caption);
+    await expectSinkMedia(sink, seeded.instance, "tiny.jpg", caption);
     await expectSinkMedia(sink, seeded.instance, "tiny.pdf");
 
     await expect(conversation.imagePreviewButton("tiny.png")).toBeVisible({ timeout: 30_000 });
