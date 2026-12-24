@@ -1390,6 +1390,20 @@ fn merge_destination_contacts(
             candidate_org_ids.insert(row?);
         }
     }
+    if let Some(phone) = phone.as_deref() {
+        let identity = format!("phone:{phone}");
+        let mut statement = conn.prepare(
+            "SELECT id FROM org_contacts
+              WHERE org_id = ?1 AND (identity = ?2 OR phone = ?3)
+              ORDER BY id",
+        )?;
+        let rows = statement.query_map(rusqlite::params![org, identity, phone], |row| {
+            row.get::<_, String>(0)
+        })?;
+        for row in rows {
+            candidate_org_ids.insert(row?);
+        }
+    }
     let mut survivor_org: Option<String> = None;
     if !candidate_org_ids.is_empty() {
         if let Some(phone) = phone.as_deref() {
@@ -1475,7 +1489,6 @@ fn merge_destination_contacts(
                 removed_origins.push(index);
             }
         }
-        let source_origin_ids = source_origin_ids.clone();
         for ((integration_id, target_key), group) in &live_groups {
             let keeper = group
                 .iter()

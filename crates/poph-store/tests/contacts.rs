@@ -1931,3 +1931,98 @@ fn import_reconciles_existing_lid_and_phone_contacts_before_merging() {
         );
     }
 }
+
+#[test]
+fn import_reconciles_cross_channel_split_into_one_org_person() {
+    let source = Scenario::new("review-cross");
+    let org = source.org("cross");
+    let a = source.company_channel(org, source.agent(org, "a", None), "first");
+    let b = source.company_channel(org, source.agent(org, "b", None), "second");
+    let destination = Scenario::new("review-cross-dest");
+    destination
+        .store()
+        .import_snapshot(
+            source.store().org_snapshot(org, false).expect("config"),
+            ImportTarget::Origin,
+        )
+        .expect("imports channel config");
+    let mut resolved = message_observation("10001", Some("10001"), None, T0 + 2);
+    resolved.alias = Some("10002@lid".to_owned());
+    source
+        .store()
+        .contacts()
+        .apply_observations(org, a, &[resolved])
+        .expect("resolves lid in source");
+    let file = source.store().org_snapshot(org, true).expect("source file");
+    let contacts = destination.store().contacts();
+    contacts
+        .apply_observations(
+            org,
+            b,
+            &[message_observation("10001", Some("10001"), None, T0)],
+        )
+        .expect("creates person on channel b");
+    contacts
+        .apply_observations(
+            org,
+            a,
+            &[
+                message_observation("10002@lid", None, None, T0),
+                address_observation("10001", Some("10001"), "Newest", T0 + 3),
+            ],
+        )
+        .expect("creates split records on channel a");
+    let before = destination
+        .store()
+        .org_snapshot(org, true)
+        .expect("destination before");
+    assert_eq!(before.tables["channel_contacts"].len(), 3);
+    assert_eq!(before.tables["org_contacts"].len(), 2);
+    for _ in 0..2 {
+        destination
+            .store()
+            .import_snapshot(file.clone(), ImportTarget::Origin)
+            .expect("imports source file");
+        let restored = destination
+            .store()
+            .org_snapshot(org, true)
+            .expect("restored snapshot");
+        assert_eq!(restored.tables["channel_contacts"].len(), 2);
+        assert_eq!(restored.tables["org_contacts"].len(), 1);
+        assert_eq!(restored.tables["org_contacts"][0]["phone"], "10001");
+        assert_eq!(restored.tables["org_contacts"][0]["name"], "Newest");
+        assert_eq!(restored.tables["org_contact_origins"].len(), 2);
+        assert_eq!(
+            scalar(
+                &destination,
+                "SELECT COUNT(*) FROM org_contact_origins WHERE integration_id = ?1 AND external_key = '10001' AND label = 'first'",
+                &[&a.to_string()]
+            ),
+            1
+        );
+        assert_eq!(
+            scalar(
+                &destination,
+                "SELECT COUNT(*) FROM org_contact_origins WHERE integration_id = ?1 AND external_key = '10001' AND label = 'second'",
+                &[&b.to_string()]
+            ),
+            1
+        );
+        assert_eq!(
+            scalar(
+                &destination,
+                "SELECT COUNT(*) FROM channel_contacts WHERE integration_id = ?1 AND external_key = '10001' AND alias = '10002@lid' AND address_book_name = 'Newest'",
+                &[&a.to_string()]
+            ),
+            1
+        );
+        assert_eq!(
+            scalar(
+                &destination,
+                "SELECT COUNT(*) FROM channel_contacts WHERE integration_id = ?1 AND external_key = '10001' AND phone = '10001'",
+                &[&b.to_string()]
+            ),
+            1
+        );
+    }
+}
