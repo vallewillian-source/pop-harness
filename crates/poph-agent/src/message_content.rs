@@ -285,8 +285,10 @@ fn render_one(
         }
         match kind {
             KIND_VIDEO => sections.push(runtime.media_video_notice.to_owned()),
-            KIND_STICKER => sections.push(runtime.media_sticker_notice.to_owned()),
-            KIND_IMAGE => {
+            KIND_STICKER if !is_sticker_image(record) => {
+                sections.push(runtime.media_sticker_notice.to_owned())
+            }
+            KIND_IMAGE | KIND_STICKER => {
                 if let Some(reason) = record.extraction_reason.as_deref() {
                     sections.push(extraction_reason_text(runtime, reason).to_owned());
                 } else if record.extraction_status == "failed" || !item.image_eligible {
@@ -365,8 +367,12 @@ fn kind_of(record: &AttachmentRecord) -> &str {
     }
 }
 
+fn is_sticker_image(record: &AttachmentRecord) -> bool {
+    record.kind == KIND_STICKER && record.mime.starts_with("image/")
+}
+
 fn is_image_candidate(record: &AttachmentRecord) -> bool {
-    kind_of(record) == KIND_IMAGE
+    (kind_of(record) == KIND_IMAGE || is_sticker_image(record))
         && record.media_state == "ready"
         && record.extraction_reason.is_none()
         && record.extraction_status != "failed"
