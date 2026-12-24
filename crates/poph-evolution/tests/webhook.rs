@@ -1,4 +1,6 @@
-use poph_evolution::webhook::{Decision, IgnoreReason, Policy, check_secret, interpret};
+use poph_evolution::webhook::{
+    Decision, IgnoreReason, MediaKind, Policy, check_secret, interpret, interpret_media,
+};
 use poph_evolution::{WebhookError, embedded_attachment};
 use poph_types::{InboundAttachment, IntegrationId, Secret, StateEvent};
 use serde_json::{Value, json};
@@ -91,6 +93,85 @@ fn image_with_caption_carries_the_text() {
     };
     assert_eq!(inbound.event.text, "this is the product label");
     assert_eq!(inbound.attachments.len(), 1);
+}
+
+#[test]
+fn gif_playback_video_is_detected_for_image_processing() {
+    let body = body(
+        "messages.upsert",
+        envelope(json!({"videoMessage": {
+            "mimetype": "video/mp4",
+            "gifPlayback": true,
+            "fileLength": "2048",
+            "seconds": 2,
+        }})),
+    );
+    let Decision::Inbound(inbound) = interpret_media(integration(), &body, &Policy::default())
+    else {
+        panic!("expected an inbound");
+    };
+    let media = inbound.media.as_ref().expect("media descriptor");
+    assert_eq!(media.kind, MediaKind::Video);
+    assert!(media.gif);
+    assert_eq!(inbound.attachments.len(), 1);
+    assert_eq!(inbound.attachments[0].mime, "video/mp4");
+}
+
+#[test]
+fn gif_playback_video_with_gif_mimetype_is_detected() {
+    let body = body(
+        "messages.upsert",
+        envelope(json!({"videoMessage": {
+            "mimetype": "image/gif",
+            "fileLength": "2048",
+        }})),
+    );
+    let Decision::Inbound(inbound) = interpret_media(integration(), &body, &Policy::default())
+    else {
+        panic!("expected an inbound");
+    };
+    let media = inbound.media.as_ref().expect("media descriptor");
+    assert_eq!(media.kind, MediaKind::Video);
+    assert!(media.gif);
+}
+
+#[test]
+fn ordinary_and_round_videos_are_not_marked_as_gifs() {
+    for message in [
+        json!({"videoMessage": {"mimetype": "video/mp4"}}),
+        json!({"videoMessage": {"mimetype": "video/mp4", "gifPlayback": false}}),
+        json!({"videoMessage": {"mimetype": "video/mp4", "gifPlayback": "false"}}),
+        json!({"ptvMessage": {"mimetype": "video/mp4"}}),
+    ] {
+        let body = body("messages.upsert", envelope(message.clone()));
+        let Decision::Inbound(inbound) = interpret_media(integration(), &body, &Policy::default())
+        else {
+            panic!("expected an inbound for {message}");
+        };
+        let media = inbound.media.as_ref().expect("media descriptor");
+        assert_eq!(media.kind, MediaKind::Video);
+        assert!(!media.gif, "{message}");
+    }
+}
+
+#[test]
+fn legacy_interpret_keeps_gif_playback_as_a_downloadable_attachment() {
+    let body = body(
+        "messages.upsert",
+        envelope(json!({"videoMessage": {
+            "mimetype": "video/mp4",
+            "gifPlayback": true,
+            "fileLength": "2048",
+        }})),
+    );
+    match interpret(integration(), &body, &Policy::default()) {
+        Decision::Inbound(inbound) => {
+            assert_eq!(inbound.event.text, "");
+            assert_eq!(inbound.attachments.len(), 1);
+            assert!(inbound.media.expect("media descriptor").gif);
+        }
+        other => panic!("expected an inbound, got {other:?}"),
+    }
 }
 
 #[test]

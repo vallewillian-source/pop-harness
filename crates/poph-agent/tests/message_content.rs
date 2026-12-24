@@ -27,6 +27,10 @@ use poph_types::{
 use support::tiny_png;
 
 const STICKER_WEBP: &[u8] = include_bytes!("../../poph-files/tests/fixtures/avatar-clean.webp");
+const GIF_FIRST_FRAME: &[u8] =
+    include_bytes!("../../poph-files/tests/fixtures/gif-first-frame.gif");
+const GIF_FRAME_CONTEXT_EN: &str =
+    "The customer sent a GIF. Only the first frame of the GIF is shown in this image.";
 
 struct Fixture {
     folder: PathBuf,
@@ -951,6 +955,82 @@ async fn sticker_without_vision_uses_the_image_unavailable_notice() {
     let prompt = text_request(request);
     assert!(prompt.contains(runtime.vision_image_unavailable));
     assert!(!prompt.contains(runtime.media_sticker_notice));
+}
+
+#[test]
+fn gif_image_is_sent_as_the_first_frame_with_gif_context() {
+    let fixture = Fixture::new("gif-image", 64_000);
+    let runtime = RuntimeText::of(PromptLocale::En);
+    let expected = poph_files::vision_image::prepare(GIF_FIRST_FRAME).expect("prepares gif");
+    let message = fixture.customer("what does the gif show?");
+    let mut item = Att::image(GIF_FIRST_FRAME);
+    item.name = "animation.gif".to_owned();
+    item.mime = "image/gif".to_owned();
+    fixture.attach(message, item);
+    let rendered = fixture.render(&[message], ImageMode::Send);
+    assert_eq!(
+        rendered[0].images,
+        vec![Part::Image {
+            mime: expected.mime_type.to_owned(),
+            bytes: expected.bytes,
+        }]
+    );
+    assert_eq!(rendered[0].image_count, 1);
+    assert!(rendered[0].text.contains(runtime.media_image_key));
+    assert!(rendered[0].text.contains(GIF_FRAME_CONTEXT_EN));
+    assert!(!rendered[0].text.contains(runtime.media_video_notice));
+}
+
+#[test]
+fn gif_first_frame_context_follows_the_prompt_locale() {
+    let fixture = Fixture::new("gif-locale", 64_000);
+    let message = fixture.customer("gif");
+    let mut item = Att::image(GIF_FIRST_FRAME);
+    item.name = "animation.gif".to_owned();
+    item.mime = "image/gif".to_owned();
+    fixture.attach(message, item);
+    let stored = fixture.message(message);
+    assert_eq!(
+        RuntimeText::of(PromptLocale::En).media_gif_first_frame,
+        GIF_FRAME_CONTEXT_EN
+    );
+    for locale in [PromptLocale::En, PromptLocale::PtBr, PromptLocale::Es] {
+        let options = RenderOptions::prompt(locale, Some(&fixture.files), ImageMode::Send);
+        let rendered =
+            message_content::render_message(&fixture.store, fixture.org, &stored, &options);
+        let expected = RuntimeText::of(locale).media_gif_first_frame;
+        assert!(
+            rendered.text.contains(expected),
+            "{locale:?}: {}",
+            rendered.text
+        );
+    }
+    assert_ne!(
+        RuntimeText::of(PromptLocale::PtBr).media_gif_first_frame,
+        GIF_FRAME_CONTEXT_EN
+    );
+    assert_ne!(
+        RuntimeText::of(PromptLocale::Es).media_gif_first_frame,
+        GIF_FRAME_CONTEXT_EN
+    );
+}
+
+#[test]
+fn corrupt_gif_image_keeps_a_safe_notice() {
+    let fixture = Fixture::new("gif-corrupt", 64_000);
+    let runtime = RuntimeText::of(PromptLocale::En);
+    let message = fixture.customer("");
+    let mut item = Att::image(b"not a gif image");
+    item.name = "broken.gif".to_owned();
+    item.mime = "image/gif".to_owned();
+    fixture.attach(message, item);
+    let rendered = fixture.render(&[message], ImageMode::Send);
+    assert!(rendered[0].images.is_empty());
+    assert!(
+        rendered[0].text.contains(runtime.extraction_damaged)
+            || rendered[0].text.contains(runtime.extraction_unsupported)
+    );
+    assert!(!rendered[0].text.contains(runtime.media_video_notice));
 }
 
 #[test]

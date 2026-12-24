@@ -391,12 +391,20 @@ fn render_customer_image(
         return;
     }
     sections.push(runtime.media_image_key.to_owned());
+    if is_gif_image(record) {
+        sections.push(runtime.media_gif_first_frame.to_owned());
+    }
     if options.images == ImageMode::Send {
         match prepare_image(options.files, org, record) {
             Ok(part) => images.push(part),
             Err(failure) => sections.push(image_failure_text(runtime, failure).to_owned()),
         }
     }
+}
+
+fn is_gif_image(record: &AttachmentRecord) -> bool {
+    let base = record.mime.split(';').next().unwrap_or_default().trim();
+    base.eq_ignore_ascii_case("image/gif")
 }
 
 fn image_failure_text<'a>(runtime: &'a RuntimeText, failure: &str) -> &'a str {

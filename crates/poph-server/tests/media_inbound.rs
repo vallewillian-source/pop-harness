@@ -19,6 +19,9 @@ use axum::routing::post;
 use base64::Engine as _;
 use evolution_multipart::evolution_body;
 use poph_agent::Backoff;
+use poph_agent::locales::RuntimeText;
+use poph_agent::message_content::{self, ImageMode, RenderOptions};
+use poph_core::llm::Part;
 use poph_evolution::client::MEDIA_DOWNLOAD_TIMEOUT;
 use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient, SECRET_HEADER};
 use poph_files::FileConfig;
@@ -37,8 +40,8 @@ use poph_types::config::{
     EvolutionConfig, EvolutionInstanceConfig, GlobalTokenConfig, MediaBackend, MediaS3Config,
 };
 use poph_types::{
-    ConversationId, HarnessConfig, IntegrationId, MessageId, OrgId, Registry, Secret, TurnId,
-    UnsupportedContent,
+    ConversationId, HarnessConfig, IntegrationId, MessageId, OrgId, PromptLocale, Registry, Secret,
+    TurnId, UnsupportedContent,
 };
 use rand_core::OsRng;
 use reqwest::Client;
@@ -52,6 +55,16 @@ const GLOBAL_TOKEN: &str = "pophg_media-inbound-test";
 const PHONE: &str = "5511000000000";
 const LID: &str = "100000000000001@lid";
 const PNG_BASE64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+const GIF_FRAME_CONTEXT_EN: &str =
+    "The customer sent a GIF. Only the first frame of the GIF is shown in this image.";
+
+fn gif_playback_mp4() -> Vec<u8> {
+    include_bytes!("../../poph-files/tests/fixtures/gif-playback.mp4").to_vec()
+}
+
+fn gif_first_frame() -> Vec<u8> {
+    include_bytes!("../../poph-files/tests/fixtures/gif-first-frame.gif").to_vec()
+}
 
 fn png_bytes() -> Vec<u8> {
     base64::engine::general_purpose::STANDARD
@@ -1186,6 +1199,16 @@ impl Scenario {
         );
     }
 
+    fn render_assistant_message(&self, message: MessageId) -> message_content::RenderedMessage {
+        let stored = self
+            .store
+            .messages()
+            .get(self.org, self.first_conversation(), message)
+            .expect("reads message");
+        let options = RenderOptions::prompt(PromptLocale::En, Some(&self.files), ImageMode::Send);
+        message_content::render_message(&self.store, self.org, &stored, &options)
+    }
+
     fn message_text(&self, message: MessageId) -> String {
         self.store
             .messages()
@@ -1383,6 +1406,109 @@ fn media_message_event(id: &str, key: &str, mime: &str, extra: Value) -> Value {
             "messageTimestamp": 1795177000
         }
     })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn inbound_gif_playback_video_is_processed_as_a_first_frame_image() {
+    let scenario = Scenario::new_inner("gif-playback", 1_048_576, None, true, None, None).await;
+    let runtime = RuntimeText::of(PromptLocale::En);
+    let mp4 = gif_playback_mp4();
+    scenario.fake.respond(
+        "MSG-GIF-PLAYBACK-1",
+        201,
+        json!({"base64": base64_of(&mp4), "mimetype": "video/mp4", "fileName": "gif.mp4"}),
+    );
+    let response = scenario
+        .deliver(media_message_event(
+            "MSG-GIF-PLAYBACK-1",
+            "videoMessage",
+            "video/mp4",
+            json!({"gifPlayback": true, "fileName": "gif.mp4"}),
+        ))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    let message = response_message(&response);
+    let ready = scenario.wait_ready(message).await;
+    assert_eq!(ready.kind, "image");
+    assert_eq!(ready.mime, "image/gif");
+    let blob = fs::read(scenario.blobs.join(&ready.blob_path)).expect("reads stored gif");
+    assert!(
+        blob.starts_with(b"GIF89a") || blob.starts_with(b"GIF87a"),
+        "stored blob is a GIF"
+    );
+    let expected = poph_files::vision_image::prepare(&blob).expect("prepares stored gif");
+    let rendered = scenario.render_assistant_message(message);
+    assert_eq!(
+        rendered.images,
+        vec![Part::Image {
+            mime: expected.mime_type.to_owned(),
+            bytes: expected.bytes,
+        }]
+    );
+    assert!(rendered.text.contains(runtime.media_image_key));
+    assert!(rendered.text.contains(GIF_FRAME_CONTEXT_EN));
+    assert!(!rendered.text.contains(runtime.media_video_notice));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn inbound_gif_image_carries_first_frame_context_for_the_assistant() {
+    let scenario = Scenario::disk("gif-image", 1_048_576).await;
+    let runtime = RuntimeText::of(PromptLocale::En);
+    let gif = gif_first_frame();
+    scenario.fake.respond(
+        "MSG-GIF-IMAGE-1",
+        201,
+        json!({"base64": base64_of(&gif), "mimetype": "image/gif", "fileName": "animated.gif"}),
+    );
+    let response = scenario
+        .deliver(media_message_event(
+            "MSG-GIF-IMAGE-1",
+            "imageMessage",
+            "image/gif",
+            json!({"fileName": "animated.gif"}),
+        ))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    let message = response_message(&response);
+    let ready = scenario.wait_ready(message).await;
+    assert_eq!(ready.kind, "image");
+    assert_eq!(ready.mime, "image/gif");
+    let blob = fs::read(scenario.blobs.join(&ready.blob_path)).expect("reads stored gif");
+    assert_eq!(blob, gif);
+    let rendered = scenario.render_assistant_message(message);
+    assert_eq!(rendered.images.len(), 1);
+    assert!(rendered.text.contains(runtime.media_image_key));
+    assert!(rendered.text.contains(GIF_FRAME_CONTEXT_EN));
+    assert!(!rendered.text.contains(runtime.media_video_notice));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn inbound_gif_playback_falls_back_to_the_video_notice_when_the_frame_cannot_be_prepared() {
+    let scenario = Scenario::disk("gif-fallback", 1_048_576).await;
+    let runtime = RuntimeText::of(PromptLocale::En);
+    let mp4 = gif_playback_mp4();
+    scenario.fake.respond(
+        "MSG-GIF-FALLBACK-1",
+        201,
+        json!({"base64": base64_of(&mp4), "mimetype": "video/mp4", "fileName": "gif.mp4"}),
+    );
+    let response = scenario
+        .deliver(media_message_event(
+            "MSG-GIF-FALLBACK-1",
+            "videoMessage",
+            "video/mp4",
+            json!({"gifPlayback": true, "fileName": "gif.mp4"}),
+        ))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    let message = response_message(&response);
+    let ready = scenario.wait_ready(message).await;
+    assert_eq!(ready.kind, "video");
+    assert_eq!(ready.mime, "video/mp4");
+    let rendered = scenario.render_assistant_message(message);
+    assert!(rendered.images.is_empty());
+    assert!(rendered.text.contains(runtime.media_video_notice));
+    assert!(!rendered.text.contains(GIF_FRAME_CONTEXT_EN));
 }
 
 #[tokio::test(flavor = "multi_thread")]

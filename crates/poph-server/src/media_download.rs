@@ -81,6 +81,7 @@ struct MediaDescriptor {
     duration_ms: Option<i64>,
     voice: Option<bool>,
     forwarded: Option<bool>,
+    gif: Option<bool>,
     remote_jid: Option<String>,
     from_me: Option<bool>,
 }
@@ -542,6 +543,7 @@ async fn download_one(
         duration_ms: attachment.duration_ms,
         voice: Some(attachment.voice),
         forwarded: Some(attachment.forwarded),
+        gif: None,
         remote_jid: None,
         from_me: device_origin.then_some(true),
     };
@@ -646,11 +648,16 @@ async fn download_one(
     config.byte_limit = limit;
     let kind_hint = parse_media_kind(descriptor.kind.as_deref())
         .or_else(|| parse_media_kind(Some(attachment.kind.as_str())));
+    let gif = descriptor.gif == Some(true);
     let name = attachment.name.clone();
     let temp_path = downloaded.path().to_path_buf();
     let config_for_store = config.clone();
     let stored = tokio::task::spawn_blocking(move || {
-        poph_files::store_path_with_kind(&config_for_store, org, &name, kind_hint, &temp_path)
+        if gif {
+            poph_files::store_gif_video(&config_for_store, org, &name, &temp_path)
+        } else {
+            poph_files::store_path_with_kind(&config_for_store, org, &name, kind_hint, &temp_path)
+        }
     })
     .await;
     drop(downloaded);
@@ -720,13 +727,17 @@ async fn download_one(
         .ok()
         .flatten()
         .unwrap_or_else(|| attachment.clone());
-    let final_kind = descriptor
-        .kind
-        .clone()
-        .filter(|kind| valid_media_kind(kind))
-        .or_else(|| valid_media_kind(&latest.kind).then(|| latest.kind.clone()))
-        .or_else(|| valid_media_kind(&attachment.kind).then(|| attachment.kind.clone()))
-        .unwrap_or_else(|| stored.kind.as_str().to_owned());
+    let final_kind = if gif {
+        stored.kind.as_str().to_owned()
+    } else {
+        descriptor
+            .kind
+            .clone()
+            .filter(|kind| valid_media_kind(kind))
+            .or_else(|| valid_media_kind(&latest.kind).then(|| latest.kind.clone()))
+            .or_else(|| valid_media_kind(&attachment.kind).then(|| attachment.kind.clone()))
+            .unwrap_or_else(|| stored.kind.as_str().to_owned())
+    };
     let voice = descriptor.voice.unwrap_or(latest.voice);
     let forwarded = descriptor.forwarded.unwrap_or(latest.forwarded);
     let duration_ms = descriptor.duration_ms.or(latest.duration_ms);
@@ -899,6 +910,9 @@ fn apply_metadata(descriptor: &mut MediaDescriptor, metadata: &Value) {
     }
     if let Some(forwarded) = media.get("forwarded").and_then(Value::as_bool) {
         descriptor.forwarded = Some(forwarded);
+    }
+    if let Some(gif) = media.get("gif").and_then(Value::as_bool) {
+        descriptor.gif = Some(gif);
     }
 }
 

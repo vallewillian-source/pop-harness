@@ -1147,6 +1147,7 @@ fn media_metadata(media: &ReceivedMedia) -> Value {
         "duration_ms": media.duration_ms,
         "voice": media.voice,
         "forwarded": media.forwarded,
+        "gif": media.gif,
     })
 }
 
