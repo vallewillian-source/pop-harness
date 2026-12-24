@@ -1254,7 +1254,8 @@ pub(crate) fn refresh_org_contact(
     )?;
     let mut statement = conn.prepare(
         "SELECT cc.address_book_name, cc.address_book_name_at, cc.business_name,
-                cc.business_name_at, cc.profile_name, cc.profile_name_at, cc.phone
+                cc.business_name_at, cc.profile_name, cc.profile_name_at, cc.phone,
+                cc.external_key
            FROM org_contact_origins o
            JOIN channel_contacts cc
              ON cc.org_id = o.org_id
@@ -1271,6 +1272,7 @@ pub(crate) fn refresh_org_contact(
             row.get::<_, Option<String>>(4)?,
             row.get::<_, Option<i64>>(5)?,
             row.get::<_, Option<String>>(6)?,
+            row.get::<_, String>(7)?,
         ))
     })?;
     let mut candidates = Vec::new();
@@ -1286,8 +1288,9 @@ pub(crate) fn refresh_org_contact(
     } else {
         let mut saved_name: Option<String> = None;
         let mut saved_at: Option<i64> = None;
-        for (candidate_name, candidate_at, _, _, _, _, _) in &candidates {
+        for (candidate_name, candidate_at, _, _, _, _, _, external_key) in &candidates {
             if let Some(candidate_name) = candidate_name
+                && !name_is_phone(candidate_name, resolved_phone.as_deref(), external_key)
                 && saved_candidate_better(
                     &Some(candidate_name.clone()),
                     *candidate_at,
@@ -1304,7 +1307,7 @@ pub(crate) fn refresh_org_contact(
         } else {
             let mut business: Option<String> = None;
             let mut business_at: Option<i64> = None;
-            for (_, _, candidate_name, candidate_at, _, _, _) in &candidates {
+            for (_, _, candidate_name, candidate_at, _, _, _, _) in &candidates {
                 if let Some(candidate_name) = candidate_name
                     && (business.is_none()
                         || timestamped_better(*candidate_at, business_at)
@@ -1319,7 +1322,7 @@ pub(crate) fn refresh_org_contact(
             } else {
                 let mut profile: Option<String> = None;
                 let mut profile_at: Option<i64> = None;
-                for (_, _, _, _, candidate_name, candidate_at, _) in &candidates {
+                for (_, _, _, _, candidate_name, candidate_at, _, _) in &candidates {
                     if let Some(candidate_name) = candidate_name
                         && (profile.is_none()
                             || timestamped_better(*candidate_at, profile_at)
@@ -1336,7 +1339,11 @@ pub(crate) fn refresh_org_contact(
                 {
                     contact_names::format_phone(phone)
                 } else {
-                    name.clone()
+                    candidates
+                        .first()
+                        .map(|row| row.7.clone())
+                        .filter(|value| !value.is_empty())
+                        .unwrap_or_else(|| name.clone())
                 }
             }
         }

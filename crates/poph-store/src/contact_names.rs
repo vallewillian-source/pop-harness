@@ -46,6 +46,9 @@ pub fn clean_name(raw: &str) -> Option<String> {
 }
 
 fn fold_character(character: char, output: &mut String) {
+    if ('\u{0300}'..='\u{036F}').contains(&character) {
+        return;
+    }
     match character {
         'á' | 'à' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => output.push('a'),
         'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => output.push('c'),
