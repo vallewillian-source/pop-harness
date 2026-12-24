@@ -8,6 +8,7 @@ import { startEvolutionSink, type EvolutionSink } from "./stubs/evolution";
 import { createIdentity, type Identity } from "./stubs/identity";
 import { startLlmStub, type LlmStub } from "./stubs/llm";
 import { startPushSink, type PushSink } from "./stubs/push";
+import { startTranscriptionStub, type TranscriptionStub } from "./stubs/transcription";
 import {
     e2eOutDir,
     sha256File,
@@ -48,6 +49,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     let sink: EvolutionSink | undefined;
     let identity: Identity | undefined;
     let push: PushSink | undefined;
+    let transcription: TranscriptionStub | undefined;
     let proxy: ProxyServer | undefined;
     let bridge: BridgeServer | undefined;
     let harness: Harness | undefined;
@@ -73,6 +75,9 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
             if (push !== undefined) {
                 await push.stop().catch(() => undefined);
             }
+            if (transcription !== undefined) {
+                await transcription.stop().catch(() => undefined);
+            }
             if (llm !== undefined) {
                 await llm.stop().catch(() => undefined);
             }
@@ -85,6 +90,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
         sink = await startEvolutionSink();
         identity = await createIdentity();
         push = await startPushSink();
+        transcription = await startTranscriptionStub();
         proxy = await startEvolutionProxy(sink.url, sink.apiKey);
         bridge = await startRuntimeBridge({ sink, identity, onShutdown: stopAll });
         const modelsDir = modelCacheDir();
@@ -98,6 +104,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
             issuer: identity.issuer,
             audience: identity.audience,
             modelsDir: modelReady(modelsDir) ? modelsDir : null,
+            transcriptionUrl: transcription.url,
             assistant: true,
             plugins,
             outDir,
@@ -132,6 +139,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
                 jwksFile: identity.jwksFile,
             },
             push: { url: push.url },
+            transcription: { url: transcription.url, model: transcription.model, keyEnv: transcription.keyEnv },
             bridgeUrl: bridge.url,
         });
         (globalThis as StopHolder).__pophE2eStop = stopAll;
