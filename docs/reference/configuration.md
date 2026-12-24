@@ -574,6 +574,15 @@ An empty variable overrides nothing.
 | `POPH_MCP_MAX_RESULT_CHARS` | `mcp.max_result_chars` |
 | `POPH_MCP_MAX_INLINE_BYTES` | `mcp.max_inline_bytes` |
 | `POPH_MCP_MAX_UPLOAD_BYTES` | `mcp.max_upload_bytes` |
+| `POPH_DATA_MODELS` | `data.models` |
+| `POPH_EVOLUTION_URL_BASE` | `evolution.url_base` |
+| `POPH_EVOLUTION_WEBHOOK_BASE_URL` | `evolution.webhook_base_url` |
+| `POPH_EVOLUTION_INBOUND` | `evolution.inbound` (`webhook` or `websocket`) |
+| `POPH_UI_DEFAULT_LOCALE` | `ui.default_locale` (`pt-BR` or `en-US`) |
+
+An empty Evolution variable counts as absent and creates no `[evolution]` section. A section that exists only
+because `POPH_EVOLUTION_WEBHOOK_BASE_URL` or `POPH_EVOLUTION_INBOUND` is set still requires `url_base`, from the
+file or from `POPH_EVOLUTION_URL_BASE`, exactly like a file section.
 
 `mcp.allowed_origins` has no environment variable: it is a TOML list. `poph doctor` reports whether the MCP
 endpoint is enabled.
