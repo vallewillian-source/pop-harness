@@ -145,8 +145,9 @@ pub struct ContactSyncState {
     pub lease_until: Option<i64>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyncReservation {
+    pub token: String,
     pub lease_until: i64,
 }
 
@@ -473,7 +474,7 @@ fn channel_list(
     let offset_mark = page.add(SqlValue::Integer(i64::from(filter.offset)));
     let items_sql = format!(
         "SELECT cc.id, cc.display_name, cc.letter, cc.phone, cc.external_key,
-                cc.last_seen_at, i.kind, i.config_json
+                COALESCE(cc.last_contact_at, cc.last_seen_at), i.kind, i.config_json
          {from}
          WHERE {where_clause}
          ORDER BY CASE WHEN cc.letter = '#' THEN 1 ELSE 0 END, cc.letter, cc.sort_key, cc.id
@@ -667,7 +668,7 @@ fn org_origins(
 const CHANNEL_COLUMNS: &str = "id, external_key, line_phone, line_phone_at, phone, alias,
     address_book_name, address_book_name_at, business_name, business_name_at,
     profile_name, profile_name_at, display_name, letter, sort_key, details_json, details_at,
-    first_seen_at, last_seen_at, created_at, updated_at";
+    first_seen_at, last_seen_at, created_at, updated_at, first_contact_at, last_contact_at";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ChannelState {
@@ -692,6 +693,8 @@ struct ChannelState {
     last_seen_at: i64,
     created_at: i64,
     updated_at: i64,
+    first_contact_at: Option<i64>,
+    last_contact_at: Option<i64>,
 }
 
 impl ChannelState {
@@ -718,6 +721,8 @@ impl ChannelState {
             last_seen_at: row.get(18)?,
             created_at: row.get(19)?,
             updated_at: row.get(20)?,
+            first_contact_at: row.get(21)?,
+            last_contact_at: row.get(22)?,
         })
     }
 
@@ -740,6 +745,8 @@ impl ChannelState {
             && self.details_at == other.details_at
             && self.first_seen_at == other.first_seen_at
             && self.last_seen_at == other.last_seen_at
+            && self.first_contact_at == other.first_contact_at
+            && self.last_contact_at == other.last_contact_at
     }
 }
 
@@ -886,8 +893,23 @@ fn merge_states(base: &mut ChannelState, other: &ChannelState) {
     );
     base.first_seen_at = base.first_seen_at.min(other.first_seen_at);
     base.last_seen_at = base.last_seen_at.max(other.last_seen_at);
+    base.first_contact_at = merge_contact_date(base.first_contact_at, other.first_contact_at, true);
+    base.last_contact_at = merge_contact_date(base.last_contact_at, other.last_contact_at, false);
     base.created_at = base.created_at.min(other.created_at);
     base.updated_at = base.updated_at.max(other.updated_at);
+}
+
+fn merge_contact_date(base: Option<i64>, other: Option<i64>, first: bool) -> Option<i64> {
+    match (base, other) {
+        (Some(left), Some(right)) => Some(if first {
+            left.min(right)
+        } else {
+            left.max(right)
+        }),
+        (Some(left), None) => Some(left),
+        (None, Some(right)) => Some(right),
+        (None, None) => None,
+    }
 }
 
 fn finish_state(state: &mut ChannelState) {
@@ -915,9 +937,10 @@ fn insert_channel_state(
             (id, org_id, integration_id, external_key, line_phone, line_phone_at, phone, alias,
              address_book_name, address_book_name_at, business_name, business_name_at,
              profile_name, profile_name_at, display_name, letter, sort_key, details_json,
-             details_at, first_seen_at, last_seen_at, created_at, updated_at)
+             details_at, first_seen_at, last_seen_at, created_at, updated_at,
+             first_contact_at, last_contact_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-                 ?18, ?19, ?20, ?21, ?22, ?23)",
+                 ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
         rusqlite::params![
             state.id,
             ctx.org,
@@ -942,6 +965,8 @@ fn insert_channel_state(
             state.last_seen_at,
             state.created_at,
             state.updated_at,
+            state.first_contact_at,
+            state.last_contact_at,
         ],
     )
     .map_err(|error| StoreError::from_write("channel_contacts", error))?;
@@ -959,7 +984,8 @@ fn update_channel_state(
                 address_book_name = ?9, address_book_name_at = ?10, business_name = ?11,
                 business_name_at = ?12, profile_name = ?13, profile_name_at = ?14,
                 display_name = ?15, letter = ?16, sort_key = ?17, details_json = ?18,
-                details_at = ?19, first_seen_at = ?20, last_seen_at = ?21, updated_at = ?22
+                details_at = ?19, first_seen_at = ?20, last_seen_at = ?21, updated_at = ?22,
+                first_contact_at = ?23, last_contact_at = ?24
           WHERE org_id = ?1 AND integration_id = ?2 AND id = ?3",
         rusqlite::params![
             ctx.org,
@@ -984,6 +1010,8 @@ fn update_channel_state(
             state.first_seen_at,
             state.last_seen_at,
             state.updated_at,
+            state.first_contact_at,
+            state.last_contact_at,
         ],
     )
     .map_err(|error| StoreError::from_write("channel_contacts", error))?;
@@ -1116,8 +1144,10 @@ fn create_or_touch_org_contact(
         .optional()
         .map_err(StoreError::from)?;
     if let Some((id, first, last, _updated_at, phone)) = existing {
-        let merged_first = first.min(state.first_seen_at);
-        let merged_last = last.max(state.last_seen_at);
+        let merged_first = state
+            .first_contact_at
+            .map_or(first, |value| first.min(value));
+        let merged_last = state.last_contact_at.map_or(last, |value| last.max(value));
         let merged_phone = phone.clone().or_else(|| state.phone.clone());
         let changed = merged_first != first || merged_last != last || merged_phone != phone;
         if changed {
@@ -1162,8 +1192,8 @@ fn create_or_touch_org_contact(
             name,
             letter,
             sort_key,
-            state.first_seen_at,
-            state.last_seen_at,
+            state.first_contact_at.unwrap_or(state.first_seen_at),
+            state.last_contact_at.unwrap_or(state.last_seen_at),
             ctx.now,
             ctx.now,
         ],
@@ -1247,8 +1277,11 @@ pub(crate) fn refresh_org_contact(
         return Ok(false);
     };
     let stats: (i64, i64, i64) = conn.query_row(
-        "SELECT COALESCE(MIN(first_contact_at), 0), COALESCE(MAX(last_contact_at), 0), COUNT(*)
-           FROM org_contact_origins WHERE org_id = ?1 AND org_contact_id = ?2",
+        "SELECT COALESCE(MIN(o.first_contact_at), 0), COALESCE(MAX(o.last_contact_at), 0), COUNT(*)
+           FROM org_contact_origins o
+           LEFT JOIN integrations i ON i.org_id = o.org_id AND i.id = o.integration_id
+          WHERE o.org_id = ?1 AND o.org_contact_id = ?2
+            AND (o.integration_id IS NULL OR i.owner_actor_id IS NULL)",
         rusqlite::params![org, contact_id],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
@@ -1257,6 +1290,10 @@ pub(crate) fn refresh_org_contact(
                 cc.business_name_at, cc.profile_name, cc.profile_name_at, cc.phone,
                 cc.external_key
            FROM org_contact_origins o
+           JOIN integrations i
+             ON i.org_id = o.org_id
+            AND i.id = o.integration_id
+            AND i.owner_actor_id IS NULL
            JOIN channel_contacts cc
              ON cc.org_id = o.org_id
             AND cc.integration_id = o.integration_id
@@ -1581,6 +1618,9 @@ fn sync_org_for_channel(
     state: &ChannelState,
     allow_org_create: bool,
 ) -> TransitionOutcome<bool> {
+    if ctx.channel.owner_actor_id.is_some() {
+        return Ok(false);
+    }
     let mut org_changed = false;
     let mut affected: BTreeSet<String> = BTreeSet::new();
     let canonical = state.external_key.as_str();
@@ -1637,16 +1677,24 @@ fn sync_org_for_channel(
                 ctx,
                 &org_contact_id,
                 canonical,
-                state.first_seen_at,
-                state.last_seen_at,
+                state.first_contact_at.unwrap_or(state.first_seen_at),
+                state.last_contact_at.unwrap_or(state.last_seen_at),
             )?;
             affected.insert(org_contact_id);
             org_changed = true;
         }
     } else {
         for origin in current {
-            let first = origin.first_contact_at.min(state.first_seen_at);
-            let last = origin.last_contact_at.max(state.last_seen_at);
+            let first = state
+                .first_contact_at
+                .map_or(origin.first_contact_at, |value| {
+                    origin.first_contact_at.min(value)
+                });
+            let last = state
+                .last_contact_at
+                .map_or(origin.last_contact_at, |value| {
+                    origin.last_contact_at.max(value)
+                });
             if first != origin.first_contact_at
                 || last != origin.last_contact_at
                 || origin.label != ctx.channel.label
@@ -1699,6 +1747,7 @@ fn apply_fields(
     phone: Option<String>,
     alias: Option<String>,
     input_key: &str,
+    source: ObservationSource,
 ) {
     if let Some(phone) = phone {
         state.phone = Some(phone);
@@ -1708,33 +1757,35 @@ fn apply_fields(
     {
         state.alias = Some(alias);
     }
-    match saved {
-        AddressBookName::Keep => {}
-        AddressBookName::Clear => {
-            if saved_candidate_better(
-                &None,
-                Some(observed_at),
-                &state.address_book_name,
-                state.address_book_name_at,
-            ) {
-                state.address_book_name = None;
-                state.address_book_name_at = Some(observed_at);
+    if source == ObservationSource::AddressBookEvent {
+        match saved {
+            AddressBookName::Keep => {}
+            AddressBookName::Clear => {
+                if saved_candidate_better(
+                    &None,
+                    Some(observed_at),
+                    &state.address_book_name,
+                    state.address_book_name_at,
+                ) {
+                    state.address_book_name = None;
+                    state.address_book_name_at = Some(observed_at);
+                }
             }
-        }
-        AddressBookName::Set(name) => {
-            let clean = clean_name(name);
-            let candidate = match clean {
-                Some(name) if name_is_phone(&name, state.phone.as_deref(), input_key) => None,
-                other => other,
-            };
-            if saved_candidate_better(
-                &candidate,
-                Some(observed_at),
-                &state.address_book_name,
-                state.address_book_name_at,
-            ) {
-                state.address_book_name = candidate;
-                state.address_book_name_at = Some(observed_at);
+            AddressBookName::Set(name) => {
+                let clean = clean_name(name);
+                let candidate = match clean {
+                    Some(name) if name_is_phone(&name, state.phone.as_deref(), input_key) => None,
+                    other => other,
+                };
+                if saved_candidate_better(
+                    &candidate,
+                    Some(observed_at),
+                    &state.address_book_name,
+                    state.address_book_name_at,
+                ) {
+                    state.address_book_name = candidate;
+                    state.address_book_name_at = Some(observed_at);
+                }
             }
         }
     }
@@ -1764,6 +1815,11 @@ fn apply_fields(
     }
     state.first_seen_at = state.first_seen_at.min(observed_at);
     state.last_seen_at = state.last_seen_at.max(observed_at);
+    if source == ObservationSource::Message {
+        state.first_contact_at =
+            merge_contact_date(state.first_contact_at, Some(observed_at), true);
+        state.last_contact_at = merge_contact_date(state.last_contact_at, Some(observed_at), false);
+    }
 }
 
 fn normalize_observation(
@@ -1877,6 +1933,8 @@ fn apply_one(
             last_seen_at: observed_at,
             created_at: ctx.now,
             updated_at: ctx.now,
+            first_contact_at: None,
+            last_contact_at: None,
         };
         apply_fields(
             &mut state,
@@ -1889,6 +1947,7 @@ fn apply_one(
             phone.clone(),
             alias.clone(),
             &input_key,
+            observation.source,
         );
         if state.alias.as_deref() == Some(state.external_key.as_str()) {
             state.alias = None;
@@ -1932,6 +1991,7 @@ fn apply_one(
             phone.clone(),
             alias.clone(),
             &input_key,
+            observation.source,
         );
         if state.alias.as_deref() == Some(state.external_key.as_str()) {
             state.alias = None;
@@ -2012,6 +2072,14 @@ fn ensure_sync_row(
     integration: &str,
     now: i64,
 ) -> TransitionOutcome<()> {
+    let exists: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM integrations WHERE org_id = ?1 AND id = ?2)",
+        rusqlite::params![org, integration],
+        |row| row.get(0),
+    )?;
+    if !exists {
+        return Err(channel_not_found(integration));
+    }
     conn.execute(
         "INSERT INTO channel_contact_sync
             (org_id, integration_id, state, paused, total, hidden, created_at, updated_at)
@@ -2145,16 +2213,141 @@ pub(crate) fn clear_contact_list_for_owner_change(
         rusqlite::params![org, integration],
     )
     .map_err(|error| StoreError::from_write("channel_contacts", error))?;
+    let affected: Vec<String> = {
+        let mut statement = conn.prepare(
+            "SELECT DISTINCT org_contact_id FROM org_contact_origins
+              WHERE org_id = ?1 AND integration_id = ?2",
+        )?;
+        let rows = statement.query_map(rusqlite::params![org, integration], |row| row.get(0))?;
+        let mut collected = Vec::new();
+        for row in rows {
+            collected.push(row?);
+        }
+        collected
+    };
+    conn.execute(
+        "DELETE FROM org_contact_origins WHERE org_id = ?1 AND integration_id = ?2",
+        rusqlite::params![org, integration],
+    )
+    .map_err(|error| StoreError::from_write("org_contact_origins", error))?;
+    for contact_id in affected {
+        refresh_org_contact(conn, org, &contact_id, now)?;
+    }
     ensure_sync_row(conn, org, integration, now)?;
     conn.execute(
         "UPDATE channel_contact_sync
             SET paused = 1, state = 'never', error_code = NULL, lease_until = NULL,
-                requested_at = NULL, total = 0, hidden = 0, updated_at = ?3
+                lease_owner = NULL, requested_at = NULL, total = 0, hidden = 0,
+                updated_at = ?3
           WHERE org_id = ?1 AND integration_id = ?2",
         rusqlite::params![org, integration, now],
     )
     .map_err(|error| StoreError::from_write("channel_contact_sync", error))?;
     Ok(())
+}
+
+fn reservation_valid(
+    conn: &Connection,
+    org: &str,
+    integration: &str,
+    reservation: &SyncReservation,
+    now: i64,
+) -> TransitionOutcome<bool> {
+    let row: Option<(i64, Option<String>, Option<i64>)> = conn
+        .query_row(
+            "SELECT paused, lease_owner, lease_until FROM channel_contact_sync
+              WHERE org_id = ?1 AND integration_id = ?2",
+            rusqlite::params![org, integration],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    Ok(matches!(
+        row,
+        Some((paused, Some(owner), Some(until)))
+            if paused == 0
+                && owner == reservation.token
+                && until == reservation.lease_until
+                && until > now
+    ))
+}
+
+fn apply_connected_line_in(
+    conn: &Connection,
+    org: &str,
+    integration: &str,
+    connected: &str,
+    now: i64,
+) -> TransitionOutcome<LineChangeReport> {
+    let rows: Vec<(String, Option<String>)> = {
+        let mut statement = conn.prepare(
+            "SELECT id, line_phone FROM channel_contacts
+              WHERE org_id = ?1 AND integration_id = ?2
+              ORDER BY id",
+        )?;
+        let rows = statement.query_map(rusqlite::params![org, integration], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+        let mut collected = Vec::new();
+        for row in rows {
+            collected.push(row?);
+        }
+        collected
+    };
+    let mut deleted = 0usize;
+    let mut filled = 0usize;
+    for (id, line_phone) in rows {
+        match line_phone {
+            Some(current) if current != connected => {
+                conn.execute(
+                    "DELETE FROM channel_contacts
+                      WHERE org_id = ?1 AND integration_id = ?2 AND id = ?3",
+                    rusqlite::params![org, integration, id],
+                )
+                .map_err(|error| StoreError::from_write("channel_contacts", error))?;
+                deleted += 1;
+            }
+            None => {
+                conn.execute(
+                    "UPDATE channel_contacts
+                        SET line_phone = ?4, line_phone_at = MAX(COALESCE(line_phone_at, ?5), ?5)
+                      WHERE org_id = ?1 AND integration_id = ?2 AND id = ?3",
+                    rusqlite::params![org, integration, id, connected, now],
+                )
+                .map_err(|error| StoreError::from_write("channel_contacts", error))?;
+                filled += 1;
+            }
+            Some(_) => {}
+        }
+    }
+    if deleted > 0 {
+        ensure_sync_row(conn, org, integration, now)?;
+        conn.execute(
+            "UPDATE channel_contact_sync
+                SET ignore_before = CASE
+                        WHEN ignore_before IS NULL OR ignore_before < ?3 THEN ?3
+                        ELSE ignore_before
+                    END,
+                    updated_at = ?3
+              WHERE org_id = ?1 AND integration_id = ?2",
+            rusqlite::params![org, integration, now],
+        )?;
+    }
+    let cut: Option<i64> = conn
+        .query_row(
+            "SELECT ignore_before FROM channel_contact_sync
+              WHERE org_id = ?1 AND integration_id = ?2",
+            rusqlite::params![org, integration],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(StoreError::from)?
+        .flatten();
+    Ok(LineChangeReport {
+        deleted,
+        filled,
+        ignore_before: cut,
+    })
 }
 
 pub struct Contacts<'a>(pub(crate) &'a Store);
@@ -2176,8 +2369,49 @@ impl Contacts<'_> {
         let text_integration = integration.to_string();
         let observations = observations.to_vec();
         let now = self.0.now();
-        self.0
-            .write(move |conn| apply_batch(conn, &text_org, &text_integration, &observations, now))
+        self.0.write(move |conn| {
+            if load_channel(conn, &text_org, &text_integration)?.is_none() {
+                return Err(channel_not_found(&text_integration));
+            }
+            let paused: Option<i64> = conn
+                .query_row(
+                    "SELECT paused FROM channel_contact_sync
+                      WHERE org_id = ?1 AND integration_id = ?2",
+                    rusqlite::params![text_org, text_integration],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(StoreError::from)?
+                .flatten();
+            if paused == Some(1) {
+                return Ok(ContactBatchReport::default());
+            }
+            apply_batch(conn, &text_org, &text_integration, &observations, now)
+        })
+    }
+
+    pub fn apply_sync_batch(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+        reservation: &SyncReservation,
+        observations: &[ContactObservation],
+    ) -> TransitionOutcome<ContactBatchReport> {
+        let text_org = org.to_string();
+        let text_integration = integration.to_string();
+        let reservation = reservation.clone();
+        let observations = observations.to_vec();
+        let now = self.0.now();
+        self.0.write(move |conn| {
+            if !reservation_valid(conn, &text_org, &text_integration, &reservation, now)? {
+                return Err(StoreError::Domain(DomainError::Conflict {
+                    entity: "channel_contact_sync",
+                    id: text_integration.clone(),
+                    reason: "the sync reservation is no longer valid".to_owned(),
+                }));
+            }
+            apply_batch(conn, &text_org, &text_integration, &observations, now)
+        })
     }
 
     pub fn list(
@@ -2330,16 +2564,17 @@ impl Contacts<'_> {
             if current_lease.is_some_and(|lease| lease > now) {
                 return Ok(None);
             }
+            let token = uuid::Uuid::now_v7().to_string();
             conn.execute(
                 "UPDATE channel_contact_sync
-                    SET state = 'syncing', lease_until = ?3, last_sync_at = ?4,
-                        error_code = NULL,
+                    SET state = 'syncing', lease_until = ?3, lease_owner = ?5,
+                        last_sync_at = ?4, error_code = NULL,
                         paused = CASE WHEN requested_at IS NOT NULL THEN 0 ELSE paused END,
                         requested_at = NULL, updated_at = ?4
                   WHERE org_id = ?1 AND integration_id = ?2",
-                rusqlite::params![text_org, text_integration, lease_until, now],
+                rusqlite::params![text_org, text_integration, lease_until, now, token],
             )?;
-            Ok(Some(SyncReservation { lease_until }))
+            Ok(Some(SyncReservation { token, lease_until }))
         })
     }
 
@@ -2347,11 +2582,13 @@ impl Contacts<'_> {
         &self,
         org: OrgId,
         integration: IntegrationId,
+        reservation: &SyncReservation,
         completion: SyncCompletion<'_>,
         now: i64,
     ) -> TransitionOutcome<()> {
         let text_org = org.to_string();
         let text_integration = integration.to_string();
+        let reservation = reservation.clone();
         let state = if completion.ok { "ok" } else { "error" };
         let error_code = if completion.ok {
             None
@@ -2366,9 +2603,10 @@ impl Contacts<'_> {
             conn.execute(
                 "UPDATE channel_contact_sync
                     SET state = ?3, error_code = ?4, total = ?5, hidden = ?6,
-                        lease_until = NULL, updated_at = ?7,
+                        lease_until = NULL, lease_owner = NULL, updated_at = ?7,
                         last_completed_at = CASE WHEN ?3 = 'ok' THEN ?7 ELSE last_completed_at END
-                  WHERE org_id = ?1 AND integration_id = ?2",
+                  WHERE org_id = ?1 AND integration_id = ?2
+                    AND lease_owner = ?8 AND lease_until = ?9",
                 rusqlite::params![
                     text_org,
                     text_integration,
@@ -2377,6 +2615,8 @@ impl Contacts<'_> {
                     i64::from(completion.total),
                     i64::from(completion.hidden),
                     now,
+                    reservation.token,
+                    reservation.lease_until,
                 ],
             )?;
             Ok(())
@@ -2394,11 +2634,21 @@ impl Contacts<'_> {
         let text_integration = integration.to_string();
         self.0.write(move |conn| {
             ensure_sync_row(conn, &text_org, &text_integration, now)?;
-            conn.execute(
-                "UPDATE channel_contact_sync SET paused = ?3, updated_at = ?4
-                  WHERE org_id = ?1 AND integration_id = ?2",
-                rusqlite::params![text_org, text_integration, i64::from(paused), now],
-            )?;
+            if paused {
+                conn.execute(
+                    "UPDATE channel_contact_sync
+                        SET paused = 1, requested_at = NULL, lease_until = NULL,
+                            lease_owner = NULL, updated_at = ?3
+                      WHERE org_id = ?1 AND integration_id = ?2",
+                    rusqlite::params![text_org, text_integration, now],
+                )?;
+            } else {
+                conn.execute(
+                    "UPDATE channel_contact_sync SET paused = 0, updated_at = ?3
+                      WHERE org_id = ?1 AND integration_id = ?2",
+                    rusqlite::params![text_org, text_integration, now],
+                )?;
+            }
             Ok(())
         })
     }
@@ -2444,64 +2694,9 @@ impl Contacts<'_> {
             if load_channel(conn, &text_org, &text_integration)?.is_none() {
                 return Err(channel_not_found(&text_integration));
             }
-            let rows: Vec<(String, Option<String>)> = {
-                let mut statement = conn.prepare(
-                    "SELECT id, line_phone FROM channel_contacts
-                      WHERE org_id = ?1 AND integration_id = ?2
-                      ORDER BY id",
-                )?;
-                let rows = statement.query_map(
-                    rusqlite::params![text_org, text_integration],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )?;
-                let mut collected = Vec::new();
-                for row in rows {
-                    collected.push(row?);
-                }
-                collected
-            };
-            let mut deleted = 0usize;
-            let mut filled = 0usize;
-            for (id, line_phone) in rows {
-                match line_phone {
-                    Some(current) if current != connected => {
-                        conn.execute(
-                            "DELETE FROM channel_contacts
-                              WHERE org_id = ?1 AND integration_id = ?2 AND id = ?3",
-                            rusqlite::params![text_org, text_integration, id],
-                        )
-                        .map_err(|error| StoreError::from_write("channel_contacts", error))?;
-                        deleted += 1;
-                    }
-                    None => {
-                        conn.execute(
-                            "UPDATE channel_contacts
-                                SET line_phone = ?4, line_phone_at = MAX(COALESCE(line_phone_at, ?5), ?5)
-                              WHERE org_id = ?1 AND integration_id = ?2 AND id = ?3",
-                            rusqlite::params![text_org, text_integration, id, connected, now],
-                        )
-                        .map_err(|error| StoreError::from_write("channel_contacts", error))?;
-                        filled += 1;
-                    }
-                    Some(_) => {}
-                }
-            }
-            if deleted > 0 {
-                ensure_sync_row(conn, &text_org, &text_integration, now)?;
-                conn.execute(
-                    "UPDATE channel_contact_sync
-                        SET ignore_before = CASE
-                                WHEN ignore_before IS NULL OR ignore_before < ?3 THEN ?3
-                                ELSE ignore_before
-                            END,
-                            updated_at = ?3
-                      WHERE org_id = ?1 AND integration_id = ?2",
-                    rusqlite::params![text_org, text_integration, now],
-                )?;
-            }
-            let cut: Option<i64> = conn
+            let paused: Option<i64> = conn
                 .query_row(
-                    "SELECT ignore_before FROM channel_contact_sync
+                    "SELECT paused FROM channel_contact_sync
                       WHERE org_id = ?1 AND integration_id = ?2",
                     rusqlite::params![text_org, text_integration],
                     |row| row.get(0),
@@ -2509,11 +2704,36 @@ impl Contacts<'_> {
                 .optional()
                 .map_err(StoreError::from)?
                 .flatten();
-            Ok(LineChangeReport {
-                deleted,
-                filled,
-                ignore_before: cut,
-            })
+            if paused == Some(1) {
+                return Ok(LineChangeReport::default());
+            }
+            apply_connected_line_in(conn, &text_org, &text_integration, &connected, now)
+        })
+    }
+
+    pub fn apply_connected_line_with_reservation(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+        reservation: &SyncReservation,
+        connected_line: Option<&str>,
+        now: i64,
+    ) -> TransitionOutcome<LineChangeReport> {
+        let Some(connected) = connected_line.and_then(normalize_phone) else {
+            return Ok(LineChangeReport::default());
+        };
+        let text_org = org.to_string();
+        let text_integration = integration.to_string();
+        let reservation = reservation.clone();
+        self.0.write(move |conn| {
+            if !reservation_valid(conn, &text_org, &text_integration, &reservation, now)? {
+                return Err(StoreError::Domain(DomainError::Conflict {
+                    entity: "channel_contact_sync",
+                    id: text_integration.clone(),
+                    reason: "the sync reservation is no longer valid".to_owned(),
+                }));
+            }
+            apply_connected_line_in(conn, &text_org, &text_integration, &connected, now)
         })
     }
 }

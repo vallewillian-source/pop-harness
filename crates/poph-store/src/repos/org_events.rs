@@ -96,10 +96,22 @@ impl OrgEvents<'_> {
         after: Option<u64>,
         limit: u32,
     ) -> TransitionOutcome<Vec<OrgEvent>> {
+        self.list_visible_since_as(org, viewer, viewer, after, limit)
+    }
+
+    pub fn list_visible_since_as(
+        &self,
+        org: OrgId,
+        viewer: Option<&str>,
+        actor: Option<&str>,
+        after: Option<u64>,
+        limit: u32,
+    ) -> TransitionOutcome<Vec<OrgEvent>> {
         let text_org = org.to_string();
         let after = after.unwrap_or(0).min(i64::MAX as u64) as i64;
         let limit = i64::from(limit.clamp(1, LIMIT_EVENTS as u32));
         let viewer = viewer.map(str::to_owned);
+        let actor = actor.map(str::to_owned);
         self.0.read(move |conn| {
             let member = member_line_sql("c", "?3");
             let mut statement = conn.prepare(&format!(
@@ -114,7 +126,7 @@ impl OrgEvents<'_> {
                                         WHERE ci.org_id = e.org_id
                                           AND ci.id = json_extract(e.payload, '$.integration_id')
                                           AND (ci.owner_actor_id IS NULL
-                                               OR ci.owner_actor_id = ?3))))
+                                               OR ci.owner_actor_id = ?5))))
                          OR (e.kind <> 'contacts.changed'
                              AND (?3 IS NULL
                                   OR e.conversation_id IS NULL
@@ -142,8 +154,10 @@ impl OrgEvents<'_> {
                 owned = member.owned_by_actor,
                 hidden = member.owned_by_other,
             ))?;
-            let rows = statement
-                .query_map(rusqlite::params![text_org, after, viewer, limit], event_row)?;
+            let rows = statement.query_map(
+                rusqlite::params![text_org, after, viewer, limit, actor],
+                event_row,
+            )?;
             let mut events = Vec::new();
             for row in rows {
                 events.push(row?);

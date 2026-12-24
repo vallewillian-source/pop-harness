@@ -230,7 +230,7 @@ fn seed_origin(scenario: &Scenario) {
         &scenario.slug,
         "file",
         "upload",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--agent",
         "bia",
         "--name",
@@ -462,7 +462,7 @@ fn export_and_import_rebuild_org_in_a_single_file() {
         "export",
         &origin.slug,
         "--out",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--with-conversations",
         "--json",
     ]);
@@ -501,7 +501,7 @@ fn export_and_import_rebuild_org_in_a_single_file() {
         "--offline",
         "backup",
         "import",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--json",
     ]);
     assert_eq!(import_report["org"]["created"], true);
@@ -557,7 +557,7 @@ fn export_and_import_rebuild_org_in_a_single_file() {
         "--offline",
         "backup",
         "import",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--json",
     ]);
     assert!(refusal.contains("--overwrite"), "{refusal}");
@@ -577,7 +577,7 @@ fn export_and_import_rebuild_org_in_a_single_file() {
         "--offline",
         "backup",
         "import",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--overwrite",
         "--json",
     ]);
@@ -611,7 +611,7 @@ fn importing_into_existing_org_does_not_touch_neighbor_org() {
         "export",
         &origin.slug,
         "--out",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--json",
     ]);
 
@@ -645,7 +645,7 @@ fn importing_into_existing_org_does_not_touch_neighbor_org() {
         "--offline",
         "backup",
         "import",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--org",
         "vizinha",
         "--json",
@@ -696,7 +696,7 @@ fn corrupted_or_wrong_version_file_is_refused_without_writing() {
         "export",
         &origin.slug,
         "--out",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--json",
     ]);
     let text = fs::read_to_string(&file).expect("reads");
@@ -748,7 +748,7 @@ fn export_refuses_overwrite_without_flag() {
         "export",
         &origin.slug,
         "--out",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--json",
     ]);
     assert!(error.contains("--overwrite"), "{error}");
@@ -762,7 +762,7 @@ fn export_refuses_overwrite_without_flag() {
         "export",
         &origin.slug,
         "--out",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--overwrite",
         "--json",
     ]);
@@ -802,7 +802,7 @@ fn export_refuses_blob_missing_on_disk() {
         "export",
         &origin.slug,
         "--out",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--json",
     ]);
     assert!(error.contains("Logo da empresa"), "{error}");
@@ -822,7 +822,7 @@ fn imported_blob_lands_in_destination_org_folder() {
         "export",
         &origin.slug,
         "--out",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--json",
     ]);
     let destination = Scenario::new("pasta-destino");
@@ -841,7 +841,7 @@ fn imported_blob_lands_in_destination_org_folder() {
         "--offline",
         "backup",
         "import",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--org",
         "alvo",
         "--json",
@@ -874,7 +874,7 @@ fn imported_blob_lands_in_destination_org_folder() {
 
 #[test]
 fn cli_backup_export_includes_personal_and_company_contacts() {
-    let scenario = Scenario::new("contatos-cli");
+    let scenario = Scenario::new("contacts-cli");
     seed_origin(&scenario);
     let store = scenario.open_store();
     let org = store.orgs().by_slug(&scenario.slug).expect("org").id;
@@ -916,7 +916,7 @@ fn cli_backup_export_includes_personal_and_company_contacts() {
                 business_name: None,
                 profile_name: None,
                 details: None,
-                source: ObservationSource::Message,
+                source: ObservationSource::AddressBookEvent,
                 line_phone: None,
                 observed_at: 1_800_000_000_000,
             }],
@@ -935,7 +935,7 @@ fn cli_backup_export_includes_personal_and_company_contacts() {
                 business_name: None,
                 profile_name: None,
                 details: None,
-                source: ObservationSource::Message,
+                source: ObservationSource::AddressBookEvent,
                 line_phone: None,
                 observed_at: 1_800_000_000_000,
             }],
@@ -943,14 +943,14 @@ fn cli_backup_export_includes_personal_and_company_contacts() {
         .expect("applies personal");
     drop(store);
 
-    let file = scenario.dir.join("contatos.json");
+    let file = scenario.dir.join("contacts.json");
     scenario.ok_json(&[
         "--offline",
         "backup",
         "export",
         &scenario.slug,
         "--out",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--with-conversations",
         "--json",
     ]);
@@ -966,14 +966,14 @@ fn cli_backup_export_includes_personal_and_company_contacts() {
     assert!(text.contains(phone_personal));
     assert!(text.contains("Personal CLI"));
 
-    let without_file = scenario.dir.join("sem-contatos.json");
+    let without_file = scenario.dir.join("without-contacts.json");
     scenario.ok_json(&[
         "--offline",
         "backup",
         "export",
         &scenario.slug,
         "--out",
-        without_file.to_str().expect("caminho"),
+        without_file.to_str().expect("path"),
         "--json",
     ]);
     let without: Value =

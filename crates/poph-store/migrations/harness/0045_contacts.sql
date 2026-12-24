@@ -20,6 +20,8 @@ CREATE TABLE channel_contacts (
     details_at            INTEGER,
     first_seen_at         INTEGER NOT NULL,
     last_seen_at          INTEGER NOT NULL,
+    first_contact_at      INTEGER,
+    last_contact_at       INTEGER,
     created_at            INTEGER NOT NULL,
     updated_at            INTEGER NOT NULL
 ) STRICT;
@@ -41,6 +43,7 @@ CREATE TABLE channel_contact_sync (
     hidden             INTEGER NOT NULL DEFAULT 0 CHECK (hidden >= 0),
     error_code         TEXT,
     lease_until        INTEGER,
+    lease_owner        TEXT,
     requested_at       INTEGER,
     last_event_at      INTEGER,
     created_at         INTEGER NOT NULL DEFAULT 0,

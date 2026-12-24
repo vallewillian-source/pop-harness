@@ -193,10 +193,12 @@ pub async fn events(
     let starting_cursor =
         HeaderValue::from_str(&after.to_string()).map_err(|_| ApiError::internal())?;
     let viewer = viewer(&state, &identity);
+    let actor = identity.actor_id();
     let offboarding = offboarding_of(&identity, org);
-    let initial = state.store.org_events().list_visible_since(
+    let initial = state.store.org_events().list_visible_since_as(
         org,
         viewer.as_deref(),
+        Some(&actor),
         Some(after),
         LIMIT_PAGE,
     )?;
@@ -205,21 +207,26 @@ pub async fn events(
             state,
             org,
             viewer,
+            actor,
             offboarding,
             VecDeque::from(initial),
             after,
         ),
-        move |(state, org, viewer, offboarding, mut buffer, mut after)| async move {
+        move |(state, org, viewer, actor, offboarding, mut buffer, mut after)| async move {
             loop {
                 if let Some(item) = buffer.pop_front() {
                     after = item.seq;
                     let event = encode(item);
-                    return Some((event, (state, org, viewer, offboarding, buffer, after)));
+                    return Some((
+                        event,
+                        (state, org, viewer, actor, offboarding, buffer, after),
+                    ));
                 }
                 tokio::time::sleep(POLL_INTERVAL).await;
-                let page = match state.store.org_events().list_visible_since(
+                let page = match state.store.org_events().list_visible_since_as(
                     org,
                     viewer.as_deref(),
+                    Some(&actor),
                     Some(after),
                     LIMIT_PAGE,
                 ) {
@@ -332,9 +339,11 @@ pub async fn page(
     let after = page_after(options.after.as_deref())?;
     let limit = page_limit(options.limit.as_deref())?;
     let viewer = viewer(&state, &identity);
-    let mut events = state.store.org_events().list_visible_since(
+    let actor = identity.actor_id();
+    let mut events = state.store.org_events().list_visible_since_as(
         org,
         viewer.as_deref(),
+        Some(&actor),
         Some(after),
         limit + 1,
     )?;

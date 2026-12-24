@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
+use poph_store::backup::{ImportTarget, omit_personal_contacts};
 use poph_store::migrations::{HARNESS_MIGRATIONS, migrate};
 use poph_store::{
     AddressBookName, ContactAccess, ContactListFilter, ContactObservation, ContactSyncState,
@@ -320,6 +321,7 @@ fn names_follow_saved_then_business_then_profile_and_ignore_older_observations()
     let integration = scenario.company_channel(org, agent, "line");
     let store = scenario.store();
     let mut first = observation("5511000000001", Some("5511000000001"), T0);
+    first.source = ObservationSource::AddressBookEvent;
     first.address_book_name = AddressBookName::Set("Saved".to_owned());
     first.business_name = Some("Company".to_owned());
     first.profile_name = Some("Profile".to_owned());
@@ -352,6 +354,7 @@ fn names_follow_saved_then_business_then_profile_and_ignore_older_observations()
     assert_eq!(listed.items[0].name, "Saved");
 
     let mut older = observation("5511000000001", Some("5511000000001"), T0 - HOUR);
+    older.source = ObservationSource::AddressBookEvent;
     older.address_book_name = AddressBookName::Set("Old Saved".to_owned());
     store
         .contacts()
@@ -361,6 +364,7 @@ fn names_follow_saved_then_business_then_profile_and_ignore_older_observations()
     assert_eq!(listed.items[0].name, "Saved");
 
     let mut clear = observation("5511000000001", Some("5511000000001"), T0 + 2 * HOUR);
+    clear.source = ObservationSource::AddressBookEvent;
     clear.address_book_name = AddressBookName::Clear;
     store
         .contacts()
@@ -370,6 +374,7 @@ fn names_follow_saved_then_business_then_profile_and_ignore_older_observations()
     assert_eq!(listed.items[0].name, "Company");
 
     let mut second = observation("5511000000002", Some("5511000000002"), T0);
+    second.source = ObservationSource::AddressBookEvent;
     second.address_book_name = AddressBookName::Set("Saved Two".to_owned());
     second.profile_name = Some("Profile Two".to_owned());
     store
@@ -377,6 +382,7 @@ fn names_follow_saved_then_business_then_profile_and_ignore_older_observations()
         .apply_observations(org, integration, &[second])
         .expect("applies second");
     let mut clear_second = observation("5511000000002", Some("5511000000002"), T0 + HOUR);
+    clear_second.source = ObservationSource::AddressBookEvent;
     clear_second.address_book_name = AddressBookName::Clear;
     store
         .contacts()
@@ -391,6 +397,7 @@ fn names_follow_saved_then_business_then_profile_and_ignore_older_observations()
     assert_eq!(second_item.name, "Profile Two");
 
     let mut same_number = observation("5511000000003", Some("5511000000003"), T0);
+    same_number.source = ObservationSource::AddressBookEvent;
     same_number.address_book_name = AddressBookName::Set("+55 11 00000-0003".to_owned());
     same_number.profile_name = Some("Same Name".to_owned());
     store
@@ -791,6 +798,14 @@ fn personal_line_is_invisible_to_manager_operator_and_reader_in_lists_and_events
     assert!(events(None).is_empty());
     let visible_owner = events(Some("user:alice"));
     assert_eq!(visible_owner.len(), 1);
+    let visible_manager_owner = store
+        .org_events()
+        .list_visible_since_as(org, None, Some("user:alice"), None, 100)
+        .expect("events for the manager who owns the line")
+        .into_iter()
+        .filter(|event| event.kind == poph_store::EVENT_CONTACTS_CHANGED)
+        .count();
+    assert_eq!(visible_manager_owner, 1);
     let payload: serde_json::Value =
         serde_json::from_str(&visible_owner[0].payload).expect("payload");
     assert_eq!(payload["scope"], "channel");
@@ -962,8 +977,8 @@ fn sync_reservation_respects_pause_deadline_and_manual_request() {
     let first = store
         .contacts()
         .reserve_sync(org, integration, T0, 60_000)
-        .expect("reserves");
-    assert!(first.is_some());
+        .expect("reserves")
+        .expect("reservation");
     let second = store
         .contacts()
         .reserve_sync(org, integration, T0 + 1_000, 60_000)
@@ -974,6 +989,7 @@ fn sync_reservation_respects_pause_deadline_and_manual_request() {
         .finish_sync(
             org,
             integration,
+            &first,
             poph_store::SyncCompletion {
                 ok: true,
                 total: 5,
@@ -994,13 +1010,14 @@ fn sync_reservation_respects_pause_deadline_and_manual_request() {
     let after_finish = store
         .contacts()
         .reserve_sync(org, integration, T0 + 3_000, 60_000)
-        .expect("reserves again");
-    assert!(after_finish.is_some());
+        .expect("reserves again")
+        .expect("reservation");
     store
         .contacts()
         .finish_sync(
             org,
             integration,
+            &after_finish,
             poph_store::SyncCompletion {
                 ok: false,
                 total: 0,
@@ -1045,4 +1062,618 @@ fn sync_reservation_respects_pause_deadline_and_manual_request() {
         .sync_state(org, integration)
         .expect("state");
     assert!(!resumed.paused);
+}
+
+fn change_owner(scenario: &Scenario, org: OrgId, integration: IntegrationId, owner: &str) {
+    let store = scenario.store();
+    let current = store
+        .get_org_integration(org, integration)
+        .expect("reads integration");
+    store
+        .change_integration_agent(
+            org,
+            integration,
+            IntegrationAgentChange {
+                target: None,
+                owner_target: Some(IntegrationOwner::Member(owner.to_owned())),
+                department: None,
+                expected_version: current.version,
+                require_disconnected: false,
+                status: None,
+                configuration: None,
+                secrets: None,
+                actor_kind: "admin_token",
+                actor_id: "token-1",
+            },
+        )
+        .expect("changes owner");
+}
+
+fn message_observation(
+    key: &str,
+    phone: Option<&str>,
+    profile: Option<&str>,
+    at: i64,
+) -> ContactObservation {
+    let mut observation = observation(key, phone, at);
+    observation.source = ObservationSource::Message;
+    observation.profile_name = profile.map(str::to_owned);
+    observation
+}
+
+fn address_observation(key: &str, phone: Option<&str>, name: &str, at: i64) -> ContactObservation {
+    let mut observation = observation(key, phone, at);
+    observation.source = ObservationSource::AddressBookEvent;
+    observation.address_book_name = AddressBookName::Set(name.to_owned());
+    observation
+}
+
+#[test]
+fn personal_shared_origin_does_not_leak_into_org_reads_backup_or_events() {
+    let scenario = Scenario::new("review-shared");
+    let org = scenario.org("shared");
+    let first = scenario.company_channel(org, scenario.agent(org, "first", None), "first");
+    let second = scenario.company_channel(org, scenario.agent(org, "other", None), "other");
+    let store = scenario.store();
+    {
+        let conn = db(&scenario);
+        for integration in [first, second] {
+            record_inbound(
+                &conn,
+                inbound(org, integration, "10001", Some("10001"), None, T0 - HOUR),
+            )
+            .expect("records inbound");
+        }
+    }
+    change_owner(&scenario, org, first, "user:owner");
+    store
+        .contacts()
+        .request_sync(org, first, T0 + 1)
+        .expect("requests sync");
+    store
+        .contacts()
+        .reserve_sync(org, first, T0 + 2, 60_000)
+        .expect("reserves")
+        .expect("reservation");
+    store
+        .contacts()
+        .apply_observations(
+            org,
+            first,
+            &[address_observation(
+                "10001",
+                Some("10001"),
+                "PrivateMarker",
+                T0 + HOUR,
+            )],
+        )
+        .expect("applies private event");
+    let org_list = list_org(store, org, &ContactAccess::wide("user:manager"));
+    assert_eq!(org_list.total, 1);
+    assert_ne!(org_list.items[0].name, "PrivateMarker");
+    assert_eq!(org_list.items[0].origins.len(), 1);
+    assert_eq!(org_list.items[0].origins[0].integration_id, Some(second));
+    assert_eq!(
+        list_channel(store, org, &ContactAccess::wide("user:manager"), first).total,
+        0
+    );
+    assert_eq!(
+        list_channel(store, org, &ContactAccess::wide("user:owner"), first).total,
+        1
+    );
+    let mut file = store.org_snapshot(org, true).expect("snapshot");
+    omit_personal_contacts(&mut file);
+    assert_ne!(
+        file.tables["org_contacts"][0]["name"],
+        serde_json::Value::String("PrivateMarker".to_owned())
+    );
+    let events = store
+        .org_events()
+        .list_visible_since(org, None, None, 100)
+        .expect("events");
+    assert!(events.iter().all(|event| {
+        !(event.kind == "contacts.changed"
+            && event.created_at == T0
+            && event.payload.contains("\"scope\":\"org\""))
+    }));
+}
+
+#[test]
+fn reverse_owner_import_with_personal_contacts_is_refused_atomically() {
+    let scenario = Scenario::new("review-owner-restore");
+    let org = scenario.org("owner-restore");
+    let integration = scenario.company_channel(org, scenario.agent(org, "agent", None), "line");
+    let store = scenario.store();
+    let previous = store.org_snapshot(org, false).expect("snapshot");
+    change_owner(&scenario, org, integration, "user:owner");
+    {
+        let conn = db(&scenario);
+        record_inbound(
+            &conn,
+            inbound(
+                org,
+                integration,
+                "10001",
+                Some("10001"),
+                Some("PrivateMarker"),
+                T0,
+            ),
+        )
+        .expect("records public contact on personal line");
+    }
+    assert_eq!(
+        list_channel(store, org, &ContactAccess::wide("user:owner"), integration).total,
+        1
+    );
+    assert_eq!(
+        list_channel(
+            store,
+            org,
+            &ContactAccess::wide("user:manager"),
+            integration
+        )
+        .total,
+        0
+    );
+    let before_owner = store
+        .get_org_integration(org, integration)
+        .expect("integration")
+        .owner_actor_id;
+    let error = store
+        .import_snapshot(previous, ImportTarget::Origin)
+        .expect_err("owner reversal with contacts must be refused");
+    let message = format!("{error:?}");
+    assert!(message.contains("contacts"), "{message}");
+    assert_eq!(
+        store
+            .get_org_integration(org, integration)
+            .expect("integration")
+            .owner_actor_id,
+        before_owner
+    );
+    assert_eq!(
+        list_channel(
+            store,
+            org,
+            &ContactAccess::wide("user:manager"),
+            integration
+        )
+        .total,
+        0
+    );
+    assert_eq!(
+        list_channel(store, org, &ContactAccess::wide("user:owner"), integration).total,
+        1
+    );
+    assert_eq!(
+        scalar(&scenario, "SELECT COUNT(*) FROM channel_contacts", &[]),
+        1
+    );
+}
+
+#[test]
+fn stale_sync_reservation_cannot_finish_batch_or_cleanup() {
+    let scenario = Scenario::new("review-lease");
+    let org = scenario.org("lease");
+    let integration = scenario.company_channel(org, scenario.agent(org, "agent", None), "line");
+    let contacts = scenario.store().contacts();
+    let first_token = contacts
+        .reserve_sync(org, integration, T0, 10)
+        .expect("reserves")
+        .expect("first reservation");
+    let second_token = contacts
+        .reserve_sync(org, integration, T0 + 11, 100)
+        .expect("takes expired lease")
+        .expect("second reservation");
+    contacts
+        .finish_sync(org, integration, &first_token, Default::default(), T0 + 12)
+        .expect("stale finish is ignored");
+    assert!(
+        contacts
+            .reserve_sync(org, integration, T0 + 13, 100)
+            .expect("tries to reserve")
+            .is_none()
+    );
+    assert!(
+        contacts
+            .apply_sync_batch(
+                org,
+                integration,
+                &first_token,
+                &[message_observation("10001", Some("10001"), None, T0 + 13)],
+            )
+            .is_err()
+    );
+    assert_eq!(
+        scalar(&scenario, "SELECT COUNT(*) FROM channel_contacts", &[]),
+        0
+    );
+    assert!(
+        contacts
+            .apply_connected_line_with_reservation(
+                org,
+                integration,
+                &first_token,
+                Some("5511000000000"),
+                T0 + 13,
+            )
+            .is_err()
+    );
+    contacts
+        .apply_sync_batch(
+            org,
+            integration,
+            &second_token,
+            &[message_observation("10001", Some("10001"), None, T0 + 13)],
+        )
+        .expect("current reservation applies");
+    assert_eq!(
+        scalar(&scenario, "SELECT COUNT(*) FROM channel_contacts", &[]),
+        1
+    );
+    contacts
+        .finish_sync(org, integration, &second_token, Default::default(), T0 + 14)
+        .expect("finishes");
+    assert!(
+        contacts
+            .reserve_sync(org, integration, T0 + 15, 100)
+            .expect("reserves after finish")
+            .is_some()
+    );
+}
+
+#[test]
+fn stale_batch_after_owner_change_does_not_repopulate_and_messages_stay_separate() {
+    let scenario = Scenario::new("review-stale-batch");
+    let org = scenario.org("stale-batch");
+    let integration = scenario.company_channel(org, scenario.agent(org, "agent", None), "line");
+    let contacts = scenario.store().contacts();
+    let stale = contacts
+        .reserve_sync(org, integration, T0, 1_000)
+        .expect("reserves")
+        .expect("reservation");
+    change_owner(&scenario, org, integration, "user:owner");
+    let snapshot = observation("10001", Some("10001"), T0);
+    let report = contacts
+        .apply_observations(org, integration, std::slice::from_ref(&snapshot))
+        .expect("stale snapshot is ignored");
+    assert_eq!(report.processed, 0);
+    assert!(
+        contacts
+            .apply_sync_batch(org, integration, &stale, &[snapshot])
+            .is_err()
+    );
+    let state = contacts.sync_state(org, integration).expect("state");
+    assert!(state.paused);
+    assert_eq!(
+        list_channel(
+            scenario.store(),
+            org,
+            &ContactAccess::wide("user:owner"),
+            integration
+        )
+        .total,
+        0
+    );
+    {
+        let conn = db(&scenario);
+        record_inbound(
+            &conn,
+            inbound(
+                org,
+                integration,
+                "10002",
+                Some("10002"),
+                Some("Inbound"),
+                T0 + 1,
+            ),
+        )
+        .expect("message path still writes");
+    }
+    assert!(contacts.sync_state(org, integration).expect("state").paused);
+    assert_eq!(
+        list_channel(
+            scenario.store(),
+            org,
+            &ContactAccess::wide("user:owner"),
+            integration
+        )
+        .total,
+        1
+    );
+}
+
+#[test]
+fn sync_marks_reject_integration_from_another_org() {
+    let scenario = Scenario::new("review-scope");
+    let org = scenario.org("scope-a");
+    let integration = scenario.company_channel(org, scenario.agent(org, "agent", None), "line");
+    let other = scenario.org("scope-b");
+    let contacts = scenario.store().contacts();
+    assert!(contacts.set_paused(other, integration, true, T0).is_err());
+    assert!(
+        contacts
+            .set_ignore_before(other, integration, 77, T0)
+            .is_err()
+    );
+    let snapshot = scenario
+        .store()
+        .org_snapshot(other, false)
+        .expect("snapshot");
+    assert!(!snapshot.tables.contains_key("channel_contact_sync"));
+    contacts
+        .set_paused(org, integration, true, T0)
+        .expect("valid pair works");
+}
+
+#[test]
+fn lid_resolution_restore_reconciles_aliases_and_keeps_newest_names() {
+    let scenario = Scenario::new("review-lid-restore");
+    let org = scenario.org("lid-restore");
+    let integration = scenario.company_channel(org, scenario.agent(org, "agent", None), "line");
+    let store = scenario.store();
+    let contacts = store.contacts();
+    contacts
+        .apply_observations(
+            org,
+            integration,
+            &[message_observation("10002@lid", None, Some("Lid"), T0)],
+        )
+        .expect("applies lid message");
+    contacts
+        .apply_observations(
+            org,
+            integration,
+            &[address_observation("10002@lid", None, "Old Lid", T0)],
+        )
+        .expect("saves old lid name");
+    let previous = store.org_snapshot(org, true).expect("old snapshot");
+    let mut resolved = message_observation("10001", Some("10001"), Some("Resolved"), T0 + 1);
+    resolved.alias = Some("10002@lid".to_owned());
+    contacts
+        .apply_observations(org, integration, &[resolved])
+        .expect("resolves lid");
+    contacts
+        .apply_observations(
+            org,
+            integration,
+            &[address_observation(
+                "10001",
+                Some("10001"),
+                "New Saved",
+                T0 + 2,
+            )],
+        )
+        .expect("saves new name");
+    let latest = store.org_snapshot(org, true).expect("new snapshot");
+    store
+        .import_snapshot(previous.clone(), ImportTarget::Origin)
+        .expect("restores old snapshot over resolved contact");
+    assert_eq!(
+        scalar(&scenario, "SELECT COUNT(*) FROM channel_contacts", &[]),
+        1
+    );
+    assert_eq!(
+        scalar(&scenario, "SELECT COUNT(*) FROM org_contacts", &[]),
+        1
+    );
+    assert_eq!(
+        scalar(&scenario, "SELECT COUNT(*) FROM org_contact_origins", &[]),
+        1
+    );
+    assert_eq!(
+        scalar(
+            &scenario,
+            "SELECT COUNT(*) FROM channel_contacts WHERE external_key = '10001' AND phone = '10001' AND alias = '10002@lid' AND address_book_name = 'New Saved'",
+            &[]
+        ),
+        1
+    );
+    assert_eq!(
+        scalar(
+            &scenario,
+            "SELECT COUNT(*) FROM org_contacts WHERE identity = 'phone:10001' AND name = 'New Saved'",
+            &[]
+        ),
+        1
+    );
+    assert_eq!(
+        scalar(
+            &scenario,
+            "SELECT COUNT(*) FROM org_contact_origins WHERE external_key = '10001'",
+            &[]
+        ),
+        1
+    );
+
+    let destination = Scenario::new("review-lid-dest");
+    destination
+        .store()
+        .import_snapshot(previous, ImportTarget::Origin)
+        .expect("imports old snapshot into empty database");
+    destination
+        .store()
+        .import_snapshot(latest, ImportTarget::Origin)
+        .expect("imports resolved snapshot");
+    assert_eq!(
+        scalar(&destination, "SELECT COUNT(*) FROM channel_contacts", &[]),
+        1
+    );
+    assert_eq!(
+        scalar(
+            &destination,
+            "SELECT COUNT(*) FROM channel_contacts WHERE external_key = '10001' AND phone = '10001' AND alias = '10002@lid' AND address_book_name = 'New Saved'",
+            &[]
+        ),
+        1
+    );
+    assert_eq!(
+        scalar(
+            &destination,
+            "SELECT COUNT(*) FROM org_contacts WHERE identity = 'phone:10001' AND name = 'New Saved'",
+            &[]
+        ),
+        1
+    );
+}
+
+#[test]
+fn removed_origins_survive_restore_with_distinct_labels() {
+    let scenario = Scenario::new("review-removed");
+    let org = scenario.org("removed");
+    let first = scenario.company_channel(org, scenario.agent(org, "first", None), "first");
+    let second = scenario.company_channel(org, scenario.agent(org, "other", None), "other");
+    let store = scenario.store();
+    for integration in [first, second] {
+        store
+            .contacts()
+            .apply_observations(
+                org,
+                integration,
+                &[message_observation("10001", Some("10001"), None, T0)],
+            )
+            .expect("applies");
+        store
+            .delete_org_integration(org, integration)
+            .expect("deletes channel");
+    }
+    let file = store.org_snapshot(org, true).expect("snapshot");
+    assert_eq!(file.tables["org_contact_origins"].len(), 2);
+    let destination = Scenario::new("review-removed-dest");
+    destination
+        .store()
+        .import_snapshot(file.clone(), ImportTarget::Origin)
+        .expect("imports");
+    let restored = destination
+        .store()
+        .org_snapshot(org, true)
+        .expect("restored snapshot");
+    assert_eq!(restored.tables["org_contact_origins"].len(), 2);
+    let labels: std::collections::BTreeSet<String> = restored.tables["org_contact_origins"]
+        .iter()
+        .filter_map(|row| row.get("label").and_then(|value| value.as_str()))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(labels.len(), 2);
+    destination
+        .store()
+        .import_snapshot(file, ImportTarget::Origin)
+        .expect("repeats import");
+    let repeated = destination
+        .store()
+        .org_snapshot(org, true)
+        .expect("repeated snapshot");
+    assert_eq!(repeated.tables["org_contact_origins"].len(), 2);
+    let repeated_labels: std::collections::BTreeSet<String> =
+        repeated.tables["org_contact_origins"]
+            .iter()
+            .filter_map(|row| row.get("label").and_then(|value| value.as_str()))
+            .map(str::to_owned)
+            .collect();
+    assert_eq!(repeated_labels, labels);
+}
+
+#[test]
+fn message_clear_cannot_erase_saved_address_book_name() {
+    let scenario = Scenario::new("review-source");
+    let org = scenario.org("source");
+    let integration = scenario.company_channel(org, scenario.agent(org, "agent", None), "line");
+    let contacts = scenario.store().contacts();
+    let saved = address_observation("10001", Some("10001"), "PrivateMarker", T0 + HOUR);
+    let mut clear = message_observation("10001", Some("10001"), None, T0 + 2 * HOUR);
+    clear.address_book_name = AddressBookName::Clear;
+    contacts
+        .apply_observations(org, integration, &[saved, clear])
+        .expect("applies");
+    assert_eq!(
+        scalar(
+            &scenario,
+            "SELECT COUNT(*) FROM channel_contacts WHERE address_book_name IS NULL",
+            &[]
+        ),
+        0
+    );
+    assert_eq!(
+        scalar(
+            &scenario,
+            "SELECT COUNT(*) FROM channel_contacts WHERE address_book_name = 'PrivateMarker'",
+            &[]
+        ),
+        1
+    );
+}
+
+#[test]
+fn pending_request_and_reservation_do_not_undo_restored_pause() {
+    let scenario = Scenario::new("review-pending-request");
+    let org = scenario.org("pending");
+    let integration = scenario.company_channel(org, scenario.agent(org, "agent", None), "line");
+    let store = scenario.store();
+    let contacts = store.contacts();
+    contacts
+        .set_paused(org, integration, true, T0)
+        .expect("pauses");
+    let paused = store.org_snapshot(org, false).expect("paused snapshot");
+    contacts
+        .set_paused(org, integration, false, T0 + 1)
+        .expect("resumes");
+    contacts
+        .request_sync(org, integration, T0 + 2)
+        .expect("requests");
+    let stale = contacts
+        .reserve_sync(org, integration, T0 + 2, 500)
+        .expect("reserves")
+        .expect("reservation");
+    store
+        .import_snapshot(paused, ImportTarget::Origin)
+        .expect("restores paused snapshot");
+    let state = contacts.sync_state(org, integration).expect("state");
+    assert!(state.paused);
+    assert!(state.requested_at.is_none());
+    assert_eq!(state.lease_until, None);
+    assert!(
+        contacts
+            .reserve_sync(org, integration, T0 + 3, 1_000)
+            .expect("tries to reserve")
+            .is_none()
+    );
+    assert!(contacts.sync_state(org, integration).expect("state").paused);
+    contacts
+        .finish_sync(org, integration, &stale, Default::default(), T0 + 3)
+        .expect("stale finish ignored");
+    assert!(contacts.sync_state(org, integration).expect("state").paused);
+}
+
+#[test]
+fn snapshot_does_not_change_last_contact_or_most_recent_origin() {
+    let scenario = Scenario::new("review-dates");
+    let org = scenario.org("dates");
+    let first = scenario.company_channel(org, scenario.agent(org, "first", None), "first");
+    let second = scenario.company_channel(org, scenario.agent(org, "other", None), "other");
+    let store = scenario.store();
+    let contacts = store.contacts();
+    contacts
+        .apply_observations(
+            org,
+            first,
+            &[message_observation("10001", Some("10001"), None, T0)],
+        )
+        .expect("applies first");
+    contacts
+        .apply_observations(
+            org,
+            second,
+            &[message_observation("10001", Some("10001"), None, T0 + 1)],
+        )
+        .expect("applies second");
+    contacts
+        .apply_observations(
+            org,
+            first,
+            &[observation("10001", Some("10001"), T0 + HOUR)],
+        )
+        .expect("applies snapshot");
+    let item = &list_org(store, org, &ContactAccess::wide("user:manager")).items[0];
+    assert_eq!(item.last_contact_at, T0 + 1);
+    assert_eq!(item.origins[0].integration_id, Some(second));
 }

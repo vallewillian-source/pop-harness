@@ -180,7 +180,7 @@ fn saved_name_survives_export_import_and_snapshot_batch() {
     let agent = origin.agent(org, "bia");
     let integration = origin.company_channel(org, agent, "line");
     let mut first = observation("5511999990101", Some("5511999990101"), T0);
-    first.source = ObservationSource::Message;
+    first.source = ObservationSource::AddressBookEvent;
     first.profile_name = Some("Profile Name".to_owned());
     first.address_book_name = AddressBookName::Set("Saved Name".to_owned());
     origin
@@ -233,7 +233,7 @@ fn saved_name_survives_export_import_and_snapshot_batch() {
     let copy_agent = copy_origin.agent(copy_org, "bia");
     let copy_integration = copy_origin.company_channel(copy_org, copy_agent, "line");
     let mut copy_observation = observation("5511999990102", Some("5511999990102"), T0);
-    copy_observation.source = ObservationSource::Message;
+    copy_observation.source = ObservationSource::AddressBookEvent;
     copy_observation.profile_name = Some("Copy Profile".to_owned());
     copy_observation.address_book_name = AddressBookName::Set("Copy Saved".to_owned());
     copy_origin
@@ -575,14 +575,16 @@ fn import_recognizes_contacts_by_channel_key_and_identity_and_merges_newest_save
     let agent = source.agent(org, "bia");
     let integration = source.company_channel(org, agent, "line");
     let phone = "5511999990401";
-    let mut old = observation(phone, Some(phone), T0);
-    old.source = ObservationSource::Message;
-    old.profile_name = Some("Base".to_owned());
-    old.address_book_name = AddressBookName::Set("Old Name".to_owned());
+    let mut old_message = observation(phone, Some(phone), T0);
+    old_message.source = ObservationSource::Message;
+    old_message.profile_name = Some("Base".to_owned());
+    let mut old_saved = observation(phone, Some(phone), T0);
+    old_saved.source = ObservationSource::AddressBookEvent;
+    old_saved.address_book_name = AddressBookName::Set("Old Name".to_owned());
     source
         .store()
         .contacts()
-        .apply_observations(org, integration, &[old])
+        .apply_observations(org, integration, &[old_message, old_saved])
         .expect("applies old");
     let old_snapshot = source
         .store()

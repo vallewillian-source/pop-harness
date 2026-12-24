@@ -8,7 +8,9 @@ use serde_json::{Map, Value};
 
 use crate::Store;
 use crate::admin_integrations::validate_stored_member_owner;
-use crate::contact_names::{channel_display_name, letter_for, sort_key_for};
+use crate::contact_names::{
+    channel_display_name, format_phone, letter_for, name_is_phone, sort_key_for,
+};
 use crate::error::{StoreError, TransitionOutcome};
 use crate::repos::{refresh_org_contact, saved_candidate_better};
 
@@ -395,8 +397,150 @@ pub fn omit_personal_contacts(snapshot: &mut OrgSnapshot) -> u64 {
             });
             omitted += (before - rows.len()) as u64;
         }
+        recompute_snapshot_org_names(snapshot, &affected_contacts);
     }
     omitted
+}
+
+fn snapshot_text(row: &Value, key: &str) -> Option<String> {
+    row.get(key).and_then(Value::as_str).map(str::to_owned)
+}
+
+fn snapshot_int(row: &Value, key: &str) -> Option<i64> {
+    row.get(key).and_then(Value::as_i64)
+}
+
+fn recompute_snapshot_org_names(snapshot: &mut OrgSnapshot, affected: &BTreeSet<String>) {
+    let channel_rows: Vec<Value> = snapshot
+        .tables
+        .get("channel_contacts")
+        .cloned()
+        .unwrap_or_default();
+    let origin_rows: Vec<Value> = snapshot
+        .tables
+        .get("org_contact_origins")
+        .cloned()
+        .unwrap_or_default();
+    let Some(contacts) = snapshot.tables.get_mut("org_contacts") else {
+        return;
+    };
+    for contact in contacts {
+        let Some(contact_id) = contact.get("id").and_then(Value::as_str).map(str::to_owned) else {
+            continue;
+        };
+        if !affected.contains(&contact_id) {
+            continue;
+        }
+        let mut candidates = Vec::new();
+        for origin in &origin_rows {
+            if origin.get("org_contact_id").and_then(Value::as_str) != Some(contact_id.as_str()) {
+                continue;
+            }
+            let Some(integration) = origin.get("integration_id").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some(external_key) = origin.get("external_key").and_then(Value::as_str) else {
+                continue;
+            };
+            if let Some(channel) = channel_rows.iter().find(|row| {
+                row.get("integration_id").and_then(Value::as_str) == Some(integration)
+                    && row.get("external_key").and_then(Value::as_str) == Some(external_key)
+            }) {
+                candidates.push(channel.clone());
+            }
+        }
+        if candidates.is_empty() {
+            continue;
+        }
+        let current_phone = snapshot_text(contact, "phone");
+        let resolved_phone = current_phone.clone().or_else(|| {
+            candidates
+                .iter()
+                .find_map(|row| snapshot_text(row, "phone"))
+        });
+        let mut saved_name: Option<String> = None;
+        let mut saved_at: Option<i64> = None;
+        for row in &candidates {
+            if let Some(name) = snapshot_text(row, "address_book_name")
+                && !name_is_phone(
+                    &name,
+                    resolved_phone.as_deref(),
+                    row.get("external_key")
+                        .and_then(Value::as_str)
+                        .unwrap_or(""),
+                )
+                && saved_candidate_better(
+                    &Some(name.clone()),
+                    snapshot_int(row, "address_book_name_at"),
+                    &saved_name,
+                    saved_at,
+                )
+            {
+                saved_name = Some(name);
+                saved_at = snapshot_int(row, "address_book_name_at");
+            }
+        }
+        let resolved_name = if let Some(name) = saved_name {
+            name
+        } else {
+            let mut business: Option<String> = None;
+            let mut business_at: Option<i64> = None;
+            for row in &candidates {
+                if let Some(name) = snapshot_text(row, "business_name")
+                    && (business.is_none()
+                        || snapshot_int(row, "business_name_at") > business_at
+                        || (snapshot_int(row, "business_name_at") == business_at
+                            && business_at.is_none()))
+                {
+                    business = Some(name);
+                    business_at = snapshot_int(row, "business_name_at");
+                }
+            }
+            if let Some(name) = business {
+                name
+            } else {
+                let mut profile: Option<String> = None;
+                let mut profile_at: Option<i64> = None;
+                for row in &candidates {
+                    if let Some(name) = snapshot_text(row, "profile_name")
+                        && (profile.is_none()
+                            || snapshot_int(row, "profile_name_at") > profile_at
+                            || (snapshot_int(row, "profile_name_at") == profile_at
+                                && profile_at.is_none()))
+                    {
+                        profile = Some(name);
+                        profile_at = snapshot_int(row, "profile_name_at");
+                    }
+                }
+                if let Some(name) = profile {
+                    name
+                } else if let Some(phone) =
+                    resolved_phone.as_deref().filter(|value| !value.is_empty())
+                {
+                    format_phone(phone)
+                } else {
+                    candidates
+                        .first()
+                        .and_then(|row| snapshot_text(row, "external_key"))
+                        .filter(|value| !value.is_empty())
+                        .or_else(|| snapshot_text(contact, "name"))
+                        .unwrap_or_default()
+                }
+            }
+        };
+        let sort_key = sort_key_for(&resolved_name);
+        let letter = letter_for(&sort_key);
+        if let Some(object) = contact.as_object_mut() {
+            object.insert("name".to_owned(), Value::String(resolved_name));
+            object.insert("letter".to_owned(), Value::String(letter));
+            object.insert("sort_key".to_owned(), Value::String(sort_key));
+            if current_phone.is_none()
+                && let Some(phone) = resolved_phone
+            {
+                object.insert("phone".to_owned(), Value::String(phone));
+            }
+        }
+    }
 }
 
 impl Store {
@@ -410,22 +554,36 @@ impl Store {
             .chain(CONVERSATION_TABLES.iter().filter(|_| with_conversations))
             .collect();
         self.read(move |conn| {
-            let org_row = read_org(conn, org)?;
-            let mut snapshot = BTreeMap::new();
-            for table in tables {
-                let rows = read_table(conn, table.name, org)?;
-                if !rows.is_empty()
-                    || !(table.name.starts_with("site_") || table.name == "channel_contact_sync")
-                {
-                    snapshot.insert(table.name.to_owned(), rows);
+            conn.execute_batch("BEGIN DEFERRED")?;
+            let result = (|| {
+                let org_row = read_org(conn, org)?;
+                let mut snapshot = BTreeMap::new();
+                for table in tables {
+                    let rows = read_table(conn, table.name, org)?;
+                    if !rows.is_empty()
+                        || !(table.name.starts_with("site_")
+                            || table.name == "channel_contact_sync")
+                    {
+                        snapshot.insert(table.name.to_owned(), rows);
+                    }
+                }
+                let encrypted_secrets = read_encrypted_secrets(conn, org)?;
+                Ok(OrgSnapshot {
+                    org: org_row,
+                    tables: snapshot,
+                    encrypted_secrets,
+                })
+            })();
+            match result {
+                Ok(snapshot) => {
+                    conn.execute_batch("COMMIT")?;
+                    Ok(snapshot)
+                }
+                Err(error) => {
+                    let _ = conn.execute_batch("ROLLBACK");
+                    Err(error)
                 }
             }
-            let encrypted_secrets = read_encrypted_secrets(conn, org)?;
-            Ok(OrgSnapshot {
-                org: org_row,
-                tables: snapshot,
-                encrypted_secrets,
-            })
         })
     }
 
@@ -650,6 +808,28 @@ fn import(
         .collect();
     let mut org_contact_ids: BTreeMap<String, String> = BTreeMap::new();
     let mut contacts_imported = false;
+    let source_origins: BTreeMap<String, Vec<(String, String)>> = snapshot
+        .tables
+        .get("org_contact_origins")
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            Some((
+                row.get("org_contact_id")
+                    .and_then(Value::as_str)?
+                    .to_owned(),
+                (
+                    row.get("integration_id")
+                        .and_then(Value::as_str)?
+                        .to_owned(),
+                    row.get("external_key").and_then(Value::as_str)?.to_owned(),
+                ),
+            ))
+        })
+        .fold(BTreeMap::new(), |mut map, (contact, origin)| {
+            map.entry(contact).or_insert_with(Vec::new).push(origin);
+            map
+        });
     for table in &order {
         let Some(rows) = snapshot.tables.get(table.name) else {
             continue;
@@ -661,7 +841,14 @@ fn import(
                 "channel_contact_sync" => write_sync_marks(conn, org_id, row, &columns)?,
                 "org_contacts" => {
                     contacts_imported = true;
-                    write_org_contact(conn, org_id, row, &columns, &mut org_contact_ids)?
+                    write_org_contact(
+                        conn,
+                        org_id,
+                        row,
+                        &columns,
+                        &mut org_contact_ids,
+                        &source_origins,
+                    )?
                 }
                 "org_contact_origins" => {
                     contacts_imported = true;
@@ -890,6 +1077,8 @@ struct ChannelRowData {
     last_seen_at: i64,
     created_at: i64,
     updated_at: i64,
+    first_contact_at: Option<i64>,
+    last_contact_at: Option<i64>,
 }
 
 fn channel_row_from_object(
@@ -919,6 +1108,8 @@ fn channel_row_from_object(
         last_seen_at: int_field(table, "last_seen_at", object, true)?.unwrap_or(0),
         created_at: int_field(table, "created_at", object, true)?.unwrap_or(0),
         updated_at: int_field(table, "updated_at", object, true)?.unwrap_or(0),
+        first_contact_at: int_field(table, "first_contact_at", object, false)?,
+        last_contact_at: int_field(table, "last_contact_at", object, false)?,
     })
 }
 
@@ -945,7 +1136,30 @@ fn channel_row_data_from_query(row: &rusqlite::Row<'_>) -> rusqlite::Result<Chan
         last_seen_at: row.get(18)?,
         created_at: row.get(19)?,
         updated_at: row.get(20)?,
+        first_contact_at: row.get(21)?,
+        last_contact_at: row.get(22)?,
     })
+}
+
+fn merge_import_contact_dates(
+    destination_first: Option<i64>,
+    destination_last: Option<i64>,
+    source_first: Option<i64>,
+    source_last: Option<i64>,
+) -> (Option<i64>, Option<i64>) {
+    let first = match (destination_first, source_first) {
+        (Some(left), Some(right)) => Some(left.min(right)),
+        (Some(left), None) => Some(left),
+        (None, Some(right)) => Some(right),
+        (None, None) => None,
+    };
+    let last = match (destination_last, source_last) {
+        (Some(left), Some(right)) => Some(left.max(right)),
+        (Some(left), None) => Some(left),
+        (None, Some(right)) => Some(right),
+        (None, None) => None,
+    };
+    (first, last)
 }
 
 fn write_channel_contact(
@@ -967,13 +1181,25 @@ fn write_channel_contact(
             "SELECT id, external_key, line_phone, line_phone_at, phone, alias,
                     address_book_name, address_book_name_at, business_name, business_name_at,
                     profile_name, profile_name_at, display_name, letter, sort_key, details_json,
-                    details_at, first_seen_at, last_seen_at, created_at, updated_at
+                    details_at, first_seen_at, last_seen_at, created_at, updated_at,
+                    first_contact_at, last_contact_at
                FROM channel_contacts
-              WHERE org_id = ?1 AND integration_id = ?2 AND external_key = ?3",
+              WHERE org_id = ?1 AND integration_id = ?2
+                AND (external_key = ?3 OR external_key = ?4 OR alias = ?3 OR alias = ?4
+                     OR id = ?5)
+              ORDER BY CASE WHEN id = ?5 THEN 0 WHEN external_key = ?3 THEN 1
+                            WHEN alias = ?3 THEN 2 ELSE 3 END
+              LIMIT 1",
         )?;
         statement
             .query_row(
-                rusqlite::params![org, integration, source.external_key],
+                rusqlite::params![
+                    org,
+                    integration,
+                    source.external_key,
+                    source.alias,
+                    source.id
+                ],
                 channel_row_data_from_query,
             )
             .optional()
@@ -990,9 +1216,10 @@ fn write_channel_contact(
                 (id, org_id, integration_id, external_key, line_phone, line_phone_at, phone,
                  alias, address_book_name, address_book_name_at, business_name,
                  business_name_at, profile_name, profile_name_at, display_name, letter, sort_key,
-                 details_json, details_at, first_seen_at, last_seen_at, created_at, updated_at)
+                 details_json, details_at, first_seen_at, last_seen_at, created_at, updated_at,
+                 first_contact_at, last_contact_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                     ?17, ?18, ?19, ?20, ?21, ?22, ?23)",
+                     ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
             rusqlite::params![
                 source.id,
                 org,
@@ -1017,6 +1244,8 @@ fn write_channel_contact(
                 source.last_seen_at,
                 source.created_at,
                 source.updated_at,
+                source.first_contact_at,
+                source.last_contact_at,
             ],
         )
         .map_err(|error| StoreError::from_write("channel_contacts", error))?;
@@ -1065,14 +1294,30 @@ fn write_channel_contact(
     } else {
         (destination.details_json.clone(), destination.details_at)
     };
-    let phone = source.phone.clone().or_else(|| destination.phone.clone());
-    let alias = source.alias.clone().or_else(|| destination.alias.clone());
+    let phone = destination.phone.clone().or_else(|| source.phone.clone());
+    let external_key = match &phone {
+        Some(value) => value.clone(),
+        None if !destination.external_key.is_empty() => destination.external_key.clone(),
+        None => source.external_key.clone(),
+    };
+    let mut alias = destination.alias.clone().or_else(|| source.alias.clone());
+    for candidate in [
+        destination.external_key.as_str(),
+        source.external_key.as_str(),
+    ] {
+        if candidate != external_key && Some(candidate) != phone.as_deref() && alias.is_none() {
+            alias = Some(candidate.to_owned());
+        }
+    }
+    if alias.as_deref() == Some(external_key.as_str()) || alias == phone {
+        alias = None;
+    }
     let display_name = channel_display_name(
         address_book_name.as_deref(),
         business_name.as_deref(),
         profile_name.as_deref(),
         phone.as_deref(),
-        &destination.external_key,
+        &external_key,
     );
     let sort_key = sort_key_for(&display_name);
     let letter = letter_for(&sort_key);
@@ -1080,19 +1325,35 @@ fn write_channel_contact(
     let last_seen_at = source.last_seen_at.max(destination.last_seen_at);
     let created_at = source.created_at.min(destination.created_at);
     let updated_at = source.updated_at.max(destination.updated_at);
+    let (first_contact_at, last_contact_at) = merge_import_contact_dates(
+        destination.first_contact_at,
+        destination.last_contact_at,
+        source.first_contact_at,
+        source.last_contact_at,
+    );
+    if destination.external_key != external_key {
+        conn.execute(
+            "UPDATE org_contact_origins SET external_key = ?4
+              WHERE org_id = ?1 AND integration_id = ?2 AND external_key = ?3",
+            rusqlite::params![org, integration, destination.external_key, external_key],
+        )
+        .map_err(|error| StoreError::from_write("org_contact_origins", error))?;
+    }
     conn.execute(
         "UPDATE channel_contacts
-            SET line_phone = ?4, line_phone_at = ?5, phone = ?6, alias = ?7,
-                address_book_name = ?8, address_book_name_at = ?9, business_name = ?10,
-                business_name_at = ?11, profile_name = ?12, profile_name_at = ?13,
-                display_name = ?14, letter = ?15, sort_key = ?16, details_json = ?17,
-                details_at = ?18, first_seen_at = ?19, last_seen_at = ?20,
-                created_at = ?21, updated_at = ?22
+            SET external_key = ?4, line_phone = ?5, line_phone_at = ?6, phone = ?7, alias = ?8,
+                address_book_name = ?9, address_book_name_at = ?10, business_name = ?11,
+                business_name_at = ?12, profile_name = ?13, profile_name_at = ?14,
+                display_name = ?15, letter = ?16, sort_key = ?17, details_json = ?18,
+                details_at = ?19, first_seen_at = ?20, last_seen_at = ?21,
+                created_at = ?22, updated_at = ?23,
+                first_contact_at = ?24, last_contact_at = ?25
           WHERE org_id = ?1 AND integration_id = ?2 AND id = ?3",
         rusqlite::params![
             org,
             integration,
             destination.id,
+            external_key,
             line_phone,
             line_phone_at,
             phone,
@@ -1112,6 +1373,8 @@ fn write_channel_contact(
             last_seen_at,
             created_at,
             updated_at,
+            first_contact_at,
+            last_contact_at,
         ],
     )
     .map_err(|error| StoreError::from_write("channel_contacts", error))?;
@@ -1124,6 +1387,7 @@ fn write_org_contact(
     row: &Value,
     columns: &BTreeSet<String>,
     id_map: &mut BTreeMap<String, String>,
+    source_origins: &BTreeMap<String, Vec<(String, String)>>,
 ) -> TransitionOutcome<bool> {
     let object = row_object_checked("org_contacts", row, columns)?;
     let source_id = text_field("org_contacts", "id", &object, true)?
@@ -1140,6 +1404,7 @@ fn write_org_contact(
     let org = org_id.to_string();
     type ExistingOrgContact = (
         String,
+        String,
         Option<String>,
         String,
         String,
@@ -1149,13 +1414,12 @@ fn write_org_contact(
         i64,
         i64,
     );
-    let existing: Option<ExistingOrgContact> = conn
-        .query_row(
-            "SELECT id, phone, name, letter, sort_key, first_contact_at, last_contact_at,
-                    created_at, updated_at
-               FROM org_contacts WHERE org_id = ?1 AND identity = ?2",
-            rusqlite::params![org, identity],
-            |row| {
+    let find_by = |query: &str,
+                   parameters: &[&dyn rusqlite::ToSql]|
+     -> TransitionOutcome<Option<ExistingOrgContact>> {
+        let mut statement = conn.prepare(query)?;
+        statement
+            .query_row(parameters, |row| {
                 Ok((
                     row.get(0)?,
                     row.get(1)?,
@@ -1166,15 +1430,111 @@ fn write_org_contact(
                     row.get(6)?,
                     row.get(7)?,
                     row.get(8)?,
+                    row.get(9)?,
                 ))
-            },
-        )
-        .optional()
-        .map_err(StoreError::from)?;
-    if let Some((destination_id, phone, name, letter, sort_key, first, last, created, updated)) =
-        existing
+            })
+            .optional()
+            .map_err(StoreError::from)
+    };
+    let mut existing = match find_by(
+        "SELECT id, identity, phone, name, letter, sort_key, first_contact_at,
+                last_contact_at, created_at, updated_at
+           FROM org_contacts WHERE org_id = ?1 AND identity = ?2",
+        &[&org, &identity],
+    )? {
+        Some(found) => Some(found),
+        None => find_by(
+            "SELECT id, identity, phone, name, letter, sort_key, first_contact_at,
+                    last_contact_at, created_at, updated_at
+               FROM org_contacts WHERE org_id = ?1 AND id = ?2",
+            &[&org, &source_id],
+        )?,
+    };
+    if existing.is_none() {
+        for (integration, source_key) in source_origins.get(&source_id).into_iter().flatten() {
+            let canonical: Option<String> = conn
+                .query_row(
+                    "SELECT external_key FROM channel_contacts
+                      WHERE org_id = ?1 AND integration_id = ?2
+                        AND (external_key = ?3 OR alias = ?3)
+                      ORDER BY CASE WHEN external_key = ?3 THEN 0 ELSE 1 END
+                      LIMIT 1",
+                    rusqlite::params![org, integration, source_key],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(StoreError::from)?;
+            let mut candidates = Vec::new();
+            if let Some(canonical) = canonical {
+                candidates.push(canonical);
+            }
+            if !candidates.contains(source_key) {
+                candidates.push(source_key.clone());
+            }
+            for key in candidates {
+                let destination: Option<String> = conn
+                    .query_row(
+                        "SELECT org_contact_id FROM org_contact_origins
+                          WHERE org_id = ?1 AND integration_id = ?2 AND external_key = ?3
+                          LIMIT 1",
+                        rusqlite::params![org, integration, key],
+                        |row| row.get(0),
+                    )
+                    .optional()
+                    .map_err(StoreError::from)?;
+                if let Some(destination) = destination {
+                    existing = find_by(
+                        "SELECT id, identity, phone, name, letter, sort_key,
+                                first_contact_at, last_contact_at, created_at, updated_at
+                           FROM org_contacts WHERE org_id = ?1 AND id = ?2",
+                        &[&org, &destination],
+                    )?;
+                    if existing.is_some() {
+                        break;
+                    }
+                }
+            }
+            if existing.is_some() {
+                break;
+            }
+        }
+    }
+    if let Some((
+        destination_id,
+        destination_identity,
+        phone,
+        name,
+        letter,
+        sort_key,
+        first,
+        last,
+        created,
+        updated,
+    )) = existing
     {
         id_map.insert(source_id, destination_id.clone());
+        let mut merged_identity = if destination_identity.starts_with("phone:") {
+            destination_identity.clone()
+        } else if identity.starts_with("phone:") {
+            identity
+        } else {
+            destination_identity.clone()
+        };
+        if merged_identity != destination_identity {
+            let conflict: Option<String> = conn
+                .query_row(
+                    "SELECT id FROM org_contacts
+                      WHERE org_id = ?1 AND identity = ?2 AND id <> ?3
+                      LIMIT 1",
+                    rusqlite::params![org, merged_identity, destination_id],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(StoreError::from)?;
+            if conflict.is_some() {
+                merged_identity = destination_identity;
+            }
+        }
         let (merged_name, merged_letter, merged_sort) = if source_updated >= updated {
             let sort = sort_key_for(&source_name);
             let letter = letter_for(&sort);
@@ -1184,14 +1544,15 @@ fn write_org_contact(
         };
         conn.execute(
             "UPDATE org_contacts
-                SET phone = ?3, name = ?4, letter = ?5, sort_key = ?6,
-                    first_contact_at = ?7, last_contact_at = ?8, created_at = ?9,
-                    updated_at = ?10
+                SET identity = ?3, phone = ?4, name = ?5, letter = ?6, sort_key = ?7,
+                    first_contact_at = ?8, last_contact_at = ?9, created_at = ?10,
+                    updated_at = ?11
               WHERE org_id = ?1 AND id = ?2",
             rusqlite::params![
                 org,
                 destination_id,
-                source_phone.or(phone),
+                merged_identity,
+                destination_phone(phone, source_phone),
                 merged_name,
                 merged_letter,
                 merged_sort,
@@ -1230,6 +1591,85 @@ fn write_org_contact(
     Ok(false)
 }
 
+fn destination_phone(destination: Option<String>, source: Option<String>) -> Option<String> {
+    destination.or(source)
+}
+
+fn resolve_origin_external_key(
+    conn: &Connection,
+    org: &str,
+    integration: &str,
+    source_key: &str,
+) -> TransitionOutcome<String> {
+    let found: Option<String> = conn
+        .query_row(
+            "SELECT external_key FROM channel_contacts
+              WHERE org_id = ?1 AND integration_id = ?2
+                AND (external_key = ?3 OR alias = ?3)
+              ORDER BY CASE WHEN external_key = ?3 THEN 0 ELSE 1 END
+              LIMIT 1",
+            rusqlite::params![org, integration, source_key],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    Ok(found.unwrap_or_else(|| source_key.to_owned()))
+}
+
+type OriginImportRow = (String, i64, i64, String, String);
+
+fn find_origin_row(
+    conn: &Connection,
+    org: &str,
+    contact_id: &str,
+    integration: Option<&str>,
+    external_key: &str,
+    source_key: &str,
+    source_id: &str,
+) -> TransitionOutcome<Option<OriginImportRow>> {
+    let query = |sql: &str, parameters: &[&dyn rusqlite::ToSql]| {
+        let mut statement = conn.prepare(sql)?;
+        statement
+            .query_row(parameters, |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            })
+            .optional()
+            .map_err(StoreError::from)
+    };
+    if let Some(integration) = integration {
+        if let Some(found) = query(
+            "SELECT id, first_contact_at, last_contact_at, label, kind
+               FROM org_contact_origins
+              WHERE org_id = ?1 AND org_contact_id = ?2 AND integration_id = ?3
+                AND external_key = ?4",
+            &[&org, &contact_id, &integration, &external_key],
+        )? {
+            return Ok(Some(found));
+        }
+        if let Some(found) = query(
+            "SELECT id, first_contact_at, last_contact_at, label, kind
+               FROM org_contact_origins
+              WHERE org_id = ?1 AND org_contact_id = ?2 AND integration_id = ?3
+                AND external_key = ?4
+              LIMIT 1",
+            &[&org, &contact_id, &integration, &source_key],
+        )? {
+            return Ok(Some(found));
+        }
+    }
+    query(
+        "SELECT id, first_contact_at, last_contact_at, label, kind
+           FROM org_contact_origins WHERE org_id = ?1 AND id = ?2",
+        &[&org, &source_id],
+    )
+}
+
 fn write_org_contact_origin(
     conn: &Connection,
     org_id: OrgId,
@@ -1248,8 +1688,8 @@ fn write_org_contact_origin(
         backup_validation("the origin points to a contact that is not in the file")
     })?;
     let integration = text_field("org_contact_origins", "integration_id", &object, false)?;
-    let external_key = text_field("org_contact_origins", "external_key", &object, true)?
-        .ok_or_else(|| {
+    let source_key =
+        text_field("org_contact_origins", "external_key", &object, true)?.ok_or_else(|| {
             backup_validation("row of `org_contact_origins` without the key `external_key`")
         })?;
     let label = text_field("org_contact_origins", "label", &object, false)?.unwrap_or_default();
@@ -1260,66 +1700,31 @@ fn write_org_contact_origin(
     if let Some(integration) = integration.as_deref() {
         ensure_integration_in_org(conn, &org, integration)?;
     }
-    let existing: Option<(String, i64, i64, String, String)> =
-        if let Some(integration) = integration.as_deref() {
-            conn.query_row(
-                "SELECT id, first_contact_at, last_contact_at, label, kind
-               FROM org_contact_origins
-              WHERE org_id = ?1 AND org_contact_id = ?2 AND integration_id = ?3
-                AND external_key = ?4",
-                rusqlite::params![org, contact_id, integration, external_key],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                    ))
-                },
-            )
-            .optional()
-            .map_err(StoreError::from)?
-        } else {
-            conn.query_row(
-                "SELECT id, first_contact_at, last_contact_at, label, kind
-               FROM org_contact_origins
-              WHERE org_id = ?1 AND org_contact_id = ?2 AND integration_id IS NULL
-                AND external_key = ?3
-              LIMIT 1",
-                rusqlite::params![org, contact_id, external_key],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                    ))
-                },
-            )
-            .optional()
-            .map_err(StoreError::from)?
-        };
-    let existing = match existing {
-        Some(found) => Some(found),
-        None => conn
-            .query_row(
-                "SELECT id, first_contact_at, last_contact_at, label, kind
-                   FROM org_contact_origins WHERE org_id = ?1 AND id = ?2",
-                rusqlite::params![org, source_id],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                    ))
-                },
-            )
-            .optional()
-            .map_err(StoreError::from)?,
+    let external_key = match integration.as_deref() {
+        Some(integration) => resolve_origin_external_key(conn, &org, integration, &source_key)?,
+        None => source_key.clone(),
+    };
+    let existing = if integration.is_some() {
+        find_origin_row(
+            conn,
+            &org,
+            &contact_id,
+            integration.as_deref(),
+            &external_key,
+            &source_key,
+            &source_id,
+        )?
+    } else {
+        find_origin_row(
+            conn,
+            &org,
+            &contact_id,
+            None,
+            &external_key,
+            &source_key,
+            &source_id,
+        )?
+        .filter(|found| found.0 == source_id)
     };
     if let Some((destination_id, old_first, old_last, old_label, old_kind)) = existing {
         conn.execute(
@@ -1337,6 +1742,38 @@ fn write_org_contact_origin(
                 if kind.is_empty() { old_kind } else { kind },
                 old_first.min(first),
                 old_last.max(last),
+            ],
+        )
+        .map_err(|error| StoreError::from_write("org_contact_origins", error))?;
+        return Ok(true);
+    }
+    let existing_by_id_for_none: Option<String> = if integration.is_none() {
+        conn.query_row(
+            "SELECT id FROM org_contact_origins WHERE org_id = ?1 AND id = ?2",
+            rusqlite::params![org, source_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(StoreError::from)?
+    } else {
+        None
+    };
+    if let Some(existing_id) = existing_by_id_for_none {
+        conn.execute(
+            "UPDATE org_contact_origins
+                SET org_contact_id = ?3, integration_id = ?4, external_key = ?5,
+                    label = ?6, kind = ?7, first_contact_at = ?8, last_contact_at = ?9
+              WHERE org_id = ?1 AND id = ?2",
+            rusqlite::params![
+                org,
+                existing_id,
+                contact_id,
+                integration,
+                external_key,
+                label,
+                kind,
+                first,
+                last,
             ],
         )
         .map_err(|error| StoreError::from_write("org_contact_origins", error))?;
@@ -1406,7 +1843,10 @@ fn write_sync_marks(
         };
         conn.execute(
             "UPDATE channel_contact_sync
-                SET paused = ?3, ignore_before = ?4
+                SET paused = ?3, ignore_before = ?4,
+                    requested_at = CASE WHEN ?3 = 1 THEN NULL ELSE requested_at END,
+                    lease_until = CASE WHEN ?3 = 1 THEN NULL ELSE lease_until END,
+                    lease_owner = CASE WHEN ?3 = 1 THEN NULL ELSE lease_owner END
               WHERE org_id = ?1 AND integration_id = ?2",
             rusqlite::params![org, integration, merged_paused, merged_cut],
         )
@@ -1528,12 +1968,24 @@ fn import_updates(
     if matches!(target, ImportTarget::Origin) && !created_org {
         updates.register("orgs", &snapshot.org);
     }
+    let source_identities: BTreeMap<String, String> = snapshot
+        .tables
+        .get("org_contacts")
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            Some((
+                row.get("id").and_then(Value::as_str)?.to_owned(),
+                row.get("identity").and_then(Value::as_str)?.to_owned(),
+            ))
+        })
+        .collect();
     for table in ALWAYS_TABLES.iter().chain(CONVERSATION_TABLES.iter()) {
         let Some(rows) = snapshot.tables.get(table.name) else {
             continue;
         };
         for row in rows {
-            if row_exists_in_file(conn, snapshot, table, org_id, row)? {
+            if row_exists_in_file(conn, &source_identities, table, org_id, row)? {
                 updates.register(table.name, row);
             }
         }
@@ -1543,7 +1995,7 @@ fn import_updates(
 
 fn row_exists_in_file(
     conn: &Connection,
-    snapshot: &OrgSnapshot,
+    source_identities: &BTreeMap<String, String>,
     table: &Table,
     org_id: OrgId,
     row: &Value,
@@ -1551,7 +2003,7 @@ fn row_exists_in_file(
     match table.name {
         "channel_contacts" => channel_contact_exists(conn, org_id, row),
         "org_contacts" => org_contact_exists(conn, org_id, row),
-        "org_contact_origins" => origin_exists(conn, snapshot, org_id, row),
+        "org_contact_origins" => origin_exists(conn, source_identities, org_id, row),
         _ => {
             let object = row_object(table.name, row)?;
             let mut values = BTreeMap::new();
@@ -1580,10 +2032,14 @@ fn channel_contact_exists(
     ) else {
         return Ok(false);
     };
+    let alias = object.get("alias").and_then(Value::as_str);
+    let id = object.get("id").and_then(Value::as_str);
     let exists: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM channel_contacts
-                        WHERE org_id = ?1 AND integration_id = ?2 AND external_key = ?3)",
-        rusqlite::params![org_id.to_string(), integration, external_key],
+                        WHERE org_id = ?1 AND integration_id = ?2
+                          AND (external_key = ?3 OR external_key = ?4
+                               OR alias = ?3 OR alias = ?4 OR id = ?5))",
+        rusqlite::params![org_id.to_string(), integration, external_key, alias, id],
         |row| row.get(0),
     )?;
     Ok(exists)
@@ -1593,9 +2049,11 @@ fn org_contact_exists(conn: &Connection, org_id: OrgId, row: &Value) -> Transiti
     let Some(identity) = row.get("identity").and_then(Value::as_str) else {
         return Ok(false);
     };
+    let id = row.get("id").and_then(Value::as_str);
     let exists: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM org_contacts WHERE org_id = ?1 AND identity = ?2)",
-        rusqlite::params![org_id.to_string(), identity],
+        "SELECT EXISTS(SELECT 1 FROM org_contacts
+                        WHERE org_id = ?1 AND (identity = ?2 OR id = ?3))",
+        rusqlite::params![org_id.to_string(), identity, id],
         |row| row.get(0),
     )?;
     Ok(exists)
@@ -1603,7 +2061,7 @@ fn org_contact_exists(conn: &Connection, org_id: OrgId, row: &Value) -> Transiti
 
 fn origin_exists(
     conn: &Connection,
-    snapshot: &OrgSnapshot,
+    source_identities: &BTreeMap<String, String>,
     org_id: OrgId,
     row: &Value,
 ) -> TransitionOutcome<bool> {
@@ -1617,14 +2075,7 @@ fn origin_exists(
         return Ok(false);
     };
     let org = org_id.to_string();
-    if let Some(source) = snapshot
-        .tables
-        .get("org_contacts")
-        .into_iter()
-        .flatten()
-        .find(|candidate| candidate.get("id").and_then(Value::as_str) == Some(source_contact))
-        && let Some(identity) = source.get("identity").and_then(Value::as_str)
-    {
+    if let Some(identity) = source_identities.get(source_contact).map(String::as_str) {
         let destination: Option<String> = conn
             .query_row(
                 "SELECT id FROM org_contacts WHERE org_id = ?1 AND identity = ?2",
@@ -1637,25 +2088,27 @@ fn origin_exists(
             return Ok(false);
         };
         let integration = object.get("integration_id").and_then(Value::as_str);
-        let exists: bool = if let Some(integration) = integration {
-            conn.query_row(
+        if let Some(integration) = integration {
+            let exists: bool = conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM org_contact_origins
                                 WHERE org_id = ?1 AND org_contact_id = ?2
                                   AND integration_id = ?3 AND external_key = ?4)",
                 rusqlite::params![org, destination, integration, external_key],
                 |row| row.get(0),
-            )?
-        } else {
-            conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM org_contact_origins
-                                WHERE org_id = ?1 AND org_contact_id = ?2
-                                  AND integration_id IS NULL AND external_key = ?3)",
-                rusqlite::params![org, destination, external_key],
+            )?;
+            if exists {
+                return Ok(true);
+            }
+        }
+        if integration.is_none()
+            && let Some(source_id) = object.get("id").and_then(Value::as_str)
+        {
+            let exists: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM org_contact_origins WHERE org_id = ?1 AND id = ?2)",
+                rusqlite::params![org, source_id],
                 |row| row.get(0),
-            )?
-        };
-        if exists {
-            return Ok(true);
+            )?;
+            return Ok(exists);
         }
     }
     if let Some(source_id) = object.get("id").and_then(Value::as_str) {
@@ -1774,7 +2227,103 @@ fn natural_key_conflicts(
             ));
         }
     }
+    check_owner_contact_conflicts(conn, snapshot, org_id, &mut conflicts)?;
     Ok(conflicts)
+}
+
+fn check_owner_contact_conflicts(
+    conn: &Connection,
+    snapshot: &OrgSnapshot,
+    org_id: OrgId,
+    conflicts: &mut Vec<String>,
+) -> TransitionOutcome<()> {
+    let file_owners: BTreeMap<String, Option<String>> = snapshot
+        .tables
+        .get("integrations")
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            Some((
+                row.get("id").and_then(Value::as_str)?.to_owned(),
+                row.get("owner_actor_id")
+                    .and_then(Value::as_str)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_owned),
+            ))
+        })
+        .collect();
+    for row in snapshot
+        .tables
+        .get("org_contact_origins")
+        .into_iter()
+        .flatten()
+    {
+        let Some(integration) = row.get("integration_id").and_then(Value::as_str) else {
+            continue;
+        };
+        let owner = match file_owners.get(integration) {
+            Some(owner) => owner.clone(),
+            None => conn
+                .query_row(
+                    "SELECT owner_actor_id FROM integrations WHERE org_id = ?1 AND id = ?2",
+                    rusqlite::params![org_id.to_string(), integration],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(StoreError::from)?
+                .flatten(),
+        };
+        if owner.is_some() {
+            conflicts
+                .push("the file carries an organization origin for a personal channel".to_owned());
+            break;
+        }
+    }
+    let mut file_contacts: BTreeSet<String> = BTreeSet::new();
+    for table in ["channel_contacts", "org_contact_origins"] {
+        for row in snapshot.tables.get(table).into_iter().flatten() {
+            if let Some(integration) = row.get("integration_id").and_then(Value::as_str) {
+                file_contacts.insert(integration.to_owned());
+            }
+        }
+    }
+    let org = org_id.to_string();
+    for row in snapshot.tables.get("integrations").into_iter().flatten() {
+        let Some(id) = row.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        let file_owner = row
+            .get("owner_actor_id")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let destination_owner: Option<Option<String>> = conn
+            .query_row(
+                "SELECT owner_actor_id FROM integrations WHERE org_id = ?1 AND id = ?2",
+                rusqlite::params![org, id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(destination_owner) = destination_owner else {
+            continue;
+        };
+        if destination_owner == file_owner {
+            continue;
+        }
+        let destination_has: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM channel_contacts
+                            WHERE org_id = ?1 AND integration_id = ?2)
+                 OR EXISTS(SELECT 1 FROM org_contact_origins
+                            WHERE org_id = ?1 AND integration_id = ?2)",
+            rusqlite::params![org, id],
+            |row| row.get(0),
+        )?;
+        if destination_has || file_contacts.contains(id) {
+            conflicts.push(format!(
+                "channel `{id}` (the file changes its owner while contacts exist for it)"
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn check_natural_keys(
