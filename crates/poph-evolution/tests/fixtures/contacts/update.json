@@ -1,0 +1,10 @@
+{
+  "event": "contacts.update",
+  "instance": "fictional-instance",
+  "data": [
+    {
+      "id": "5511990000005@s.whatsapp.net",
+      "name": "Updated Fictional Contact"
+    }
+  ]
+}

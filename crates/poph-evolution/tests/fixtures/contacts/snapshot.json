@@ -1,0 +1,24 @@
+[
+  {
+    "remoteJid": "5511990000001@s.whatsapp.net",
+    "pushName": "Alice Profile",
+    "profilePicUrl": "https://example.invalid/alice.jpg"
+  },
+  {
+    "remoteJid": "5511990000006@s.whatsapp.net",
+    "pushName": "",
+    "profilePicUrl": "https://example.invalid/unnamed.jpg"
+  },
+  {
+    "remoteJid": "100000000000102@lid",
+    "pushName": "Bob Lid Profile"
+  },
+  {
+    "remoteJid": "900000000000001@newsletter",
+    "pushName": "Fictional Newsletter"
+  },
+  {
+    "remoteJid": "5511990000007@broadcast",
+    "pushName": "Fictional Broadcast"
+  }
+]

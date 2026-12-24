@@ -72,6 +72,65 @@ pub struct Capabilities {
     pub typing: bool,
     #[serde(default)]
     pub read_receipt: bool,
+    #[serde(default)]
+    pub contacts: bool,
+    #[serde(default)]
+    pub start_conversation: bool,
+}
+
+pub const CONTACT_NAME_MAX_CHARS: usize = 200;
+pub const CONTACT_ABOUT_MAX_CHARS: usize = 700;
+pub const CONTACT_DESCRIPTION_MAX_CHARS: usize = 1000;
+pub const CONTACT_MAX_WEBSITES: usize = 3;
+pub const CONTACT_DETAILS_MAX_BYTES: usize = 8 * 1024;
+
+pub fn clean_contact_text(text: &str, max_chars: usize) -> Option<String> {
+    let cleaned: String = text
+        .chars()
+        .filter(|character| !character.is_control())
+        .collect();
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(trimmed.chars().take(max_chars).collect())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AddressBookName {
+    Keep,
+    Clear,
+    Set(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ObservationSource {
+    AddressBookEvent,
+    Snapshot,
+    Message,
+    Profile,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ContactObservation {
+    pub external_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alias: Option<String>,
+    pub address_book_name: AddressBookName,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub business_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<serde_json::Value>,
+    pub source: ObservationSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_phone: Option<String>,
+    pub observed_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

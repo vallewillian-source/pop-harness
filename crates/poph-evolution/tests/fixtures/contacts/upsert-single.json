@@ -1,0 +1,9 @@
+{
+  "event": "contacts.upsert",
+  "instance": "fictional-instance",
+  "data": {
+    "id": "5511990000004@s.whatsapp.net",
+    "name": "Single Fictional Contact",
+    "notify": "Single Profile"
+  }
+}

@@ -28,6 +28,12 @@ pub const ATTACHMENT_CAP: u64 = MEDIA_DEFAULT_MAX_FILE_BYTES;
 
 pub const DEFAULT_BODY_CAP: u64 = 1024 * 1024;
 
+pub const CONTACT_LIST_CAP: u64 = 32 * 1024 * 1024;
+
+const CONTACT_LIST_TIMEOUT: Duration = Duration::from_secs(60);
+const NUMBER_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
+const PROFILE_TIMEOUT: Duration = Duration::from_secs(15);
+
 pub const MEDIA_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
 pub const MEDIA_DOWNLOAD_BUDGET: Duration = Duration::from_secs(960);
 
@@ -65,6 +71,10 @@ pub(crate) enum Operation {
     DownloadAttachment,
     FindContactPicture,
     ProfilePictureUrl,
+    FindContacts,
+    CheckWhatsAppNumber,
+    FetchProfileStatus,
+    FetchBusinessProfile,
 }
 
 impl Operation {
@@ -90,6 +100,10 @@ impl Operation {
             Operation::DownloadAttachment => &metrics.download_attachment,
             Operation::FindContactPicture => &metrics.find_contact_picture,
             Operation::ProfilePictureUrl => &metrics.profile_picture_url,
+            Operation::FindContacts => &metrics.find_contacts,
+            Operation::CheckWhatsAppNumber => &metrics.check_whatsapp_number,
+            Operation::FetchProfileStatus => &metrics.fetch_profile_status,
+            Operation::FetchBusinessProfile => &metrics.fetch_business_profile,
         }
     }
 }
@@ -780,6 +794,103 @@ impl EvolutionClient {
         .map_err(|_| EvolutionError::Network("the picture lookup timed out".to_owned()))?
         .map_err(picture_failure)?;
         Ok(profile_picture_url_in(&response))
+    }
+
+    pub async fn find_contacts(
+        &self,
+        line_phone: Option<&str>,
+        observed_at: i64,
+    ) -> Result<Vec<poph_types::ContactObservation>, EvolutionError> {
+        self.find_contacts_with_cap(line_phone, observed_at, CONTACT_LIST_CAP)
+            .await
+    }
+
+    pub async fn find_contacts_with_cap(
+        &self,
+        line_phone: Option<&str>,
+        observed_at: i64,
+        cap: u64,
+    ) -> Result<Vec<poph_types::ContactObservation>, EvolutionError> {
+        let path = format!("/chat/findContacts/{}", self.0.config.instance);
+        let body = self
+            .request_with_timeout(
+                reqwest::Method::POST,
+                &path,
+                Some(json!({"where": {}})),
+                RetryPolicy::Allowed,
+                cap,
+                Operation::FindContacts,
+                Some(CONTACT_LIST_TIMEOUT),
+            )
+            .await?;
+        Ok(crate::contacts::parse_contacts_snapshot(
+            &body,
+            line_phone,
+            observed_at,
+        ))
+    }
+
+    pub async fn check_whatsapp_number(
+        &self,
+        number: &str,
+    ) -> Result<crate::contacts::NumberStatus, EvolutionError> {
+        let digits: String = number.chars().filter(char::is_ascii_digit).collect();
+        if digits.is_empty() {
+            return Err(EvolutionError::InvalidConfiguration(
+                "number check without digits".to_owned(),
+            ));
+        }
+        let path = format!("/chat/checkNumberStatus/{}", self.0.config.instance);
+        let body = self
+            .request_with_timeout(
+                reqwest::Method::POST,
+                &path,
+                Some(json!({"numbers": [digits]})),
+                RetryPolicy::Never,
+                DEFAULT_BODY_CAP,
+                Operation::CheckWhatsAppNumber,
+                Some(NUMBER_CHECK_TIMEOUT),
+            )
+            .await?;
+        Ok(crate::contacts::parse_number_status(&body))
+    }
+
+    pub async fn fetch_contact_profile(
+        &self,
+        number: &str,
+    ) -> Result<crate::contacts::ProfileData, EvolutionError> {
+        let number = number.trim();
+        if number.is_empty() {
+            return Err(EvolutionError::InvalidConfiguration(
+                "profile fetch without a number".to_owned(),
+            ));
+        }
+        let status_path = format!("/chat/fetchProfileStatus/{}", self.0.config.instance);
+        let status = self
+            .request_with_timeout(
+                reqwest::Method::POST,
+                &status_path,
+                Some(json!({"number": number})),
+                RetryPolicy::Never,
+                DEFAULT_BODY_CAP,
+                Operation::FetchProfileStatus,
+                Some(PROFILE_TIMEOUT),
+            )
+            .await?;
+        let business_path = format!("/chat/fetchBusinessProfile/{}", self.0.config.instance);
+        let business = self
+            .request_with_timeout(
+                reqwest::Method::POST,
+                &business_path,
+                Some(json!({"number": number})),
+                RetryPolicy::Never,
+                DEFAULT_BODY_CAP,
+                Operation::FetchBusinessProfile,
+                Some(PROFILE_TIMEOUT),
+            )
+            .await
+            .unwrap_or_else(|_| json!({}));
+        Ok(crate::contacts::ProfileData { status, business })
     }
 
     pub async fn send_attachment(

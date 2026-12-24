@@ -1,0 +1,16 @@
+{
+  "wid": "5511990000001@s.whatsapp.net",
+  "businessName": "Example Shop",
+  "email": "hello@example.com",
+  "websites": [
+    "https://example.com",
+    "https://blog.example.com",
+    "https://shop.example.com",
+    "https://extra.example.com"
+  ],
+  "description": "A fictional shop",
+  "category": "Retail",
+  "address": "1 Fictional Street",
+  "profilePicUrl": "https://example.invalid/business.jpg",
+  "unknownField": "drop me"
+}

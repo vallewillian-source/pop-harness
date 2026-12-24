@@ -1,0 +1,37 @@
+{
+  "event": "contacts.upsert",
+  "instance": "fictional-instance",
+  "data": [
+    {
+      "id": "5511990000001@s.whatsapp.net",
+      "lid": "100000000000101@lid",
+      "name": "Alice Example",
+      "notify": "Alice Profile"
+    },
+    {
+      "id": "100000000000102@lid",
+      "name": "Bob Example"
+    },
+    {
+      "id": "5511990000002@s.whatsapp.net",
+      "name": "5511990000002"
+    },
+    {
+      "id": "5511990000003@s.whatsapp.net",
+      "lid": "100000000000103@lid"
+    },
+    {
+      "id": "120363000000000001@g.us",
+      "name": "Fictional Group"
+    },
+    {
+      "id": "status@broadcast",
+      "name": "Fictional Status"
+    },
+    "malformed-item",
+    {
+      "id": "5511990000099@s.whatsapp.net",
+      "name": "Own Fictional Number"
+    }
+  ]
+}
