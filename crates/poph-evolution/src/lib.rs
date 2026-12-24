@@ -1,5 +1,6 @@
 pub mod avatar;
 pub mod client;
+pub mod contacts;
 pub mod error;
 pub mod integration;
 pub mod socket;
@@ -11,9 +12,13 @@ pub use avatar::{
     ValidatedImage, download, oe_expired, validate,
 };
 pub use client::{
-    ATTACHMENT_CAP, ConfigEvolution, DEFAULT_BODY_CAP, DownloadedAttachment, EvolutionClient,
-    MESSAGE_PAGE_SIZE, MessagePage, Pairing, REACTION_PAGE_SIZE, ReactionKey, ReactionPage,
-    ReactionSent,
+    ATTACHMENT_CAP, CONTACT_LIST_CAP, ConfigEvolution, DEFAULT_BODY_CAP, DownloadedAttachment,
+    EvolutionClient, MESSAGE_PAGE_SIZE, MessagePage, Pairing, REACTION_PAGE_SIZE, ReactionKey,
+    ReactionPage, ReactionSent,
+};
+pub use contacts::{
+    CONTACTS_UPDATE_EVENT, CONTACTS_UPSERT_EVENT, NumberStatus, ProfileData, build_details,
+    parse_contacts_event, parse_contacts_snapshot, parse_number_status, profile_observation,
 };
 pub use error::{EvolutionError, TransferError};
 pub use integration::{AttachmentSource, ChannelConfig, DiskBlobs, WhatsAppEvolution};

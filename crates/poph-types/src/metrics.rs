@@ -632,6 +632,10 @@ pub struct EvolutionOperationMetrics {
     pub download_attachment: Counter,
     pub find_contact_picture: Counter,
     pub profile_picture_url: Counter,
+    pub find_contacts: Counter,
+    pub check_whatsapp_number: Counter,
+    pub fetch_profile_status: Counter,
+    pub fetch_business_profile: Counter,
 }
 
 impl AvatarMetrics {
@@ -773,6 +777,22 @@ impl EvolutionOperationMetrics {
             profile_picture_url: registration.counter(
                 "poph_calls_evolution_profile_picture_url_total",
                 "Evolution calls for fetchProfilePictureUrl.",
+            )?,
+            find_contacts: registration.counter(
+                "poph_calls_evolution_find_contacts_total",
+                "Evolution calls for findContacts.",
+            )?,
+            check_whatsapp_number: registration.counter(
+                "poph_calls_evolution_check_whatsapp_number_total",
+                "Evolution calls for checkNumberStatus.",
+            )?,
+            fetch_profile_status: registration.counter(
+                "poph_calls_evolution_fetch_profile_status_total",
+                "Evolution calls for fetchProfileStatus.",
+            )?,
+            fetch_business_profile: registration.counter(
+                "poph_calls_evolution_fetch_business_profile_total",
+                "Evolution calls for fetchBusinessProfile.",
             )?,
         })
     }

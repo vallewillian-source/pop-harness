@@ -22,11 +22,22 @@ that POP Atende uses (`core/integrations/evolution_api.py`, `core/integrations/e
 | Download received media | `POST /chat/getBase64FromMediaMessage/{instance}` | **no** |
 | Find contact picture | `POST /chat/findContacts/{instance}` | **no** |
 | Fetch current picture URL | `POST /chat/fetchProfilePictureUrl/{instance}` | **no** |
+| List contacts (full snapshot) | `POST /chat/findContacts/{instance}` with `{"where": {}}`, response capped at 32 MiB | yes, once |
+| Check a number on WhatsApp | `POST /chat/checkNumberStatus/{instance}` | **no** |
+| Fetch profile status (about) | `POST /chat/fetchProfileStatus/{instance}` | **no** |
+| Fetch business profile | `POST /chat/fetchBusinessProfile/{instance}` | **no** |
 
 Authentication: the key goes only in the `apikey` header. It never appears in an error, `Debug` output or log.
 
 Implemented in the crate: `EvolutionClient` (the operations above) and `WhatsAppEvolution` (the integration in the
 `Integration` contract, with sending text, files, presence and health).
+
+**Contacts.** `poph_evolution::contacts` turns Evolution data into the generic `ContactObservation` batch
+(`poph_types`): a `contacts.upsert` list becomes address-book observations (a name equal to the contact's own
+number becomes `Clear`; a single object and `contacts.update` are ignored), the `findContacts` snapshot becomes
+`profile_name` observations, and the on-demand profile fetch becomes a `version: 1` `details` object with only
+known keys. Groups, broadcast, newsletter, status and the line's own number are filtered out. The functions are
+not wired into the server yet: the contact synchronizer consumes them.
 
 **Presence.** "Typing" and "paused" are the channel's own words: `true` goes out as `composing`, `false` as `paused`
 (`POST /chat/sendPresence/{instance}`). Evolution returns no ID for presence, so the call returns `None`. A presence

@@ -460,6 +460,8 @@ fn manifest(attachment_cap: u64) -> Manifest {
             file_out: true,
             typing: true,
             read_receipt: false,
+            contacts: true,
+            start_conversation: true,
         },
         limits: ChannelLimits {
             max_attachment_bytes: attachment_cap,
