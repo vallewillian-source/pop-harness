@@ -12,6 +12,7 @@ import {
     setDepartmentMembers,
     type JsonRecord,
 } from "../harness/seed";
+import { tPt } from "../fixtures/i18n";
 import { InboxPage } from "../pages/inbox";
 import { WhatsappConversationPage } from "../pages/inbox-whatsapp";
 
@@ -697,12 +698,15 @@ test("[MED-04] audio of exactly 2:00 is transcribed and 2:01 is not, in dark the
     await expect(
         operatorPage.getByText(new RegExp(`Transcribed audio \\(${exactWav.length} bytes\\)`)).first(),
     ).toBeVisible({ timeout: 30_000 });
-    await expect(operatorPage.getByText(/Áudio com mais de 2 minutos: sem transcrição/).first()).toBeVisible({
+    await expect(operatorPage.getByText(tPt("conversation.media.transcription.tooLong"), { exact: false }).first()).toBeVisible({
         timeout: 30_000,
     });
-    await expect(operatorPage.getByRole("button", { name: "Tocar" }).first()).toBeVisible({
-        timeout: 30_000,
-    });
+    await expect(
+        operatorPage.getByRole("button", { name: tPt("conversation.media.player.play") }).first(),
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(
+        operatorPage.getByText(tPt("conversation.media.transcription.label"), { exact: false }).first(),
+    ).toBeVisible({ timeout: 30_000 });
 });
 
 test("[MED-05] redelivery never duplicates a message, an attachment or device media @media", async ({

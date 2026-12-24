@@ -433,7 +433,7 @@ Agents, instructions, flows, knowledge links, avatar and files
 - Effect: `write`
 - Annotations: read-only `false`, destructive `false`, idempotent `false`, open-world `false`
 - Operations: `POST /admin/v1/orgs/{org_id}/agents/{agent_id}/files`
-- Description: Uploads a file to one agent library. Pass the content base64-encoded in `file` with `filename` (also the query `filename`), `content_type` and optional `name` and `description` query values. The real type is detected from the content and the 16 MB per-file limit of the REST route applies (the library intake limit, separate from the 100 MiB conversation-media limit in `[media] max_file_bytes`; the MCP upload itself is also capped by `mcp.max_upload_bytes`, never above that media limit). Side effect: stores the blob and the library record the agent may send to customers.
+- Description: Uploads a file to one agent library. Pass the content base64-encoded in `file` with `filename` (also the query `filename`), `content_type` and optional `name` and `description` query values. The real type is detected from the content and the 16 MB per-file limit of the REST route applies (the library intake limit, separate from the 100 MiB conversation-media limit in [media] max_file_bytes; the MCP upload itself is also capped by mcp.max_upload_bytes, never above that media limit). Side effect: stores the blob and the library record the agent may send to customers.
 
 #### `agent_files_list`
 

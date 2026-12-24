@@ -1046,6 +1046,7 @@ name	open_cases	published json field: open_cases
 name	open_conversations	published json field: open_conversations
 name	openapi	published cli command: openapi
 name	opened_at	published column: opened_at
+name	OPENROUTER_API_KEY	published environment variable: OPENROUTER_API_KEY
 name	operation	published route: operation
 name	operation_healthz	published operation id: operation_healthz
 name	operation_id	published column: operation_id
