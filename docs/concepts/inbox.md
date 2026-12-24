@@ -351,6 +351,18 @@ whose id is unchanged does not write `read.updated`. The route is allowed for a 
 marker) and does not write an audit row. An empty conversation with no stored marker records a null
 marker with the current time.
 
+Closing a conversation marks every message of it as read, on every close path (manual, by-agent and
+automatic by inactivity), in the same write that closes it: the stored marker of each actor who has
+one moves to the newest message, and actors known to the organization without a marker on that
+conversation (actor profiles, department memberships, participants, readers in the organization, the
+assignee, the channel owner, message authors and the actor who closed it manually) receive one at the
+newest message. A closed conversation also reports zero unread to any actor, so a conversation closed
+before this rule shows no unread while it stays closed. A message received after the close reopens the
+conversation and is unread as usual; the messages from before the close stay read for the actors above.
+The one residue is an actor with no footprint at all in the harness at close time: while the
+conversation stays closed they still see zero unread, but if it reopens before they ever mark anything
+read, the pre-close messages count again alongside the new one.
+
 The server computes unread per actor: a message counts when it has no `author_id` or its `author_id`
 is not the actor, and it comes after the marker. With a message id, the comparison is by id; ids are
 UUID v7, so it is chronological. A legacy marker with a null message id counts as read up to its
@@ -795,7 +807,7 @@ defaults, ranges, excluded channels and environment overrides are in
   after the HTTP server drains; because each close is atomic in the single writer, an abort between closes
   leaves no partial state.
 - **Effects.** The close goes through the same shared path as the manual close: status `closed`, version
-  incremented, the Case closed with `closed_by = 'system'` (active flow executions abandoned), a
+  incremented, every message marked read for every actor (§5), the Case closed with `closed_by = 'system'` (active flow executions abandoned), a
   `system`/`auto_close` audit row and one `conversation.updated` event, so the list, the counters (`counts.mine`
   already excludes `closed`) and an open conversation in the Console reflect it at once. **No message is sent
   to the customer**: automatic close creates no outbox item, no message and no push. `closed` is not terminal:
