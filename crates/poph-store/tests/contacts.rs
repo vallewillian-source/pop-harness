@@ -1677,3 +1677,257 @@ fn snapshot_does_not_change_last_contact_or_most_recent_origin() {
     assert_eq!(item.last_contact_at, T0 + 1);
     assert_eq!(item.origins[0].integration_id, Some(second));
 }
+
+#[test]
+fn owner_import_with_clean_channel_can_proceed() {
+    let scenario = Scenario::new("review-clean-owner");
+    let org = scenario.org("clean-owner");
+    let integration = scenario.company_channel(org, scenario.agent(org, "agent", None), "line");
+    let store = scenario.store();
+    let company = store.org_snapshot(org, false).expect("company snapshot");
+    change_owner(&scenario, org, integration, "user:owner");
+    {
+        let conn = db(&scenario);
+        conn.execute(
+            "DELETE FROM channel_contact_sync WHERE org_id = ?1 AND integration_id = ?2",
+            rusqlite::params![org.to_string(), integration.to_string()],
+        )
+        .expect("clears sync state");
+    }
+    store
+        .import_snapshot(company, ImportTarget::Origin)
+        .expect("clean owner change is allowed");
+    assert!(
+        store
+            .get_org_integration(org, integration)
+            .expect("integration")
+            .owner_actor_id
+            .is_none()
+    );
+}
+
+#[test]
+fn owner_import_with_inflight_personal_reservation_is_refused() {
+    let scenario = Scenario::new("review-owner-inflight");
+    let org = scenario.org("owner-inflight");
+    let integration = scenario.company_channel(org, scenario.agent(org, "agent", None), "line");
+    let store = scenario.store();
+    let company = store.org_snapshot(org, false).expect("company snapshot");
+    change_owner(&scenario, org, integration, "user:owner");
+    let contacts = store.contacts();
+    contacts
+        .request_sync(org, integration, T0)
+        .expect("requests sync");
+    let personal = contacts
+        .reserve_sync(org, integration, T0, 1_000)
+        .expect("reserves")
+        .expect("personal reservation");
+    let error = store
+        .import_snapshot(company, ImportTarget::Origin)
+        .expect_err("owner change with active sync state must be refused");
+    let message = format!("{error:?}");
+    assert!(message.contains("owner"), "{message}");
+    assert!(
+        store
+            .get_org_integration(org, integration)
+            .expect("integration")
+            .owner_actor_id
+            .is_some()
+    );
+    let mut row = observation("10001", Some("10001"), T0);
+    row.profile_name = Some("PrivateMarker".to_owned());
+    contacts
+        .apply_sync_batch(org, integration, &personal, &[row])
+        .expect("personal reservation still applies to its own channel");
+    assert_eq!(
+        list_channel(
+            store,
+            org,
+            &ContactAccess::wide("user:manager"),
+            integration
+        )
+        .total,
+        0
+    );
+    assert_eq!(
+        list_channel(store, org, &ContactAccess::wide("user:owner"), integration).items[0].name,
+        "PrivateMarker"
+    );
+    let mut file = store.org_snapshot(org, true).expect("snapshot");
+    assert_eq!(omit_personal_contacts(&mut file), 1);
+    assert!(
+        file.tables
+            .get("channel_contacts")
+            .is_none_or(|rows| rows.is_empty())
+    );
+}
+
+#[test]
+fn expired_reservation_completion_does_not_write_ok_state() {
+    let scenario = Scenario::new("review-expired");
+    let org = scenario.org("expired");
+    let integration = scenario.company_channel(org, scenario.agent(org, "agent", None), "line");
+    let contacts = scenario.store().contacts();
+    let reservation = contacts
+        .reserve_sync(org, integration, T0, 10)
+        .expect("reserves")
+        .expect("reservation");
+    contacts
+        .finish_sync(
+            org,
+            integration,
+            &reservation,
+            poph_store::SyncCompletion {
+                ok: true,
+                total: 42,
+                ..Default::default()
+            },
+            T0 + 11,
+        )
+        .expect("stale finish is ignored");
+    assert_eq!(
+        scalar(
+            &scenario,
+            "SELECT COUNT(*) FROM channel_contact_sync WHERE state = 'ok'",
+            &[]
+        ),
+        0
+    );
+    assert_eq!(
+        scalar(
+            &scenario,
+            "SELECT total FROM channel_contact_sync WHERE org_id = ?1 AND integration_id = ?2",
+            &[&org.to_string(), &integration.to_string()]
+        ),
+        0
+    );
+}
+
+#[test]
+fn import_reconciles_existing_lid_and_phone_contacts_before_merging() {
+    let scenario = Scenario::new("review-lid-and-phone");
+    let org = scenario.org("both");
+    let integration = scenario.company_channel(org, scenario.agent(org, "agent", None), "line");
+    let store = scenario.store();
+    let contacts = store.contacts();
+    contacts
+        .apply_observations(
+            org,
+            integration,
+            &[
+                message_observation("10002@lid", None, None, T0),
+                message_observation("10001", Some("10001"), None, T0 + 1),
+            ],
+        )
+        .expect("creates separate lid and phone contacts");
+    let before = store.org_snapshot(org, true).expect("before snapshot");
+    assert_eq!(before.tables["channel_contacts"].len(), 2);
+    let mut resolved = message_observation("10001", Some("10001"), None, T0 + 2);
+    resolved.alias = Some("10002@lid".to_owned());
+    contacts
+        .apply_observations(org, integration, &[resolved])
+        .expect("resolves lid");
+    let after = store.org_snapshot(org, true).expect("after snapshot");
+    assert_eq!(after.tables["channel_contacts"].len(), 1);
+
+    let destination = Scenario::new("review-lid-and-phone-dest");
+    destination
+        .store()
+        .import_snapshot(before.clone(), ImportTarget::Origin)
+        .expect("imports both contacts");
+    destination
+        .store()
+        .contacts()
+        .apply_observations(
+            org,
+            integration,
+            &[address_observation("10002@lid", None, "Newest", T0 + 3)],
+        )
+        .expect("saves newest name on lid contact");
+    for _ in 0..2 {
+        destination
+            .store()
+            .import_snapshot(after.clone(), ImportTarget::Origin)
+            .expect("imports resolved snapshot");
+        let restored = destination
+            .store()
+            .org_snapshot(org, true)
+            .expect("restored snapshot");
+        assert_eq!(restored.tables["channel_contacts"].len(), 1);
+        assert_eq!(restored.tables["org_contacts"].len(), 1);
+        assert_eq!(restored.tables["org_contact_origins"].len(), 1);
+        assert_eq!(
+            scalar(
+                &destination,
+                "SELECT COUNT(*) FROM channel_contacts WHERE external_key = '10001' AND alias = '10002@lid' AND address_book_name = 'Newest'",
+                &[]
+            ),
+            1
+        );
+        assert_eq!(
+            scalar(
+                &destination,
+                "SELECT COUNT(*) FROM org_contacts WHERE identity = 'phone:10001' AND name = 'Newest'",
+                &[]
+            ),
+            1
+        );
+        assert_eq!(
+            scalar(
+                &destination,
+                "SELECT COUNT(*) FROM org_contact_origins WHERE external_key = '10001' AND label = 'line'",
+                &[]
+            ),
+            1
+        );
+    }
+
+    let reverse = Scenario::new("review-lid-and-phone-reverse");
+    reverse
+        .store()
+        .import_snapshot(after, ImportTarget::Origin)
+        .expect("imports merged contact");
+    reverse
+        .store()
+        .contacts()
+        .apply_observations(
+            org,
+            integration,
+            &[address_observation(
+                "10001",
+                Some("10001"),
+                "Newest",
+                T0 + 3,
+            )],
+        )
+        .expect("saves newest name on phone contact");
+    for _ in 0..2 {
+        reverse
+            .store()
+            .import_snapshot(before.clone(), ImportTarget::Origin)
+            .expect("imports separate lid and phone snapshot");
+        let restored = reverse
+            .store()
+            .org_snapshot(org, true)
+            .expect("reverse snapshot");
+        assert_eq!(restored.tables["channel_contacts"].len(), 1);
+        assert_eq!(restored.tables["org_contacts"].len(), 1);
+        assert_eq!(restored.tables["org_contact_origins"].len(), 1);
+        assert_eq!(
+            scalar(
+                &reverse,
+                "SELECT COUNT(*) FROM channel_contacts WHERE external_key = '10001' AND alias = '10002@lid' AND address_book_name = 'Newest'",
+                &[]
+            ),
+            1
+        );
+        assert_eq!(
+            scalar(
+                &reverse,
+                "SELECT COUNT(*) FROM org_contacts WHERE identity = 'phone:10001' AND name = 'Newest'",
+                &[]
+            ),
+            1
+        );
+    }
+}

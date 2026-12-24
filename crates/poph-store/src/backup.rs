@@ -791,6 +791,7 @@ fn import(
     let (org_id, created_org) = import_destination(conn, snapshot, target)?;
 
     check_natural_keys(conn, snapshot, org_id, created_org)?;
+    reconcile_destination_contacts(conn, snapshot, org_id)?;
 
     if matches!(target, ImportTarget::Origin) {
         write_org(conn, &snapshot.org, org_id)?;
@@ -1160,6 +1161,606 @@ fn merge_import_contact_dates(
         (None, None) => None,
     };
     (first, last)
+}
+
+fn latest_named_value(
+    left: &Option<String>,
+    left_at: Option<i64>,
+    right: &Option<String>,
+    right_at: Option<i64>,
+) -> (Option<String>, Option<i64>) {
+    if right.is_none() {
+        return (left.clone(), left_at);
+    }
+    if left.is_none() {
+        return (right.clone(), right_at);
+    }
+    match (left_at, right_at) {
+        (Some(left_time), Some(right_time)) if right_time > left_time => (right.clone(), right_at),
+        (Some(_), None) => (left.clone(), left_at),
+        (None, Some(_)) => (right.clone(), right_at),
+        _ => (left.clone(), left_at),
+    }
+}
+
+fn merge_channel_row_into(state: &mut ChannelRowData, other: &ChannelRowData) {
+    if state.phone.is_none() {
+        state.phone = other.phone.clone();
+    }
+    if state.alias.is_none() {
+        state.alias = other.alias.clone();
+    }
+    if saved_candidate_better(
+        &other.address_book_name,
+        other.address_book_name_at,
+        &state.address_book_name,
+        state.address_book_name_at,
+    ) {
+        state.address_book_name = other.address_book_name.clone();
+        state.address_book_name_at = other.address_book_name_at;
+    }
+    let (business, business_at) = latest_named_value(
+        &state.business_name,
+        state.business_name_at,
+        &other.business_name,
+        other.business_name_at,
+    );
+    state.business_name = business;
+    state.business_name_at = business_at;
+    let (profile, profile_at) = latest_named_value(
+        &state.profile_name,
+        state.profile_name_at,
+        &other.profile_name,
+        other.profile_name_at,
+    );
+    state.profile_name = profile;
+    state.profile_name_at = profile_at;
+    let (line_phone, line_phone_at) = latest_named_value(
+        &state.line_phone,
+        state.line_phone_at,
+        &other.line_phone,
+        other.line_phone_at,
+    );
+    state.line_phone = line_phone;
+    state.line_phone_at = line_phone_at;
+    if other.details_json != "{}"
+        && (state.details_json == "{}" || imported_wins(other.details_at, state.details_at))
+    {
+        state.details_json = other.details_json.clone();
+        state.details_at = other.details_at;
+    }
+    state.first_seen_at = state.first_seen_at.min(other.first_seen_at);
+    state.last_seen_at = state.last_seen_at.max(other.last_seen_at);
+    state.created_at = state.created_at.min(other.created_at);
+    state.updated_at = state.updated_at.max(other.updated_at);
+    let (first_contact, last_contact) = merge_import_contact_dates(
+        state.first_contact_at,
+        state.last_contact_at,
+        other.first_contact_at,
+        other.last_contact_at,
+    );
+    state.first_contact_at = first_contact;
+    state.last_contact_at = last_contact;
+}
+
+fn destination_channel_candidates(
+    conn: &Connection,
+    org: &str,
+    integration: &str,
+    source: &ChannelRowData,
+) -> TransitionOutcome<Vec<ChannelRowData>> {
+    let mut statement = conn.prepare(
+        "SELECT id, external_key, line_phone, line_phone_at, phone, alias,
+                address_book_name, address_book_name_at, business_name, business_name_at,
+                profile_name, profile_name_at, display_name, letter, sort_key, details_json,
+                details_at, first_seen_at, last_seen_at, created_at, updated_at,
+                first_contact_at, last_contact_at
+           FROM channel_contacts
+          WHERE org_id = ?1 AND integration_id = ?2
+            AND (id = ?3 OR external_key = ?4 OR external_key = ?5
+                 OR alias = ?4 OR alias = ?5 OR alias = ?6
+                 OR phone = ?4 OR phone = ?5 OR phone = ?6)
+          ORDER BY created_at, id",
+    )?;
+    let rows = statement.query_map(
+        rusqlite::params![
+            org,
+            integration,
+            source.id,
+            source.external_key,
+            source.alias,
+            source.phone
+        ],
+        channel_row_data_from_query,
+    )?;
+    let mut candidates = Vec::new();
+    for row in rows {
+        candidates.push(row?);
+    }
+    Ok(candidates)
+}
+
+fn merge_destination_contacts(
+    conn: &Connection,
+    org_id: OrgId,
+    integration: &str,
+    source: &ChannelRowData,
+    candidates: &[ChannelRowData],
+    source_origin_ids: &BTreeSet<String>,
+    now: i64,
+) -> TransitionOutcome<()> {
+    if candidates.len() <= 1 {
+        return Ok(());
+    }
+    let org = org_id.to_string();
+    let phone = candidates
+        .iter()
+        .find_map(|candidate| candidate.phone.clone())
+        .or_else(|| source.phone.clone());
+    let canonical_key = phone.clone().unwrap_or_else(|| source.external_key.clone());
+    let survivor_index = candidates
+        .iter()
+        .position(|candidate| candidate.id == source.id)
+        .or_else(|| {
+            candidates
+                .iter()
+                .position(|candidate| candidate.external_key == canonical_key)
+        })
+        .or_else(|| {
+            candidates
+                .iter()
+                .position(|candidate| candidate.phone.is_some())
+        })
+        .unwrap_or(0);
+    let survivor = candidates[survivor_index].clone();
+    let mut state = survivor.clone();
+    for (index, other) in candidates.iter().enumerate() {
+        if index != survivor_index {
+            merge_channel_row_into(&mut state, other);
+        }
+    }
+    state.phone = phone.clone().or_else(|| state.phone.clone());
+    state.external_key = canonical_key.clone();
+    let mut alias = state.alias.clone();
+    for candidate in candidates {
+        if alias.is_none() {
+            alias = candidate.alias.clone();
+        }
+    }
+    if alias.is_none() {
+        alias = source.alias.clone();
+    }
+    for candidate in candidates
+        .iter()
+        .map(|candidate| candidate.external_key.clone())
+        .chain(std::iter::once(source.external_key.clone()))
+    {
+        if alias.is_none() && candidate != canonical_key && Some(&candidate) != phone.as_ref() {
+            alias = Some(candidate);
+        }
+    }
+    if alias.as_deref() == Some(canonical_key.as_str()) || alias == phone {
+        alias = None;
+    }
+    state.alias = alias;
+    let display_name = channel_display_name(
+        state.address_book_name.as_deref(),
+        state.business_name.as_deref(),
+        state.profile_name.as_deref(),
+        state.phone.as_deref(),
+        &state.external_key,
+    );
+    let sort_key = sort_key_for(&display_name);
+    let letter = letter_for(&sort_key);
+    state.display_name = display_name;
+    state.sort_key = sort_key;
+    state.letter = letter;
+
+    let mut keys: BTreeSet<String> = BTreeSet::new();
+    keys.insert(source.external_key.clone());
+    if let Some(alias) = &source.alias {
+        keys.insert(alias.clone());
+    }
+    for candidate in candidates {
+        keys.insert(candidate.external_key.clone());
+        if let Some(alias) = &candidate.alias {
+            keys.insert(alias.clone());
+        }
+    }
+    let mut candidate_org_ids: BTreeSet<String> = BTreeSet::new();
+    {
+        let placeholders: Vec<String> = keys
+            .iter()
+            .enumerate()
+            .map(|(index, _)| format!("?{}", index + 3))
+            .collect();
+        let sql = format!(
+            "SELECT DISTINCT org_contact_id FROM org_contact_origins
+              WHERE org_id = ?1 AND integration_id = ?2
+                AND external_key IN ({})",
+            placeholders.join(", ")
+        );
+        let mut parameters = vec![org.clone(), integration.to_owned()];
+        parameters.extend(keys.iter().cloned());
+        let mut statement = conn.prepare(&sql)?;
+        let rows = statement.query_map(rusqlite::params_from_iter(parameters.iter()), |row| {
+            row.get::<_, String>(0)
+        })?;
+        for row in rows {
+            candidate_org_ids.insert(row?);
+        }
+    }
+    let mut survivor_org: Option<String> = None;
+    if !candidate_org_ids.is_empty() {
+        if let Some(phone) = phone.as_deref() {
+            let identity = format!("phone:{phone}");
+            let mut statement = conn.prepare(
+                "SELECT id FROM org_contacts
+                  WHERE org_id = ?1 AND identity = ?2
+                  ORDER BY id LIMIT 1",
+            )?;
+            let found: Option<String> = statement
+                .query_row(rusqlite::params![org, identity], |row| row.get(0))
+                .optional()
+                .map_err(StoreError::from)?;
+            if let Some(found) = found
+                && candidate_org_ids.contains(&found)
+            {
+                survivor_org = Some(found);
+            }
+        }
+        let survivor_org_id = match survivor_org {
+            Some(found) => found,
+            None => candidate_org_ids.iter().next().cloned().unwrap_or_default(),
+        };
+        type OriginData = (
+            String,
+            String,
+            Option<String>,
+            String,
+            String,
+            String,
+            i64,
+            i64,
+        );
+        let mut origins: Vec<OriginData> = Vec::new();
+        {
+            let placeholders: Vec<String> = candidate_org_ids
+                .iter()
+                .enumerate()
+                .map(|(index, _)| format!("?{}", index + 2))
+                .collect();
+            let sql = format!(
+                "SELECT id, org_contact_id, integration_id, external_key, label, kind,
+                        first_contact_at, last_contact_at
+                   FROM org_contact_origins
+                  WHERE org_id = ?1 AND org_contact_id IN ({})
+                  ORDER BY id",
+                placeholders.join(", ")
+            );
+            let mut parameters = vec![org.clone()];
+            parameters.extend(candidate_org_ids.iter().cloned());
+            let mut statement = conn.prepare(&sql)?;
+            let rows =
+                statement.query_map(rusqlite::params_from_iter(parameters.iter()), |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                        row.get(6)?,
+                        row.get(7)?,
+                    ))
+                })?;
+            for row in rows {
+                origins.push(row?);
+            }
+        }
+        let mut live_groups: BTreeMap<(String, String), Vec<usize>> = BTreeMap::new();
+        let mut removed_origins: Vec<usize> = Vec::new();
+        for (index, origin) in origins.iter().enumerate() {
+            if let Some(integration_id) = origin.2.as_deref() {
+                let target_key = if integration_id == integration && keys.contains(&origin.3) {
+                    canonical_key.clone()
+                } else {
+                    origin.3.clone()
+                };
+                live_groups
+                    .entry((integration_id.to_owned(), target_key))
+                    .or_default()
+                    .push(index);
+            } else {
+                removed_origins.push(index);
+            }
+        }
+        let source_origin_ids = source_origin_ids.clone();
+        for ((integration_id, target_key), group) in &live_groups {
+            let keeper = group
+                .iter()
+                .copied()
+                .find(|index| {
+                    origins[*index].1 == survivor_org_id
+                        && origins[*index].3 == *target_key
+                        && origins[*index].2.as_deref() == Some(integration_id.as_str())
+                })
+                .or_else(|| {
+                    group
+                        .iter()
+                        .copied()
+                        .find(|index| source_origin_ids.contains(&origins[*index].0))
+                })
+                .unwrap_or(group[0]);
+            let mut first = i64::MAX;
+            let mut last = i64::MIN;
+            let mut label = String::new();
+            let mut kind = String::new();
+            for index in group {
+                let origin = &origins[*index];
+                first = first.min(origin.6);
+                last = last.max(origin.7);
+                if label.is_empty() && !origin.4.is_empty() {
+                    label = origin.4.clone();
+                }
+                if kind.is_empty() && !origin.5.is_empty() {
+                    kind = origin.5.clone();
+                }
+            }
+            let keeper_label = &origins[keeper].4;
+            let keeper_kind = &origins[keeper].5;
+            if !keeper_label.is_empty() {
+                label = keeper_label.clone();
+            }
+            if !keeper_kind.is_empty() {
+                kind = keeper_kind.clone();
+            }
+            for index in group {
+                if *index != keeper {
+                    conn.execute(
+                        "DELETE FROM org_contact_origins WHERE org_id = ?1 AND id = ?2",
+                        rusqlite::params![org, origins[*index].0],
+                    )
+                    .map_err(|error| StoreError::from_write("org_contact_origins", error))?;
+                }
+            }
+            conn.execute(
+                "UPDATE org_contact_origins
+                    SET org_contact_id = ?3, external_key = ?4, first_contact_at = ?5,
+                        last_contact_at = ?6, label = ?7, kind = ?8
+                  WHERE org_id = ?1 AND id = ?2",
+                rusqlite::params![
+                    org,
+                    origins[keeper].0,
+                    survivor_org_id,
+                    target_key,
+                    first,
+                    last,
+                    label,
+                    kind,
+                ],
+            )
+            .map_err(|error| StoreError::from_write("org_contact_origins", error))?;
+        }
+        for index in &removed_origins {
+            conn.execute(
+                "UPDATE org_contact_origins SET org_contact_id = ?3
+                  WHERE org_id = ?1 AND id = ?2",
+                rusqlite::params![org, origins[*index].0, survivor_org_id],
+            )
+            .map_err(|error| StoreError::from_write("org_contact_origins", error))?;
+        }
+        let mut merged_identity: Option<String> = None;
+        if let Some(phone) = phone.as_deref() {
+            merged_identity = Some(format!("phone:{phone}"));
+        }
+        let survivor_org_row: Option<(String, Option<String>, i64, i64, i64, i64)> = conn
+            .query_row(
+                "SELECT identity, phone, first_contact_at, last_contact_at, created_at, updated_at
+                   FROM org_contacts WHERE org_id = ?1 AND id = ?2",
+                rusqlite::params![org, survivor_org_id],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(StoreError::from)?;
+        if let Some((identity, existing_phone, mut first, mut last, mut created, mut updated)) =
+            survivor_org_row
+        {
+            let mut absorbed_rows: Vec<(i64, i64, i64, i64)> = Vec::new();
+            for other_id in candidate_org_ids
+                .iter()
+                .filter(|id| **id != survivor_org_id)
+            {
+                let row: Option<(i64, i64, i64, i64)> = conn
+                    .query_row(
+                        "SELECT first_contact_at, last_contact_at, created_at, updated_at
+                           FROM org_contacts WHERE org_id = ?1 AND id = ?2",
+                        rusqlite::params![org, other_id],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                    )
+                    .optional()
+                    .map_err(StoreError::from)?;
+                if let Some(row) = row {
+                    absorbed_rows.push(row);
+                }
+            }
+            for (other_first, other_last, other_created, other_updated) in absorbed_rows {
+                first = first.min(other_first);
+                last = last.max(other_last);
+                created = created.min(other_created);
+                updated = updated.max(other_updated);
+            }
+            let next_identity = if identity.starts_with("phone:") {
+                identity
+            } else if let Some(desired) = merged_identity {
+                let conflict: Option<String> = conn
+                    .query_row(
+                        "SELECT id FROM org_contacts
+                          WHERE org_id = ?1 AND identity = ?2 AND id <> ?3
+                          LIMIT 1",
+                        rusqlite::params![org, desired, survivor_org_id],
+                        |row| row.get(0),
+                    )
+                    .optional()
+                    .map_err(StoreError::from)?;
+                if conflict.is_some() {
+                    identity
+                } else {
+                    desired
+                }
+            } else {
+                identity
+            };
+            let next_phone = existing_phone.or_else(|| phone.clone());
+            conn.execute(
+                "UPDATE org_contacts
+                    SET identity = ?3, phone = ?4, first_contact_at = ?5,
+                        last_contact_at = ?6, created_at = ?7, updated_at = ?8
+                  WHERE org_id = ?1 AND id = ?2",
+                rusqlite::params![
+                    org,
+                    survivor_org_id,
+                    next_identity,
+                    next_phone,
+                    first,
+                    last,
+                    created,
+                    updated,
+                ],
+            )
+            .map_err(|error| StoreError::from_write("org_contacts", error))?;
+        }
+        for other_id in candidate_org_ids
+            .iter()
+            .filter(|id| **id != survivor_org_id)
+        {
+            conn.execute(
+                "DELETE FROM org_contacts WHERE org_id = ?1 AND id = ?2",
+                rusqlite::params![org, other_id],
+            )
+            .map_err(|error| StoreError::from_write("org_contacts", error))?;
+        }
+        survivor_org = Some(survivor_org_id);
+    }
+
+    for candidate in candidates {
+        if candidate.id != survivor.id {
+            conn.execute(
+                "DELETE FROM channel_contacts WHERE org_id = ?1 AND integration_id = ?2 AND id = ?3",
+                rusqlite::params![org, integration, candidate.id],
+            )
+            .map_err(|error| StoreError::from_write("channel_contacts", error))?;
+        }
+    }
+    conn.execute(
+        "UPDATE channel_contacts
+            SET external_key = ?4, line_phone = ?5, line_phone_at = ?6, phone = ?7, alias = ?8,
+                address_book_name = ?9, address_book_name_at = ?10, business_name = ?11,
+                business_name_at = ?12, profile_name = ?13, profile_name_at = ?14,
+                display_name = ?15, letter = ?16, sort_key = ?17, details_json = ?18,
+                details_at = ?19, first_seen_at = ?20, last_seen_at = ?21,
+                created_at = ?22, updated_at = ?23,
+                first_contact_at = ?24, last_contact_at = ?25
+          WHERE org_id = ?1 AND integration_id = ?2 AND id = ?3",
+        rusqlite::params![
+            org,
+            integration,
+            survivor.id,
+            state.external_key,
+            state.line_phone,
+            state.line_phone_at,
+            state.phone,
+            state.alias,
+            state.address_book_name,
+            state.address_book_name_at,
+            state.business_name,
+            state.business_name_at,
+            state.profile_name,
+            state.profile_name_at,
+            state.display_name,
+            state.letter,
+            state.sort_key,
+            state.details_json,
+            state.details_at,
+            state.first_seen_at,
+            state.last_seen_at,
+            state.created_at,
+            state.updated_at,
+            state.first_contact_at,
+            state.last_contact_at,
+        ],
+    )
+    .map_err(|error| StoreError::from_write("channel_contacts", error))?;
+    if let Some(org_contact_id) = survivor_org {
+        refresh_org_contact(conn, &org, &org_contact_id, now)?;
+    }
+    Ok(())
+}
+
+fn reconcile_destination_contacts(
+    conn: &Connection,
+    snapshot: &OrgSnapshot,
+    org_id: OrgId,
+) -> TransitionOutcome<()> {
+    let Some(rows) = snapshot.tables.get("channel_contacts") else {
+        return Ok(());
+    };
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let columns = table_columns(conn, "channel_contacts")?;
+    let source_origin_ids: BTreeSet<String> = snapshot
+        .tables
+        .get("org_contact_origins")
+        .into_iter()
+        .flatten()
+        .filter_map(|row| row.get("id").and_then(Value::as_str).map(str::to_owned))
+        .collect();
+    let org = org_id.to_string();
+    for row in rows {
+        let object = row_object_checked("channel_contacts", row, &columns)?;
+        let source = channel_row_from_object("channel_contacts", &object)?;
+        let integration = text_field("channel_contacts", "integration_id", &object, true)?
+            .ok_or_else(|| {
+                backup_validation("row of `channel_contacts` without the key `integration_id`")
+            })?;
+        let exists: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM integrations WHERE org_id = ?1 AND id = ?2)",
+            rusqlite::params![org, integration],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            continue;
+        }
+        let candidates = destination_channel_candidates(conn, &org, &integration, &source)?;
+        if candidates.len() > 1 {
+            let now = candidates
+                .iter()
+                .map(|candidate| candidate.updated_at)
+                .max()
+                .unwrap_or(0)
+                .max(source.updated_at);
+            merge_destination_contacts(
+                conn,
+                org_id,
+                &integration,
+                &source,
+                &candidates,
+                &source_origin_ids,
+                now,
+            )?;
+        }
+    }
+    Ok(())
 }
 
 fn write_channel_contact(
@@ -2279,14 +2880,6 @@ fn check_owner_contact_conflicts(
             break;
         }
     }
-    let mut file_contacts: BTreeSet<String> = BTreeSet::new();
-    for table in ["channel_contacts", "org_contact_origins"] {
-        for row in snapshot.tables.get(table).into_iter().flatten() {
-            if let Some(integration) = row.get("integration_id").and_then(Value::as_str) {
-                file_contacts.insert(integration.to_owned());
-            }
-        }
-    }
     let org = org_id.to_string();
     for row in snapshot.tables.get("integrations").into_iter().flatten() {
         let Some(id) = row.get("id").and_then(Value::as_str) else {
@@ -2313,13 +2906,15 @@ fn check_owner_contact_conflicts(
             "SELECT EXISTS(SELECT 1 FROM channel_contacts
                             WHERE org_id = ?1 AND integration_id = ?2)
                  OR EXISTS(SELECT 1 FROM org_contact_origins
+                            WHERE org_id = ?1 AND integration_id = ?2)
+                 OR EXISTS(SELECT 1 FROM channel_contact_sync
                             WHERE org_id = ?1 AND integration_id = ?2)",
             rusqlite::params![org, id],
             |row| row.get(0),
         )?;
-        if destination_has || file_contacts.contains(id) {
+        if destination_has {
             conflicts.push(format!(
-                "channel `{id}` (the file changes its owner while contacts exist for it)"
+                "channel `{id}` (the file changes its owner while contacts state exists for it)"
             ));
         }
     }

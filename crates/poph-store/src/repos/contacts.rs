@@ -2606,7 +2606,7 @@ impl Contacts<'_> {
                         lease_until = NULL, lease_owner = NULL, updated_at = ?7,
                         last_completed_at = CASE WHEN ?3 = 'ok' THEN ?7 ELSE last_completed_at END
                   WHERE org_id = ?1 AND integration_id = ?2
-                    AND lease_owner = ?8 AND lease_until = ?9",
+                    AND lease_owner = ?8 AND lease_until = ?9 AND lease_until > ?7",
                 rusqlite::params![
                     text_org,
                     text_integration,
