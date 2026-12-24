@@ -199,6 +199,9 @@ agent, and chat with it from the terminal and the Console.
   Without the Console bundle the server starts with a minimal placeholder page instead of the Console.
 - A language-model endpoint compatible with the OpenAI chat API, with streaming and tool calls. Without it
   everything starts and the Console works, but the agent cannot answer.
+- Optional runtime tool: `ffmpeg` at `/usr/bin`, `/usr/local/bin` or `/opt/homebrew/bin`. The server extracts the
+  first frame of a WhatsApp GIF with it (GIFs arrive as MP4 `videoMessage`s); it is not bundled with the binaries and
+  is not needed for any other feature. Without it, a GIF keeps the existing video notice instead of becoming an image.
 
 ### 1. Build
 
@@ -214,7 +217,9 @@ cargo build --release --workspace
 
 It produces `target/release/poph` and `target/release/poph-extractor`. Keep both in the same folder: the
 second one reads PDF and Office files in an isolated process. In the commands below `poph` means
-`target/release/poph`: copy both into a folder on your `PATH` or use the full path.
+`target/release/poph`: copy both into a folder on your `PATH` or use the full path. The release package
+(`scripts/build-dist.sh`) and the production container image do not bundle `ffmpeg`; install it on the
+server for WhatsApp GIF first-frame extraction, or the GIFs keep the video notice.
 
 ### 2. Check it runs (about 2 minutes, no model key)
 

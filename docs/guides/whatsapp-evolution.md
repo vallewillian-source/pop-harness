@@ -356,8 +356,11 @@ The inbound parser marks a `videoMessage` as a GIF when `gifPlayback` is truthy 
 `event.metadata.media.gif`; when the download completes, the worker calls `poph-extractor prepare-image
 gif` (isolated process, host `ffmpeg`) to extract the first frame and stores it as a single-frame
 `image/gif`, which the assistant reads as an image with the localized "originally a GIF, first frame
-only" context. If the frame cannot be extracted (missing tool, corrupt input, unsupported codec or too
-large), the original MP4 is stored as `video` and the assistant receives the existing video notice;
+only" context. `ffmpeg` is not bundled: install it at `/usr/bin`, `/usr/local/bin` or
+`/opt/homebrew/bin` on the server (and in production images built from `infra/prod/images/poph.Dockerfile`,
+which currently installs only `ca-certificates` and `curl`). If the frame cannot be extracted (missing
+tool, corrupt input, unsupported codec or too large), the original MP4 is stored as `video` and the
+assistant receives the existing video notice;
 ordinary videos are untouched. Real GIF images (`imageMessage` with `image/gif`) keep their bytes and
 follow the same image path.
 

@@ -18,6 +18,9 @@ architecture, security model, build and release steps and known gaps are in the
 - **Internet (optional at first):** needed to download the search model during setup and WebView2
   on Windows if missing; if you skip the search model, knowledge-base and product search stay off
   until the model is installed.
+- **WhatsApp GIFs (optional):** the local server extracts the first frame of a WhatsApp GIF with an
+  `ffmpeg` binary already installed on the computer (`/usr/bin`, `/usr/local/bin` or
+  `/opt/homebrew/bin`); it is not bundled. Without it, GIFs keep the video notice.
 
 ## Install
 

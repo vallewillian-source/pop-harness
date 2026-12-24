@@ -6,7 +6,9 @@
 
 - compiled binary (`cargo build -p poph`);
 - `POPH_CIPHER_KEY` and the variable named by `llm.key_env` (`LLM_API_KEY` in the example below) set in the session environment;
-- `poph.toml` written (see the example above).
+- `poph.toml` written (see the example above);
+- optional: `ffmpeg` at `/usr/bin`, `/usr/local/bin` or `/opt/homebrew/bin` for WhatsApp GIF first-frame
+  extraction; without it, GIFs keep the video notice.
 
 ## Commands
 

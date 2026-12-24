@@ -84,9 +84,13 @@ does not know the composer (which is still in `poph-core`).
 - **`ffmpeg` (external binary, optional):** decodes the first frame of a WhatsApp GIF committed as an MP4 video.
   No video-decoding crate is added to `Cargo.lock`; the binary is executed only inside `poph-extractor`
   (`prepare-image gif`), with the same isolated process, memory cap and time limit as reading, and single-threaded
-  decoding to fit the cap. On the host and on GitHub runners it is present at `/usr/bin/ffmpeg` (also searched in
-  `PATH` and `/usr/local/bin` and `/opt/homebrew/bin`); when it is absent, `poph-extractor` answers `unsupported` and
-  the download keeps the original video, so the assistant receives the video notice.
+  decoding to fit the cap. It is looked up at `/usr/bin/ffmpeg`, `/usr/local/bin/ffmpeg` and
+  `/opt/homebrew/bin/ffmpeg` (and in `PATH` when the extractor runs directly, as in tests). It is not bundled in the
+  binary, the release package (`scripts/build-dist.sh`) or the `poph` server image in the pop-atende repository
+  (`infra/prod/images/poph.Dockerfile`, which installs only `ca-certificates` and `curl`): a deployment must add
+  `ffmpeg` to the image or host to enable this feature in production. The GitHub CI test job installs it with
+  `apt-get`. When it is absent, `poph-extractor` answers `unsupported` and the download keeps the original video, so
+  the assistant receives the video notice; every other feature works unchanged.
 
 ### Configuration
 
