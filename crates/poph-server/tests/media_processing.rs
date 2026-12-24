@@ -603,6 +603,11 @@ fn real_extractor_path() -> PathBuf {
             candidates.push(profile.join("poph-extractor"));
         }
     }
+    if let Some(manifest) = option_env!("CARGO_MANIFEST_DIR")
+        && let Some(root) = Path::new(manifest).ancestors().nth(2)
+    {
+        candidates.push(root.join("target").join("debug").join("poph-extractor"));
+    }
     candidates
         .into_iter()
         .find(|path| path.is_file())
